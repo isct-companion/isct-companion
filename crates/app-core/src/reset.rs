@@ -208,6 +208,7 @@ pub(crate) struct ResetRun {
     pub(crate) engine: Arc<PlanEngine>,
     pub(crate) widgets: Arc<crate::widgets::Publisher>,
     pub(crate) sessions: SchoolSessions,
+    pub(crate) anonymous: Option<Arc<crate::course_reviews::Anonymous>>,
     /// The course folder whose downloaded files go.
     pub(crate) downloads: Option<PathBuf>,
     /// The cloud sync to stop first, when a shell attached one.
@@ -284,6 +285,16 @@ impl ResetRun {
             .reset(sign_out_web, everything)
             .await
             .map_err(|error| ResetError::Credentials(error.to_string()))?;
+        // An identity synchronized through iCloud Keychain stays there; this
+        // device forgets it.
+        if let Some(anonymous) = self.anonymous.clone().filter(|_| everything) {
+            blocking(move || {
+                anonymous
+                    .forget_on_device()
+                    .map_err(|error| ResetError::Credentials(error.to_string()))
+            })
+            .await?;
+        }
         Ok(report)
     }
 }

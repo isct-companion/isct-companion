@@ -17,6 +17,7 @@ import {
 import type { TermId } from "../../lib/model";
 import { creditText } from "../../lib/academic";
 import type { FinderRowView } from "../../platform/finder-query";
+import { ReviewBriefs } from "../course-reviews/ReviewBriefs";
 import type { CourseEligibility } from "../../generated/persistence";
 import { runsFor } from "../../platform/sync";
 import { useSync } from "../../store/sync";
@@ -722,6 +723,7 @@ export function CourseFinder({
                       <i className="eligibilityUnknown">{eligibilityNote}</i>
                     )}
                   </span>
+                  <ReviewBriefs briefs={row.reviews} />
                 </button>
                 {isPlaced ? (
                   <i

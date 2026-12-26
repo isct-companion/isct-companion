@@ -63,6 +63,8 @@ final class AppModel {
     /// The ScienceTokyoExam account and its upload: an `Account` answer, then
     /// Core's `exam-account` events.
     private(set) var examAccount: ExamAccount?
+    /// The anonymous identity as Core last answered it.
+    private(set) var identityStatus: IdentityStatus?
     /// A check the person started found nothing newer.
     var upToDate: Bool { update?.upToDate == true }
     var updateCheckFailed: Bool { update?.checkFailed == true }
@@ -581,6 +583,30 @@ final class AppModel {
             case let .examShare(answer) = try await session.examShare(action: action).value()
         else { throw SdkError(.unavailable, "unavailable") }
         if case let .account(account) = answer { examAccount = account }
+        return answer
+    }
+
+    /// The anonymous identity: its status, and the steps that set it up,
+    /// move it or delete it. Enrol and Replace open Google's sign-in in a
+    /// web authentication session; leaving the task cancels the operation,
+    /// and with it the sign-in.
+    func identity(_ action: IdentityAction) async throws -> IdentityAnswer {
+        guard let session else { throw SdkError(.unavailable, "unavailable") }
+        let operation = try session.identity(action: action)
+        let result = try await withTaskCancellationHandler {
+            try await operation.value()
+        } onCancel: {
+            _ = try? operation.cancel()
+        }
+        guard case let .identity(answer) = result else { throw SdkError(.unavailable, "unavailable") }
+        if case let .status(status) = answer { identityStatus = status }
+        return answer
+    }
+
+    func courseReviews(_ action: ReviewAction) async throws -> ReviewAnswer {
+        guard let session,
+            case let .courseReviews(answer) = try await session.courseReviews(action: action).value()
+        else { throw SdkError(.unavailable, "unavailable") }
         return answer
     }
 

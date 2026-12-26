@@ -1,0 +1,322 @@
+/* Course reviews: the past-exams layout (list left, pane right) with a
+   subject's page, the person's courses or their reviews in the pane. */
+.reviewListTools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+.reviewFilters {
+  display: grid;
+  gap: var(--space-4);
+}
+.reviewFilterLine {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+/* The pane scrolls as one column of sections. */
+.reviewPane {
+  display: grid;
+  align-content: start;
+  gap: var(--space-6);
+  padding: var(--space-8) var(--space-10);
+}
+.reviewHeader {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-2);
+}
+.reviewHeader h2 {
+  margin: 0;
+  font-size: calc(var(--type-title-size) * var(--text));
+  font-weight: 600;
+}
+.reviewHeader small {
+  color: var(--muted);
+  font-size: calc(var(--type-note-size) * var(--text));
+}
+.reviewNotice p {
+  margin: 0 0 var(--space-2);
+}
+
+.reviewBlock {
+  display: grid;
+  gap: var(--space-4);
+}
+.reviewBlock h3 {
+  margin: 0;
+  font-size: calc(var(--type-row-size) * var(--text));
+  font-weight: 600;
+}
+.reviewBlock > .moreToggle {
+  justify-self: start;
+}
+.reviewPeriod {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-5) var(--space-6);
+  border-radius: var(--radius-surface);
+  background: var(--surface);
+}
+.reviewPeriodHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2) var(--space-4);
+}
+.reviewPeriodHead small {
+  color: var(--muted);
+  font-size: calc(var(--type-note-size) * var(--text));
+}
+
+/* Each question on one line: its label, then its answers side by side. */
+.reviewRows {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+}
+.reviewRows > div {
+  display: grid;
+  grid-template-columns: minmax(96px, max-content) 1fr;
+  align-items: baseline;
+  gap: var(--space-4);
+}
+.reviewRows dt {
+  color: var(--muted);
+  font-size: calc(var(--type-note-size) * var(--text));
+}
+.reviewRows dd {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3) var(--space-4);
+  margin: 0;
+}
+/* An answer, and under it who gave it by year. */
+.reviewTag {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-1);
+}
+.reviewTag .num {
+  color: var(--muted);
+}
+.reviewTag small {
+  font-size: calc(var(--type-note-size) * var(--text));
+}
+.reviewGradeBlock {
+  display: grid;
+  gap: var(--space-3);
+}
+/* Five equal-width bars; each bar's height is its share of the largest. */
+.reviewGrades {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  align-items: end;
+  gap: var(--space-3);
+  height: 160px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.reviewGrades > li {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  height: 100%;
+  justify-items: center;
+  gap: var(--space-1);
+  font-size: calc(var(--type-note-size) * var(--text));
+}
+.reviewGrades > li > i {
+  align-self: end;
+  width: 100%;
+  min-height: 1px;
+  border-radius: var(--radius-control) var(--radius-control) 0 0;
+  background: var(--accent);
+}
+.reviewGrades > li > small {
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+/* One bar per teacher, split into the bands: the darker, the higher. */
+.reviewCompare {
+  display: grid;
+  gap: var(--space-4);
+  margin: 0;
+}
+.reviewCompare > div {
+  display: grid;
+  gap: var(--space-1);
+}
+.reviewCompare dt {
+  font-size: calc(var(--type-note-size) * var(--text));
+}
+.reviewCompare dd {
+  display: flex;
+  gap: 1px;
+  margin: 0;
+  overflow: hidden;
+  border-radius: var(--radius-control);
+}
+.reviewCompare dd > span {
+  --band: 15%;
+  flex-basis: 0;
+  min-width: max-content;
+  padding: var(--space-1) var(--space-2);
+  background: color-mix(in srgb, var(--accent) var(--band), var(--surface));
+  font-size: calc(var(--type-note-size) * var(--text));
+}
+.reviewCompare small {
+  color: var(--muted);
+}
+.reviewCompare [data-band="60"] {
+  --band: 22%;
+}
+.reviewCompare [data-band="70"] {
+  --band: 29%;
+}
+.reviewCompare [data-band="80"] {
+  --band: 36%;
+}
+.reviewCompare [data-band="90"] {
+  --band: 43%;
+}
+.reviewCompare [data-band="fail"] {
+  background: color-mix(in srgb, var(--danger) 15%, var(--surface));
+}
+
+/* One quiet line under a course finder row. */
+.reviewBrief {
+  color: var(--muted);
+  font-size: calc(var(--type-note-size) * var(--text));
+}
+
+.reviewTextsGate {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-3);
+}
+.reviewTexts {
+  display: grid;
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.reviewText {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-5) var(--space-6);
+  border-radius: var(--radius-surface);
+  background: var(--surface);
+}
+.reviewTextHead {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+.reviewText > p {
+  margin: 0;
+  line-height: 1.7;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* The form. */
+/* An answered or skipped question, which a press opens again. */
+.reviewAnswered {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: default;
+}
+.reviewAnswered > span {
+  color: var(--muted);
+}
+.reviewCounter {
+  justify-self: end;
+  text-align: end;
+}
+.reviewTerms {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-5) var(--space-6);
+  border-radius: var(--radius-surface);
+  background: var(--surface);
+}
+.reviewRemovable {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+.reviewRemovable > button {
+  display: inline-flex;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: default;
+}
+
+/* "Review my courses": a course per line, its quick answers after it. */
+.reviewTaken {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.reviewTaken > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3) var(--space-4);
+  padding: var(--space-3) 0;
+  border-bottom: 1px solid var(--line);
+}
+.reviewTakenTitle {
+  flex: 1 1 200px;
+  min-width: 0;
+  display: grid;
+  gap: var(--space-1);
+}
+.reviewTakenTitle small {
+  color: var(--muted);
+  font-size: calc(var(--type-note-size) * var(--text));
+}
+.reviewTakenScore {
+  width: 88px;
+}
+.reviewActions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+/* My reviews, in the pane or in Settings. */
+.reviewMine {
+  display: grid;
+  gap: var(--space-5);
+}
+.reviewMineList {
+  display: grid;
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.reviewMineList > li {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-5) var(--space-6);
+  border-radius: var(--radius-surface);
+  background: var(--surface);
+}

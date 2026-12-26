@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Review moderation</title>
+<style>
+  body { font: 15px/1.5 system-ui, sans-serif; max-width: 52rem; margin: 2rem auto; padding: 0 1rem; }
+  section { border-top: 1px solid #ccc; margin-top: 1.5rem; }
+  article { border: 1px solid #ddd; border-radius: 6px; padding: .75rem; margin: .75rem 0; }
+  blockquote { white-space: pre-wrap; margin: .5rem 0; padding: .5rem; background: #f6f6f6; }
+  .meta { color: #666; font-size: 13px; }
+  .alarm { background: #fdd; padding: .75rem; }
+  button, select { margin: .25rem .25rem 0 0; }
+</style>
+<h1>Review moderation</h1>
+<p class="meta">Pens are never shown here. Suspension: 0 warns only; "never ends" is permanent.</p>
+<div id="alarm"></div>
+<section><h2>Texts waiting <span id="n-texts"></span></h2><div id="texts"></div></section>
+<section><h2>Teachers the catalog does not know</h2><div id="teachers"></div></section>
+<section><h2>Reports</h2><div id="reports"></div></section>
+<section><h2>Tags from the model</h2>
+  <button id="ai">Process new texts</button><button id="ai-again">Process all texts again</button>
+  <span id="ai-left" class="meta"></span>
+</section>
+<section><h2>Find public texts</h2>
+  <input id="subject" placeholder="subject id (8 hex)"><button id="find">Find</button><div id="found"></div>
+</section>
+<template id="decision">
+  <select class="reason">
+    <option value="attack">Personal attack (looks included)</option>
+    <option value="vulgar">Vulgar</option>
+    <option value="discrimination">Discrimination</option>
+    <option value="privacy">Privacy</option>
+    <option value="off-topic">Not about the course</option>
+    <option value="exam-answers">Exam answers or doing work for others</option>
+    <option value="advertising">Advertising</option>
+  </select>
+  <select class="suspend">
+    <option value="">No action on the pen</option>
+    <option value="0">Warn</option>
+    <option value="1">1 day</option>
+    <option value="7">7 days</option>
+    <option value="30">30 days</option>
+    <option value="null">Never ends</option>
+  </select>
+</template>
+<script>
+const $ = (id) => document.getElementById(id);
+const post = async (path, body) => {
+  const answer = await fetch(path, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const result = await answer.json();
+  if (!answer.ok) alert(result.error === "changed" ? "It changed meanwhile. Read it again." : `${path}: ${result.error}`);
+  return result;
+};
+const decision = (node) => {
+  const suspend = node.querySelector(".suspend").value;
+  return {
+    reason: node.querySelector(".reason").value,
+    suspend: suspend === "" ? undefined : JSON.parse(suspend),
+  };
+};
+const card = (html, buttons) => {
+  const node = document.createElement("article");
+  node.innerHTML = html;
+  for (const [label, run, withDecision] of buttons) {
+    if (withDecision) node.append($("decision").content.cloneNode(true));
+    const button = document.createElement("button");
+    button.textContent = label;
+    button.onclick = async () => { await run(node); load(); };
+    node.append(button);
+  }
+  return node;
+};
+const escape = (text) => String(text ?? "").replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+const name = (subject) => `${escape(subject.ja ?? subject.id)} <span class="meta">${escape(subject.id)}</span>`;
+
+async function load() {
+  const queue = await (await fetch("/api/queue")).json();
+  $("alarm").innerHTML = queue.alarm
+    ? `<p class="alarm">On ${escape(queue.alarm)} there were more pens than certificates: a signing key may have leaked. Stop enrolment and rotate the key.</p>`
+    : "";
+  $("n-texts").textContent = `(${queue.texts.length})`;
+  $("texts").replaceChildren(...queue.texts.map((item) => card(
+    `<b>${name(item.subject)}</b> <span class="meta">strikes ${item.strikes} · ${escape(item.text.lang)} · tags ${escape(item.tags.join(", "))}</span><blockquote>${escape(item.text.body)}</blockquote>`,
+    [
+      ["Approve", () => post("/api/text", { key: item.key, hash: item.hash, approve: true })],
+      ["Send back", (node) => post("/api/text", { key: item.key, hash: item.hash, ...decision(node) }), true],
+    ],
+  )));
+  $("teachers").replaceChildren(...queue.teachers.map((item) => card(
+    `<b>${name(item.subject)}</b>: ${escape((item.teachers ?? []).join(", "))}`,
+    [
+      ["Keep the names", () => post("/api/teachers", { key: item.key, teachers: item.teachers, keep: true })],
+      ["Drop them", () => post("/api/teachers", { key: item.key, teachers: item.teachers, keep: false })],
+    ],
+  )));
+  $("reports").replaceChildren(...queue.reports.map((item) => card(
+    `<b>${escape(item.subject)}</b> <span class="meta">${escape(item.state)} · ${escape(JSON.stringify(item.reasons))}</span><blockquote>${escape(item.body ?? "(no text)")}</blockquote>`,
+    [
+      ["Hide now", () => post("/api/public", { id: item.id, action: "hide" })],
+      ["Show again", () => post("/api/public", { id: item.id, action: "show" })],
+      ["Take down and send back", (node) => post("/api/public", { id: item.id, action: "remove", ...decision(node) }), true],
+    ],
+  )));
+}
+
+async function processAll(again) {
+  let answer = await post("/api/ai", { again });
+  // The model answers nothing usable for some texts: stop once a round adds none.
+  for (let before = Infinity; answer.left > 0 && answer.left < before; ) {
+    $("ai-left").textContent = `${answer.left} left`;
+    before = answer.left;
+    answer = await post("/api/ai", {});
+  }
+  $("ai-left").textContent = answer.left ? `${answer.left} could not be read.` : "Done.";
+}
+$("ai").onclick = () => processAll(false);
+$("ai-again").onclick = () => confirm("Run the model over every text again?") && processAll(true);
+$("find").onclick = async () => {
+  const { texts } = await (await fetch(`/api/texts?subject=${encodeURIComponent($("subject").value)}`)).json();
+  $("found").replaceChildren(...texts.map((item) => card(
+    `<span class="meta">${escape(item.id)} · ${escape(item.state)}</span><blockquote>${escape(item.body)}</blockquote>`,
+    [
+      ["Hide now", () => post("/api/public", { id: item.id, action: "hide" })],
+      ["Show again", () => post("/api/public", { id: item.id, action: "show" })],
+      ["Take down and send back", (node) => post("/api/public", { id: item.id, action: "remove", ...decision(node) }), true],
+    ],
+  )));
+};
+load();
+</script>
+</html>

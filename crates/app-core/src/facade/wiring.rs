@@ -188,6 +188,7 @@ impl Core {
             sessions,
             #[cfg(not(feature = "demo"))]
             exam_share,
+            anonymous: Default::default(),
             school_browser: Mutex::new(None),
             hand_in_uploads,
             owner_gate: Default::default(),

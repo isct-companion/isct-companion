@@ -112,6 +112,7 @@ function finderPage(
       matched: [],
       placed: placedOfferingIds.includes(course.id),
       clashes: [],
+      reviews: [],
       credits:
         course.credits.lecture + course.credits.exercise + course.credits.lab,
       ...(verdict && verdict.status !== "allowed"

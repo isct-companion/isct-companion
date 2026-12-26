@@ -1,0 +1,40 @@
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "isct-companion-reviews",
+  // The Cloudflare account that holds isctcomp.app, so a deploy never lands in a personal account.
+  "account_id": "ef7e4efd48ae219206fd5feceb38874e",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [
+    { "pattern": "reviews.isctcomp.app", "custom_domain": true },
+    // Behind a Cloudflare Access application.
+    { "pattern": "moderation.isctcomp.app", "custom_domain": true }
+  ],
+  // The id comes with the database (workers/README.md).
+  "d1_databases": [
+    { "binding": "DB", "database_name": "isct-companion-reviews", "database_id": "" }
+  ],
+  "r2_buckets": [{ "binding": "BUCKET", "bucket_name": "isct-companion-reviews" }],
+  "ai": { "binding": "AI" },
+  "services": [
+    { "binding": "IDENTITY", "service": "isct-companion-identity", "entrypoint": "Audit" }
+  ],
+  "vars": {
+    "CERTIFICATE_KEYS": {},
+    "AI_MODEL": "@cf/google/gemma-4-26b-a4b-it",
+    "MODERATION_HOST": "moderation.isctcomp.app",
+    "ACCESS_ISSUER": "",
+    "ACCESS_AUDIENCE": ""
+  },
+  // 03:40 in Japan, after the identity service's own pass.
+  "triggers": { "crons": ["40 18 * * *"] },
+  // A log line would tie a pen to a moment. New Workers log by default, so each is off by name.
+  "logpush": false,
+  "observability": {
+    "enabled": false,
+    "logs": { "enabled": false, "invocation_logs": false },
+    "traces": { "enabled": false }
+  }
+}

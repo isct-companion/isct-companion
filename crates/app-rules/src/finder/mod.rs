@@ -4,6 +4,7 @@
 //! primitives. Keeping prepared catalogs between searches is the caller's.
 use crate::error::RuleError;
 use crate::finder::conditions::normalized;
+use crate::reviews::ReviewFile;
 use crate::school::departments::SyllabusDepartment;
 use crate::workspace::changes::WorkspaceChange;
 use crate::workspace::dates::Term;
@@ -174,6 +175,7 @@ pub fn page(
     personal: &FinderPersonal,
     request: FinderRequest,
     (catalog_version, content_revision): (u64, &str),
+    reviews: Option<&ReviewFile>,
 ) -> Result<FinderPage, RuleError> {
     let departments = SyllabusDepartment::all()
         .iter()
@@ -233,7 +235,10 @@ pub fn page(
         .into_iter()
         .skip(offset)
         .take(request.limit as usize)
-        .map(|m| personal.row(m.course, m.matched))
+        .map(|m| FinderRowView {
+            reviews: reviews.map_or_else(Vec::new, |file| catalog.reviews(file, m.course)),
+            ..personal.row(m.course, m.matched)
+        })
         .collect();
     let commit_key =
         if request.input.ends_with(char::is_whitespace) && !request.input.trim().is_empty() {

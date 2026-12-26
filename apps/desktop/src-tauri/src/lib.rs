@@ -25,6 +25,7 @@ mod agent_server;
 mod cloud;
 mod cloud_sync;
 mod command_error;
+mod course_reviews;
 mod downloads;
 mod exam_files;
 mod exam_share;
@@ -422,6 +423,8 @@ pub fn run() {
             commands::notifications::open_notification_settings,
             commands::notifications::notify,
             exam_share::exam_share,
+            course_reviews::identity,
+            course_reviews::course_reviews,
             exam_share::exam_upload_pick_files,
             exam_share::exam_upload_clear_files,
             exam_files::exam_open_file,
@@ -494,6 +497,7 @@ pub fn run() {
             core_ports::core(app.handle()).attach_owner_check(std::sync::Arc::new(
                 owner_check::DeviceOwner(app.handle().clone()),
             ));
+            course_reviews::open(app.handle(), vault.clone());
             #[cfg(not(feature = "demo"))]
             exam_share::open(app.handle(), vault);
             let school_controller = tauri::async_runtime::block_on(async {

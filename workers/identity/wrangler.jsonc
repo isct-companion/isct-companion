@@ -1,0 +1,26 @@
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "isct-companion-identity",
+  // The Cloudflare account that holds isctcomp.app, so a deploy never lands in a personal account.
+  "account_id": "ef7e4efd48ae219206fd5feceb38874e",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "id.isctcomp.app", "custom_domain": true }],
+  // The id comes with the database (workers/README.md).
+  "d1_databases": [
+    { "binding": "DB", "database_name": "isct-companion-identity", "database_id": "" }
+  ],
+  // Both Google clients of the identity project: desktop, then iOS.
+  "vars": { "GOOGLE_CLIENTS": [], "SIGNING_KEY_ID": 1 },
+  // 03:20 in Japan.
+  "triggers": { "crons": ["20 18 * * *"] },
+  // A log line would tie an account to a moment. New Workers log by default, so each is off by name.
+  "logpush": false,
+  "observability": {
+    "enabled": false,
+    "logs": { "enabled": false, "invocation_logs": false },
+    "traces": { "enabled": false }
+  }
+}

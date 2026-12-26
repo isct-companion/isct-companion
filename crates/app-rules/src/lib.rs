@@ -45,6 +45,8 @@ pub mod merge;
 
 pub mod views;
 
+pub mod reviews;
+
 pub mod finder;
 
 #[cfg(any(test, feature = "test-support"))]

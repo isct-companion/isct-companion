@@ -46,7 +46,11 @@ mod assignments;
 
 pub mod workspace;
 
+pub mod identity;
+
 pub mod saved_secrets;
+
+pub mod course_reviews;
 
 pub mod reset;
 

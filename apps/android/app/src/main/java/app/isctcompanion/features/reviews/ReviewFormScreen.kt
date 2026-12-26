@@ -1,0 +1,157 @@
+package app.isctcompanion.features.reviews
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import app.isctcompanion.LocalModel
+import app.isctcompanion.LocalNavigator
+import app.isctcompanion.core.ReviewAction
+import app.isctcompanion.core.ReviewAnswer
+import app.isctcompanion.core.ReviewDraft
+import app.isctcompanion.core.ReviewForm
+import app.isctcompanion.design.ActionButton
+import app.isctcompanion.design.BackButton
+import app.isctcompanion.design.ButtonLevel
+import app.isctcompanion.design.Card
+import app.isctcompanion.design.SectionLabel
+import app.isctcompanion.design.Theme
+import app.isctcompanion.design.t
+import app.isctcompanion.features.pastexams.Loading
+import kotlinx.coroutines.launch
+
+/**
+ * The review form for one subject: Core fills the draft (from the course or
+ * an earlier review), asks its questions one at a time and says when the draft
+ * can be sent ([ReviewFormState]). The comment can be written from the start.
+ */
+@Composable
+fun ReviewFormScreen(subject: String?, courseId: String?) {
+    val navigator = LocalNavigator.current
+    val model = LocalModel.current
+    val scope = rememberCoroutineScope()
+    val calls = rememberReviewCalls()
+    var state by remember { mutableStateOf<ReviewFormState?>(null) }
+    var accepted by remember { mutableStateOf(false) }
+
+    suspend fun load() {
+        (calls.call(ReviewAction.Form(subject, courseId)) as? ReviewAnswer.Form)?.form
+            ?.let { state = ReviewFormState(it, calls, scope) }
+    }
+    LaunchedEffect(Unit) { load() }
+
+    val open = state
+    ReviewPage(calls, open?.form?.title.orEmpty(), navigationIcon = { BackButton { navigator.back() } }) {
+        if (open == null) {
+            if (calls.busy) Loading()
+            else Box(Modifier.fillMaxSize(), Alignment.Center) {
+                TextButton(onClick = { scope.launch { load() } }) { Text(t("common.retry")) }
+            }
+            return@ReviewPage
+        }
+        val form = open.form
+        val draft = open.draft
+        val needsTerms = !draft.text.isNullOrBlank() && !form.termsAccepted
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).imePadding()
+                .padding(horizontal = Theme.gutter).padding(bottom = Theme.space11),
+            verticalArrangement = Arrangement.spacedBy(Theme.space4),
+        ) {
+            Note(t("courseReviews.nothingRequired"))
+            DraftHeading(form, draft) { open.change(it) }
+            ReviewQuestions(open)
+            SectionLabel(t("courseReviews.text"))
+            OutlinedTextField(
+                draft.text.orEmpty(),
+                { typed -> open.change(draft.copy(text = typed.ifEmpty { null }), typing = true) },
+                minLines = 4,
+                isError = open.check.textUsed > open.check.textLimit,
+                shape = RoundedCornerShape(Theme.radiusControl),
+                supportingText = {
+                    Text(t("courseReviews.textLimit", "count" to open.check.textUsed, "limit" to open.check.textLimit))
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Note(t("courseReviews.textNote"))
+            Note(t("courseReviews.aiNote"))
+            if (needsTerms) Card {
+                Column(Modifier.padding(horizontal = Theme.rowX, vertical = Theme.rowY), verticalArrangement = Arrangement.spacedBy(Theme.space2)) {
+                    Text(t("courseReviews.terms"), color = Theme.colors.ink)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(accepted, { accepted = it })
+                        Text(t("courseReviews.acceptTerms"), color = Theme.colors.ink)
+                    }
+                }
+            }
+            ActionButton(
+                t("courseReviews.submit"),
+                {
+                    scope.launch {
+                        val answer = calls.call(ReviewAction.Submit(listOf(open.draft), needsTerms && accepted))
+                        if (answer != null) navigator.back()
+                    }
+                },
+                enabled = !calls.busy && open.check.sendable && (!needsTerms || accepted),
+            )
+            if (form.existing) ActionButton(
+                t("courseReviews.delete"),
+                {
+                    model.notices.confirm(t("courseReviews.deleteConfirm"), t("common.delete"), destructive = true) {
+                        scope.launch { if (calls.call(ReviewAction.Delete(form.subject)) != null) navigator.back() }
+                    }
+                },
+                level = ButtonLevel.Text, danger = true, enabled = !calls.busy,
+            )
+        }
+    }
+}
+
+/** Who taught and when, as the draft names them; each can be taken back to
+ * "not stated", and teachers come only from Core's choices. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DraftHeading(form: ReviewForm, draft: ReviewDraft, change: (ReviewDraft) -> Unit) {
+    SectionLabel(t("courseReviews.teachers"))
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(Theme.space3)) {
+        FilterChip(draft.teachers == null, { change(draft.copy(teachers = null)) }, label = { Text(t("courseReviews.teachersNotStated")) })
+        form.teacherChoices.forEach { name ->
+            val named = draft.teachers.orEmpty()
+            val on = name in named
+            FilterChip(on, {
+                val next = if (on) named - name else named + name
+                change(draft.copy(teachers = next.ifEmpty { null }))
+            }, label = { Text(name) })
+        }
+    }
+    if (form.teachersNarrow) Note(t("courseReviews.teachersNarrow"))
+    SectionLabel(t("courseReviews.year"))
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(Theme.space3)) {
+        FilterChip(draft.year == null, { change(draft.copy(year = null)) }, label = { Text(t("courseReviews.yearNotStated")) })
+        form.check.draft.year?.let { year ->
+            FilterChip(draft.year == year, { change(draft.copy(year = year)) }, label = { Text(year.toString()) })
+        }
+    }
+}

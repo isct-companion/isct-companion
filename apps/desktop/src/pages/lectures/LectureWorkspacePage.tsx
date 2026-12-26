@@ -69,6 +69,7 @@ export function LectureWorkspacePage({
   openLecture,
   openAccounts,
   openPastExams,
+  openCourseReviews,
   openWeb,
   schoolWebAvailable,
   canSync,
@@ -92,6 +93,7 @@ export function LectureWorkspacePage({
   ) => void;
   openAccounts: () => void;
   openPastExams?: (courseId: string) => void;
+  openCourseReviews?: (courseId: string) => void;
   openWeb: (url: string) => void;
   schoolWebAvailable: boolean;
   canSync: boolean;
@@ -153,6 +155,9 @@ export function LectureWorkspacePage({
               active={active}
               headerStart={sidebarToggle}
               openPastExams={openPastExams && (() => openPastExams(course.id))}
+              openCourseReviews={
+                openCourseReviews && (() => openCourseReviews(course.id))
+              }
               restoreTimetable={
                 !readOnly && timetable?.kind === "lms" && timetable.canRestore
                   ? () =>

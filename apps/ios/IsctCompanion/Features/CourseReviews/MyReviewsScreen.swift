@@ -1,0 +1,150 @@
+import IsctCore
+import SwiftUI
+
+/// The person's own reviews, read after the device's owner check (Core runs
+/// it): each one's state, a returned comment's reason, and the tags a model
+/// added from the comment, each of which can be taken back.
+struct MyReviewsScreen: View {
+    @Environment(AppModel.self) private var model
+    @State private var page = ReviewPage()
+    @State private var mine: MyReviews?
+    @State private var asked = false
+
+    var body: some View {
+        List {
+            Group {
+                if let mine {
+                    banners(mine)
+                    ForEach(mine.reviews, id: \.draft.subject) { review in
+                        MyReviewRow(review: review) { tag in
+                            Task { await dropAiTag(review, tag) }
+                        } delete: {
+                            model.notices.confirm(title: t("courseReviews.deleteConfirm"), action: t("common.delete"),
+                                                  destructive: true) {
+                                Task { await delete(review) }
+                            }
+                        }
+                    }
+                    if mine.reviews.isEmpty {
+                        Text(t("courseReviews.none")).foregroundStyle(Theme.muted)
+                    }
+                } else if asked && !page.busy {
+                    // The owner check was closed or the read failed.
+                    Button(t("common.retry")) { Task { await load() } }
+                }
+            }
+            .themedRows()
+        }
+        .themedList()
+        .disabled(page.busy && mine != nil)
+        .overlay { if mine == nil && page.busy { ProgressView() } }
+        .navigationTitle(t("courseReviews.mine"))
+        .navigationBarTitleDisplayMode(.inline)
+        .refreshable { await load() }
+        // Back from the form, the list may have changed.
+        .onAppear { Task { await load() } }
+        .reviewPageFeedback(page)
+    }
+
+    private func banners(_ mine: MyReviews) -> some View {
+        ForEach(Array(Self.notes(mine).enumerated()), id: \.offset) { _, note in
+            NoticeBanner(important: note.important) {
+                Text(note.text).font(.subheadline).foregroundStyle(Theme.ink)
+            }
+            .listRowInsets(EdgeInsets())
+            .listRowBackground(Color.clear)
+        }
+    }
+
+    /// Offline, a suspension and a moderator's warning, in that order.
+    private static func notes(_ mine: MyReviews) -> [(text: String, important: Bool)] {
+        var notes: [(text: String, important: Bool)] = []
+        if mine.offline { notes.append((t("courseReviews.mineOffline"), false)) }
+        if let until = mine.suspendedUntil {
+            notes.append((until == "forever"
+                ? t("courseReviews.suspendedForever")
+                : t("courseReviews.suspendedUntil", ["until": until]), true))
+        }
+        if let warning = mine.warning {
+            notes.append((t("courseReviews.warning", ["reason": ReviewLabels.reason(warning)]), true))
+        }
+        return notes
+    }
+
+    private func load() async {
+        asked = true
+        if case let .mine(value)? = await page.call(model, .mine) {
+            mine = value
+        }
+    }
+
+    private func dropAiTag(_ review: MyReview, _ tag: String) async {
+        if case .done? = await page.call(model, .dropAiTag(subject: review.draft.subject, tag: tag)) {
+            await load()
+        }
+    }
+
+    private func delete(_ review: MyReview) async {
+        if case .done? = await page.call(model, .delete(subject: review.draft.subject)) {
+            await load()
+        }
+    }
+}
+
+private struct MyReviewRow: View {
+    let review: MyReview
+    let dropAiTag: (String) -> Void
+    let delete: () -> Void
+    @Environment(\.push) private var push
+
+    private var states: [String] {
+        var states: [String] = []
+        if review.refused != nil {
+            states.append(t("courseReviews.state.refused"))
+        } else if review.unsent {
+            states.append(t("courseReviews.state.unsent"))
+        }
+        if review.waiting { states.append(t("courseReviews.state.waiting")) }
+        if let text = ReviewLabels.textState(review.textState) { states.append(text) }
+        return states
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.space3) {
+            Text(review.title).foregroundStyle(Theme.ink)
+            if !states.isEmpty {
+                Text(states.joined(separator: " · ")).font(.footnote).foregroundStyle(Theme.muted)
+            }
+            if let refused = review.refused {
+                Text(AppModel.describe(CoreFailure(code: refused, params: [:], detail: "")))
+                    .font(.footnote).foregroundStyle(Theme.danger)
+            }
+            if review.textState == .returned, let reason = review.reason {
+                Text(ReviewLabels.reason(reason)).font(.footnote).foregroundStyle(Theme.danger)
+            }
+            if !review.draft.tags.isEmpty {
+                FlowLayout {
+                    ForEach(review.draft.tags, id: \.self) { ReviewChip(title: ReviewLabels.tag($0)) }
+                }
+            }
+            if !review.aiTags.isEmpty {
+                Text(t("courseReviews.aiTags")).font(.footnote).foregroundStyle(Theme.muted)
+                FlowLayout {
+                    ForEach(review.aiTags, id: \.self) { tag in
+                        Button { dropAiTag(tag) } label: {
+                            ReviewChip(title: ReviewLabels.tag(tag), systemImage: "xmark")
+                        }
+                        .accessibilityLabel("\(t("courseReviews.removeAiTag")) \(ReviewLabels.tag(tag))")
+                    }
+                }
+            }
+            HStack(spacing: Theme.space8) {
+                Button(t("courseReviews.edit")) { push(ReviewFormRoute(subject: review.draft.subject)) }
+                Button(t("courseReviews.delete"), role: .destructive, action: delete)
+            }
+            .font(.subheadline)
+        }
+        .buttonStyle(.borderless)
+        .padding(.vertical, Theme.space1)
+    }
+}

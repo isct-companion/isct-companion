@@ -1,12 +1,14 @@
 //! One year's catalog prepared for searching, and its departments as a search
 //! names them.
 use crate::finder::matching::IndexedCourse;
+use crate::reviews::{ReviewBrief, ReviewFile};
 use crate::rooms::Rooms;
 use crate::school::departments::SyllabusDepartment;
-use crate::school::subjects::SubjectIndex;
+use crate::school::subjects::{printed_codes, SubjectIndex};
 #[cfg(not(feature = "demo"))]
 use crate::school::syllabus::syllabus_url;
 use crate::text::locale::{ContentLanguage, Localized};
+use crate::workspace::records::array;
 #[cfg(not(feature = "demo"))]
 use crate::workspace::records::text_or_empty as text;
 use serde::{Deserialize, Serialize};
@@ -75,5 +77,22 @@ impl FinderCatalog {
             })
             .collect();
         Self { courses, subjects, language }
+    }
+
+    /// What `file` says of the teachers of one class.
+    pub(crate) fn reviews(&self, file: &ReviewFile, class: &IndexedCourse) -> Vec<ReviewBrief> {
+        let code = crate::workspace::records::text_or_empty(&class.course, "code");
+        let code = code.split('-').next().unwrap_or(code);
+        let Some(subject) = printed_codes(code)
+            .into_iter()
+            .find_map(|code| self.subjects.subject(code))
+        else {
+            return Vec::new();
+        };
+        let teachers: Vec<String> = array(&class.course, "instructors")
+            .iter()
+            .filter_map(|name| Some(name.get("ja")?.as_str()?.to_owned()))
+            .collect();
+        file.briefs(subject, &teachers)
     }
 }

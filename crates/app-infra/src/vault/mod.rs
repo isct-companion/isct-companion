@@ -57,7 +57,8 @@ pub const VAULT_SERVICE: &str = "app.isctcompanion";
 pub struct VaultItem {
     pub service: &'static str,
     pub key: String,
-    /// School logins follow the person across devices; OAuth tokens, the
+    /// School logins and the anonymous identity's synchronized copy follow
+    /// the person across devices; OAuth tokens, the
     /// credential-sync password and Core's school sessions stay on the device.
     pub synchronized: bool,
 }
@@ -76,6 +77,9 @@ fn vault_key(account: &str) -> Result<String, SecretError> {
         "school-otp-only" => "passwords.school-otp-only",
         "school-refusals" => "passwords.school-refusals",
         "sciencetokyoexam" => "passwords.sciencetokyoexam",
+        "anonymous-identity" => "passwords.anonymous-identity",
+        "anonymous-identity-synced" => "passwords.anonymous-identity-synced",
+        "anonymous-identity-pending" => "passwords.anonymous-identity-pending",
         "google-drive" => "passwords.google-drive",
         "icloud" => "passwords.icloud",
         "cloud-credential-sync" => "passwords.cloud-credential-sync",
@@ -94,6 +98,8 @@ pub fn vault_item(account: &str) -> Result<VaultItem, SecretError> {
     Ok(VaultItem {
         service: VAULT_SERVICE,
         key: vault_key(account)?,
-        synchronized: account == "school-accounts",
+        // The anonymous identity follows the person once certified; its
+        // device copy and a waiting signature stay here.
+        synchronized: matches!(account, "school-accounts" | "anonymous-identity-synced"),
     })
 }

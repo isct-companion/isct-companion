@@ -111,6 +111,11 @@ import app.isctcompanion.features.pastexams.ExamRequestScreen
 import app.isctcompanion.features.pastexams.ExamSubjectEntry
 import app.isctcompanion.features.pastexams.ExamSubjectScreen
 import app.isctcompanion.features.pastexams.PastExamsScreen
+import app.isctcompanion.features.reviews.CourseInfoScreen
+import app.isctcompanion.features.reviews.MyReviewsScreen
+import app.isctcompanion.features.reviews.ReviewFormScreen
+import app.isctcompanion.features.reviews.ReviewSubjectScreen
+import app.isctcompanion.features.reviews.ReviewTakenScreen
 import app.isctcompanion.features.map.CampusMapScreen
 import app.isctcompanion.features.settings.SETTINGS_PAGE_ROUTE
 import app.isctcompanion.features.settings.SettingsPage
@@ -254,6 +259,27 @@ class Navigator(private val controller: NavHostController) {
             "course-archive?course=${Uri.encode(courseId)}&source=${Uri.encode(source)}&title=${Uri.encode(title)}",
         )
 
+    /** A subject's reviews, from a course (Core finds its subject and class)
+     * or from the list by subject. */
+    fun openReviewSubject(subject: String? = null, courseId: String? = null) =
+        controller.navigate("reviews/subject?subject=${Uri.encode(subject.orEmpty())}&course=${Uri.encode(courseId.orEmpty())}")
+
+    /** The review form for a subject, or for a course's subject. */
+    fun openReviewForm(subject: String? = null, courseId: String? = null) =
+        controller.navigate("reviews/form?subject=${Uri.encode(subject.orEmpty())}&course=${Uri.encode(courseId.orEmpty())}")
+
+    /** "Review my courses": every course taken, in one list. */
+    fun openReviewTaken() = controller.navigate("reviews/taken")
+
+    /** The person's own reviews, behind the phone's owner check. */
+    fun openMyReviews() = controller.navigate("reviews/mine") { launchSingleTop = true }
+
+    /** Settings → Anonymous identity. */
+    fun openIdentity() {
+        openTab("tab/settings")
+        controller.navigate(settingsPageRoute(SettingsPage.Identity)) { launchSingleTop = true }
+    }
+
     /** A past-exam document, full screen. */
     fun openExamDocument(id: String) = controller.navigate("past-exams/document/${Uri.encode(id)}")
 
@@ -301,7 +327,8 @@ private enum class AppTab(
     Timetable("tab/timetable", "timetable", "common.timetable", Icons.Rounded.GridView),
     Lectures("tab/lectures", "lectures", "common.courses", Icons.AutoMirrored.Rounded.LibraryBooks, wideOnly = true),
     Web("tab/web", "web", "common.web", Icons.Rounded.Language),
-    PastExams("tab/past-exams", "past-exams", "examShare.title", Icons.Rounded.FileCopy),
+    // Course reviews and past exams share the tab (`CourseInfoScreen`).
+    PastExams("tab/past-exams", "past-exams", "courseInfo.title", Icons.Rounded.FileCopy),
     Settings("tab/settings", "settings", "common.settings", Icons.Rounded.Settings),
 }
 
@@ -486,7 +513,7 @@ private fun Tabs(widgetLink: String?, consumed: () -> Unit) {
                 tab(AppTab.Timetable) { TimetableScreen() }
                 tab(AppTab.Lectures) { LecturesScreen() }
                 tab(AppTab.Web) { WebTabScreen() }
-                tab(AppTab.PastExams) { PastExamsScreen() }
+                tab(AppTab.PastExams) { CourseInfoScreen() }
                 tab(AppTab.Settings, {
                     destination(SETTINGS_PAGE_ROUTE, listOf(navArgument("page") { type = NavType.StringType })) {
                         SettingsPageScreen(it.arguments?.getString("page").orEmpty())
@@ -538,6 +565,29 @@ private fun Tabs(widgetLink: String?, consumed: () -> Unit) {
                         arguments?.getString("title").orEmpty(),
                     )
                 }
+                destination(
+                    "reviews/subject?subject={subject}&course={course}",
+                    listOf("subject", "course").map { name ->
+                        navArgument(name) { type = NavType.StringType; defaultValue = "" }
+                    },
+                ) {
+                    val subject = it.arguments?.getString("subject")?.ifEmpty { null }
+                    val courseId = it.arguments?.getString("course")?.ifEmpty { null }
+                    ReviewSubjectScreen(subject, courseId)
+                }
+                destination(
+                    "reviews/form?subject={subject}&course={course}",
+                    listOf("subject", "course").map { name ->
+                        navArgument(name) { type = NavType.StringType; defaultValue = "" }
+                    },
+                ) {
+                    ReviewFormScreen(
+                        it.arguments?.getString("subject")?.ifEmpty { null },
+                        it.arguments?.getString("course")?.ifEmpty { null },
+                    )
+                }
+                destination("reviews/taken") { ReviewTakenScreen() }
+                destination("reviews/mine") { MyReviewsScreen() }
                 destination("past-exams/document/{id}", listOf(navArgument("id") { type = NavType.StringType })) {
                     ExamDocumentScreen(it.arguments?.getString("id").orEmpty())
                 }

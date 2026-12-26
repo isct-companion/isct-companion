@@ -9,6 +9,7 @@ use app_rules::{
     finder::{
         page, validate, FinderCatalog, FinderPage, FinderPersonal, FinderRequest, FINDER_READS,
     },
+    reviews::ReviewFile,
     rooms::Rooms,
     text::locale::ContentLanguage,
     views::query::{WorkspaceQuery, WorkspaceQueryResult},
@@ -68,13 +69,14 @@ impl FinderCache {
         &self,
         store: &DataStore,
         request: FinderRequest,
+        reviews: Option<&ReviewFile>,
     ) -> Result<FinderPage, ReadModelError> {
         let seq = store.commit_seq();
         // Only what a page reads besides the catalog; cached, so each
         // keystroke reads the same view.
         let fields = loaded_fields(FINDER_READS.iter().copied());
         let (workspace, _, content_revision) = store.view(&fields)?;
-        let mut page = self.page(store, &workspace, &content_revision, request)?;
+        let mut page = self.page(store, &workspace, &content_revision, request, reviews)?;
         page.seq = seq;
         Ok(page)
     }
@@ -110,6 +112,7 @@ impl FinderCache {
                 offset: 0,
                 limit: 0,
             },
+            None,
         )?;
         Ok(())
     }
@@ -120,11 +123,18 @@ impl FinderCache {
         workspace: &Value,
         content_revision: &str,
         request: FinderRequest,
+        reviews: Option<&ReviewFile>,
     ) -> Result<FinderPage, FinderError> {
         validate(&request)?;
         let (catalog_version, catalog) = self.catalog(store, request.year, workspace)?;
         let personal = self.personal(&catalog, workspace, content_revision, &request)?;
-        Ok(page(&catalog, &personal, request, (catalog_version, content_revision))?)
+        Ok(page(
+            &catalog,
+            &personal,
+            request,
+            (catalog_version, content_revision),
+            reviews,
+        )?)
     }
     fn catalog(
         &self,
@@ -216,7 +226,7 @@ pub(crate) fn finder_page(
         &Rooms::new(Arc::default(), ContentLanguage::of(workspace)),
     );
     let personal = FinderPersonal::new(workspace, &catalog, &request.term)?;
-    Ok(page(&catalog, &personal, request, (0, ""))?)
+    Ok(page(&catalog, &personal, request, (0, ""), None)?)
 }
 
 #[cfg(test)]

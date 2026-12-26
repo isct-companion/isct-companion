@@ -1,0 +1,221 @@
+import { useEffect, useState } from "react";
+import { MessageSquareText } from "lucide-react";
+import {
+  Alert,
+  Button,
+  EmptyState,
+  Group,
+  Skeleton,
+  Tag,
+  Text,
+} from "../../components/ui";
+import { confirmAction } from "../../components/confirm";
+import { lookup, t, type MessageKey } from "../../i18n";
+import type { MyReview, MyReviews as Mine } from "../../generated/persistence";
+import { RemovableTag } from "./RemovableTag";
+import { ReviewFormDialog, type FormTarget } from "./ReviewFormDialog";
+import { reasonLabel, reviewCall, tagLabel } from "./reviews";
+import "./course-reviews.css";
+
+/** The states a review shows, in Core's words. */
+const states = (review: MyReview): MessageKey[] => {
+  const shown: MessageKey[] = [];
+  if (review.refused) shown.push("courseReviews.state.refused");
+  else if (review.unsent) shown.push("courseReviews.state.unsent");
+  if (review.waiting) shown.push("courseReviews.state.waiting");
+  if (review.textState !== "none") {
+    const key = `courseReviews.state.${review.textState}` as const;
+    if (!shown.includes(key)) shown.push(key);
+  }
+  return shown;
+};
+
+/** The person's own reviews, after the device's owner check (Core runs it):
+ * their state, what was sent back, the tags a model added, edit and delete.
+ * Shown in Settings and from the review list. */
+export function MyReviews({
+  generation = 0,
+  ready,
+  openSettings,
+  changed,
+}: {
+  generation?: number;
+  ready?: boolean;
+  openSettings: () => void;
+  /** A review was sent again or deleted. */
+  changed?: () => void;
+}) {
+  const [mine, setMine] = useState<Mine>();
+  const [asked, setAsked] = useState(false);
+  const [form, setForm] = useState<FormTarget>();
+  const [busy, setBusy] = useState<string>();
+  const load = async () => {
+    setAsked(false);
+    const answer = await reviewCall({ kind: "mine" });
+    setAsked(true);
+    if (answer?.kind === "mine") setMine(answer.mine);
+  };
+  useEffect(() => {
+    void load();
+  }, [generation]);
+  const after = () => {
+    changed?.();
+    void load();
+  };
+  const dropTag = async (review: MyReview, tag: string) => {
+    const { subject } = review.draft;
+    setBusy(`${subject}:${tag}`);
+    const answer = await reviewCall({ kind: "dropAiTag", subject, tag });
+    setBusy(undefined);
+    if (answer) after();
+  };
+  const remove = async (review: MyReview) => {
+    if (
+      !(await confirmAction(
+        t("courseReviews.deleteConfirm"),
+        t("courseReviews.delete"),
+        {
+          title: review.title,
+        },
+      ))
+    )
+      return;
+    setBusy(review.draft.subject);
+    const answer = await reviewCall({
+      kind: "delete",
+      subject: review.draft.subject,
+    });
+    setBusy(undefined);
+    if (answer) after();
+  };
+  if (!mine)
+    return asked ? (
+      // The owner check was turned down or failed: ask again on request.
+      <EmptyState
+        icon={MessageSquareText}
+        action={
+          <Button variant="default" onClick={() => void load()}>
+            {t("common.retry")}
+          </Button>
+        }
+      >
+        {t("courseReviews.mine")}
+      </EmptyState>
+    ) : (
+      <Skeleton count={4} />
+    );
+  return (
+    <div className="reviewMine">
+      <header className="reviewHeader">
+        <h2>{t("courseReviews.mine")}</h2>
+      </header>
+      {mine.offline && (
+        <Alert tone="warn">{t("courseReviews.mineOffline")}</Alert>
+      )}
+      {mine.suspendedUntil && (
+        <Alert tone="danger">
+          {mine.suspendedUntil === "forever"
+            ? t("courseReviews.suspendedForever")
+            : t("courseReviews.suspendedUntil", {
+                until: mine.suspendedUntil,
+              })}
+        </Alert>
+      )}
+      {mine.warning && (
+        <Alert tone="warn">
+          {t("courseReviews.warning", { reason: reasonLabel(mine.warning) })}
+        </Alert>
+      )}
+      {!mine.reviews.length && (
+        <Text c="dimmed">{t("courseReviews.none")}</Text>
+      )}
+      <ul className="reviewMineList">
+        {mine.reviews.map((review) => (
+          <li key={review.draft.subject}>
+            <Group gap="space-3" align="center" wrap="wrap">
+              <b>{review.title}</b>
+              {states(review).map((key) => (
+                <Tag
+                  key={key}
+                  tone={
+                    key === "courseReviews.state.returned" ||
+                    key === "courseReviews.state.refused"
+                      ? "danger"
+                      : key === "courseReviews.state.public"
+                        ? "ok"
+                        : "neutral"
+                  }
+                >
+                  {t(key)}
+                </Tag>
+              ))}
+            </Group>
+            {review.refused && (
+              <Text size="sm" c="red">
+                {lookup(`error.${review.refused}`) ?? review.refused}
+              </Text>
+            )}
+            {review.reason && (
+              <Text size="sm" c="red">
+                {reasonLabel(review.reason)}
+              </Text>
+            )}
+            {review.aiTags.length > 0 && (
+              <Group gap="space-2" align="center" wrap="wrap">
+                <Text size="xs" c="dimmed">
+                  {t("courseReviews.aiTags")}
+                </Text>
+                {review.aiTags.map((tag) => (
+                  <RemovableTag
+                    key={tag}
+                    label={tagLabel(tag)}
+                    removeLabel={t("courseReviews.removeAiTag")}
+                    disabled={!!busy}
+                    remove={() => void dropTag(review, tag)}
+                  />
+                ))}
+              </Group>
+            )}
+            <Group gap="space-2">
+              <Button
+                variant="subtle"
+                size="compact-sm"
+                disabled={!!busy}
+                onClick={() =>
+                  setForm({
+                    subject: review.draft.subject,
+                    courseId: null,
+                  })
+                }
+              >
+                {t("courseReviews.edit")}
+              </Button>
+              <Button
+                variant="subtle"
+                size="compact-sm"
+                color="red"
+                loading={busy === review.draft.subject}
+                disabled={!!busy}
+                onClick={() => void remove(review)}
+              >
+                {t("courseReviews.delete")}
+              </Button>
+            </Group>
+          </li>
+        ))}
+      </ul>
+      {form && (
+        <ReviewFormDialog
+          target={form}
+          ready={ready}
+          openSettings={openSettings}
+          close={() => setForm(undefined)}
+          changed={() => {
+            setForm(undefined);
+            after();
+          }}
+        />
+      )}
+    </div>
+  );
+}

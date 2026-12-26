@@ -36,6 +36,10 @@ import {
   type CloudSyncBridge,
 } from "./desktop-bridge/cloud-sync";
 import {
+  courseReviewsCommands,
+  type CourseReviewsBridge,
+} from "./desktop-bridge/course-reviews";
+import {
   pastExamsCommands,
   type PastExamsBridge,
 } from "./desktop-bridge/past-exams";
@@ -251,6 +255,7 @@ export type ApplicationLogSnapshot = {
 export interface DesktopBridge
   extends
     PastExamsBridge,
+    CourseReviewsBridge,
     SchoolSessionBridge,
     SchoolWebBridge,
     CampusToolsBridge,
@@ -387,6 +392,7 @@ export function createTauriDesktopBridge(
     finderQuery: (request) => result("finder_query", { request }),
     prepareFinder: () => invokeCommand<void>("prepare_finder"),
     ...pastExamsCommands(commands, listen),
+    ...courseReviewsCommands(commands),
     scheduleQuery: (queries) => result("schedule_query", { queries }),
     getRuntimeCapabilities: () => result("runtime_capabilities"),
     openExternal: async (url) => {

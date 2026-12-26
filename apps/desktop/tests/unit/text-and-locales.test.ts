@@ -19,7 +19,9 @@ const KEY_SHAPE = /^[a-z][A-Za-z0-9]*(\.[A-Za-z0-9-]+)+$/;
  * show `error.<code>`; every shell reads Core's sync label keys with `lookup`;
  * a campus map amenity is named after the key Core gives it; past-exam labels
  * are named after the API word Core passes on (role, occasion, report reason,
- * request status, and an upload's provenance and answer source). */
+ * request status, and an upload's provenance and answer source); course
+ * review labels after the tag id, question, grade band, report kind, unit,
+ * sort and report reason Core passes on. */
 const KEYS_BUILT_AT_RUNTIME = [
   "error.",
   "sync.run.",
@@ -30,6 +32,15 @@ const KEYS_BUILT_AT_RUNTIME = [
   "examShare.role.",
   "examShare.reason.",
   "examShare.upload.",
+  "courseReviews.tag.",
+  "courseReviews.row.",
+  "courseReviews.reason.",
+  "courseReviews.band.",
+  "courseReviews.report.",
+  "courseReviews.unit.",
+  "courseReviews.state.",
+  "courseReviews.filter.",
+  "courseReviews.sort.",
 ];
 
 /** Dotted strings in the sources that look like keys but are not: Core's

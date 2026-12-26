@@ -28,6 +28,7 @@ pub use campus_wifi::{
     WifiReply,
 };
 mod clock;
+mod course_reviews;
 mod credential_import;
 mod diagnostics;
 mod error;

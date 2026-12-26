@@ -41,7 +41,7 @@ import { saveVpnOnDemand } from "../store/vpn-settings";
 import { vpnNoticeText } from "../lib/vpn-text";
 import { About } from "../pages/about/AboutPage";
 import { Tools } from "../pages/tools/ToolsPage";
-import { PastExams } from "../pages/past-exams/PastExamsPage";
+import { CourseInfo } from "../pages/course-reviews/CourseInfoPage";
 import { useEffect, useState } from "react";
 import { workspaceActions, workspaceStore } from "../store/workspace";
 import { useWorkspace } from "../store/useWorkspace";
@@ -210,7 +210,7 @@ export function WorkspaceApp() {
     lectures: t("common.lectures"),
     web: t("common.web"),
     tools: t("common.tools"),
-    pastExams: t("examShare.title"),
+    pastExams: t("courseInfo.title"),
     settings: t("common.settings"),
     about: t("settings.main.about"),
   };
@@ -239,6 +239,12 @@ export function WorkspaceApp() {
   const openPastExams = desktopBridge?.examShare
     ? (courseId: string) =>
         void navigate(paths.pastExams(courseId), {
+          state: { pastExamsShortcut: true },
+        })
+    : undefined;
+  const openCourseReviews = desktopBridge?.courseReviews
+    ? (courseId: string) =>
+        void navigate(paths.courseReviews(courseId), {
           state: { pastExamsShortcut: true },
         })
     : undefined;
@@ -274,6 +280,7 @@ export function WorkspaceApp() {
       canSync={canSync}
       openWeb={openWeb}
       openPastExams={openPastExams}
+      openCourseReviews={openCourseReviews}
       openLecture={openLecture}
       academicIntentOrThrow={academicIntentOrThrow}
     />
@@ -295,6 +302,7 @@ export function WorkspaceApp() {
       openLecture={openLecture}
       openAccounts={openAccounts}
       openPastExams={openPastExams}
+      openCourseReviews={openCourseReviews}
       openWeb={(url) => openWeb(url, "lectures")}
       schoolWebAvailable={nativeCapabilities?.schoolWeb === true}
       canSync={canSync}
@@ -438,9 +446,9 @@ export function WorkspaceApp() {
         {keep("tools", toolsPage)}
         {keep(
           "pastExams",
-          <PastExams
+          <CourseInfo
             key={kept.pastExamCourse?.key}
-            courseId={kept.pastExamCourse?.courseId}
+            entry={kept.pastExamCourse ?? undefined}
             active={page === "pastExams"}
           />,
         )}

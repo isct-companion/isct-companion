@@ -197,6 +197,7 @@ impl FinderPersonal {
                 .filter(|result| result.status != CourseEligibilityStatus::Allowed)
                 .cloned(),
             recommended: recommendation(&self.recommended, code).cloned(),
+            reviews: Vec::new(),
         }
     }
 }

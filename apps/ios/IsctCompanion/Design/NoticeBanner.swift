@@ -46,6 +46,18 @@ struct ProblemBanner: View {
     }
 }
 
+extension View {
+    /// A page's failure over its content, until another attempt or dismissal.
+    func pageProblem(_ problem: String?, dismiss: @escaping () -> Void) -> some View {
+        safeAreaInset(edge: .top, spacing: 0) {
+            if let problem {
+                ProblemBanner(text: problem, dismiss: dismiss)
+                    .padding(.horizontal, Theme.gutter)
+            }
+        }
+    }
+}
+
 struct AnnouncementBanners: View {
     @Environment(AppModel.self) private var model
     let items: [AnnouncementView]

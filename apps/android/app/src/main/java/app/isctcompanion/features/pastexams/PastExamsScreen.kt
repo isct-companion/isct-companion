@@ -197,10 +197,11 @@ internal fun ExamPage(
  * ScienceTokyoExam: this quarter's courses (or a search), requests and the
  * person's own documents, each a list that opens its course, request or
  * document as a destination of its own. Core decides everything shown here.
+ * In the Course Info tab, [switch] leads the page and names it the tab.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PastExamsScreen(onBack: (() -> Unit)? = null) {
+fun PastExamsScreen(onBack: (() -> Unit)? = null, switch: (@Composable () -> Unit)? = null) {
     val model = LocalModel.current
     val navigator = LocalNavigator.current
     val links = rememberExamLinks()
@@ -222,7 +223,7 @@ fun PastExamsScreen(onBack: (() -> Unit)? = null) {
 
     ExamPage(
         calls,
-        t("examShare.title"),
+        t(if (switch != null) "courseInfo.title" else "examShare.title"),
         navigationIcon = {
             if (onBack != null) BackButton(onBack)
         },
@@ -242,6 +243,9 @@ fun PastExamsScreen(onBack: (() -> Unit)? = null) {
         // The account, then the shown list, as returning to the page reads them.
         onRefresh = { reload(); pulls++ },
     ) {
+        Column(Modifier.fillMaxSize()) {
+        switch?.invoke()
+        Box(Modifier.weight(1f)) {
         when (account?.status) {
             ExamAccountStatus.CONNECTED -> Column(Modifier.fillMaxSize()) {
                 // An upload the site may have half-taken waits for recovery.
@@ -281,6 +285,8 @@ fun PastExamsScreen(onBack: (() -> Unit)? = null) {
             }
             null -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
             else -> AccountGate(calls, site) { reload(it) }
+        }
+        }
         }
     }
 }

@@ -134,20 +134,17 @@ final class ExamPage {
 extension View {
     /// A failure stays with the operation's page until another attempt or dismissal.
     func examPageFeedback(_ page: ExamPage) -> some View {
-        safeAreaInset(edge: .top, spacing: 0) {
-            if let problem = page.problem {
-                ProblemBanner(text: problem, dismiss: { page.problem = nil })
-                    .padding(.horizontal, Theme.gutter)
-            }
-        }
+        pageProblem(page.problem) { page.problem = nil }
     }
 }
 
 /// ScienceTokyoExam: this quarter's courses (or a search), requests and the
 /// person's own documents, each a list that pushes its subject, request or
-/// document. Opened from a course, it is that course's subject.
+/// document. Opened from a course, it is that course's subject; in the
+/// 授業情報 tab, `section` is the tab's Reviews / Past exams switch.
 struct PastExamsScreen: View {
     let courseId: String?
+    var section: Binding<CourseInfoSection>?
     @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.push) private var push
@@ -163,7 +160,10 @@ struct PastExamsScreen: View {
     @State private var coursesRetry = 0
     @State private var uploadEntry: ExamUploadEntry?
 
-    init(courseId: String? = nil) { self.courseId = courseId }
+    init(courseId: String? = nil, section: Binding<CourseInfoSection>? = nil) {
+        self.courseId = courseId
+        self.section = section
+    }
 
     private var account: ExamAccount? { model.examAccount }
 
@@ -218,7 +218,7 @@ struct PastExamsScreen: View {
         }
         .frame(maxHeight: .infinity)
         .background(Theme.bg)
-        .modifier(PastExamsTitle(root: courseId == nil, web: webUrl))
+        .modifier(PastExamsTitle(section: courseId == nil ? section : nil, web: webUrl))
         .task(id: CoursesRead(revision: model.contentRevision, retry: coursesRetry)) {
             guard courseId == nil else { return }
             coursesFailed = false
@@ -705,27 +705,25 @@ func examName(_ exam: ExamDocument) -> String {
     return fields.isEmpty ? exam.fileName : fields.joined(separator: " · ")
 }
 
-/// The 過去問 tab's title sits at the content's gutter, as the other tabs'
-/// do, with the site's page beside it; opened from a course it is a pushed
-/// page with the bar's title.
+/// In the 授業情報 tab the title and its switch sit at the content's gutter,
+/// as the other tabs' do, with the site's page beside them; opened from a
+/// course it is a pushed page with the bar's title.
 private struct PastExamsTitle: ViewModifier {
-    let root: Bool
+    let section: Binding<CourseInfoSection>?
     let web: URL?
 
     func body(content: Content) -> some View {
-        if root {
-            VStack(spacing: 0) {
-                PageHeader(title: t("examShare.title")) {
-                    if let web {
-                        ExamLinkButton(url: web) {
-                            Image(systemName: "safari").font(.title3)
-                        }
-                        .accessibilityLabel(t("examShare.openOnWeb"))
-                    }
-                }
+        if let section {
+            CourseInfoPage(section: section) {
                 content
+            } trailing: {
+                if let web {
+                    ExamLinkButton(url: web) {
+                        Image(systemName: "safari").font(.title3)
+                    }
+                    .accessibilityLabel(t("examShare.openOnWeb"))
+                }
             }
-            .toolbar(.hidden, for: .navigationBar)
         } else {
             content
                 .navigationTitle(t("examShare.title"))

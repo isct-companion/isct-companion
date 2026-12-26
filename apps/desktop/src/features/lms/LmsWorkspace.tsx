@@ -72,6 +72,7 @@ export function LmsWorkspaceBody({
   editLessons,
   headerStart,
   openPastExams,
+  openCourseReviews,
   restoreTimetable,
   openWeb,
   openAccounts,
@@ -83,6 +84,7 @@ export function LmsWorkspaceBody({
   schoolWebAvailable: boolean;
   headerStart?: ReactNode;
   openPastExams?: () => void;
+  openCourseReviews?: () => void;
   restoreTimetable?: () => void;
   /** Opens a school page on the Web page. */
   openWeb?: (url: string) => void;
@@ -362,6 +364,7 @@ export function LmsWorkspaceBody({
               aligning={aligning}
               alignDates={edits && (() => setAligning(true))}
               openPastExams={openPastExams}
+              openCourseReviews={openCourseReviews}
               restoreTimetable={restoreTimetable}
               progress={progress}
               refresh={refresh}

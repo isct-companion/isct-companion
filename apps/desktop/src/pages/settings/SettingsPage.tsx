@@ -30,6 +30,7 @@ import { DataUpdatesSettings } from "./DataUpdatesSettings";
 import { DeveloperSettings, useDeveloperMode } from "./DeveloperSettings";
 import { DiagnosticsSettings } from "./DiagnosticsSettings";
 import { FilesSettings } from "./FilesSettings";
+import { IdentitySettings, MyReviewsSettings } from "./IdentitySettings";
 import { NotificationSettings } from "./NotificationSettings";
 import { SchoolAccounts } from "./SchoolAccounts";
 import { SiteStylesSettings } from "./SiteStylesSettings";
@@ -259,6 +260,10 @@ function SettingsBody({
         notify={notify}
         back={() => open("backup")}
       />
+    ) : current === "identity" ? (
+      <IdentitySettings openMine={() => open("my-reviews")} />
+    ) : current === "my-reviews" ? (
+      <MyReviewsSettings back={() => open("identity")} />
     ) : current === "sources" || current === "automation" ? (
       <DataUpdatesSettings
         data={data}

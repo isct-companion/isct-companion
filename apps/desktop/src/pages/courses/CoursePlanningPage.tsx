@@ -44,6 +44,7 @@ export function CoursePlanningPage({
   canSync,
   openWeb,
   openPastExams,
+  openCourseReviews,
   openLecture,
   academicIntentOrThrow,
 }: {
@@ -58,6 +59,7 @@ export function CoursePlanningPage({
   canSync: boolean;
   openWeb: (url: string) => void;
   openPastExams?: (courseId: string) => void;
+  openCourseReviews?: (courseId: string) => void;
   openLecture: (
     courseId: string,
     context?: Omit<CourseEntry, "courseId" | "request">,
@@ -302,6 +304,9 @@ export function CoursePlanningPage({
               openWeb={(url) => openWeb(url)}
               openPastExams={
                 openPastExams && (() => openPastExams(panelCourse.id))
+              }
+              openCourseReviews={
+                openCourseReviews && (() => openCourseReviews(panelCourse.id))
               }
               openLecture={() =>
                 openLecture(panelCourse.id, { term: panelCourse.termId })

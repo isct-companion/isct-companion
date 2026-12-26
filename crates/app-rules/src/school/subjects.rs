@@ -66,6 +66,14 @@ impl SubjectIndex {
         self.subject_of.get(code).map(String::as_str)
     }
 
+    /// Every code a subject is printed under.
+    pub fn codes(&self, subject: &str) -> &[String] {
+        self.codes_of
+            .get(subject)
+            .map(Vec::as_slice)
+            .unwrap_or_default()
+    }
+
     /// Every code of the subject `code` belongs to, `code` included; just
     /// `code` when the registry does not list it.
     pub fn same_subject<'a>(&'a self, code: &'a str) -> Vec<&'a str> {

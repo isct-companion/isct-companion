@@ -64,7 +64,10 @@ After installing, sign in to your school accounts in Settings and refresh.
 
 ## Privacy
 
-- **No server, no account.** Your data lives on your device and is never sent to us.
+- **No server for your data, no account.** Your data lives on your device and is
+  never sent to us. Course reviews are optional: if you take part, they are
+  written under an anonymous identity on our review service, which does not
+  know who you are ([privacy policy](docs/legal/PRIVACY.md)).
 - **No tracking.** No usage statistics, crash reports or ads.
 - **Passwords kept by your OS.** School accounts and your Matrix card are stored
   only in the system vault, such as the Keychain. The Matrix card is read by a

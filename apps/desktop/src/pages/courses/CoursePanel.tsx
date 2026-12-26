@@ -124,6 +124,7 @@ export function CoursePanel({
   openWeb,
   openLecture,
   openPastExams,
+  openCourseReviews,
   conflicts = [],
   conflictRemoval,
   openCourse,
@@ -142,6 +143,8 @@ export function CoursePanel({
   /** Opens the course in Lectures, where its materials and work live. */
   openLecture: () => void;
   openPastExams?: () => void;
+  /** Opens Course Info's reviews of this course. */
+  openCourseReviews?: () => void;
   /** This course's clashes on the quarter template, from Core. */
   conflicts?: CourseConflict[];
   /** Takes a clashing course off the timetable; none for one only the school
@@ -334,6 +337,11 @@ export function CoursePanel({
         {openPastExams && (
           <Button size="xs" variant="light" onClick={openPastExams}>
             {t("examShare.openCourse")}
+          </Button>
+        )}
+        {openCourseReviews && (
+          <Button size="xs" variant="light" onClick={openCourseReviews}>
+            {t("courseInfo.reviews")}
           </Button>
         )}
         {detail?.lmsUrl && (

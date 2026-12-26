@@ -86,6 +86,13 @@ data-encoding = "2"
 futures-util = "0.3"
 schemars = { version = "1.2", optional = true, features = ["chrono04"] }
 semver = "1"
+# The anonymous identity (`identity`): RFC 9474 blind signatures for the pen's
+# certificate, the recovery phrase in BIP-39 English words and its QR code,
+# and the keys derived from its secret.
+blind-rsa-signatures = "0.19"
+bip39 = { version = "2", default-features = false, features = ["std"] }
+qrcode = { version = "0.14", default-features = false, features = ["svg"] }
+ring = "0.17"
 
 [build-dependencies]
 # Switches on the tests over captures kept outside the repository.

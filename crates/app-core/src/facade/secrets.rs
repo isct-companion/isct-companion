@@ -19,6 +19,14 @@ impl Core {
     /// The saved secret in plain text, behind the device check. It is read
     /// only once that passed, so a sign-out meanwhile leaves nothing to show.
     pub async fn read_saved_secret(&self, secret: SavedSecret) -> Result<String, SavedSecretError> {
+        if matches!(secret, SavedSecret::IdentityPhrase | SavedSecret::IdentityQr) {
+            self.owner_gate.pass().await?;
+            let identity = &self.anonymous()?.identity;
+            return Ok(match secret {
+                SavedSecret::IdentityQr => identity.phrase_qr()?,
+                _ => identity.phrase()?,
+            });
+        }
         saved_secrets::reveal(&self.owner_gate, secret, self.auth.clone(), self.sessions.clone())
             .await
     }

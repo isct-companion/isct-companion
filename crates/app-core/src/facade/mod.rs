@@ -8,6 +8,7 @@ mod exams;
 mod reads;
 mod relay;
 mod resets;
+mod reviews;
 mod school;
 mod secrets;
 mod wiring;
@@ -46,6 +47,8 @@ use std::sync::{Arc, Mutex};
 #[cfg(not(feature = "demo"))]
 type ExamShareSlot = Arc<std::sync::OnceLock<Arc<crate::exam_share::ExamShare>>>;
 
+pub(crate) type AnonymousSlot = Arc<std::sync::OnceLock<Arc<crate::course_reviews::Anonymous>>>;
+
 pub struct Core {
     pub store: DataStore,
     pub runtime: Arc<CoreRuntime>,
@@ -76,6 +79,9 @@ pub struct Core {
     /// maintenance cleans its file cache.
     #[cfg(not(feature = "demo"))]
     exam_share: ExamShareSlot,
+    /// The anonymous identity and course reviews once a shell opened them
+    /// (`Core::open_course_reviews`).
+    anonymous: AnonymousSlot,
     school_browser: Mutex<Option<SchoolBrowserEngine>>,
     hand_in_uploads: Arc<app_school::moodle::HandInUploads>,
     /// The shell's device check in front of saved secrets.

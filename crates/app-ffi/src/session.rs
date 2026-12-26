@@ -720,7 +720,11 @@ async fn initialize(
     #[cfg(all(not(feature = "demo"), target_os = "ios"))]
     let exam_sign_in = crate::exam_share::sign_in(web_auth.clone(), ios_google_client_id.clone());
     #[cfg(all(not(feature = "demo"), not(target_os = "ios")))]
-    let exam_sign_in = crate::exam_share::sign_in(browser_opener);
+    let exam_sign_in = crate::exam_share::sign_in(browser_opener.clone());
+    #[cfg(target_os = "ios")]
+    let identity_sign_in = crate::course_reviews::sign_in(web_auth.clone());
+    #[cfg(not(target_os = "ios"))]
+    let identity_sign_in = crate::course_reviews::sign_in(browser_opener.clone());
     #[cfg(target_os = "ios")]
     let drive = {
         let _ = (browser_opener, drive_tokens);
@@ -751,6 +755,7 @@ async fn initialize(
     let store_drive = drive.clone();
     #[cfg(not(feature = "demo"))]
     let exam_vault = Arc::new(crate::ports::Vault(vault.clone()));
+    let identity_vault = Arc::new(crate::ports::Vault(vault.clone()));
     let credential_vault = crate::ports::Vault(vault.clone());
     let (store, auth, sync) = tokio::task::spawn_blocking(move || {
         let (store, _) = DataStore::initialize_dir(data.clone())?;
@@ -799,6 +804,7 @@ async fn initialize(
     let core = Arc::new(Core::with_events(store, auth, events.clone()));
     #[cfg(not(feature = "demo"))]
     core.open_exam_share(exam_vault, exam_sign_in, config.app_version.clone());
+    core.open_course_reviews(identity_vault, identity_sign_in);
     if let Some(web_cookies) = web_cookies {
         core.attach_web_cookies(Arc::new(crate::ports::WebCookies(web_cookies)));
     }

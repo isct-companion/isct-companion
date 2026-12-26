@@ -86,6 +86,8 @@ from_coded!(
     app_core::sync::ReferenceError,
     app_core::cloud::CloudSyncError,
     app_core::reset::ResetError,
+    app_core::identity::IdentityError,
+    app_core::course_reviews::ReviewError,
 );
 
 #[cfg(feature = "campus-map")]

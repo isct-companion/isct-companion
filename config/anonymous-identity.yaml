@@ -1,0 +1,17 @@
+# Public values every build pins for the anonymous identity. None is secret:
+# client IDs appear in every authorization URL, and the signing keys are the
+# public halves the app checks certificates with.
+#
+# The identity signs in through a Google Cloud project of its own, never the
+# one in oauth-clients.yaml. Empty values build an app whose Settings shows
+# the identity as unavailable.
+google:
+  desktop: ""
+  # Google requires the Desktop client's secret in token requests; it ships
+  # inside the app like the cloud-sync client's.
+  desktop-secret: ""
+  ios: ""
+# Every key that ever signed pens, oldest first; the last signs new pens.
+# spki: the public key as WebCrypto and OpenSSL export it (rsaEncryption),
+# in base64url. Never remove a key that signed pens still in use.
+signing-keys: []

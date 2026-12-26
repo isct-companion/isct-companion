@@ -1,0 +1,198 @@
+package app.isctcompanion.features.reviews
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import app.isctcompanion.LocalNavigator
+import app.isctcompanion.core.ReviewAction
+import app.isctcompanion.core.ReviewAnswer
+import app.isctcompanion.core.TakenCourse
+import app.isctcompanion.design.ActionButton
+import app.isctcompanion.design.BackButton
+import app.isctcompanion.design.Card
+import app.isctcompanion.design.SectionLabel
+import app.isctcompanion.design.Theme
+import app.isctcompanion.design.t
+import app.isctcompanion.features.pastexams.Loading
+import kotlinx.coroutines.launch
+
+/** A score as typed: digits only, 0–100; null for anything else. */
+internal fun parseScore(text: String): UByte? = text.toIntOrNull()?.takeIf { it in 0..100 }?.toUByte()
+
+/** Whether [text] may stand in the score field: empty, or a score. */
+internal fun scoreTyping(text: String): Boolean = text.isEmpty() || (text.all(Char::isDigit) && parseScore(text) != null)
+
+/** What one row was given inline: an overall answer, a score as typed. */
+private data class QuickAnswer(val tag: String? = null, val score: String = "")
+
+/**
+ * "Review my courses": every course taken, by term. A course not yet
+ * reviewed takes an overall answer and a score in place; the full form is a
+ * tap away. One Send submits every touched row together.
+ */
+@Composable
+fun ReviewTakenScreen() {
+    val navigator = LocalNavigator.current
+    val scope = rememberCoroutineScope()
+    val calls = rememberReviewCalls()
+    var courses by remember { mutableStateOf<List<TakenCourse>?>(null) }
+    var quick by remember { mutableStateOf<List<String>>(emptyList()) }
+    val answers = remember { mutableStateMapOf<String, QuickAnswer>() }
+
+    suspend fun load() {
+        (calls.call(ReviewAction.Taken) as? ReviewAnswer.Taken)?.let {
+            courses = it.courses
+            quick = it.quick
+        }
+    }
+    // Back from the full form, a course may now be reviewed.
+    LifecycleResumeEffect(Unit) {
+        val refresh = scope.launch { load() }
+        onPauseOrDispose { refresh.cancel() }
+    }
+
+    val drafts = courses.orEmpty().mapNotNull { course ->
+        course.subject ?: return@mapNotNull null
+        val answer = answers[course.courseId] ?: return@mapNotNull null
+        val score = parseScore(answer.score)
+        if (answer.tag == null && score == null) return@mapNotNull null
+        course.draft.copy(tags = listOfNotNull(answer.tag), score = score)
+    }
+
+    ReviewPage(calls, t("courseReviews.reviewTaken"), navigationIcon = { BackButton { navigator.back() } }) {
+        val shown = courses
+        when {
+            shown != null -> Column(Modifier.fillMaxSize().imePadding()) {
+                LazyColumn(
+                    Modifier.weight(1f),
+                    contentPadding = PaddingValues(Theme.gutter),
+                    verticalArrangement = Arrangement.spacedBy(Theme.space4),
+                ) {
+                    if (shown.isEmpty()) item { Text(t("examShare.noItems"), color = Theme.colors.muted) }
+                    shown.groupBy { it.term }.forEach { (term, taken) ->
+                        item(key = "term:$term") {
+                            Column(verticalArrangement = Arrangement.spacedBy(Theme.space2)) {
+                                SectionLabel(term)
+                                Card {
+                                    taken.forEachIndexed { index, course ->
+                                        if (index > 0) HorizontalDivider(color = Theme.colors.line, modifier = Modifier.padding(start = Theme.rowX))
+                                        TakenRow(
+                                            course,
+                                            quick,
+                                            answers[course.courseId] ?: QuickAnswer(),
+                                            change = { answers[course.courseId] = it },
+                                            open = { navigator.openReviewForm(subject = course.subject, courseId = course.courseId) },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                ActionButton(
+                    t("courseReviews.submitAll"),
+                    {
+                        scope.launch {
+                            if (calls.call(ReviewAction.Submit(drafts, false)) != null) {
+                                answers.clear()
+                                load()
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth().padding(Theme.gutter),
+                    enabled = !calls.busy && drafts.isNotEmpty(),
+                )
+            }
+            calls.busy -> Loading()
+            else -> Box(Modifier.fillMaxSize(), Alignment.Center) {
+                TextButton(onClick = { scope.launch { load() } }) { Text(t("common.retry")) }
+            }
+        }
+    }
+}
+
+/** One course: its title and teachers, the form behind a button, and for a
+ * course not yet reviewed the overall answer and score in place. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TakenRow(course: TakenCourse, quick: List<String>, answer: QuickAnswer, change: (QuickAnswer) -> Unit, open: () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = Theme.rowX, vertical = Theme.rowY),
+        verticalArrangement = Arrangement.spacedBy(Theme.space3),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Theme.space1)) {
+                Text(course.title, color = Theme.colors.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                val teachers = course.teachers.joinToString(" / ")
+                if (teachers.isNotBlank()) {
+                    Text(teachers, style = MaterialTheme.typography.bodySmall, color = Theme.colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            TextButton(onClick = open) { Text(t(if (course.reviewed) "courseReviews.edit" else "courseReviews.write")) }
+        }
+        // A review sent before is changed in the full form, which keeps its other answers.
+        if (!course.reviewed && course.subject != null) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Theme.space4)) {
+                SingleChoiceSegmentedButtonRow(Modifier.weight(1f)) {
+                    quick.forEachIndexed { index, tag ->
+                        val on = answer.tag == tag
+                        SegmentedButton(
+                            selected = on,
+                            onClick = { change(answer.copy(tag = if (on) null else tag)) },
+                            shape = SegmentedButtonDefaults.itemShape(index, quick.size),
+                            label = { Text(ReviewLabels.tag(tag), maxLines = 1, style = MaterialTheme.typography.labelMedium) },
+                        )
+                    }
+                }
+                OutlinedTextField(
+                    answer.score, { if (scoreTyping(it)) change(answer.copy(score = it)) },
+                    placeholder = { Text("0–100") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    shape = RoundedCornerShape(Theme.radiusControl),
+                    // Three digits and the field's own padding.
+                    modifier = Modifier.width(SCORE_FIELD),
+                )
+            }
+            course.ownScore?.takeIf { answer.score.isEmpty() }?.let { own ->
+                TextButton(onClick = { change(answer.copy(score = own.toString())) }, modifier = Modifier.align(Alignment.End)) {
+                    Text(t("courseReviews.useOwnScore", "score" to own), style = MaterialTheme.typography.labelMedium)
+                }
+            }
+        }
+    }
+}
+
+private val SCORE_FIELD = 88.dp

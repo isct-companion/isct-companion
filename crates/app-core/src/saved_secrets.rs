@@ -10,6 +10,7 @@
 //! the device does not end that: unlocking it takes the same finger, face or
 //! passcode.
 
+use crate::identity::IdentityError;
 use app_infra::{http::BoxFuture, tasks::RuntimeTaskError, vault::SecretError};
 use app_jobs::cloud::credentials;
 use app_rules::error::{Coded, ErrorCode};
@@ -49,6 +50,10 @@ pub enum SavedSecret {
     OtpQr,
     /// The password of the encrypted credential copy in the cloud.
     BackupPassword,
+    /// The anonymous identity's 12 recovery words.
+    IdentityPhrase,
+    /// `IdentityPhrase` as an SVG QR code another device of the person scans.
+    IdentityQr,
 }
 
 impl SavedSecret {
@@ -58,7 +63,7 @@ impl SavedSecret {
                 Some(SchoolAuthProfile::Science)
             }
             Self::TokyoTechPassword | Self::Matrix => Some(SchoolAuthProfile::TokyoTech),
-            Self::BackupPassword => None,
+            Self::BackupPassword | Self::IdentityPhrase | Self::IdentityQr => None,
         }
     }
 }
@@ -140,7 +145,7 @@ impl OwnerGate {
     }
 
     /// Asks the system, unless a check passed within [`CONFIRMED_FOR`].
-    async fn pass(&self) -> Result<(), OwnerCheckError> {
+    pub(crate) async fn pass(&self) -> Result<(), OwnerCheckError> {
         let closings = {
             let state = self.state();
             if state
@@ -182,6 +187,8 @@ pub enum SavedSecretError {
     Vault(#[from] SecretError),
     #[error(transparent)]
     Task(#[from] RuntimeTaskError),
+    #[error(transparent)]
+    Identity(#[from] IdentityError),
     #[error("Nothing is saved to show.")]
     Missing,
 }
@@ -193,6 +200,7 @@ impl Coded for SavedSecretError {
             Self::School(error) => error.code(),
             Self::Vault(error) => error.code(),
             Self::Task(error) => error.code(),
+            Self::Identity(error) => error.code(),
             Self::Missing => ErrorCode::InvalidInput,
         }
     }
@@ -239,6 +247,8 @@ fn read(
         SavedSecret::BackupPassword => {
             credentials::saved_password(auth.vault())?.ok_or(SavedSecretError::Missing)
         }
+        // The identity's own to show (`Core::read_saved_secret`).
+        SavedSecret::IdentityPhrase | SavedSecret::IdentityQr => Err(SavedSecretError::Missing),
     }
 }
 
