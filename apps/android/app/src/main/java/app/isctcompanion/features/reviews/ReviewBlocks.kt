@@ -9,10 +9,18 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ThumbDown
+import androidx.compose.material.icons.outlined.ThumbUp
+import androidx.compose.material.icons.rounded.ThumbDown
+import androidx.compose.material.icons.rounded.ThumbUp
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import app.isctcompanion.core.OpposedRow
 import app.isctcompanion.core.ReviewPeriod
@@ -41,6 +49,17 @@ internal fun PeriodCard(period: ReviewPeriod) {
             period.groups.forEach { Answers(it) }
         }
     }
+}
+
+/** Recommend or not as a thumb, where the words do not fit; filled once
+ * chosen, and TalkBack reads the answer. */
+@Composable
+internal fun ReviewThumb(tag: String, modifier: Modifier = Modifier, selected: Boolean = false, tint: Color = LocalContentColor.current) {
+    val icon = when {
+        tag == "all.recommend" -> if (selected) Icons.Rounded.ThumbUp else Icons.Outlined.ThumbUp
+        else -> if (selected) Icons.Rounded.ThumbDown else Icons.Outlined.ThumbDown
+    }
+    Icon(icon, ReviewLabels.tag(tag), modifier, tint)
 }
 
 /** Few people answered: what stands here may not speak for the class. */

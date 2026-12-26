@@ -171,8 +171,9 @@ private struct BrowseRowView: View {
             Text(row.title).foregroundStyle(Theme.ink)
             let meta = [
                 row.codes.first,
-                row.teachers.isEmpty ? nil : ReviewLabels.teachers(row.teachers),
                 row.people > 0 ? t("courseReviews.people", ["count": Int(row.people)]) : nil,
+                // Last: of many teachers the lines lose the end.
+                row.teachers.isEmpty ? nil : ReviewLabels.teachers(row.teachers),
             ].compactMap { $0 }.joined(separator: " · ")
             if !meta.isEmpty {
                 Text(meta).font(.footnote).foregroundStyle(Theme.muted).lineLimit(2)

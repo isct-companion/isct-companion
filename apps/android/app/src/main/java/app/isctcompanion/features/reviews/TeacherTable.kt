@@ -7,9 +7,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Group
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalTextStyle
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -64,7 +67,7 @@ private fun Head(blocks: List<TeacherBlock>) {
         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.SpaceBetween) {
             blocks.firstNotNullOfOrNull { it.compared.recommend }?.let { row ->
                 listOf(row.left, row.right).forEach {
-                    Text(ReviewLabels.tag(it.tag), style = MaterialTheme.typography.labelSmall, color = Theme.colors.muted)
+                    ReviewThumb(it.tag, Modifier.size(Theme.space8), tint = Theme.colors.muted)
                 }
             }
         }
@@ -86,6 +89,7 @@ private fun TeacherRow(block: TeacherBlock, picked: Boolean, pick: () -> Unit) {
         Row(horizontalArrangement = Arrangement.spacedBy(Theme.space3), verticalAlignment = Alignment.CenterVertically) {
             Text(ReviewLabels.teachers(block.teachers), Modifier.weight(1f), color = Theme.colors.ink)
             if (compared.early) Note(t("courseReviews.early"))
+            Icon(Icons.Outlined.Group, null, Modifier.size(Theme.space7), tint = Theme.colors.muted)
             Text(
                 compared.people.toString(),
                 Modifier.semantics { contentDescription = people },

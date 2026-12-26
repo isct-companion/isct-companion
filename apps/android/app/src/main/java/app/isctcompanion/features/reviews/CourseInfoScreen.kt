@@ -245,8 +245,9 @@ private fun SubjectRow(row: BrowseRow, open: () -> Unit) {
             Text(row.title, color = Theme.colors.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
             val meta = listOfNotNull(
                 row.codes.joinToString(" / ").ifBlank { null },
+                if (row.people > 0u) t("courseReviews.people", "count" to row.people) else null,
+                // Last: of many teachers the lines lose the end.
                 row.teachers.joinToString(" / ").ifBlank { null },
-                t("courseReviews.people", "count" to row.people),
             ).joinToString(" · ")
             Text(meta, style = MaterialTheme.typography.bodySmall, color = Theme.colors.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (row.matchedTeachers.isNotEmpty()) {

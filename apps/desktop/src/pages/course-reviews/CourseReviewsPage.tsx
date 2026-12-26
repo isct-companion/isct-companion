@@ -312,7 +312,6 @@ function SubjectList({
                   current={current?.subject === row.subject}
                   meta={[
                     row.codes.join(" / "),
-                    row.teachers.join(" / "),
                     row.people > 0 &&
                       t("courseReviews.people", { count: row.people }),
                     ...row.tags.map(tagLabel),
@@ -320,6 +319,8 @@ function SubjectList({
                       t("courseReviews.matchedTeachers", {
                         teachers: row.matchedTeachers.join(" / "),
                       }),
+                    // Last: of many teachers the line loses the end.
+                    row.teachers.join(" / "),
                   ]
                     .filter(Boolean)
                     .join(" · ")}

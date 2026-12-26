@@ -103,11 +103,19 @@ button.reviewTeacherRow[aria-pressed="true"] {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.reviewPeople {
+  display: flex;
+  justify-content: end;
+}
 .reviewSides {
   display: flex;
   justify-content: space-between;
   gap: var(--space-3);
   white-space: nowrap;
+}
+
+.reviewThumb {
+  display: inline-flex;
 }
 
 /* Opposite answers around one centre line, which shows past the bar. */

@@ -112,7 +112,11 @@ struct ReviewTakenScreen: View {
                                     if !chosen { draft.tags.append(tag) }
                                 }
                             } label: {
-                                ReviewChip(title: ReviewLabels.tag(tag), selected: chosen)
+                                ReviewThumb(tag: tag, selected: chosen)
+                                    .font(.title3)
+                                    .foregroundStyle(chosen ? Theme.accentInk : Theme.ink)
+                                    .frame(width: 52, height: 44)
+                                    .background(chosen ? Theme.accent : Theme.surface2, in: Capsule())
                             }
                         }
                         ReviewScoreField(score: score)

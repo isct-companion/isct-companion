@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -34,7 +33,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import app.isctcompanion.LocalNavigator
 import app.isctcompanion.core.ReviewAction
@@ -170,25 +168,25 @@ private fun TakenRow(course: TakenCourse, quick: List<String>, answer: QuickAnsw
         // A review sent before is changed in the full form, which keeps its other answers.
         if (!course.reviewed && course.subject != null) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Theme.space4)) {
-                SingleChoiceSegmentedButtonRow(Modifier.weight(1f)) {
+                SingleChoiceSegmentedButtonRow {
                     quick.forEachIndexed { index, tag ->
                         val on = answer.tag == tag
                         SegmentedButton(
                             selected = on,
                             onClick = { change(answer.copy(tag = if (on) null else tag)) },
                             shape = SegmentedButtonDefaults.itemShape(index, quick.size),
-                            label = { Text(ReviewLabels.tag(tag), maxLines = 1, style = MaterialTheme.typography.labelMedium) },
+                            icon = {},
+                            label = { ReviewThumb(tag, selected = on) },
                         )
                     }
                 }
                 OutlinedTextField(
                     answer.score, { if (scoreTyping(it)) change(answer.copy(score = it)) },
-                    placeholder = { Text("0–100") },
+                    placeholder = { Text(t("courseReviews.score"), maxLines = 1) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
                     shape = RoundedCornerShape(Theme.radiusControl),
-                    // Three digits and the field's own padding.
-                    modifier = Modifier.width(SCORE_FIELD),
+                    modifier = Modifier.weight(1f),
                 )
             }
             course.ownScore?.takeIf { answer.score.isEmpty() }?.let { own ->
@@ -199,5 +197,3 @@ private fun TakenRow(course: TakenCourse, quick: List<String>, answer: QuickAnsw
         }
     }
 }
-
-private val SCORE_FIELD = 88.dp

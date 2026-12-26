@@ -146,9 +146,9 @@ private struct ReviewTeacherTable: View {
         HStack(spacing: Theme.space6) {
             HStack {
                 if let row = blocks.compactMap(\.compared.recommend).first {
-                    Text(ReviewLabels.tag(row.left.tag))
+                    ReviewThumb(tag: row.left.tag)
                     Spacer()
-                    Text(ReviewLabels.tag(row.right.tag))
+                    ReviewThumb(tag: row.right.tag)
                 }
             }
             .font(.caption2)
@@ -168,7 +168,12 @@ private struct ReviewTeacherTable: View {
                 if block.compared.early {
                     Text(t("courseReviews.early")).font(.footnote).foregroundStyle(Theme.muted)
                 }
-                Text(verbatim: String(block.compared.people)).monospacedDigit().foregroundStyle(Theme.muted)
+                HStack(spacing: Theme.space1) {
+                    Image(systemName: "person.2").font(.footnote)
+                    Text(verbatim: String(block.compared.people)).monospacedDigit()
+                }
+                .foregroundStyle(Theme.muted)
+                .accessibilityElement()
                     .accessibilityLabel(t("courseReviews.people", ["count": Int(block.compared.people)]))
             }
             HStack(spacing: Theme.space6) {

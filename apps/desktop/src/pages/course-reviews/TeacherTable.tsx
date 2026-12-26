@@ -1,10 +1,12 @@
 import { useState } from "react";
+import { UsersRound } from "lucide-react";
 import { MoreToggle, Tag } from "../../components/ui";
 import { t } from "../../i18n";
 import type { TeacherBlock } from "../../generated/persistence";
 import { GradeHead, GradeStrip } from "./GradeStrip";
 import { OpposedBar } from "./OpposedBar";
-import { tagLabel, teacherLabel } from "./reviews";
+import { ReviewThumb } from "./ReviewThumb";
+import { teacherLabel } from "./reviews";
 
 /** Teachers shown before the rest is unfolded. */
 const SHOWN = 6;
@@ -29,12 +31,14 @@ export function TeacherTable({
     <div className="reviewTeachers">
       <div className="reviewTeacherRow" aria-hidden>
         <span>{t("courseReviews.teachers")}</span>
-        <span />
+        <span className="reviewPeople">
+          <UsersRound size={14} strokeWidth={1.75} />
+        </span>
         <span className="reviewSides">
           {recommend && (
             <>
-              <span>{tagLabel(recommend.left.tag)}</span>
-              <span>{tagLabel(recommend.right.tag)}</span>
+              <ReviewThumb tag={recommend.left.tag} />
+              <ReviewThumb tag={recommend.right.tag} />
             </>
           )}
         </span>

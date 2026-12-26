@@ -179,6 +179,20 @@ struct ReviewChip: View {
     }
 }
 
+/// Recommend or not as a thumb, where the words do not fit. Pressable, it is
+/// filled once chosen; VoiceOver reads the answer.
+struct ReviewThumb: View {
+    let tag: String
+    var selected = false
+
+    var body: some View {
+        Image(systemName: tag == "all.recommend" ? "hand.thumbsup" : "hand.thumbsdown")
+            .symbolVariant(selected ? .fill : .none)
+            .accessibilityLabel(ReviewLabels.tag(tag))
+            .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
 /// Reviews need an identity, set up in Settings.
 struct NeedIdentityNotice: View {
     @Environment(\.push) private var push
