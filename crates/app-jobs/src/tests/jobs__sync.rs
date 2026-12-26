@@ -1457,7 +1457,7 @@ async fn closed_admission_refuses_leases_and_commits_of_the_old_generation() {
 async fn a_read_ends_as_what_its_commit_did_whatever_stops_it_meanwhile() {
     use super::super::school::{CommitTo, Landed, Unlanded};
     use app_local::store::DataError;
-    let (_engine, store) = engine("landing");
+    let store = app_local::test_support::data("isct-sync-landing");
     let pause = || std::thread::sleep(std::time::Duration::from_millis(60));
     let lease = Lease::alone(
         store.clone(),

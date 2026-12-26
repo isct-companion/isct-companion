@@ -391,26 +391,26 @@ pub fn apply_courses(
             (!group.is_some_and(|group| unchanged_groups.contains(group.as_str()))).then_some(id)
         })
         .collect();
-    let mut live = HashSet::new();
     let before = if unchanged_groups.len() < manifest.files.len() {
         crate::store::own_offerings(tx)?
     } else {
         HashMap::new()
     };
-    let mut changed = 0;
-    for file in manifest
-        .files
-        .iter()
-        .filter_map(|listed| listed.file.as_ref())
-    {
-        live.extend(file.offerings.iter().map(|offering| offering.id.clone()));
-        let rows: Vec<_> = file
-            .offerings
+    let files = || {
+        manifest
+            .files
+            .iter()
+            .filter_map(|listed| listed.file.as_ref())
+    };
+    let rows = files().flat_map(|file| {
+        file.offerings
             .iter()
             .map(|offering| offering.row(year, &file.group.id))
-            .collect();
-        changed += crate::store::DataStore::catalog_upsert_offerings_in(tx, &rows)?;
-    }
+    });
+    let mut changed = crate::store::DataStore::catalog_upsert_offerings_in(tx, rows)?;
+    let live = files()
+        .flat_map(|file| file.offerings.iter().map(|offering| offering.id.clone()))
+        .collect();
     changed +=
         crate::store::versioned::mark_missing_rows(tx, "offerings", candidates, &live, || {
             app_infra::clock::now().to_rfc3339()

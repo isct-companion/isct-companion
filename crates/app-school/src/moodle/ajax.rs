@@ -178,8 +178,8 @@ fn cms(state: &Value) -> Vec<Value> {
 }
 
 /// What one activity page gave.
-#[derive(Debug, Default)]
-pub(super) struct PageDetail {
+#[derive(Default)]
+struct PageDetail {
     posts: Option<Vec<ForumPost>>,
     body: Option<String>,
     resource: Option<String>,
@@ -195,7 +195,7 @@ fn view_path(module: &str) -> String {
 /// other than 500) and failed requests fail the key; 500 and other non-200
 /// answers (such as 403/404) are skipped so one broken or hidden activity
 /// does not fail the course.
-pub(super) async fn read_page(
+async fn read_page(
     attempt: &Attempt,
     shares: &Mutex<usize>,
     cmid: u64,

@@ -8,19 +8,17 @@ impl DataStore {
     #[cfg(any(test, feature = "test-support", feature = "demo"))]
     pub fn catalog_upsert_offerings(&self, offerings: &[Value]) -> Result<usize, DataError> {
         self.write(None, |transaction| {
-            Self::catalog_upsert_offerings_in(transaction, offerings)
+            Self::catalog_upsert_offerings_in(transaction, offerings.iter().cloned())
         })
     }
 
-    /// Merges offerings inside the caller's transaction, so a course file
-    /// commits its rows and its freshness together.
+    /// Merges offerings inside the caller's transaction, so an import commits
+    /// its rows and its freshness together. One call takes a whole import:
+    /// each call that changes a row reads the search index's row ids again.
     pub fn catalog_upsert_offerings_in(
         transaction: &Transaction<'_>,
-        offerings: &[Value],
+        offerings: impl IntoIterator<Item = Value>,
     ) -> Result<usize, DataError> {
-        for offering in offerings {
-            string_field(offering, "id")?;
-        }
         let mut changed = 0;
         let mut fts_rowids = FtsRowIds::default();
         for offering in offerings {
@@ -133,10 +131,9 @@ impl FtsRowIds {
 /// Merges one offering into `offerings` and its search index.
 fn upsert_offering_in(
     transaction: &Transaction<'_>,
-    offering: &Value,
+    mut offering: Value,
     fts_rowids: &mut FtsRowIds,
 ) -> Result<bool, DataError> {
-    let mut offering = offering.clone();
     let offering_id = string_field(&offering, "id")?.to_string();
     let existing: Option<String> = transaction
         .query_row(

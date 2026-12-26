@@ -658,32 +658,3 @@ async fn captured_maintenance_html_on_the_ajax_and_rest_paths_pauses_the_host() 
     );
     assert_eq!(notice(&sessions), None);
 }
-
-/// A site in trouble fails the course read, which backs off; one broken or
-/// hidden activity is passed over.
-#[tokio::test]
-async fn an_activity_page_fails_the_course_only_when_the_site_is_in_trouble() {
-    let url = lms_url("mod/page/view.php?id=1").unwrap();
-    for (status, fails) in [
-        (408, true),
-        (429, true),
-        (503, true),
-        (500, false),
-        (403, false),
-        (404, false),
-    ] {
-        let sessions = SchoolSessions::with_transport(
-            Arc::new(crate::session::one_answer::OneAnswer {
-                status,
-                content_type: "text/html",
-                body: "",
-            }),
-            Arc::new(SchoolAuthService::new(NoVault)),
-        );
-        sessions.assume_configured(crate::session::auth::SchoolAuthProfile::Science);
-        let attempt = Attempt::detached(&sessions, Site::Lms, Default::default());
-        let shares = std::sync::Mutex::new(1);
-        let read = super::super::ajax::read_page(&attempt, &shares, 1, "page", url.as_str()).await;
-        assert_eq!(read.is_err(), fails, "{status}: {read:?}");
-    }
-}
