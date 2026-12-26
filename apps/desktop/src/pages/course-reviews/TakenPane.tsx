@@ -1,4 +1,4 @@
-import { useEffect, useState, type Dispatch, type SetStateAction } from "react";
+import { useEffect, useState } from "react";
 import {
   Button,
   EmptyState,
@@ -14,13 +14,9 @@ import type { TermId } from "../../lib/model";
 import type { ReviewDraft, TakenCourse } from "../../generated/persistence";
 import type { FormTarget } from "./ReviewFormDialog";
 import { NeedIdentity } from "./NeedIdentity";
+import type { Quick, useQuickAnswers } from "./quick-answers";
 import type { SubjectTarget } from "./SubjectPane";
 import { reviewCall, tagLabel } from "./reviews";
-
-/** What the person set on a row, and the course it belongs to. */
-type Quick = { courseId: string; tag: string; score: number | string };
-/** By subject: a subject taken twice has one review, of the row last set. */
-export type QuickAnswers = Record<string, Quick>;
 
 /** "Review my courses": the courses the person took in a quarter, each with a
  * quick recommend and score; Send all sends every touched row of any quarter
@@ -31,10 +27,7 @@ export function TakenPane({
   openForm,
   openSubject,
   generation,
-  quick,
-  setQuick,
-  term,
-  setTerm,
+  answers,
   sent,
 }: {
   ready?: boolean;
@@ -42,21 +35,27 @@ export function TakenPane({
   openForm: (target: FormTarget) => void;
   openSubject: (target: SubjectTarget) => void;
   generation: number;
-  quick: QuickAnswers;
-  setQuick: Dispatch<SetStateAction<QuickAnswers>>;
-  term?: string;
-  setTerm: Dispatch<SetStateAction<string | undefined>>;
+  answers: ReturnType<typeof useQuickAnswers>;
   sent: () => void;
 }) {
+  const { quick, setQuick, term, setTerm, sending, setSending } = answers;
   const [courses, setCourses] = useState<TakenCourse[]>();
   const [quickTags, setQuickTags] = useState<string[]>([]);
   const [failed, setFailed] = useState(false);
-  const [sending, setSending] = useState(false);
   const load = async () => {
     setFailed(false);
     const answer = await reviewCall({ kind: "taken" });
     if (answer?.kind === "taken") {
       setCourses(answer.courses);
+      // Reviewed meanwhile, a row has nothing to send.
+      const open = answer.courses.filter((course) => course.quick);
+      setQuick((all) =>
+        Object.fromEntries(
+          open.flatMap(({ courseId }) =>
+            all[courseId] ? [[courseId, all[courseId]]] : [],
+          ),
+        ),
+      );
       setTerm((shown) => shown ?? answer.term ?? undefined);
       setQuickTags(answer.quick);
     } else setFailed(true);
@@ -76,9 +75,8 @@ export function TakenPane({
     return <EmptyState compact>{t("courseReviews.noTaken")}</EmptyState>;
   const terms = [...new Set(courses.map((course) => course.term))].sort();
   const drafts: ReviewDraft[] = courses.flatMap((course) => {
-    const row = course.subject ? quick[course.subject] : undefined;
-    if (course.reviewed || row?.courseId !== course.courseId) return [];
-    if (!row.tag && row.score === "") return [];
+    const row = course.quick ? quick[course.courseId] : undefined;
+    if (!row || (!row.tag && row.score === "")) return [];
     return [
       {
         ...course.draft,
@@ -87,25 +85,16 @@ export function TakenPane({
       },
     ];
   });
-  const valid = Object.values(quick).every(
+  const valid = drafts.every(
     ({ score }) =>
-      score === "" ||
-      (typeof score === "number" &&
-        Number.isInteger(score) &&
-        score >= 0 &&
-        score <= 100),
+      score === null || (Number.isInteger(score) && score >= 0 && score <= 100),
   );
-  const set = (
-    { courseId }: TakenCourse,
-    subject: string,
-    patch: Partial<Quick>,
-  ) =>
+  const set = (course: TakenCourse, patch: Partial<Quick>) =>
     setQuick((all) => ({
       ...all,
-      [subject]: {
-        ...(all[subject] ?? { tag: "", score: "" }),
+      [course.courseId]: {
+        ...(all[course.courseId] ?? { tag: "", score: "" }),
         ...patch,
-        courseId,
       },
     }));
   const submit = async () => {
@@ -136,7 +125,7 @@ export function TakenPane({
           .filter((course) => course.term === term)
           .map((course) => {
             const { subject } = course;
-            const row = (subject && quick[subject]) || { tag: "", score: "" };
+            const row = quick[course.courseId] ?? { tag: "", score: "" };
             const target = { subject, courseId: course.courseId };
             return (
               <li key={course.courseId}>
@@ -150,23 +139,14 @@ export function TakenPane({
                   )}
                   <small>{course.teachers.join(" / ")}</small>
                 </span>
-                {!subject ? null : course.reviewed ? (
-                  <Button
-                    variant="subtle"
-                    size="compact-sm"
-                    disabled={!ready}
-                    onClick={() => openForm(target)}
-                  >
-                    {t("courseReviews.edit")}
-                  </Button>
-                ) : (
+                {course.quick && (
                   <>
                     <SegmentedControl
                       size="xs"
                       allowDeselect
                       disabled={!ready || sending}
                       value={row.tag}
-                      onChange={(tag) => set(course, subject, { tag })}
+                      onChange={(tag) => set(course, { tag })}
                       data={quickTags.map((tag) => ({
                         value: tag,
                         label: tagLabel(tag),
@@ -182,7 +162,7 @@ export function TakenPane({
                       step={1}
                       disabled={!ready || sending}
                       value={row.score}
-                      onChange={(score) => set(course, subject, { score })}
+                      onChange={(score) => set(course, { score })}
                     />
                     {course.ownScore !== null && row.score === "" && (
                       <Button
@@ -190,7 +170,7 @@ export function TakenPane({
                         size="compact-sm"
                         disabled={!ready || sending}
                         onClick={() =>
-                          set(course, subject, {
+                          set(course, {
                             score: course.ownScore ?? "",
                           })
                         }
@@ -200,15 +180,21 @@ export function TakenPane({
                         })}
                       </Button>
                     )}
-                    <Button
-                      variant="subtle"
-                      size="compact-sm"
-                      disabled={!ready || sending}
-                      onClick={() => openForm(target)}
-                    >
-                      {t("courseReviews.write")}
-                    </Button>
                   </>
+                )}
+                {subject && (
+                  <Button
+                    variant="subtle"
+                    size="compact-sm"
+                    disabled={!ready || sending}
+                    onClick={() => openForm(target)}
+                  >
+                    {t(
+                      course.reviewed
+                        ? "courseReviews.edit"
+                        : "courseReviews.write",
+                    )}
+                  </Button>
                 )}
               </li>
             );

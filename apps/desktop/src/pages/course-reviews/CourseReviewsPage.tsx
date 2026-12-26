@@ -27,7 +27,8 @@ import { ExamChrome, Row, Workspace } from "../past-exams/ExamList";
 import { MyReviews } from "./MyReviews";
 import { ReviewFormDialog, type FormTarget } from "./ReviewFormDialog";
 import { SubjectPane, type SubjectTarget } from "./SubjectPane";
-import { TakenPane, type QuickAnswers } from "./TakenPane";
+import { useQuickAnswers } from "./quick-answers";
+import { TakenPane } from "./TakenPane";
 import { reviewCall, tagLabel, useIdentityStatus } from "./reviews";
 import "../past-exams/past-exams.css";
 import "./course-reviews.css";
@@ -62,9 +63,7 @@ export function CourseReviews({
   const identity = useIdentityStatus(active);
   const [pane, setPane] = useState<Pane>();
   const [form, setForm] = useState<FormTarget>();
-  /** Kept here, so looking at a course's reviews loses no answer. */
-  const [quick, setQuick] = useState<QuickAnswers>({});
-  const [term, setTerm] = useState<string>();
+  const answers = useQuickAnswers();
   /** Bumped after a review was sent or deleted: every view reads again. */
   const [generation, setGeneration] = useState(0);
   // Unknown until Core has answered: nothing is said about it meanwhile.
@@ -127,10 +126,7 @@ export function CourseReviews({
             ) : pane?.kind === "taken" ? (
               <TakenPane
                 {...shared}
-                quick={quick}
-                setQuick={setQuick}
-                term={term}
-                setTerm={setTerm}
+                answers={answers}
                 openSubject={(target) => setPane({ kind: "subject", target })}
                 sent={() => setGeneration((value) => value + 1)}
               />

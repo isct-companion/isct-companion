@@ -11,6 +11,12 @@ struct ReviewFormScreen: View {
     @State private var editing: Editing?
     @State private var failed = false
     @State private var acceptTerms = false
+    /// The app was left with an earlier review open: it shows again once the
+    /// device check passed, with what was changed in it.
+    @State private var locked = false
+    /// Counts the times the app was left: a check from before one opens nothing.
+    @State private var hidings = 0
+    @Environment(\.scenePhase) private var scenePhase
 
     /// The form with Core's latest check, and the draft as the author has it.
     private struct Editing {
@@ -34,7 +40,10 @@ struct ReviewFormScreen: View {
     var body: some View {
         Form {
             Group {
-                if let editing = Binding($editing) {
+                if locked {
+                    Text(t("courseReviews.mineLocked")).foregroundStyle(Theme.muted)
+                    Button(t("common.retry")) { Task { await unlock() } }
+                } else if let editing = Binding($editing) {
                     fields(editing)
                 } else if failed {
                     Button(t("common.retry")) { Task { await load() } }
@@ -45,10 +54,10 @@ struct ReviewFormScreen: View {
         .themedList()
         .disabled(page.busy)
         .overlay { if editing == nil && !failed { ProgressView() } }
-        .navigationTitle(editing?.form.title ?? t("courseReviews.write"))
+        .navigationTitle((locked ? nil : editing?.form.title) ?? t("courseReviews.write"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if let editing {
+            if !locked, let editing {
                 ToolbarItem(placement: .confirmationAction) {
                     Button(t("courseReviews.submit")) { Task { await submit(editing) } }
                         .disabled(page.busy || !editing.form.check.sendable || (editing.needsTerms && !acceptTerms))
@@ -58,6 +67,14 @@ struct ReviewFormScreen: View {
         .task { if editing == nil { await load() } }
         // A newer change ends the check of the one before it.
         .task(id: editing?.draft) { await check() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background, editing?.form.existing == true {
+                hidings += 1
+                locked = true
+            } else if phase == .active, locked, !page.busy {
+                Task { await unlock() }
+            }
+        }
         .reviewPageFeedback(page)
     }
 
@@ -194,6 +211,14 @@ struct ReviewFormScreen: View {
             editing?.progress.leave(row)
             if draft == form.check.draft { editing?.progress.settle(form.check.questions) }
         }
+    }
+
+    /// My reviews always asks for the check; the form does not, once the review
+    /// is gone.
+    private func unlock() async {
+        let before = hidings
+        let answer = await page.call(model, .mine)
+        if answer != nil, hidings == before { locked = false }
     }
 
     private func submit(_ editing: Editing) async {

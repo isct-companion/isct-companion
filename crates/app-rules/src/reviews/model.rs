@@ -466,6 +466,9 @@ pub struct TakenCourse {
     pub teachers: Vec<String>,
     pub year: Option<u16>,
     pub reviewed: bool,
+    /// Takes an overall answer and a mark in place: a subject has one review,
+    /// so one taken again or over two quarters takes them where it was last.
+    pub quick: bool,
     /// As in `ReviewForm`.
     pub own_score: Option<u8>,
     /// What a quick answer on this row starts from: the subject, year and

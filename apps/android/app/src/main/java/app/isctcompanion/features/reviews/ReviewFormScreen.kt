@@ -27,6 +27,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import app.isctcompanion.LocalModel
 import app.isctcompanion.LocalNavigator
 import app.isctcompanion.core.ReviewAction
@@ -63,12 +64,35 @@ fun ReviewFormScreen(subject: String?, courseId: String?) {
     }
     LaunchedEffect(Unit) { load() }
 
+    // The app was left with an earlier review open: it shows again once the
+    // device check passed, with what was changed in it. My reviews always asks
+    // for the check; the form does not, once the review is gone.
+    var locked by remember { mutableStateOf(false) }
+    suspend fun unlock() {
+        if (calls.call(ReviewAction.Mine) != null) locked = false
+    }
+    LifecycleResumeEffect(Unit) {
+        val check = if (locked) scope.launch { unlock() } else null
+        onPauseOrDispose {
+            check?.cancel()
+            locked = state?.form?.existing == true
+        }
+    }
+
     val open = state
-    ReviewPage(calls, open?.form?.title.orEmpty(), navigationIcon = { BackButton { navigator.back() } }) {
+    ReviewPage(calls, open?.form?.title?.takeUnless { locked }.orEmpty(), navigationIcon = { BackButton { navigator.back() } }) {
         if (open == null) {
             if (calls.busy) Loading()
             else Box(Modifier.fillMaxSize(), Alignment.Center) {
                 TextButton(onClick = { scope.launch { load() } }) { Text(t("common.retry")) }
+            }
+            return@ReviewPage
+        }
+        if (locked) {
+            if (calls.busy) Loading()
+            else Column(Modifier.fillMaxSize().padding(Theme.gutter), Arrangement.Center, Alignment.CenterHorizontally) {
+                Text(t("courseReviews.mineLocked"), color = Theme.colors.muted)
+                TextButton(onClick = { scope.launch { unlock() } }) { Text(t("common.retry")) }
             }
             return@ReviewPage
         }

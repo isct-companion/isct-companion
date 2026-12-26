@@ -64,7 +64,10 @@ fun MyReviewsScreen() {
     // Back from editing one, the list reads again.
     LifecycleResumeEffect(Unit) {
         val refresh = scope.launch { load() }
-        onPauseOrDispose { refresh.cancel() }
+        onPauseOrDispose {
+            refresh.cancel()
+            mine = null
+        }
     }
 
     ReviewPage(calls, t("courseReviews.mine"), navigationIcon = { BackButton { navigator.back() } }) {

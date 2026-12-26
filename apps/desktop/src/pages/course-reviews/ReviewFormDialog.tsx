@@ -49,24 +49,36 @@ export function ReviewFormDialog({
   changed: () => void;
 }) {
   const [form, setForm] = useState<ReviewForm>();
-  /** The device check has to pass again before an earlier review shows; what
-   * was changed in it waits behind. */
+  /** Hidden with the window. An earlier review shows again once the device
+   * check passed; what was changed in it waits behind. */
   const [hidden, setHidden] = useState(false);
-  useHiding(() => setHidden(true));
-  const locked = hidden && !!form?.existing;
+  const locked = hidden && (!form || form.existing);
+  // Counts the requests and hidings: an answer from before one opens nothing.
+  const seq = useRef(0);
+  useHiding(() => {
+    seq.current += 1;
+    setHidden(true);
+  });
   const load = async () => {
+    const current = ++seq.current;
+    setHidden(false);
     const answer = await reviewCall({
       kind: "form",
       subject: target.subject,
       courseId: target.courseId,
     });
-    if (answer?.kind === "form") {
-      setForm(answer.form);
-      setHidden(false);
-    } else if (!answer && !form) close();
+    if (current !== seq.current) return;
+    if (answer?.kind === "form") setForm(answer.form);
+    else close();
+  };
+  const unlock = async () => {
+    const current = ++seq.current;
+    // Always behind the check; the form is not, once the review is gone.
+    const answer = await reviewCall({ kind: "mine" });
+    if (answer && current === seq.current) setHidden(false);
   };
   useEffect(() => {
-    if (ready) void load();
+    if (ready && !form) void load();
     // `close` is the caller's new function on each render; the form is
     // read once per subject.
   }, [ready, target.subject, target.courseId]);
@@ -80,15 +92,16 @@ export function ReviewFormDialog({
     >
       {ready === false ? (
         <NeedIdentity openSettings={openSettings} />
-      ) : !form ? (
-        <Skeleton count={6} />
       ) : (
         <>
           {locked && (
             <EmptyState
               icon={MessageSquareText}
               action={
-                <Button variant="default" onClick={() => void load()}>
+                <Button
+                  variant="default"
+                  onClick={() => void (form ? unlock() : load())}
+                >
                   {t("common.retry")}
                 </Button>
               }
@@ -96,9 +109,13 @@ export function ReviewFormDialog({
               {t("courseReviews.mineLocked")}
             </EmptyState>
           )}
-          <div hidden={locked}>
-            <FormBody form={form} close={close} changed={changed} />
-          </div>
+          {form ? (
+            <div hidden={locked}>
+              <FormBody form={form} close={close} changed={changed} />
+            </div>
+          ) : (
+            !locked && <Skeleton count={6} />
+          )}
         </>
       )}
     </Modal>

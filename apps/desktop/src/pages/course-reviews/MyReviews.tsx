@@ -99,132 +99,141 @@ export function MyReviews({
     setBusy(undefined);
     if (answer) after();
   };
+  // Beside the list, which goes with the window: what is being edited stays.
+  const editor = form && (
+    <ReviewFormDialog
+      target={form}
+      ready={ready}
+      openSettings={openSettings}
+      close={() => setForm(undefined)}
+      changed={() => {
+        setForm(undefined);
+        after();
+      }}
+    />
+  );
   if (!mine)
-    return asked ? (
-      // The owner check was turned down or failed: ask again on request.
-      <EmptyState
-        icon={MessageSquareText}
-        action={
-          <Button variant="default" onClick={() => void load()}>
-            {t("common.retry")}
-          </Button>
-        }
-      >
-        {t("courseReviews.mineLocked")}
-      </EmptyState>
-    ) : (
-      <Skeleton count={4} />
+    return (
+      <>
+        {asked ? (
+          // The owner check was turned down or failed: ask again on request.
+          <EmptyState
+            icon={MessageSquareText}
+            action={
+              <Button variant="default" onClick={() => void load()}>
+                {t("common.retry")}
+              </Button>
+            }
+          >
+            {t("courseReviews.mineLocked")}
+          </EmptyState>
+        ) : (
+          <Skeleton count={4} />
+        )}
+        {editor}
+      </>
     );
   return (
-    <div className="reviewMine">
-      <header className="reviewHeader">
-        <h2>{t("courseReviews.mine")}</h2>
-      </header>
-      {mine.offline && (
-        <Alert tone="warn">{t("courseReviews.mineOffline")}</Alert>
-      )}
-      {mine.suspendedUntil && (
-        <Alert tone="danger">
-          {t("courseReviews.suspendedUntil", {
-            until: mine.suspendedUntil,
-          })}
-        </Alert>
-      )}
-      {mine.warning && (
-        <Alert tone="warn">
-          {t("courseReviews.warning", { reason: reasonLabel(mine.warning) })}
-        </Alert>
-      )}
-      {!mine.reviews.length && (
-        <Text c="dimmed">{t("courseReviews.none")}</Text>
-      )}
-      <ul className="reviewMineList">
-        {mine.reviews.map((review) => (
-          <li key={review.draft.subject}>
-            <Group gap="space-3" align="center" wrap="wrap">
-              <b>{review.title}</b>
-              {states(review).map((key) => (
-                <Tag
-                  key={key}
-                  tone={
-                    key === "courseReviews.state.returned" ||
-                    key === "courseReviews.state.refused"
-                      ? "danger"
-                      : key === "courseReviews.state.public"
-                        ? "ok"
-                        : "neutral"
-                  }
-                >
-                  {t(key)}
-                </Tag>
-              ))}
-            </Group>
-            {review.refused && (
-              <Text size="sm" c="red">
-                {lookup(`error.${review.refused}`) ?? review.refused}
-              </Text>
-            )}
-            {review.reason && (
-              <Text size="sm" c="red">
-                {reasonLabel(review.reason)}
-              </Text>
-            )}
-            {review.aiTags.length > 0 && (
-              <Group gap="space-2" align="center" wrap="wrap">
-                <Text size="xs" c="dimmed">
-                  {t("courseReviews.aiTags")}
-                </Text>
-                {review.aiTags.map((tag) => (
-                  <RemovableTag
-                    key={tag}
-                    label={tagLabel(tag)}
-                    removeLabel={t("courseReviews.removeAiTag")}
-                    disabled={!!busy}
-                    remove={() => void dropTag(review, tag)}
-                  />
+    <>
+      <div className="reviewMine">
+        <header className="reviewHeader">
+          <h2>{t("courseReviews.mine")}</h2>
+        </header>
+        {mine.offline && (
+          <Alert tone="warn">{t("courseReviews.mineOffline")}</Alert>
+        )}
+        {mine.suspendedUntil && (
+          <Alert tone="danger">
+            {t("courseReviews.suspendedUntil", {
+              until: mine.suspendedUntil,
+            })}
+          </Alert>
+        )}
+        {mine.warning && (
+          <Alert tone="warn">
+            {t("courseReviews.warning", { reason: reasonLabel(mine.warning) })}
+          </Alert>
+        )}
+        {!mine.reviews.length && (
+          <Text c="dimmed">{t("courseReviews.none")}</Text>
+        )}
+        <ul className="reviewMineList">
+          {mine.reviews.map((review) => (
+            <li key={review.draft.subject}>
+              <Group gap="space-3" align="center" wrap="wrap">
+                <b>{review.title}</b>
+                {states(review).map((key) => (
+                  <Tag
+                    key={key}
+                    tone={
+                      key === "courseReviews.state.returned" ||
+                      key === "courseReviews.state.refused"
+                        ? "danger"
+                        : key === "courseReviews.state.public"
+                          ? "ok"
+                          : "neutral"
+                    }
+                  >
+                    {t(key)}
+                  </Tag>
                 ))}
               </Group>
-            )}
-            <Group gap="space-2">
-              <Button
-                variant="subtle"
-                size="compact-sm"
-                disabled={!!busy}
-                onClick={() =>
-                  setForm({
-                    subject: review.draft.subject,
-                    courseId: null,
-                  })
-                }
-              >
-                {t("courseReviews.edit")}
-              </Button>
-              <Button
-                variant="subtle"
-                size="compact-sm"
-                color="red"
-                loading={busy === review.draft.subject}
-                disabled={!!busy}
-                onClick={() => void remove(review)}
-              >
-                {t("courseReviews.delete")}
-              </Button>
-            </Group>
-          </li>
-        ))}
-      </ul>
-      {form && (
-        <ReviewFormDialog
-          target={form}
-          ready={ready}
-          openSettings={openSettings}
-          close={() => setForm(undefined)}
-          changed={() => {
-            setForm(undefined);
-            after();
-          }}
-        />
-      )}
-    </div>
+              {review.refused && (
+                <Text size="sm" c="red">
+                  {lookup(`error.${review.refused}`) ?? review.refused}
+                </Text>
+              )}
+              {review.reason && (
+                <Text size="sm" c="red">
+                  {reasonLabel(review.reason)}
+                </Text>
+              )}
+              {review.aiTags.length > 0 && (
+                <Group gap="space-2" align="center" wrap="wrap">
+                  <Text size="xs" c="dimmed">
+                    {t("courseReviews.aiTags")}
+                  </Text>
+                  {review.aiTags.map((tag) => (
+                    <RemovableTag
+                      key={tag}
+                      label={tagLabel(tag)}
+                      removeLabel={t("courseReviews.removeAiTag")}
+                      disabled={!!busy}
+                      remove={() => void dropTag(review, tag)}
+                    />
+                  ))}
+                </Group>
+              )}
+              <Group gap="space-2">
+                <Button
+                  variant="subtle"
+                  size="compact-sm"
+                  disabled={!!busy}
+                  onClick={() =>
+                    setForm({
+                      subject: review.draft.subject,
+                      courseId: null,
+                    })
+                  }
+                >
+                  {t("courseReviews.edit")}
+                </Button>
+                <Button
+                  variant="subtle"
+                  size="compact-sm"
+                  color="red"
+                  loading={busy === review.draft.subject}
+                  disabled={!!busy}
+                  onClick={() => void remove(review)}
+                >
+                  {t("courseReviews.delete")}
+                </Button>
+              </Group>
+            </li>
+          ))}
+        </ul>
+      </div>
+      {editor}
+    </>
   );
 }

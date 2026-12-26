@@ -9,6 +9,9 @@ struct MyReviewsScreen: View {
     @State private var page = ReviewPage()
     @State private var mine: MyReviews?
     @State private var asked = false
+    /// Counts the times the app was left: an answer from before one shows nothing.
+    @State private var hidings = 0
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         List {
@@ -44,6 +47,14 @@ struct MyReviewsScreen: View {
         .refreshable { await load() }
         // Back from the form, the list may have changed.
         .onAppear { Task { await load() } }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background {
+                hidings += 1
+                mine = nil
+            } else if phase == .active, mine == nil, !page.busy {
+                Task { await load() }
+            }
+        }
         .reviewPageFeedback(page)
     }
 
@@ -73,7 +84,10 @@ struct MyReviewsScreen: View {
     private func load() async {
         asked = true
         // Refused by the device check, what it opened before goes too.
-        if case let .mine(value)? = await page.call(model, .mine) { mine = value } else { mine = nil }
+        let before = hidings
+        let answer = await page.call(model, .mine)
+        guard hidings == before else { return }
+        if case let .mine(value)? = answer { mine = value } else { mine = nil }
     }
 
     private func dropAiTag(_ review: MyReview, _ tag: String) async {

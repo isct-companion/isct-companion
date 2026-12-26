@@ -1024,6 +1024,11 @@ offline: boolean, };
 
 export type TakenCourse = { term: string, courseId: string, subject: string | null, title: string, teachers: Array<string>, year: number | null, reviewed: boolean, 
 /**
+ * Takes an overall answer and a mark in place: a subject has one review,
+ * so one taken again or over two quarters takes them where it was last.
+ */
+quick: boolean, 
+/**
  * As in `ReviewForm`.
  */
 ownScore: number | null, 

@@ -55,8 +55,8 @@ internal fun parseScore(text: String): UByte? = text.toIntOrNull()?.takeIf { it 
 /** Whether [text] may stand in the score field: empty, or a score. */
 internal fun scoreTyping(text: String): Boolean = text.isEmpty() || (text.all(Char::isDigit) && parseScore(text) != null)
 
-/** What the row of [course] was given inline: an overall answer, a score as typed. */
-private data class QuickAnswer(val course: String, val tag: String? = null, val score: String = "") : Serializable
+/** What one row was given inline: an overall answer, a score as typed. */
+private data class QuickAnswer(val tag: String? = null, val score: String = "") : Serializable
 
 /**
  * "Review my courses": the courses taken in a quarter. A course not yet
@@ -73,13 +73,15 @@ fun ReviewTakenScreen() {
     var courses by remember { mutableStateOf<List<TakenCourse>?>(null) }
     var term by rememberSaveable { mutableStateOf<String?>(null) }
     var quick by remember { mutableStateOf<List<String>>(emptyList()) }
-    // By subject: one taken twice has one review, of the row last set. Kept
-    // while a course's reviews are looked at.
+    // Kept while a course's reviews are looked at.
     var answers by rememberSaveable { mutableStateOf(emptyMap<String, QuickAnswer>()) }
 
     suspend fun load() {
         (calls.call(ReviewAction.Taken) as? ReviewAnswer.Taken)?.let {
             courses = it.courses
+            // Reviewed meanwhile, a row has nothing to send.
+            val open = it.courses.filter { course -> course.quick }.map { course -> course.courseId }.toSet()
+            answers = answers.filterKeys { id -> id in open }
             term = term ?: it.term
             quick = it.quick
         }
@@ -91,8 +93,7 @@ fun ReviewTakenScreen() {
     }
 
     val drafts = courses.orEmpty().mapNotNull { course ->
-        course.subject ?: return@mapNotNull null
-        val answer = answers[course.subject]?.takeIf { !course.reviewed && it.course == course.courseId } ?: return@mapNotNull null
+        val answer = answers[course.courseId]?.takeIf { course.quick } ?: return@mapNotNull null
         val score = parseScore(answer.score)
         if (answer.tag == null && score == null) return@mapNotNull null
         course.draft.copy(tags = listOfNotNull(answer.tag), score = score)
@@ -119,9 +120,9 @@ fun ReviewTakenScreen() {
                                 TakenRow(
                                     course,
                                     quick,
-                                    answers[course.subject] ?: QuickAnswer(course.courseId),
+                                    answers[course.courseId] ?: QuickAnswer(),
                                     enabled = !calls.busy,
-                                    change = { given -> course.subject?.let { answers = answers + (it to given.copy(course = course.courseId)) } },
+                                    change = { answers = answers + (course.courseId to it) },
                                     openSubject = { navigator.openReviewSubject(subject = course.subject, courseId = course.courseId) },
                                     open = { navigator.openReviewForm(subject = course.subject, courseId = course.courseId) },
                                 )
@@ -177,7 +178,7 @@ private fun TakenRow(course: TakenCourse, quick: List<String>, answer: QuickAnsw
             }
         }
         // A review sent before is changed in the full form, which keeps its other answers.
-        if (!course.reviewed && course.subject != null) {
+        if (course.quick) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Theme.space4)) {
                 SingleChoiceSegmentedButtonRow {
                     quick.forEachIndexed { index, tag ->

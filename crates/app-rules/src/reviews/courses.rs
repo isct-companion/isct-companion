@@ -12,6 +12,7 @@ use crate::workspace::{
     rows,
 };
 use serde_json::Value;
+use std::collections::BTreeSet;
 
 pub struct CourseSubject {
     pub course_id: String,
@@ -132,12 +133,16 @@ pub fn taken_courses(
     index: &SubjectIndex,
     reviewed: &[String],
 ) -> Vec<TakenCourse> {
+    let mut seen = BTreeSet::new();
     taken(workspace, school, index)
         .into_iter()
         .map(|course| {
             let subject = course.subject.as_ref();
+            let reviewed = subject.is_some_and(|subject| reviewed.contains(subject));
+            let last = subject.is_some_and(|subject| seen.insert(subject.clone()));
             TakenCourse {
-                reviewed: subject.is_some_and(|subject| reviewed.contains(subject)),
+                reviewed,
+                quick: last && !reviewed,
                 own_score: own_score(workspace, index, &course),
                 draft: ReviewDraft {
                     subject: subject.cloned().unwrap_or_default(),

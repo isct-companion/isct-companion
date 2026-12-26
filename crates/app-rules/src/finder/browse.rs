@@ -46,6 +46,18 @@ pub fn page(sources: Sources<'_>, filter: &BrowseFilter, offset: u32, limit: u32
         if (filter.department.is_some() || filter.quarter.is_some()) && given.is_empty() {
             continue;
         }
+        let named = |class: &IndexedCourse| has_words(&[&class.haystack, &subject.codes], &typed);
+        let all = subject.classes.iter();
+        let matching = all.filter(|at| named(&catalog.courses[**at])).count();
+        let mut found = given.iter().copied().filter(|class| named(class));
+        let first = found.next();
+        // The words mean classes the filters leave out.
+        if matching > 0 && first.is_none() {
+            continue;
+        }
+        // Words that fit some of its classes, and one the filters leave, mean
+        // that class, and only what was said of its teachers.
+        let class = first.filter(|_| matching < subject.classes.len() && found.next().is_none());
         let mut texts: Vec<&str> = given.iter().map(|class| class.haystack.as_str()).collect();
         let earlier = if subject.classes.is_empty() {
             code_text(codes)
@@ -53,20 +65,11 @@ pub fn page(sources: Sources<'_>, filter: &BrowseFilter, offset: u32, limit: u32
             String::new()
         };
         texts.extend([subject.codes.as_str(), earlier.as_str()]);
-        let named = file.and_then(|file| file.names.get(id));
-        texts.extend(named.map(|names| names.search.as_str()));
+        let known = file.and_then(|file| file.names.get(id));
+        texts.extend(known.map(|names| names.search.as_str()));
         if !has_words(&texts, &typed) {
             continue;
         }
-        // Words that fit one class of several mean that class, and only what was
-        // said of its teachers.
-        let class = {
-            let classes = subject.classes.iter().map(|at| &catalog.courses[*at]);
-            let mut found =
-                classes.filter(|class| has_words(&[&class.haystack, &subject.codes], &typed));
-            let one = found.next().filter(|_| subject.classes.len() > 1);
-            one.filter(|class| found.next().is_none() && fits(filter, class))
-        };
         let counted = file.and_then(|file| file.counted(id));
         let leaders = counted.map_or(&[][..], |counted| &counted.leaders);
         let of_class = |leader: &&Leaders| {
@@ -91,7 +94,7 @@ pub fn page(sources: Sources<'_>, filter: &BrowseFilter, offset: u32, limit: u32
             continue;
         }
         let matched = agreeing.iter().map(|teacher| teacher.teachers.join("・"));
-        let known = named.map_or(&[][..], |names| &names.ranked);
+        let known = known.map_or(&[][..], |names| &names.ranked);
         let rank = rank(&subject.names, &typed).min(rank(known, &typed));
         let row = BrowseRow {
             class_id: class.map(|class| text(&class.course, "id").to_owned()),
