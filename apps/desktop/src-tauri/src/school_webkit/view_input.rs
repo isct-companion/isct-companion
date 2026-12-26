@@ -1,14 +1,8 @@
-#[cfg(feature = "dev-school-drag-diagnostics")]
-use super::{MAIN_VIEWS, POPUPS};
-#[cfg(feature = "dev-school-drag-diagnostics")]
-use app_core::ports::BrowserId;
 use objc2::runtime::{AnyObject, Bool, Sel};
 use objc2::{msg_send, sel, MainThreadOnly};
 use objc2_app_kit::{NSApplication, NSEvent, NSResponder, NSView};
 use objc2_foundation::NSPoint;
 use objc2_web_kit::WKWebView;
-#[cfg(feature = "dev-school-drag-diagnostics")]
-use std::cell::Cell;
 use std::ptr::null_mut;
 
 /// A command key at a school view or popup. WKWebView alone keeps ⌘C and ⌘V
@@ -116,18 +110,11 @@ unsafe extern "C-unwind" fn drag_hit_test(
     point: *mut NSPoint,
     types: *mut AnyObject,
 ) -> *mut AnyObject {
-    #[cfg(feature = "dev-school-drag-diagnostics")]
-    // SAFETY: the class this is installed on is a WKWebView subclass.
-    let view = unsafe { &*(this as *const AnyObject as *const NSView) };
     let hidden: bool = unsafe { msg_send![this, isHiddenOrHasHiddenAncestor] };
     if hidden {
-        #[cfg(feature = "dev-school-drag-diagnostics")]
-        log_drag(view, None, "hidden");
         return null_mut();
     }
     let Some(original) = WEBKIT_DRAG_HIT_TEST.get() else {
-        #[cfg(feature = "dev-school-drag-diagnostics")]
-        log_drag(view, None, "no-webkit-hit-test");
         return null_mut();
     };
     // SAFETY: the stored IMP is WKWebView's own `_hitTest:dragTypes:`.
@@ -137,73 +124,7 @@ unsafe extern "C-unwind" fn drag_hit_test(
         *mut NSPoint,
         *mut AnyObject,
     ) -> *mut AnyObject = unsafe { std::mem::transmute(*original) };
-    let hit = unsafe { original(this, selector, point, types) };
-    #[cfg(feature = "dev-school-drag-diagnostics")]
-    log_drag(view, Some(hit), if hit.is_null() { "webkit" } else { "" });
-    hit
-}
-
-#[cfg(feature = "dev-school-drag-diagnostics")]
-thread_local! {
-    /// The last drag answer logged: the view's address and whether it took
-    /// the drag. AppKit asks on every mouse move; a line is written only
-    /// when the answer changes.
-    static LAST_DRAG: Cell<Option<(usize, bool)>> = const { Cell::new(None) };
-}
-
-/// Whether `view` is the page in front of its site: the last popup opened
-/// over the view, or the view itself when none is open.
-#[cfg(feature = "dev-school-drag-diagnostics")]
-fn in_front(view: BrowserId) -> bool {
-    POPUPS.with_borrow(|popups| {
-        popups
-            .iter()
-            .rev()
-            .find(|popup| popup.id.site == view.site)
-            .is_none_or(|front| front.id == view)
-    })
-}
-
-/// Diagnostics for a file dragged over a school view or popup: which view
-/// instance AppKit asked, in which window, whether it is mounted and hidden,
-/// whether it is the page in front of its site, and why it refused (`hidden`,
-/// `webkit`: WebKit itself found no target). `hit` is `None` when the view
-/// refused before asking WebKit. Never a URL, a cookie or a page's content.
-#[cfg(feature = "dev-school-drag-diagnostics")]
-pub(super) fn log_drag(view: &NSView, hit: Option<*mut AnyObject>, reason: &str) {
-    let address = view as *const NSView as usize;
-    let accepted = hit.is_some_and(|hit| !hit.is_null());
-    if LAST_DRAG.get() == Some((address, accepted)) {
-        return;
-    }
-    LAST_DRAG.set(Some((address, accepted)));
-    let main = MAIN_VIEWS.with_borrow(|views| {
-        views
-            .iter()
-            .find(|(_, web_view)| {
-                web_view
-                    .load()
-                    .is_some_and(|web_view| &*web_view as *const WKWebView as usize == address)
-            })
-            .map(|(id, _)| *id)
-    });
-    let popup = POPUPS.with_borrow(|popups| {
-        popups
-            .iter()
-            .find(|popup| &*popup.web_view as *const WKWebView as usize == address)
-            .map(|popup| popup.id)
-    });
-    let id = main.or(popup);
-    let window = view.window().map_or(-1, |window| window.windowNumber());
-    let mounted = unsafe { view.superview() }.is_some();
-    log::info!(
-        "[school-web] drag hit view={:?} kind={} instance={address:#x} window={window} mounted={mounted} hidden={} hiddenAncestor={} front={} accepted={accepted} reason={reason}",
-        id.map(|id| (id.site, id.generation)),
-        if popup.is_some() { "popup" } else if main.is_some() { "main" } else { "unknown" },
-        view.isHidden(),
-        view.isHiddenOrHasHiddenAncestor(),
-        id.is_some_and(in_front),
-    );
+    unsafe { original(this, selector, point, types) }
 }
 
 /// A school view the person left stays resident and hidden, keeping its

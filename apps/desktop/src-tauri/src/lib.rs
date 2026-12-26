@@ -14,9 +14,6 @@ const _: () = assert!(
     "app-core's `demo` feature must match the desktop app's"
 );
 
-#[cfg(all(feature = "dev-school-drag-diagnostics", not(debug_assertions)))]
-compile_error!("the `dev-school-drag-diagnostics` feature is for debug builds only");
-
 use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 
 use app_core::{error::ErrorCode, school::SchoolAuthService, store::DataStore};
@@ -312,7 +309,7 @@ pub fn run() {
         .manage(commands::matrix_camera::MatrixScan::default())
         .manage(exam_share::UploadSelection::default())
         .manage(exam_files::ExamFiles::default())
-        .manage(hand_in::HandInCopies::default())
+        .manage(hand_in::Dropped::default())
         .manage(downloads::Downloads::default())
         .manage(desktop_updates::DesktopUpdates::default())
         .plugin(tauri_plugin_updater::Builder::new().build());
@@ -345,6 +342,7 @@ pub fn run() {
             traffic_lights_macos::place(window);
         }
     });
+    let builder = builder.on_webview_event(hand_in::remember_drop);
     builder
         .invoke_handler(tauri::generate_handler![
             #[cfg(target_os = "macos")]
@@ -381,11 +379,7 @@ pub fn run() {
             workspaces::clean_workspaces,
             hand_in::hand_in_limits,
             hand_in::pick_hand_in_files,
-            hand_in::begin_hand_in,
-            hand_in::append_hand_in,
-            hand_in::finish_hand_in,
-            hand_in::discard_hand_in,
-            hand_in::cancel_hand_in,
+            hand_in::drop_hand_in_files,
             commands::platform::recognize_matrix_image,
             commands::matrix_camera::begin_matrix_camera,
             commands::matrix_camera::track_matrix_camera_frame,
@@ -554,10 +548,7 @@ pub fn run() {
             plugins::campus_printer::queue::start(app.handle());
             {
                 let main_url = app_url();
-                // File drops belong to WebKit's page/file inputs, including
-                // child school views. No shell listener consumes Tauri drops.
-                let window =
-                    WebviewWindowBuilder::new(app, "main", main_url).disable_drag_drop_handler();
+                let window = WebviewWindowBuilder::new(app, "main", main_url);
                 #[cfg(target_os = "windows")]
                 let window = if window_material().is_some() {
                     window.transparent(true).effects(
@@ -610,7 +601,6 @@ pub fn run() {
             // delivery both refer to it.
             core_ports::DesktopRuntime::start(app.handle());
             desktop_updates::load_last_install(app.handle());
-            hand_in::sweep_leftovers(app.handle());
             Ok(())
         })
         .build(tauri::generate_context!())

@@ -63,8 +63,8 @@ pub(crate) fn school_profile<R: tauri::Runtime>(
     builder: WebviewBuilder<R>,
     apart: Option<&str>,
 ) -> Result<WebviewBuilder<R>, String> {
-    // Every view in this window leaves OS file drops to the browser's native
-    // upload handling.
+    // A school page takes dropped files itself; only the app's own page leaves
+    // them to the shell (`hand_in`).
     let builder = builder.disable_drag_drop_handler();
     let builder = builder.incognito(apart.is_some());
     #[cfg(target_os = "macos")]

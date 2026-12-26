@@ -30,10 +30,7 @@ use app_infra::vault::test_support::MemoryVault;
 use app_infra::vault::test_support::NoVault;
 use app_local::store::DataStore;
 use app_rules::{
-    freshness::{
-        failure::ReadFailure, lms::StoredLmsCourse, Dataset, Due, Key, KeyState, Outcome,
-        RunOutcome,
-    },
+    freshness::{failure::ReadFailure, lms::StoredLmsCourse, Dataset, Due, Key, KeyState},
     school::site::SchoolSite,
 };
 use app_school::hosts::Host;
@@ -1213,13 +1210,12 @@ async fn closed_admission_refuses_leases_and_commits_of_the_old_generation() {
 /// A read that runs out of time and is cancelled while it commits still ends
 /// as the one thing that happened: it landed. One whose work fails leaves
 /// nothing, and a cancel outside a commit cuts at once.
+#[cfg(not(feature = "demo"))]
 #[tokio::test]
 async fn a_read_ends_as_what_its_commit_did_whatever_stops_it_meanwhile() {
-    use super::super::{
-        engine::Lease,
-        school::{CommitTo, Landed, Unlanded},
-    };
+    use super::super::school::{CommitTo, Landed, Unlanded};
     use app_local::store::DataError;
+    use app_rules::freshness::RunOutcome;
     let store = app_local::test_support::data("isct-sync-landing");
     let pause = || std::thread::sleep(std::time::Duration::from_millis(60));
     let lease = Lease::alone(
