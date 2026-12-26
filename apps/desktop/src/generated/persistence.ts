@@ -851,8 +851,6 @@ export type ReviewTexts = { texts: Array<ReviewText>,
  */
 readsLeft: number | null, };
 
-export type BrowseSort = "reviews" | "code";
-
 export type BrowseTag = "noExam" | "noAttendance" | "lightWork" | "openBook" | "likePastPapers";
 
 export type BrowseFilter = { 
@@ -992,7 +990,7 @@ draft: ReviewDraft, };
 
 export type ReportReason = "attack" | "vulgar" | "discrimination" | "privacy" | "off-topic" | "exam-answers" | "advertising";
 
-export type ReviewAction = { "kind": "subject", subject: string | null, courseId: string | null, } | { "kind": "browse", filter: BrowseFilter, sort: BrowseSort, offset: number, limit: number, } | { "kind": "texts", subject: string, } | { "kind": "taken" } | { "kind": "form", subject: string | null, courseId: string | null, } | { "kind": "check", draft: ReviewDraft, } | { "kind": "submit", drafts: Array<ReviewDraft>, acceptTerms: boolean, } | { "kind": "submitQuick", drafts: Array<ReviewDraft>, } | { "kind": "delete", subject: string, } | { "kind": "dropAiTag", subject: string, tag: string, } | { "kind": "mine" } | { "kind": "report", id: string, reason: ReportReason, } | { "kind": "hide", id: string, };
+export type ReviewAction = { "kind": "subject", subject: string | null, courseId: string | null, } | { "kind": "browse", filter: BrowseFilter, offset: number, limit: number, } | { "kind": "texts", subject: string, } | { "kind": "taken" } | { "kind": "form", subject: string | null, courseId: string | null, } | { "kind": "check", draft: ReviewDraft, } | { "kind": "submit", drafts: Array<ReviewDraft>, acceptTerms: boolean, } | { "kind": "submitQuick", drafts: Array<ReviewDraft>, } | { "kind": "delete", subject: string, } | { "kind": "dropAiTag", subject: string, tag: string, } | { "kind": "mine" } | { "kind": "report", id: string, reason: ReportReason, } | { "kind": "hide", id: string, };
 
 export type ReviewAnswer = { "kind": "subject", page: SubjectReviews, } | { "kind": "browse", page: BrowsePage, } | { "kind": "texts", texts: ReviewTexts, } | { "kind": "taken", courses: Array<TakenCourse>, quick: Array<string>, } | { "kind": "form", form: ReviewForm, } | { "kind": "check", check: DraftCheck, } | { "kind": "mine", mine: MyReviews, } | { "kind": "done" };
 

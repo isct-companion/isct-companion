@@ -167,8 +167,8 @@ impl CourseReviews {
                 let page = self.subject(subject, course_id).await?;
                 Ok(ReviewAnswer::Subject { page })
             }
-            ReviewAction::Browse { filter, sort, offset, limit } => {
-                let page = self.browse(&filter, sort, offset, limit).await?;
+            ReviewAction::Browse { filter, offset, limit } => {
+                let page = self.browse(&filter, offset, limit).await?;
                 Ok(ReviewAnswer::Browse { page })
             }
             ReviewAction::Texts { subject } => {
@@ -441,7 +441,6 @@ impl CourseReviews {
     async fn browse(
         &self,
         filter: &BrowseFilter,
-        sort: BrowseSort,
         offset: u32,
         limit: u32,
     ) -> Result<BrowsePage, ReviewError> {
@@ -459,7 +458,7 @@ impl CourseReviews {
         };
         Ok(BrowsePage {
             needs_identity: file.is_none(),
-            ..browse_page(sources, filter, sort, offset, limit.min(200))
+            ..browse_page(sources, filter, offset, limit.min(200))
         })
     }
 

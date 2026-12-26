@@ -2,9 +2,7 @@
 //! by subject id and searched on the device, so no server learns what a
 //! person looks for.
 use crate::finder::FinderCatalog;
-use crate::reviews::{
-    tags, BrowseFilter, BrowsePage, BrowseRow, BrowseSort, BrowseTag, Leaders, ReviewFile,
-};
+use crate::reviews::{tags, BrowseFilter, BrowsePage, BrowseRow, BrowseTag, Leaders, ReviewFile};
 use crate::text::locale::ContentLanguage;
 use crate::text::search::{has_words, searchable};
 use crate::workspace::records::{array, text_or_empty as text};
@@ -41,13 +39,7 @@ pub struct Sources<'a> {
     pub current: &'a [String],
 }
 
-pub fn page(
-    sources: Sources<'_>,
-    filter: &BrowseFilter,
-    sort: BrowseSort,
-    offset: u32,
-    limit: u32,
-) -> BrowsePage {
+pub fn page(sources: Sources<'_>, filter: &BrowseFilter, offset: u32, limit: u32) -> BrowsePage {
     let Sources { file, catalog, current } = sources;
     let english = catalog.language == ContentLanguage::En;
     let mut subjects: BTreeMap<&str, Subject<'_>> = BTreeMap::new();
@@ -153,10 +145,7 @@ pub fn page(
             std::cmp::Ordering::Equal
         };
         current
-            .then_with(|| match sort {
-                BrowseSort::Reviews => right.people.cmp(&left.people),
-                BrowseSort::Code => left.codes.first().cmp(&right.codes.first()),
-            })
+            .then_with(|| right.people.cmp(&left.people))
             .then_with(|| left.codes.first().cmp(&right.codes.first()))
     });
     let total = rows.len() as u32;

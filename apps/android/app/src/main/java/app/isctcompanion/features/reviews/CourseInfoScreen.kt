@@ -41,7 +41,6 @@ import app.isctcompanion.LocalNavigator
 import app.isctcompanion.core.BrowseFilter
 import app.isctcompanion.core.BrowsePage
 import app.isctcompanion.core.BrowseRow
-import app.isctcompanion.core.BrowseSort
 import app.isctcompanion.core.BrowseTag
 import app.isctcompanion.core.FinderDepartment
 import app.isctcompanion.core.ReviewAction
@@ -103,20 +102,19 @@ private fun ReviewsScreen(switch: @Composable () -> Unit) {
     val calls = rememberReviewCalls()
     var query by rememberSaveable { mutableStateOf("") }
     var filter by remember { mutableStateOf(BrowseFilter("", null, false, null, false, emptyList())) }
-    var sort by rememberSaveable { mutableStateOf(BrowseSort.REVIEWS) }
     var page by remember { mutableStateOf<BrowsePage?>(null) }
     var departments by remember { mutableStateOf<List<FinderDepartment>>(emptyList()) }
     var pulls by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) { departments = model.departments() }
 
     suspend fun load(offset: UInt) {
-        val action = ReviewAction.Browse(filter.copy(query = query.trim()), sort, offset, PAGE_SIZE)
+        val action = ReviewAction.Browse(filter.copy(query = query.trim()), offset, PAGE_SIZE)
         val next = (calls.call(action) as? ReviewAnswer.Browse)?.page ?: return
         val shown = page
         page = if (offset == 0u || shown == null) next else next.copy(rows = shown.rows + next.rows)
     }
-    LaunchedEffect(query, filter, sort, pulls) {
-        // Typing waits for a pause; a filter or sort reads at once.
+    LaunchedEffect(query, filter, pulls) {
+        // Typing waits for a pause; a filter reads at once.
         if (query.isNotEmpty()) delay(300)
         load(0u)
     }
@@ -140,18 +138,6 @@ private fun ReviewsScreen(switch: @Composable () -> Unit) {
                     SearchField(query, t("courseReviews.search")) { query = it }
                 }
                 item(key = "filters") { Filters(filter, departments) { filter = it } }
-                item(key = "sort") {
-                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                        BrowseSort.entries.forEachIndexed { index, choice ->
-                            SegmentedButton(
-                                selected = sort == choice,
-                                onClick = { sort = choice },
-                                shape = SegmentedButtonDefaults.itemShape(index, BrowseSort.entries.size),
-                                label = { Text(t("courseReviews.sort.${choice.wire}"), maxLines = 1) },
-                            )
-                        }
-                    }
-                }
                 val shown = page
                 if (shown == null) {
                     if (calls.busy) item { Box(Modifier.fillMaxWidth().padding(Theme.space10), Alignment.Center) { CircularProgressIndicator() } }

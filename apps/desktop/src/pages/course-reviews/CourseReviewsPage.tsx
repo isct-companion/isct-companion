@@ -21,7 +21,6 @@ import { useFinderDepartments } from "../../platform/finder-query";
 import type {
   BrowseFilter,
   BrowsePage,
-  BrowseSort,
   BrowseTag,
 } from "../../generated/persistence";
 import { ExamChrome, Row, Workspace } from "../past-exams/ExamList";
@@ -42,7 +41,6 @@ const browseTags: BrowseTag[] = [
   "openBook",
   "likePastPapers",
 ];
-const sorts: BrowseSort[] = ["reviews", "code"];
 const quarters = ["1", "2", "3", "4"];
 const emptyFilter: BrowseFilter = {
   query: "",
@@ -178,7 +176,7 @@ export function CourseReviews({
   );
 }
 
-/** The searchable subject list with its filters and sort. */
+/** The searchable subject list with its filters. */
 function SubjectList({
   active,
   current,
@@ -193,21 +191,19 @@ function SubjectList({
   const [query, setQuery] = useState("");
   const [debounced] = useDebounceValue(query.trim(), 300);
   const [filter, setFilter] = useState(emptyFilter);
-  const [sort, setSort] = useState<BrowseSort>("reviews");
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [page, setPage] = useState<BrowsePage>();
   const [loadingMore, setLoadingMore] = useState(false);
   const seq = useRef(0);
   const shownFilter = { ...filter, query: debounced };
-  const key = JSON.stringify([shownFilter, sort]);
+  const key = JSON.stringify(shownFilter);
   useEffect(() => {
     if (!active) return;
     const current = ++seq.current;
-    const [filter, sort] = JSON.parse(key) as [BrowseFilter, BrowseSort];
+    const filter = JSON.parse(key) as BrowseFilter;
     void reviewCall({
       kind: "browse",
       filter,
-      sort,
       offset: 0,
       limit: PAGE,
     }).then((answer) => {
@@ -222,7 +218,6 @@ function SubjectList({
     const answer = await reviewCall({
       kind: "browse",
       filter: shownFilter,
-      sort,
       offset: page.rows.length,
       limit: PAGE,
     });
@@ -244,23 +239,12 @@ function SubjectList({
         placeholder={t("courseReviews.search")}
         aria-label={t("courseReviews.search")}
       />
-      <div className="reviewListTools">
-        <FoldToggle
-          open={filtersOpen}
-          onToggle={() => setFiltersOpen(!filtersOpen)}
-        >
-          {t("common.filter")}
-        </FoldToggle>
-        <SegmentedControl
-          size="xs"
-          value={sort}
-          onChange={(next) => setSort(next as BrowseSort)}
-          data={sorts.map((value) => ({
-            value,
-            label: t(`courseReviews.sort.${value}`),
-          }))}
-        />
-      </div>
+      <FoldToggle
+        open={filtersOpen}
+        onToggle={() => setFiltersOpen(!filtersOpen)}
+      >
+        {t("common.filter")}
+      </FoldToggle>
       {filtersOpen && (
         <div className="reviewFilters">
           <Select

@@ -27,7 +27,8 @@
   gap: var(--space-5);
   padding: var(--space-5);
 }
-.examPane > .uiSegments {
+.examPane > .uiSegments,
+.examPane > .moreToggle {
   align-self: flex-start;
 }
 .examPane > .uiEmpty,

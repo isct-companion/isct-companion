@@ -1,11 +1,5 @@
 /* Course reviews: the past-exams layout (list left, pane right) with a
    subject's page, the person's courses or their reviews in the pane. */
-.reviewListTools {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-4);
-}
 .reviewFilters {
   display: grid;
   gap: var(--space-4);

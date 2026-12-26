@@ -13,30 +13,24 @@ struct ReviewsScreen: View {
     @State private var quarter: UInt8?
     @State private var reviewed = false
     @State private var tags: [BrowseTag] = []
-    @State private var sort = BrowseSort.reviews
     @State private var list: Listing?
     @State private var departments: [FinderDepartment] = []
 
     private static let pageSize: UInt32 = 50
 
-    /// What is listed and for which request; a newer request replaces it.
+    /// What is listed and for which filter; a newer filter replaces it.
     private struct Listing {
-        let request: Request
+        let filter: BrowseFilter
         var rows: [BrowseRow]
         var total: UInt32
         var needsIdentity: Bool
     }
 
-    private struct Request: Hashable {
-        let filter: BrowseFilter
-        let sort: BrowseSort
-    }
-
-    private var request: Request {
-        Request(filter: BrowseFilter(
+    private var filter: BrowseFilter {
+        BrowseFilter(
             query: query.trimmingCharacters(in: .whitespacesAndNewlines), department: department,
             offeredThisYear: offeredThisYear, quarter: quarter, reviewed: reviewed, tags: tags
-        ), sort: sort)
+        )
     }
 
     var body: some View {
@@ -82,33 +76,24 @@ struct ReviewsScreen: View {
             .themedList()
             .pageListMargins()
             .overlay { if list == nil && page.busy { ProgressView() } }
-            .refreshable { await load(request) }
+            .refreshable { await load(filter) }
         }
         .task { departments = await model.departments() }
         // Results follow the typing, a moment after it stops.
-        .task(id: request) {
-            let request = request
+        .task(id: filter) {
+            let filter = filter
             if list != nil { try? await Task.sleep(for: .milliseconds(300)) }
             guard !Task.isCancelled else { return }
-            await load(request)
+            await load(filter)
         }
         .reviewPageFeedback(page)
     }
 
-    /// The sort, the department and quarter menus, then the toggles, in one
+    /// The department and quarter menus, then the toggles, in one
     /// row that scrolls sideways.
     private var filters: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: Theme.space3) {
-                Menu {
-                    Picker(selection: $sort) {
-                        Text(t("courseReviews.sort.reviews")).tag(BrowseSort.reviews)
-                        Text(t("courseReviews.sort.code")).tag(BrowseSort.code)
-                    } label: { EmptyView() }
-                } label: {
-                    ReviewChip(title: t(sort == .reviews ? "courseReviews.sort.reviews" : "courseReviews.sort.code"),
-                               systemImage: "arrow.up.arrow.down")
-                }
                 Menu {
                     Picker(selection: $department) {
                         Text(t("courses.all")).tag(nil as String?)
@@ -149,22 +134,22 @@ struct ReviewsScreen: View {
 
     // MARK: Loading
 
-    private func load(_ request: Request) async {
+    private func load(_ filter: BrowseFilter) async {
         guard case let .browse(found)? = await page.call(model, .browse(
-            filter: request.filter, sort: request.sort, offset: 0, limit: Self.pageSize))
+            filter: filter, offset: 0, limit: Self.pageSize))
         else { return }
-        guard request == self.request else { return }
-        list = Listing(request: request, rows: found.rows, total: found.total, needsIdentity: found.needsIdentity)
+        guard filter == self.filter else { return }
+        list = Listing(filter: filter, rows: found.rows, total: found.total, needsIdentity: found.needsIdentity)
     }
 
     /// The next page, once the last row shows.
     private func loadMore() async {
         guard let list, list.rows.count < Int(list.total), !page.busy else { return }
-        let request = list.request
+        let filter = list.filter
         guard case let .browse(found)? = await page.call(model, .browse(
-            filter: request.filter, sort: request.sort, offset: UInt32(list.rows.count), limit: Self.pageSize))
+            filter: filter, offset: UInt32(list.rows.count), limit: Self.pageSize))
         else { return }
-        guard var current = self.list, current.request == request else { return }
+        guard var current = self.list, current.filter == filter else { return }
         current.rows += found.rows
         current.total = found.total
         self.list = current

@@ -194,14 +194,6 @@ pub struct ReviewTexts {
     pub reads_left: Option<u32>,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
-#[cfg_attr(feature = "ts", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub enum BrowseSort {
-    Reviews,
-    Code,
-}
-
 /// The tags a list can be filtered by. A subject passes when it is the
 /// answer most people gave on that question about one of its teachers.
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -430,7 +422,6 @@ pub enum ReviewAction {
     },
     Browse {
         filter: BrowseFilter,
-        sort: BrowseSort,
         offset: u32,
         limit: u32,
     },

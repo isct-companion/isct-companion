@@ -36,7 +36,6 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         ReviewBrief::decl(cfg),
         ReviewText::decl(cfg),
         ReviewTexts::decl(cfg),
-        BrowseSort::decl(cfg),
         BrowseTag::decl(cfg),
         BrowseFilter::decl(cfg),
         BrowseRow::decl(cfg),
