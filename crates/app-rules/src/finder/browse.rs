@@ -2,6 +2,7 @@
 //! by subject id and searched on the device, so no server learns what a
 //! person looks for.
 use crate::finder::catalog::{code_text, CatalogSubject};
+use crate::finder::matching::IndexedCourse;
 use crate::finder::FinderCatalog;
 use crate::reviews::{
     tags, BrowseFilter, BrowsePage, BrowseRow, BrowseTag, BrowseTagCount, Leaders, ReviewFile,
@@ -40,24 +41,12 @@ pub fn page(sources: Sources<'_>, filter: &BrowseFilter, offset: u32, limit: u32
     let mut rows: Vec<(_, BrowseRow)> = Vec::new();
     for (id, subject) in listed.chain(past.map(|id| (id.as_str(), &empty))) {
         let codes = catalog.subjects.codes(id);
-        let given = |(unit, quarters): &(String, Vec<u8>)| {
-            filter
-                .department
-                .as_ref()
-                .is_none_or(|chosen| chosen == unit)
-                && filter
-                    .quarter
-                    .is_none_or(|chosen| quarters.contains(&chosen))
-        };
-        if (filter.department.is_some() || filter.quarter.is_some())
-            && !subject.given.iter().any(given)
-        {
+        let classes = subject.classes.iter().map(|at| &*catalog.courses[*at]);
+        let given: Vec<&IndexedCourse> = classes.filter(|class| fits(filter, class)).collect();
+        if (filter.department.is_some() || filter.quarter.is_some()) && given.is_empty() {
             continue;
         }
-        let classes = subject.classes.iter();
-        let mut texts: Vec<&str> = classes
-            .map(|at| catalog.courses[*at].haystack.as_str())
-            .collect();
+        let mut texts: Vec<&str> = given.iter().map(|class| class.haystack.as_str()).collect();
         let earlier = if subject.classes.is_empty() {
             code_text(codes)
         } else {
@@ -72,14 +61,11 @@ pub fn page(sources: Sources<'_>, filter: &BrowseFilter, offset: u32, limit: u32
         // Words that fit one class of several mean that class, and only what was
         // said of its teachers.
         let class = {
-            let fit = |at: &&usize| {
-                let haystack = catalog.courses[**at].haystack.as_str();
-                has_words(&[haystack, subject.codes.as_str()], &typed)
-            };
-            let mut found = subject.classes.iter().filter(fit);
+            let classes = subject.classes.iter().map(|at| &catalog.courses[*at]);
+            let mut found =
+                classes.filter(|class| has_words(&[&class.haystack, &subject.codes], &typed));
             let one = found.next().filter(|_| subject.classes.len() > 1);
-            one.filter(|_| found.next().is_none())
-                .map(|at| &catalog.courses[*at])
+            one.filter(|class| found.next().is_none() && fits(filter, class))
         };
         let counted = file.and_then(|file| file.counted(id));
         let leaders = counted.map_or(&[][..], |counted| &counted.leaders);
@@ -89,22 +75,22 @@ pub fn page(sources: Sources<'_>, filter: &BrowseFilter, offset: u32, limit: u32
         };
         let leaders: Vec<&Leaders> = leaders.iter().filter(of_class).collect();
         let people = leaders.iter().map(|leader| leader.people).sum();
-        let fits: Vec<&Leaders> = leaders
+        let agreeing: Vec<&Leaders> = leaders
             .iter()
             .copied()
             .filter(|teacher| filter.tags.iter().all(|tag| teacher.say(*tag)))
             .collect();
         for (tag, count) in &mut tags {
-            *count += u32::from(fits.iter().any(|teacher| teacher.say(*tag)));
+            *count += u32::from(agreeing.iter().any(|teacher| teacher.say(*tag)));
         }
-        if !filter.tags.is_empty() && fits.is_empty() {
+        if !filter.tags.is_empty() && agreeing.is_empty() {
             continue;
         }
         reviewed += u32::from(people > 0);
         if filter.reviewed && people == 0 {
             continue;
         }
-        let matched = fits.iter().map(|teacher| teacher.teachers.join("・"));
+        let matched = agreeing.iter().map(|teacher| teacher.teachers.join("・"));
         let known = named.map_or(&[][..], |names| &names.ranked);
         let rank = rank(&subject.names, &typed).min(rank(known, &typed));
         let row = BrowseRow {
@@ -131,7 +117,6 @@ pub fn page(sources: Sources<'_>, filter: &BrowseFilter, offset: u32, limit: u32
             matched_teachers: matched
                 .filter(|name| !filter.tags.is_empty() && !name.is_empty())
                 .collect(),
-            quarters: subject.quarters(),
             subject: id.to_owned(),
         };
         rows.push((rank, row));
@@ -162,6 +147,21 @@ pub fn page(sources: Sources<'_>, filter: &BrowseFilter, offset: u32, limit: u32
             .into(),
         needs_identity: false,
     }
+}
+
+/// Whether the department and the quarter chosen give `class`.
+fn fits(filter: &BrowseFilter, class: &IndexedCourse) -> bool {
+    let unit = text(&class.course, "unitCode");
+    let quarters = array(&class.course, "quarters");
+    let given = |chosen: u8| {
+        let name = format!("{chosen}Q");
+        quarters.iter().any(|quarter| quarter == name.as_str())
+    };
+    filter
+        .department
+        .as_ref()
+        .is_none_or(|chosen| chosen == unit)
+        && filter.quarter.is_none_or(given)
 }
 
 /// Up to three facts on which no two teachers' reviews differ: a list row

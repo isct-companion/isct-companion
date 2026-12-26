@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
+import { MessageSquareText } from "lucide-react";
 import {
   Button,
   Checkbox,
+  EmptyState,
   Field,
   Group,
   Modal,
@@ -12,6 +14,7 @@ import {
   UiTextarea,
 } from "../../components/ui";
 import { notify } from "../../components/notifications/notify";
+import { useHiding } from "../../components/saved-secret";
 import { confirmAction } from "../../components/confirm";
 import { t } from "../../i18n";
 import type { ReviewDraft, ReviewForm } from "../../generated/persistence";
@@ -46,16 +49,24 @@ export function ReviewFormDialog({
   changed: () => void;
 }) {
   const [form, setForm] = useState<ReviewForm>();
-  useEffect(() => {
-    if (!ready) return;
-    void reviewCall({
+  /** The device check has to pass again before an earlier review shows; what
+   * was changed in it waits behind. */
+  const [hidden, setHidden] = useState(false);
+  useHiding(() => setHidden(true));
+  const locked = hidden && !!form?.existing;
+  const load = async () => {
+    const answer = await reviewCall({
       kind: "form",
       subject: target.subject,
       courseId: target.courseId,
-    }).then((answer) => {
-      if (answer?.kind === "form") setForm(answer.form);
-      else if (!answer) close();
     });
+    if (answer?.kind === "form") {
+      setForm(answer.form);
+      setHidden(false);
+    } else if (!answer && !form) close();
+  };
+  useEffect(() => {
+    if (ready) void load();
     // `close` is the caller's new function on each render; the form is
     // read once per subject.
   }, [ready, target.subject, target.courseId]);
@@ -65,14 +76,30 @@ export function ReviewFormDialog({
       size="lg"
       onClose={close}
       holdsInput
-      title={form?.title ?? t("courseReviews.write")}
+      title={(!locked && form?.title) || t("courseReviews.write")}
     >
       {ready === false ? (
         <NeedIdentity openSettings={openSettings} />
       ) : !form ? (
         <Skeleton count={6} />
       ) : (
-        <FormBody form={form} close={close} changed={changed} />
+        <>
+          {locked && (
+            <EmptyState
+              icon={MessageSquareText}
+              action={
+                <Button variant="default" onClick={() => void load()}>
+                  {t("common.retry")}
+                </Button>
+              }
+            >
+              {t("courseReviews.mineLocked")}
+            </EmptyState>
+          )}
+          <div hidden={locked}>
+            <FormBody form={form} close={close} changed={changed} />
+          </div>
+        </>
       )}
     </Modal>
   );

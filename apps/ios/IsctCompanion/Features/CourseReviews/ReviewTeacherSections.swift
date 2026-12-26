@@ -75,7 +75,7 @@ struct ReviewTeacherSections<Comments: View>: View {
         VStack(alignment: .leading, spacing: Theme.space3) {
             Text(t("courseReviews.grades")).font(.footnote).foregroundStyle(Theme.muted)
             if grades.few && warns { ReviewFewLabel() }
-            if grades.bands.contains(where: { $0.count > 0 }) { ReviewGradeColumns(bands: grades.bands) }
+            if !grades.bands.isEmpty { ReviewGradeColumns(bands: grades.bands) }
             if grades.passed > 0 {
                 Text(t("courseReviews.passed", ["count": Int(grades.passed)])).font(.footnote).foregroundStyle(Theme.muted)
             }

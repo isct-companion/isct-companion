@@ -1045,7 +1045,7 @@ describe("the course editor", () => {
     expect(drawer.contains(document.activeElement)).toBe(true);
 
     // Escape would lose what was typed, so it leaves the editor open.
-    await press(drawer, "Escape");
+    await press(drawer, "Escape", { cancelable: true });
     expect(document.querySelector('[role="dialog"]')).toBe(drawer);
     await click(
       drawer.querySelector<HTMLButtonElement>('button[aria-label="Close"]')!,

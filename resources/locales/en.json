@@ -554,7 +554,7 @@
   "courseReviews.people": "Reviewed by {{count}}",
   "courseReviews.none": "No reviews yet.",
   "courseReviews.classUnreviewed": "No reviews of {{teachers}} yet.",
-  "courseReviews.submitted": "Saved in My reviews. Public within 3 days.",
+  "courseReviews.submitted": "Saved in My reviews, which shows when it is public.",
   "courseReviews.noTeacher": "No teacher named",
   "courseReviews.recent": "Recent years",
   "courseReviews.early": "2021 and before",

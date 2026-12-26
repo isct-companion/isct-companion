@@ -72,9 +72,8 @@ struct MyReviewsScreen: View {
 
     private func load() async {
         asked = true
-        if case let .mine(value)? = await page.call(model, .mine) {
-            mine = value
-        }
+        // Refused by the device check, what it opened before goes too.
+        if case let .mine(value)? = await page.call(model, .mine) { mine = value } else { mine = nil }
     }
 
     private func dropAiTag(_ review: MyReview, _ tag: String) async {

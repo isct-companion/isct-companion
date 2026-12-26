@@ -554,7 +554,7 @@
   "courseReviews.people": "{{count}} 人",
   "courseReviews.none": "まだ評価がありません。",
   "courseReviews.classUnreviewed": "{{teachers}} の評価はまだありません。",
-  "courseReviews.submitted": "「自分の評価」に保存しました。3 日以内に公開されます。",
+  "courseReviews.submitted": "「自分の評価」に保存しました。公開の状況もそこで確認できます。",
   "courseReviews.noTeacher": "教員の記載なし",
   "courseReviews.recent": "近年",
   "courseReviews.early": "2021 年以前",

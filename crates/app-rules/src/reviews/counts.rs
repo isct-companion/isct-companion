@@ -109,7 +109,8 @@ fn period(entries: &[&Entry<'_>], year: Option<u16>, early: bool) -> ReviewPerio
             *sum += count;
         }
     }
-    let graded = counts.iter().sum::<u32>() + passed;
+    let marked = counts.iter().sum::<u32>();
+    let graded = marked + passed;
     let mut texts: Vec<PeriodText> = entries
         .iter()
         .filter_map(|entry| {
@@ -120,7 +121,6 @@ fn period(entries: &[&Entry<'_>], year: Option<u16>, early: bool) -> ReviewPerio
         })
         .collect();
     texts.sort_by_key(|text| std::cmp::Reverse(text.year));
-    let marked = counts.iter().sum::<u32>();
     let rows = rows(entries);
     ReviewPeriod {
         year,
@@ -133,6 +133,7 @@ fn period(entries: &[&Entry<'_>], year: Option<u16>, early: bool) -> ReviewPerio
             bands: BANDS
                 .iter()
                 .zip(counts)
+                .filter(|_| marked > 0)
                 .map(|(band, count)| GradeBand {
                     band: (*band).to_owned(),
                     count,

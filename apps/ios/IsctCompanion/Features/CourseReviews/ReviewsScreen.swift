@@ -114,8 +114,9 @@ struct ReviewsScreen: View {
                     ReviewChip(title: quarter.map { "\($0)Q" } ?? t("courseReviews.filter.quarter"), selected: quarter != nil)
                 }
                 toggle(t("courseReviews.filter.reviewed"), list?.reviewed, $reviewed)
-                ForEach(ReviewLabels.browseTags, id: \.self) { tag in
-                    toggle(ReviewLabels.filter(tag), list?.tags.first { $0.tag == tag }?.count, Binding(
+                ForEach(list?.tags ?? [], id: \.tag) { choice in
+                    let tag = choice.tag
+                    toggle(ReviewLabels.filter(tag), choice.count, Binding(
                         get: { tags.contains(tag) },
                         set: { on in
                             if on { tags.append(tag) } else { tags.removeAll { $0 == tag } }

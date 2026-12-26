@@ -554,7 +554,7 @@
   "courseReviews.people": "{{count}} 人",
   "courseReviews.none": "还没有评价。",
   "courseReviews.classUnreviewed": "还没有 {{teachers}} 的评价。",
-  "courseReviews.submitted": "已保存到“我的评价”，3 天内公开。",
+  "courseReviews.submitted": "已保存到“我的评价”，可以在那里查看是否已公开。",
   "courseReviews.noTeacher": "没有注明老师",
   "courseReviews.recent": "近年",
   "courseReviews.early": "2021 年及以前",

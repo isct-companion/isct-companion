@@ -27,20 +27,13 @@ import { ExamChrome, Row, Workspace } from "../past-exams/ExamList";
 import { MyReviews } from "./MyReviews";
 import { ReviewFormDialog, type FormTarget } from "./ReviewFormDialog";
 import { SubjectPane, type SubjectTarget } from "./SubjectPane";
-import { TakenPane } from "./TakenPane";
+import { TakenPane, type QuickAnswers } from "./TakenPane";
 import { reviewCall, tagLabel, useIdentityStatus } from "./reviews";
 import "../past-exams/past-exams.css";
 import "./course-reviews.css";
 
 /** Rows asked for at a time; More asks for the next ones. */
 const PAGE = 50;
-const browseTags: BrowseTag[] = [
-  "noExam",
-  "noAttendance",
-  "lightWork",
-  "openBook",
-  "likePastPapers",
-];
 const quarters = ["1", "2", "3", "4"];
 const emptyFilter: BrowseFilter = {
   query: "",
@@ -69,6 +62,9 @@ export function CourseReviews({
   const identity = useIdentityStatus(active);
   const [pane, setPane] = useState<Pane>();
   const [form, setForm] = useState<FormTarget>();
+  /** Kept here, so looking at a course's reviews loses no answer. */
+  const [quick, setQuick] = useState<QuickAnswers>({});
+  const [term, setTerm] = useState<string>();
   /** Bumped after a review was sent or deleted: every view reads again. */
   const [generation, setGeneration] = useState(0);
   // Unknown until Core has answered: nothing is said about it meanwhile.
@@ -131,6 +127,10 @@ export function CourseReviews({
             ) : pane?.kind === "taken" ? (
               <TakenPane
                 {...shared}
+                quick={quick}
+                setQuick={setQuick}
+                term={term}
+                setTerm={setTerm}
                 openSubject={(target) => setPane({ kind: "subject", target })}
                 sent={() => setGeneration((value) => value + 1)}
               />
@@ -183,7 +183,9 @@ function SubjectList({
   const [debounced] = useDebounceValue(query.trim(), 300);
   const [filter, setFilter] = useState(emptyFilter);
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const [page, setPage] = useState<BrowsePage>();
+  /** The rows shown, and the search they answer. */
+  const [listed, setListed] = useState<{ key: string; page: BrowsePage }>();
+  const page = listed?.page;
   const [loadingMore, setLoadingMore] = useState(false);
   const seq = useRef(0);
   const shownFilter = { ...filter, query: debounced };
@@ -199,12 +201,15 @@ function SubjectList({
       limit: PAGE,
     }).then((answer) => {
       if (current !== seq.current) return;
-      setPage(answer?.kind === "browse" ? answer.page : undefined);
+      setListed(
+        answer?.kind === "browse" ? { key, page: answer.page } : undefined,
+      );
     });
   }, [active, key]);
   const more = async () => {
-    if (!page) return;
-    const current = seq.current;
+    // The rows shown until a new search answers have no next page in it.
+    if (!listed || listed.key !== key) return;
+    const { page } = listed;
     setLoadingMore(true);
     const answer = await reviewCall({
       kind: "browse",
@@ -213,8 +218,11 @@ function SubjectList({
       limit: PAGE,
     });
     setLoadingMore(false);
-    if (current !== seq.current || answer?.kind !== "browse") return;
-    setPage({ ...answer.page, rows: [...page.rows, ...answer.page.rows] });
+    if (answer?.kind !== "browse") return;
+    const rows = [...page.rows, ...answer.page.rows];
+    setListed((shown) =>
+      shown === listed ? { key, page: { ...answer.page, rows } } : shown,
+    );
   };
   const change = (patch: Partial<BrowseFilter>) =>
     setFilter((all) => ({ ...all, ...patch }));
@@ -283,12 +291,9 @@ function SubjectList({
             value={filter.tags}
             onChange={(values) => change({ tags: values as BrowseTag[] })}
           >
-            {browseTags.map((tag) => (
+            {page?.tags.map(({ tag, count }) => (
               <Chip key={tag} value={tag}>
-                {counted(
-                  t(`courseReviews.filter.${tag}`),
-                  page?.tags.find((each) => each.tag === tag)?.count,
-                )}
+                {counted(t(`courseReviews.filter.${tag}`), count)}
               </Chip>
             ))}
           </Chip.Group>

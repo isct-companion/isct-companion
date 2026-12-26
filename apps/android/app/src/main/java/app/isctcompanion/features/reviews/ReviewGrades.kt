@@ -41,7 +41,7 @@ internal fun Grades(grades: GradeBands, warns: Boolean) {
     Column(verticalArrangement = Arrangement.spacedBy(Theme.space2)) {
         Text(t("courseReviews.grades"), style = MaterialTheme.typography.bodySmall, color = Theme.colors.muted)
         if (grades.few && warns) FewTag()
-        if (grades.bands.any { it.count > 0u }) GradeColumns(grades.bands)
+        if (grades.bands.isNotEmpty()) GradeColumns(grades.bands)
         if (grades.passed > 0u) Note(t("courseReviews.passed", "count" to grades.passed))
     }
 }

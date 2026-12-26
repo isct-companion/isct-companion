@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { MessageSquareText } from "lucide-react";
 import {
   Alert,
@@ -9,6 +9,7 @@ import {
   Tag,
   Text,
 } from "../../components/ui";
+import { useHiding } from "../../components/saved-secret";
 import { confirmAction } from "../../components/confirm";
 import { lookup, t, type MessageKey } from "../../i18n";
 import type { MyReview, MyReviews as Mine } from "../../generated/persistence";
@@ -49,18 +50,28 @@ export function MyReviews({
   const [asked, setAsked] = useState(false);
   const [form, setForm] = useState<FormTarget>();
   const [busy, setBusy] = useState<string>();
+  // Counts the readings and hidings: only the last one's answer shows.
+  const seq = useRef(0);
   const load = async () => {
+    const current = ++seq.current;
     setAsked(false);
     const answer = await reviewCall({ kind: "mine" });
+    if (current !== seq.current) return;
     setAsked(true);
-    if (answer?.kind === "mine") setMine(answer.mine);
+    setMine(answer?.kind === "mine" ? answer.mine : undefined);
   };
+  useHiding(() => {
+    seq.current += 1;
+    setMine(undefined);
+    setAsked(true);
+  });
   useEffect(() => {
     void load();
   }, [generation]);
   const after = () => {
-    changed?.();
-    void load();
+    // Told of a change, the page reads every view again, this one too.
+    if (changed) changed();
+    else void load();
   };
   const dropTag = async (review: MyReview, tag: string) => {
     const { subject } = review.draft;

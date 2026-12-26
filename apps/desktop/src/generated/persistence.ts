@@ -902,7 +902,7 @@ tags: Array<string>,
  * With a tag filter on: the teachers it holds for, one entry for each
  * teacher or group who taught together.
  */
-matchedTeachers: Array<string>, quarters: Array<number>, 
+matchedTeachers: Array<string>, 
 /**
  * Taken this quarter; listed first when nothing is typed.
  */

@@ -60,8 +60,6 @@ pub(crate) struct CatalogSubject {
     /// `English 2 1` and `English 2 10`.
     pub(crate) title: String,
     pub(crate) teachers: Vec<String>,
-    /// The unit and quarters of its classes, each pair once.
-    pub(crate) given: Vec<(String, Vec<u8>)>,
     /// Its classes in `FinderCatalog::courses`.
     pub(crate) classes: Vec<usize>,
     /// The search text of its codes, earlier years' included.
@@ -86,28 +84,6 @@ impl CatalogSubject {
                 self.teachers.push(name.to_owned());
             }
         }
-        let quarters = array(course, "quarters").iter();
-        let given = (
-            text(course, "unitCode").to_owned(),
-            quarters
-                .filter_map(|quarter| quarter.as_str()?.trim_end_matches('Q').parse().ok())
-                .collect(),
-        );
-        if !self.given.contains(&given) {
-            self.given.push(given);
-        }
-    }
-
-    pub(crate) fn quarters(&self) -> Vec<u8> {
-        let mut quarters: Vec<u8> = self
-            .given
-            .iter()
-            .flat_map(|(_, given)| given)
-            .copied()
-            .collect();
-        quarters.sort_unstable();
-        quarters.dedup();
-        quarters
     }
 }
 

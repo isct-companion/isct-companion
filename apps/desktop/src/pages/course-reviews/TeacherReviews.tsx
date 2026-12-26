@@ -88,7 +88,7 @@ export function TeacherReviews({
             <div>
               <dt>{t("courseReviews.grades")}</dt>
               <dd>
-                {period.grades.bands.some((band) => band.count > 0) && (
+                {period.grades.bands.length > 0 && (
                   <GradeColumns bands={period.grades.bands} />
                 )}
                 {period.grades.passed > 0 && (

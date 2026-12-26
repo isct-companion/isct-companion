@@ -11,7 +11,8 @@ struct ReviewTakenScreen: View {
     @State private var page = ReviewPage()
     @State private var courses: [TakenCourse]?
     @State private var term: String?
-    /// Rows with an answer, by course.
+    /// The answers by subject: one taken twice has one review, of the row last
+    /// set.
     @State private var drafts: [String: ReviewDraft] = [:]
 
     /// The overall question's answers, offered inline.
@@ -89,15 +90,15 @@ struct ReviewTakenScreen: View {
                 // other answers.
                 if !course.reviewed {
                     let score = Binding {
-                        drafts[course.courseId]?.score
+                        drafts[subject]?.score
                     } set: { score in
-                        edit(course) { $0.score = score }
+                        edit(course, subject) { $0.score = score }
                     }
                     HStack(spacing: Theme.space3) {
                         ForEach(verdicts, id: \.self) { tag in
-                            let chosen = drafts[course.courseId]?.tags.contains(tag) == true
+                            let chosen = drafts[subject]?.tags.contains(tag) == true
                             Button {
-                                edit(course) { draft in
+                                edit(course, subject) { draft in
                                     draft.tags.removeAll { verdicts.contains($0) }
                                     if !chosen { draft.tags.append(tag) }
                                 }
@@ -126,20 +127,25 @@ struct ReviewTakenScreen: View {
             }
         }
         .buttonStyle(.borderless)
+        // An answer given while the others are sent would go unsent.
+        .disabled(page.busy)
         .padding(.vertical, Theme.space1)
     }
 
     /// A row's draft starts from the one Core filled for the course; back at
     /// it, the row has nothing to send.
-    private func edit(_ course: TakenCourse, _ change: (inout ReviewDraft) -> Void) {
-        var draft = drafts[course.courseId] ?? course.draft
+    private func edit(_ course: TakenCourse, _ subject: String, _ change: (inout ReviewDraft) -> Void) {
+        var draft = course.draft
+        if let given = drafts[subject] { (draft.tags, draft.score) = (given.tags, given.score) }
         change(&draft)
-        drafts[course.courseId] = draft == course.draft ? nil : draft
+        drafts[subject] = draft == course.draft ? nil : draft
     }
 
     private func load() async {
         if case let .taken(first, value, quick)? = await page.call(model, .taken) {
             courses = value
+            // Reviewed in the full form meanwhile, a subject's row has nothing to send.
+            for course in value where course.reviewed { course.subject.map { drafts[$0] = nil } }
             term = term ?? first
             verdicts = quick
         }

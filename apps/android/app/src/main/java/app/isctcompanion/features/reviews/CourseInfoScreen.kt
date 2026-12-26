@@ -41,7 +41,6 @@ import app.isctcompanion.LocalNavigator
 import app.isctcompanion.core.BrowseFilter
 import app.isctcompanion.core.BrowsePage
 import app.isctcompanion.core.BrowseRow
-import app.isctcompanion.core.BrowseTag
 import app.isctcompanion.core.FinderDepartment
 import app.isctcompanion.core.ReviewAction
 import app.isctcompanion.core.ReviewAnswer
@@ -103,15 +102,21 @@ private fun ReviewsScreen(switch: @Composable () -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
     var filter by remember { mutableStateOf(BrowseFilter("", null, null, false, emptyList())) }
     var page by remember { mutableStateOf<BrowsePage?>(null) }
+    /** What [page] answers. */
+    var listed by remember { mutableStateOf<BrowseFilter?>(null) }
     var departments by remember { mutableStateOf<List<FinderDepartment>>(emptyList()) }
     var pulls by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) { departments = model.departments() }
 
     suspend fun load(offset: UInt) {
-        val action = ReviewAction.Browse(filter.copy(query = query.trim()), offset, PAGE_SIZE)
-        val next = (calls.call(action) as? ReviewAnswer.Browse)?.page ?: return
-        val shown = page
-        page = if (offset == 0u || shown == null) next else next.copy(rows = shown.rows + next.rows)
+        val asked = filter.copy(query = query.trim())
+        val shown = page.takeIf { offset > 0u }
+        // The rows shown until a new search answers have no next page in it.
+        if (shown != null && listed != asked) return
+        val next = (calls.call(ReviewAction.Browse(asked, offset, PAGE_SIZE)) as? ReviewAnswer.Browse)?.page ?: return
+        if (shown != null && page !== shown) return
+        page = if (shown == null) next else next.copy(rows = shown.rows + next.rows)
+        listed = asked
     }
     LaunchedEffect(query, filter, pulls) {
         // Typing waits for a pause; a filter reads at once.
@@ -218,12 +223,12 @@ private fun Filters(filter: BrowseFilter, departments: List<FinderDepartment>, p
             onClick = { change(filter.copy(reviewed = !filter.reviewed)) },
             label = { Text(counted(t("courseReviews.filter.reviewed"), page?.reviewed)) },
         )
-        BrowseTag.entries.forEach { tag ->
+        page?.tags.orEmpty().forEach { (tag, count) ->
             val on = tag in filter.tags
             FilterChip(
                 selected = on,
                 onClick = { change(filter.copy(tags = if (on) filter.tags - tag else filter.tags + tag)) },
-                label = { Text(counted(t("courseReviews.filter.${tag.wire}"), page?.tags?.firstOrNull { it.tag == tag }?.count)) },
+                label = { Text(counted(t("courseReviews.filter.${tag.wire}"), count)) },
             )
         }
     }
@@ -255,7 +260,7 @@ private fun SubjectRow(row: BrowseRow, open: () -> Unit) {
             }
             if (row.tags.isNotEmpty()) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(Theme.space2), verticalArrangement = Arrangement.spacedBy(Theme.space1)) {
-                    row.tags.take(3).forEach { Tag(ReviewLabels.tag(it), color = Theme.colors.muted, soft = Theme.colors.surface2) }
+                    row.tags.forEach { Tag(ReviewLabels.tag(it), color = Theme.colors.muted, soft = Theme.colors.surface2) }
                 }
             }
         }

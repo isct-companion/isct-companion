@@ -84,8 +84,6 @@ enum ReviewLabels {
         }
     }
 
-    static let browseTags: [BrowseTag] = [.noExam, .noAttendance, .lightWork, .openBook, .likePastPapers]
-
     static func filter(_ tag: BrowseTag) -> String {
         switch tag {
         case .noExam: t("courseReviews.filter.noExam")

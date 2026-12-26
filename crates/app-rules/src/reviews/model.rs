@@ -306,7 +306,6 @@ pub struct BrowseRow {
     /// With a tag filter on: the teachers it holds for, one entry for each
     /// teacher or group who taught together.
     pub matched_teachers: Vec<String>,
-    pub quarters: Vec<u8>,
     /// Taken this quarter; listed first when nothing is typed.
     pub current: bool,
     /// The words typed find one class of several, as its teacher or "English

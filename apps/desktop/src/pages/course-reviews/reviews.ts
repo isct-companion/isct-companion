@@ -83,6 +83,9 @@ export const yearText = (years: YearCount[]) =>
 export function detailText(detail: TagDetail) {
   if (detail.kind === "bring") return `${tagLabel(detail.tag)} ${detail.count}`;
   const { report, unit, low, high } = detail;
+  const kind = t(`courseReviews.report.${report}`);
+  // Answers without a lower and without an upper end say no length together.
+  if (low === null && high === null) return `${kind} ${detail.count}`;
   const range =
     low === null
       ? t("courseReviews.range.to", { high })
@@ -91,7 +94,7 @@ export function detailText(detail: TagDetail) {
         : low === high
           ? String(low)
           : t("courseReviews.range.between", { low, high });
-  return `${t(`courseReviews.report.${report}`)} ${t(`courseReviews.unit.${unit}`, { range })} ${detail.count}`;
+  return `${kind} ${t(`courseReviews.unit.${unit}`, { range })} ${detail.count}`;
 }
 
 /** A report or return reason's label. */

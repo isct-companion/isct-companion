@@ -26,6 +26,25 @@ export function useSecretCopy() {
   return { copied, copy };
 }
 
+/** Runs `hide` when what the device check opened must go: the window was
+ * hidden or closed, or the page is left, which keeps its state (KeptPage)
+ * but hears of no hiding. The first `hide` is kept, so it may only set state
+ * and refs. */
+export function useHiding(hide: () => void) {
+  useEffect(() => {
+    const hidden = () => {
+      if (document.hidden) hide();
+    };
+    document.addEventListener("visibilitychange", hidden);
+    const stop = desktopBridge?.onSavedSecretsHidden(hide);
+    return () => {
+      document.removeEventListener("visibilitychange", hidden);
+      stop?.();
+      hide();
+    };
+  }, []);
+}
+
 /**
  * A saved secret the person can show or copy. Core reads it only after the
  * system confirmed the device's owner; once shown, copying it asks nothing
@@ -41,19 +60,7 @@ export function useSavedSecret(secret: SavedSecret) {
     hidings.current += 1;
     setValue(null);
   };
-  useEffect(() => {
-    const hidden = () => {
-      if (document.hidden) hide();
-    };
-    document.addEventListener("visibilitychange", hidden);
-    const stop = desktopBridge?.onSavedSecretsHidden(hide);
-    return () => {
-      document.removeEventListener("visibilitychange", hidden);
-      stop?.();
-      // A page left keeps its state (KeptPage) but hears of no hiding.
-      hide();
-    };
-  }, []);
+  useHiding(hide);
   const asking = async (run: () => Promise<void>) => {
     setBusy(true);
     try {

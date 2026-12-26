@@ -131,18 +131,26 @@ struct ReviewFormQuestions: View {
     }
 }
 
-/// A 0–100 score, or none.
+/// A 0–100 score, or none. What would be no score is not taken.
 struct ReviewScoreField: View {
     @Binding var score: UInt8?
+    @State private var typed = ""
 
     var body: some View {
-        TextField(t("courseReviews.score"), text: Binding {
-            score.map { String($0) } ?? ""
-        } set: { value in
-            let digits = value.filter { $0.isASCII && $0.isNumber }
-            score = digits.isEmpty ? nil : UInt8(min(Int(digits.prefix(3)) ?? 0, 100))
-        })
-        .keyboardType(.numberPad)
+        TextField(t("courseReviews.score"), text: $typed)
+            .keyboardType(.numberPad)
+            .onChange(of: typed) { before, typed in
+                if typed.isEmpty {
+                    score = nil
+                } else if let value = UInt8(typed), value <= 100 {
+                    score = value
+                } else {
+                    self.typed = before
+                }
+            }
+            .onChange(of: score, initial: true) { _, score in
+                if UInt8(typed) != score { typed = score.map { String($0) } ?? "" }
+            }
     }
 }
 

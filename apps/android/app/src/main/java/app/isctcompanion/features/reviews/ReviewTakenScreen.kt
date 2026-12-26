@@ -24,7 +24,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -47,6 +46,7 @@ import app.isctcompanion.design.QuarterMenu
 import app.isctcompanion.design.Theme
 import app.isctcompanion.design.t
 import app.isctcompanion.features.pastexams.Loading
+import java.io.Serializable
 import kotlinx.coroutines.launch
 
 /** A score as typed: digits only, 0–100; null for anything else. */
@@ -55,8 +55,8 @@ internal fun parseScore(text: String): UByte? = text.toIntOrNull()?.takeIf { it 
 /** Whether [text] may stand in the score field: empty, or a score. */
 internal fun scoreTyping(text: String): Boolean = text.isEmpty() || (text.all(Char::isDigit) && parseScore(text) != null)
 
-/** What one row was given inline: an overall answer, a score as typed. */
-private data class QuickAnswer(val tag: String? = null, val score: String = "")
+/** What the row of [course] was given inline: an overall answer, a score as typed. */
+private data class QuickAnswer(val course: String, val tag: String? = null, val score: String = "") : Serializable
 
 /**
  * "Review my courses": the courses taken in a quarter. A course not yet
@@ -73,7 +73,9 @@ fun ReviewTakenScreen() {
     var courses by remember { mutableStateOf<List<TakenCourse>?>(null) }
     var term by rememberSaveable { mutableStateOf<String?>(null) }
     var quick by remember { mutableStateOf<List<String>>(emptyList()) }
-    val answers = remember { mutableStateMapOf<String, QuickAnswer>() }
+    // By subject: one taken twice has one review, of the row last set. Kept
+    // while a course's reviews are looked at.
+    var answers by rememberSaveable { mutableStateOf(emptyMap<String, QuickAnswer>()) }
 
     suspend fun load() {
         (calls.call(ReviewAction.Taken) as? ReviewAnswer.Taken)?.let {
@@ -90,7 +92,7 @@ fun ReviewTakenScreen() {
 
     val drafts = courses.orEmpty().mapNotNull { course ->
         course.subject ?: return@mapNotNull null
-        val answer = answers[course.courseId] ?: return@mapNotNull null
+        val answer = answers[course.subject]?.takeIf { !course.reviewed && it.course == course.courseId } ?: return@mapNotNull null
         val score = parseScore(answer.score)
         if (answer.tag == null && score == null) return@mapNotNull null
         course.draft.copy(tags = listOfNotNull(answer.tag), score = score)
@@ -117,8 +119,9 @@ fun ReviewTakenScreen() {
                                 TakenRow(
                                     course,
                                     quick,
-                                    answers[course.courseId] ?: QuickAnswer(),
-                                    change = { answers[course.courseId] = it },
+                                    answers[course.subject] ?: QuickAnswer(course.courseId),
+                                    enabled = !calls.busy,
+                                    change = { given -> course.subject?.let { answers = answers + (it to given.copy(course = course.courseId)) } },
                                     openSubject = { navigator.openReviewSubject(subject = course.subject, courseId = course.courseId) },
                                     open = { navigator.openReviewForm(subject = course.subject, courseId = course.courseId) },
                                 )
@@ -131,7 +134,7 @@ fun ReviewTakenScreen() {
                     {
                         scope.launch {
                             if (calls.call(ReviewAction.SubmitQuick(drafts)) != null) {
-                                answers.clear()
+                                answers = emptyMap()
                                 model.notices.show(t("courseReviews.submitted"))
                                 load()
                             }
@@ -153,7 +156,7 @@ fun ReviewTakenScreen() {
  * course not yet reviewed the overall answer and score in place. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun TakenRow(course: TakenCourse, quick: List<String>, answer: QuickAnswer, change: (QuickAnswer) -> Unit, openSubject: () -> Unit, open: () -> Unit) {
+private fun TakenRow(course: TakenCourse, quick: List<String>, answer: QuickAnswer, enabled: Boolean, change: (QuickAnswer) -> Unit, openSubject: () -> Unit, open: () -> Unit) {
     Column(
         Modifier.fillMaxWidth().padding(horizontal = Theme.rowX, vertical = Theme.rowY),
         verticalArrangement = Arrangement.spacedBy(Theme.space3),
@@ -169,7 +172,9 @@ private fun TakenRow(course: TakenCourse, quick: List<String>, answer: QuickAnsw
                     Text(teachers, style = MaterialTheme.typography.bodySmall, color = Theme.colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
-            TextButton(onClick = open) { Text(t(if (course.reviewed) "courseReviews.edit" else "courseReviews.write")) }
+            if (course.subject != null) {
+                TextButton(onClick = open) { Text(t(if (course.reviewed) "courseReviews.edit" else "courseReviews.write")) }
+            }
         }
         // A review sent before is changed in the full form, which keeps its other answers.
         if (!course.reviewed && course.subject != null) {
@@ -179,6 +184,7 @@ private fun TakenRow(course: TakenCourse, quick: List<String>, answer: QuickAnsw
                         val on = answer.tag == tag
                         SegmentedButton(
                             selected = on,
+                            enabled = enabled,
                             onClick = { change(answer.copy(tag = if (on) null else tag)) },
                             shape = SegmentedButtonDefaults.itemShape(index, quick.size),
                             icon = {},
@@ -191,12 +197,13 @@ private fun TakenRow(course: TakenCourse, quick: List<String>, answer: QuickAnsw
                     placeholder = { Text(t("courseReviews.score"), maxLines = 1) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
+                    enabled = enabled,
                     shape = RoundedCornerShape(Theme.radiusControl),
                     modifier = Modifier.weight(1f),
                 )
             }
             course.ownScore?.takeIf { answer.score.isEmpty() }?.let { own ->
-                TextButton(onClick = { change(answer.copy(score = own.toString())) }, modifier = Modifier.align(Alignment.End)) {
+                TextButton(enabled = enabled, onClick = { change(answer.copy(score = own.toString())) }, modifier = Modifier.align(Alignment.End)) {
                     Text(t("courseReviews.useOwnScore", "score" to own), style = MaterialTheme.typography.labelMedium)
                 }
             }

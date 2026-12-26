@@ -58,7 +58,8 @@ fun MyReviewsScreen() {
     var mine by remember { mutableStateOf<MyReviews?>(null) }
 
     suspend fun load() {
-        (calls.call(ReviewAction.Mine) as? ReviewAnswer.Mine)?.mine?.let { mine = it }
+        // Refused by the device check, what it opened before goes too.
+        mine = (calls.call(ReviewAction.Mine) as? ReviewAnswer.Mine)?.mine
     }
     // Back from editing one, the list reads again.
     LifecycleResumeEffect(Unit) {
