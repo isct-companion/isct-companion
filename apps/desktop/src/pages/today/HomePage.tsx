@@ -89,6 +89,12 @@ export function HomePage({
       controls="home-today"
     />
   );
+  const openTask = (assignmentId: string) => {
+    const assignment = data.assignments.find(
+      (item) => item.id === assignmentId,
+    );
+    if (assignment) openLecture(assignment.courseId, { assignmentId });
+  };
   return (
     <div
       className={`homePage${needsSetup ? " needsSetup" : ""}`}
@@ -111,7 +117,7 @@ export function HomePage({
       <ResizableWorkspace
         id="home"
         enabled
-        firstSize={360}
+        firstSize={440}
         firstCollapsible
         firstPanelRef={todayPanel}
         onFirstCollapse={setTodayFolded}
@@ -133,13 +139,7 @@ export function HomePage({
                 : (event) =>
                     courseEditors.editEvent({ event, term: event.termId })
             }
-            openTask={(assignmentId) => {
-              const assignment = data.assignments.find(
-                (item) => item.id === assignmentId,
-              );
-              if (assignment)
-                openLecture(assignment.courseId, { assignmentId });
-            }}
+            openTask={openTask}
             hideAssignment={hideAssignment}
             markRecentSeen={
               readOnly
@@ -165,6 +165,7 @@ export function HomePage({
         <div className="homeWeek">
           <CalendarView
             data={data}
+            openTask={openTask}
             titleStart={
               todayFolded ? <TitlebarNav sidebar={todayToggle} /> : undefined
             }

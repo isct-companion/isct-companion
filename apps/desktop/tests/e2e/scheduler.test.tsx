@@ -6,8 +6,8 @@ import {
   click,
   mountApp,
   planningWeekFor,
+  DEFAULT_TIMETABLE_AXIS,
   shellQueries,
-  todayAgendaFor,
   until,
   workspaceFixture,
   type FakeCore,
@@ -182,29 +182,35 @@ describe("The weekly event editor", () => {
         workspace: eventWorkspace(),
         queries: {
           ...eventQueries,
-          todayAgenda: (query) =>
-            todayAgendaFor(query, {
-              rows: [
+          timetableWeeks: (query) => [
+            {
+              monday: (query as { monday: string }).monday,
+              axis: DEFAULT_TIMETABLE_AXIS,
+              agendas: [
                 {
-                  status: "now",
-                  highlighted: false,
-                  occurrence: {
-                    key: `${event.id}-${today}`,
-                    id: event.id,
-                    kind: "event",
-                    courseId: null,
-                    date: today,
-                    title: event.title,
-                    subtitle: null,
-                    room: event.room,
-                    roomLabel: event.room,
-                    startTime: "00:00",
-                    endTime: "23:59",
-                    color: "#556b8d",
-                  },
+                  date: today,
+                  occurrences: [
+                    {
+                      key: `${event.id}-${today}`,
+                      id: event.id,
+                      kind: "event",
+                      courseId: null,
+                      date: today,
+                      title: event.title,
+                      subtitle: null,
+                      room: event.room,
+                      roomLabel: event.room,
+                      startTime: "08:50",
+                      endTime: "10:30",
+                      color: "#556b8d",
+                    },
+                  ],
+                  importantDates: [],
+                  noClasses: false,
                 },
               ],
-            }),
+            },
+          ],
         },
       },
       { route: paths.home() },
@@ -213,9 +219,9 @@ describe("The weekly event editor", () => {
 
     const row = await until(() => {
       const node = app!.host.querySelector<HTMLButtonElement>(
-        ".dayAgendaRow.event",
+        ".calendarWorkspace .ttBlock.event",
       );
-      if (!node) throw new Error("Today does not show the event.");
+      if (!node) throw new Error("Today's calendar does not show the event.");
       return node;
     });
     expect(app.host.querySelector(".quarterPage")).toBeNull();

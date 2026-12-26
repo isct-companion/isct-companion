@@ -1,15 +1,8 @@
 import { zoomFrom } from "../../components/timetable/course-zoom";
 import { CalendarCheck } from "lucide-react";
-import { useState } from "react";
 import { t } from "../../i18n";
 import { periodsLabel } from "../../lib/periods";
-import {
-  UiButton,
-  EmptyState,
-  MoreToggle,
-  Skeleton,
-  Tag,
-} from "../../components/ui";
+import { UiButton, EmptyState, Skeleton, Tag } from "../../components/ui";
 import { type PersonalEvent, type Workspace } from "../../lib/model";
 import { addCivilDays as addDays, formatJst } from "../../lib/civil-date";
 import "./today.css";
@@ -27,9 +20,8 @@ const agendaLabel = {
 } as const satisfies Record<AgendaStatus, Parameters<typeof t>[0]>;
 
 const timeLabel = (value: string) => value.replace(/^0/, "");
-/** Rows shown before a list folds behind "+N more". */
-const CLASS_ROWS = 6;
-
+/** The class on now, or next, as one compact row at the head of Today's
+ * column. The week calendar beside it shows the rest of the day. */
 export function TodayAgenda({
   data,
   rows = [],
@@ -59,7 +51,6 @@ export function TodayAgenda({
    * so they take no press. */
   openEvent?: (event: PersonalEvent) => void;
 }) {
-  const [allClasses, setAllClasses] = useState(false);
   const openBlock = (block: Occurrence, button: HTMLButtonElement) => {
     if (block.kind === "event") {
       const event = data.events.find((item) => item.id === block.id);
@@ -135,50 +126,38 @@ export function TodayAgenda({
       </UiButton>
     );
   };
+  const current = rows.find((item) => item.highlighted);
+  const lead = current?.occurrence ?? nextClass ?? undefined;
   return (
-    <section className="todaySection" data-today-section="classes">
-      <header>
-        <h2>{t("common.schedule", { context: "today" })}</h2>
-      </header>
+    <section
+      className="todaySection todayNext"
+      data-today-section="classes"
+      aria-label={t("today.nextClass")}
+    >
       {scheduleLoading ? (
-        <Skeleton count={3} />
-      ) : (
+        <Skeleton count={1} />
+      ) : lead ? (
         <div
           className={`dayAgenda${scheduleReveal ? ` ${scheduleReveal}` : ""}`}
         >
-          {(allClasses ? rows : rows.slice(0, CLASS_ROWS)).map(
-            ({ occurrence, status, highlighted }) =>
-              row(
-                occurrence,
-                status ? t(agendaLabel[status]) : "",
-                highlighted,
-              ),
-          )}
-          {rows.length > CLASS_ROWS && (
-            <MoreToggle
-              open={allClasses}
-              count={rows.length - CLASS_ROWS}
-              onToggle={() => setAllClasses((value) => !value)}
-            />
-          )}
-          {!rows.length && (
-            <EmptyState compact icon={CalendarCheck}>
-              {t("today.nothingScheduledToday")}
-            </EmptyState>
-          )}
-          {nextClass &&
-            row(
-              nextClass,
-              t("today.next"),
-              true,
-              nextClass.date === addDays(todayIso, 1)
+          {row(
+            lead,
+            t(agendaLabel[current?.status ?? "next"]),
+            true,
+            lead.date === todayIso
+              ? undefined
+              : lead.date === addDays(todayIso, 1)
                 ? t("common.tomorrow")
-                : formatJst(nextClass.date, data.settings.locale, {
+                : formatJst(lead.date, data.settings.locale, {
                     date: true,
                     weekday: "short",
                   }),
-            )}
+          )}
         </div>
+      ) : (
+        <EmptyState compact icon={CalendarCheck}>
+          {t("widget.noClasses")}
+        </EmptyState>
       )}
     </section>
   );

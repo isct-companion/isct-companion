@@ -85,3 +85,45 @@ export function nowPercent(
     return undefined;
   return percentOf(axis, axisOffset(axis, minutes));
 }
+
+/** Core's axis cut down to the rows from the first to the last that a span
+ * in `spans` touches, so a week drawn small shows only its class hours.
+ * Offsets inside stay Core's, shifted to start at zero; with no span the
+ * axis is kept whole. */
+export function cropAxis(
+  axis: TimetableAxis,
+  spans: readonly { start: string; end: string }[],
+): TimetableAxis {
+  const touched = axis.rows.filter(
+    (row) =>
+      row.periods &&
+      spans.some(
+        ({ start, end }) =>
+          clockMinutes(start) < clockMinutes(row.endTime) &&
+          clockMinutes(end) > clockMinutes(row.startTime),
+      ),
+  );
+  if (!touched.length) return axis;
+  const first = touched[0];
+  const last = touched[touched.length - 1];
+  const from = clockMinutes(first.startTime);
+  const to = clockMinutes(last.endTime);
+  const length = last.bottom - first.top;
+  return {
+    length,
+    rows: axis.rows
+      .filter((row) => row.top >= first.top && row.bottom <= last.bottom)
+      .map((row) => ({
+        ...row,
+        top: row.top - first.top,
+        bottom: row.bottom - first.top,
+      })),
+    stops: [
+      { minutes: from, offset: 0 },
+      ...axis.stops
+        .filter((stop) => stop.minutes > from && stop.minutes < to)
+        .map((stop) => ({ ...stop, offset: stop.offset - first.top })),
+      { minutes: to, offset: length },
+    ],
+  };
+}

@@ -1792,5 +1792,6 @@
   "web.turnOnSiteStyles": "开启页面美化",
   "web.turnOffSiteStyles": "关闭页面美化",
   "web.siteStylesCouldNotBeChanged": "无法切换页面美化。",
-  "schoolSession.retryWhen": "{{time}} 后可重试"
+  "schoolSession.retryWhen": "{{time}} 后可重试",
+  "today.notices": "公告"
 }

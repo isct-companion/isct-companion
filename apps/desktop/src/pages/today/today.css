@@ -131,3 +131,170 @@
   display: grid;
   gap: var(--space-1);
 }
+
+/* The next class heads the column as one compact row; the week calendar
+   beside it has the rest of the day. */
+.todayNext {
+  padding-top: var(--space-4);
+}
+.todayNext .dayAgendaRow.focus {
+  min-height: 0;
+  margin: 0;
+}
+
+/* The work as cards, two to a row: the course on top, the title, then the
+   deadline and its state at the foot. */
+.workCards {
+  display: grid;
+  grid-template-columns: repeat(
+    auto-fill,
+    minmax(min(100%, calc(170px * var(--text))), 1fr)
+  );
+  gap: var(--space-4);
+}
+.workCard {
+  --course: var(--muted);
+  min-width: 0;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  gap: var(--space-2);
+  padding: var(--space-5) var(--space-5) var(--space-4) var(--space-6);
+  border: 0;
+  border-radius: var(--radius-surface);
+  background: var(--surface-3);
+  box-shadow: inset 3px 0 0 var(--course);
+  color: var(--ink);
+  text-align: left;
+}
+.workCard > b {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  font-size: calc(var(--type-note-size) * var(--text));
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.workCourse {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: calc(var(--type-tick-size) * var(--text));
+}
+.workFoot {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.workFoot > small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: calc(var(--type-tick-size) * var(--text));
+}
+.workCard.missed {
+  box-shadow:
+    inset 3px 0 0 var(--danger),
+    inset 0 0 0 1px color-mix(in srgb, var(--danger) 30%, transparent);
+}
+.workCard.selected {
+  box-shadow:
+    inset 3px 0 0 var(--course),
+    inset 0 0 0 2px var(--accent);
+}
+.workCard.more {
+  align-content: center;
+  justify-items: center;
+  grid-template-rows: auto auto;
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--muted);
+}
+.workCard.more > b {
+  font-size: calc(var(--type-title-size) * var(--text));
+}
+
+/* What is new: a small table, a row an item. */
+.recentTable {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: calc(var(--type-block-size) * var(--text));
+}
+.recentTable td {
+  padding: var(--space-2) var(--space-2);
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+}
+.recentTable td:first-child {
+  width: 14px;
+  padding-inline: 0;
+}
+.recentTable td:first-child > i {
+  display: block;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-course-marker);
+}
+.recentTable td:nth-child(3) {
+  width: 38%;
+}
+.recentTable td:last-child {
+  width: 4.5em;
+  text-align: right;
+}
+.recentTable td.graded {
+  color: var(--ok);
+}
+.recentOpen {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 500;
+  text-align: left;
+  white-space: nowrap;
+}
+
+/* What matters least, as chips at the foot of the column. */
+.todayChips {
+  display: grid;
+  gap: var(--space-4);
+  padding-top: var(--space-6);
+}
+.todayChips > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+.todayChip {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: var(--space-2) var(--space-5);
+  border: 0;
+  border-radius: var(--radius-chip);
+  background: var(--surface-3);
+  color: var(--muted);
+  font-size: calc(var(--type-block-size) * var(--text));
+}
+.todayChip[aria-expanded="true"] {
+  color: var(--ink);
+}
+/* What is new keeps a smaller, muted heading, so the work keeps the lead. */
+.todayFeed > header h2 {
+  color: var(--muted);
+  font-size: calc(var(--type-note-size) * var(--text));
+}

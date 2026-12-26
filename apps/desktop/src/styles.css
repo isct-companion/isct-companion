@@ -568,6 +568,11 @@ summary,
 .ttBlock.selected {
   box-shadow: inset 0 0 0 2px var(--accent);
 }
+/* The class on now, or next (Today's calendar): its course's colour as a
+   ring, so the eye finds it in the week. */
+.ttBlock.lead {
+  box-shadow: inset 0 0 0 2px var(--course);
+}
 /* Preserve timetable context on holidays without implying a class takes place. */
 .ttHead.noClasses,
 .ttCol.noClasses {
@@ -3207,6 +3212,69 @@ textarea.codeArea {
   flex: 1;
   min-height: 0;
   overflow: auto;
+}
+/* Today's week, drawn small: rows of a fixed height for the class hours
+   only, the card as tall as they are, blocks a line of title and the room. */
+.calendarWorkspace .ttCard:has(.tt.compact) {
+  flex: 0 1 auto;
+}
+.tt.compact,
+.tt.compact .ttGrid {
+  flex: none;
+}
+.tt.compact .ttGrid {
+  grid-template-rows: auto calc(var(--axis-rows) * 64px * var(--text));
+}
+.tt.compact .ttHead {
+  flex-wrap: wrap;
+  align-content: flex-start;
+  padding: var(--space-3) var(--space-2);
+}
+.tt.compact .ttBlock b {
+  -webkit-line-clamp: 1;
+}
+.tt.compact .ttBlock :is(.ttCode, .ttAlternation) {
+  display: none;
+}
+/* The work due on a day, under its date: a line each in its course's
+   colour. */
+.ttDue {
+  flex-basis: 100%;
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.ttDueItem {
+  --course: var(--muted);
+  display: flex;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: 1px var(--space-2);
+  border: 0;
+  border-radius: var(--radius-block);
+  background: color-mix(
+    in srgb,
+    var(--course) var(--course-tint-fill),
+    var(--surface)
+  );
+  box-shadow: inset 2px 0 0 var(--course);
+  color: var(--ink);
+  font-size: calc(var(--type-tick-size) * var(--text));
+  text-align: left;
+}
+.ttDueItem > time {
+  flex: none;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.ttDueItem > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ttDueItem.late > time {
+  color: var(--danger);
 }
 :lang(zh) {
   --font-sans:

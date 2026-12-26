@@ -19,7 +19,7 @@ import {
   type MountedApp,
 } from "@tests/harness";
 import { paths } from "@app/app/routes";
-import { tokyoDate } from "@app/lib/civil-date";
+import { addCivilDays, tokyoDate } from "@app/lib/civil-date";
 import type { Assignment, Course, TaskView, Workspace } from "@app/lib/model";
 
 /**
@@ -174,7 +174,7 @@ describe("Today's assignments", () => {
     const mounted = await mountToday(workspace, tasks);
     const section = await assignmentsSection(mounted);
     await required(
-      () => section.querySelector(".dueList"),
+      () => section.querySelector(".uiEmpty"),
       "the initial agenda",
     );
 
@@ -186,9 +186,28 @@ describe("Today's assignments", () => {
         changes: ["assignments"],
       });
     });
-    await required(
-      () => section.querySelector(".dueAssignment"),
+    // A piece of work is a card; its right-click menu hides it.
+    const card = await required(
+      () => section.querySelector<HTMLElement>(".workCard"),
       "the refreshed assignment",
+    );
+    await act(async () => {
+      card.dispatchEvent(
+        new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+      );
+    });
+    await click(
+      await required(
+        () => document.querySelector<HTMLElement>('[role="menuitem"]'),
+        "the card's hide item",
+      ),
+    );
+    await until(() =>
+      expect(mounted.core.intents).toContainEqual({
+        kind: "setAssignmentMark",
+        assignmentId: "a1",
+        hidden: true,
+      }),
     );
     const all = await required(
       () =>
@@ -288,6 +307,68 @@ async function assignmentModeButton(
     "the Assignments mode",
   );
 }
+
+describe("Today's calendar", () => {
+  it("rings the next class in the week that holds it, not in another", async () => {
+    const today = tokyoDate(new Date());
+    const later = addCivilDays(today, 14);
+    const next = lectureBlock("c1", later, "10:45", "12:25", "M-124");
+    app = await mountApp(
+      {
+        workspace: lectureWorkspace(),
+        queries: {
+          ...shellQueries,
+          taskView: lectureTasks(),
+          todayAgenda: (query) => todayAgendaFor(query, { nextClass: next }),
+          // Each week holds the class on the weekday of the one Core names.
+          timetableWeeks: (query) => {
+            const { monday } = query as { monday: string };
+            const date = [0, 1, 2, 3, 4, 5, 6]
+              .map((offset) => addCivilDays(monday, offset))
+              .find((day) => day === later);
+            return [
+              {
+                monday,
+                axis: DEFAULT_TIMETABLE_AXIS,
+                agendas: [0, 1, 2, 3, 4, 5, 6].map((offset) => {
+                  const day = addCivilDays(monday, offset);
+                  return {
+                    date: day,
+                    occurrences: day === date ? [next] : [],
+                    importantDates: [],
+                    noClasses: false,
+                  };
+                }),
+              },
+            ];
+          },
+        },
+        handle: nativeNoise,
+      },
+      { route: paths.home() },
+    );
+    const { host } = app;
+    // This week does not hold it: nothing in it is ringed.
+    await required(
+      () => host.querySelector<HTMLElement>(".calendarWorkspace .ttGrid"),
+      "this week's grid",
+    );
+    expect(host.querySelector(".ttBlock.lead")).toBeNull();
+    // Its own week rings it, and only it.
+    for (const _ of [0, 1])
+      await click(
+        host.querySelector<HTMLElement>(
+          `.calendarBar [aria-label="Next week"]`,
+        ),
+      );
+    const ringed = await required(
+      () => host.querySelector<HTMLElement>(".ttBlock.lead"),
+      "the ringed class",
+    );
+    expect(ringed.textContent).toContain("Course c1");
+    expect(host.querySelectorAll(".ttBlock.lead")).toHaveLength(1);
+  });
+});
 
 describe("the lecture desk", () => {
   it("asks once about data accuracy and marks a calendar session from its right-click menu", async () => {

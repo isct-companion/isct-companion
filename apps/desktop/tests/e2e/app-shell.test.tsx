@@ -911,7 +911,7 @@ describe("store failures", () => {
     expect(restored).toEqual(["first", "second"]);
   }, 20_000);
 
-  it("shows announcements as alerts on Today, never as a dialog, and closes only the closable ones", async () => {
+  it("shows announcements as alerts from a chip on Today, never as a dialog, and closes only the closable ones", async () => {
     const alert = (id: string, title: string, closable: boolean) => ({
       id,
       severity: "warning" as const,
@@ -941,6 +941,17 @@ describe("store failures", () => {
       [...document.querySelectorAll<HTMLElement>(".uiAlert")].find((node) =>
         node.textContent?.includes(title),
       );
+    // Warnings wait in the Notices chip at the foot of Today; it opens
+    // them in place.
+    await click(
+      await until(() => {
+        const chip = document.querySelector<HTMLElement>(
+          ".todayChip[aria-expanded]",
+        );
+        expect(chip).not.toBeNull();
+        return chip!;
+      }),
+    );
     const closable = await until(() => {
       expect(banner("Closable alert")).toBeDefined();
       return banner("Closable alert")!;

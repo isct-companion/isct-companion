@@ -1,8 +1,7 @@
 import { TitleRow } from "../../components/TitleRow";
-import { ExamCards } from "../../components/exams/ExamCards";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { t } from "../../i18n";
-import { ErrorBanner, MoreToggle, useReveal } from "../../components/ui";
+import { ErrorBanner, useReveal } from "../../components/ui";
 import { type PersonalEvent, type Workspace } from "../../lib/model";
 import { formatJst, tokyoDate } from "../../lib/civil-date";
 import { wallNow } from "../../platform/use-clock";
@@ -16,6 +15,7 @@ import type { ImportantDateView } from "../../platform/core-query";
 import { useTodayAgenda } from "./use-today-agenda";
 import { TodayAssignments } from "./TodayAssignments";
 import { TodayAgenda } from "./TodayAgenda";
+import { TodayChips } from "./TodayChips";
 import { TodayRecent } from "./TodayRecent";
 
 const teachingLabel = {
@@ -24,10 +24,6 @@ const teachingLabel = {
   examPeriod: "today.examPeriod",
   noClasses: "today.noClasses",
 } as const satisfies Record<AgendaDayKind, Parameters<typeof t>[0]>;
-
-/** Today shows the first three exams and folds the rest, on every platform
- * (iOS and Android TodayScreen). */
-const FOLDED_EXAMS = 3;
 
 export function Today({
   data,
@@ -76,12 +72,19 @@ export function Today({
         ?.scrollIntoView?.({ block: "start" });
   }, [focusSection]);
   const dashboard = useTodayAgenda(null, active);
-  const [examsExpanded, setExamsExpanded] = useState(false);
   const todayIso = tokyoDate(new Date(wallNow()));
   const agenda =
     dashboard.value?.today === todayIso ? dashboard.value : undefined;
   const viewDate = new Date(`${todayIso}T12:00:00+09:00`);
   const importantDates = (agenda?.importantDates ?? []) as ImportantDateView[];
+  // A critical announcement keeps its banner on top; the rest wait in a
+  // chip at the foot of the column.
+  const urgentNotices = announcements?.filter(
+    (item) => item.severity === "critical",
+  );
+  const quietNotices = announcements?.filter(
+    (item) => item.severity !== "critical",
+  );
   const scheduleLoading = dashboard.pending && !agenda;
   // A failed read with nothing cached is not an empty day: say so and offer
   // a retry instead of "nothing today".
@@ -111,7 +114,7 @@ export function Today({
       </TitleRow>
 
       <div className="todayFlow">
-        <AnnouncementBanners items={announcements} />
+        <AnnouncementBanners items={urgentNotices} />
         {importantDates.length > 0 && (
           <aside
             className="importantDates"
@@ -128,32 +131,6 @@ export function Today({
               </span>
             ))}
           </aside>
-        )}
-        {agenda && agenda.exams.length > 0 && (
-          <section
-            className="todaySection"
-            aria-label={t("today.upcomingExams")}
-          >
-            <header>
-              <h2>{t("today.upcomingExams")}</h2>
-            </header>
-            <ExamCards
-              exams={
-                examsExpanded
-                  ? agenda.exams
-                  : agenda.exams.slice(0, FOLDED_EXAMS)
-              }
-              open={(id) => open(id)}
-              openExam={openExam}
-            />
-            {agenda.exams.length > FOLDED_EXAMS && (
-              <MoreToggle
-                open={examsExpanded}
-                count={agenda.exams.length - FOLDED_EXAMS}
-                onToggle={() => setExamsExpanded((value) => !value)}
-              />
-            )}
-          </section>
         )}
         {failed ? (
           <ErrorBanner onRetry={dashboard.retry} title={failed}>
@@ -173,6 +150,16 @@ export function Today({
               openExam={openExam}
               openEvent={openEvent}
             />
+            <TodayAssignments
+              data={data}
+              taskView={tasks}
+              tasksLoading={tasksLoading}
+              tasksReveal={tasksReveal}
+              selection={selection}
+              openTask={openTask}
+              hideAssignment={hideAssignment}
+              openAssignments={openAssignments}
+            />
             {agenda && (
               <TodayRecent
                 first={agenda.recent}
@@ -183,15 +170,12 @@ export function Today({
                 markAllSeen={markAllRecentSeen}
               />
             )}
-            <TodayAssignments
-              data={data}
-              taskView={tasks}
-              tasksLoading={tasksLoading}
-              tasksReveal={tasksReveal}
-              selection={selection}
-              openTask={openTask}
-              hideAssignment={hideAssignment}
-              openAssignments={openAssignments}
+            <TodayChips
+              announcements={quietNotices}
+              exam={agenda?.exams.find((exam) => exam.status !== "cancelled")}
+              today={todayIso}
+              locale={data.settings.locale}
+              openExam={openExam}
             />
           </>
         )}

@@ -1792,5 +1792,6 @@
   "web.turnOnSiteStyles": "ページのデザインをオン",
   "web.turnOffSiteStyles": "ページのデザインをオフ",
   "web.siteStylesCouldNotBeChanged": "ページのデザインを切り替えられませんでした。",
-  "schoolSession.retryWhen": "{{time}}から再試行できます"
+  "schoolSession.retryWhen": "{{time}}から再試行できます",
+  "today.notices": "お知らせ"
 }

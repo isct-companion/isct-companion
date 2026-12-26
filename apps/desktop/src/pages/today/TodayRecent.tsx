@@ -1,9 +1,10 @@
 import { useState } from "react";
 import { t } from "../../i18n";
-import { MoreToggle, Tag, UiButton } from "../../components/ui";
+import { MoreToggle, UiButton } from "../../components/ui";
 import type { RecentItem, RecentKind } from "../../generated/persistence";
 
-/** Today's new grades and materials: Core's first few, the rest in a fold. */
+/** Today's new grades and materials as a small table under the work: Core's
+ * first few, the rest in a fold. A row opens what it names. */
 export function TodayRecent({
   first,
   more,
@@ -29,29 +30,31 @@ export function TodayRecent({
       ? [item.title, item.grade].filter(Boolean).join(" · ")
       : item.title;
     return (
-      <div className="dueRow" key={`${item.type}:${id}`}>
-        <i style={{ background: item.color ?? "var(--muted)" }} />
-        <UiButton
-          className="dueAssignment"
-          onClick={() => {
-            markSeen?.(item.type, id);
-            if (grade) openTask(id);
-            else open(item.courseId);
-          }}
-        >
-          <span>
-            <b>{title}</b>
-            {item.courseTitle && <small>{item.courseTitle}</small>}
-          </span>
-          <Tag tone={grade ? "ok" : "neutral"}>
-            {t(grade ? "common.graded" : "today.material")}
-          </Tag>
-        </UiButton>
-      </div>
+      <tr key={`${item.type}:${id}`}>
+        <td>
+          <i style={{ background: item.color ?? "var(--muted)" }} />
+        </td>
+        <td>
+          <UiButton
+            className="recentOpen"
+            onClick={() => {
+              markSeen?.(item.type, id);
+              if (grade) openTask(id);
+              else open(item.courseId);
+            }}
+          >
+            {title}
+          </UiButton>
+        </td>
+        <td>{item.courseTitle}</td>
+        <td className={grade ? "graded" : undefined}>
+          {t(grade ? "common.graded" : "today.material")}
+        </td>
+      </tr>
     );
   };
   return (
-    <section className="todaySection" aria-label={t("today.new")}>
+    <section className="todaySection todayFeed" aria-label={t("today.new")}>
       <header>
         <h2>{t("today.new")}</h2>
         {markAllSeen && (
@@ -60,10 +63,12 @@ export function TodayRecent({
           </UiButton>
         )}
       </header>
-      <div className="dueList">
-        {first.map(row)}
-        {expanded && more.map(row)}
-      </div>
+      <table className="recentTable">
+        <tbody>
+          {first.map(row)}
+          {expanded && more.map(row)}
+        </tbody>
+      </table>
       {more.length > 0 && (
         <MoreToggle
           open={expanded}

@@ -1,4 +1,5 @@
 import { MapPin } from "lucide-react";
+import type { ReactNode } from "react";
 import { primaryModifierName } from "../../lib/shortcuts";
 import { nativeOs } from "../../platform/desktop-bridge";
 import { t, type MessageKey } from "../../i18n";
@@ -92,7 +93,7 @@ export type DayColumn = {
  * A shared 演習・実験 block as its two courses, exercise on the left, so
  * each half names and opens its own course. Other blocks stay whole.
  */
-function blockHalves(
+export function blockHalves(
   block: Block,
 ): { block: Block; side?: "left" | "right" }[] {
   const pair = block.alternation?.pair;
@@ -118,6 +119,9 @@ export function WeekTimetable({
   axis,
   onSelect,
   selectedId,
+  leadKeys,
+  headExtra,
+  compact,
   now,
   onSlot,
   onAddEvent,
@@ -129,6 +133,14 @@ export function WeekTimetable({
   axis?: TimetableAxis;
   onSelect?: (block: Block) => void;
   selectedId?: string;
+  /** The class on now, or next, by its blocks' keys: drawn outlined in its
+   * course's colour so the eye finds it in the week. */
+  leadKeys?: ReadonlySet<string>;
+  /** What a day's header shows under its date (Today: the work due). */
+  headExtra?: (column: DayColumn) => ReactNode;
+  /** Blocks keep to a line of title and the room: a person who knows the
+   * week reads a class by its colour and first characters. */
+  compact?: boolean;
   /** The shell clock (`useClock`); draws the now line in the column marked
    * today, which the caller derives from the same instant. */
   now?: string;
@@ -161,8 +173,13 @@ export function WeekTimetable({
     : undefined;
   return (
     <div
-      className={`tt${days.some((column) => column.calendarNotice) ? " hasCalendarNotice" : ""}`}
-      style={{ "--days": days.length } as React.CSSProperties}
+      className={`tt${days.some((column) => column.calendarNotice) ? " hasCalendarNotice" : ""}${compact ? " compact" : ""}`}
+      style={
+        {
+          "--days": days.length,
+          "--axis-rows": axis?.length ?? 0,
+        } as React.CSSProperties
+      }
     >
       <div
         className="ttGrid"
@@ -190,6 +207,7 @@ export function WeekTimetable({
                   {column.calendarNotice}
                 </span>
               )}
+              {headExtra?.(column)}
             </div>
           );
           return head;
@@ -347,6 +365,7 @@ export function WeekTimetable({
                     block.sourceChanged ? "sourceChanged" : "",
                     compactNotice ? "ttBlockCompactNotice" : "",
                     selectedId === block.id ? "selected" : "",
+                    leadKeys?.has(block.key) ? "lead" : "",
                   ]
                     .filter(Boolean)
                     .join(" ")}

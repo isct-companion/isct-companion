@@ -1,13 +1,24 @@
+import { EyeOff } from "lucide-react";
+import type { CSSProperties } from "react";
 import { DueChip } from "../../components/DueChip";
 import { assignmentRowStatus, submissionLabel } from "../../lib/academic";
 import { t } from "../../i18n";
-import { UiButton, Skeleton } from "../../components/ui";
+import {
+  ContextMenu,
+  EmptyState,
+  Skeleton,
+  UiButton,
+  cx,
+} from "../../components/ui";
 import { type Assignment, type Workspace } from "../../lib/model";
-import { AssignmentGroupList } from "../../components/assignments/AssignmentGroupList";
 import { type TaskView } from "../../platform/core-query";
 
-const DUE_ROWS = 8;
+/** Cards shown before the rest go behind "All assignments". */
+const CARDS = 6;
 
+/** The work to hand in as a stack of cards, a piece of work each: what is
+ * missed first, then Core's groups nearest first. The week calendar beside
+ * it shows the day each is due; these say what to do first. */
 export function TodayAssignments({
   data,
   taskView,
@@ -29,45 +40,56 @@ export function TodayAssignments({
 }) {
   const groups = taskView?.today;
   const byAssignment = new Map(data.assignments.map((item) => [item.id, item]));
-  const assignmentCount = groups
-    ? Object.values(groups).reduce((count, ids) => count + ids.length, 0)
-    : 0;
-  const row = (assignment: Assignment) => {
+  const ordered = [
+    ...new Set([
+      ...(groups?.pastRecentIds ?? []),
+      ...(groups?.pinnedIds ?? []),
+      ...(groups?.dueTodayIds ?? []),
+      ...(groups?.dueTomorrowIds ?? []),
+      ...(groups?.dueThisWeekIds ?? []),
+      ...(groups?.dueNextWeekIds ?? []),
+      ...(groups?.laterIds ?? []),
+      ...(groups?.undatedIds ?? []),
+    ]),
+  ].flatMap((id) => byAssignment.get(id) ?? []);
+  const shown = ordered.slice(0, CARDS);
+  const card = (assignment: Assignment) => {
     const course = data.courses.find((item) => item.id === assignment.courseId);
     const due = taskView?.deadlines?.[assignment.id];
     const state = taskView?.states?.[assignment.id];
     const { submitted, tone } = assignmentRowStatus(state, due);
+    const selected = selection?.assignmentId === assignment.id;
     return (
-      <div className={`dueRow${tone}`} key={assignment.id}>
-        <i style={{ background: course?.color ?? "var(--muted)" }} />
+      <ContextMenu
+        key={assignment.id}
+        actions={[
+          {
+            label: t("common.hide"),
+            icon: EyeOff,
+            run: () => hideAssignment(assignment.id),
+          },
+        ]}
+      >
         <UiButton
-          className={`dueAssignment${selection?.assignmentId === assignment.id ? " selected" : ""}`}
-          aria-current={
-            selection?.assignmentId === assignment.id ? "true" : undefined
-          }
+          className={cx("workCard", tone.trim(), selected && "selected")}
+          style={{ "--course": course?.color } as CSSProperties}
+          aria-current={selected ? "true" : undefined}
           onClick={() => openTask(assignment.id)}
         >
-          <span>
-            <b>{assignment.title}</b>
-            <small>
-              {course?.title ?? "LMS"} · {submissionLabel(assignment, t, state)}
-            </small>
+          <small className="workCourse">{course?.title ?? "LMS"}</small>
+          <b>{assignment.title}</b>
+          <span className="workFoot">
+            {due && (
+              <DueChip
+                due={due}
+                submitted={submitted}
+                locale={data.settings.locale}
+              />
+            )}
+            <small>{submissionLabel(assignment, t, state)}</small>
           </span>
-          {due && (
-            <DueChip
-              due={due}
-              submitted={submitted}
-              locale={data.settings.locale}
-            />
-          )}
         </UiButton>
-        <UiButton
-          className="textButton dueHide"
-          onClick={() => hideAssignment(assignment.id)}
-        >
-          {t("common.hide")}
-        </UiButton>
-      </div>
+      </ContextMenu>
     );
   };
   return (
@@ -77,7 +99,7 @@ export function TodayAssignments({
     >
       <header>
         <h2>{t("common.assignments")}</h2>
-        <span>{assignmentCount || t("today.allClear")}</span>
+        <span>{ordered.length || t("today.allClear")}</span>
         {openAssignments && (
           <UiButton className="textButton" onClick={openAssignments}>
             {t("common.allAssignments")} ›
@@ -86,16 +108,17 @@ export function TodayAssignments({
       </header>
       {tasksLoading ? (
         <Skeleton count={3} />
+      ) : ordered.length === 0 ? (
+        <EmptyState compact>{t("today.nothingDueThisWeek")}</EmptyState>
       ) : (
-        <div className={`dueList${tasksReveal ? ` ${tasksReveal}` : ""}`}>
-          <AssignmentGroupList
-            groups={groups}
-            assignments={byAssignment}
-            row={row}
-            upcomingLimit={DUE_ROWS}
-            pastLabel={t("today.missed")}
-            empty={t("today.nothingDueThisWeek")}
-          />
+        <div className={cx("workCards", tasksReveal)}>
+          {shown.map(card)}
+          {ordered.length > CARDS && openAssignments && (
+            <UiButton className="workCard more" onClick={openAssignments}>
+              <b>+{ordered.length - CARDS}</b>
+              <small>{t("common.allAssignments")} ›</small>
+            </UiButton>
+          )}
         </div>
       )}
     </section>
