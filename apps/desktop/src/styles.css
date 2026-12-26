@@ -3299,10 +3299,6 @@ textarea.codeArea {
   background: var(--danger);
   color: var(--accent-ink);
 }
-/* A title row under the buttons (WindowControls marks it) ends before them. */
-.titleRow[data-under-caption] {
-  padding-inline-end: calc(3 * var(--caption-button) + var(--space-4));
-}
 /* A column below its title row: the part that scrolls. */
 .pageBody {
   flex: 1;
@@ -3355,6 +3351,10 @@ textarea.codeArea {
   padding: 0 var(--space-3);
   border-bottom: 0;
   background: transparent;
+}
+/* Keep Windows caption clearance after the reader's padding shorthand. */
+.titleRow[data-under-caption] {
+  padding-inline-end: calc(3 * var(--caption-button) + var(--space-4));
 }
 .workspacePane.lmsViewer {
   border: 0;
