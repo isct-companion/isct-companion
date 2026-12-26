@@ -2,6 +2,7 @@ package app.isctcompanion.features.course
 
 import app.isctcompanion.design.BackButton
 import app.isctcompanion.design.ConflictLabel
+import app.isctcompanion.design.SearchField
 import app.isctcompanion.design.SkeletonRows
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -25,7 +26,6 @@ import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Description
@@ -38,15 +38,9 @@ import androidx.compose.material.icons.rounded.FileCopy
 import androidx.compose.material.icons.rounded.RateReview
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Map
-import androidx.compose.material.icons.rounded.Cancel
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SearchOff
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.text.input.ImeAction
 import app.isctcompanion.core.CourseSearch
 import app.isctcompanion.design.roomChangedText
 import kotlinx.coroutines.delay
@@ -196,7 +190,7 @@ fun CourseDetailScreen(courseId: String) {
             }
             val lessons = content?.lessons.orEmpty()
             if (lessons.isNotEmpty()) {
-                SearchField(query) { query = it }
+                SearchField(query, t("lms.searchThisCourse")) { query = it }
             }
             if (lessons.isNotEmpty() && searching.isNotEmpty()) {
                 SearchResults(courseId, content!!, lessons, assignments, found, searched)
@@ -253,26 +247,6 @@ private fun Lessons(
             expanded,
         ) { id, open -> expanded = if (open) expanded + id else expanded - id }
     }
-}
-
-@Composable
-private fun SearchField(query: String, change: (String) -> Unit) {
-    val focus = LocalFocusManager.current
-    OutlinedTextField(
-        query, change,
-        singleLine = true,
-        placeholder = { Text(t("lms.searchThisCourse")) },
-        leadingIcon = { Icon(Icons.Rounded.Search, null) },
-        trailingIcon = {
-            if (query.isNotEmpty()) {
-                IconButton(onClick = { change("") }) { Icon(Icons.Rounded.Cancel, t("common.clear")) }
-            }
-        },
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-        // Compose gives Search no default action.
-        keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
-        modifier = Modifier.fillMaxWidth(),
-    )
 }
 
 /** The lessons with something found, each with only what was found (all of

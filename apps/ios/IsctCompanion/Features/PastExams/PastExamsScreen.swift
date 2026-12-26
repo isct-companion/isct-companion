@@ -282,19 +282,7 @@ struct PastExamsScreen: View {
         return List {
             Group {
                 Section {
-                    HStack(spacing: Theme.space4) {
-                        Image(systemName: "magnifyingglass").foregroundStyle(Theme.muted)
-                        TextField(t("examShare.search"), text: $query)
-                            .submitLabel(.search)
-                            .autocorrectionDisabled()
-                        if !query.isEmpty {
-                            Button { query = "" } label: {
-                                Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.muted)
-                            }
-                            .buttonStyle(.borderless)
-                            .accessibilityLabel(t("common.clear"))
-                        }
-                    }
+                    SearchField(prompt: t("examShare.search"), text: $query)
                 }
                 if !trimmed.isEmpty {
                     if let hits, hits.query == trimmed {

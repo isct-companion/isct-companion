@@ -78,15 +78,21 @@ function schedule(course: FinderCourse) {
 }
 
 function Highlight({ text, query }: { text: string; query: string }) {
-  const index = query ? text.toLowerCase().indexOf(query.toLowerCase()) : -1;
-  if (index < 0) return <>{text}</>;
-  return (
-    <>
-      {text.slice(0, index)}
-      <mark>{text.slice(index, index + query.length)}</mark>
-      {text.slice(index + query.length)}
-    </>
-  );
+  const words = query
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  if (!words.length) return <>{text}</>;
+  // A capturing split puts the matches at the odd places.
+  return text
+    .split(new RegExp(`(${words.join("|")})`, "gi"))
+    .map((part, index) =>
+      index % 2 ? (
+        <mark key={index}>{part}</mark>
+      ) : (
+        <span key={index}>{part}</span>
+      ),
+    );
 }
 
 function eligibilityLabel(eligibility: CourseEligibility | undefined) {

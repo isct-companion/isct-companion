@@ -4,7 +4,7 @@ use crate::finder::matching::IndexedCourse;
 use crate::reviews::{ReviewBrief, ReviewFile};
 use crate::rooms::Rooms;
 use crate::school::departments::SyllabusDepartment;
-use crate::school::subjects::{printed_codes, SubjectIndex};
+use crate::school::subjects::SubjectIndex;
 #[cfg(not(feature = "demo"))]
 use crate::school::syllabus::syllabus_url;
 use crate::text::locale::{ContentLanguage, Localized};
@@ -51,12 +51,12 @@ impl FinderDepartment {
     }
 }
 
-/// One year's stored catalog prepared for the finder: the rows it can list,
-/// with syllabus links and search text, and the subject registry the study
-/// guide's rows are matched through.
+/// One year's stored catalog prepared for searching, by class in the finder
+/// and by subject in course reviews: its rows with syllabus links and search
+/// text, and the subject registry they are matched through.
 pub struct FinderCatalog {
     pub(crate) courses: Vec<Arc<IndexedCourse>>,
-    pub(crate) subjects: SubjectIndex,
+    pub subjects: SubjectIndex,
     pub(crate) language: ContentLanguage,
 }
 impl FinderCatalog {
@@ -73,7 +73,7 @@ impl FinderCatalog {
                     course["syllabusUrl"] = url.into();
                     course
                 };
-                Arc::new(IndexedCourse::new(course, rooms))
+                Arc::new(IndexedCourse::new(course, &subjects, rooms))
             })
             .collect();
         Self { courses, subjects, language }
@@ -81,12 +81,7 @@ impl FinderCatalog {
 
     /// What `file` says of the teachers of one class.
     pub(crate) fn reviews(&self, file: &ReviewFile, class: &IndexedCourse) -> Vec<ReviewBrief> {
-        let code = crate::workspace::records::text_or_empty(&class.course, "code");
-        let code = code.split('-').next().unwrap_or(code);
-        let Some(subject) = printed_codes(code)
-            .into_iter()
-            .find_map(|code| self.subjects.subject(code))
-        else {
+        let Some(subject) = &class.subject else {
             return Vec::new();
         };
         let teachers: Vec<String> = array(&class.course, "instructors")

@@ -66,6 +66,15 @@ impl SubjectIndex {
         self.subject_of.get(code).map(String::as_str)
     }
 
+    /// The subject of an offering's code, its class section aside
+    /// (`PHY.M204-01`).
+    pub fn offering(&self, code: &str) -> Option<&str> {
+        let code = code.split('-').next().unwrap_or(code);
+        printed_codes(code)
+            .into_iter()
+            .find_map(|code| self.subject(code))
+    }
+
     /// Every code a subject is printed under.
     pub fn codes(&self, subject: &str) -> &[String] {
         self.codes_of

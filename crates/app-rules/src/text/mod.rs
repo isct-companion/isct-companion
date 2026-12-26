@@ -4,3 +4,4 @@
 pub mod html;
 pub mod locale;
 pub mod merge;
+pub(crate) mod search;

@@ -552,7 +552,6 @@
   "courseReviews.filter.lightWork": "Light homework",
   "courseReviews.filter.openBook": "Materials allowed",
   "courseReviews.filter.likePastPapers": "Like past papers",
-  "courseReviews.reviewedOnly": "Only courses with reviews can match these tags.",
   "courseReviews.sort.reviews": "Most reviewed",
   "courseReviews.sort.code": "Course code",
   "courseReviews.people": "{{count}} people",

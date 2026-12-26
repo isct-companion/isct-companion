@@ -50,8 +50,9 @@ impl Coded for FinderError {
 }
 
 /// Core's finder caches. Typing reruns only the filter and suggestions: the
-/// prepared catalog is kept per year, catalog version and syllabus language,
-/// and the personal context per catalog, workspace content and term.
+/// prepared catalogs of the last two years read are kept, each per catalog
+/// version and syllabus language (course reviews search their year's while the
+/// finder may show another), and the personal context per catalog, workspace content and term.
 ///
 /// Queries run concurrently with each other and with commits. Each entry is
 /// built while its lock is held, so queries that miss together build it
@@ -59,7 +60,7 @@ impl Coded for FinderError {
 /// and a build reads only pooled store connections, which never wait.
 #[derive(Default)]
 pub(crate) struct FinderCache {
-    catalog: Mutex<Option<CatalogEntry>>,
+    catalogs: Mutex<Vec<CatalogEntry>>,
     personal: Mutex<Option<PersonalEntry>>,
 }
 type CatalogEntry = ((u16, [u64; 3], ContentLanguage), Arc<FinderCatalog>);
@@ -136,13 +137,14 @@ impl FinderCache {
             reviews,
         )?)
     }
-    fn catalog(
+    /// One year's catalog in the workspace's content language, and its version.
+    pub(crate) fn catalog(
         &self,
         store: &DataStore,
         year: u16,
         workspace: &Value,
-    ) -> Result<(u64, Arc<FinderCatalog>), FinderError> {
-        let mut entry = self.catalog.guard();
+    ) -> Result<(u64, Arc<FinderCatalog>), DataError> {
+        let mut entries = self.catalogs.guard();
         // Read under the lock, so a query that waited for a build sees that
         // build's version or a newer one. The version is read before the
         // rows: a commit in between moves it again, so newer rows are never
@@ -153,7 +155,7 @@ impl FinderCache {
             [version, store.subject_version(), store.room_table_version()],
             ContentLanguage::of(workspace),
         );
-        if let Some((_, catalog)) = entry.as_ref().filter(|(k, _)| *k == key) {
+        if let Some((_, catalog)) = entries.iter().find(|(k, _)| *k == key) {
             return Ok((version, catalog.clone()));
         }
         let offerings = offerings(store, year)?;
@@ -162,7 +164,11 @@ impl FinderCache {
             store.subject_index()?,
             &Rooms::new(store.room_table()?, key.2),
         ));
-        *entry = Some((key, catalog.clone()));
+        entries.retain(|((kept, ..), _)| *kept != year);
+        if entries.len() == 2 {
+            entries.remove(0);
+        }
+        entries.push((key, catalog.clone()));
         Ok((version, catalog))
     }
     fn personal(
@@ -201,11 +207,11 @@ fn offerings(store: &DataStore, year: u16) -> Result<Vec<Value>, DataError> {
 
 #[cfg(test)]
 impl FinderCache {
-    /// The catalog a search would reuse now, if one is built.
+    /// The catalog built last, if any.
     pub(crate) fn built(&self) -> Option<Arc<FinderCatalog>> {
-        self.catalog
+        self.catalogs
             .guard()
-            .as_ref()
+            .last()
             .map(|(_, catalog)| catalog.clone())
     }
 }

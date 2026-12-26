@@ -876,10 +876,6 @@ current: boolean, };
 
 export type BrowsePage = { rows: Array<BrowseRow>, total: number, 
 /**
- * A tag filter is on: only subjects with reviews can match.
- */
-reviewedOnly: boolean, 
-/**
  * As in `SubjectReviews`.
  */
 needsIdentity: boolean, };

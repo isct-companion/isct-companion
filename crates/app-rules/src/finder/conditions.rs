@@ -1,4 +1,5 @@
 use crate::finder::FinderContext;
+use crate::text::search::searchable;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -32,9 +33,6 @@ macro_rules! captures {
 
 pub(crate) fn normalized(value: &str) -> String {
     value.nfkc().collect()
-}
-pub(crate) fn lower(value: &str) -> String {
-    normalized(value).to_lowercase()
 }
 fn false_value(value: &bool) -> bool {
     !*value
@@ -282,7 +280,7 @@ fn recognize(word: &str, ctx: &FinderContext, next: Option<&str>) -> Condition {
         std::iter::once(&d.id)
             .chain(&d.names.ja)
             .chain(&d.names.en)
-            .any(|v| lower(v) == lw)
+            .any(|v| searchable(v) == lw)
     }) {
         // Keyed by its English id, shown by its name in the content
         // language; a Japanese or English name typed still finds it.
@@ -301,12 +299,13 @@ pub(crate) fn condition(key: &str, ctx: &FinderContext) -> Condition {
     let mut words = raw.split_whitespace();
     let first = words.next().unwrap_or("");
     let second = words.next();
-    let mut c =
-        if second.is_some() && (day_number(&lower(first)).is_some() || lower(first) == "group") {
-            recognize(first, ctx, second)
-        } else {
-            recognize(raw, ctx, None)
-        };
+    let mut c = if second.is_some()
+        && (day_number(&searchable(first)).is_some() || searchable(first) == "group")
+    {
+        recognize(first, ctx, second)
+    } else {
+        recognize(raw, ctx, None)
+    };
     if excluded {
         c.key = format!("!{}", c.key);
         c.exclude = true;

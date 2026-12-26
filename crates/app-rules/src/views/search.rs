@@ -4,8 +4,9 @@ use crate::error::RuleError;
 use crate::schedule::course_scope::{lecture_courses, term_courses};
 use crate::schedule::exams::{exam_terms, exam_views};
 use crate::schedule::school_reads::SchoolReads;
-use crate::school::syllabus::{course_code_key, lms_course_code, normalized};
+use crate::school::syllabus::{course_code_key, lms_course_code};
 use crate::text::html::plain_text;
+use crate::text::search::searchable;
 use crate::views::course_content::course_layout;
 use crate::views::course_detail::{assignment_source_html, course_rooms};
 use crate::workspace::contracts::{Assignment, Course};
@@ -130,7 +131,7 @@ fn course_fields(workspace: &Value, school: &SchoolReads, course: &Course) -> Ve
 }
 
 fn compact(value: &str) -> String {
-    normalized(value)
+    searchable(value)
         .chars()
         .filter(|c| c.is_alphanumeric())
         .collect()
@@ -148,7 +149,7 @@ fn strings(value: &Value, into: &mut Vec<String>) {
 fn matches(fields: &[Value], query: &str) -> bool {
     let mut values = Vec::new();
     fields.iter().for_each(|value| strings(value, &mut values));
-    let normalized: Vec<_> = values.iter().map(|value| normalized(value)).collect();
+    let normalized: Vec<_> = values.iter().map(|value| searchable(value)).collect();
     let compacted: Vec<_> = values.iter().map(|value| compact(value)).collect();
     query
         .split_whitespace()

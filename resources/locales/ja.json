@@ -552,7 +552,6 @@
   "courseReviews.filter.lightWork": "課題が少ない",
   "courseReviews.filter.openBook": "持ち込み可",
   "courseReviews.filter.likePastPapers": "過去問と似ている",
-  "courseReviews.reviewedOnly": "タグの条件に合うのは評価のある授業だけです。",
   "courseReviews.sort.reviews": "評価の多い順",
   "courseReviews.sort.code": "科目コード順",
   "courseReviews.people": "{{count}} 人",

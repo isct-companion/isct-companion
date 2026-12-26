@@ -552,7 +552,6 @@
   "courseReviews.filter.lightWork": "作业少",
   "courseReviews.filter.openBook": "可以带资料",
   "courseReviews.filter.likePastPapers": "和过去问相似",
-  "courseReviews.reviewedOnly": "只包含有评价的科目。",
   "courseReviews.sort.reviews": "评价人数",
   "courseReviews.sort.code": "课程代码",
   "courseReviews.people": "{{count}} 人",

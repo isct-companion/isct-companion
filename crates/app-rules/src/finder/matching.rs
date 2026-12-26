@@ -1,5 +1,5 @@
 use crate::finder::conditions::{
-    condition, factors_of, level_filter, lower, normalized, vocabulary, Condition, Factor,
+    condition, factors_of, level_filter, normalized, vocabulary, Condition, Factor,
 };
 use crate::finder::contracts::{FinderRowView, Suggestion};
 use crate::finder::personal::{mark_strength, overlap, recommendation, weekly};
@@ -7,7 +7,9 @@ use crate::finder::FinderContext;
 use crate::rooms::Rooms;
 use crate::schedule::course_rooms::{printed_room, slots};
 use crate::schedule::credits::total_credits;
+use crate::school::subjects::SubjectIndex;
 use crate::text::locale::pick;
+use crate::text::search::{has_words, searchable};
 use crate::workspace::records::{array, text_or_empty as text};
 use serde_json::Value;
 use std::{collections::HashSet, sync::Arc};
@@ -17,18 +19,20 @@ use std::{collections::HashSet, sync::Arc};
 /// built once per catalog rather than per search.
 pub(crate) struct IndexedCourse {
     pub course: Arc<Value>,
-    haystack: String,
+    pub(crate) haystack: String,
+    /// The subject its code belongs to.
+    pub(crate) subject: Option<String>,
     teachers: Vec<String>,
     /// Every way to write its rooms (`Rooms::spellings`).
     rooms: Vec<String>,
 }
 impl IndexedCourse {
-    pub(crate) fn new(mut course: Value, rooms: &Rooms) -> Self {
+    pub(crate) fn new(mut course: Value, subjects: &SubjectIndex, rooms: &Rooms) -> Self {
         let language = rooms.language();
-        let haystack = searchable(&course);
+        let haystack = names_and_code(&course);
         let teachers = array(&course, "instructors")
             .iter()
-            .flat_map(|name| ["ja", "en"].map(|lang| lower(text(name, lang))))
+            .flat_map(|name| ["ja", "en"].map(|lang| searchable(text(name, lang))))
             .filter(|name| !name.is_empty())
             .collect();
         let spellings = array(&course, "schedule")
@@ -60,6 +64,7 @@ impl IndexedCourse {
                 .collect(),
         );
         Self {
+            subject: subjects.offering(text(&course, "code")).map(str::to_owned),
             course: Arc::new(course),
             haystack,
             teachers,
@@ -67,7 +72,7 @@ impl IndexedCourse {
         }
     }
 }
-fn searchable(course: &Value) -> String {
+fn names_and_code(course: &Value) -> String {
     let mut terms = vec![
         text(course, "code"),
         course
@@ -86,7 +91,7 @@ fn searchable(course: &Value) -> String {
             }
         }
     }
-    lower(
+    searchable(
         &terms
             .into_iter()
             .filter(|s| !s.is_empty())
@@ -146,12 +151,14 @@ fn hit(indexed: &IndexedCourse, c: &Condition, ctx: &FinderContext) -> bool {
             .any(|s| s.get("kind") == Some(v)),
         "credits" => v.as_f64() == Some(total_credits(course)),
         "free" => !ctx.taken.contains(text(course, "id")),
-        "text" => v.as_str().is_some_and(|s| indexed.haystack.contains(s)),
+        "text" => v
+            .as_str()
+            .is_some_and(|s| has_words(&[&indexed.haystack], s)),
         _ => false,
     })
 }
 fn matches(c: &IndexedCourse, factors: &[Factor], ctx: &FinderContext, live: &str) -> bool {
-    (live.is_empty() || c.haystack.contains(live))
+    has_words(&[&c.haystack], live)
         && factors.iter().all(|f| {
             if f.r#type == "exclude" {
                 f.alts.first().is_none_or(|a| !hit(c, a, ctx))
@@ -180,7 +187,7 @@ pub(crate) fn run<'a>(
     ctx: &FinderContext,
     live: &str,
 ) -> Vec<FinderMatch<'a>> {
-    let live = lower(live.trim());
+    let live = searchable(live);
     let mut seen = HashSet::new();
     let mut rows: Vec<FinderMatch<'a>> = courses
         .iter()
@@ -274,7 +281,7 @@ pub(crate) fn suggest(
         && !typed.is_empty()
         && ["level", "番台", "课程番台"]
             .iter()
-            .any(|alias| lower(alias).starts_with(&lt))
+            .any(|alias| searchable(alias).starts_with(&lt))
     {
         out.push(Suggestion::Category {
             key: "level:".into(),
@@ -296,7 +303,7 @@ pub(crate) fn suggest(
         let best = std::iter::once(&key)
             .chain(&aliases)
             .map(|v| {
-                let la = lower(v);
+                let la = searchable(v);
                 if la == lt {
                     3
                 } else if la.starts_with(&lt) {
@@ -333,7 +340,7 @@ pub(crate) fn suggest(
         let mut matching: Vec<_> = courses
             .iter()
             .filter(|c| {
-                (text(&c.course, "code").starts_with(&upper) || c.haystack.contains(&lt))
+                (text(&c.course, "code").starts_with(&upper) || has_words(&[&c.haystack], &lt))
                     && seen.insert(text(&c.course, "code"))
             })
             .map(|c| (c, !matches(c, &chosen, ctx, "")))

@@ -89,7 +89,7 @@ pub struct Core {
     owner_gate: OwnerGate,
     events: Option<Arc<CoreEvents>>,
     reset_lease: ResetLease,
-    finder: FinderCache,
+    finder: Arc<FinderCache>,
     widgets: Arc<widgets::Publisher>,
     app_updates: Arc<UpdateChecks>,
     /// Campus print sends wait here for the one before them

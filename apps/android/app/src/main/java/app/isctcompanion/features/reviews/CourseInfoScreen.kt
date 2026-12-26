@@ -12,20 +12,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Clear
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -55,6 +48,7 @@ import app.isctcompanion.core.ReviewAction
 import app.isctcompanion.core.ReviewAnswer
 import app.isctcompanion.design.Card
 import app.isctcompanion.design.RowChevron
+import app.isctcompanion.design.SearchField
 import app.isctcompanion.design.Tag
 import app.isctcompanion.design.Theme
 import app.isctcompanion.design.t
@@ -143,17 +137,7 @@ private fun ReviewsScreen(switch: @Composable () -> Unit) {
                     }
                 }
                 item(key = "search") {
-                    OutlinedTextField(
-                        query, { query = it },
-                        placeholder = { Text(t("courseReviews.search")) },
-                        leadingIcon = { Icon(Icons.Rounded.Search, null) },
-                        trailingIcon = {
-                            if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Rounded.Clear, t("common.clear")) }
-                        },
-                        singleLine = true,
-                        shape = RoundedCornerShape(Theme.radiusControl),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                    SearchField(query, t("courseReviews.search")) { query = it }
                 }
                 item(key = "filters") { Filters(filter, departments) { filter = it } }
                 item(key = "sort") {
@@ -173,9 +157,6 @@ private fun ReviewsScreen(switch: @Composable () -> Unit) {
                     if (calls.busy) item { Box(Modifier.fillMaxWidth().padding(Theme.space10), Alignment.Center) { CircularProgressIndicator() } }
                 } else {
                     if (shown.needsIdentity) item(key = "identity") { NeedIdentity() }
-                    if (shown.reviewedOnly) item(key = "reviewed-only") {
-                        Text(t("courseReviews.reviewedOnly"), style = MaterialTheme.typography.bodySmall, color = Theme.colors.muted)
-                    }
                     if (shown.rows.isEmpty()) {
                         item(key = "empty") { Text(t("examShare.noSubjects"), color = Theme.colors.muted) }
                     } else {
@@ -206,11 +187,11 @@ private fun Filters(filter: BrowseFilter, departments: List<FinderDepartment>, c
     FlowRow(horizontalArrangement = Arrangement.spacedBy(Theme.space3)) {
         var pickingDepartment by remember { mutableStateOf(false) }
         Box {
-            val chosen = departments.firstOrNull { it.id == filter.department }
+            val chosen = departments.firstOrNull { it.unitCode == filter.department }
             FilterChip(
                 selected = chosen != null,
                 onClick = { pickingDepartment = true },
-                label = { Text(chosen?.let(::departmentName) ?: t("courseReviews.filter.department"), maxLines = 1) },
+                label = { Text(chosen?.name ?: t("courseReviews.filter.department"), maxLines = 1) },
             )
             DropdownMenu(pickingDepartment, { pickingDepartment = false }) {
                 DropdownMenuItem({ Text(t("courseReviews.filter.department")) }, onClick = {
@@ -218,9 +199,9 @@ private fun Filters(filter: BrowseFilter, departments: List<FinderDepartment>, c
                     change(filter.copy(department = null))
                 })
                 departments.forEach { department ->
-                    DropdownMenuItem({ Text(departmentName(department)) }, onClick = {
+                    DropdownMenuItem({ Text(department.name) }, onClick = {
                         pickingDepartment = false
-                        change(filter.copy(department = department.id))
+                        change(filter.copy(department = department.unitCode))
                     })
                 }
             }
@@ -265,10 +246,6 @@ private fun Filters(filter: BrowseFilter, departments: List<FinderDepartment>, c
         }
     }
 }
-
-/** The finder's department name with its unit code, as the course finder lists it. */
-private fun departmentName(department: FinderDepartment): String =
-    listOf(department.unitCode, department.name).filter { it.isNotBlank() }.joinToString(" ")
 
 /** A subject: title, codes and teachers, how many reviewed it, and up to
  * three facts on which its teachers' reviews agree. */

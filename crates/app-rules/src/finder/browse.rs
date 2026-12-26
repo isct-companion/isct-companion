@@ -1,52 +1,24 @@
-//! The subject list: this year's catalog and every reviewed subject, merged
+//! The subject list of course reviews: this year's catalog and every reviewed subject, merged
 //! by subject id and searched on the device, so no server learns what a
 //! person looks for.
-use super::{
-    file::{Leaders, ReviewFile},
-    model::*,
-    tags,
+use crate::finder::FinderCatalog;
+use crate::reviews::{
+    tags, BrowseFilter, BrowsePage, BrowseRow, BrowseSort, BrowseTag, Leaders, ReviewFile,
 };
-use crate::school::subjects::{printed_codes, SubjectIndex};
-use crate::text::locale::{ContentLanguage, Localized};
-use serde::Deserialize;
+use crate::text::locale::ContentLanguage;
+use crate::text::search::{has_words, searchable};
+use crate::workspace::records::{array, text_or_empty as text};
+use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
-use unicode_normalization::UnicodeNormalization;
-
-/// Widths and compatibility forms aside, in lower case.
-fn searchable(text: &str) -> String {
-    text.nfkc().collect::<String>().to_lowercase()
-}
-
-/// What the list reads of a class in the year's catalog.
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct CatalogClass {
-    code: String,
-    title: Localized,
-    instructors: Vec<Localized>,
-    #[serde(default)]
-    unit_code: Option<String>,
-    quarters: Vec<String>,
-}
 
 #[derive(Default)]
-struct Subject {
+struct Subject<'a> {
     title: String,
-    search: String,
-    codes: Vec<String>,
+    /// Its classes' search text.
+    classes: Vec<&'a str>,
     teachers: Vec<String>,
-    units: Vec<String>,
+    units: Vec<&'a str>,
     quarters: Vec<u8>,
-    offered: bool,
-}
-
-impl Subject {
-    fn find_by(&mut self, name: &Localized) {
-        for name in [&name.ja, &name.en].into_iter().flatten() {
-            self.search.push(' ');
-            self.search.push_str(name);
-        }
-    }
 }
 
 /// The answers that pass each tag filter, with their question.
@@ -63,12 +35,10 @@ fn wanted(tag: BrowseTag) -> (&'static str, &'static str) {
 /// What the list is built from on the device.
 pub struct Sources<'a> {
     pub file: Option<&'a ReviewFile>,
-    /// This year's catalog.
-    pub offerings: &'a [CatalogClass],
-    pub index: &'a SubjectIndex,
+    /// This year's.
+    pub catalog: &'a FinderCatalog,
     /// The subjects taken this quarter.
     pub current: &'a [String],
-    pub language: ContentLanguage,
 }
 
 pub fn page(
@@ -78,81 +48,65 @@ pub fn page(
     offset: u32,
     limit: u32,
 ) -> BrowsePage {
-    let Sources {
-        file,
-        offerings,
-        index,
-        current,
-        language,
-    } = sources;
-    let mut subjects: BTreeMap<String, Subject> = BTreeMap::new();
-    for offering in offerings {
-        let code = offering.code.split('-').next().unwrap_or_default();
-        let Some(id) = printed_codes(code)
-            .into_iter()
-            .find_map(|code| index.subject(code))
-        else {
-            continue;
-        };
-        let subject = subjects.entry(id.to_owned()).or_default();
-        subject.offered = true;
+    let Sources { file, catalog, current } = sources;
+    let english = catalog.language == ContentLanguage::En;
+    let mut subjects: BTreeMap<&str, Subject<'_>> = BTreeMap::new();
+    for class in &catalog.courses {
+        let Some(id) = &class.subject else { continue };
+        let subject = subjects.entry(id).or_default();
+        subject.classes.push(&class.haystack);
         if subject.title.is_empty() {
-            let title = offering.title.pick(language);
-            subject.title = title.unwrap_or_default().to_owned();
+            subject.title = text(&class.course, "title").to_owned();
         }
-        subject.find_by(&offering.title);
-        for name in &offering.instructors {
-            subject.find_by(name);
-            let Some(name) = name.pick(language).filter(|name| *name != "各教員") else {
-                continue;
-            };
-            if !subject.teachers.iter().any(|known| known == name) {
+        let teachers = array(&class.course, "instructors").iter();
+        for name in teachers.filter_map(Value::as_str) {
+            if name != "各教員" && !subject.teachers.iter().any(|known| known == name) {
                 subject.teachers.push(name.to_owned());
             }
         }
-        subject.units.extend(offering.unit_code.clone());
-        for quarter in &offering.quarters {
+        subject.units.push(text(&class.course, "unitCode"));
+        let quarters = array(&class.course, "quarters").iter();
+        for quarter in quarters.filter_map(Value::as_str) {
             let number = quarter.trim_end_matches('Q');
             subject.quarters.extend(number.parse::<u8>().ok());
         }
     }
-    if let Some(file) = file {
-        for (id, names) in &file.names {
-            let subject = subjects.entry(id.clone()).or_default();
-            if subject.title.is_empty() {
-                subject.title = file
-                    .title(id, language == ContentLanguage::En)
-                    .unwrap_or_default();
-            }
-            subject.find_by(&Localized {
-                ja: Some(names.ja.clone()),
-                en: names.en.clone(),
-            });
-        }
+    for id in file.iter().flat_map(|file| file.names.keys()) {
+        subjects.entry(id).or_default();
     }
-    let words: Vec<String> = searchable(&filter.query)
-        .split_whitespace()
-        .map(str::to_owned)
-        .collect();
+    let typed = searchable(&filter.query);
     let mut rows: Vec<BrowseRow> = Vec::new();
     for (id, mut subject) in subjects {
-        subject.codes = index.codes(&id).to_vec();
+        let codes = catalog.subjects.codes(id);
+        let names = file.and_then(|file| file.names.get(id));
+        if subject.title.is_empty() {
+            let title = file.and_then(|file| file.title(id, english));
+            subject.title = title.unwrap_or_default();
+        }
         subject.quarters.sort_unstable();
         subject.quarters.dedup();
-        let haystack = searchable(&format!("{} {}", subject.search, subject.codes.join(" ")));
-        if !words.iter().all(|word| haystack.contains(word.as_str()))
+        let known: Vec<&str> = names
+            .iter()
+            .flat_map(|names| [Some(names.ja.as_str()), names.en.as_deref()])
+            .flatten()
+            .chain(codes.iter().map(String::as_str))
+            .collect();
+        let known = searchable(&known.join(" "));
+        let mut texts = subject.classes.clone();
+        texts.push(&known);
+        if !has_words(&texts, &typed)
             || filter
                 .department
-                .as_ref()
-                .is_some_and(|unit| !subject.units.contains(unit))
-            || (filter.offered_this_year && !subject.offered)
+                .as_deref()
+                .is_some_and(|unit| !subject.units.contains(&unit))
+            || (filter.offered_this_year && subject.classes.is_empty())
             || filter
                 .quarter
                 .is_some_and(|quarter| !subject.quarters.contains(&quarter))
         {
             continue;
         }
-        let (people, leaders) = file.map(|file| file.leaders(&id)).unwrap_or_default();
+        let (people, leaders) = file.map(|file| file.leaders(id)).unwrap_or_default();
         if (filter.reviewed || !filter.tags.is_empty()) && people == 0 {
             continue;
         }
@@ -173,9 +127,9 @@ pub fn page(
             continue;
         }
         rows.push(BrowseRow {
-            current: current.contains(&id),
+            current: current.iter().any(|current| current == id),
             title: subject.title,
-            codes: subject.codes,
+            codes: codes.to_vec(),
             teachers: subject.teachers,
             people,
             tags: agreed(&leaders),
@@ -188,10 +142,10 @@ pub fn page(
                     .collect()
             },
             quarters: subject.quarters,
-            subject: id,
+            subject: id.to_owned(),
         });
     }
-    let first_current = words.is_empty();
+    let first_current = typed.trim().is_empty();
     rows.sort_by(|left, right| {
         let current = if first_current {
             right.current.cmp(&left.current)
@@ -213,7 +167,6 @@ pub fn page(
             .take(limit as usize)
             .collect(),
         total,
-        reviewed_only: !filter.tags.is_empty(),
         needs_identity: false,
     }
 }

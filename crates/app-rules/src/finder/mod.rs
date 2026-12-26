@@ -19,6 +19,7 @@ use std::{
 #[cfg(feature = "ts")]
 use ts_rs::TS;
 
+mod browse;
 mod catalog;
 pub mod clash;
 mod conditions;
@@ -26,6 +27,7 @@ mod contracts;
 mod matching;
 mod personal;
 
+pub use browse::{page as browse_page, Sources};
 pub use catalog::{FinderCatalog, FinderDepartment};
 pub use clash::FinderClash;
 pub(crate) use conditions::{condition, factors_of, live_text, Factor};

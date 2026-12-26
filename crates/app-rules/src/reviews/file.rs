@@ -64,9 +64,9 @@ struct AppGrades {
 }
 
 #[derive(Clone, Deserialize)]
-pub(super) struct Names {
-    pub(super) ja: String,
-    pub(super) en: Option<String>,
+pub(crate) struct Names {
+    pub(crate) ja: String,
+    pub(crate) en: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -90,7 +90,7 @@ struct Subject {
 pub struct ReviewFile {
     pub day: String,
     subjects: HashMap<String, Subject>,
-    pub(super) names: HashMap<String, Names>,
+    pub(crate) names: HashMap<String, Names>,
 }
 
 /// One review, one past class or one subject's marks, as the pages count it.
@@ -329,7 +329,7 @@ impl ReviewFile {
 
     /// For the list: how many people reviewed a subject, and for each teacher
     /// or group the answer most of them gave on each question.
-    pub(super) fn leaders(&self, subject: &str) -> (u32, Vec<Leaders>) {
+    pub(crate) fn leaders(&self, subject: &str) -> (u32, Vec<Leaders>) {
         let groups = self.groups(subject, &BTreeSet::new());
         let people = groups.values().flatten().map(|entry| entry.people).sum();
         let leaders = groups
@@ -353,10 +353,10 @@ impl ReviewFile {
     }
 }
 
-pub(super) struct Leaders {
-    pub(super) teachers: String,
+pub(crate) struct Leaders {
+    pub(crate) teachers: String,
     /// The most given answer of each row.
-    pub(super) answers: BTreeMap<String, String>,
+    pub(crate) answers: BTreeMap<String, String>,
 }
 
 /// `counts` with one entry for each year and source, newest first.

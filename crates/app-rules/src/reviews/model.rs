@@ -262,8 +262,6 @@ pub struct BrowseRow {
 pub struct BrowsePage {
     pub rows: Vec<BrowseRow>,
     pub total: u32,
-    /// A tag filter is on: only subjects with reviews can match.
-    pub reviewed_only: bool,
     /// As in `SubjectReviews`.
     pub needs_identity: bool,
 }

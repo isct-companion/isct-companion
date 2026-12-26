@@ -26,10 +26,12 @@ impl Core {
             Ok(identity) => {
                 let identity = Arc::new(identity);
                 let hints = self.sync.hints();
-                let reviews =
-                    Arc::new(CourseReviews::new(identity.clone(), self.store.clone(), move || {
-                        hints.duties_changed()
-                    }));
+                let reviews = Arc::new(CourseReviews::new(
+                    identity.clone(),
+                    self.store.clone(),
+                    self.finder.clone(),
+                    move || hints.duties_changed(),
+                ));
                 self.sync.register(reviews.clone());
                 let _ = self
                     .anonymous

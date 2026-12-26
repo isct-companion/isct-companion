@@ -16,11 +16,16 @@ use crate::identity::{
     http::{Failure, ServiceClient},
     Held, IdentityError, IdentityService,
 };
+use crate::read_models::finder::FinderCache;
 use app_infra::{files::durable_replace, lock::Guarded};
 use app_local::store::DataStore;
 use app_rules::{
-    error::Coded, freshness::reference::academic_year, schedule::school_reads::SchoolReads,
-    school::subjects::SubjectIndex, text::locale::ContentLanguage, workspace::dates::japan_today,
+    error::Coded,
+    finder::{browse_page, Sources},
+    freshness::reference::academic_year,
+    schedule::school_reads::SchoolReads,
+    text::locale::ContentLanguage,
+    workspace::dates::japan_today,
 };
 use duty::Due;
 use outbox::{Outbox, Waiting};
@@ -64,16 +69,14 @@ struct State {
     mine: Option<Vec<RemoteReview>>,
 }
 
-/// The year's catalog and the subject registry, at the versions read.
-type Catalog = ((i32, u64, u64), Arc<(Vec<CatalogClass>, SubjectIndex)>);
-
 pub struct CourseReviews {
     identity: Arc<IdentityService>,
     client: Arc<ServiceClient>,
     store: DataStore,
     folder: PathBuf,
     state: Mutex<State>,
-    catalog: Mutex<Option<Catalog>>,
+    /// The course finder's catalogs, which the subject list searches too.
+    finder: Arc<FinderCache>,
     /// Held over each change of the outbox file.
     outbox: Mutex<()>,
     /// One download and one sending at a time.
@@ -130,6 +133,7 @@ impl CourseReviews {
     pub(crate) fn new(
         identity: Arc<IdentityService>,
         store: DataStore,
+        finder: Arc<FinderCache>,
         wake: impl Fn() + Send + Sync + 'static,
     ) -> Self {
         let folder = store.paths().root().join("course-reviews");
@@ -149,7 +153,7 @@ impl CourseReviews {
             store,
             folder,
             state: Mutex::new(state),
-            catalog: Mutex::default(),
+            finder,
             outbox: Mutex::default(),
             fetching: Default::default(),
             sending: Default::default(),
@@ -441,27 +445,6 @@ impl CourseReviews {
         }))
     }
 
-    /// The catalog of the year being viewed, kept between searches.
-    fn catalog(&self, year: i32) -> Result<Arc<(Vec<CatalogClass>, SubjectIndex)>, ReviewError> {
-        let mut kept = self.catalog.guard();
-        let key = (year, self.store.catalog_version(), self.store.subject_version());
-        if let Some((_, catalog)) = kept.as_ref().filter(|(known, _)| *known == key) {
-            return Ok(catalog.clone());
-        }
-        let rows = match u16::try_from(year) {
-            Ok(year) => self.store.catalog_year(year)?,
-            Err(_) => Vec::new(),
-        };
-        let classes = rows
-            .into_iter()
-            .filter(app_rules::workspace::records::not_deleted)
-            .filter_map(|row| serde_json::from_value(row).ok())
-            .collect();
-        let catalog = Arc::new((classes, self.store.subject_index()?));
-        *kept = Some((key, catalog.clone()));
-        Ok(catalog)
-    }
-
     async fn browse(
         &self,
         filter: &BrowseFilter,
@@ -471,15 +454,15 @@ impl CourseReviews {
     ) -> Result<BrowsePage, ReviewError> {
         let file = self.page_file().await?;
         let (workspace, school) = self.courses()?;
-        let catalog = self.catalog(academic_year(&workspace).unwrap_or_default())?;
-        let (classes, index) = catalog.as_ref();
-        let current = current_subjects(&workspace, &school, index);
+        let year = academic_year(&workspace).and_then(|year| year.try_into().ok());
+        let (_, catalog) =
+            self.finder
+                .catalog(&self.store, year.unwrap_or_default(), &workspace)?;
+        let current = current_subjects(&workspace, &school, &catalog.subjects);
         let sources = Sources {
             file: file.as_deref(),
-            offerings: classes,
-            index,
+            catalog: &catalog,
             current: &current,
-            language: ContentLanguage::of(&workspace),
         };
         Ok(BrowsePage {
             needs_identity: file.is_none(),

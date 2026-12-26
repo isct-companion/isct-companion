@@ -3,16 +3,8 @@ package app.isctcompanion.features.pastexams
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Clear
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -26,6 +18,7 @@ import app.isctcompanion.LocalNavigator
 import app.isctcompanion.core.ExamAction
 import app.isctcompanion.core.ExamAnswer
 import app.isctcompanion.core.ExamSubject
+import app.isctcompanion.design.SearchField
 import app.isctcompanion.design.Theme
 import app.isctcompanion.design.t
 import kotlinx.coroutines.delay
@@ -44,17 +37,7 @@ internal fun BrowseList(calls: ExamCalls) {
     }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(Theme.gutter), verticalArrangement = Arrangement.spacedBy(Theme.space4)) {
         item {
-            OutlinedTextField(
-                query, { query = it },
-                placeholder = { Text(t("examShare.search")) },
-                leadingIcon = { Icon(Icons.Rounded.Search, null) },
-                trailingIcon = {
-                    if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Rounded.Clear, t("common.clear")) }
-                },
-                singleLine = true,
-                shape = RoundedCornerShape(Theme.radiusControl),
-                modifier = Modifier.fillMaxWidth(),
-            )
+            SearchField(query, t("examShare.search")) { query = it }
         }
         if (query.isNotBlank()) {
             val found = hits?.takeIf { it.first == query }?.second

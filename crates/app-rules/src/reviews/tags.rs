@@ -4,22 +4,22 @@ use serde::Deserialize;
 use std::sync::OnceLock;
 
 #[derive(Deserialize)]
-pub(super) struct Row {
-    pub(super) id: String,
-    pub(super) select: Select,
+pub(crate) struct Row {
+    pub(crate) id: String,
+    pub(crate) select: Select,
     /// Asked in the form; the others only come from texts and earlier years.
-    pub(super) form: bool,
+    pub(crate) form: bool,
     /// Asked only once one of these is chosen.
     #[serde(default)]
-    pub(super) needs: Vec<String>,
+    pub(crate) needs: Vec<String>,
     /// Not asked once one of these is chosen.
     #[serde(default)]
-    pub(super) unless: Vec<String>,
+    pub(crate) unless: Vec<String>,
 }
 
 #[derive(Clone, Copy, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
-pub(super) enum Select {
+pub(crate) enum Select {
     One,
     Many,
     /// The author's own mark, 0 to 100, instead of tags.
@@ -27,12 +27,12 @@ pub(super) enum Select {
 }
 
 #[derive(Deserialize)]
-pub(super) struct Tag {
-    pub(super) id: String,
-    pub(super) row: String,
-    pub(super) kind: String,
+pub(crate) struct Tag {
+    pub(crate) id: String,
+    pub(crate) row: String,
+    pub(crate) kind: String,
     #[serde(default = "yes")]
-    pub(super) form: bool,
+    pub(crate) form: bool,
 }
 
 fn yes() -> bool {
@@ -57,21 +57,21 @@ fn table() -> &'static Table {
     })
 }
 
-pub(super) fn rows() -> &'static [Row] {
+pub(crate) fn rows() -> &'static [Row] {
     &table().rows
 }
 
-pub(super) fn tag(id: &str) -> Option<&'static Tag> {
+pub(crate) fn tag(id: &str) -> Option<&'static Tag> {
     table().tags.iter().find(|tag| tag.id == id)
 }
 
 /// Something the class does, not what someone thought of it.
-pub(super) fn is_fact(id: &str) -> bool {
+pub(crate) fn is_fact(id: &str) -> bool {
     tag(id).is_some_and(|tag| tag.kind == "fact")
 }
 
 /// Where a row stands in the table.
-pub(super) fn row_order(row: &str) -> usize {
+pub(crate) fn row_order(row: &str) -> usize {
     rows()
         .iter()
         .position(|item| item.id == row)
@@ -79,7 +79,7 @@ pub(super) fn row_order(row: &str) -> usize {
 }
 
 /// Where a tag stands in the table: opposite answers keep one order.
-pub(super) fn tag_order(id: &str) -> usize {
+pub(crate) fn tag_order(id: &str) -> usize {
     table()
         .tags
         .iter()
@@ -88,7 +88,7 @@ pub(super) fn tag_order(id: &str) -> usize {
 }
 
 /// The answers the form offers on a row.
-pub(super) fn offered(row: &str) -> impl Iterator<Item = &'static Tag> + '_ {
+pub(crate) fn offered(row: &str) -> impl Iterator<Item = &'static Tag> + '_ {
     table()
         .tags
         .iter()

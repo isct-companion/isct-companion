@@ -24,7 +24,6 @@ struct ReviewsScreen: View {
         let request: Request
         var rows: [BrowseRow]
         var total: UInt32
-        var reviewedOnly: Bool
         var needsIdentity: Bool
     }
 
@@ -38,12 +37,6 @@ struct ReviewsScreen: View {
             query: query.trimmingCharacters(in: .whitespacesAndNewlines), department: department,
             offeredThisYear: offeredThisYear, quarter: quarter, reviewed: reviewed, tags: tags
         ), sort: sort)
-    }
-
-    /// The finder's departments by unit code, the value the filter matches.
-    private var units: [FinderDepartment] {
-        var seen = Set<String>()
-        return departments.filter { seen.insert($0.unitCode).inserted }
     }
 
     var body: some View {
@@ -64,11 +57,9 @@ struct ReviewsScreen: View {
                         }
                     }
                     Section {
-                        searchField
+                        SearchField(prompt: t("courseReviews.search"), text: $query)
                         filters
                             .listRowInsets(EdgeInsets(top: Theme.space3, leading: 0, bottom: Theme.space3, trailing: 0))
-                    } footer: {
-                        if list?.reviewedOnly == true { Text(t("courseReviews.reviewedOnly")) }
                     }
                     if let list {
                         Section {
@@ -104,22 +95,6 @@ struct ReviewsScreen: View {
         .reviewPageFeedback(page)
     }
 
-    private var searchField: some View {
-        HStack(spacing: Theme.space4) {
-            Image(systemName: "magnifyingglass").foregroundStyle(Theme.muted)
-            TextField(t("courseReviews.search"), text: $query)
-                .submitLabel(.search)
-                .autocorrectionDisabled()
-            if !query.isEmpty {
-                Button { query = "" } label: {
-                    Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.muted)
-                }
-                .buttonStyle(.borderless)
-                .accessibilityLabel(t("common.clear"))
-            }
-        }
-    }
-
     /// The sort, the department and quarter menus, then the toggles, in one
     /// row that scrolls sideways.
     private var filters: some View {
@@ -137,10 +112,10 @@ struct ReviewsScreen: View {
                 Menu {
                     Picker(selection: $department) {
                         Text(t("courses.all")).tag(nil as String?)
-                        ForEach(units, id: \.unitCode) { Text($0.name).tag(Optional($0.unitCode)) }
+                        ForEach(departments, id: \.unitCode) { Text($0.name).tag(Optional($0.unitCode)) }
                     } label: { EmptyView() }
                 } label: {
-                    ReviewChip(title: units.first { $0.unitCode == department }?.name ?? t("courseReviews.filter.department"),
+                    ReviewChip(title: departments.first { $0.unitCode == department }?.name ?? t("courseReviews.filter.department"),
                                selected: department != nil, systemImage: "building.2")
                 }
                 Menu {
@@ -179,8 +154,7 @@ struct ReviewsScreen: View {
             filter: request.filter, sort: request.sort, offset: 0, limit: Self.pageSize))
         else { return }
         guard request == self.request else { return }
-        list = Listing(request: request, rows: found.rows, total: found.total, reviewedOnly: found.reviewedOnly,
-                       needsIdentity: found.needsIdentity)
+        list = Listing(request: request, rows: found.rows, total: found.total, needsIdentity: found.needsIdentity)
     }
 
     /// The next page, once the last row shows.

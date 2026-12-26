@@ -320,11 +320,6 @@ function SubjectList({
           </Chip.Group>
         </div>
       )}
-      {page?.reviewedOnly && (
-        <Text size="xs" c="dimmed">
-          {t("courseReviews.reviewedOnly")}
-        </Text>
-      )}
       <div className="scroll">
         {!page ? (
           <Skeleton count={6} />

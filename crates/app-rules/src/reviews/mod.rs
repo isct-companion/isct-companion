@@ -2,17 +2,16 @@
 //! share, which questions a draft is asked, the pages built from the review
 //! file, and the person's own courses as subjects. Fetching, sending and the
 //! anonymous identity are `app-core`'s.
-mod browse;
 mod courses;
 mod file;
 mod form;
 mod model;
-mod tags;
+pub(crate) mod tags;
 
-pub use browse::{page as browse_page, CatalogClass, Sources};
 pub use courses::{
     course_subject, current_subjects, own_score, taken_courses, taken_subject, CourseSubject,
 };
+pub(crate) use file::Leaders;
 pub use file::ReviewFile;
 pub use form::{check, settle};
 pub use model::*;
