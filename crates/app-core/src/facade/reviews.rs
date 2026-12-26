@@ -67,11 +67,12 @@ impl Core {
     }
 
     /// One course review action; see `ReviewAction`. What shows the person's
-    /// own reviews proves who wrote them, so it opens behind the device check.
+    /// own reviews proves who wrote them, so it opens behind the device check,
+    /// as does deleting one.
     pub async fn course_reviews(&self, action: ReviewAction) -> Result<ReviewAnswer, ReviewError> {
         let reviews = &self.anonymous()?.reviews;
         reviews.load_own(&action).await?;
-        if reviews.shows_own(&action) {
+        if reviews.touches_own(&action) {
             self.owner_gate.pass().await?;
         }
         reviews.act(action).await

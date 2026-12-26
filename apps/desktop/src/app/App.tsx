@@ -440,8 +440,7 @@ export function WorkspaceApp() {
         {keep(
           "pastExams",
           <CourseInfo
-            key={kept.pastExamCourse?.key}
-            examCourseId={kept.pastExamCourse?.courseId}
+            examCourse={kept.pastExamCourse ?? undefined}
             active={page === "pastExams"}
           />,
         )}

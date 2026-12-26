@@ -12,13 +12,19 @@ const views: CourseInfoView[] = ["pastExams", "reviews"];
  * Each view keeps its state while the other is shown. */
 export function CourseInfo({
   active,
-  examCourseId,
+  examCourse,
 }: {
   active: boolean;
-  /** A course opened from elsewhere at its past exams. */
-  examCourseId?: string;
+  /** A course opened from elsewhere at its past exams, anew for each key. */
+  examCourse?: { courseId: string; key: string };
 }) {
   const [view, setView] = useState<CourseInfoView>("pastExams");
+  // Only the past exams start again: the reviews keep what was filled in.
+  const [opened, setOpened] = useState(examCourse?.key);
+  if (examCourse?.key !== opened) {
+    setOpened(examCourse?.key);
+    if (examCourse) setView("pastExams");
+  }
   const [reviewsShown, setReviewsShown] = useState(false);
   const viewSwitch = (
     <SegmentedControl
@@ -39,8 +45,9 @@ export function CourseInfo({
     <>
       <KeptPage visible={view === "pastExams"}>
         <PastExams
+          key={examCourse?.key}
           active={active && view === "pastExams"}
-          courseId={examCourseId}
+          courseId={examCourse?.courseId}
           viewSwitch={viewSwitch}
         />
       </KeptPage>

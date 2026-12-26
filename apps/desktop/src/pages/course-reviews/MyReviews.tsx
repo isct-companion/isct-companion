@@ -108,7 +108,8 @@ export function MyReviews({
       openSettings={openSettings}
       close={() => setForm(undefined)}
       changed={() => {
-        setForm(undefined);
+        // Closed while it was sent, another form may be open by now.
+        setForm((open) => (open === form ? undefined : open));
         after();
       }}
     />

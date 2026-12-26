@@ -269,10 +269,12 @@ impl CourseReviews {
         Ok(mine.await?)
     }
 
-    /// Whether answering `action` shows what this person wrote.
-    pub(crate) fn shows_own(&self, action: &ReviewAction) -> bool {
+    /// Whether answering `action` shows or deletes what this person wrote.
+    pub(crate) fn touches_own(&self, action: &ReviewAction) -> bool {
         match action {
-            ReviewAction::Mine | ReviewAction::DropAiTag { .. } => true,
+            ReviewAction::Mine | ReviewAction::DropAiTag { .. } | ReviewAction::Delete { .. } => {
+                true
+            }
             ReviewAction::Form { subject, course_id } => {
                 let subject = self.subject_of(subject.clone(), course_id.as_deref());
                 subject.is_ok_and(|(subject, _)| self.reviewed_subjects().contains(&subject))
