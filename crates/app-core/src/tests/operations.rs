@@ -78,7 +78,10 @@ const ENTRIES: &[(Place, Names, Names)] = &[
     (Planned("campus-wifi"), &["campus-wifi.status", "campus-wifi.connect"], &["campus_wifi_on_interface", "campus_wifi_sign_in"]),
     (Planned("campus-map"), &[], &["campus_map_has", "campus_map_open", "campus_map_search", "campus_map_send", "campus_map_upload_photo", "campus_map_close"]),
     (Planned("watch"), &[], &["subscribe", "read_version"]),
+    (Planned("course-reviews"), &["course_reviews"], &["course_reviews"]),
 
+    // Shows the identity's recovery words.
+    (Secret, &["identity"], &["identity"]),
     (Secret, &["read_saved_secret", "copy_saved_secret", "copy_shown_secret", "copy_otp_draft", "agent_connection", "school_otp_code"], &["read_saved_secret", "school_otp_code", "copied_secret_seconds"]),
 
     (Debug("reads a photo or the camera"), &["recognize_matrix_image", "begin_matrix_camera", "track_matrix_camera_frame", "capture_matrix_keyframe", "process_matrix_camera", "stop_matrix_camera"], &["begin_matrix_camera", "prepare_scanner", "scan_matrix"]),
