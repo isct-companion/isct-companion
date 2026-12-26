@@ -1,10 +1,10 @@
-//! Files dropped on an assignment or chosen for it, on their way to its LMS
-//! draft. Core reads them where they are; the page never names a path.
+//! Files dropped on an assignment or chosen for it, on their way into its
+//! workspace's `submit/`. Core copies them; the page never names a path.
 
 use crate::{failed, require_local_main, school_web::SchoolWebController, CommandError};
 use app_core::{
     error::ErrorCode,
-    hand_in::{self, HandInLimits, SubmissionError, SubmissionMessages},
+    hand_in::{CreatedWorkspace, HandInLimits},
 };
 use std::{path::PathBuf, sync::Mutex};
 use tauri::{AppHandle, DragDropEvent, Manager, State, Webview, WebviewEvent};
@@ -37,46 +37,27 @@ pub(crate) async fn hand_in_limits(
         .await??)
 }
 
-/// Queues the files for the assignment's draft; answers the page to open.
-async fn prepare(
+async fn add(
     app: &AppHandle,
-    controller: &SchoolWebController,
     assignment: String,
-    paths: Vec<PathBuf>,
-    messages: SubmissionMessages,
-) -> Result<String, CommandError> {
-    let files = paths
-        .into_iter()
-        .map(|path| {
-            let name = path.file_name().ok_or(SubmissionError::FilesOnly)?;
-            let name = name.to_string_lossy().into_owned();
-            Ok((path, name))
-        })
-        .collect::<Result<Vec<_>, SubmissionError>>()?;
-    let core = crate::core_ports::core(app);
-    let engine = controller.engine.clone();
-    let upload = tauri::async_runtime::spawn_blocking(move || {
-        hand_in::prepare_assignment_submission(&engine, &core.store, &assignment, files, messages)
-    })
-    .await
-    .map_err(CommandError::join)??;
-    Ok(upload.url)
+    files: Vec<PathBuf>,
+) -> Result<CreatedWorkspace, CommandError> {
+    let workspaces = crate::core_ports::core(app).assignment_workspaces.clone();
+    Ok(crate::core_ports::runtime(app)
+        .run(async move { workspaces.add_files(&assignment, files).await })
+        .await??)
 }
 
 #[tauri::command]
 pub(crate) async fn pick_hand_in_files(
     webview: Webview,
     app: AppHandle,
-    controller: State<'_, SchoolWebController>,
     assignment: String,
     title: String,
-    messages: SubmissionMessages,
-) -> Result<Option<String>, CommandError> {
+) -> Result<Option<CreatedWorkspace>, CommandError> {
     require_local_main(&webview)?;
     match crate::native_dialog::pick_files(&webview.window(), title, None).await? {
-        Some(paths) => prepare(&app, &controller, assignment, paths, messages)
-            .await
-            .map(Some),
+        Some(files) => add(&app, assignment, files).await.map(Some),
         None => Ok(None),
     }
 }
@@ -85,16 +66,14 @@ pub(crate) async fn pick_hand_in_files(
 pub(crate) async fn drop_hand_in_files(
     webview: Webview,
     app: AppHandle,
-    controller: State<'_, SchoolWebController>,
     dropped: State<'_, Dropped>,
     assignment: String,
-    messages: SubmissionMessages,
-) -> Result<String, CommandError> {
+) -> Result<CreatedWorkspace, CommandError> {
     require_local_main(&webview)?;
-    let paths = dropped
+    let files = dropped
         .0
         .lock()
-        .map(|mut paths| std::mem::take(&mut *paths))
+        .map(|mut files| std::mem::take(&mut *files))
         .map_err(failed(ErrorCode::Storage))?;
-    prepare(&app, &controller, assignment, paths, messages).await
+    add(&app, assignment, files).await
 }

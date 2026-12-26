@@ -1,5 +1,4 @@
 import { useCallback, useRef, useState } from "react";
-import { useSubmissionGuard } from "../../components/use-submission-guard";
 import { t } from "../../i18n";
 import { useFileDrop } from "../../platform/use-file-drop";
 import { fileSize } from "./file-row";
@@ -8,6 +7,7 @@ import {
   dropHandInFiles,
   pickHandInFiles,
   readHandInLimits,
+  type CreatedWorkspace,
   type HandInLimits,
 } from "./assignment-workspace";
 
@@ -30,18 +30,19 @@ function formatLimits(limits: HandInLimits): string {
   return whole.join("\u00a0· ");
 }
 
-/** Takes files, dropped or chosen, into the assignment's LMS draft. */
+/** Takes files, dropped or chosen, into the assignment's `submit/`. */
 export function HandInDrop({
   assignmentId,
-  submit,
+  busy,
+  add,
 }: {
   assignmentId: string;
-  submit: (preparedUrl: string) => void;
+  busy: boolean;
+  add: (files: () => Promise<CreatedWorkspace | null>) => void;
 }) {
   const [limits, setLimits] = useState<HandInLimits | null>(null);
   const limitsAsked = useRef(false);
   const area = useRef<HTMLDivElement>(null);
-  const { busy, error, run } = useSubmissionGuard();
 
   const requestLimits = useCallback(() => {
     if (limitsAsked.current) return;
@@ -52,43 +53,33 @@ export function HandInDrop({
       .catch(() => (limitsAsked.current = false));
   }, [assignmentId]);
 
-  const handIn = (prepare: (assignment: string) => Promise<string | null>) =>
-    void run(async () => {
-      const url = await prepare(assignmentId);
-      if (url) submit(url);
-    });
-  const over = useFileDrop(area, requestLimits, () => handIn(dropHandInFiles));
+  const over = useFileDrop(area, requestLimits, () =>
+    add(() => dropHandInFiles(assignmentId)),
+  );
   const limitLine = limits ? formatLimits(limits) : "";
 
   return (
-    <div className="lmsHandInWrap">
-      <div
-        ref={area}
-        className="lmsHandInDrop"
-        data-drag={over || undefined}
-        onPointerEnter={requestLimits}
-        onFocus={requestLimits}
-      >
-        <div className="lmsHandInRow">
-          <LmsIcon name="upload" size={16} />
-          <div className="lmsHandInText">
-            <span>{t("handIn.dropFiles")}</span>
-            {limitLine && <p className="lmsHandInLimits">{limitLine}</p>}
-          </div>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => handIn(pickHandInFiles)}
-          >
-            {t("handIn.chooseFiles")}
-          </button>
+    <div
+      ref={area}
+      className="lmsHandInDrop"
+      data-drag={over || undefined}
+      onPointerEnter={requestLimits}
+      onFocus={requestLimits}
+    >
+      <div className="lmsHandInRow">
+        <LmsIcon name="upload" size={16} />
+        <div className="lmsHandInText">
+          <span>{t("handIn.dropFiles")}</span>
+          {limitLine && <p className="lmsHandInLimits">{limitLine}</p>}
         </div>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => add(() => pickHandInFiles(assignmentId))}
+        >
+          {t("handIn.chooseFiles")}
+        </button>
       </div>
-      {error && (
-        <p className="lmsWorkspaceError" role="alert">
-          {error}
-        </p>
-      )}
     </div>
   );
 }

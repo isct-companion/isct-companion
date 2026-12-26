@@ -17,6 +17,7 @@ import {
   setWorkspaceSubmission,
   workspaceMissing,
   type AssignmentWorkspace,
+  type CreatedWorkspace,
   type HandInView,
 } from "./assignment-workspace";
 import type { HandInAvailability } from "../../generated/persistence";
@@ -98,6 +99,14 @@ export function AssignmentWorkspaceFooter({
         await load();
       }
     });
+  /** Whatever creates the folder: what it could not download, then the folder. */
+  const create = (work: () => Promise<CreatedWorkspace | null>) =>
+    void run(async () => {
+      const created = await work();
+      if (!created) return;
+      setMissing(created.missing.map((file) => file.name));
+      await load();
+    });
   const prepare = () =>
     act(async () => {
       if (!workspace) return;
@@ -112,7 +121,6 @@ export function AssignmentWorkspaceFooter({
     );
   };
   const draft = view?.handIn === "prepareDraft";
-  const showDrop = Boolean(submit && availability === "prepareDraft");
 
   return (
     <>
@@ -205,8 +213,10 @@ export function AssignmentWorkspaceFooter({
           </div>
         </section>
       )}
-      {showDrop && <HandInDrop assignmentId={assignment.id} submit={submit!} />}
-      {(showDrop || draft) && (
+      {submit && availability === "prepareDraft" && (
+        <HandInDrop assignmentId={assignment.id} busy={busy} add={create} />
+      )}
+      {draft && (
         <p className="lmsWorkspaceHint">{t("lms.filesUploadToTheLMS")}</p>
       )}
       {lost && !workspace && (
@@ -239,13 +249,7 @@ export function AssignmentWorkspaceFooter({
             type="button"
             className="lmsTextLink"
             disabled={busy}
-            onClick={() =>
-              void run(async () => {
-                const created = await createWorkspace(assignment.id);
-                setMissing(created.missing.map((file) => file.name));
-                await load();
-              })
-            }
+            onClick={() => create(() => createWorkspace(assignment.id))}
           >
             {t(busy ? "lms.creatingWorkspace" : "lms.createWorkspace")}
           </button>

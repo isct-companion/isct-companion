@@ -21,6 +21,8 @@ use std::{
 
 const META: &str = ".workspace.json";
 pub const SUBMIT_DIR: &str = "submit";
+/// A file on its way into `submit/`.
+const INCOMING: &str = ".incoming";
 const BRIEF: &str = "ASSIGNMENT.md";
 const MAX_UNPACK_BYTES: u64 = 4 * 1024 * 1024 * 1024;
 const MAX_ENTRIES: usize = 50_000;
@@ -198,6 +200,29 @@ impl Workspaces {
         let current = info(&dir, &meta)?;
         write_meta(&dir, &meta)?;
         Ok(current)
+    }
+
+    /// Copies `files` into `submit/`. One of the same name is replaced, once
+    /// its copy is whole.
+    pub fn add_files(
+        &self,
+        path: &str,
+        files: &[PathBuf],
+    ) -> Result<WorkspaceInfo, WorkspaceError> {
+        let (dir, meta) = self.workspace_dir(path)?;
+        let copy = dir.join(INCOMING);
+        for file in files {
+            let name = file
+                .file_name()
+                .ok_or_else(|| WorkspaceError::Input("The file has no name.".into()))?;
+            let added = fs::copy(file, &copy)
+                .and_then(|_| fs::rename(&copy, dir.join(SUBMIT_DIR).join(name)));
+            if let Err(error) = added {
+                let _ = fs::remove_file(&copy);
+                return Err(error.into());
+            }
+        }
+        info(&dir, &meta)
     }
 
     /// The files explicitly placed in this assignment's submission area, or

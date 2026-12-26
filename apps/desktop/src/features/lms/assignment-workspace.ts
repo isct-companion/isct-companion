@@ -28,15 +28,17 @@ export const workspaceMissing = (error: unknown) =>
 /** An attachment Core could not download into a new workspace. */
 export type MissingAttachment = { name: string; reason: string };
 
+export type CreatedWorkspace = {
+  workspace: AssignmentWorkspace;
+  missing: MissingAttachment[];
+};
+
 /**
  * Core downloads the attachments, writes `ASSIGNMENT.md` and creates the
  * folder once; attachments it could not fetch come back as `missing`.
  */
 export const createWorkspace = (assignment: string) =>
-  invoke<{ workspace: AssignmentWorkspace; missing: MissingAttachment[] }>(
-    "create_assignment_workspace",
-    { assignment },
-  );
+  invoke<CreatedWorkspace>("create_assignment_workspace", { assignment });
 
 export const openWorkspace = (path: string, target: "finder" | "vscode") =>
   invoke<void>("open_workspace", { path, target });
@@ -68,21 +70,17 @@ export type HandInLimits = {
 export const readHandInLimits = (assignment: string) =>
   invoke<HandInLimits>("hand_in_limits", { assignment });
 
-/** Files chosen in the system dialog, on their way to the LMS draft: the page
- * to open, or null when none were chosen. */
+/** Copies files chosen in the system dialog into `submit/`, creating the
+ * folder first when there is none; null when none were chosen. */
 export const pickHandInFiles = (assignment: string) =>
-  invoke<string | null>("pick_hand_in_files", {
+  invoke<CreatedWorkspace | null>("pick_hand_in_files", {
     assignment,
     title: t("handIn.chooseFiles"),
-    messages: submissionMessages(),
   });
 
 /** The same for the files just dropped, whose paths the shell keeps. */
 export const dropHandInFiles = (assignment: string) =>
-  invoke<string>("drop_hand_in_files", {
-    assignment,
-    messages: submissionMessages(),
-  });
+  invoke<CreatedWorkspace>("drop_hand_in_files", { assignment });
 
 /** Queue these files for the assignment's official draft upload area. */
 export const prepareSubmission = (path: string, assignment: string) =>

@@ -369,9 +369,8 @@
 .lmsWorkspaceActions button:hover { border-color: var(--lms-hover-line); }
 .lmsWorkspaceSubmit input { width: 200px; height: 28px; min-height: 28px; font-size: calc(var(--type-note-size) * var(--text)); }
 .lmsWorkspaceError { margin: var(--space-3) 0 0; color: var(--danger); font-size: calc(var(--type-note-size) * var(--text)); overflow-wrap: anywhere; }
-.lmsHandInWrap { max-width: 520px; margin-top: var(--space-5); }
 /* A plain block: as a grid, WebKit keeps its old height when a narrower pane wraps the row. */
-.lmsHandInDrop { padding: var(--space-5) var(--space-6); border: 1px dashed var(--line-strong); border-radius: var(--radius-surface); background: var(--surface-2); color: var(--muted); transition: border-color var(--motion-duration-fast), background-color var(--motion-duration-fast); }
+.lmsHandInDrop { max-width: 520px; margin-top: var(--space-5); padding: var(--space-5) var(--space-6); border: 1px dashed var(--line-strong); border-radius: var(--radius-surface); background: var(--surface-2); color: var(--muted); transition: border-color var(--motion-duration-fast), background-color var(--motion-duration-fast); }
 .lmsHandInDrop:hover { border-color: var(--lms-hover-line); }
 .lmsHandInDrop[data-drag="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--ink); }
 .lmsHandInText { min-height: calc((var(--type-note-size) + var(--type-block-size)) * var(--text) * 1.45); }

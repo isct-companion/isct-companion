@@ -59,10 +59,11 @@ const ENTRIES: &[(Place, Names, Names)] = &[
     (Is("notes.list"), &["list_course_notes"], &[]),
     (Planned("workspaces.show"), &["assignment_workspace"], &[]),
     (Planned("workspaces.create"), &["create_assignment_workspace"], &[]),
+    (Planned("workspaces.add-files"), &["hand_in_limits", "pick_hand_in_files", "drop_hand_in_files"], &[]),
     (Planned("workspaces.set-submission"), &["set_workspace_submission"], &[]),
     // From the assignment's folder on the desktop, from shared files on a phone.
     (Planned("workspaces.prepare"), &["prepare_workspace_submission"], &[]),
-    (Planned("hand-in.prepare"), &["hand_in_limits", "pick_hand_in_files", "drop_hand_in_files"], &["prepare_hand_in"]),
+    (Planned("hand-in.prepare"), &[], &["prepare_hand_in"]),
     (Planned("workspaces.delete"), &["delete_workspace"], &[]),
     (Planned("workspaces.clean"), &["clean_workspaces"], &[]),
     (Planned("past-exams"), &["exam_share", "exam_retain_file"], &["exam_share"]),
