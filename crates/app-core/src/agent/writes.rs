@@ -6,17 +6,17 @@ use super::reads::IdArgs;
 use super::registry::{Effect, Tool};
 use super::{non_empty, parse_term, text, visible_rows, AgentError, Context};
 use app_local::store::DataError;
-use app_rules::workspace::{dates::Term, records::string};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::BTreeSet;
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
-pub(super) struct PlanAddArgs {
+pub(super) struct PlanArgs {
     /// A catalog offering id from `search_catalog`.
     offering_id: String,
+    /// YYYY-nQ. Adding uses one of the offering's quarters.
+    term: String,
 }
 
 pub(super) struct PlanAdd;
@@ -25,53 +25,77 @@ pub(super) struct PlanAdd;
 #[serde(rename_all = "camelCase")]
 pub(super) struct PlanAdded {
     course_id: String,
-    /// Every quarter the offering is planned in.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    plan_item_id: Option<String>,
+    /// Every quarter the offering was planned into.
     terms: Vec<String>,
 }
 
 impl Tool for PlanAdd {
     const NAME: &'static str = "plan_add";
-    const DESCRIPTION: &'static str = "Add a catalog offering from search_catalog to the person's local plan, in every quarter it is taught in (3Q–4Q goes into both).";
+    const DESCRIPTION: &'static str = "Add a catalog offering from search_catalog to the person's local plan. term is YYYY-nQ and must be one of the offering's quarters; an offering running over several quarters (e.g. 3Q–4Q) is planned into all of them. A quarter whose syllabus is not published yet is planned from the newest earlier year's offerings.";
     const EFFECT: Effect = Effect::LocalWrite;
     const IDEMPOTENT: bool = true;
-    type Args = PlanAddArgs;
+    type Args = PlanArgs;
     type Output = PlanAdded;
 
-    fn run(cx: &Context<'_>, args: PlanAddArgs) -> Result<PlanAdded, AgentError> {
+    fn run(cx: &Context<'_>, args: PlanArgs) -> Result<PlanAdded, AgentError> {
         let offering_id = non_empty(&args.offering_id, "offeringId")?;
+        let term = non_empty(&args.term, "term")?;
+        let parsed = parse_term(term)?;
         Ok(cx.store.agent_write(
             crate::workspace::reads::CATALOG_PLANS,
             |write, latest_workspace| {
-                crate::workspace::add_catalog_courses(
+                let offering = write.catalog_row(offering_id)?.ok_or_else(|| {
+                    DataError::InvalidInput("offering was not found in the local catalog".into())
+                })?;
+                let year = u16::try_from(parsed.year)
+                    .map_err(|_| DataError::InvalidInput("academic year is invalid".into()))?;
+                if offering["year"].as_u64() != Some(u64::from(year))
+                    && !app_rules::finder::serves(&write.catalog_years(year)?, &offering)
+                {
+                    return Err(DataError::InvalidInput(
+                        "offering is not in the catalog the requested academic year is planned from"
+                            .into(),
+                    ));
+                }
+                let quarters = offering
+                    .get("quarters")
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str)
+                    .collect::<Vec<_>>();
+                let quarter = format!("{}Q", parsed.quarter);
+                if !quarters.is_empty() && !quarters.contains(&quarter.as_str()) {
+                    return Err(DataError::InvalidInput(format!(
+                        "offering is taught in {}, not {quarter}",
+                        quarters.join(", ")
+                    )));
+                }
+                let offerings = vec![offering];
+                crate::workspace::check_new_classes(write, latest_workspace, term, &offerings)?;
+                let placements = crate::workspace::plan_catalog_courses(
                     write,
                     latest_workspace,
-                    vec![offering_id.to_owned()],
+                    term,
+                    offerings,
                 )?;
-                let plans = write.rows("plan_items")?;
-                // Two devices can each hold a row for one placement.
-                let terms: BTreeSet<_> = plans
+                let placement = placements
                     .iter()
-                    .filter(|row| row["deletedAt"].is_null() && row["offeringId"] == offering_id)
-                    .map(|row| string(row, "termId"))
-                    .collect::<Result<_, _>>()?;
-                let first = terms
-                    .first()
-                    .ok_or_else(|| DataError::storage("the offering was not planned"))?;
-                let course_id = write.offering_course_id(Term::parse(first)?.year, offering_id)?;
-                let terms = terms.into_iter().map(str::to_owned).collect();
-                Ok(PlanAdded { course_id, terms })
+                    .find(|placement| placement.term_id == term)
+                    .ok_or_else(|| DataError::storage("the requested term was not planned"))?;
+                Ok(PlanAdded {
+                    course_id: placement.course_id.clone(),
+                    plan_item_id: Some(placement.plan_id.clone()),
+                    terms: placements
+                        .into_iter()
+                        .map(|placement| placement.term_id)
+                        .collect(),
+                })
             },
         )?)
     }
-}
-
-#[derive(Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields, rename_all = "camelCase")]
-pub(super) struct PlanRemoveArgs {
-    /// The offering id the plan was added with.
-    offering_id: String,
-    /// YYYY-nQ, the one quarter to take it out of.
-    term: String,
 }
 
 pub(super) struct PlanRemove;
@@ -86,10 +110,10 @@ impl Tool for PlanRemove {
     const DESCRIPTION: &'static str = "Remove an offering from the person's local plan.";
     const EFFECT: Effect = Effect::LocalWrite;
     const DESTRUCTIVE: bool = true;
-    type Args = PlanRemoveArgs;
+    type Args = PlanArgs;
     type Output = PlanRemoved;
 
-    fn run(cx: &Context<'_>, args: PlanRemoveArgs) -> Result<PlanRemoved, AgentError> {
+    fn run(cx: &Context<'_>, args: PlanArgs) -> Result<PlanRemoved, AgentError> {
         let offering_id = non_empty(&args.offering_id, "offeringId")?;
         let term = non_empty(&args.term, "term")?;
         parse_term(term)?;
@@ -101,12 +125,12 @@ impl Tool for PlanRemove {
                     .iter()
                     .filter(|row| row["offeringId"] == offering_id && row["termId"] == term),
             )?;
-            if removed == 0 {
+            if removed.is_empty() {
                 return Err(DataError::InvalidInput(format!(
                     "offering {offering_id} is not planned for {term}"
                 )));
             }
-            Ok(removed)
+            Ok(removed.len())
         })?;
         Ok(PlanRemoved { removed })
     }

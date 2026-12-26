@@ -657,7 +657,7 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
         val session = session ?: return emptyList()
         val term = today?.term ?: return emptyList()
         val year = term.take(4).toUShortOrNull() ?: return emptyList()
-        val request = FinderRequest(year, term, false, emptyList(), "", null, 0u, 0u)
+        val request = FinderRequest(year, term, false, emptyList(), "", null, 0u, 0u, null)
         val result = runCatching { session.finderQuery(request).value() }.getOrNull()
         return (result as? OperationResult.Finder)?.page?.context?.departments.orEmpty()
     }

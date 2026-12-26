@@ -1,18 +1,36 @@
-import { Button, Paper, Tooltip } from "../../components/ui";
+import {
+  Alert,
+  Button,
+  Menu,
+  Paper,
+  SegmentedControl,
+  Tooltip,
+} from "../../components/ui";
+import { PLAN_STATES } from "./usePlan";
 import type { ReactNode } from "react";
 import { useEventListener } from "usehooks-ts";
-import { openExternalUrl } from "../../platform/external-url";
 import { examWhen } from "../../components/exams/ExamCards";
 import { dayShort } from "../../components/timetable/timetable";
 import { t } from "../../i18n";
-import type { ClassGroupChoice, Course } from "../../lib/model";
+import { OfficialLink } from "../../components/ExternalLink";
+import type { ClassGroupChoice, Course, TermId } from "../../lib/model";
 import { tokyoDate } from "../../lib/civil-date";
-import { creditText } from "../../lib/academic";
-import { clashText, DAYS, type FinderCourse } from "../../lib/course-query";
+import { creditText, termLabel } from "../../lib/academic";
+import {
+  classLabel,
+  clashText,
+  DAYS,
+  scheduleText,
+  type FinderCourse,
+} from "../../lib/course-query";
+import { trialText } from "../../lib/trial";
 import type {
   CourseConflict,
   CourseTimetableControl,
   FinderClash,
+  PlanMove,
+  PlanState,
+  TrialDraft,
 } from "../../generated/persistence";
 import { notify } from "../../components/notifications/notify";
 import { useScheduleQuery, type CourseDetail } from "../../platform/core-query";
@@ -26,7 +44,7 @@ import { SyllabusFrame } from "../../components/courses/syllabus-frame";
  * the same frame: the facts that decide a timetable, the syllabus, and the
  * action that changes the timetable. Studying the course lives in Lectures.
  */
-function PlanningPanel({
+export function PlanningPanel({
   title,
   subtitle,
   color,
@@ -79,34 +97,100 @@ function PlanningPanel({
   );
 }
 
-/** Opens in the app's Web page; the ↗ next to it opens the system browser. */
-function OfficialLink({
-  url,
+/** A menu of other places for a draft, each with what it would clash with
+ * there: none, or its times unknown (`clashes` null). */
+function DraftMenu({
   label,
-  openWeb,
+  items,
+  busy,
 }: {
-  url: string;
-  label: ReactNode;
-  openWeb: (url: string) => void;
+  label: string;
+  items: {
+    key: string;
+    text: string;
+    clashes: FinderClash[] | null;
+    run: () => void;
+  }[];
+  busy: boolean;
 }) {
+  if (!items.length) return null;
   return (
-    <span className="officialLink">
-      <button type="button" onClick={() => openWeb(url)}>
-        {label}
-      </button>
-      <Tooltip label={t("common.openInBrowser")}>
-        <button
-          type="button"
-          className="officialOutside"
-          aria-label={t("common.openInBrowser")}
-          onClick={() => void openExternalUrl(url).catch(() => undefined)}
-        >
-          ↗
-        </button>
-      </Tooltip>
-    </span>
+    <Menu position="top-start">
+      <Menu.Target>
+        <Button size="xs" variant="light" disabled={busy}>
+          {label}
+        </Button>
+      </Menu.Target>
+      <Menu.Dropdown>
+        {items.map(({ key, text, clashes, run }) => (
+          <Menu.Item key={key} onClick={run}>
+            {[
+              text,
+              clashes === null
+                ? t("courses.clashGroups.moveTimesUnknown")
+                : clashText(clashes) || t("courses.clashGroups.noClash"),
+            ].join(" · ")}
+          </Menu.Item>
+        ))}
+      </Menu.Dropdown>
+    </Menu>
   );
 }
+
+/** A draft's ways to another place: another class of its course, or its
+ * quarter of another year. The course panel and the year's clashes share
+ * them. */
+export function DraftMoves({
+  move,
+  busy,
+  changeClass,
+  moveTo,
+}: {
+  move: PlanMove;
+  busy: boolean;
+  changeClass: (course: FinderCourse) => void;
+  moveTo: (termId: string) => void;
+}) {
+  return (
+    <>
+      <DraftMenu
+        label={t("courses.clashGroups.changeClass")}
+        busy={busy}
+        items={move.classes.map(({ course, clashes }) => ({
+          key: course.id,
+          text: classLabel(course),
+          clashes,
+          run: () => changeClass(course),
+        }))}
+      />
+      <DraftMenu
+        label={t("courses.clashGroups.moveTo")}
+        busy={busy}
+        items={move.targets.map(({ termId, clashes }) => ({
+          key: termId,
+          text: termLabel(termId),
+          clashes,
+          run: () => moveTo(termId),
+        }))}
+      />
+    </>
+  );
+}
+
+/** What can be done with a draft of the quarter on screen: one row at the
+ * panel's foot. */
+type DraftActions = {
+  /** Its other classes and the years it can move to; none until read. */
+  move?: PlanMove;
+  state: PlanState;
+  busy: boolean;
+  /** The year's plan is read, so choosing can name what it sets aside. */
+  canChoose: boolean;
+  changeClass: (course: FinderCourse) => void;
+  moveTo: (termId: string) => void;
+  mark: (state: PlanState) => void;
+  remove: () => void;
+};
 
 /**
  * A timetable course. Removing lives only here, at the bottom, so it always
@@ -116,8 +200,11 @@ export function CoursePanel({
   course,
   readOnly,
   close,
+  term,
+  trial,
+  adoptTrial,
   timetable,
-  removePlan,
+  draft,
   showOnTimetable,
   edit,
   editIntensive,
@@ -132,8 +219,18 @@ export function CoursePanel({
   course: Course;
   readOnly: boolean;
   close: () => void;
+  /** The quarter on screen. */
+  term: TermId;
+  /** A draft planned from an earlier year's syllabus, as Core checks it
+   * against its quarter's own. */
+  trial?: TrialDraft | null;
+  /** Takes this class of its own year for the trial: as it is when it
+   * matches, at its new time when it changed. Absent when it cannot be
+   * changed here. */
+  adoptTrial?: (offering: FinderCourse) => void;
   timetable?: CourseTimetableControl | null;
-  removePlan?: () => void;
+  /** A draft of the quarter on screen; none for a course the school placed. */
+  draft?: DraftActions;
   showOnTimetable: (on: boolean) => void;
   edit: () => void;
   editIntensive: () => void;
@@ -165,7 +262,33 @@ export function CoursePanel({
     }).value ?? []
   ).filter((choice) => choice.courses.some((item) => item.id === course.id));
   const exams = detail?.exams ?? [];
-  const notice = conflicts.length > 0 && (
+  // A trial checked against its quarter's syllabus says how it compares, and
+  // offers the year's class when there is one to take as it is now.
+  const checked = trial && trial.check.kind !== "unpublished" && trial;
+  const adoptable =
+    checked &&
+    (checked.check.kind === "matches" || checked.check.kind === "changed")
+      ? checked.check.class
+      : undefined;
+  const trialNotice = checked && (
+    <Alert
+      tone={checked.needsChange ? "warn" : "accent"}
+      role="status"
+      className="plannerNotice"
+    >
+      <div>{trialText(checked)}</div>
+      {adoptable && adoptTrial && (
+        <Button size="xs" variant="light" onClick={() => adoptTrial(adoptable)}>
+          {checked.check.kind === "matches"
+            ? t("courses.trial.adopt")
+            : t("courses.trial.useNewTime", {
+                time: `${adoptable.quarters.join(" ")} ${scheduleText(adoptable)}`,
+              })}
+        </Button>
+      )}
+    </Alert>
+  );
+  const conflictNotice = conflicts.length > 0 && (
     <section
       className="coursePanelConflict"
       aria-label={t("courses.timeConflict")}
@@ -211,13 +334,55 @@ export function CoursePanel({
   return (
     <PlanningPanel
       title={course.title}
-      subtitle={`${course.code} · ${course.termId.replace("-", " ")}`}
+      subtitle={`${course.code} · ${termLabel(term)}`}
       color={course.color}
       close={close}
-      notice={notice}
+      notice={
+        <>
+          {trialNotice}
+          {conflictNotice}
+        </>
+      }
       foot={
         !readOnly && (
           <>
+            {draft && (
+              <div className="coursePanelDraft">
+                {draft.move && (
+                  <DraftMoves
+                    move={draft.move}
+                    busy={draft.busy}
+                    changeClass={draft.changeClass}
+                    moveTo={draft.moveTo}
+                  />
+                )}
+                <Tooltip
+                  label={`${t("courses.candidateHint")} · ${t("courses.attendingHint")}`}
+                >
+                  <SegmentedControl
+                    size="xs"
+                    aria-label={t("courses.planState")}
+                    disabled={draft.busy}
+                    value={draft.state}
+                    onChange={(state) => draft.mark(state as PlanState)}
+                    data={PLAN_STATES.map(({ state, short }) => ({
+                      value: state,
+                      label: t(short),
+                      disabled: state === "planned" && !draft.canChoose,
+                    }))}
+                  />
+                </Tooltip>
+                <Button
+                  size="xs"
+                  color="red"
+                  variant="light"
+                  disabled={draft.busy}
+                  onClick={draft.remove}
+                >
+                  {t("courses.removeCoursePlan")}
+                </Button>
+              </div>
+            )}
             {!course.meetings.length && (
               <Button variant="default" onClick={editIntensive}>
                 {t("courses.intensiveDates")}
@@ -226,11 +391,6 @@ export function CoursePanel({
             <Button variant="default" onClick={edit}>
               {t("common.edit")}
             </Button>
-            {removePlan && (
-              <Button color="red" variant="light" onClick={removePlan}>
-                {t("courses.removeCoursePlan")}
-              </Button>
-            )}
             {timetable?.kind === "manual" && timetable.visible && (
               <Button
                 color="red"
@@ -259,6 +419,7 @@ export function CoursePanel({
       <dl>
         <dt>{t("common.schedule")}</dt>
         <dd>
+          {trial && !checked && <small>{trialText(trial)}</small>}
           {detail &&
             (detail.meetings.length
               ? detail.meetings.map((meeting, index) => (
@@ -351,6 +512,8 @@ export function OfferingPanel({
   placed,
   clashes,
   readOnly,
+  waiting,
+  blocked,
   close,
   add,
 }: {
@@ -359,6 +522,10 @@ export function OfferingPanel({
   /** What Add would put it beside. */
   clashes: FinderClash[];
   readOnly: boolean;
+  /** The results it came from are another quarter's, until this one's come. */
+  waiting: boolean;
+  /** Why it is not added, as the search says. */
+  blocked?: string;
   close: () => void;
   add: () => void;
 }) {
@@ -379,10 +546,15 @@ export function OfferingPanel({
       foot={
         !readOnly && (
           <>
-            {!placed && clashes.length > 0 && (
-              <span className="coursePanelNote">{clashText(clashes)}</span>
+            {!placed && (blocked || clashes.length > 0) && (
+              <span className="coursePanelNote">
+                {blocked ?? clashText(clashes)}
+              </span>
             )}
-            <Button disabled={placed} onClick={add}>
+            <Button
+              disabled={placed || waiting || Boolean(blocked)}
+              onClick={add}
+            >
               {placed ? t("courses.onTimetable") : t("common.add")}
             </Button>
           </>

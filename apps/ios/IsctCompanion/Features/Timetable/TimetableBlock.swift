@@ -13,10 +13,10 @@ enum BlockText {
     static let titleFont = Font.block
     static let roomFont = Font.block
 
-    /// Title lines left between the header tag and footer, at least one.
-    static func titleLines(height: CGFloat, tagged: Bool, footer: Bool) -> Int {
+    /// Title lines left between the header tag and the footer lines, at least one.
+    static func titleLines(height: CGFloat, tagged: Bool, footers: Int) -> Int {
         let line = UIFont.preferredFont(forTextStyle: .caption2).lineHeight
-        let taken = CGFloat((tagged ? 1 : 0) + (footer ? 1 : 0))
+        let taken = CGFloat((tagged ? 1 : 0) + footers)
         return max(1, Int(((height - taken * (line + spacing) - 2 * padding) / line).rounded(.down)))
     }
 }
@@ -111,6 +111,10 @@ extension WeekGrid {
     /// a class's marks and room, or a weekly event's form.
     func blockView(_ block: Occurrence, height: CGFloat, narrow: Bool) -> some View {
         let planned = block.planned == true
+        // A candidate is still being weighed on the desktop: dashed and
+        // fainter, so the chosen plan reads first, in a year that is all
+        // plan as well.
+        let candidate = block.candidate == true
         let cancelled = block.cancelled == true
         let exam = block.kind == .exam && !cancelled
         let quiz = exam && block.quiz == true
@@ -145,15 +149,20 @@ extension WeekGrid {
                 Text(block.title)
                     .strikethrough(cancelled)
                     .font(BlockText.titleFont)
-                    .lineLimit(BlockText.titleLines(height: height, tagged: tagged, footer: !narrow))
+                    .lineLimit(BlockText.titleLines(height: height, tagged: tagged, footers: narrow ? 0 : block.note == nil ? 1 : 2))
             }
             if !narrow {
                 Spacer(minLength: 0)
-                footer(block, planned: planned, cancelled: cancelled, snapped: snapped)
+                footer(block, planned: planned, candidate: candidate, cancelled: cancelled, snapped: snapped)
                     .font(BlockText.roomFont)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
                     .layoutPriority(compactNotice ? 1 : 0)
+                if let note = block.note {
+                    Text(note)
+                        .font(BlockText.roomFont)
+                        .lineLimit(1)
+                }
             }
         }
         .foregroundStyle(cancelled ? Theme.muted : Theme.courseInk(tint))
@@ -174,10 +183,13 @@ extension WeekGrid {
         .overlay {
             if current && !cancelled {
                 shape.stroke(tint, lineWidth: 2)
+            } else if candidate && !cancelled {
+                shape.stroke(Theme.mix(tint, 0.45, into: Theme.surface), style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
             } else if planned && !cancelled {
                 shape.stroke(Theme.mix(tint, 0.45, into: Theme.surface), lineWidth: 1.5)
             }
         }
+        .opacity(candidate ? Theme.candidate : 1)
         .contentShape(shape)
         .padding(.horizontal, Theme.space1)
         return Group {
@@ -202,8 +214,13 @@ extension WeekGrid {
     }
 
     @ViewBuilder
-    private func footer(_ block: Occurrence, planned: Bool, cancelled: Bool, snapped: Bool) -> some View {
-        if planned {
+    private func footer(_ block: Occurrence, planned: Bool, candidate: Bool, cancelled: Bool, snapped: Bool) -> some View {
+        if candidate {
+            Text(t("timetable.candidate"))
+        } else if block.attending == true {
+            // Attended without registering: held, earning no credit.
+            Text(t("timetable.attending"))
+        } else if planned {
             Text(t("timetable.planned"))
         } else if cancelled {
             Text(t("common.noClass"))

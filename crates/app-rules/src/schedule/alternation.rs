@@ -108,6 +108,10 @@ pub struct PairedCourse {
     pub code: Option<String>,
     /// As shown (`Occurrence::room_label`).
     pub room_label: String,
+    /// The person's note on this course (`Occurrence::note`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub note: Option<String>,
     pub color: String,
     /// This course's own meeting, which may be shorter than the shared block.
     pub start_time: String,
@@ -142,11 +146,19 @@ fn chosen_group(workspace: &Value, semester: &str) -> Option<ClassGroup> {
         .and_then(|value| serde_json::from_value(value.clone()).ok())
 }
 
-/// The Isct-Data schedule published for a course's syllabus offering.
-fn published_schedule<'a>(workspace: &'a Value, offering: Option<&str>) -> Option<&'a Value> {
+/// The Isct-Data schedule published for a course's syllabus offering in the
+/// year of `period`, a quarter or a semester: a course planned from an
+/// earlier year's syllabus does not meet on that year's dates.
+fn published_schedule<'a>(
+    workspace: &'a Value,
+    offering: Option<&str>,
+    period: &str,
+) -> Option<&'a Value> {
     let offering = offering?;
+    let year: i64 = period.get(..4)?.parse().ok()?;
     array(workspace, "classSchedules").iter().find(|row| {
         visible(row)
+            && row["academicYear"].as_i64() == Some(year)
             && row
                 .get("offeringIds")
                 .and_then(Value::as_array)
@@ -195,7 +207,7 @@ pub(crate) fn resolve(
         return Resolution::Weekly(None);
     };
     let group = chosen_group(workspace, &semester);
-    let Some(schedule) = published_schedule(workspace, course.offering_id.as_deref()) else {
+    let Some(schedule) = published_schedule(workspace, course.offering_id.as_deref(), term) else {
         return Resolution::Weekly(Some(Alternation {
             turn: None,
             scheduled: false,
@@ -239,7 +251,7 @@ pub(crate) fn template(workspace: &Value, course: &Course, term: &str) -> Option
     let semester = semester_of(term)?;
     Some(Alternation {
         turn: None,
-        scheduled: published_schedule(workspace, course.offering_id.as_deref()).is_some(),
+        scheduled: published_schedule(workspace, course.offering_id.as_deref(), term).is_some(),
         group: chosen_group(workspace, &semester),
         session: None,
         number: None,
@@ -265,6 +277,11 @@ fn exercise_first(a: &Occurrence, b: &Occurrence) -> Option<bool> {
     }
 }
 
+/// Whether `code` is a 演習 or 実験 that meets in turns with the other.
+pub(crate) fn is_half(code: &str) -> bool {
+    half(code).is_some()
+}
+
 /// Whether the course `code` is the other half of this block's class, so it
 /// would meet in turns with it.
 pub(crate) fn takes_turns(block: &Occurrence, code: &str) -> bool {
@@ -282,6 +299,7 @@ fn paired_course(block: &Occurrence) -> PairedCourse {
         title: block.title.clone(),
         code: block.subtitle.clone(),
         room_label: block.room_label.clone(),
+        note: block.note.clone(),
         color: block.color.clone(),
         start_time: block.start_time.clone(),
         end_time: block.end_time.clone(),
@@ -328,6 +346,11 @@ pub(crate) fn pair_blocks(blocks: &mut Vec<Occurrence>) -> Result<(), RuleError>
                 room: join(&exercise.room, &lab.room),
                 room_label: join(&exercise.room_label, &lab.room_label),
                 room_place: None,
+                note: Some(join(
+                    exercise.note.as_deref().unwrap_or_default(),
+                    lab.note.as_deref().unwrap_or_default(),
+                ))
+                .filter(|note| !note.is_empty()),
                 start_time: exercise.start_time.clone().min(lab.start_time.clone()),
                 end_time: exercise.end_time.clone().max(lab.end_time.clone()),
                 alternation: Some(Alternation {
@@ -392,25 +415,25 @@ pub(crate) fn class_group_choices(workspace: &Value, today: &str) -> Vec<ClassGr
     let current = text(workspace, "currentTerm").and_then(semester_of);
     let mut choices: Vec<ClassGroupChoice> = Vec::new();
     for course in rows::all::<Course>(workspace).filter(|course| alternating(&course.code)) {
-        let schedule = published_schedule(workspace, course.offering_id.as_deref());
-        let next = schedule.and_then(|schedule| {
-            sessions(schedule)
-                .filter(|row| text(row, "date").is_some_and(|date| date >= today))
-                .find_map(|row| {
-                    Some(ClassGroupSession {
-                        turn: turn_of(row).filter(|turn| *turn != Turn::All)?,
-                        date: text(row, "date")?.into(),
-                        course_title: course.title.clone(),
-                        session: text(row, "kind")?.into(),
-                    })
-                })
-        });
         let mut semesters: Vec<String> = course_terms(workspace, &course)
             .iter()
             .filter_map(|term| semester_of(term))
             .collect();
         semesters.dedup();
         for semester in semesters {
+            let schedule = published_schedule(workspace, course.offering_id.as_deref(), &semester);
+            let next = schedule.and_then(|schedule| {
+                sessions(schedule)
+                    .filter(|row| text(row, "date").is_some_and(|date| date >= today))
+                    .find_map(|row| {
+                        Some(ClassGroupSession {
+                            turn: turn_of(row).filter(|turn| *turn != Turn::All)?,
+                            date: text(row, "date")?.into(),
+                            course_title: course.title.clone(),
+                            session: text(row, "kind")?.into(),
+                        })
+                    })
+            });
             let index = match choices.iter().position(|row| row.semester == semester) {
                 Some(index) => index,
                 None => {

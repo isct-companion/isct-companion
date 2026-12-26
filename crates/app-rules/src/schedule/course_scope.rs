@@ -1,6 +1,7 @@
 //! Which quarters a course belongs to: its placements, its LMS quarters and
 //! the term it was saved in.
 use crate::schedule::lms_placements::{current_lms_placements, lms_terms};
+use crate::schedule::plan_rows::plan_rows;
 use crate::workspace::contracts::{Course, Membership, PlanItem, SourceProvider};
 use crate::workspace::records::{array, text, visible};
 use crate::workspace::rows::{self, Row};
@@ -35,11 +36,96 @@ pub(crate) fn placements(workspace: &Value) -> impl Iterator<Item = Placement> +
     }))
 }
 
-pub fn planned_courses(workspace: &Value, term: &str) -> HashSet<String> {
-    rows::all::<PlanItem>(workspace)
-        .filter(|row| row.term_id == term)
-        .filter_map(|row| row.course_id)
+/// The courses the live plan items of `term` name, registered or not: what a
+/// plan edit may act on. A registered one is no draft (`plan_states`).
+pub fn planned_courses<'a>(workspace: &'a Value, term: &str) -> HashSet<&'a str> {
+    plan_rows(workspace)
+        .drafts
+        .into_iter()
+        .filter(|draft| draft.term_id == term)
+        .map(|draft| draft.course_id)
         .collect()
+}
+
+/// The courses with a membership of `term` not withdrawn from: the school,
+/// the LMS or the person put them on its timetable, so they are registered
+/// there. A course withdrawn from is planned again only by a draft.
+pub(crate) fn enrolled_courses(workspace: &Value, term: &str) -> HashSet<String> {
+    enrolments(workspace)
+        .filter(|row| row.term_id == term)
+        .map(|row| row.course_id)
+        .collect()
+}
+
+/// What a draft is to the person: chosen for the plan, still being weighed,
+/// or a class they sit in on without registering it.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Deserialize, Serialize)]
+#[cfg_attr(feature = "ts", derive(TS))]
+#[cfg_attr(feature = "operations", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub enum PlanState {
+    /// Chosen: its credits count towards the plan.
+    #[default]
+    Planned,
+    /// On the timetable to weigh, not chosen yet: it adds no credits and
+    /// makes no clash of its own.
+    Candidate,
+    /// Attended without registering: a real class, which earns no credit.
+    Attending,
+}
+
+impl PlanState {
+    /// The state a plan item records; an unknown or missing one is chosen.
+    pub fn of(row: &Value) -> Self {
+        match text(row, "state") {
+            Some("candidate") => Self::Candidate,
+            Some("attending") => Self::Attending,
+            _ => Self::Planned,
+        }
+    }
+
+    pub fn stored(self) -> &'static str {
+        match self {
+            Self::Planned => "planned",
+            Self::Candidate => "candidate",
+            Self::Attending => "attending",
+        }
+    }
+
+    /// The state a new draft of `term` starts in. A quarter that has begun
+    /// is past registering for, so a class added to it is one the person
+    /// sits in on; a later quarter's is a plan.
+    pub fn new_in(workspace: &Value, term: &str) -> Self {
+        match text(workspace, "currentTerm") {
+            Some(current) if !current.is_empty() && term <= current => Self::Attending,
+            _ => Self::Planned,
+        }
+    }
+}
+
+/// The drafts of `term` by course, each in its state. A course with a
+/// membership of the quarter is registered, whatever a draft of it says, so
+/// it is no draft (`enrolled_courses`).
+pub fn plan_states<'a>(workspace: &'a Value, term: &str) -> HashMap<&'a str, PlanState> {
+    let enrolled = enrolled_courses(workspace, term);
+    let mut states = HashMap::new();
+    for draft in plan_rows(workspace).drafts {
+        if draft.term_id != term || enrolled.contains(draft.course_id) {
+            continue;
+        }
+        // Of two records of one draft, the one not simply chosen says what
+        // it is.
+        let state = draft.state;
+        states
+            .entry(draft.course_id)
+            .and_modify(|kept| {
+                if *kept == PlanState::Planned {
+                    *kept = state;
+                }
+            })
+            .or_insert(state);
+    }
+    states
 }
 
 /// Course actions shown by the timetable panel and course editor.
@@ -47,7 +133,7 @@ pub(crate) fn placement_actions(
     workspace: &Value,
     term: &str,
 ) -> BTreeMap<String, CoursePlacementActions> {
-    let planned = planned_courses(workspace, term);
+    let drafts = plan_states(workspace, term);
     let manual: HashSet<_> = enrolments(workspace)
         .filter(Membership::is_manual)
         .map(|row| row.course_id)
@@ -80,7 +166,7 @@ pub(crate) fn placement_actions(
                     })
             };
             let actions = CoursePlacementActions {
-                can_remove_plan: planned.contains(id),
+                plan_state: drafts.get(id).copied(),
                 owned,
                 timetable,
             };
@@ -219,7 +305,9 @@ pub enum CourseTimetableControl {
 #[cfg_attr(feature = "ts", derive(TS))]
 #[serde(rename_all = "camelCase")]
 pub struct CoursePlacementActions {
-    pub can_remove_plan: bool,
+    /// What the draft is to the person; none for a course the school or the
+    /// LMS places, or the person made by hand: only a draft leaves the plan.
+    pub plan_state: Option<PlanState>,
     /// The person made this course: every field is theirs to edit, and it can
     /// be deleted. The school sets the rest of any other course.
     pub owned: bool,

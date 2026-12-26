@@ -33,10 +33,3 @@ impl SyllabusDepartment {
         Self::all().iter().find(|department| department.id == id)
     }
 }
-
-/// The finder key for the department `id`: the id itself, the same in
-/// every language, so a key never shows one language's name in another
-/// (`conditions::word`).
-pub(crate) fn department_key(id: &str) -> Option<String> {
-    SyllabusDepartment::by_id(id).map(|department| department.id.clone())
-}

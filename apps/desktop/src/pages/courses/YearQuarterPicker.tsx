@@ -2,6 +2,7 @@ import { ChevronRight } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import type { TermId } from "../../lib/model";
 import { t } from "../../i18n";
+import { termLabel } from "../../lib/academic";
 
 /** One expanded year. Clicking a year opens its quarters (hover does not,
  * so the toolbar never shifts under a passing pointer); opening a year
@@ -85,7 +86,7 @@ export function YearQuarterPicker({
                       <button
                         type="button"
                         role="tab"
-                        aria-label={term.replace("-", " ")}
+                        aria-label={termLabel(term)}
                         aria-selected={term === selected}
                         className={term === selected ? "active" : ""}
                         onClick={() => onSelect(term)}

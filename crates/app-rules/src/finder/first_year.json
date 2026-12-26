@@ -1,0 +1,88 @@
+[
+ {
+  "admissionYear": 2026,
+  "source": [
+   {"title": "2026年度入学者用 学部学修案内 系への所属と学修課程について（表8）", "url": "https://www.titech.ac.jp/guide/guide_2026/gakubu1/pdf/03.pdf"},
+   {"title": "2026年度入学者用 学部学修案内 文系教養科目履修案内", "url": "https://www.titech.ac.jp/guide/guide_2026/gakubu1/pdf/15.pdf"}
+  ],
+  "required": [
+   {"code": "LAH.C101", "title": {"ja": "立志プロジェクト"}, "credits": {"lecture": 1, "exercise": 1, "lab": 0}},
+   {"code": "LAE.E111", "title": {"ja": "英語第一"}, "credits": {"lecture": 0, "exercise": 1, "lab": 0}},
+   {"code": "LAE.E112", "title": {"ja": "英語第二"}, "credits": {"lecture": 0, "exercise": 1, "lab": 0}},
+   {"code": "LAE.E113", "title": {"ja": "英語第三"}, "credits": {"lecture": 0, "exercise": 1, "lab": 0}},
+   {"code": "LAE.E114", "title": {"ja": "英語第四"}, "credits": {"lecture": 0, "exercise": 1, "lab": 0}},
+   {"code": "LAS.M101", "title": {"ja": "微分積分学第一・演習"}, "credits": {"lecture": 1, "exercise": 1, "lab": 0}},
+   {"code": "LAS.M102", "title": {"ja": "線形代数学第一・演習"}, "credits": {"lecture": 1, "exercise": 1, "lab": 0}},
+   {"code": "LAS.P101", "title": {"ja": "力学基礎１"}, "credits": {"lecture": 1, "exercise": 0, "lab": 0}},
+   {"code": "LAS.P102", "title": {"ja": "力学基礎２"}, "credits": {"lecture": 1, "exercise": 0, "lab": 0}},
+   {"code": "LAS.P103", "title": {"ja": "電磁気学基礎１"}, "credits": {"lecture": 1, "exercise": 0, "lab": 0}},
+   {"code": "LAS.P104", "title": {"ja": "電磁気学基礎２"}, "credits": {"lecture": 1, "exercise": 0, "lab": 0}},
+   {"code": "LAS.C101", "title": {"ja": "無機化学基礎"}, "credits": {"lecture": 1, "exercise": 0, "lab": 0}},
+   {"code": "LAS.C103", "title": {"ja": "有機化学基礎"}, "credits": {"lecture": 1, "exercise": 0, "lab": 0}},
+   {"code": "LAS.C105", "title": {"ja": "量子化学基礎"}, "credits": {"lecture": 1, "exercise": 0, "lab": 0}},
+   {"code": "LAS.C107", "title": {"ja": "化学熱力学基礎"}, "credits": {"lecture": 1, "exercise": 0, "lab": 0}},
+   {"code": "LAS.B101", "title": {"ja": "生命科学基礎第一１"}, "credits": {"lecture": 1, "exercise": 0, "lab": 0}},
+   {"code": "LAS.B102", "title": {"ja": "生命科学基礎第一２"}, "credits": {"lecture": 1, "exercise": 0, "lab": 0}},
+   {"code": "LAS.I111", "title": {"ja": "情報リテラシ第一"}, "credits": {"lecture": 0.5, "exercise": 0.5, "lab": 0}}
+  ],
+  "groups": [
+   {
+    "kind": "humanities",
+    "courses": [
+     {"code": "LAH.H101", "title": {"ja": "哲学Ａ"}, "credits": {"lecture": 1, "exercise": 0, "lab": 0}},
+     {"code": "LAH.H102", "title": {"ja": "芸術Ａ"}, "credits": {"lecture": 1, "exercise": 0, "lab": 0}},
+     {"code": "LAH.H103", "title": {"ja": "文化人類学Ａ"}, "credits": {"lecture": 1, "exercise": 0, "lab": 0}},
+     {"code": "LAH.H104", "title": {"ja": "文学Ａ"}, "credits": {"lecture": 1, "exercise": 0, "lab": 0}},
+     {"code": "LAH.H105", "title": {"ja": "歴史学Ａ"}, "credits": {"lecture": 1, "exercise": 0, "lab": 0}},
+     {"code": "LAH.H106", "title": {"ja": "宗教学Ａ"}, "credits": {"lecture": 1, "exercise": 0, "lab": 0}},
+     {"code": "LAH.H107", "title": {"ja": "コミュニケーション論Ａ"}, "credits": {"lecture": 1, "exercise": 0, "lab": 0}},
+     {"code": "LAH.H108", "title": {"ja": "教養特論：多文化共生論"}, "credits": {"lecture": 1, "exercise": 0, "lab": 0}},
+     {"code": "LAH.H110", "title": {"ja": "外国語への招待１"}, "credits": {"lecture": 1, "exercise": 0, "lab": 0}},
+     {"code": "LAH.H111", "title": {"ja": "外国語への招待２"}, "credits": {"lecture": 1, "exercise": 0, "lab": 0}},
+     {"code": "LAH.H113", "title": {"ja": "表象文化論Ａ"}, "credits": {"lecture": 1, "exercise": 0, "lab": 0}},
+     {"code": "LAH.H115", "title": {"ja": "英語圏文化を知る"}, "credits": {"lecture": 1, "exercise": 0, "lab": 0}}
+    ]
+   },
+   {
+    "kind": "socialSciences",
+    "courses": [
+     {"code": "LAH.S101", "title": {"ja": "法学（憲法）Ａ"}, "credits": {"lecture": 1, "exercise": 0, "lab": 0}},
+     {"code": "LAH.S102", "title": {"ja": "法学（民事法）Ａ"}, "credits": {"lecture": 1, "exercise": 0, "lab": 0}},
+     {"code": "LAH.S103", "title": {"ja": "政治学Ａ"}, "credits": {"lecture": 1, "exercise": 0, "lab": 0}},
+     {"code": "LAH.S105", "title": {"ja": "心理学Ａ"}, "credits": {"lecture": 1, "exercise": 0, "lab": 0}},
+     {"code": "LAH.S108", "title": {"ja": "教養特論：現代社会の課題とコミュニケーション"}, "credits": {"lecture": 1, "exercise": 0, "lab": 0}},
+     {"code": "LAH.S109", "title": {"ja": "経済学Ａ"}, "credits": {"lecture": 1, "exercise": 0, "lab": 0}},
+     {"code": "LAH.S110", "title": {"ja": "教養特論：ファッション論"}, "credits": {"lecture": 1, "exercise": 0, "lab": 0}},
+     {"code": "LAH.S111", "title": {"ja": "教養特論：東南アジア"}, "credits": {"lecture": 1, "exercise": 0, "lab": 0}},
+     {"code": "LAH.S112", "title": {"ja": "メディア論Ａ"}, "credits": {"lecture": 1, "exercise": 0, "lab": 0}},
+     {"code": "LAH.S114", "title": {"ja": "教養特論：障害学"}, "credits": {"lecture": 1, "exercise": 0, "lab": 0}},
+     {"code": "LAH.S116", "title": {"ja": "教養特論：経済学入門"}, "credits": {"lecture": 1, "exercise": 0, "lab": 0}},
+     {"code": "LAH.S117", "title": {"ja": "教養特論：ダイバーシティ・エクイティ・インクルージョン（ＤＥＩ）"}, "credits": {"lecture": 1, "exercise": 0, "lab": 0}},
+     {"code": "LAH.S118", "title": {"ja": "福祉論A"}, "credits": {"lecture": 1, "exercise": 0, "lab": 0}},
+     {"code": "LAH.S119", "title": {"ja": "国際政治学A"}, "credits": {"lecture": 1, "exercise": 0, "lab": 0}},
+     {"code": "LAH.S120", "title": {"ja": "教養特論：人材・組織マネジメント"}, "credits": {"lecture": 1, "exercise": 0, "lab": 0}}
+    ]
+   },
+   {
+    "kind": "interdisciplinary",
+    "courses": [
+     {"code": "LAH.T101", "title": {"ja": "統計学Ａ"}, "credits": {"lecture": 1, "exercise": 0, "lab": 0}},
+     {"code": "LAH.T102", "title": {"ja": "科学史Ａ"}, "credits": {"lecture": 1, "exercise": 0, "lab": 0}},
+     {"code": "LAH.T103", "title": {"ja": "技術史Ａ"}, "credits": {"lecture": 1, "exercise": 0, "lab": 0}},
+     {"code": "LAH.T104", "title": {"ja": "科学技術社会論・科学技術政策Ａ"}, "credits": {"lecture": 1, "exercise": 0, "lab": 0}},
+     {"code": "LAH.T105", "title": {"ja": "科学技術倫理Ａ"}, "credits": {"lecture": 1, "exercise": 0, "lab": 0}},
+     {"code": "LAH.T106", "title": {"ja": "科学哲学Ａ"}, "credits": {"lecture": 1, "exercise": 0, "lab": 0}},
+     {"code": "LAH.T107", "title": {"ja": "社会モデリングＡ"}, "credits": {"lecture": 1, "exercise": 0, "lab": 0}},
+     {"code": "LAH.T108", "title": {"ja": "意思決定論Ａ"}, "credits": {"lecture": 1, "exercise": 0, "lab": 0}},
+     {"code": "LAH.T110", "title": {"ja": "学びのデザイン"}, "credits": {"lecture": 1, "exercise": 0, "lab": 0}},
+     {"code": "LAH.T111", "title": {"ja": "教養特論：技術と創造的想像力"}, "credits": {"lecture": 1, "exercise": 0, "lab": 0}},
+     {"code": "LAH.T112", "title": {"ja": "教養特論：ミュージアムから学ぶ科学・技術・文化コミュニケーション"}, "credits": {"lecture": 1, "exercise": 0, "lab": 0}},
+     {"code": "LAH.T113", "title": {"ja": "教養特論：未来社会デザイン入門"}, "credits": {"lecture": 1, "exercise": 0, "lab": 0}},
+     {"code": "LAH.T114", "title": {"ja": "未来社会論Ａ"}, "credits": {"lecture": 1, "exercise": 0, "lab": 0}},
+     {"code": "LAH.T116", "title": {"ja": "考古学・自然人類学Ａ"}, "credits": {"lecture": 1, "exercise": 0, "lab": 0}},
+     {"code": "LAH.T117", "title": {"ja": "社会調査法A"}, "credits": {"lecture": 1, "exercise": 0, "lab": 0}}
+    ]
+   }
+  ]
+ }
+]

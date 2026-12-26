@@ -34,6 +34,7 @@ public class IsctTokens {
     public static let colorSurface3 = Color(red: 0.933, green: 0.933, blue: 0.918, opacity: 1)
     public static let colorWarn = Color(red: 0.541, green: 0.353, blue: 0.043, opacity: 1)
     public static let colorWarnSoft = Color(red: 1.000, green: 0.953, blue: 0.839, opacity: 1)
+    public static let courseCandidate = 0.7 /** Opacity of a planned class kept as a candidate, whose outline is dashed: the chosen plan reads first */
     public static let courseOnSolid = Color(red: 1.000, green: 1.000, blue: 1.000, opacity: 1) /** Text on the solid course colour (an exam tag); the palette is mid-tone in both themes */
     public static let coursePalette1 = Color(red: 0.208, green: 0.357, blue: 0.655, opacity: 1)
     public static let coursePalette2 = Color(red: 0.310, green: 0.541, blue: 0.545, opacity: 1)

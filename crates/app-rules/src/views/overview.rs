@@ -6,13 +6,14 @@ use crate::schedule::credits::declared_term_credits;
 use crate::schedule::occurrence::scheduled_courses;
 use crate::schedule::school_reads::SchoolReads;
 use crate::schedule::{calendar, course_scope, credits, exams};
-use crate::school::departments::department_key;
+use crate::workspace::academic_profile::degree_years;
 use crate::workspace::contracts::Course;
 use crate::workspace::dates::Term;
 use crate::workspace::records::{array, text};
 use crate::workspace::rows;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::collections::BTreeSet;
 #[cfg(feature = "ts")]
 use ts_rs::TS;
 
@@ -35,6 +36,9 @@ pub struct WorkspaceOverview {
     pub enrolled_course_ids: Vec<String>,
     pub placements: std::collections::BTreeMap<String, CoursePlacementActions>,
     pub all_terms: Vec<String>,
+    /// The quarter on screen is one the person added, which they may remove
+    /// once it is empty; the quarters always listed are not.
+    pub own_term: bool,
     pub default_finder_keys: Vec<String>,
 }
 
@@ -52,6 +56,9 @@ pub(crate) struct WorkspaceTerms {
     pub(crate) planning: String,
     pub(crate) shown: Term,
     pub(crate) available: Vec<String>,
+    /// The quarters listed whatever they hold: the current academic year's,
+    /// and once the admission year is known the four years from it.
+    pub(crate) standing: BTreeSet<String>,
 }
 
 pub(crate) fn workspace_terms(
@@ -76,6 +83,13 @@ pub(crate) fn workspace_terms(
             .map(str::to_owned),
     );
     available.retain(|term| Term::parse(term).is_ok());
+    let standing: BTreeSet<_> = degree_years(workspace)
+        .into_iter()
+        .flatten()
+        .chain([current_term.year])
+        .flat_map(Term::year_terms)
+        .collect();
+    available.extend(standing.iter().cloned());
     available.insert(current.to_owned());
     let planning = if available.contains(selected) {
         selected
@@ -93,6 +107,7 @@ pub(crate) fn workspace_terms(
         planning: planning.into(),
         shown: Term::parse(shown)?,
         available: available.into_iter().collect(),
+        standing,
     })
 }
 
@@ -127,19 +142,16 @@ pub(crate) fn workspace_overview(
     } else {
         earned.get(&term).copied().or(declared_credits)
     }
+    // What the plan adds up to, as the year's plan counts it.
     .unwrap_or_else(|| {
-        courses
-            .iter()
-            .map(|course| course.credits)
-            // Not `sum`: of no course it is -0.
-            .fold(0.0, |total, credits| total + credits)
+        credits::planned_credits(workspace, selected.year)
+            .quarters
+            .get(usize::from(selected.quarter).wrapping_sub(1))
+            .map_or(0.0, |planned| planned.chosen)
     });
-    let default_finder_keys = workspace
-        .pointer("/settings/departmentId")
-        .and_then(Value::as_str)
-        .and_then(department_key)
-        .into_iter()
-        .collect();
+    // The quarter alone, as the one on screen: a search reaches every
+    // department, and the person names one when they want it.
+    let default_finder_keys = vec!["curr".into()];
     Ok(WorkspaceOverview {
         term: term.clone(),
         today_term: current_term.clone(),
@@ -154,6 +166,8 @@ pub(crate) fn workspace_overview(
         colors,
         enrolled_course_ids,
         placements: course_scope::placement_actions(workspace, &term),
+        own_term: !terms.standing.contains(&term)
+            && array(workspace, "terms").contains(&Value::String(term.clone())),
         all_terms: terms.available,
         default_finder_keys,
     })

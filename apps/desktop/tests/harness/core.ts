@@ -119,6 +119,13 @@ const EVERY_CHANGE: WorkspaceChange[] = [
   "announcements",
 ];
 
+/** The intents Core answers its plan history with. */
+const PLAN_INTENTS: WorkspaceIntent["kind"][] = [
+  "editPlan",
+  "undoPlanEdit",
+  "redoPlanEdit",
+];
+
 let nextCallbackId = 1;
 
 export function installFakeCore(options: FakeCoreOptions): FakeCore {
@@ -142,7 +149,12 @@ export function installFakeCore(options: FakeCoreOptions): FakeCore {
       core.workspace = structuredClone(workspace);
     },
     commit() {
-      return { changes: [...EVERY_CHANGE], seq: ++core.seq };
+      return {
+        changes: [...EVERY_CHANGE],
+        seq: ++core.seq,
+        planHistory: null,
+        planStep: null,
+      };
     },
     emit(event, payload) {
       // Core advances its commit sequence before it tells anyone about the
@@ -214,6 +226,11 @@ export function installFakeCore(options: FakeCoreOptions): FakeCore {
       : entry;
   };
 
+  const planHistory = () => {
+    const steps = intents.filter((i) => i.kind === "editPlan").length;
+    return { undo: steps || null, redo: null };
+  };
+
   const invoke = async (
     command: string,
     args: Record<string, unknown> = {},
@@ -250,7 +267,12 @@ export function installFakeCore(options: FakeCoreOptions): FakeCore {
         const intent = args.intent as WorkspaceIntent;
         intents.push(intent);
         options.apply?.(intent, core);
-        return core.commit();
+        const commit = core.commit();
+        if (!PLAN_INTENTS.includes(intent.kind)) return commit;
+        // Core numbers each plan edit; the latest is the one Undo takes back.
+        const history = planHistory();
+        const step = intent.kind === "editPlan" ? history.undo : null;
+        return { ...commit, planHistory: history, planStep: step };
       }
       case "schedule_query": {
         const queries = args.queries as Array<{ kind: string }>;
@@ -336,6 +358,8 @@ export function installFakeCore(options: FakeCoreOptions): FakeCore {
         return idleSync();
       case "sync_hint":
         return null;
+      case "plan_history":
+        return planHistory();
       default:
         return null;
     }

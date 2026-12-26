@@ -18,9 +18,9 @@ const LONG_DAYS: [&str; 6] = [
     "saturday",
 ];
 const SLOTS: [(u8, u8); 5] = [(1, 2), (3, 4), (5, 6), (7, 8), (9, 10)];
-const ORDER: [&str; 14] = [
-    "dept", "level", "code", "time", "format", "lang", "kind", "credits", "mark", "group", "free",
-    "text", "exclude", "",
+const ORDER: [&str; 15] = [
+    "quarter", "dept", "level", "code", "time", "format", "lang", "kind", "credits", "mark",
+    "group", "free", "text", "exclude", "",
 ];
 
 macro_rules! captures {
@@ -142,6 +142,18 @@ fn recognize(word: &str, ctx: &FinderContext, next: Option<&str>) -> Condition {
                 json!(value.trim().to_lowercase()),
             );
         }
+    }
+    if ["curr", "current", "当前", "今期"].contains(&lw.as_str()) {
+        return make("quarter", "curr", format!("{}Q", ctx.quarter), json!(ctx.quarter));
+    }
+    if let Some(m) = captures!(r"^q?([1-4])q?$", &lw).filter(|_| lw.contains('q')) {
+        let q = m.get(1).map(|x| x.as_str()).unwrap_or("1");
+        return make(
+            "quarter",
+            format!("{q}Q"),
+            format!("{q}Q"),
+            json!(q.parse::<u8>().unwrap_or(1)),
+        );
     }
     if let Some(m) = captures!(r"^([A-Za-z]{3})\.([A-Za-z])([0-9]{3})(?:\.[A-Za-z])?$", w) {
         let code = format!(
@@ -361,7 +373,18 @@ pub(crate) fn level_filter(input: &str) -> Option<&str> {
 }
 
 pub(crate) fn vocabulary(ctx: &FinderContext) -> Vec<(String, Vec<String>)> {
-    let mut out = Vec::new();
+    let mut out = vec![(
+        "curr".into(),
+        vec![
+            "curr".into(),
+            "current".into(),
+            "当前".into(),
+            "今期".into(),
+        ],
+    )];
+    for q in 1..=4 {
+        out.push((format!("{q}Q"), vec![format!("{q}q"), format!("q{q}")]));
+    }
     for ((day, short), long) in DAYS.iter().zip(SHORT_DAYS).zip(LONG_DAYS) {
         out.push((
             format!("{day}曜"),
@@ -443,7 +466,7 @@ pub(crate) fn vocabulary(ctx: &FinderContext) -> Vec<(String, Vec<String>)> {
 /// suggestions offer a condition it names (物理 narrows by text while 物理学系
 /// is offered). None where text matching means nothing: an empty input, an
 /// filter such as `level:`, an exclusion, or the syntax of a
-/// condition itself (`火3-4`).
+/// condition itself (`4Q`, `火3-4`).
 pub(crate) fn live_text(input: &str, ctx: &FinderContext) -> String {
     let value = input.trim();
     if value.is_empty()

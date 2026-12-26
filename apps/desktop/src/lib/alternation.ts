@@ -1,5 +1,6 @@
 import { t, type MessageKey } from "../i18n";
 import type { Alternation, ClassGroup, Turn } from "./model";
+import { termLabel } from "./academic";
 
 const GROUP_LABELS: Record<ClassGroup, MessageKey> = {
   red: "alternation.redGroup",
@@ -36,6 +37,6 @@ export function alternationLabel(alternation: Alternation): string {
 /** A semester's quarter ids from Core, as "2026 3Q–4Q". */
 export function semesterLabel(terms: readonly string[]): string {
   return terms
-    .map((term, index) => (index ? term.slice(5) : term.replace("-", " ")))
+    .map((term, index) => (index ? term.slice(5) : termLabel(term)))
     .join("–");
 }

@@ -11,6 +11,7 @@ import {
   mountApp,
   DEFAULT_TIMETABLE_AXIS,
   lectureListFor,
+  menuItems,
   required,
   shellQueries,
   todayAgendaFor,
@@ -343,8 +344,8 @@ describe("the lecture desk", () => {
     });
     const cancel = await required(
       () =>
-        [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
-          (item) => item.textContent?.includes("Mark as canceled"),
+        menuItems().find((item) =>
+          item.textContent?.includes("Mark as canceled"),
         ),
       "the session menu's cancel item",
     );

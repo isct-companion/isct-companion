@@ -7,10 +7,10 @@ use crate::finder::conditions::normalized;
 use crate::school::departments::SyllabusDepartment;
 use crate::workspace::changes::WorkspaceChange;
 use crate::workspace::dates::Term;
-use crate::workspace::records::text_or_empty as text;
+use crate::workspace::records::{array, text_or_empty as text};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::{
     collections::{BTreeMap, HashSet},
     sync::Arc,
@@ -22,8 +22,13 @@ mod catalog;
 pub mod clash;
 mod conditions;
 mod contracts;
+mod first_year;
 mod matching;
 mod personal;
+mod required;
+mod source;
+mod subject_plan;
+mod year_plan;
 
 pub use catalog::{FinderCatalog, FinderDepartment};
 pub use clash::FinderClash;
@@ -31,11 +36,20 @@ pub(crate) use conditions::{condition, factors_of, live_text, Factor};
 pub use contracts::*;
 pub(crate) use matching::{run, suggest, IndexedCourse};
 pub use personal::{chosen_department, FinderPersonal};
+pub use required::{required_courses, RequiredCourses, RequiredCoursesRequest};
+pub use source::{catalog_years, serves, CatalogCounts, CatalogYears};
+pub use subject_plan::{add_refusal, chosen_beside, move_refusal};
+pub use year_plan::{
+    takes_over_trial, year_choices, year_plan, YearChoices, YearPlan, YearPlanRequest,
+};
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
 #[serde(rename_all = "camelCase")]
 pub struct FinderContext {
+    /// The quarter on screen, the one the timetable beside the search shows:
+    /// what `curr` names.
+    pub quarter: u8,
     #[serde(default)]
     pub recommended: BTreeMap<String, Recommendation>,
     #[serde(default)]
@@ -76,6 +90,11 @@ pub struct FinderRequest {
     /// How many matching rows to return from `offset`.
     #[serde(default = "default_page_size")]
     pub limit: u32,
+    /// A class of the year's timetable, by offering id, to answer for
+    /// whatever the search finds: the one open in the syllabus panel.
+    #[serde(default)]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub opened: Option<String>,
 }
 
 fn default_page_size() -> u32 {
@@ -112,21 +131,30 @@ pub struct FinderPage {
     pub suggestions: Vec<Suggestion>,
     /// Matching rows in all.
     pub total: usize,
+    /// How they stand, in the order they are listed; standings with none
+    /// left out.
+    pub standings: Vec<StandingCount>,
     pub offset: usize,
     pub rows: Vec<FinderRowView>,
-    /// Stored courses taught in the term.
+    /// The academic year whose syllabus each quarter's rows come from, 1Q
+    /// first (`catalog_years`).
+    pub catalog_years: [u16; 4],
+    /// Stored rows of that catalog.
     pub stored: usize,
-    /// Courses of the term this study profile cannot newly plan.
+    /// Stored rows this study profile cannot newly plan.
     pub ineligible: usize,
+    /// The course levels listed (`FinderLevels`).
+    pub levels: FinderLevels,
     pub active_slots: Vec<String>,
-    /// Catalog offering IDs on the term's timetable.
+    /// Catalog offering IDs on the timetable an add would put them on.
     pub placed_offering_ids: Vec<String>,
     pub commit_key: Option<String>,
     pub paste_handled: bool,
     pub pasted: Vec<FinderRowView>,
+    /// The asked class (`FinderRequest::opened`) as it stands now, in the
+    /// results or not; none when the year's timetable has no such class.
+    pub opened: Option<FinderRowView>,
     pub missing_codes: Vec<String>,
-    /// Pasted codes the year has, but not in the term.
-    pub other_quarter_codes: Vec<String>,
     pub ineligible_codes: Vec<String>,
     #[cfg_attr(feature = "ts", ts(type = "number"))]
     pub catalog_version: u64,
@@ -180,6 +208,7 @@ pub fn page(
         .map(|department| FinderDepartment::shown(department, catalog.language))
         .collect();
     let ctx = FinderContext {
+        quarter: personal.quarter,
         recommended: personal.recommended.clone(),
         departments,
         taken: personal.taken.clone(),
@@ -216,24 +245,41 @@ pub fn page(
         .iter()
         .flat_map(|f| f.alts.iter().map(|c| c.key.clone()))
         .collect();
-    let visible = personal
-        .taught
+    let visible = catalog
+        .courses
         .iter()
         .zip(&personal.eligible)
         .filter(|(_, eligible)| request.include_ineligible || **eligible)
-        .map(|(course, _)| course.as_ref())
+        .map(|(course, _)| course)
+        .filter(|course| {
+            personal
+                .levels
+                .keeps(matching::course_level(&course.course))
+        })
         .collect::<Vec<_>>();
     let row = |c: &IndexedCourse| personal.row(c, Vec::new());
     let suggestions = suggest(&request.input, &keys, &visible, &ctx, &row);
     let live = live_text(&request.input, &ctx);
-    let matches = run(&visible, &parsed.factors, &ctx, &live);
+    // Grouped by how each stands, each group in its recommended order.
+    let mut matches: Vec<_> = run(&visible, &parsed.factors, &ctx, &live)
+        .into_iter()
+        .map(|m| (personal.standing(m.course), m))
+        .collect();
+    matches.sort_by_key(|(standing, _)| *standing);
+    let standings = matches
+        .chunk_by(|(a, _), (b, _)| a == b)
+        .map(|group| StandingCount {
+            standing: group[0].0,
+            count: group.len(),
+        })
+        .collect();
     let total = matches.len();
     let offset = (request.offset as usize).min(total);
     let rows = matches
         .into_iter()
         .skip(offset)
         .take(request.limit as usize)
-        .map(|m| personal.row(m.course, m.matched))
+        .map(|(_, m)| personal.row(m.course, m.matched))
         .collect();
     let commit_key =
         if request.input.ends_with(char::is_whitespace) && !request.input.trim().is_empty() {
@@ -267,7 +313,6 @@ pub fn page(
     let mut paste_handled = false;
     let mut pasted = Vec::new();
     let mut missing_codes = Vec::new();
-    let mut other_quarter_codes = Vec::new();
     let mut ineligible_codes = Vec::new();
     if let Some(FinderAction::Paste { text: raw }) = &request.action {
         if raw.len() > 64 * 1024 {
@@ -283,16 +328,21 @@ pub fn page(
             .filter(|code| seen.insert(code.clone()))
             .collect::<Vec<_>>();
         paste_handled = codes.len() >= 2;
+        let courses = || catalog.courses.iter();
+        let quarter = format!("{}Q", personal.quarter);
         for code in codes.into_iter().filter(|_| paste_handled) {
-            let named = |c: &&Arc<IndexedCourse>| text(&c.course, "code") == code;
-            if let Some(c) = personal.taught.iter().find(named) {
+            let found = courses()
+                .find(|c| {
+                    text(&c.course, "code") == code
+                        && array(&c.course, "quarters").contains(&json!(quarter))
+                })
+                .or_else(|| courses().find(|c| text(&c.course, "code") == code));
+            if let Some(c) = found {
                 if personal.ineligible(text(&c.course, "id")) {
                     ineligible_codes.push(code);
                 } else if !personal.placed_offerings.contains(text(&c.course, "id")) {
                     pasted.push(personal.row(c, Vec::new()));
                 }
-            } else if catalog.courses.iter().any(|c| named(&c)) {
-                other_quarter_codes.push(code);
             } else {
                 missing_codes.push(code);
             }
@@ -306,17 +356,24 @@ pub fn page(
         live,
         suggestions,
         total,
+        standings,
         offset,
         rows,
-        stored: personal.taught.len(),
+        catalog_years: catalog.years,
+        stored: catalog.courses.len(),
         ineligible: personal.ineligible,
+        levels: personal.levels,
         active_slots,
         placed_offering_ids: personal.placed_offerings.iter().cloned().collect(),
         commit_key,
         paste_handled,
         pasted,
+        opened: request
+            .opened
+            .as_deref()
+            .and_then(|id| catalog.courses.iter().find(|c| text(&c.course, "id") == id))
+            .map(row),
         missing_codes,
-        other_quarter_codes,
         ineligible_codes,
         catalog_version,
         content_revision: content_revision.into(),
@@ -332,6 +389,9 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         FinderCourse::decl(cfg),
         FinderSchedule::decl(cfg),
         FinderRowView::decl(cfg),
+        contracts::RowStanding::decl(cfg),
+        contracts::FinderLevels::decl(cfg),
+        contracts::StandingCount::decl(cfg),
         Suggestion::decl(cfg),
         FinderContext::decl(cfg),
         Recommendation::decl(cfg),
@@ -343,6 +403,29 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         FinderRequest::decl(cfg),
         FinderAction::decl(cfg),
         FinderPage::decl(cfg),
+        RequiredCoursesRequest::decl(cfg),
+        RequiredCourses::decl(cfg),
+        required::Unready::decl(cfg),
+        required::FirstYearGuide::decl(cfg),
+        required::GuideBasis::decl(cfg),
+        required::RequiredCourse::decl(cfg),
+        required::RequiredGroup::decl(cfg),
+        required::LiberalArtsGroup::decl(cfg),
+        required::RequiredStatus::decl(cfg),
+        YearPlanRequest::decl(cfg),
+        YearPlan::decl(cfg),
+        YearChoices::decl(cfg),
+        year_plan::TrialDraft::decl(cfg),
+        crate::schedule::plan_rows::UnreadablePlan::decl(cfg),
+        crate::schedule::plan_rows::PlanRowProblem::decl(cfg),
+        year_plan::TrialCheck::decl(cfg),
+        year_plan::QuarterPlan::decl(cfg),
+        crate::schedule::credits::PlannedClass::decl(cfg),
+        year_plan::ClashGroup::decl(cfg),
+        year_plan::ClashSlot::decl(cfg),
+        year_plan::ClashMember::decl(cfg),
+        year_plan::PlanMove::decl(cfg),
+        year_plan::MoveTarget::decl(cfg),
     ]
 }
 

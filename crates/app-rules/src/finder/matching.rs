@@ -9,7 +9,7 @@ use crate::schedule::course_rooms::{printed_room, slots};
 use crate::schedule::credits::total_credits;
 use crate::text::locale::pick;
 use crate::workspace::records::{array, text_or_empty as text};
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::{collections::HashSet, sync::Arc};
 
 /// A catalog row as the finder lists it, its names in the content language,
@@ -17,13 +17,21 @@ use std::{collections::HashSet, sync::Arc};
 /// built once per catalog rather than per search.
 pub(crate) struct IndexedCourse {
     pub course: Arc<Value>,
+    /// The subjects its code names (`FinderCatalog::subjects_of`).
+    subjects: Vec<String>,
+    /// Those of them it is the one class of (`SubjectIndex::one_class_of`).
+    one_class_of: Vec<String>,
     haystack: String,
     teachers: Vec<String>,
     /// Every way to write its rooms (`Rooms::spellings`).
     rooms: Vec<String>,
 }
 impl IndexedCourse {
-    pub(crate) fn new(mut course: Value, rooms: &Rooms) -> Self {
+    pub(crate) fn new(
+        mut course: Value,
+        (subjects, one_class_of): (Vec<String>, Vec<String>),
+        rooms: &Rooms,
+    ) -> Self {
         let language = rooms.language();
         let haystack = searchable(&course);
         let teachers = array(&course, "instructors")
@@ -61,12 +69,26 @@ impl IndexedCourse {
         );
         Self {
             course: Arc::new(course),
+            subjects,
+            one_class_of,
             haystack,
             teachers,
             rooms: spellings,
         }
     }
+
+    /// The subjects its code names.
+    pub(crate) fn subjects(&self) -> impl Iterator<Item = &str> {
+        self.subjects.iter().map(String::as_str)
+    }
+
+    /// The subjects of which it is the one class planned: none for a
+    /// half-credit class, which another class of its subject completes.
+    pub(crate) fn one_class_of(&self) -> &[String] {
+        &self.one_class_of
+    }
 }
+
 fn searchable(course: &Value) -> String {
     let mut terms = vec![
         text(course, "code"),
@@ -94,7 +116,7 @@ fn searchable(course: &Value) -> String {
             .join(" "),
     )
 }
-fn course_level(course: &Value) -> Option<u64> {
+pub(crate) fn course_level(course: &Value) -> Option<u64> {
     let (_, code) = text(course, "code").split_once('.')?;
     let digit = code.chars().nth(1)?.to_digit(10)?;
     (digit != 0).then_some(u64::from(digit) * 100)
@@ -110,6 +132,7 @@ fn hit(indexed: &IndexedCourse, c: &Condition, ctx: &FinderContext) -> bool {
             .as_str()
             .map(crate::rooms::key)
             .is_some_and(|needle| indexed.rooms.iter().any(|room| room.contains(&needle))),
+        "quarter" => array(course, "quarters").contains(&json!(format!("{}Q", v))),
         "time" => weekly(course).any(|s| {
             (v.get("day").is_none() || v.get("day") == s.get("day"))
                 && v.get("from").and_then(Value::as_u64).is_none_or(|from| {
@@ -285,7 +308,7 @@ pub(crate) fn suggest(
         for key in if exclude {
             &["集中", "特課研", "英語", "演習"][..]
         } else {
-            &["推荐", "空き", "講義", "演習", "英語"][..]
+            &["curr", "推荐", "空き", "講義", "演習", "英語"][..]
         } {
             add(key, &mut out);
         }

@@ -118,7 +118,7 @@ size and SHA-256. The agent writes the files to hand in into `submit/` itself.
 
 Write tools change only the person's own data on this device. Most are the
 app's own changes under their names in Core's operation registry, with the arguments
-`isctcomp commit` takes: `mark_session`, `set_class_room`, `edit_class_days`, `edit_exam`,
+`isctcomp commit` takes: `mark_session`, `set_class_room`, `set_timetable_note`, `edit_class_days`, `edit_exam`,
 `link_exam`, `remove_exam`, `record_lesson`, `remove_lesson_mark`,
 `set_assignment_mark`, `save_course`, `delete_course_batch`,
 `set_course_on_timetable`, `save_calendar_exception`,

@@ -12,6 +12,7 @@ mod catalog;
 mod courses;
 #[cfg(feature = "operations")]
 mod drafts;
+mod plan;
 
 use app_infra::clock;
 use app_local::store::{self, workspace_changes, DataError, DataStore, WorkspaceWrite};
@@ -38,8 +39,10 @@ use app_rules::{
 use calendar::*;
 use catalog::*;
 #[cfg(feature = "agent")]
-pub(crate) use catalog::{add_catalog_courses, remove_catalog_plans};
+pub(crate) use catalog::{check_new_classes, plan_catalog_courses, remove_catalog_plans};
 use courses::*;
+use plan::*;
+pub use plan::{AdoptedDraft, OfferingRef, PlanEdit, PlanHistoryState};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
@@ -60,6 +63,13 @@ pub struct WorkspaceCommit {
     /// `DataStore::commit_seq` after the commit.
     #[cfg_attr(feature = "ts", ts(type = "number"))]
     pub seq: u64,
+    /// After a plan edit, Undo or Redo: what the planner's Undo and Redo act
+    /// on now. `None` after any other intent, which leaves them as they were.
+    pub plan_history: Option<PlanHistoryState>,
+    /// The step a plan edit recorded, for an Undo of exactly that edit;
+    /// `None` when the edit changed nothing, and after any other intent.
+    #[cfg_attr(feature = "ts", ts(type = "number | null"))]
+    pub plan_step: Option<u64>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -120,21 +130,28 @@ pub enum WorkspaceIntent {
     },
     /// Deletes courses the person made.
     DeleteCourseBatch { courses: Vec<EditedRow> },
-    /// Takes planned courses out of a term.
-    RemoveCatalogPlans {
-        course_ids: Vec<String>,
-        term_id: String,
-    },
     /// Shows a course on the timetable, or leaves it off.
     SetCourseOnTimetable {
         course_id: String,
         on_timetable: bool,
     },
-    /// Plans catalog courses in every quarter they are taught in.
-    AddCatalogCourses { offering_ids: Vec<String> },
-    /// Takes back the courses the last `AddCatalogCourses` planned.
+    /// The person's note on a course, which every class of it shows under its
+    /// room on the timetable. Empty removes it.
+    SetTimetableNote { course_id: String, note: String },
+    /// Changes the draft plan, as one step Undo can take back.
+    EditPlan { edit: PlanEdit },
+    /// Takes back the plan's last step; `step`, when given, must be it.
     #[cfg_attr(feature = "operations", schemars(skip))]
-    UndoCatalogCourses { offering_ids: Vec<String> },
+    UndoPlanEdit {
+        #[cfg_attr(feature = "ts", ts(type = "number | null"))]
+        step: Option<u64>,
+    },
+    /// Brings back the step Undo last took back; `step`, when given, must be it.
+    #[cfg_attr(feature = "operations", schemars(skip))]
+    RedoPlanEdit {
+        #[cfg_attr(feature = "ts", ts(type = "number | null"))]
+        step: Option<u64>,
+    },
     /// Saves a weekly event: a new one, or the changes to the one `editing` names.
     SaveEvent {
         #[cfg_attr(feature = "ts", ts(type = "unknown"))]
@@ -333,6 +350,10 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
     vec![
         WorkspaceCommit::decl(cfg),
         WorkspaceIntent::decl(cfg),
+        PlanEdit::decl(cfg),
+        AdoptedDraft::decl(cfg),
+        OfferingRef::decl(cfg),
+        PlanHistoryState::decl(cfg),
         EditedRow::decl(cfg),
         WorkspaceChange::decl(cfg),
     ]
@@ -364,7 +385,8 @@ impl WorkspaceIntent {
             | Self::SelectTerm { .. }
             | Self::AddTerm { .. }
             | Self::RemoveTerm { .. }
-            | Self::UndoCatalogCourses { .. }
+            | Self::UndoPlanEdit { .. }
+            | Self::RedoPlanEdit { .. }
             | Self::MarkTimetableReviewed
             | Self::DismissAnnouncement { .. }
             | Self::SetClassGroup { .. } => &[],
@@ -373,14 +395,13 @@ impl WorkspaceIntent {
                 &[Calendar]
             }
             Self::SetCourseOnTimetable { .. }
+            | Self::SetTimetableNote { .. }
             | Self::RecordLesson { .. }
             | Self::RemoveLessonMark { .. }
             | Self::SetLessonMarks { .. } => &[Courses],
-            Self::SaveCourse { .. }
-            | Self::DeleteCourseBatch { .. }
-            | Self::RemoveCatalogPlans { .. } => &[Courses, Plans],
+            Self::SaveCourse { .. } | Self::DeleteCourseBatch { .. } => &[Courses, Plans],
             Self::SaveIntensiveSchedule { .. } => &[Courses, Calendar],
-            Self::AddCatalogCourses { .. } => reads::CATALOG_PLANS,
+            Self::EditPlan { .. } => reads::CATALOG_PLANS,
             Self::SaveEvent { .. } | Self::DeleteEvent { .. } | Self::CopyEvents { .. } => {
                 reads::EVENTS
             }
@@ -424,8 +445,8 @@ pub struct WorkspaceService {
 
 #[derive(Clone, Default)]
 struct UndoReceipts {
-    /// What the last `AddCatalogCourses` placed and replaced.
-    catalog: Option<CatalogAddReceipt>,
+    /// The plan's edits, for Undo and Redo in the planner.
+    plan: PlanHistory,
     /// The session the last `MarkSession` changed and its record before.
     session: Option<SessionMarkReceipt>,
     /// What the last `EditClassDays` changed and how it was before.
@@ -469,19 +490,41 @@ impl WorkspaceService {
         let mut receipt = self.undo.lock().unwrap_or_else(PoisonError::into_inner);
         let mut undo = receipt.clone();
         let reads = intent.reads();
-        let ((), seq, tables) = self.store.workspace_write(
-            store::WorkspaceChangeSource::UserIntent,
-            reads,
-            |write, current, school| apply_intent(write, current, school, intent, &mut undo),
-        )?;
+        let stepping = matches!(
+            intent,
+            WorkspaceIntent::UndoPlanEdit { .. } | WorkspaceIntent::RedoPlanEdit { .. }
+        );
+        let planning = stepping || matches!(intent, WorkspaceIntent::EditPlan { .. });
+        let ((), seq, tables) = self
+            .store
+            .workspace_write(
+                store::WorkspaceChangeSource::UserIntent,
+                reads,
+                |write, current, school| apply_intent(write, current, school, intent, &mut undo),
+            )
+            .inspect_err(|error| {
+                // A step that no longer matches the plan leaves none to go back to.
+                if stepping && matches!(error, DataError::Conflict(_)) {
+                    receipt.plan.forget();
+                }
+            })?;
         // Only a committed add or undo changes what Undo reverses.
+        let plan_step = undo.plan.recorded_since(&receipt.plan);
         *receipt = undo;
         Ok(WorkspaceCommit {
             changes: workspace_changes::changes_for(&tables)
                 .into_iter()
                 .collect(),
             seq,
+            plan_history: planning.then(|| receipt.plan.state()),
+            plan_step,
         })
+    }
+
+    /// What Undo and Redo in the planner would act on now.
+    pub fn plan_history(&self) -> PlanHistoryState {
+        let receipt = self.undo.lock().unwrap_or_else(PoisonError::into_inner);
+        receipt.plan.state()
     }
 }
 
@@ -648,20 +691,15 @@ fn apply_intent(
         WorkspaceIntent::DeleteCourseBatch { courses } => {
             delete_course_batch(write, current, courses)
         }
-        WorkspaceIntent::RemoveCatalogPlans { course_ids, term_id } => {
-            remove_course_plans_from_term(write, current, &course_ids, &term_id)
-        }
         WorkspaceIntent::SetCourseOnTimetable { course_id, on_timetable } => {
             set_course_on_timetable(write, current, &course_id, on_timetable)
         }
-        WorkspaceIntent::AddCatalogCourses { offering_ids } => {
-            undo.catalog = Some(add_catalog_courses(write, current, offering_ids)?);
-            Ok(())
+        WorkspaceIntent::SetTimetableNote { course_id, note } => {
+            set_timetable_note(write, current, &course_id, &note)
         }
-        WorkspaceIntent::UndoCatalogCourses { offering_ids } => {
-            let receipt = undo.catalog.take();
-            undo_catalog_courses(write, offering_ids, receipt)
-        }
+        WorkspaceIntent::EditPlan { edit } => edit_plan(write, current, edit, &mut undo.plan),
+        WorkspaceIntent::UndoPlanEdit { step } => step_plan(write, &mut undo.plan, true, step),
+        WorkspaceIntent::RedoPlanEdit { step } => step_plan(write, &mut undo.plan, false, step),
         WorkspaceIntent::SaveEvent { draft, term_id, editing } => {
             save_event(write, current, &draft, &term_id, editing).map(|_| ())
         }

@@ -57,7 +57,7 @@ export function installWindowGlobals(window: Window & typeof globalThis): void {
     // borders.
     const geometry: Record<string, { width: number; height: number }> = {
       finderResults: { width: 400, height: 600 },
-      finderRow: { width: 0, height: 96 },
+      finderRowSlot: { width: 0, height: 96 },
       diagnosticLogs: { width: 800, height: 420 },
       diagnosticLogRow: { width: 0, height: 48 },
     };

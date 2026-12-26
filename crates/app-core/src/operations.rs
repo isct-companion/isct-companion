@@ -19,7 +19,7 @@ use app_local::{
 };
 use app_rules::{
     error::{Coded, CoreFailure, ErrorCode},
-    finder::FinderRequest,
+    finder::{FinderRequest, RequiredCoursesRequest, YearPlanRequest},
     views::query::WorkspaceQuery,
 };
 use app_school::session::{
@@ -223,6 +223,33 @@ pub fn operations() -> Vec<Operation> {
         Level::Read,
         |core, _, arguments| {
             async move { answer(&core.finder_query(parse(arguments)?).map_err(coded)?) }.boxed()
+        },
+    ));
+    list.push(single::<RequiredCoursesRequest>(
+        "courses",
+        "required",
+        "A department's required courses against a year's plan",
+        Level::Read,
+        |core, _, arguments| {
+            async move { answer(&core.required_courses(parse(arguments)?).map_err(coded)?) }.boxed()
+        },
+    ));
+    list.push(single::<YearPlanRequest>(
+        "courses",
+        "year-plan",
+        "A year's plan: its credits by quarter and the years of study it is planned among",
+        Level::Read,
+        |core, _, arguments| {
+            async move { answer(&core.year_plan(parse(arguments)?).map_err(coded)?) }.boxed()
+        },
+    ));
+    list.push(single::<YearPlanRequest>(
+        "courses",
+        "year-choices",
+        "A year's clashes with the ways out of each, and where each draft can move",
+        Level::Read,
+        |core, _, arguments| {
+            async move { answer(&core.year_choices(parse(arguments)?).map_err(coded)?) }.boxed()
         },
     ));
     list.push(single::<NoArguments>(

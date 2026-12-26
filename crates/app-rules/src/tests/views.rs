@@ -4,8 +4,8 @@ use crate::files::names::folder_name;
 use crate::freshness::Key;
 use crate::schedule::axis::timetable_axis;
 use crate::schedule::calendar::academic_year_calendar;
-use crate::schedule::course_scope::course_terms;
-use crate::schedule::credits::declared_term_credits;
+use crate::schedule::course_scope::{course_terms, placement_actions};
+use crate::schedule::credits::{declared_term_credits, planned_credits};
 use crate::schedule::exams::{
     corrected_exam_override, effective_change, exam_association, exam_views, linked_exam_override,
     marked_session_override, removed_exam_override, upcoming_exams, ExamCorrection, ExamView,
@@ -497,8 +497,10 @@ fn overview_uses_live_terms_quarter_roster_and_static_department_name() {
     assert!(view.all_terms.contains(&"2027-1Q".to_string()));
     assert_eq!(view.enrolled_course_ids, vec!["course"]);
     assert_eq!(view.term_course_ids, vec!["course"]);
-    assert_eq!(view.default_finder_keys, ["cs"]);
+    // The person's own department is not a condition until they add it.
+    assert_eq!(view.default_finder_keys, vec!["curr".to_string()]);
     let future = overview(&data, "2027-1Q");
+    assert_eq!(future.default_finder_keys, vec!["curr"]);
     assert_eq!(future.courses_term, "2026-1Q");
     assert_eq!(future.term, "2027-1Q");
     assert_eq!(future.term_course_ids, vec!["future-course"]);
@@ -528,6 +530,26 @@ fn overview_uses_live_terms_quarter_roster_and_static_department_name() {
         json!([{"id":"plan","termId":"2026-1Q","courseId":"course"}]),
     );
     assert_eq!(resolve_day_agenda(&data, "2026-1Q", "2026-04-13")[0].planned, Some(true));
+    // The current academic year is always listed, empty or not, and once
+    // the admission year is known so are its four years. Only a quarter the
+    // person added beyond them is theirs to remove.
+    let quarters = |view: &WorkspaceOverview| {
+        let mut years = std::collections::BTreeMap::<&str, usize>::new();
+        for term in &view.all_terms {
+            *years.entry(&term[..4]).or_default() += 1;
+        }
+        years
+            .into_iter()
+            .map(|(year, n)| format!("{year}:{n}"))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(quarters(&view), ["2026:4", "2027:1"]);
+    data["academicProfile"]["admissionYear"] = json!(2024);
+    data["terms"] = json!(["2026-2Q", "2028-1Q"]);
+    let admitted = overview(&data, "2028-1Q");
+    assert_eq!(quarters(&admitted), ["2024:4", "2025:4", "2026:4", "2027:4", "2028:1"]);
+    assert!(admitted.own_term);
+    assert!(!overview(&data, "2026-2Q").own_term);
 }
 
 #[test]
@@ -1486,6 +1508,73 @@ fn a_three_q_four_q_course_belongs_to_every_quarter_it_is_placed_in() {
     off["planItems"][1]["deletedAt"] = json!("2026-12-01T00:00:00Z");
     assert!(scheduled_courses(&off, "2026-4Q").is_empty());
     assert_eq!(today_at(&off, "2026-12-07T07:00:00+09:00").term, "2026-3Q");
+
+    // Sat in on without registering, it is one class of the year, though
+    // each of its quarters has it.
+    let drafted = |state: &str| {
+        let mut drafted = data.clone();
+        drafted["courses"][0]["credits"] = json!(2);
+        for plan in drafted["planItems"].as_array_mut().unwrap() {
+            plan["state"] = json!(state);
+        }
+        drafted
+    };
+    let year = planned_credits(&drafted("attending"), 2026);
+    let attending = year.quarters.map(|quarter| quarter.attending);
+    assert_eq!((attending, year.attending), ([0, 0, 1, 1], 1));
+
+    // The four kinds stand apart. A chosen draft goes to 教務Web
+    // registration as a registered course would; a class sat in on is held,
+    // so Today and the reminders keep it, but it is not registered; a
+    // candidate is only weighed: the timetable still draws it, and Today,
+    // the reminders and registration leave it out.
+    let seen = |data: &Value| {
+        let today = today_at(data, "2026-12-07T07:00:00+09:00");
+        let reminded = notification_plan(
+            data,
+            &SchoolReads::fixture(data),
+            at("2026-12-07T08:30:00+09:00"),
+            at("2026-12-07T09:00:00+09:00"),
+        )
+        .unwrap()
+        .items
+        .iter()
+        .any(|item| item.key == "class:multi-weekly-0850-1030-2026-12-07");
+        let request = WorkspaceQuery::RegistrationCourses { term: "2026-4Q".into() };
+        let registered = answer!(data, request, RegistrationCourses);
+        (today.hero.is_some() || !today.upcoming.is_empty(), reminded, registered.len())
+    };
+    assert_eq!(seen(&drafted("planned")), (true, true, 1));
+    assert_eq!(seen(&drafted("attending")), (true, true, 0));
+    let candidate = drafted("candidate");
+    assert_eq!(seen(&candidate), (false, false, 0));
+    assert_eq!(resolve_day_agenda(&candidate, "2026-4Q", "2026-12-07")[0].candidate, Some(true));
+
+    // Registered, it is the school's course whatever its drafts say: its
+    // credits are chosen, and the timetable offers no draft's controls.
+    let mut registered = drafted("candidate");
+    registered["memberships"] = stored_rows(
+        "memberships",
+        json!([
+            {"id":"m-3q","courseId":"multi","termId":"2026-3Q","status":"registered"},
+            {"id":"m-4q","courseId":"multi","termId":"2026-4Q","status":"registered"}
+        ]),
+    );
+    let year = planned_credits(&registered, 2026);
+    let counted = year
+        .quarters
+        .map(|quarter| (quarter.chosen, quarter.candidates));
+    assert_eq!(counted, [(0.0, 0), (0.0, 0), (1.0, 0), (1.0, 0)]);
+    let placement = &placement_actions(&registered, "2026-4Q")["multi"];
+    assert_eq!(placement.plan_state, None);
+    // Withdrawn from in 4Q, it is a draft there again, in its own state: a
+    // candidate, so the course's credits are all the registered 3Q's.
+    registered["memberships"][1]["status"] = json!("withdrawn");
+    let year = planned_credits(&registered, 2026);
+    let counted = year
+        .quarters
+        .map(|quarter| (quarter.chosen, quarter.candidates));
+    assert_eq!(counted, [(0.0, 0), (0.0, 0), (2.0, 0), (0.0, 1)]);
 }
 
 /// A Monday with two classes, recent materials and assignments in every group.
@@ -3326,8 +3415,11 @@ fn a_course_has_one_session_per_slot_in_one_state() {
         &school,
         "2026-05-25",
         "2026-05-25",
-        false,
-        false,
+        AgendaOptions {
+            include_personal: false,
+            include_cancelled_courses: false,
+            include_candidates: true,
+        },
     )
     .unwrap();
     assert!(held[0].occurrences.is_empty());

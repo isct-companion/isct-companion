@@ -1,5 +1,5 @@
 use super::*;
-use app_rules::school::subjects::{follow_merges, printed_codes};
+use app_rules::school::subjects::{follow_merges, printed_codes, without_class};
 use app_rules::school::syllabus::lms_course_code;
 use app_rules::workspace::course_ids::{formal_id, offering_of_key};
 
@@ -12,12 +12,7 @@ fn collect_subjects(
     printed: &str,
     subjects: &mut BTreeSet<String>,
 ) -> Result<(), DataError> {
-    let printed = printed.trim();
-    let printed = match printed.rsplit_once('-') {
-        Some((code, class)) if class.bytes().all(|byte| byte.is_ascii_digit()) => code,
-        _ => printed,
-    };
-    for code in printed_codes(printed) {
+    for code in printed_codes(without_class(printed.trim())) {
         let subject: Option<String> = connection
             .query_row("SELECT subject_id FROM subject_codes WHERE code=?1", [code], |row| {
                 row.get(0)

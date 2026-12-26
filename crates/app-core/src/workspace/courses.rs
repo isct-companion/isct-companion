@@ -1,5 +1,5 @@
 use super::*;
-use app_rules::schedule::course_scope::enrolments;
+use app_rules::schedule::course_scope::{enrolments, planned_courses, PlanState};
 use app_rules::schedule::lms_placements::{current_lms_placements, restores_lms_timetable};
 use app_rules::workspace::dates::Term;
 
@@ -136,7 +136,7 @@ pub(super) fn delete_course_batch(
     }
     owned.sort_unstable();
     owned.dedup();
-    remove_course_plans(write, current, &owned)?;
+    remove_course_plans(write, current, &owned, None)?;
     for id in owned {
         write.delete("manual_courses", &id, None)?;
         remove_manual_memberships(write, current, &id)?;
@@ -145,33 +145,193 @@ pub(super) fn delete_course_batch(
 }
 
 /// The action is available from a quarter with a live draft. It removes
-/// every quarter of that course's draft, after checking the acted-on quarter.
+/// every quarter of that course's draft in that year, after checking the acted-on quarter.
 pub(super) fn remove_course_plans_from_term(
     write: &WorkspaceWrite<'_, '_>,
     current: &Value,
     course_ids: &[String],
     term_id: &str,
-) -> Result<(), DataError> {
-    validate_term(term_id)?;
-    let planned = app_rules::schedule::course_scope::planned_courses(current, term_id);
-    if course_ids.iter().any(|id| !planned.contains(id.as_str())) {
-        return Err(DataError::conflict("This course has no draft in the displayed quarter."));
-    }
-    remove_course_plans(write, current, course_ids)
+) -> Result<Vec<Value>, DataError> {
+    let term = require_drafts(current, course_ids.iter().map(String::as_str), term_id)?;
+    // The same offering planned into another year is another plan.
+    remove_course_plans(write, current, course_ids, Some(term.year))
 }
 
+/// A draft is acted on from a quarter it is planned in.
+fn require_drafts<'a>(
+    current: &Value,
+    course_ids: impl IntoIterator<Item = &'a str>,
+    term_id: &str,
+) -> Result<Term, DataError> {
+    let term = validate_term(term_id)?;
+    let planned = planned_courses(current, term_id);
+    if course_ids.into_iter().any(|id| !planned.contains(id)) {
+        return Err(DataError::conflict("This course has no draft in the displayed quarter."));
+    }
+    Ok(term)
+}
+
+/// Whether a stored row's quarter is of `year`, read as a quarter; every row
+/// when there is no year.
+fn of_year(row: &Value, year: Option<i32>) -> bool {
+    year.is_none_or(|year| {
+        row["termId"]
+            .as_str()
+            .and_then(|term| Term::parse(term).ok())
+            .is_some_and(|term| term.year == year)
+    })
+}
+
+/// Gives a course's drafts in the year of `term_id` the state `state`, from
+/// a quarter that has one. Chosen, it sets the other classes of its course
+/// chosen in the year aside as candidates (`chosen_beside`), in the same
+/// step: the year plans one class of a course. `confirmed`, the ones the
+/// person was asked about, must be those.
+pub(super) fn mark_course_plans(
+    write: &WorkspaceWrite<'_, '_>,
+    current: &Value,
+    course_id: &str,
+    term_id: &str,
+    state: PlanState,
+    confirmed: Option<&[String]>,
+) -> Result<(), DataError> {
+    let term = require_drafts(current, [course_id], term_id)?;
+    let plans = |id: &str| -> Result<Vec<&Value>, DataError> {
+        Ok(rows(current, "planItems")?
+            .filter(|row| row["courseId"] == id)
+            .collect())
+    };
+    if state == PlanState::Planned {
+        let subjects = write.subject_index()?;
+        let aside = app_rules::finder::chosen_beside(current, &subjects, course_id, term.year);
+        if confirmed.is_some_and(|confirmed| {
+            let mut confirmed = confirmed.to_vec();
+            confirmed.sort();
+            confirmed.dedup();
+            confirmed != aside
+        }) {
+            return Err(DataError::conflict(
+                "The classes choosing this one keeps as candidates have changed: choose it again.",
+            ));
+        }
+        for other in aside {
+            mark_year_plans(write, plans(&other)?, term.year, PlanState::Candidate)?;
+        }
+    }
+    mark_year_plans(write, plans(course_id)?, term.year, state)
+}
+
+/// Gives the live drafts among `plans` that are of `year` the state `state`,
+/// each as it is stored.
+pub(super) fn mark_year_plans<'a>(
+    write: &WorkspaceWrite<'_, '_>,
+    plans: impl IntoIterator<Item = &'a Value>,
+    year: i32,
+    state: PlanState,
+) -> Result<(), DataError> {
+    let state = state.stored();
+    for plan in plans
+        .into_iter()
+        .filter(|row| is_live(row) && of_year(row, Some(year)))
+    {
+        let Some(mut stored) = write.row("plan_items", string(plan, "id")?)? else {
+            continue;
+        };
+        if stored["state"] != state {
+            let expected = revision(&stored);
+            stored["state"] = json!(state);
+            write.put("plan_items", stored, expected)?;
+        }
+    }
+    Ok(())
+}
+
+/// A course taken out of the plan forgets its note once nothing places it any
+/// more, so planning it again starts without the old note. A plan in another
+/// year, or a registration, keeps it.
+pub(super) fn forget_unplaced_notes(
+    write: &WorkspaceWrite<'_, '_>,
+    current: &Value,
+    course_ids: &[String],
+    removed: &[Value],
+) -> Result<(), DataError> {
+    let removed: HashSet<_> = removed
+        .iter()
+        .filter_map(|row| row["id"].as_str())
+        .collect();
+    for course_id in course_ids {
+        let placed = rows(current, "planItems")?
+            .chain(rows(current, "memberships")?)
+            .any(|row| {
+                is_live(row)
+                    && row["courseId"] == course_id.as_str()
+                    && row["id"].as_str().is_none_or(|id| !removed.contains(id))
+            });
+        if !placed && note_of(write, current, course_id)?.is_string() {
+            set_note(write, current, course_id, Value::Null)?;
+        }
+    }
+    Ok(())
+}
+
+/// The course as an override edits it: as the workspace shows it, else, for
+/// one no plan shows any more, its stored personal changes alone.
+fn overridable_course(
+    write: &WorkspaceWrite<'_, '_>,
+    current: &Value,
+    course_id: &str,
+) -> Result<Value, DataError> {
+    if let Some(course) = visible_row(current, "courses", course_id) {
+        return Ok(course.clone());
+    }
+    let mut overrides = write
+        .rows("course_overrides")?
+        .into_iter()
+        .find(|row| is_live(row) && row["courseId"] == course_id)
+        .unwrap_or_else(|| json!({}));
+    if let Some(fields) = overrides.as_object_mut() {
+        for meta in ["id", "rev", "updatedAt", "updatedBy", "deletedAt"] {
+            fields.remove(meta);
+        }
+    }
+    Ok(json!({ "id": course_id, "overrides": overrides }))
+}
+
+/// The person's note on a course, or null.
+pub(super) fn note_of(
+    write: &WorkspaceWrite<'_, '_>,
+    current: &Value,
+    course_id: &str,
+) -> Result<Value, DataError> {
+    let course = overridable_course(write, current, course_id)?;
+    Ok(course["overrides"]["note"].clone())
+}
+
+pub(super) fn set_note(
+    write: &WorkspaceWrite<'_, '_>,
+    current: &Value,
+    course_id: &str,
+    note: Value,
+) -> Result<(), DataError> {
+    let course = overridable_course(write, current, course_id)?;
+    put_course_override(write, &course, [("note", note)])
+}
+
+/// Removes the drafts of `course_ids` of `year` (of every year when there is
+/// none), answering each as it was.
 fn remove_course_plans(
     write: &WorkspaceWrite<'_, '_>,
     current: &Value,
     course_ids: &[String],
-) -> Result<(), DataError> {
+    year: Option<i32>,
+) -> Result<Vec<Value>, DataError> {
     let ids: HashSet<_> = course_ids.iter().map(String::as_str).collect();
     remove_catalog_plans(
         write,
-        rows(current, "planItems")?
-            .filter(|row| row["courseId"].as_str().is_some_and(|id| ids.contains(id))),
+        rows(current, "planItems")?.filter(|row| {
+            row["courseId"].as_str().is_some_and(|id| ids.contains(id)) && of_year(row, year)
+        }),
     )
-    .map(|_| ())
 }
 
 fn remove_manual_memberships(
@@ -222,6 +382,27 @@ pub(super) fn put_course_override<const N: usize>(
     write
         .put("course_overrides", Value::Object(overlay), None)
         .map(|_| ())
+}
+
+/// The longest note on a course: a timetable block shows a line or two of it.
+const NOTE_CHARS: usize = 200;
+
+pub(super) fn set_timetable_note(
+    write: &WorkspaceWrite<'_, '_>,
+    current: &Value,
+    course_id: &str,
+    note: &str,
+) -> Result<(), DataError> {
+    let course = visible_row(current, "courses", course_id)
+        .ok_or_else(|| "course was not found".to_string())?;
+    let note = note.trim();
+    if note.chars().count() > NOTE_CHARS {
+        return Err(DataError::InvalidInput(format!(
+            "a course note holds up to {NOTE_CHARS} characters"
+        )));
+    }
+    let note = (!note.is_empty()).then_some(note);
+    put_course_override(write, course, [("note", json!(note))])
 }
 
 /// Stores a room for every week of the class session `key` names.

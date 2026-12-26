@@ -3,11 +3,13 @@
 //! the lesson each class is, and the reminders they all give.
 pub mod calendar;
 pub mod credits;
+pub mod grades;
 pub mod lms_placements;
 pub mod tasks;
 
 pub mod course_rooms;
 pub mod course_scope;
+pub mod plan_rows;
 pub mod school_reads;
 
 pub mod agenda_layout;

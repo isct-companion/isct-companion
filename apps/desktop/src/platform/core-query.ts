@@ -184,5 +184,5 @@ export function useTimetableViews(terms: TermId[], enabled: boolean) {
       planning: values[i + 1] as PlanningWeek,
     });
   }
-  return views;
+  return { views, refreshing: !!state.refreshing };
 }

@@ -3,12 +3,13 @@
 //! their offering key.
 use crate::error::RuleError;
 use crate::merge::catalog::{catalog_meetings, planned_catalog_course};
+use crate::schedule::credits::total_credits;
 use crate::text::locale::ContentLanguage;
 use crate::workspace::course_ids::catalog_key;
 use crate::workspace::periods::TeachingPeriod;
 use crate::workspace::records::{array, text_or_empty as text};
 use serde_json::{json, Value};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 pub fn is_description(row: &Value) -> bool {
     row["source"]["provider"] == "kyomu" && row["offeringId"].is_string()
@@ -56,6 +57,11 @@ pub(crate) fn project_courses(
     // Older devices could save separate records for the same placement.
     // Keep their IDs for sync and project their shared course only once.
     let mut used = HashSet::new();
+    let mut homes = HashMap::<&str, BTreeSet<&str>>::new();
+    for plan in plans {
+        let terms = homes.entry(text(plan, "courseId")).or_default();
+        terms.insert(text(plan, "termId"));
+    }
     for plan in plans {
         let (id, term, offering) =
             (text(plan, "courseId"), text(plan, "termId"), text(plan, "offeringId"));
@@ -65,8 +71,12 @@ pub(crate) fn project_courses(
         let mut draft = match description(descriptions, offering) {
             Some(row) => {
                 let mut course = row.clone();
+                // What the syllabus says now: a class moved to other times
+                // or credits shows it at once.
                 if let Some(offering) = catalog.get(offering) {
                     course["meetings"] = catalog_meetings(offering, teaching)?;
+                    course["credits"] = total_credits(offering).into();
+                    course["creditSplit"] = offering["credits"].clone();
                 }
                 course
             }
@@ -82,6 +92,13 @@ pub(crate) fn project_courses(
             }
         };
         draft["id"] = id.into();
+        // The description keeps the quarter of its first add. Once that plan
+        // is gone, the course opens in the first quarter it is planned in.
+        if let Some(terms) = homes.get(id) {
+            if !terms.contains(text(&draft, "termId")) {
+                draft["termId"] = terms.first().copied().into();
+            }
+        }
         if let Some(object) = draft.as_object_mut() {
             // Older versions deleted the description with one of its plans.
             // Its content is still the offline description of a live plan.

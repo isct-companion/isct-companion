@@ -1,6 +1,6 @@
 //! A class session the person marked as an exam or a quiz, as a view.
 use super::view::{ExamSchedule, ExamView};
-use crate::schedule::occurrence::{CourseSessions, Occurrence, OccurrenceKind};
+use crate::schedule::occurrence::{AgendaOptions, CourseSessions, Occurrence, OccurrenceKind};
 use crate::schedule::school_reads::SchoolReads;
 use crate::school::syllabus::course_code_key;
 use serde_json::Value;
@@ -20,7 +20,12 @@ pub(super) fn session_exam_views(
     };
     let mut views = Vec::new();
     for date in sessions.marked_exam_days() {
-        let Ok(blocks) = sessions.blocks_on(&date, false) else {
+        let options = AgendaOptions {
+            include_personal: false,
+            include_cancelled_courses: false,
+            include_candidates: true,
+        };
+        let Ok(blocks) = sessions.blocks_on(&date, options) else {
             continue;
         };
         for block in blocks {
