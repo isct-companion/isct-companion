@@ -309,7 +309,6 @@ pub fn run() {
         .manage(commands::matrix_camera::MatrixScan::default())
         .manage(exam_share::UploadSelection::default())
         .manage(exam_files::ExamFiles::default())
-        .manage(hand_in::Dropped::default())
         .manage(downloads::Downloads::default())
         .manage(desktop_updates::DesktopUpdates::default())
         .plugin(tauri_plugin_updater::Builder::new().build());
@@ -342,7 +341,6 @@ pub fn run() {
             traffic_lights_macos::place(window);
         }
     });
-    let builder = builder.on_webview_event(hand_in::remember_drop);
     builder
         .invoke_handler(tauri::generate_handler![
             #[cfg(target_os = "macos")]

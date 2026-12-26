@@ -3,12 +3,14 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getDesktopBridge, nativeOs } from "./desktop-bridge";
 import { quietly } from "./desktop-bridge/helpers";
 
-/** Whether files are held over `area`. The system reports a drag to the whole
- * page by position, so what is on top there decides whose it is. */
+/** Whether files are held over `area`, which takes them while `enabled`. The
+ * system reports a drag to the whole page by position, so what is on top there
+ * decides whose it is. */
 export function useFileDrop(
   area: RefObject<HTMLElement | null>,
+  enabled: boolean,
   onEnter: () => void,
-  onDrop: () => void,
+  onDrop: (files: string[]) => void,
 ): boolean {
   const [over, setOver] = useState(false);
   const moved = useEffectEvent((position?: { x: number; y: number }) => {
@@ -17,19 +19,21 @@ export function useFileDrop(
     const target =
       position &&
       document.elementFromPoint(position.x / scale, position.y / scale);
-    const inside = Boolean(target && area.current?.contains(target));
+    const inside = enabled && Boolean(target && area.current?.contains(target));
     if (inside && !over) onEnter();
     setOver(inside);
     return inside;
   });
-  const dropped = useEffectEvent((position: { x: number; y: number }) => {
-    if (moved(position)) onDrop();
-    setOver(false);
-  });
+  const dropped = useEffectEvent(
+    (position: { x: number; y: number }, files: string[]) => {
+      if (moved(position)) onDrop(files);
+      setOver(false);
+    },
+  );
   useEffect(() => {
     if (!getDesktopBridge()) return;
     const listening = getCurrentWebview().onDragDropEvent(({ payload }) => {
-      if (payload.type === "drop") dropped(payload.position);
+      if (payload.type === "drop") dropped(payload.position, payload.paths);
       else moved(payload.type === "leave" ? undefined : payload.position);
     });
     return () => {
@@ -37,5 +41,5 @@ export function useFileDrop(
       setOver(false);
     };
   }, []);
-  return over;
+  return over && enabled;
 }

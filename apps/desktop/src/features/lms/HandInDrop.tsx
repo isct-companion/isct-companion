@@ -53,8 +53,8 @@ export function HandInDrop({
       .catch(() => (limitsAsked.current = false));
   }, [assignmentId]);
 
-  const over = useFileDrop(area, requestLimits, () =>
-    add(() => dropHandInFiles(assignmentId)),
+  const over = useFileDrop(area, !busy, requestLimits, (files) =>
+    add(() => dropHandInFiles(assignmentId, files)),
   );
   const limitLine = limits ? formatLimits(limits) : "";
 

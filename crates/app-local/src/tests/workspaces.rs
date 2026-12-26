@@ -162,7 +162,7 @@ fn upload_names_only_the_matching_assignments_submit_files_and_supports_zip() {
     let root = PathBuf::from(&workspace.path);
     fs::write(root.join("private.txt"), "not for submission").unwrap();
     // Handed over from elsewhere, then as a newer version, then from `submit/`
-    // itself: one whole file each time.
+    // itself.
     let report = fixture.0.join("report.txt");
     let submitted = root.join("submit/report.txt");
     for (text, from) in [

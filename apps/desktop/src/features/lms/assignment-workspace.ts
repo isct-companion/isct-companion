@@ -78,9 +78,9 @@ export const pickHandInFiles = (assignment: string) =>
     title: t("handIn.chooseFiles"),
   });
 
-/** The same for the files just dropped, whose paths the shell keeps. */
-export const dropHandInFiles = (assignment: string) =>
-  invoke<CreatedWorkspace>("drop_hand_in_files", { assignment });
+/** The same for files dropped on the assignment, by their paths. */
+export const dropHandInFiles = (assignment: string, files: string[]) =>
+  invoke<CreatedWorkspace>("drop_hand_in_files", { assignment, files });
 
 /** Queue these files for the assignment's official draft upload area. */
 export const prepareSubmission = (path: string, assignment: string) =>
