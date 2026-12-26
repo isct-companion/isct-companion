@@ -105,7 +105,7 @@ summary,
    background; the content sits on one plane beside and below them. */
 .rail {
   position: fixed;
-  /* The main page has a view-transition stacking context over its padding. */
+  /* The main page's own stacking context lies over the rail in its padding. */
   z-index: 100;
   inset: 0 auto 0 0;
   width: var(--rail);
@@ -211,8 +211,19 @@ summary,
   display: flex;
   flex-direction: column;
   gap: 0;
-  /* Short, so a click right after switching pages lands on a settled page. */
-  animation: enter var(--motion-duration-fast) var(--motion-easing-standard);
+}
+/* The page that takes over (app/KeptPage.tsx) enters: showing it again ends
+   its `display: none`, which restarts the animation. Without a fill mode no
+   transform stays on it. Defined before the reduced-motion block, which
+   replaces it with a fade. */
+.workspaceMain[data-page-enters] > * {
+  animation: pageIn var(--motion-duration-slow) var(--motion-easing-emphasized);
+}
+@keyframes pageIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.995);
+  }
 }
 @keyframes enter {
   from {
@@ -236,8 +247,6 @@ summary,
 }
 
 /* ---------- school status ---------- */
-/* Floating at the bottom right: one summary line and Refresh. It floats over
-   the page, so it takes the overlay shadow. */
 /* The school status at the very foot of the rail: a dot alone. Its menu is
    the system's, so it floats over the native school view. */
 .schoolStatusDot {
@@ -1278,20 +1287,6 @@ summary,
   display: grid;
   gap: var(--space-5);
 }
-.logList > div {
-  padding: var(--space-4) 0;
-  border-bottom: 1px solid var(--line);
-}
-.logList b,
-.logList span {
-  display: block;
-  font-size: calc(var(--type-note-size) * var(--text));
-}
-.logList span {
-  color: var(--muted);
-  font-size: calc(var(--type-block-size) * var(--text));
-  margin-top: var(--space-1);
-}
 .editor {
   display: grid;
   gap: var(--space-3);
@@ -1395,15 +1390,13 @@ summary,
     transition-delay: 0s !important;
   }
   /* Looping indicators would flicker at that length: they hold still. */
-  .schoolStatusAccount[data-state="checking"] > i,
-  .schoolStatusAccount[data-state="signing-in"] > i,
+  .examSpin,
   .skeleton,
   .otpGuideTap::after,
   .otpGuideShot > img.otpGuideThumb,
   .otpGuideShot[data-action="screenshot"]::after {
     animation: none !important;
   }
-  .lmsRailIndicator,
   .uiProgressIndicator,
   .moreOptions > summary::before {
     transition-property: opacity !important;
@@ -1614,26 +1607,6 @@ fieldset.sheetCol {
 }
 .dueRow time.overdue {
   color: var(--danger);
-}
-.scheduleControls {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-.scheduleControls button {
-  min-height: 32px;
-  padding: 5px var(--space-5);
-  white-space: nowrap;
-  border: 0;
-  border-radius: var(--radius-control);
-  background: transparent;
-  color: var(--muted);
-  font-size: calc(var(--type-note-size) * var(--text));
-  font-weight: 600;
-}
-.scheduleControls button:hover {
-  background: var(--surface-3);
-  color: var(--ink);
 }
 
 /* ---------- school services ---------- */
@@ -2612,23 +2585,6 @@ fieldset.sheetCol {
   border-color: var(--line-strong);
 }
 
-/* One schedule workspace: dated week for viewing, quarter pattern for editing. */
-.scheduleTitleRow {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-8);
-}
-.scheduleTitleRow h1 {
-  font-size: calc(20px * var(--text));
-  margin: 0;
-}
-.scheduleTitleRow span {
-  display: block;
-  margin-top: 3px;
-  color: var(--muted);
-  font-size: calc(var(--type-note-size) * var(--text));
-}
 /* Under the timetable's title row: the quarter shown, its credits and what
    to add to it. */
 .timetableBar {
@@ -3219,17 +3175,21 @@ textarea.codeArea {
     "Meiryo", "Noto Sans CJK JP", system-ui, sans-serif;
 }
 
-/* Page changes (app/navigation.ts): the rail and the status bar stay put,
-   the page fades and rises into place. */
-.rail {
-  view-transition-name: app-rail;
-}
-.workspaceMain {
+/* Course zoom (components/timetable/course-zoom.ts): the clicked block or row
+   and the course page's title share one name while paired, and the group
+   morphs between them while the page around them changes. The rail, in the
+   root, stays put. react-router also replays a zoom's transition on a later
+   back or forward; with nothing paired it holds only the root and ends at
+   once. */
+[data-course-zoom] .workspaceMain {
   view-transition-name: app-page;
 }
-::view-transition-old(root),
+::view-transition-group(root),
 ::view-transition-new(root) {
   animation: none;
+}
+::view-transition-old(root) {
+  display: none;
 }
 ::view-transition-old(app-page) {
   animation: var(--motion-duration-fast) var(--motion-easing-standard) both
@@ -3239,9 +3199,6 @@ textarea.codeArea {
   animation: var(--motion-duration-slow) var(--motion-easing-emphasized) both
     pageIn;
 }
-/* Course zoom (app/course-zoom.ts): the clicked block or row and the course
-   page's title share one name while paired, and the group morphs between
-   them. */
 [data-course-zoom] .lmsCourseIdentity {
   view-transition-name: course-zoom;
 }
@@ -3261,12 +3218,6 @@ textarea.codeArea {
     opacity: 0;
   }
 }
-@keyframes pageIn {
-  from {
-    opacity: 0;
-    transform: translateY(8px) scale(0.995);
-  }
-}
 
 /* ---------- title row (components/TitleRow.tsx) ---------- */
 .titleRow {
@@ -3280,8 +3231,7 @@ textarea.codeArea {
   overflow: hidden;
   white-space: nowrap;
 }
-.titleRow > h1,
-.titleRow > .titleRowTitle {
+.titleRow > h1 {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -3349,10 +3299,6 @@ textarea.codeArea {
   background: var(--danger);
   color: var(--accent-ink);
 }
-/* A title row under the buttons (WindowControls marks it) ends before them. */
-.titleRow[data-under-caption] {
-  padding-inline-end: calc(3 * var(--caption-button) + var(--space-4));
-}
 /* A column below its title row: the part that scrolls. */
 .pageBody {
   flex: 1;
@@ -3405,6 +3351,10 @@ textarea.codeArea {
   padding: 0 var(--space-3);
   border-bottom: 0;
   background: transparent;
+}
+/* Keep Windows caption clearance after the reader's padding shorthand. */
+.titleRow[data-under-caption] {
+  padding-inline-end: calc(3 * var(--caption-button) + var(--space-4));
 }
 .workspacePane.lmsViewer {
   border: 0;

@@ -26,7 +26,7 @@ use app_rules::{
 #[cfg(feature = "agent")]
 use app_school::moodle::submission;
 use serde::Serialize;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -228,6 +228,29 @@ impl AssignmentWorkspaces {
         let text = brief(&detail, &course_title, &missing);
         let workspace = workspaces.create(&course, assignment.into(), detail.title, text, saved)?;
         Ok(CreatedWorkspace { workspace, missing })
+    }
+
+    /// Puts `files` into the assignment's `submit/`, creating its workspace
+    /// first when it has none. Nothing goes to the LMS.
+    pub async fn add_files(
+        &self,
+        assignment: &str,
+        files: Vec<PathBuf>,
+    ) -> Result<CreatedWorkspace, HandInError> {
+        if files.iter().any(|file| !file.is_file()) {
+            return Err(HandInError::FilesOnly);
+        }
+        let created = self.create(assignment).await?;
+        let workspaces = self.at()?;
+        let workspace = tokio::task::spawn_blocking(move || {
+            workspaces.add_files(&created.workspace.path, &files)
+        })
+        .await
+        .map_err(|error| WorkspaceError::Storage(error.to_string()))??;
+        Ok(CreatedWorkspace {
+            workspace,
+            missing: created.missing,
+        })
     }
 
     /// `submit/` with each file's size and digest; `None` without a workspace.

@@ -45,19 +45,20 @@
 //! - Looks: the sites' looks (`set_look`) are user scripts at document start
 //!   in each main view's content controller, which WebKit gives the view's
 //!   popups too, so they run before the page's own scripts and first paint.
+//! - Sound: no page starts any before the person acts, popups included
+//!   (`configuration`).
 //!
 //! WebKit caches which delegate methods exist when a delegate is set, so each
 //! shim also answers `respondsToSelector:` for wry's methods and forwards them.
 
+mod configuration;
 mod dialogs;
 mod view_input;
 
+use configuration::debug_assert_quiet;
+pub(crate) use configuration::{configuration, school_store};
 pub(crate) use dialogs::end_file_panels;
 use dialogs::{Dialog, Reply};
-#[cfg(feature = "dev-school-drag-diagnostics")]
-use objc2_app_kit::{NSDragOperation, NSDraggingInfo};
-#[cfg(feature = "dev-school-drag-diagnostics")]
-use view_input::log_drag;
 use view_input::{ask_menu_first, key_equivalent, stay_out_while_hidden};
 
 use crate::school_browser_native::{Request, SiteHost};
@@ -297,18 +298,12 @@ fn dialog_window(
     view.window().filter(|window| window.isVisible())
 }
 
-struct PopupIvars {
-    #[cfg(feature = "dev-school-drag-diagnostics")]
-    site: SchoolSite,
-}
-
 define_class!(
     /// A popup's web view. Like wry's main views (`stay_out_while_hidden`),
     /// it takes neither the keyboard nor a dragged file while hidden; as a
     /// sibling of its view, it is hidden itself (`arrange_popups`).
     #[unsafe(super(WKWebView, NSView, NSResponder, NSObject))]
     #[thread_kind = MainThreadOnly]
-    #[ivars = PopupIvars]
     struct PopupWebView;
 
     unsafe impl NSObjectProtocol for PopupWebView {}
@@ -331,24 +326,9 @@ define_class!(
         #[unsafe(method(_hitTest:dragTypes:))]
         fn drag_hit_test(&self, point: *mut NSPoint, types: *mut AnyObject) -> *mut AnyObject {
             if self.isHiddenOrHasHiddenAncestor() {
-                #[cfg(feature = "dev-school-drag-diagnostics")]
-                log_drag(self, None, "hidden");
                 return null_mut();
             }
-            let hit: *mut AnyObject =
-                unsafe { msg_send![super(self), _hitTest: point, dragTypes: types] };
-            #[cfg(feature = "dev-school-drag-diagnostics")]
-            log_drag(self, Some(hit), if hit.is_null() { "webkit" } else { "" });
-            hit
-        }
-
-        /// A file dragged onto the popup reaches it (reproductions look for
-        /// this line).
-        #[cfg(feature = "dev-school-drag-diagnostics")]
-        #[unsafe(method(draggingEntered:))]
-        fn dragging_entered(&self, sender: &ProtocolObject<dyn NSDraggingInfo>) -> NSDragOperation {
-            log::info!("[school-web] drag entered site={:?} popup", self.ivars().site);
-            unsafe { msg_send![super(self), draggingEntered: sender] }
+            unsafe { msg_send![super(self), _hitTest: point, dragTypes: types] }
         }
     }
 );
@@ -1241,13 +1221,11 @@ fn open_popup(
     host: Rc<SiteHost>,
 ) -> Retained<WKWebView> {
     let frame = main_view(id.site).map_or_else(|| opener.frame(), |view| view.frame());
-    let web_view = mtm.alloc::<PopupWebView>().set_ivars(PopupIvars {
-        #[cfg(feature = "dev-school-drag-diagnostics")]
-        site: id.site,
-    });
+    let web_view = mtm.alloc::<PopupWebView>().set_ivars(());
     let web_view: Retained<PopupWebView> =
         unsafe { msg_send![super(web_view), initWithFrame: frame, configuration: configuration] };
     let web_view = Retained::into_super(web_view);
+    debug_assert_quiet(&web_view);
     unsafe { web_view.setPageZoom(opener.pageZoom()) };
     let ui = SchoolUiDelegate::new(mtm, None, host.clone(), id);
     let navigation = SchoolNavigationDelegate::new(mtm, None, host.clone(), id, &web_view);
@@ -1394,6 +1372,7 @@ pub(crate) unsafe fn install(
 ) -> Option<DelegateHandle> {
     let mtm = MainThreadMarker::new()?;
     let web_view = unsafe { (web_view as *const WKWebView).as_ref() }?;
+    debug_assert_quiet(web_view);
     stay_out_while_hidden(web_view);
     ask_menu_first(web_view);
     let views = if apart { &SIGN_IN_VIEWS } else { &MAIN_VIEWS };

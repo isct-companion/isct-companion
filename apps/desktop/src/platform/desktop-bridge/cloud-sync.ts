@@ -89,7 +89,6 @@ export type RestorePreview = {
 };
 
 export interface CloudSyncBridge {
-  cloudLifecycle?(kind: "foreground" | "background"): Promise<void>;
   cloudSyncState?(): Promise<CloudSyncState>;
   setCloudSyncProvider?(
     provider: CloudSyncProvider,
@@ -120,7 +119,6 @@ export function cloudSyncCommands(
   listen: ListenNative,
 ): CloudSyncBridge {
   return {
-    cloudLifecycle: (kind) => invokeCommand("cloud_lifecycle", { kind }),
     cloudSyncState: () => result<CloudSyncState>("cloud_state"),
     setCloudSyncProvider: (provider, enabled) =>
       result<CloudSyncState>("set_cloud_enabled", { provider, enabled }),
@@ -151,7 +149,6 @@ export function cloudSyncCommands(
       }),
     clearCloudCredentialSyncPassword: () =>
       booleanCommand("disable_credential_backup"),
-    deleteCloudCredentialSync: () =>
-      booleanCommand("delete_credential_backup"),
+    deleteCloudCredentialSync: () => booleanCommand("delete_credential_backup"),
   };
 }

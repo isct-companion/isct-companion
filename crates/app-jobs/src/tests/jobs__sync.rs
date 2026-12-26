@@ -25,6 +25,7 @@ use super::super::{
 use super::PlanEngine;
 #[cfg(feature = "agent")]
 use super::{ReadRefused, ReadRequest};
+use app_infra::lock::Guarded;
 #[cfg(not(feature = "demo"))]
 use app_infra::vault::test_support::MemoryVault;
 use app_infra::vault::test_support::NoVault;
@@ -1207,6 +1208,57 @@ async fn closed_admission_refuses_leases_and_commits_of_the_old_generation() {
         .is_ok());
 }
 
+/// A read that runs out of time and is cancelled while it commits still ends
+/// as the one thing that happened: it landed. One whose work fails leaves
+/// nothing, and a cancel outside a commit cuts at once.
+#[cfg(not(feature = "demo"))]
+#[tokio::test]
+async fn a_read_ends_as_what_its_commit_did_whatever_stops_it_meanwhile() {
+    use super::super::school::{CommitTo, Landed, Unlanded};
+    use app_local::store::DataError;
+    use app_rules::freshness::RunOutcome;
+    let store = app_local::test_support::data("isct-sync-landing");
+    let pause = || std::thread::sleep(std::time::Duration::from_millis(60));
+    let lease = Lease::alone(
+        store.clone(),
+        Key::new(Dataset::Reference, "calendar/2026"),
+        std::time::Duration::from_millis(30),
+    );
+    let cancel = lease.cancel.clone();
+    let landing = lease.land(CommitTo::Workspace(None), move |transaction, run| {
+        pause();
+        cancel.cancel();
+        pause();
+        complete(transaction, &run.key)?;
+        Ok::<_, DataError>(Landed {
+            outcome: RunOutcome::Complete,
+            changed: 1,
+            source: "test".into(),
+        })
+    });
+    let changed = lease.bounded(landing).await.unwrap().unwrap();
+    lease.ending(&KeyEnd::Done { changed }).write();
+    assert_eq!(changed, 1);
+    assert_eq!(last_run(&store), ("complete".into(), None));
+    assert_eq!((run_count(&store), failures(&store, &lease.key)), (1, 0));
+
+    let other = Lease::detached(&store, Key::new(Dataset::Reference, "calendar/2025"));
+    let refused = other
+        .land(CommitTo::Workspace(None), |transaction, run| {
+            complete(transaction, &run.key)?;
+            Err::<Landed, _>(DataError::storage("refused"))
+        })
+        .await;
+    assert!(matches!(refused, Err(Unlanded::Failed(_))));
+    assert_eq!(run_count(&store), 1);
+    assert_eq!(store.catalog_key_states(&[other.key]).unwrap(), [None]);
+
+    assert!(matches!(
+        lease.bounded(std::future::pending::<()>()).await,
+        Err(crate::engine::Cut::Cancelled)
+    ));
+}
+
 #[tokio::test]
 async fn wait_idle_waits_for_a_commit_in_progress() {
     let (engine, _store) = engine("idle");
@@ -1221,6 +1273,30 @@ async fn wait_idle_waits_for_a_commit_in_progress() {
     assert!(engine.wait_idle(std::time::Duration::from_millis(30)).await);
     // Nothing of the old generation enters afterwards.
     assert!(writer.enter().is_none());
+}
+
+/// Shells repeat what they reported before (every window focus, a resume
+/// after the start); each evaluation reads the store, so only a change of
+/// presence asks for one.
+#[test]
+fn a_repeated_presence_hint_does_not_evaluate_again() {
+    let (engine, _store) = engine("repeated-presence");
+    // The driver takes the start's evaluation.
+    assert!(std::mem::take(&mut engine.0.state.guard().evaluate));
+    for (hint, evaluates) in [
+        (Hint::Foreground, false),
+        (Hint::Resume, false),
+        (Hint::Background, true),
+        (Hint::Background, false),
+        (Hint::Suspend, true),
+        (Hint::Suspend, false),
+        (Hint::Resume, true),
+        (Hint::Foreground, true),
+    ] {
+        engine.hint(hint.clone());
+        let asked = std::mem::take(&mut engine.0.state.guard().evaluate);
+        assert_eq!(asked, evaluates, "{hint:?}");
+    }
 }
 
 #[test]

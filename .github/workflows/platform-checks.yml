@@ -341,7 +341,7 @@ jobs:
           cargo test -p tool-matrix --no-default-features --locked
       - name: Desktop lint
         if: needs.route.outputs.full == 'true' && matrix.target == 'aarch64-apple-darwin'
-        run: cargo clippy --workspace --exclude app-ffi --all-targets --features isct-companion/dev-school-drag-diagnostics --locked -- -D warnings
+        run: cargo clippy --workspace --exclude app-ffi --all-targets --locked -- -D warnings
 
   fmt:
     name: Rust / Formatting

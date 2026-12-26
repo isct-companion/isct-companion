@@ -58,6 +58,8 @@ pub(crate) struct LeaseControl {
 enum Clock {
     Running(tokio::time::Instant),
     Paused(std::time::Duration),
+    /// Paused by a commit on a blocking thread, which a cancel waits for.
+    Committing(std::time::Duration),
 }
 
 impl LeaseControl {
@@ -79,7 +81,7 @@ impl LeaseControl {
     fn deadline(&self) -> tokio::time::Instant {
         match *self.clock.guard() {
             Clock::Running(deadline) => deadline,
-            Clock::Paused(left) => tokio::time::Instant::now() + left,
+            Clock::Paused(left) | Clock::Committing(left) => tokio::time::Instant::now() + left,
         }
     }
 
@@ -100,17 +102,29 @@ impl LeaseControl {
                     }
                     () = moved => {}
                 },
-                Clock::Paused(_) => moved.await,
+                Clock::Paused(_) | Clock::Committing(_) => moved.await,
             }
         }
     }
 
-    fn pause(&self) {
+    /// Waits until no commit is running.
+    async fn committed(&self) {
+        loop {
+            let moved = self.moved.notified();
+            tokio::pin!(moved);
+            moved.as_mut().enable();
+            if !matches!(*self.clock.guard(), Clock::Committing(_)) {
+                return;
+            }
+            moved.await;
+        }
+    }
+
+    fn pause(&self, stopped: fn(std::time::Duration) -> Clock) {
         {
             let mut clock = self.clock.guard();
             if let Clock::Running(deadline) = *clock {
-                *clock =
-                    Clock::Paused(deadline.saturating_duration_since(tokio::time::Instant::now()));
+                *clock = stopped(deadline.saturating_duration_since(tokio::time::Instant::now()));
             }
         }
         self.moved.notify_waiters();
@@ -119,7 +133,7 @@ impl LeaseControl {
     fn resume(&self) {
         {
             let mut clock = self.clock.guard();
-            if let Clock::Paused(left) = *clock {
+            if let Clock::Paused(left) | Clock::Committing(left) = *clock {
                 *clock = Clock::Running(tokio::time::Instant::now() + left);
             }
         }
@@ -162,7 +176,7 @@ impl Lease {
         let resumed = control.resumed.notified();
         tokio::pin!(resumed);
         resumed.as_mut().enable();
-        control.pause();
+        control.pause(Clock::Paused);
         (control.paused)();
         tokio::select! {
             () = resumed => {}
@@ -171,12 +185,28 @@ impl Lease {
         control.resume();
     }
 
+    /// Runs a commit on a blocking thread, which dropping the future cannot
+    /// stop. Until it ends, the deadline is paused and a cancel waits, so a
+    /// read that landed is never recorded as timed out or cancelled.
+    pub(crate) async fn commit<T: Send + 'static>(
+        &self,
+        work: impl FnOnce() -> T + Send + 'static,
+    ) -> Result<T, tokio::task::JoinError> {
+        self.control.pause(Clock::Committing);
+        let result = tokio::task::spawn_blocking(work).await;
+        self.control.resume();
+        result
+    }
+
     /// Races a read against its lease's cancellation and its deadline, which
-    /// a pause at a safe point moves later.
+    /// a pause at a safe point moves later. A commit in progress ends first.
     pub(crate) async fn bounded<E>(&self, work: impl Future<Output = E>) -> Result<E, Cut> {
         tokio::select! {
             biased;
-            _ = self.cancel.cancelled() => Err(Cut::Cancelled),
+            () = async {
+                self.cancel.cancelled().await;
+                self.control.committed().await;
+            } => Err(Cut::Cancelled),
             ended = work => Ok(ended),
             () = self.control.expired() => Err(Cut::Expired),
         }

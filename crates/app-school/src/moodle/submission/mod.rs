@@ -29,7 +29,7 @@ pub use contract::{
 #[cfg(feature = "agent")]
 pub use contract::{SubmissionTransport, WriteGrant};
 pub use hand_in::HandInUploads;
-pub use limits::{excess, Excess};
+pub use limits::{excess, Excess, HandInLimits};
 #[cfg(feature = "agent")]
 pub use limits::{within_limits, Breach, Limit};
 
@@ -38,6 +38,7 @@ use super::envelope::form_fields;
 use super::{
     envelope::{has_warnings, rest_result},
     lms_url,
+    mapping::{submission_setting, takes_files},
     rest::TokenTransport,
     MoodleClient, MoodleError, MoodleFunction,
 };
@@ -548,17 +549,8 @@ fn remote_state(status: &Value) -> Result<RemoteState, MoodleError> {
 /// The settings a write depends on, from the assignment record, the
 /// submission status and the site's upload limit.
 fn rules(assignment: &Value, status: &Value, info: &Value) -> SubmissionRules {
-    let config = |plugin: &str, name: &str| {
-        array(assignment.get("configs"))
-            .find(|config| {
-                config.get("subtype").and_then(Value::as_str) == Some("assignsubmission")
-                    && config.get("plugin").and_then(Value::as_str) == Some(plugin)
-                    && config.get("name").and_then(Value::as_str) == Some(name)
-            })
-            .and_then(|config| config.get("value").and_then(Value::as_str))
-            .unwrap_or("")
-            .to_string()
-    };
+    let config =
+        |plugin: &str, name: &str| submission_setting(assignment, plugin, name).unwrap_or("");
     let flag = |key: &str| number(assignment.get(key)) == 1;
     let last = status.get("lastattempt");
     let last_flag = |key: &str| {
@@ -582,7 +574,7 @@ fn rules(assignment: &Value, status: &Value, info: &Value) -> SubmissionRules {
         statement: flag("requiresubmissionstatement"),
         team: flag("teamsubmission"),
         time_limit: number(assignment.get("timelimit")) > 0,
-        files_enabled: config("file", "enabled") == "1" && accepting && !flag("nosubmissions"),
+        files_enabled: takes_files(assignment) == Some(true) && accepting,
         online_text: config("onlinetext", "enabled") == "1",
         max_files: config("file", "maxfilesubmissions").parse().unwrap_or(0),
         // 0 on the assignment means the site's limit for this user.

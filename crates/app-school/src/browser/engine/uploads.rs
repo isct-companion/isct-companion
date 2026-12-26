@@ -4,7 +4,7 @@
 use super::*;
 use crate::browser::submission::{probed_draft, PendingSubmission};
 use crate::browser::{DraftUpload, SubmissionError, SubmissionMessages};
-use crate::moodle::submission::{LmsModule, UploadFile};
+use crate::moodle::submission::{LmsModule, RemoteSubmission, TransportError, UploadFile};
 use tokio_util::sync::CancellationToken;
 
 /// The upload a page took: reading its draft area, then the files going up.
@@ -73,6 +73,15 @@ impl SchoolBrowserEngine {
         }
         self.0.state.guard().submission = Some(pending);
         Ok(upload)
+    }
+
+    /// Reads the assignment's current submission and rules through the LMS token service.
+    pub async fn remote_submission(
+        &self,
+        module: LmsModule,
+    ) -> Result<RemoteSubmission, TransportError> {
+        let permit = self.0.uploads.permit()?;
+        self.0.uploads.submission(&permit, module).await
     }
 
     /// A departing page cancels its queued upload, or the one its page took.

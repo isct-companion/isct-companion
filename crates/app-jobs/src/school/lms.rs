@@ -9,7 +9,7 @@
 //! ending is returned to the engine, which has it recorded.
 use super::{
     holds::{usable_path, Credential},
-    reads::{Gated, KeyEnd},
+    reads::{CommitTo, KeyEnd, Landed, Unlanded},
     sessions::{denied_read, ingest_end, paused_at, session_end, SchoolReaders},
 };
 use crate::engine::{Depth, Lease};
@@ -18,7 +18,6 @@ use app_local::ingest::lms::{
     self as lms_ingest, apply_lms_assign, apply_lms_course, apply_lms_deadlines,
     apply_lms_enrolment, apply_lms_history, IngestError,
 };
-use app_local::store::sync_state::{self, RunRecord};
 use app_local::store::WorkspaceChangeSource;
 use app_rules::freshness::failure::ReadFailure;
 use app_rules::freshness::{Dataset, Key, RunOutcome};
@@ -170,7 +169,7 @@ async fn lms_stored_modules(
     lease: &Lease,
     course: u64,
 ) -> Result<HashMap<u64, StoredModule>, String> {
-    let store = lease.writer().store().clone();
+    let store = lease.store.clone();
     tokio::task::spawn_blocking(move || {
         store.write(None, |transaction| lms_ingest::stored_modules(transaction, course))
     })
@@ -183,43 +182,31 @@ async fn lms_stored_modules(
 /// transaction, inside the write gate.
 async fn lms_commit(lease: &Lease, read: LmsRead) -> KeyEnd {
     let source = moodle::source(lease.key.dataset);
-    let writer = lease.writer();
-    let (key, run, started) = (lease.key.clone(), lease.run.clone(), lease.started);
-    let applied = tokio::task::spawn_blocking(move || {
-        writer.write(Some(WorkspaceChangeSource::SchoolPull), |transaction| {
-            let now = app_infra::clock::now();
-            let changed = match &read {
-                LmsRead::Enrolment(read) => apply_lms_enrolment(transaction, read, now),
-                LmsRead::Deadlines(read) => apply_lms_deadlines(transaction, read, now),
-                LmsRead::Course(read) => apply_lms_course(transaction, read, now),
-                LmsRead::Assign(read) => apply_lms_assign(transaction, read, now),
-                LmsRead::History(read) => apply_lms_history(transaction, read, now),
-            }?;
-            sync_state::record_run(
-                transaction,
-                &RunRecord {
-                    run: &run,
-                    key: &key,
-                    started_at: started,
-                    finished_at: now,
+    let landed = lease
+        .land(
+            CommitTo::Workspace(Some(WorkspaceChangeSource::SchoolPull)),
+            move |transaction, _| -> Result<Landed, IngestError> {
+                let now = app_infra::clock::now();
+                let changed = match &read {
+                    LmsRead::Enrolment(read) => apply_lms_enrolment(transaction, read, now),
+                    LmsRead::Deadlines(read) => apply_lms_deadlines(transaction, read, now),
+                    LmsRead::Course(read) => apply_lms_course(transaction, read, now),
+                    LmsRead::Assign(read) => apply_lms_assign(transaction, read, now),
+                    LmsRead::History(read) => apply_lms_history(transaction, read, now),
+                }?;
+                Ok(Landed {
                     outcome: RunOutcome::Complete,
                     changed,
-                    requests: None,
-                    bytes: None,
-                    source,
-                    error_kind: None,
-                },
-            )?;
-            Ok::<_, IngestError>(changed)
-        })
-    })
-    .await;
-    match applied {
-        Ok(Ok(changed)) => KeyEnd::Done { changed },
-        Ok(Err(Gated::Stale)) => KeyEnd::Stale,
-        // The transaction rolled back: nothing of this key landed.
-        Ok(Err(Gated::Failed(error))) => ingest_end(error, source.into()),
-        Err(error) => KeyEnd::failed(ReadFailure::Stopped, source, error),
+                    source: source.into(),
+                })
+            },
+        )
+        .await;
+    match landed {
+        Ok(changed) => KeyEnd::Done { changed },
+        Err(Unlanded::Stale) => KeyEnd::Stale,
+        Err(Unlanded::Failed(error)) => ingest_end(error, source.into()),
+        Err(Unlanded::Stopped(error)) => KeyEnd::failed(ReadFailure::Stopped, source, error),
     }
 }
 

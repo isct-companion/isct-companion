@@ -863,16 +863,10 @@ fn a_view_read_as_a_commit_lands_is_read_again_once_the_versions_move() {
     assert_eq!(after["grades"].as_array().map(Vec::len), Some(1));
 }
 
-/// Publishes Isct-Data's subject registry and the 2026 catalog (`ISCT_DATA_DIR`) into `store`.
-fn publish_registry_and_catalog(store: &DataStore) {
-    use crate::ingest::subscriptions::{
-        apply_courses, apply_subjects, CourseManifest, CourseManifestFile, SubscriptionError,
-    };
+/// Isct-Data's 2026 catalog (`ISCT_DATA_DIR`), every file of it.
+fn published_catalog() -> crate::ingest::subscriptions::CourseManifest {
+    use crate::ingest::subscriptions::{CourseManifest, CourseManifestFile};
     use crate::test_support::isct_data;
-    let registry = serde_json::from_str::<crate::ingest::subscriptions::SubjectRegistry>(
-        &isct_data("subjects/v1/subjects.json"),
-    )
-    .unwrap();
     let index: Value = serde_json::from_str(&isct_data("index.json")).unwrap();
     let files = index["academicYears"]["2026"]["courses"]
         .as_array()
@@ -888,13 +882,57 @@ fn publish_registry_and_catalog(store: &DataStore) {
             }
         })
         .collect();
+    CourseManifest { academic_year: 2026, files }
+}
+
+/// Publishes Isct-Data's subject registry and the 2026 catalog into `store`.
+fn publish_registry_and_catalog(store: &DataStore) {
+    use crate::ingest::subscriptions::{apply_courses, apply_subjects, SubscriptionError};
+    let registry =
+        serde_json::from_str(&crate::test_support::isct_data("subjects/v1/subjects.json")).unwrap();
     store
         .write(None, |transaction| -> Result<(), SubscriptionError> {
             apply_subjects(transaction, &registry)?;
-            apply_courses(transaction, &CourseManifest { academic_year: 2026, files })?;
+            apply_courses(transaction, &published_catalog())?;
             Ok(())
         })
         .unwrap();
+}
+
+/// Importing the published catalog again changes no course, and search has
+/// each of its courses once.
+#[test]
+#[ignore = "needs Isct-Data in ISCT_DATA_DIR"]
+fn isct_data_a_repeated_catalog_import_keeps_one_search_row_per_course() {
+    use crate::ingest::subscriptions::{apply_courses, SubscriptionError};
+    let store = store("catalog-fts");
+    let published = published_catalog();
+    for changed in [published.rows(), 0] {
+        let imported = store
+            .write(None, |transaction| -> Result<_, SubscriptionError> {
+                apply_courses(transaction, &published)
+            })
+            .unwrap();
+        assert_eq!(imported, changed);
+    }
+
+    let connection = store.open().unwrap();
+    let mut indexed: Vec<(String, String)> = connection
+        .prepare("SELECT offering_id, title_ja FROM offerings_fts")
+        .unwrap()
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    let mut listed: Vec<_> = published
+        .files
+        .iter()
+        .flat_map(|listed| &listed.file.as_ref().unwrap().offerings)
+        .map(|course| (course.id.clone(), course.title.ja.clone().unwrap_or_default()))
+        .collect();
+    indexed.sort();
+    listed.sort();
+    assert!(indexed == listed, "search differs from the published catalog");
 }
 
 /// PHY.M204 (物理数学I) is subject 8892d064 in Isct-Data's registry; its 2026

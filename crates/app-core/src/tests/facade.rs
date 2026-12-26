@@ -499,7 +499,7 @@ fn finder_queries_follow_catalog_and_workspace_commits() {
     let land = |year: u16, rows: &[serde_json::Value]| {
         store
             .catalog_write(year, |transaction| {
-                DataStore::catalog_upsert_offerings_in(transaction, rows)
+                DataStore::catalog_upsert_offerings_in(transaction, rows.iter().cloned())
             })
             .unwrap()
     };

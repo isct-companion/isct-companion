@@ -148,6 +148,7 @@ export function LmsAssignmentCard({
         <AssignmentWorkspaceFooter
           assignment={a}
           state={assignmentState}
+          availability={availability}
           dueAt={deadline?.at}
           submit={
             a.sourceUrl && availability !== "unavailable" ? submit : undefined

@@ -7,21 +7,22 @@ use app_rules::workspace::records::string_field;
 impl DataStore {
     #[cfg(any(test, feature = "test-support", feature = "demo"))]
     pub fn catalog_upsert_offerings(&self, offerings: &[Value]) -> Result<usize, DataError> {
-        self.write(None, |transaction| Self::catalog_upsert_offerings_in(transaction, offerings))
+        self.write(None, |transaction| {
+            Self::catalog_upsert_offerings_in(transaction, offerings.iter().cloned())
+        })
     }
 
-    /// Merges offerings inside the caller's transaction, so a course file
-    /// commits its rows and its freshness together.
+    /// Merges offerings inside the caller's transaction, so an import commits
+    /// its rows and its freshness together. One call takes a whole import:
+    /// each call that changes a row reads the search index's row ids again.
     pub fn catalog_upsert_offerings_in(
         transaction: &Transaction<'_>,
-        offerings: &[Value],
+        offerings: impl IntoIterator<Item = Value>,
     ) -> Result<usize, DataError> {
-        for offering in offerings {
-            string_field(offering, "id")?;
-        }
         let mut changed = 0;
+        let mut fts_rowids = FtsRowIds::default();
         for offering in offerings {
-            changed += usize::from(upsert_offering_in(transaction, offering)?);
+            changed += usize::from(upsert_offering_in(transaction, offering, &mut fts_rowids)?);
         }
         Ok(changed)
     }
@@ -94,9 +95,38 @@ fn same_content(incoming: &Value, stored: &Value) -> bool {
     strip(incoming) == strip(stored)
 }
 
+/// `offering_id -> FTS rowids` for one catalog batch, read on its first use, so
+/// updates delete by rowid instead of scanning the unindexed `offering_id`.
+#[derive(Default)]
+struct FtsRowIds(Option<HashMap<String, Vec<i64>>>);
+
+impl FtsRowIds {
+    fn load(
+        &mut self,
+        transaction: &Transaction<'_>,
+    ) -> Result<&mut HashMap<String, Vec<i64>>, DataError> {
+        match &mut self.0 {
+            Some(map) => Ok(map),
+            empty => {
+                let mut map: HashMap<String, Vec<i64>> = HashMap::new();
+                let mut statement =
+                    transaction.prepare("SELECT rowid, offering_id FROM offerings_fts")?;
+                let mut rows = statement.query([])?;
+                while let Some(row) = rows.next()? {
+                    map.entry(row.get(1)?).or_default().push(row.get(0)?);
+                }
+                Ok(empty.insert(map))
+            }
+        }
+    }
+}
+
 /// Merges one offering into `offerings` and its search index.
-fn upsert_offering_in(transaction: &Transaction<'_>, offering: &Value) -> Result<bool, DataError> {
-    let mut offering = offering.clone();
+fn upsert_offering_in(
+    transaction: &Transaction<'_>,
+    mut offering: Value,
+    fts_rowids: &mut FtsRowIds,
+) -> Result<bool, DataError> {
     let offering_id = string_field(&offering, "id")?.to_string();
     let existing: Option<String> = transaction
         .query_row("SELECT value FROM offerings WHERE id=?1", [&offering_id], |row| row.get(0))
@@ -133,12 +163,16 @@ fn upsert_offering_in(transaction: &Transaction<'_>, offering: &Value) -> Result
     serde_json::from_value::<Offering>(offering.clone())
         .map_err(|error| format!("offering validation failed: {error}"))?;
     let changed = upsert_row(transaction, "offerings", &offering, true)?;
-    index_offering(transaction, &offering)?;
+    index_offering(transaction, &offering, fts_rowids)?;
     Ok(changed || revived)
 }
 
 /// Replaces one offering's search index row.
-fn index_offering(transaction: &Transaction<'_>, offering: &Value) -> Result<(), DataError> {
+fn index_offering(
+    transaction: &Transaction<'_>,
+    offering: &Value,
+    fts_rowids: &mut FtsRowIds,
+) -> Result<(), DataError> {
     let id = string_field(offering, "id")?;
     let code = offering
         .get("code")
@@ -168,9 +202,14 @@ fn index_offering(transaction: &Transaction<'_>, offering: &Value) -> Result<(),
         .filter_map(|name| name.get("en").and_then(Value::as_str))
         .collect::<Vec<_>>()
         .join(" ");
-    transaction
-        .execute("DELETE FROM offerings_fts WHERE offering_id=?1", [id])
-        .map_err(DataError::from)?;
+    let rowids = fts_rowids.load(transaction)?;
+    if let Some(existing) = rowids.remove(id) {
+        for rowid in existing {
+            transaction
+                .execute("DELETE FROM offerings_fts WHERE rowid=?1", [rowid])
+                .map_err(DataError::from)?;
+        }
+    }
     transaction
         .execute(
             "INSERT INTO offerings_fts
@@ -179,6 +218,10 @@ fn index_offering(transaction: &Transaction<'_>, offering: &Value) -> Result<(),
             params![id, code, title_ja, title_en, instructors_ja, instructors_en],
         )
         .map_err(DataError::from)?;
+    rowids
+        .entry(id.to_owned())
+        .or_default()
+        .push(transaction.last_insert_rowid());
     Ok(())
 }
 

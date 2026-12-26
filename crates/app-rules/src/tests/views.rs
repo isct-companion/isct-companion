@@ -1205,13 +1205,21 @@ fn task_view_strictly_classifies_today_and_lecture_work() {
             {"id":"hidden","courseId":"course","title":"Hidden","dueAt":null,"hidden":true},
             {"id":"invalid","courseId":"course","title":"Invalid","dueAt":"yesterday"},
             {"id":"undated","courseId":"course","title":"Undated","dueAt":null},
+            {"id":"online-text","courseId":"course","title":"Online text","dueAt":null,"takesFiles":false},
             {"id":"lms-done","courseId":"course","title":"LMS done","dueAt":"2026-04-15T10:00:00+09:00","submissionStatus":"submitted"},
             {"id":"graded","courseId":"course","title":"Graded","dueAt":"2026-04-01T10:00:00+09:00","submission":"graded","deletedAt":"2026-04-02T00:00:00Z"}
         ]),
     );
     for row in data["assignments"].as_array_mut().unwrap() {
         if row["id"] != "undated" {
-            row["sourceUrl"] = json!("https://lms.s.isct.ac.jp/2026/mod/assign/view.php?id=7");
+            // "later" is a quiz: dated work too, but nothing to hand files in to.
+            let module = if row["id"] == "later" {
+                "quiz"
+            } else {
+                "assign"
+            };
+            row["sourceUrl"] =
+                json!(format!("https://lms.s.isct.ac.jp/2026/mod/{module}/view.php?id=7"));
         }
     }
     let now = DateTime::parse_from_rfc3339("2026-04-13T08:00:00+09:00").unwrap();
@@ -1230,7 +1238,10 @@ fn task_view_strictly_classifies_today_and_lecture_work() {
     assert_eq!(view.record.due_today_ids, vec!["soon"]);
     assert_eq!(view.record.due_tomorrow_ids, vec!["done"]);
     assert_eq!(view.record.due_this_week_ids, vec!["lms-done"]);
-    assert_eq!(view.record.undated_ids, vec!["undated-done", "invalid", "undated"]);
+    assert_eq!(
+        view.record.undated_ids,
+        vec!["undated-done", "invalid", "undated", "online-text"]
+    );
     assert_eq!(view.record.past_recent_ids, vec!["orphan", "past", "past-done", "missed"]);
     assert_eq!(view.record.past_earlier_ids, vec!["old"]);
     assert_eq!(view.record.hidden_ids, vec!["hidden"]);
@@ -1245,6 +1256,8 @@ fn task_view_strictly_classifies_today_and_lecture_work() {
     );
     for (id, state, availability) in [
         ("soon", AssignmentState::Open, HandInAvailability::PrepareDraft),
+        ("later", AssignmentState::Open, HandInAvailability::OpenLms),
+        ("online-text", AssignmentState::Open, HandInAvailability::OpenLms),
         ("past", AssignmentState::Closed, HandInAvailability::OpenLms),
         ("missed", AssignmentState::Overdue, HandInAvailability::PrepareDraft),
         ("lms-done", AssignmentState::Submitted, HandInAvailability::OpenLms),
@@ -1270,7 +1283,8 @@ fn task_view_strictly_classifies_today_and_lecture_work() {
         "assignments",
         json!({
             "id": "next-report", "courseId": "next", "title": "Field report",
-            "dueAt": "2026-04-14T12:00:00+09:00", "sourceUrl": "https://lms.s.isct.ac.jp/"
+            "dueAt": "2026-04-14T12:00:00+09:00",
+            "sourceUrl": "https://lms.s.isct.ac.jp/2026/mod/assign/view.php?id=8"
         }),
     );
     let board = |data: &Value| assignment_board(data, now, None).unwrap();

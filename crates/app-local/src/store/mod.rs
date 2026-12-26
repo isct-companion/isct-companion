@@ -280,6 +280,17 @@ impl DataStore {
         self.connections.reader()
     }
 
+    /// Reads from one snapshot on a pooled read-only connection. It waits
+    /// for no commit in progress and sees every one that has landed.
+    pub fn read<T, E: From<DataError>>(
+        &self,
+        operation: impl FnOnce(&Connection) -> Result<T, E>,
+    ) -> Result<T, E> {
+        let mut reader = self.open()?;
+        let transaction = reader.transaction().map_err(DataError::from)?;
+        operation(&transaction)
+    }
+
     pub fn next_announcement_boundary(
         &self,
         now: chrono::DateTime<chrono::Utc>,

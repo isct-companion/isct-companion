@@ -200,6 +200,27 @@ impl Workspaces {
         Ok(current)
     }
 
+    /// Copies `added` into `submit/`, over any of the same name.
+    pub fn add_files(
+        &self,
+        path: &str,
+        added: &[PathBuf],
+    ) -> Result<WorkspaceInfo, WorkspaceError> {
+        let (dir, meta) = self.workspace_dir(path)?;
+        let submit = files::canonical(&dir.join(SUBMIT_DIR))?;
+        for file in added {
+            let name = file
+                .file_name()
+                .ok_or_else(|| WorkspaceError::Input("The file has no name.".into()))?;
+            let target = submit.join(name);
+            // Copying a file over itself would empty it.
+            if files::canonical(file)? != target {
+                fs::copy(file, target)?;
+            }
+        }
+        info(&dir, &meta)
+    }
+
     /// The files explicitly placed in this assignment's submission area, or
     /// their ZIP.
     pub fn prepare_upload(

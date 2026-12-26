@@ -1,20 +1,20 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useBlocker, useLocation, useMatch, useParams } from "react-router";
-import { clearZoom } from "../components/timetable/course-zoom";
+import { clearZoom, zoomArmed } from "../components/timetable/course-zoom";
 import { notify } from "../components/notifications/notify";
 import type { CourseEntry } from "../features/lms";
 import type { Course, TermId } from "../lib/model";
 import type { Page, Section } from "../lib/route-contract";
 import { desktopBridge } from "../platform/native";
 import { hideNativeSchoolWeb } from "../platform/school-web-exit";
-import type { useAnimatedNavigate } from "./navigation";
+import type { usePageNavigate } from "./navigation";
 import { parseRoute, paths, routePatterns, routeRedirect } from "./routes";
 
 /** The page the address names, what each page that stays mounted was last
  * opened on, and leaving a page that shows a school site. `courses` is
  * undefined until the workspace is in. */
 export function useShellRoutes(
-  navigate: ReturnType<typeof useAnimatedNavigate>,
+  navigate: ReturnType<typeof usePageNavigate>,
   courses: Course[] | undefined,
 ) {
   const location = useLocation();
@@ -42,8 +42,15 @@ export function useShellRoutes(
                 ? "about"
                 : "home";
   const section = (params.section ?? "general") as Section;
-  const [mountedPages, setMountedPages] = useState<Page[]>([page]);
-  if (!mountedPages.includes(page)) setMountedPages([...mountedPages, page]);
+  // Whether the shown page entered is settled as it takes over, so ending a
+  // zoom later does not start its entrance; the first page just appears.
+  const [shown, setShown] = useState({ page, mounted: [page], enters: false });
+  if (shown.page !== page)
+    setShown({
+      page,
+      mounted: [...new Set([...shown.mounted, page])],
+      enters: !zoomArmed(),
+    });
   const pageRef = useRef<Page>(page);
   pageRef.current = page;
   // Switching pages returns to where each page was left (open lecture,
@@ -51,7 +58,7 @@ export function useShellRoutes(
   const pageLocations = useRef<Partial<Record<Page, string>>>({});
   pageLocations.current[page] = location.pathname;
   // A course zoom stays paired while the course is shown, so back reverses
-  // it; once a page other than the course has played its transition, it ends.
+  // it; once that has played, the zoom ends.
   useEffect(() => {
     if (page === "lectures") return;
     const timer = setTimeout(clearZoom, 400);
@@ -156,7 +163,9 @@ export function useShellRoutes(
   return {
     page,
     location,
-    mountedPages,
+    mountedPages: shown.mounted,
+    /** The shown page plays its entrance; a course zoom replaces it. */
+    pageEnters: shown.enters,
     /** The course the address names; null on the list of courses. */
     lectureEntry,
     /** What each kept page shows, visible or not. */

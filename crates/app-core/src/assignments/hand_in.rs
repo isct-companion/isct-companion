@@ -48,12 +48,8 @@ pub fn prepare_workspace_submission(
     Ok(upload.url)
 }
 
-/// The LMS module of the draft page `page` and the chosen files.
-fn selection(
-    store: &DataStore,
-    page: &str,
-    paths: Vec<(PathBuf, String)>,
-) -> Result<(LmsModule, Vec<UploadFile>), SubmissionError> {
+/// The LMS module of the draft page `page`.
+pub(super) fn module_of(store: &DataStore, page: &str) -> Result<LmsModule, SubmissionError> {
     let cmid = submission_url(page)?
         .query_pairs()
         .find(|(key, _)| key == "id")
@@ -64,8 +60,18 @@ fn selection(
         .lms_course_of(cmid)
         .map_err(|error| SubmissionError::Storage(error.to_string()))?
         .ok_or(SubmissionError::AssignmentUnavailable)?;
+    Ok(LmsModule { cmid, course: Some(course) })
+}
+
+/// The LMS module of the draft page `page` and the chosen files.
+fn selection(
+    store: &DataStore,
+    page: &str,
+    paths: Vec<(PathBuf, String)>,
+) -> Result<(LmsModule, Vec<UploadFile>), SubmissionError> {
+    let module = module_of(store, page)?;
     let files = selected_files(paths)?;
-    Ok((LmsModule { cmid, course: Some(course) }, files))
+    Ok((module, files))
 }
 
 /// Reads the same current detail used for the assignment page and the desktop workspace.
@@ -93,7 +99,10 @@ pub(crate) fn draft_page(detail: &AssignmentDetail) -> Option<String> {
     }
 }
 
-fn current_draft_page(store: &DataStore, assignment: &str) -> Result<String, SubmissionError> {
+pub(super) fn current_draft_page(
+    store: &DataStore,
+    assignment: &str,
+) -> Result<String, SubmissionError> {
     let (_, detail) = assignment_detail_in(store, assignment)
         .map_err(|error| SubmissionError::Storage(error.to_string()))?;
     let page = detail
