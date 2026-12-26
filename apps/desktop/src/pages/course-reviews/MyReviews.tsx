@@ -60,7 +60,7 @@ export function MyReviews({
     setAsked(true);
     setMine(answer?.kind === "mine" ? answer.mine : undefined);
   };
-  useHiding(() => {
+  const shown = useHiding(() => {
     seq.current += 1;
     setMine(undefined);
     setAsked(true);
@@ -87,6 +87,7 @@ export function MyReviews({
         t("courseReviews.delete"),
         {
           title: review.title,
+          signal: shown.current.signal,
         },
       ))
     )

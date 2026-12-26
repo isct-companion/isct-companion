@@ -29,20 +29,27 @@ export function useSecretCopy() {
 /** Runs `hide` when what the device check opened must go: the window was
  * hidden or closed, or the page is left, which keeps its state (KeptPage)
  * but hears of no hiding. The first `hide` is kept, so it may only set state
- * and refs. */
+ * and refs. The signal answered aborts at the next hiding. */
 export function useHiding(hide: () => void) {
+  const shown = useRef(new AbortController());
   useEffect(() => {
+    const run = () => {
+      shown.current.abort();
+      shown.current = new AbortController();
+      hide();
+    };
     const hidden = () => {
-      if (document.hidden) hide();
+      if (document.hidden) run();
     };
     document.addEventListener("visibilitychange", hidden);
-    const stop = desktopBridge?.onSavedSecretsHidden(hide);
+    const stop = desktopBridge?.onSavedSecretsHidden(run);
     return () => {
       document.removeEventListener("visibilitychange", hidden);
       stop?.();
-      hide();
+      run();
     };
   }, []);
+  return shown;
 }
 
 /**

@@ -14,7 +14,7 @@ struct ReviewFormScreen: View {
     /// The app was left with an earlier review open: it shows again once the
     /// device check passed, with what was changed in it.
     @State private var locked = false
-    /// Counts the times the app was left: a check from before one opens nothing.
+    /// Counts the times the app was left: an answer from before one shows nothing.
     @State private var hidings = 0
     @Environment(\.scenePhase) private var scenePhase
 
@@ -68,11 +68,11 @@ struct ReviewFormScreen: View {
         // A newer change ends the check of the one before it.
         .task(id: editing?.draft) { await check() }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .background, editing?.form.existing == true {
+            if phase == .background {
                 hidings += 1
-                locked = true
-            } else if phase == .active, locked, !page.busy {
-                Task { await unlock() }
+                locked = editing?.form.existing == true
+            } else if phase == .active, !page.busy {
+                if locked { Task { await unlock() } } else if editing == nil { Task { await load() } }
             }
         }
         .reviewPageFeedback(page)
@@ -174,7 +174,9 @@ struct ReviewFormScreen: View {
 
     private func load() async {
         failed = false
-        if case let .form(value)? = await page.call(model, .form(subject: route.subject, courseId: route.courseId)) {
+        let before = hidings
+        let answer = await page.call(model, .form(subject: route.subject, courseId: route.courseId))
+        if case let .form(value)? = answer, hidings == before {
             editing = Editing(value)
         } else {
             failed = editing == nil

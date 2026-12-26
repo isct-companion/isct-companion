@@ -19,7 +19,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -42,6 +41,7 @@ import app.isctcompanion.design.SectionLabel
 import app.isctcompanion.design.Theme
 import app.isctcompanion.design.t
 import app.isctcompanion.features.pastexams.Loading
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /**
@@ -62,7 +62,6 @@ fun ReviewFormScreen(subject: String?, courseId: String?) {
         (calls.call(ReviewAction.Form(subject, courseId)) as? ReviewAnswer.Form)?.form
             ?.let { state = ReviewFormState(it, calls, scope) }
     }
-    LaunchedEffect(Unit) { load() }
 
     // The app was left with an earlier review open: it shows again once the
     // device check passed, with what was changed in it. My reviews always asks
@@ -71,28 +70,37 @@ fun ReviewFormScreen(subject: String?, courseId: String?) {
     suspend fun unlock() {
         if (calls.call(ReviewAction.Mine) != null) locked = false
     }
+    // Leaving the app ends a reading: its answer would show unchecked later.
+    var reading by remember { mutableStateOf<Job?>(null) }
+    fun read() {
+        reading?.cancel()
+        reading = scope.launch { if (state == null) load() else if (locked) unlock() }
+    }
     LifecycleResumeEffect(Unit) {
-        val check = if (locked) scope.launch { unlock() } else null
+        read()
         onPauseOrDispose {
-            check?.cancel()
+            reading?.cancel()
             locked = state?.form?.existing == true
         }
     }
 
     val open = state
     ReviewPage(calls, open?.form?.title?.takeUnless { locked }.orEmpty(), navigationIcon = { BackButton { navigator.back() } }) {
+        // Also while the draft is sent: what is typed then would go unsent.
+        if (calls.busy) {
+            Loading()
+            return@ReviewPage
+        }
         if (open == null) {
-            if (calls.busy) Loading()
-            else Box(Modifier.fillMaxSize(), Alignment.Center) {
-                TextButton(onClick = { scope.launch { load() } }) { Text(t("common.retry")) }
+            Box(Modifier.fillMaxSize(), Alignment.Center) {
+                TextButton(onClick = ::read) { Text(t("common.retry")) }
             }
             return@ReviewPage
         }
         if (locked) {
-            if (calls.busy) Loading()
-            else Column(Modifier.fillMaxSize().padding(Theme.gutter), Arrangement.Center, Alignment.CenterHorizontally) {
+            Column(Modifier.fillMaxSize().padding(Theme.gutter), Arrangement.Center, Alignment.CenterHorizontally) {
                 Text(t("courseReviews.mineLocked"), color = Theme.colors.muted)
-                TextButton(onClick = { scope.launch { unlock() } }) { Text(t("common.retry")) }
+                TextButton(onClick = ::read) { Text(t("common.retry")) }
             }
             return@ReviewPage
         }

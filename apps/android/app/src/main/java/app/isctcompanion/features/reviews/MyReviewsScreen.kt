@@ -45,6 +45,7 @@ import app.isctcompanion.design.Theme
 import app.isctcompanion.design.t
 import app.isctcompanion.features.pastexams.Loading
 import app.isctcompanion.features.pastexams.wire
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /** The person's own reviews, after the phone's owner check (Core runs it):
@@ -61,11 +62,20 @@ fun MyReviewsScreen() {
         // Refused by the device check, what it opened before goes too.
         mine = (calls.call(ReviewAction.Mine) as? ReviewAnswer.Mine)?.mine
     }
+    // Leaving the app ends a reading: its answer would show unchecked later.
+    var reading by remember { mutableStateOf<Job?>(null) }
+    var resumed by remember { mutableStateOf(false) }
+    fun read() {
+        reading?.cancel()
+        if (resumed) reading = scope.launch { load() }
+    }
     // Back from editing one, the list reads again.
     LifecycleResumeEffect(Unit) {
-        val refresh = scope.launch { load() }
+        resumed = true
+        read()
         onPauseOrDispose {
-            refresh.cancel()
+            resumed = false
+            reading?.cancel()
             mine = null
         }
     }
@@ -97,11 +107,11 @@ fun MyReviewsScreen() {
                         edit = { navigator.openReviewForm(subject = review.draft.subject) },
                         delete = {
                             model.notices.confirm(t("courseReviews.deleteConfirm"), t("common.delete"), destructive = true) {
-                                scope.launch { if (calls.call(ReviewAction.Delete(review.draft.subject)) != null) load() }
+                                scope.launch { if (calls.call(ReviewAction.Delete(review.draft.subject)) != null) read() }
                             }
                         },
                         dropTag = { tag ->
-                            scope.launch { if (calls.call(ReviewAction.DropAiTag(review.draft.subject, tag)) != null) load() }
+                            scope.launch { if (calls.call(ReviewAction.DropAiTag(review.draft.subject, tag)) != null) read() }
                         },
                     )
                 }
@@ -109,7 +119,7 @@ fun MyReviewsScreen() {
             calls.busy -> Loading()
             else -> Column(Modifier.fillMaxSize().padding(Theme.gutter), Arrangement.Center, Alignment.CenterHorizontally) {
                 Text(t("courseReviews.mineLocked"), color = Theme.colors.muted)
-                TextButton(onClick = { scope.launch { load() } }) { Text(t("common.retry")) }
+                TextButton(onClick = { read() }) { Text(t("common.retry")) }
             }
         }
     }

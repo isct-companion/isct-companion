@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { MessageSquareText } from "lucide-react";
 import {
   Button,
@@ -55,7 +55,7 @@ export function ReviewFormDialog({
   const locked = hidden && (!form || form.existing);
   // Counts the requests and hidings: an answer from before one opens nothing.
   const seq = useRef(0);
-  useHiding(() => {
+  const shown = useHiding(() => {
     seq.current += 1;
     setHidden(true);
   });
@@ -111,7 +111,12 @@ export function ReviewFormDialog({
           )}
           {form ? (
             <div hidden={locked}>
-              <FormBody form={form} close={close} changed={changed} />
+              <FormBody
+                form={form}
+                shown={shown}
+                close={close}
+                changed={changed}
+              />
             </div>
           ) : (
             !locked && <Skeleton count={6} />
@@ -124,10 +129,13 @@ export function ReviewFormDialog({
 
 function FormBody({
   form,
+  shown,
   close,
   changed,
 }: {
   form: ReviewForm;
+  /** Aborts when the form is hidden with the window. */
+  shown: RefObject<AbortController>;
   close: () => void;
   changed: () => void;
 }) {
@@ -185,6 +193,7 @@ function FormBody({
         t("courseReviews.delete"),
         {
           title: form.title,
+          signal: shown.current.signal,
         },
       ))
     )
@@ -196,6 +205,8 @@ function FormBody({
   };
   return (
     <form
+      // What is typed while the draft is on its way would go unsent.
+      inert={sending || deleting}
       onSubmit={(event) => {
         event.preventDefault();
         if (sendable) void submit();
