@@ -246,8 +246,21 @@ impl IdentityService {
         matches!(self.load(), Ok(None))
     }
 
-    /// The review service now knows the pen.
-    pub(crate) fn mark_registered(&self) -> Result<(), IdentityError> {
+    /// The certified identity, with its pen known to the review service.
+    pub(crate) async fn registered(&self) -> Result<Held, IdentityError> {
+        let identity = self.held()?;
+        if !identity.registered {
+            let pen = identity.secret.pen()?;
+            let body = json!({ "certificate": identity.certificate.encode() });
+            self.reviews
+                .signed::<serde_json::Value>(&pen, Method::POST, "/v1/pen", Some(&body))
+                .await?;
+            self.mark_registered()?;
+        }
+        Ok(identity)
+    }
+
+    fn mark_registered(&self) -> Result<(), IdentityError> {
         let Some(mut identity) = self.load()? else {
             return Ok(());
         };
@@ -312,22 +325,23 @@ impl IdentityService {
     }
 
     /// Writes the copy again where it is gone, unless the identity was deleted
-    /// on another device: then it goes here too.
+    /// on another device: then it goes here too, whatever the LMS holds.
     async fn keep_copy(&self, identity: Identity) -> Result<(), IdentityError> {
         // Until the review service knows the pen, a copy could not bring the
         // certificate back.
         if !matches!(identity.proof, Proof::Certified { registered: true, .. }) {
             return Ok(());
         }
-        let found = self.copy.read().await?;
-        if found.user != identity.lms_user || found.contents.is_some() {
-            return Ok(());
-        }
         match self.certificate_of(&identity.secret).await {
-            Ok(_) => Ok(self.copy.write(&LmsCopy::of(&identity)?).await?),
-            Err(IdentityError::Closed) => stored::erase(self.vault.as_ref()),
-            Err(error) => Err(error),
+            Ok(_) => {}
+            Err(IdentityError::Closed) => return stored::erase(self.vault.as_ref()),
+            Err(error) => return Err(error),
         }
+        let found = self.copy.read().await?;
+        if found.user == identity.lms_user && found.contents.is_none() {
+            self.copy.write(&LmsCopy::of(&identity)?).await?;
+        }
+        Ok(())
     }
 
     /// The certificate the review service keeps of a pen, which this build
@@ -498,6 +512,12 @@ impl IdentityService {
     /// nothing up, since a closed pen is of no use to anyone.
     async fn delete(&self, keep_reviews: bool) -> Result<IdentityAnswer, IdentityError> {
         let identity = self.held()?;
+        // A pen the service never met could still come to it from another
+        // device, so it is registered to be closed.
+        match self.registered().await {
+            Ok(_) | Err(IdentityError::Closed) => {}
+            Err(error) => return Err(error),
+        }
         let body = json!({ "keepReviews": keep_reviews });
         let closed = self
             .reviews
@@ -509,8 +529,8 @@ impl IdentityService {
             )
             .await;
         match closed.map_err(IdentityError::from) {
-            // The service never met it, or closed it on an earlier try.
-            Ok(_) | Err(IdentityError::NotRegistered | IdentityError::Closed) => {}
+            // Closed already on an earlier try.
+            Ok(_) | Err(IdentityError::Closed) => {}
             Err(error) => return Err(error),
         }
         #[derive(Deserialize)]

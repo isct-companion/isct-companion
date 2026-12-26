@@ -187,7 +187,7 @@ async function act(service: Service, path: string, bytes: Bytes): Promise<unknow
         const reason = request.reason;
         await service.change<Staged>(await stageKey(vault, pen, subject), (review) =>
           // What its author sent since then, or a deletion, stands.
-          review?.text || review?.remove
+          (review?.text && review.text.body !== body) || review?.remove
             ? review
             : { ...(review ?? { pen, subject }), text: { state: "returned", body, lang, reason } },
         );

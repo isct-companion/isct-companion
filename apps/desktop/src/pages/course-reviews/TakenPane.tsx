@@ -60,9 +60,7 @@ export function TakenPane({
   const terms = [...new Set(courses.map((course) => course.term))];
   const drafts: ReviewDraft[] = courses.flatMap((course) => {
     const row = quick[course.courseId];
-    // Reviewed in the full form since: the quick answer would replace it.
-    if (course.reviewed || !course.subject || !row) return [];
-    if (!row.tag && row.score === "") return [];
+    if (!course.subject || !row || (!row.tag && row.score === "")) return [];
     return [
       {
         ...course.draft,
@@ -90,9 +88,8 @@ export function TakenPane({
   const submit = async () => {
     setSending(true);
     const answer = await reviewCall({
-      kind: "submit",
+      kind: "submitQuick",
       drafts,
-      acceptTerms: false,
     });
     setSending(false);
     if (!answer) return;

@@ -33,8 +33,10 @@ the optional anonymous identity and course reviews described below.
 ## Optional anonymous identity and course reviews
 
 Course reviews are optional. Nothing is sent to these services until you set up
-an anonymous identity in Settings, and the app contacts them only when you open
-or write reviews or manage the identity.
+an anonymous identity in Settings and open the reviews. From then on the app
+contacts them when you open or write reviews or manage the identity, and about
+once a day in the background, to fetch the day's reviews, send what waited for
+the network and check that the identity is still valid.
 
 **Anonymous identity.** When you set it up, you sign in with your school Google
 account in a separate Google sign-in used only for this. Google's answer goes to

@@ -454,6 +454,11 @@ pub enum ReviewAction {
         drafts: Vec<ReviewDraft>,
         accept_terms: bool,
     },
+    /// Answers given on the rows of "review my courses". One for a subject
+    /// reviewed since is left out: it would replace that review.
+    SubmitQuick {
+        drafts: Vec<ReviewDraft>,
+    },
     Delete {
         subject: String,
     },

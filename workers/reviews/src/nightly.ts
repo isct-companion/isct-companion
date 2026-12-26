@@ -27,7 +27,7 @@ export async function night(env: Env): Promise<void> {
     // Yesterday's copy still answers; the next night tries again.
   }
   await service.alone(async () => {
-    const { statements, done, kept, records } = await reviewsDue(service, day());
+    const { statements, done, settled, kept, records } = await reviewsDue(service, day());
     for (let at = 0; at < statements.length; at += ROWS) {
       await env.DB.batch(statements.slice(at, at + ROWS));
     }
@@ -36,6 +36,7 @@ export async function night(env: Env): Promise<void> {
       await env.BUCKET.put(key, await service.vault.seal("stage", rest, true));
     }
     await drop(env, done);
+    await drop(env, settled);
     await dropReports(env);
     await drop(env, await keysIn(env, FRESH));
   });
@@ -71,6 +72,8 @@ async function reviewsDue(service: Service, today: string) {
   const { env, vault } = service;
   const statements: D1PreparedStatement[] = [];
   const done: string[] = [];
+  // Deleted last: they say what a broken-off night still has to erase.
+  const settled: string[] = [];
   const kept = new Map<string, Staged>();
   const records = new Map<string, PenRecord>();
   const erased = new Set<string>();
@@ -90,7 +93,7 @@ async function reviewsDue(service: Service, today: string) {
     }
     // Of a closed pen only that stays.
     records.set(pen, closed ? { ...newRecord(pen, certificate), closed } : record);
-    done.push(key);
+    settled.push(key);
   }
   for (const key of staged.filter((name) => !isRecord(name))) {
     const review = (await service.staged<Staged>(key))?.value;
@@ -144,7 +147,9 @@ async function reviewsDue(service: Service, today: string) {
           `INSERT INTO review (key, id, subject, state, tags, ai_dropped, lang, body, pen_enc)
            VALUES (?1, ?2, ?3, 'public', '[]', '[]', ?4, ?5, ?6)
            ON CONFLICT (key) DO UPDATE SET id = excluded.id, state = 'public', lang = excluded.lang, body = excluded.body,
-             ai_tags = NULL`,
+             ai_tags = NULL
+           -- A night done again leaves what a moderator did since.
+           WHERE review.body IS NOT excluded.body`,
         ).bind(name, randomId(), review.subject, text.lang, text.body, penSeal),
       );
     }
@@ -160,7 +165,7 @@ async function reviewsDue(service: Service, today: string) {
     }
   }
   shuffle(statements);
-  return { statements, done, kept, records };
+  return { statements, done, settled, kept, records };
 }
 
 /** Writes every pen row again, with what was staged today. */

@@ -84,8 +84,7 @@ fun ReviewTakenScreen() {
     }
 
     val drafts = courses.orEmpty().mapNotNull { course ->
-        // Reviewed in the full form since: the quick answer would replace it.
-        if (course.reviewed || course.subject == null) return@mapNotNull null
+        course.subject ?: return@mapNotNull null
         val answer = answers[course.courseId] ?: return@mapNotNull null
         val score = parseScore(answer.score)
         if (answer.tag == null && score == null) return@mapNotNull null
@@ -126,7 +125,7 @@ fun ReviewTakenScreen() {
                     t("courseReviews.submitAll"),
                     {
                         scope.launch {
-                            if (calls.call(ReviewAction.Submit(drafts, false)) != null) {
+                            if (calls.call(ReviewAction.SubmitQuick(drafts)) != null) {
                                 answers.clear()
                                 load()
                             }

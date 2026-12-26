@@ -190,6 +190,12 @@ impl CourseReviews {
                 self.submit(drafts, accept_terms).await?;
                 Ok(ReviewAnswer::Done)
             }
+            ReviewAction::SubmitQuick { mut drafts } => {
+                let reviewed = self.reviewed_subjects();
+                drafts.retain(|draft| !reviewed.contains(&draft.subject));
+                self.submit(drafts, false).await?;
+                Ok(ReviewAnswer::Done)
+            }
             ReviewAction::Delete { subject } => {
                 self.change_outbox(|outbox| {
                     outbox.drafts.retain(|item| item.draft.subject != subject);
@@ -235,7 +241,10 @@ impl CourseReviews {
     pub(crate) async fn load_own(&self, action: &ReviewAction) -> Result<(), ReviewError> {
         if !matches!(
             action,
-            ReviewAction::Taken | ReviewAction::Form { .. } | ReviewAction::DropAiTag { .. }
+            ReviewAction::Taken
+                | ReviewAction::Form { .. }
+                | ReviewAction::SubmitQuick { .. }
+                | ReviewAction::DropAiTag { .. }
         ) {
             return Ok(());
         }
@@ -480,17 +489,7 @@ impl CourseReviews {
 
     /// The certified identity, with its pen known to the review service.
     async fn registered(&self) -> Result<Held, ReviewError> {
-        let identity = self.identity.held()?;
-        if !identity.registered {
-            let pen = identity.secret.pen()?;
-            let body = json!({ "certificate": identity.certificate.encode() });
-            let _: Value = self
-                .client
-                .signed(&pen, Method::POST, "/v1/pen", Some(&body))
-                .await?;
-            self.identity.mark_registered()?;
-        }
-        Ok(identity)
+        Ok(self.identity.registered().await?)
     }
 
     /// Runs `request` with today's pass, asking for a new one once if the
@@ -681,11 +680,8 @@ impl CourseReviews {
             .client
             .signed::<RemoteMine>(&pen, Method::POST, "/v1/reviews", Some(&body))
             .await;
-        let (mine, refused) = match answer {
-            Ok(mut mine) => {
-                let refused = std::mem::take(&mut mine.refused);
-                (Some(mine), refused)
-            }
+        let mut mine = match answer {
+            Ok(mine) => mine,
             Err(failure) => {
                 let error = ReviewError::from(failure);
                 // It waits out a suspension as it waits for the network.
@@ -696,13 +692,12 @@ impl CourseReviews {
                 return Err(error);
             }
         };
+        let refused = std::mem::take(&mut mine.refused);
         self.settle_sent(&sent, |subject| {
             let refusal = refused.iter().find(|item| item.subject == subject)?;
             Some(error::refusal(&refusal.code))
         })?;
-        if let Some(mine) = mine {
-            self.remember(mine);
-        }
+        self.remember(mine);
         Ok(())
     }
 

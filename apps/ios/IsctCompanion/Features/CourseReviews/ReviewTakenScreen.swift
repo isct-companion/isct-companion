@@ -68,11 +68,7 @@ struct ReviewTakenScreen: View {
         .reviewPageFeedback(page)
     }
 
-    /// A course reviewed in the full form since sends no quick answer, which
-    /// would replace that review.
-    private var sendable: [ReviewDraft] {
-        (courses ?? []).filter { !$0.reviewed }.compactMap { drafts[$0.courseId] }
-    }
+    private var sendable: [ReviewDraft] { Array(drafts.values) }
 
     @ViewBuilder
     private func row(_ course: TakenCourse) -> some View {
@@ -148,7 +144,7 @@ struct ReviewTakenScreen: View {
     }
 
     private func submitAll() async {
-        if case .done? = await page.call(model, .submit(drafts: sendable, acceptTerms: false)) {
+        if case .done? = await page.call(model, .submitQuick(drafts: sendable)) {
             drafts = [:]
             dismiss()
         }
