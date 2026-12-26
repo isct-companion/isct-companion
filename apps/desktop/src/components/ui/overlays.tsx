@@ -32,6 +32,9 @@ type ModalProps = {
   children: ReactNode;
   size?: string;
   centered?: boolean;
+  /** Filled in by the person: a click outside or Escape must not lose it, so
+   * only its own buttons close it. */
+  holdsInput?: boolean;
   closeOnClickOutside?: boolean;
   closeOnEscape?: boolean;
   withCloseButton?: boolean;
@@ -47,8 +50,9 @@ function DialogSurface({
   children,
   size = "md",
   centered,
-  closeOnClickOutside = true,
-  closeOnEscape = true,
+  holdsInput = false,
+  closeOnClickOutside = !holdsInput,
+  closeOnEscape = !holdsInput,
   withCloseButton = true,
   keepMounted,
   classNames,

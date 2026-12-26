@@ -66,8 +66,7 @@ export function ClassRoomEditor({
     <Modal
       opened
       onClose={() => !busy && close()}
-      closeOnClickOutside={!busy}
-      closeOnEscape={!busy}
+      holdsInput
       title={`${t("timetable.changeRoom")} · ${block.title}`}
       size="sm"
     >

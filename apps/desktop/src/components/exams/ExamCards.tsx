@@ -104,6 +104,7 @@ export function ExamCards({
       ))}
       <Modal
         opened={Boolean(editing)}
+        holdsInput
         onClose={() => setEditingKey(null)}
         title={t("exam.editExam")}
       >
