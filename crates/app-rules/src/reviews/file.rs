@@ -104,12 +104,13 @@ pub struct ReviewFile {
     counted: HashMap<String, Counted>,
 }
 
-/// How many people reviewed a subject, and for each teacher or group the
-/// answer most of them gave on each question.
-#[derive(Default)]
+/// How many people reviewed a subject, and what stood out about each teacher
+/// or group.
 pub(crate) struct Counted {
     pub(crate) people: u32,
     pub(crate) leaders: Vec<Leaders>,
+    /// Of recent years, newest first.
+    briefs: Vec<ReviewBrief>,
 }
 
 /// One review, one past class or one subject's marks, as the pages count it.
@@ -328,31 +329,13 @@ impl ReviewFile {
     /// each teacher or group. Empty when no one reviewed them: other teachers'
     /// reviews never stand in.
     pub fn briefs(&self, subject: &str, class: &[String]) -> Vec<ReviewBrief> {
-        let mut briefs: Vec<ReviewBrief> = self
-            .groups(subject, &BTreeSet::new())
+        let briefs = self.counted(subject).map(|counted| &counted.briefs);
+        briefs
             .into_iter()
-            .filter(|(teachers, _)| class.iter().any(|name| teachers.contains(&name.as_str())))
-            .filter_map(|(teachers, mut entries)| {
-                entries.retain(|entry| !entry.early());
-                let entries: Vec<&Entry<'_>> = entries.iter().collect();
-                if entries.is_empty() {
-                    return None;
-                }
-                let answers = rows(&entries);
-                let rows = BRIEF_ROWS
-                    .iter()
-                    .filter_map(|wanted| answers.iter().find(|row| row.row == *wanted).cloned())
-                    .collect();
-                Some(ReviewBrief {
-                    teachers: teachers.into_iter().map(str::to_owned).collect(),
-                    people: by_year(entries.iter().map(|entry| entry.years(entry.people))),
-                    rows,
-                })
-            })
-            .collect();
-        briefs
-            .sort_by_key(|brief| std::cmp::Reverse(brief.people.first().and_then(|new| new.year)));
-        briefs
+            .flatten()
+            .filter(|brief| class.iter().any(|name| brief.teachers.contains(name)))
+            .cloned()
+            .collect()
     }
 
     pub(crate) fn counted(&self, subject: &str) -> Option<&Counted> {
@@ -362,31 +345,37 @@ impl ReviewFile {
     fn count(&self, subject: &str) -> Counted {
         let groups = self.groups(subject, &BTreeSet::new());
         let people = groups.values().flatten().map(|entry| entry.people).sum();
-        let leaders = groups
-            .into_iter()
-            .map(|(teachers, entries)| {
-                let (early, recent): (Vec<_>, Vec<_>) = entries.into_iter().partition(Entry::early);
-                let entries = if recent.is_empty() { early } else { recent };
-                let entries: Vec<&Entry<'_>> = entries.iter().collect();
-                Leaders {
-                    teachers: teachers.join("・"),
-                    answers: rows(&entries)
-                        .into_iter()
-                        .filter_map(|row| {
-                            let first = row.tags.into_iter().next()?;
-                            Some((row.row, first.tag))
-                        })
+        let mut leaders = Vec::new();
+        let mut briefs = Vec::new();
+        for (teachers, entries) in groups {
+            let teachers: Vec<String> = teachers.into_iter().map(str::to_owned).collect();
+            let (early, recent): (Vec<_>, Vec<_>) = entries.iter().partition(|entry| entry.early());
+            let answers = rows(if recent.is_empty() { &early } else { &recent });
+            if !recent.is_empty() {
+                briefs.push(ReviewBrief {
+                    teachers: teachers.clone(),
+                    people: by_year(recent.iter().map(|entry| entry.years(entry.people))),
+                    rows: BRIEF_ROWS
+                        .iter()
+                        .filter_map(|wanted| answers.iter().find(|row| row.row == *wanted).cloned())
                         .collect(),
-                }
-            })
-            .collect();
-        Counted { people, leaders }
+                });
+            }
+            let first = |row: TagRow| Some((row.row, row.tags.into_iter().next()?.tag));
+            leaders.push(Leaders {
+                teachers,
+                answers: answers.into_iter().filter_map(first).collect(),
+            });
+        }
+        briefs
+            .sort_by_key(|brief| std::cmp::Reverse(brief.people.first().and_then(|new| new.year)));
+        Counted { people, leaders, briefs }
     }
 }
 
+/// One teacher or group, and the answer most people gave on each row.
 pub(crate) struct Leaders {
-    pub(crate) teachers: String,
-    /// The most given answer of each row.
+    pub(crate) teachers: Vec<String>,
     pub(crate) answers: BTreeMap<String, String>,
 }
 

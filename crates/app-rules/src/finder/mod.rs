@@ -261,7 +261,10 @@ pub fn page(
         .skip(offset)
         .take(request.limit as usize)
         .map(|m| FinderRowView {
-            reviews: reviews.map_or_else(Vec::new, |file| catalog.reviews(file, m.course)),
+            reviews: reviews
+                .zip(m.course.subject.as_ref())
+                .map(|(file, subject)| file.briefs(subject, &m.course.reviewed_as))
+                .unwrap_or_default(),
             ..personal.row(m.course, m.matched)
         })
         .collect();

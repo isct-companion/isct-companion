@@ -1,7 +1,6 @@
 //! One year's catalog prepared for searching, and its departments as a search
 //! names them.
 use crate::finder::matching::{undotted, IndexedCourse};
-use crate::reviews::{ReviewBrief, ReviewFile};
 use crate::rooms::Rooms;
 use crate::school::departments::SyllabusDepartment;
 use crate::school::subjects::SubjectIndex;
@@ -179,17 +178,5 @@ impl FinderCatalog {
                 .chain(more.iter().copied())
                 .any(|text| text.contains(word))
         })
-    }
-
-    /// What `file` says of the teachers of one class.
-    pub(crate) fn reviews(&self, file: &ReviewFile, class: &IndexedCourse) -> Vec<ReviewBrief> {
-        let Some(subject) = &class.subject else {
-            return Vec::new();
-        };
-        let teachers: Vec<String> = array(&class.course, "instructors")
-            .iter()
-            .filter_map(|name| Some(name.get("ja")?.as_str()?.to_owned()))
-            .collect();
-        file.briefs(subject, &teachers)
     }
 }

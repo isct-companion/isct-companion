@@ -93,7 +93,7 @@ pub fn page(sources: Sources<'_>, filter: &BrowseFilter, offset: u32, limit: u32
                         .is_some_and(|given| given == answer)
                 })
             })
-            .map(|teacher| teacher.teachers.clone())
+            .map(|teacher| teacher.teachers.join("・"))
             .collect();
         if !filter.tags.is_empty() && matched.is_empty() {
             continue;

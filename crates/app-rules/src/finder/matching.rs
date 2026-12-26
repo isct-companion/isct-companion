@@ -26,6 +26,8 @@ pub(crate) struct IndexedCourse {
     /// The subject its code belongs to.
     pub(crate) subject: Option<String>,
     teachers: Vec<String>,
+    /// Its teachers' Japanese names, by which reviews name them.
+    pub(crate) reviewed_as: Vec<String>,
     /// Every way to write its rooms (`Rooms::spellings`).
     rooms: Vec<String>,
 }
@@ -45,6 +47,11 @@ impl IndexedCourse {
         let teachers = array(&course, "instructors")
             .iter()
             .flat_map(|name| ["ja", "en"].map(|lang| searchable(text(name, lang))))
+            .filter(|name| !name.is_empty())
+            .collect();
+        let reviewed_as = array(&course, "instructors")
+            .iter()
+            .map(|name| text(name, "ja").to_owned())
             .filter(|name| !name.is_empty())
             .collect();
         let spellings = array(&course, "schedule")
@@ -81,6 +88,7 @@ impl IndexedCourse {
             haystack,
             names,
             teachers,
+            reviewed_as,
             rooms: spellings,
         }
     }
