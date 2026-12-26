@@ -25,6 +25,7 @@ use super::super::{
 use super::PlanEngine;
 #[cfg(feature = "agent")]
 use super::{ReadRefused, ReadRequest};
+use app_infra::lock::Guarded;
 #[cfg(not(feature = "demo"))]
 use app_infra::vault::test_support::MemoryVault;
 use app_infra::vault::test_support::NoVault;
@@ -1272,6 +1273,30 @@ async fn wait_idle_waits_for_a_commit_in_progress() {
     assert!(engine.wait_idle(std::time::Duration::from_millis(30)).await);
     // Nothing of the old generation enters afterwards.
     assert!(writer.enter().is_none());
+}
+
+/// Shells repeat what they reported before (every window focus, a resume
+/// after the start); each evaluation reads the store, so only a change of
+/// presence asks for one.
+#[test]
+fn a_repeated_presence_hint_does_not_evaluate_again() {
+    let (engine, _store) = engine("repeated-presence");
+    // The driver takes the start's evaluation.
+    assert!(std::mem::take(&mut engine.0.state.guard().evaluate));
+    for (hint, evaluates) in [
+        (Hint::Foreground, false),
+        (Hint::Resume, false),
+        (Hint::Background, true),
+        (Hint::Background, false),
+        (Hint::Suspend, true),
+        (Hint::Suspend, false),
+        (Hint::Resume, true),
+        (Hint::Foreground, true),
+    ] {
+        engine.hint(hint.clone());
+        let asked = std::mem::take(&mut engine.0.state.guard().evaluate);
+        assert_eq!(asked, evaluates, "{hint:?}");
+    }
 }
 
 #[test]

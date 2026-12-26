@@ -8,7 +8,7 @@ use crate::engine::Lease;
 use crate::school::{CommitTo, KeyEnd, Landed, Unlanded};
 use app_local::{
     ingest::subscriptions::{
-        self, stored_rows, AcademicCalendar, ClassSchedules, CourseManifest, Departments,
+        self, has_stored_rows, AcademicCalendar, ClassSchedules, CourseManifest, Departments,
         ImportantDates, PublishedExamFeed, SubjectRegistry, SubscriptionError,
     },
     store::{
@@ -386,7 +386,7 @@ async fn read_scope(
     let key = lease.key.clone();
     let kind_owned = kind.to_string();
     let stored = tokio::task::spawn_blocking(move || {
-        store.write(None, |transaction| StoredFile::read(transaction, &key, &kind_owned, scope))
+        store.read(|connection| StoredFile::read(connection, &key, &kind_owned, scope))
     })
     .await
     .map_err(|error| ReferenceError::Stopped(error.to_string()))??;
@@ -496,7 +496,7 @@ async fn read_file(
         let encoded = next.encode();
         let kind_owned = kind.to_string();
         let landed = lease.land(target(None), move |transaction, run| {
-            if next.rows > 0 && stored_rows(transaction, &kind_owned, scope)? == 0 {
+            if next.rows > 0 && !has_stored_rows(transaction, &kind_owned, scope)? {
                 return Err(ReferenceError::Storage(
                     "Stored reference rows disappeared during the refresh.".into(),
                 ));
@@ -546,8 +546,8 @@ async fn read_file(
 /// What is stored for one reference key when a read starts.
 struct StoredFile {
     state: Option<KeyState>,
-    /// Live rows the file published.
-    rows: usize,
+    /// Whether live rows the file published are stored.
+    has_rows: bool,
     /// For a course catalog, the stored copy of each of its files.
     files: KnownCourseFiles,
 }
@@ -561,7 +561,7 @@ impl StoredFile {
     ) -> Result<Self, DataError> {
         Ok(Self {
             state: sync_state::get(connection, key)?,
-            rows: stored_rows(connection, kind, scope)?,
+            has_rows: has_stored_rows(connection, kind, scope)?,
             files: match (kind, scope.year()) {
                 (COURSES_KIND, Some(year)) => {
                     app_local::store::known_course_files(connection, year)?
@@ -580,7 +580,7 @@ impl StoredFile {
             .as_deref()
             .and_then(Validator::parse)
             .filter(|validator| {
-                validator.index_url == index_url && (validator.rows == 0 || self.rows > 0)
+                validator.index_url == index_url && (validator.rows == 0 || self.has_rows)
             })
     }
 }

@@ -45,13 +45,18 @@
 //! - Looks: the sites' looks (`set_look`) are user scripts at document start
 //!   in each main view's content controller, which WebKit gives the view's
 //!   popups too, so they run before the page's own scripts and first paint.
+//! - Sound: no page starts any before the person acts, popups included
+//!   (`configuration`).
 //!
 //! WebKit caches which delegate methods exist when a delegate is set, so each
 //! shim also answers `respondsToSelector:` for wry's methods and forwards them.
 
+mod configuration;
 mod dialogs;
 mod view_input;
 
+use configuration::debug_assert_quiet;
+pub(crate) use configuration::{configuration, school_store};
 pub(crate) use dialogs::end_file_panels;
 use dialogs::{Dialog, Reply};
 use view_input::{ask_menu_first, key_equivalent, stay_out_while_hidden};
@@ -1220,6 +1225,7 @@ fn open_popup(
     let web_view: Retained<PopupWebView> =
         unsafe { msg_send![super(web_view), initWithFrame: frame, configuration: configuration] };
     let web_view = Retained::into_super(web_view);
+    debug_assert_quiet(&web_view);
     unsafe { web_view.setPageZoom(opener.pageZoom()) };
     let ui = SchoolUiDelegate::new(mtm, None, host.clone(), id);
     let navigation = SchoolNavigationDelegate::new(mtm, None, host.clone(), id, &web_view);
@@ -1366,6 +1372,7 @@ pub(crate) unsafe fn install(
 ) -> Option<DelegateHandle> {
     let mtm = MainThreadMarker::new()?;
     let web_view = unsafe { (web_view as *const WKWebView).as_ref() }?;
+    debug_assert_quiet(web_view);
     stay_out_while_hidden(web_view);
     ask_menu_first(web_view);
     let views = if apart { &SIGN_IN_VIEWS } else { &MAIN_VIEWS };

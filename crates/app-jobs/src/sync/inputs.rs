@@ -42,7 +42,7 @@ impl SyncJob {
     }
 }
 
-/// Every stored fact one evaluation needs, from one transaction.
+/// Every stored fact one evaluation needs, from one snapshot.
 fn load_inputs(
     store: &DataStore,
     auth: &SchoolAuthService,
@@ -57,20 +57,20 @@ fn load_inputs(
     let tokyo_configured = auth.configured(SchoolAuthProfile::TokyoTech);
     let followed = reference::followed(&workspace);
     let subscriptions = reference::subscriptions(&workspace);
-    store.write(None, |transaction| {
-        let states = sync_state::list(transaction, None)?
+    store.read(|connection| {
+        let states = sync_state::list(connection, None)?
             .into_iter()
             .filter_map(|state| {
                 let dataset = Dataset::parse(&state.dataset)?;
                 Some((Key::new(dataset, state.key.clone()), state))
             })
             .collect();
-        let courses = app_local::ingest::lms::stored_courses(transaction)
+        let courses = app_local::ingest::lms::stored_courses(connection)
             .map_err(|error| DataError::Storage(error.to_string()))?;
         let mut references = Vec::new();
         for (kind, scope) in followed {
             let key = reference::reference_key(&kind, scope);
-            let (due, stale_at) = references::reference_due(transaction, &key, &kind, scope, now)?;
+            let (due, stale_at) = references::reference_due(connection, &key, &kind, scope, now)?;
             references.push(ReferenceWatch { key, due, stale_at });
         }
         Ok(Inputs {

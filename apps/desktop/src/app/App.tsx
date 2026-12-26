@@ -1,4 +1,4 @@
-import { clearZoom } from "../components/timetable/course-zoom";
+import { zoomArmed } from "../components/timetable/course-zoom";
 import { refresh, syncAvailable } from "../platform/sync-intents";
 import { WorkspaceDialogs } from "./WorkspaceDialogs";
 import { AppRail, railPagesFor } from "./AppRail";
@@ -6,7 +6,7 @@ import { useOpenHint } from "./useOpenHint";
 import { useShellRoutes } from "./useShellRoutes";
 import { useWidgetRoutes } from "./useWidgetRoutes";
 import { useSync } from "../store/sync";
-import { useAnimatedNavigate } from "./navigation";
+import { usePageNavigate } from "./navigation";
 import { SchoolStatusDot } from "./SchoolStatus";
 import { useCoreLifecycle } from "./useCoreLifecycle";
 import { useWorkspaceRuntime } from "./useWorkspaceRuntime";
@@ -102,7 +102,7 @@ export function WorkspaceApp() {
   const [lectureRailHovered, setLectureRailHovered] = useState(false);
   // Today's "All assignments" asks Lecture Desk for the quarter's list.
   const [assignmentsRequest, setAssignmentsRequest] = useState<number>();
-  const navigate = useAnimatedNavigate();
+  const navigate = usePageNavigate();
   const openAccounts = () => void navigate(paths.settings("accounts"));
   useWidgetRoutes(storeReady, navigate, setAssignmentsRequest);
   const routes = useShellRoutes(navigate, sourceData?.courses);
@@ -230,13 +230,10 @@ export function WorkspaceApp() {
     context?: Omit<CourseEntry, "courseId" | "request">,
   ) => {
     const { assignmentId, ...timing } = context ?? {};
-    // Within Lecture Desk only the course pane enters (LectureDesk); the
-    // list beside it stays still, and no zoom pairs with the new course.
-    const within = page === "lectures";
-    if (within) clearZoom();
     void navigate(paths.lectures(courseId, assignmentId), {
       state: { lectureRequest: Date.now(), lectureContext: timing },
-      ...(within && { viewTransition: false }),
+      // Within Lecture Desk only the course pane enters (LectureDesk).
+      viewTransition: page !== "lectures" && zoomArmed(),
     });
   };
   const openPastExams = desktopBridge?.examShare
@@ -248,7 +245,6 @@ export function WorkspaceApp() {
   const openExam = (key: string, term: string) => {
     void navigate(paths.exam(key, term), {
       state: { lectureRequest: Date.now() },
-      ...(page === "lectures" && { viewTransition: false }),
     });
   };
   // Refresh buttons ask Core for a scope; progress and failures arrive in
@@ -432,6 +428,7 @@ export function WorkspaceApp() {
         />
       </AppRail>
       <main
+        data-page-enters={routes.pageEnters || undefined}
         className={`workspaceMain${page === "home" ? " homeMain" : page === "timetable" ? " timetableMain" : page === "lectures" ? " lecturesMain" : page === "web" ? " webMain" : page === "settings" ? " settingsMain" : page === "about" ? " aboutMain" : ""}`}
       >
         {keep("lectures", lecturesPage)}

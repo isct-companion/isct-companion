@@ -13,7 +13,7 @@ pub use feeds::{
     AcademicCalendar, ClassSchedules, Departments, ExamFeedKind, ImportantDates, PublishedExamFeed,
     SubjectRegistry,
 };
-pub use stored::stored_rows;
+pub use stored::has_stored_rows;
 
 use crate::store::DataError;
 use app_rules::error::{Coded, ErrorCode as C};
