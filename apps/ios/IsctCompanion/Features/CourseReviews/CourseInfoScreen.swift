@@ -2,7 +2,7 @@ import SwiftUI
 
 /// The 授業情報 tab's two halves.
 enum CourseInfoSection: Hashable, CaseIterable {
-    case reviews, pastExams
+    case pastExams, reviews
 
     var label: String {
         switch self {
@@ -12,10 +12,10 @@ enum CourseInfoSection: Hashable, CaseIterable {
     }
 }
 
-/// 授業情報: course reviews and past exams, switched at the top. Each half
+/// 授業情報: past exams and course reviews, switched at the top. Each half
 /// keeps its own page; the switch picks which one shows.
 struct CourseInfoScreen: View {
-    @State private var section = CourseInfoSection.reviews
+    @State private var section = CourseInfoSection.pastExams
 
     var body: some View {
         switch section {
@@ -26,7 +26,7 @@ struct CourseInfoScreen: View {
 }
 
 /// The tab's title at the content's gutter, as the other tabs draw theirs,
-/// with the Reviews / Past exams switch under it and the half's content
+/// with the Past exams / Reviews switch under it and the half's content
 /// below.
 struct CourseInfoPage<Content: View, Trailing: View>: View {
     @Binding var section: CourseInfoSection

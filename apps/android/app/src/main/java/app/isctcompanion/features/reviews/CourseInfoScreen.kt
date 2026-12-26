@@ -58,15 +58,15 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private enum class CourseInfoPart(val key: String) {
-    Reviews("courseInfo.reviews"),
     PastExams("courseInfo.pastExams"),
+    Reviews("courseInfo.reviews"),
 }
 
-/** The Course Info tab: course reviews, or the past-exams pages as they are,
+/** The Course Info tab: the past-exams pages as they are, or course reviews,
  * behind one switch at the top. */
 @Composable
 fun CourseInfoScreen() {
-    var part by rememberSaveable { mutableStateOf(CourseInfoPart.Reviews) }
+    var part by rememberSaveable { mutableStateOf(CourseInfoPart.PastExams) }
     val switch: @Composable () -> Unit = { CourseInfoSwitch(part) { part = it } }
     when (part) {
         CourseInfoPart.Reviews -> ReviewsScreen(switch)

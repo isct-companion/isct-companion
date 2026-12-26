@@ -61,12 +61,12 @@ type Pane =
 export function CourseReviews({
   active,
   courseId,
-  heading,
+  viewSwitch,
 }: {
   active: boolean;
   /** A course opened from its course page; its subject opens at once. */
   courseId?: string;
-  heading: ReactNode;
+  viewSwitch: ReactNode;
 }) {
   const navigate = useNavigate();
   const identity = useIdentityStatus(active);
@@ -83,10 +83,13 @@ export function CourseReviews({
   const openSettings = () => void navigate(paths.settings("identity"));
   const chrome = {
     head: (
-      <TitleRow nav className="examTitleRow">
-        {heading}
-        <span className="titleRowSpacer" />
-      </TitleRow>
+      <>
+        <TitleRow nav className="examTitleRow">
+          <h1>{t("courseInfo.title")}</h1>
+          <span className="titleRowSpacer" />
+        </TitleRow>
+        {viewSwitch}
+      </>
     ),
     foot: (
       <footer className="examFooter">

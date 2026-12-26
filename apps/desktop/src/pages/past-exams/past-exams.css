@@ -8,9 +8,6 @@
 .pastExams {
   min-height: 0;
 }
-.pastExamsTitle .uiSegments {
-  margin-inline-end: auto;
-}
 .examAccount {
   max-width: 260px;
   overflow: hidden;
@@ -532,6 +529,19 @@ ol.examUploadFiles {
 .examColumn > .examPane {
   flex: 1;
   height: auto;
+}
+/* Past exams or reviews: the page's first choice, as wide as its list. */
+.courseInfoSwitch {
+  align-self: stretch;
+  margin: var(--space-3) var(--space-5) 0;
+}
+.pastExams > .courseInfoSwitch {
+  display: flex;
+  width: min(100%, 320px);
+  margin-inline: auto;
+}
+.courseInfoSwitch > .uiSegment {
+  flex: 1;
 }
 .examTabs {
   align-self: flex-start;
