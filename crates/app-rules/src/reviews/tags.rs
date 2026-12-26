@@ -88,12 +88,14 @@ pub(crate) fn tag_order(id: &str) -> usize {
         .unwrap_or(usize::MAX)
 }
 
+/// The answers of a row, which the form offers or others gave.
+pub(crate) fn of_row(row: &str) -> impl Iterator<Item = &'static Tag> + '_ {
+    table().tags.iter().filter(move |tag| tag.row == row)
+}
+
 /// The answers the form offers on a row.
 pub(crate) fn offered(row: &str) -> impl Iterator<Item = &'static Tag> + '_ {
-    table()
-        .tags
-        .iter()
-        .filter(move |tag| tag.row == row && tag.form)
+    of_row(row).filter(|tag| tag.form)
 }
 
 /// The question and the answer a filter asks for.

@@ -30,6 +30,9 @@ object IsctTokens {
   val colorOk = Color(0xff24733f)
   val colorOkSoft = Color(0xffe1f3e7)
   val colorPaper = Color(0xffffffff)
+  val colorSideLeft = Color(0xfff0a5a4)
+  val colorSideMiddle = Color(0xffdbdbd8)
+  val colorSideRight = Color(0xff9bc4ee)
   val colorSurface = Color(0xffffffff)
   val colorSurface2 = Color(0xfff7f7f4)
   val colorSurface3 = Color(0xffeeeeea)
@@ -48,6 +51,8 @@ object IsctTokens {
   val courseTintFill = 0.22
   val courseTintInk = 0.4
   val courseTintSoft = 0.1
+  val heatHigh = 0.45
+  val heatLow = 0.08
   val heroChroma = 0.022
   val heroFade = 0.45
   val heroLightness = 0.965

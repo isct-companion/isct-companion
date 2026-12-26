@@ -1,5 +1,6 @@
 package app.isctcompanion.features.reviews
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -7,17 +8,21 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.LocalTextStyle
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import app.isctcompanion.core.OpposedRow
 import app.isctcompanion.core.ReviewPeriod
 import app.isctcompanion.core.TagCount
 import app.isctcompanion.core.TagDetail
+import app.isctcompanion.core.TagGroup
 import app.isctcompanion.design.Card
 import app.isctcompanion.design.Tag
 import app.isctcompanion.design.Theme
+import app.isctcompanion.design.heat
 import app.isctcompanion.design.t
 import app.isctcompanion.design.tabular
 import app.isctcompanion.features.pastexams.wire
@@ -31,8 +36,9 @@ internal fun PeriodCard(period: ReviewPeriod) {
             Modifier.fillMaxWidth().padding(horizontal = Theme.rowX, vertical = Theme.rowY),
             verticalArrangement = Arrangement.spacedBy(Theme.space5),
         ) {
-            period.rows.forEach { row -> AnswerRow(row.row, row.tags) }
+            period.opposed.forEach { Opposed(it) }
             period.grades?.let { Grades(it, warns = !period.few) }
+            period.groups.forEach { Answers(it) }
         }
     }
 }
@@ -41,30 +47,55 @@ internal fun PeriodCard(period: ReviewPeriod) {
 @Composable
 internal fun FewTag() = Tag(t("courseReviews.few"), color = Theme.colors.warn, soft = Theme.colors.warnSoft)
 
-/** One question's answers side by side, each with its people. */
+/** A question's two answers above the ends of their bar; one no one gave is
+ * muted. */
+@Composable
+private fun Opposed(row: OpposedRow) {
+    Column(verticalArrangement = Arrangement.spacedBy(Theme.space1)) {
+        Row(Modifier.fillMaxWidth().clearAndSetSemantics {}, horizontalArrangement = Arrangement.SpaceBetween) {
+            listOf(row.left, row.right).forEach {
+                Text(
+                    ReviewLabels.tag(it.tag),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (it.count > 0u) Theme.colors.ink else Theme.colors.muted,
+                )
+            }
+        }
+        OpposedBar(row)
+    }
+}
+
+/** A group's answers, most given first. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun AnswerRow(row: String, tags: List<TagCount>) {
+private fun Answers(group: TagGroup) {
     Column(verticalArrangement = Arrangement.spacedBy(Theme.space2)) {
-        Text(ReviewLabels.row(row), style = MaterialTheme.typography.bodySmall, color = Theme.colors.muted)
+        Text(ReviewLabels.group(group.group), style = MaterialTheme.typography.bodySmall, color = Theme.colors.muted)
         FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(Theme.space6),
-            verticalArrangement = Arrangement.spacedBy(Theme.space2),
+            horizontalArrangement = Arrangement.spacedBy(Theme.space3),
+            verticalArrangement = Arrangement.spacedBy(Theme.space3),
         ) {
-            tags.forEach { Answer(it) }
+            group.tags.forEach { Answer(it) }
         }
     }
 }
 
-/** An answer with how many gave it, and what was said more of it. */
+/** An answer with how many gave it, darker the more of the people did, and
+ * what was said more of it. */
 @Composable
 private fun Answer(tag: TagCount) {
-    Column(verticalArrangement = Arrangement.spacedBy(Theme.space1)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(Theme.space2)) {
-            Text(ReviewLabels.tag(tag.tag), color = Theme.colors.ink)
-            Text(tag.count.toString(), style = LocalTextStyle.current.tabular(), color = Theme.colors.muted)
+    Column(
+        Modifier
+            .background(heat(Theme.colors.muted, tag.share), RoundedCornerShape(Theme.radiusChip))
+            .padding(horizontal = Theme.space4, vertical = Theme.space2),
+    ) {
+        Text(
+            "${ReviewLabels.tag(tag.tag)} ${tag.count}",
+            style = MaterialTheme.typography.bodyMedium.tabular(), color = Theme.colors.ink,
+        )
+        tag.details.forEach {
+            Text(detail(it), style = MaterialTheme.typography.bodySmall, color = Theme.colors.ink)
         }
-        tag.details.forEach { Note(detail(it)) }
     }
 }
 

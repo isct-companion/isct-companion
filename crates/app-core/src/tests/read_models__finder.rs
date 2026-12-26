@@ -480,3 +480,35 @@ fn isct_data_the_listed_departments_are_the_study_guides() {
         );
     }
 }
+
+/// An exact name leads, then one that starts with the typed words; a word the
+/// catalog has nowhere is read as the Japanese or Latin one it was meant for,
+/// and one it has is left alone.
+#[test]
+fn a_typed_name_finds_the_closest_course_however_it_is_spelt() {
+    // 応用微分積分 and 確率論基礎 in 2Q; プログラミング第一 (MCS) and
+    // オブジェクト指向プログラミング (CSC) in 3Q.
+    let offerings = ["202602372", "202602380", "202602384", "202602431"].map(science);
+    let workspace = json!({});
+    let found = |input: &str| -> Vec<String> {
+        let term = |quarter: u8| {
+            let request = json!({
+                "year": 2026, "term": format!("2026-{quarter}Q"),
+                "input": input, "includeIneligible": true,
+            });
+            let page = finder(&workspace, &offerings, serde_json::from_value(request).unwrap());
+            page.rows
+                .iter()
+                .map(|row| text(&row.course, "code").to_owned())
+                .collect::<Vec<_>>()
+        };
+        (1..=4).flat_map(term).collect()
+    };
+    assert_eq!(found("プログラミング"), ["MCS.T224", "CSC.T273"]);
+    assert_eq!(found("微积分"), found("微分積分"));
+    assert_eq!(found("概率"), found("確率"));
+    assert_eq!(found("probabilty"), found("probability"));
+    assert_eq!(found("mcst212"), ["MCS.T212"]);
+    assert!(!found("確率").is_empty() && !found("微分積分").is_empty());
+    assert!(found("zzzzzz").is_empty());
+}

@@ -2,9 +2,11 @@
 //! share, which questions a draft is asked, the pages built from the review
 //! file, and the person's own courses as subjects. Fetching, sending and the
 //! anonymous identity are `app-core`'s.
+mod counts;
 mod courses;
 mod file;
 mod form;
+mod layout;
 mod model;
 pub(crate) mod tags;
 
@@ -26,11 +28,15 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         LengthUnit::decl(cfg),
         TagDetail::decl(cfg),
         TagCount::decl(cfg),
+        Segment::decl(cfg),
+        OpposedRow::decl(cfg),
+        TagGroup::decl(cfg),
         TagRow::decl(cfg),
         GradeBand::decl(cfg),
         GradeBands::decl(cfg),
         ReviewPeriod::decl(cfg),
         PeriodText::decl(cfg),
+        ComparedTeacher::decl(cfg),
         TeacherBlock::decl(cfg),
         SubjectReviews::decl(cfg),
         ReviewBrief::decl(cfg),

@@ -164,7 +164,7 @@ const composeTransforms = [
 // Phones take fonts, type sizes, shadows and easing curves from the
 // platform (system text styles, springs).
 const mobileToken = (token) =>
-  group("color", "radius", "space", "course", "hero", "motion", "map")(token) &&
+  group("color", "radius", "space", "course", "hero", "motion", "map", "heat")(token) &&
   token.$type !== "cubicBezier";
 
 // Background themes (tokens/theme.json) replace only the neutrals; the
@@ -335,6 +335,7 @@ async function build(out) {
     tokens("course.json"),
     tokens("shape.json"),
     tokens("motion.json"),
+    tokens("heat.json"),
   ];
   const runs = [
     new StyleDictionary({
@@ -359,6 +360,7 @@ async function build(out) {
                   "workspace",
                   "hero",
                   "motion",
+                  "heat",
                 )(token) &&
                   !isGesture(token)) ||
                 isTint(token) ||

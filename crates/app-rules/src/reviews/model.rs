@@ -66,11 +66,47 @@ pub enum TagDetail {
 pub struct TagCount {
     pub tag: String,
     pub count: u32,
+    /// The part of the people who said it, 0 to 1: how strongly it is shaded.
+    pub share: f32,
     pub details: Vec<TagDetail>,
 }
 
-/// One question of the form, as a line of the course page. Opposite answers
-/// stand side by side; nothing is concluded for the reader.
+/// One part of a bar, its place given from 0 to 1 of the bar's width.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[cfg_attr(feature = "ts", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub struct Segment {
+    pub tag: String,
+    pub count: u32,
+    pub start: f32,
+    pub length: f32,
+}
+
+/// A question with opposite answers, as a bar with two sides around its
+/// middle. A side no one chose has the length 0; nothing is concluded for the
+/// reader.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[cfg_attr(feature = "ts", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub struct OpposedRow {
+    pub row: String,
+    pub left: Segment,
+    /// The answer in between, where someone gave it.
+    pub middle: Option<Segment>,
+    pub right: Segment,
+}
+
+/// Answers without an opposite, most given first:
+/// `courseReviews.group.<group>`.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[cfg_attr(feature = "ts", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub struct TagGroup {
+    pub group: String,
+    pub tags: Vec<TagCount>,
+}
+
+/// The answers to one question of the form.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
 #[serde(rename_all = "camelCase")]
@@ -86,6 +122,8 @@ pub struct GradeBand {
     /// `fail`, `60`, `70`, `80` or `90`: `courseReviews.band.<band>`.
     pub band: String,
     pub count: u32,
+    /// The part of the marks in it, 0 to 1: its shade or its column's height.
+    pub share: f32,
 }
 
 /// Self-reported grades of one teacher, or of teachers who taught together.
@@ -114,7 +152,8 @@ pub struct ReviewPeriod {
     pub people: u32,
     /// Few people answered: say it may not be accurate.
     pub few: bool,
-    pub rows: Vec<TagRow>,
+    pub opposed: Vec<OpposedRow>,
+    pub groups: Vec<TagGroup>,
     pub grades: Option<GradeBands>,
     /// The reviews with a text, newest year first.
     pub texts: Vec<PeriodText>,
@@ -129,6 +168,19 @@ pub struct PeriodText {
     pub year: Option<u16>,
 }
 
+/// One teacher's line of the comparison: their recent years together, or 2021
+/// and before where there is nothing later, which is then said.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[cfg_attr(feature = "ts", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub struct ComparedTeacher {
+    pub people: u32,
+    pub early: bool,
+    pub recommend: Option<OpposedRow>,
+    /// Empty where no one gave a mark.
+    pub bands: Vec<GradeBand>,
+}
+
 /// One teacher, or teachers who taught together where no one was singled
 /// out. Counts of two blocks are never added.
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -140,6 +192,7 @@ pub struct TeacherBlock {
     /// Shares a teacher with the class the page was opened from; such blocks
     /// come first.
     pub this_class: bool,
+    pub compared: ComparedTeacher,
     /// The later years together where there are several, each of them, then
     /// 2021 and before. Never empty.
     pub periods: Vec<ReviewPeriod>,

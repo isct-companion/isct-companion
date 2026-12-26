@@ -1,9 +1,8 @@
 import IsctCore
 import SwiftUI
 
-/// What was said of one teacher or group over some years. Both are picked
-/// above it, so nothing below has to say whose or when; `comments` stand
-/// under the counts.
+/// A subject's teachers compared, then what was said of the one picked over
+/// some years; `comments` stand under it.
 struct ReviewTeacherSections<Comments: View>: View {
     let blocks: [TeacherBlock]
     @ViewBuilder let comments: (ReviewPeriod) -> Comments
@@ -13,41 +12,21 @@ struct ReviewTeacherSections<Comments: View>: View {
     var body: some View {
         if let block = blocks.first(where: { ReviewLabels.title($0) == teacher }) ?? blocks.first,
             let period = block.periods.first(where: { ReviewLabels.period($0) == years }) ?? block.periods.first {
+            if blocks.count > 1 {
+                ReviewTeacherTable(blocks: blocks, picked: ReviewLabels.title(block)) { name in
+                    teacher = name
+                    years = ""
+                }
+            }
             Section {
-                teacherPicker(block)
+                Text(ReviewLabels.title(block)).font(.section).foregroundStyle(Theme.ink)
                 yearPicker(block, period)
                 if period.few { ReviewFewLabel() }
-            }
-            Section {
-                ForEach(period.rows, id: \.row) { row in
-                    answers(row)
-                }
-                if let grades = period.grades {
-                    ReviewGradeChart(grades: grades, warns: !period.few)
-                }
+                if !period.opposed.isEmpty { opposed(period.opposed) }
+                if let grades = period.grades { marks(grades, warns: !period.few) }
+                ForEach(period.groups, id: \.group) { answers($0) }
             }
             comments(period)
-        }
-    }
-
-    /// One teacher is a line; several are a menu, however many they are.
-    @ViewBuilder
-    private func teacherPicker(_ shown: TeacherBlock) -> some View {
-        if blocks.count == 1 {
-            Text(ReviewLabels.title(shown)).font(.section).foregroundStyle(Theme.ink)
-        } else {
-            Picker(t("courseReviews.teachers"), selection: Binding {
-                ReviewLabels.title(shown)
-            } set: { name in
-                teacher = name
-                years = ""
-            }) {
-                ForEach(blocks, id: \.teachers) { block in
-                    Text(verbatim: "\(ReviewLabels.title(block)) · \(block.periods.first?.people ?? 0)")
-                        .tag(ReviewLabels.title(block))
-                }
-            }
-            .pickerStyle(.menu)
         }
     }
 
@@ -68,28 +47,143 @@ struct ReviewTeacherSections<Comments: View>: View {
         }
     }
 
-    private func answers(_ row: TagRow) -> some View {
-        VStack(alignment: .leading, spacing: Theme.space2) {
-            Text(ReviewLabels.row(row.row)).font(.footnote).foregroundStyle(Theme.muted)
-            FlowLayout(spacing: Theme.space5) {
-                ForEach(row.tags, id: \.tag) { answer($0) }
+    /// The opposed questions share the centre line; the two answers stand
+    /// above the ends of their bar.
+    private func opposed(_ rows: [OpposedRow]) -> some View {
+        VStack(spacing: Theme.space5) {
+            ForEach(rows, id: \.row) { row in
+                VStack(spacing: Theme.space2) {
+                    HStack {
+                        side(row.left)
+                        Spacer()
+                        side(row.right)
+                    }
+                    .font(.footnote)
+                    .accessibilityHidden(true)
+                    ReviewOpposedBar(row: row)
+                }
+            }
+        }
+        .padding(.vertical, Theme.space2)
+    }
+
+    private func side(_ part: Segment) -> some View {
+        Text(ReviewLabels.tag(part.tag)).foregroundStyle(part.count > 0 ? Theme.ink : Theme.muted)
+    }
+
+    private func marks(_ grades: GradeBands, warns: Bool) -> some View {
+        VStack(alignment: .leading, spacing: Theme.space3) {
+            Text(t("courseReviews.grades")).font(.footnote).foregroundStyle(Theme.muted)
+            if grades.few && warns { ReviewFewLabel() }
+            if grades.bands.contains(where: { $0.count > 0 }) { ReviewGradeColumns(bands: grades.bands) }
+            if grades.passed > 0 {
+                Text(t("courseReviews.passed", ["count": Int(grades.passed)])).font(.footnote).foregroundStyle(Theme.muted)
             }
         }
         .padding(.vertical, Theme.space1)
     }
 
-    /// An answer with how many gave it, and what they said more exactly.
-    private func answer(_ tag: TagCount) -> some View {
-        VStack(alignment: .leading, spacing: Theme.space1) {
-            HStack(spacing: Theme.space2) {
-                Text(ReviewLabels.tag(tag.tag)).foregroundStyle(Theme.ink)
-                Text(verbatim: String(tag.count)).monospacedDigit().foregroundStyle(Theme.muted)
-            }
-            ForEach(Array(tag.details.enumerated()), id: \.offset) { _, detail in
-                Text(ReviewLabels.detail(detail)).font(.footnote).foregroundStyle(Theme.muted)
+    private func answers(_ group: TagGroup) -> some View {
+        VStack(alignment: .leading, spacing: Theme.space3) {
+            Text(ReviewLabels.group(group.group)).font(.footnote).foregroundStyle(Theme.muted)
+            FlowLayout(spacing: Theme.space3) {
+                ForEach(group.tags, id: \.tag) { answer($0) }
             }
         }
+        .padding(.vertical, Theme.space1)
+    }
+
+    /// An answer with how many gave it, darker the more of the people did,
+    /// and what they said more exactly.
+    private func answer(_ tag: TagCount) -> some View {
+        VStack(alignment: .leading, spacing: Theme.space1) {
+            Text(verbatim: "\(ReviewLabels.tag(tag.tag)) \(tag.count)").font(.subheadline.monospacedDigit())
+            ForEach(Array(tag.details.enumerated()), id: \.offset) { _, detail in
+                Text(ReviewLabels.detail(detail)).font(.footnote)
+            }
+        }
+        .foregroundStyle(Theme.ink)
+        .padding(.horizontal, Theme.space4)
+        .padding(.vertical, Theme.space2)
+        .background(Theme.heat(Theme.muted, tag.share),
+                    in: RoundedRectangle(cornerRadius: Theme.radiusChip, style: .continuous))
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// The teachers one under another, so what was said of them is read down the
+/// columns; a tap picks one.
+private struct ReviewTeacherTable: View {
+    let blocks: [TeacherBlock]
+    let picked: String
+    let pick: (String) -> Void
+    @State private var open = false
+
+    /// Teachers shown before the rest is unfolded.
+    private static let shown = 5
+
+    var body: some View {
+        Section {
+            head
+            ForEach(open ? blocks : Array(blocks.prefix(Self.shown)), id: \.teachers) { block in
+                let name = ReviewLabels.title(block)
+                Button { pick(name) } label: { row(block, name) }
+                    .buttonStyle(.plain)
+                    .listRowBackground(name == picked ? Theme.accentSoft : Theme.surface)
+                    .accessibilityAddTraits(name == picked ? .isSelected : [])
+            }
+            if blocks.count > Self.shown {
+                Button(open ? t("common.showLess") : t("common.countMore", ["count": blocks.count - Self.shown])) {
+                    withAnimation(.smooth(duration: Theme.motionBase)) { open.toggle() }
+                }
+                .font(.footnote)
+            }
+        }
+    }
+
+    /// Names the two columns.
+    private var head: some View {
+        HStack(spacing: Theme.space6) {
+            HStack {
+                if let row = blocks.compactMap(\.compared.recommend).first {
+                    Text(ReviewLabels.tag(row.left.tag))
+                    Spacer()
+                    Text(ReviewLabels.tag(row.right.tag))
+                }
+            }
+            .font(.caption2)
+            .foregroundStyle(Theme.muted)
+            .frame(maxWidth: .infinity)
+            ReviewGradeHead(bands: blocks.map(\.compared.bands).first { !$0.isEmpty } ?? [])
+                .frame(maxWidth: .infinity)
+        }
+        .accessibilityHidden(true)
+    }
+
+    private func row(_ block: TeacherBlock, _ name: String) -> some View {
+        VStack(alignment: .leading, spacing: Theme.space3) {
+            HStack(spacing: Theme.space3) {
+                Text(name).foregroundStyle(Theme.ink)
+                Spacer()
+                if block.compared.early {
+                    Text(t("courseReviews.early")).font(.footnote).foregroundStyle(Theme.muted)
+                }
+                Text(verbatim: String(block.compared.people)).monospacedDigit().foregroundStyle(Theme.muted)
+                    .accessibilityLabel(t("courseReviews.people", ["count": Int(block.compared.people)]))
+            }
+            HStack(spacing: Theme.space6) {
+                Group {
+                    if let recommend = block.compared.recommend { ReviewOpposedBar(row: recommend) } else { Color.clear }
+                }
+                .frame(maxWidth: .infinity)
+                Group {
+                    if block.compared.bands.isEmpty { Color.clear } else { ReviewGradeStrip(bands: block.compared.bands) }
+                }
+                .frame(maxWidth: .infinity)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .contentShape(Rectangle())
     }
 }
 

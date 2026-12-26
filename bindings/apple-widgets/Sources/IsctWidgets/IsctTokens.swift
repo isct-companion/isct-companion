@@ -29,6 +29,9 @@ public class IsctTokens {
     public static let colorOk = Color(red: 0.141, green: 0.451, blue: 0.247, opacity: 1)
     public static let colorOkSoft = Color(red: 0.882, green: 0.953, blue: 0.906, opacity: 1)
     public static let colorPaper = Color(red: 1.000, green: 1.000, blue: 1.000, opacity: 1) /** Behind school pictures, PDF pages and QR codes: paper stays white in both themes */
+    public static let colorSideLeft = Color(red: 0.941, green: 0.647, blue: 0.643, opacity: 1) /** Light red */
+    public static let colorSideMiddle = Color(red: 0.859, green: 0.859, blue: 0.847, opacity: 1) /** The answer in between */
+    public static let colorSideRight = Color(red: 0.608, green: 0.769, blue: 0.933, opacity: 1) /** Light blue */
     public static let colorSurface = Color(red: 1.000, green: 1.000, blue: 1.000, opacity: 1)
     public static let colorSurface2 = Color(red: 0.969, green: 0.969, blue: 0.957, opacity: 1)
     public static let colorSurface3 = Color(red: 0.933, green: 0.933, blue: 0.918, opacity: 1)
@@ -47,6 +50,8 @@ public class IsctTokens {
     public static let courseTintFill = 0.22 /** Something that occupies time: a timetable block, a quiz included (its tag is outlined) */
     public static let courseTintInk = 0.4 /** Text on a fill: the course colour mixed into ink, on every platform */
     public static let courseTintSoft = 0.1 /** Emphasis on a row: the current or next class */
+    public static let heatHigh = 0.45
+    public static let heatLow = 0.08
     public static let heroChroma = 0.022 /** Upper bound; a muted course keeps its own lower chroma */
     public static let heroFade = 0.45 /** Share of the tint left at the card's bottom edge: a slight top-to-bottom fade, symmetric side to side */
     public static let heroLightness = 0.965

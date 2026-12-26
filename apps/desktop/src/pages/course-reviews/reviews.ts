@@ -10,6 +10,7 @@ import type {
   ReviewAction,
   ReviewAnswer,
   TagDetail,
+  TeacherBlock,
   YearCount,
 } from "../../generated/persistence";
 
@@ -62,6 +63,10 @@ export const tagLabel = (tag: string) =>
   lookup(`courseReviews.tag.${tag}`) ?? tag;
 export const rowLabel = (row: string) =>
   lookup(`courseReviews.row.${row}`) ?? row;
+
+/** A block's teachers, or that none was named. */
+export const teacherLabel = (block: TeacherBlock) =>
+  block.teachers.join("・") || t("courseReviews.noTeacher");
 
 /** Who said it: the count of each year, newest first as Core sends them. */
 export const yearText = (years: YearCount[]) =>

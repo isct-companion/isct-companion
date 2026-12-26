@@ -47,7 +47,6 @@ import app.isctcompanion.design.ActionButton
 import app.isctcompanion.design.BackButton
 import app.isctcompanion.design.ButtonLevel
 import app.isctcompanion.design.Card
-import app.isctcompanion.design.RowDivider
 import app.isctcompanion.design.Theme
 import app.isctcompanion.design.t
 import app.isctcompanion.features.pastexams.Loading
@@ -112,16 +111,13 @@ fun ReviewSubjectScreen(subject: String?, courseId: String?) {
                 val block = shown.blocks.firstOrNull { ReviewLabels.teachers(it.teachers) == teacher } ?: shown.blocks.firstOrNull()
                 val period = block?.run { periods.firstOrNull { ReviewLabels.period(it) == years } ?: periods.first() }
                 if (block != null && period != null) {
-                    item(key = "pick") {
-                        Pick(
-                            shown.blocks, block, period,
-                            pickTeacher = {
-                                teacher = it
-                                years = ""
-                            },
-                            pickYears = { years = it },
-                        )
+                    if (shown.blocks.size > 1) item(key = "teachers") {
+                        TeacherTable(shown.blocks, block) {
+                            teacher = it
+                            years = ""
+                        }
                     }
+                    item(key = "pick") { Pick(block, period) { years = it } }
                     item(key = "period") { PeriodCard(period) }
                     item(key = "texts") {
                         Texts(
@@ -182,35 +178,18 @@ private fun Head(page: SubjectReviews) {
     }
 }
 
-/** Whose reviews and of which years: a menu for each where there is a choice. */
+/** Whose reviews stand below, and of which years: a menu where there is a choice. */
 @Composable
-private fun Pick(
-    blocks: List<TeacherBlock>,
-    block: TeacherBlock,
-    period: ReviewPeriod,
-    pickTeacher: (String) -> Unit,
-    pickYears: (String) -> Unit,
-) {
-    val teacher = ReviewLabels.teachers(block.teachers)
+private fun Pick(block: TeacherBlock, period: ReviewPeriod, pickYears: (String) -> Unit) {
     val years = ReviewLabels.period(period)
     Column(verticalArrangement = Arrangement.spacedBy(Theme.space4)) {
-        if (blocks.size == 1) Text(teacher, color = Theme.colors.ink, fontWeight = FontWeight.SemiBold)
-        if (blocks.size > 1 || block.periods.size > 1) Card {
-            if (blocks.size > 1) {
-                PickerRow(
-                    t("courseReviews.teachers"), teacher,
-                    blocks.map { ReviewLabels.teachers(it.teachers).let { name -> name to "$name · ${it.periods.first().people}" } },
-                    pickTeacher,
-                )
-            }
-            if (blocks.size > 1 && block.periods.size > 1) RowDivider(inset = Theme.rowX)
-            if (block.periods.size > 1) {
-                PickerRow(
-                    t("courseReviews.year"), years,
-                    block.periods.map { ReviewLabels.period(it).let { name -> name to "$name · ${it.people}" } },
-                    pickYears,
-                )
-            }
+        Text(ReviewLabels.teachers(block.teachers), color = Theme.colors.ink, fontWeight = FontWeight.SemiBold)
+        if (block.periods.size > 1) Card {
+            PickerRow(
+                t("courseReviews.year"), years,
+                block.periods.map { ReviewLabels.period(it).let { name -> name to "$name · ${it.people}" } },
+                pickYears,
+            )
         }
         if (block.periods.size == 1) Note("$years · ${t("courseReviews.people", "count" to period.people)}")
         if (period.few) FewTag()

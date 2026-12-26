@@ -33,6 +33,7 @@ const KEYS_BUILT_AT_RUNTIME = [
   "examShare.reason.",
   "examShare.upload.",
   "courseReviews.tag.",
+  "courseReviews.group.",
   "courseReviews.row.",
   "courseReviews.reason.",
   "courseReviews.band.",
@@ -40,7 +41,6 @@ const KEYS_BUILT_AT_RUNTIME = [
   "courseReviews.unit.",
   "courseReviews.state.",
   "courseReviews.filter.",
-  "courseReviews.sort.",
 ];
 
 /** Dotted strings in the sources that look like keys but are not: Core's

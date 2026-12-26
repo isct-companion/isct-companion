@@ -361,11 +361,11 @@ export function CourseFinder({
     c.type === "review"
       ? t(`courseReviews.filter.${c.values[0] as BrowseTag}`)
       : c.type === "code" ||
-    c.type === "time" ||
-    c.type === "level" ||
-    c.type === "dept"
-      ? c.label
-      : groupName(c.label);
+          c.type === "time" ||
+          c.type === "level" ||
+          c.type === "dept"
+        ? c.label
+        : groupName(c.label);
   const filteredByText = live
     ? `· ${t("courses.finder.contains")} “${live}”`
     : "";

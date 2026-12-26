@@ -63,6 +63,8 @@ enum ReviewLabels {
 
     static func row(_ row: String) -> String { t("courseReviews.row.\(row)") }
 
+    static func group(_ group: String) -> String { t("courseReviews.group.\(group)") }
+
     /// A fixed reason code (a report's, a returned comment's or a warning's).
     static func reason(_ code: String) -> String { t("courseReviews.reason.\(code)") }
 

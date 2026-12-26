@@ -764,7 +764,21 @@ export type LengthUnit = "characters" | "words" | "pages";
 
 export type TagDetail = { "kind": "length", report: ReportKind, unit: LengthUnit, low: number | null, high: number | null, count: number, } | { "kind": "bring", tag: string, count: number, };
 
-export type TagCount = { tag: string, count: number, details: Array<TagDetail>, };
+export type TagCount = { tag: string, count: number, 
+/**
+ * The part of the people who said it, 0 to 1: its shade or its column's height.
+ */
+share: number, details: Array<TagDetail>, };
+
+export type Segment = { tag: string, count: number, start: number, length: number, };
+
+export type OpposedRow = { row: string, left: Segment, 
+/**
+ * The answer in between, where someone gave it.
+ */
+middle: Segment | null, right: Segment, };
+
+export type TagGroup = { group: string, tags: Array<TagCount>, };
 
 export type TagRow = { row: string, tags: Array<TagCount>, };
 
@@ -772,7 +786,11 @@ export type GradeBand = {
 /**
  * `fail`, `60`, `70`, `80` or `90`: `courseReviews.band.<band>`.
  */
-band: string, count: number, };
+band: string, count: number, 
+/**
+ * The part of the marks in it, 0 to 1: its shade or its column's height.
+ */
+share: number, };
 
 export type GradeBands = { bands: Array<GradeBand>, 
 /**
@@ -798,13 +816,19 @@ early: boolean, people: number,
 /**
  * Few people answered: say it may not be accurate.
  */
-few: boolean, rows: Array<TagRow>, grades: GradeBands | null, 
+few: boolean, opposed: Array<OpposedRow>, groups: Array<TagGroup>, grades: GradeBands | null, 
 /**
  * The reviews with a text, newest year first.
  */
 texts: Array<PeriodText>, };
 
 export type PeriodText = { id: string, year: number | null, };
+
+export type ComparedTeacher = { people: number, early: boolean, recommend: OpposedRow | null, 
+/**
+ * Empty where no one gave a mark.
+ */
+bands: Array<GradeBand>, };
 
 export type TeacherBlock = { 
 /**
@@ -815,7 +839,7 @@ teachers: Array<string>,
  * Shares a teacher with the class the page was opened from; such blocks
  * come first.
  */
-thisClass: boolean, 
+thisClass: boolean, compared: ComparedTeacher, 
 /**
  * The later years together where there are several, each of them, then
  * 2021 and before. Never empty.
@@ -862,7 +886,7 @@ query: string,
 /**
  * A department id of the finder's table.
  */
-department: string | null, offeredThisYear: boolean, quarter: number | null, reviewed: boolean, tags: Array<BrowseTag>, };
+department: string | null, quarter: number | null, reviewed: boolean, tags: Array<BrowseTag>, };
 
 export type BrowseRow = { subject: string, title: string, codes: Array<string>, teachers: Array<string>, people: number, 
 /**
@@ -879,7 +903,17 @@ matchedTeachers: Array<string>, quarters: Array<number>,
  */
 current: boolean, };
 
+export type BrowseTagCount = { tag: BrowseTag, count: number, };
+
 export type BrowsePage = { rows: Array<BrowseRow>, total: number, 
+/**
+ * How many rows "with reviews" would leave beside the other filters.
+ */
+reviewed: number, 
+/**
+ * The same for each tag beside those chosen.
+ */
+tags: Array<BrowseTagCount>, 
 /**
  * As in `SubjectReviews`.
  */
@@ -2174,7 +2208,11 @@ limit: number, };
 
 export type FinderAction = { "kind": "commit", key: string, } | { "kind": "toggleTime", key: string, append: boolean, } | { "kind": "paste", text: string, };
 
-export type FinderPage = { context: FinderContext, factors: Array<Factor>, duplicates: number, keys: Array<string>, live: string, suggestions: Array<Suggestion>, 
+export type FinderPage = { context: FinderContext, factors: Array<Factor>, duplicates: number, keys: Array<string>, 
+/**
+ * The typed text the rows are narrowed by, as the catalog spells it.
+ */
+live: string, suggestions: Array<Suggestion>, 
 /**
  * Matching rows in all.
  */

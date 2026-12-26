@@ -1,4 +1,8 @@
 use super::*;
+use crate::reviews::{
+    layout,
+    model::{TagCount, TagRow},
+};
 
 fn draft(tags: &[&str]) -> ReviewDraft {
     ReviewDraft {
@@ -72,4 +76,32 @@ fn only_what_can_be_sent_settles() {
     assert!(settle(draft(&["all.recommend", "all.not-rec"])).is_err());
     // Answered only by earlier years, never by the form.
     assert!(settle(draft(&["grade.exam-only"])).is_err());
+}
+
+/// The subject page drops an answer that is on no bar and in no group.
+#[test]
+fn every_answer_has_a_place_on_the_page() {
+    // Said under another answer, as a length or what may be brought.
+    let details = ["reportLength", "bring"];
+    let rows = || {
+        tags::rows()
+            .iter()
+            .filter(|row| !details.contains(&row.id.as_str()))
+    };
+    for row in rows() {
+        for tag in tags::of_row(&row.id) {
+            let said = TagRow {
+                row: row.id.clone(),
+                tags: vec![TagCount {
+                    tag: tag.id.clone(),
+                    count: 1,
+                    share: 1.,
+                    details: Vec::new(),
+                }],
+            };
+            let bars = layout::opposed(std::slice::from_ref(&said), 1);
+            let groups = layout::groups(vec![said]);
+            assert_eq!(bars.len() + groups.len(), 1, "{}", tag.id);
+        }
+    }
 }

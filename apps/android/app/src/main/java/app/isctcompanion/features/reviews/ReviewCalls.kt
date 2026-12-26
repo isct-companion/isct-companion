@@ -122,6 +122,8 @@ internal object ReviewLabels {
 
     fun row(id: String): String = lookup("courseReviews.row.$id") ?: id
 
+    fun group(id: String): String = lookup("courseReviews.group.$id") ?: id
+
     /** A returned text's or a warning's reason code. */
     fun reason(code: String): String = lookup("courseReviews.reason.$code") ?: code
 
