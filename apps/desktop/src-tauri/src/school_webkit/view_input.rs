@@ -47,13 +47,12 @@ unsafe extern "C-unwind" fn main_view_key_equivalent(
     }))
 }
 
-/// wry's class under the title observer's KVO subclass.
-fn wry_class(web_view: &WKWebView) -> Option<&'static objc2::runtime::AnyClass> {
-    let mut class = web_view.class();
-    while class.name().to_bytes().starts_with(b"NSKVONotifying_") {
-        class = class.superclass()?;
-    }
-    Some(class)
+/// wry's class, not the subclass key-value observing puts a view in while it
+/// is watched: what is added to that one is gone once the watching ends. The
+/// object names it itself; the subclass's own name has no fixed form.
+fn wry_class(web_view: &WKWebView) -> &'static objc2::runtime::AnyClass {
+    // SAFETY: every NSObject answers `class`, and classes are never freed.
+    unsafe { msg_send![web_view, class] }
 }
 
 /// Replaces wry's `performKeyEquivalent:` on its class, once.
@@ -61,10 +60,9 @@ pub(super) fn ask_menu_first(web_view: &WKWebView) {
     static INSTALLED: std::sync::Once = std::sync::Once::new();
     INSTALLED.call_once(|| {
         let selector = sel!(performKeyEquivalent:);
-        let (Some(class), Some(method)) = (
-            wry_class(web_view),
-            <WKWebView as objc2::ClassType>::class().instance_method(selector),
-        ) else {
+        let class = wry_class(web_view);
+        let Some(method) = <WKWebView as objc2::ClassType>::class().instance_method(selector)
+        else {
             log::error!("[school-web] command keys stay with wry's class");
             return;
         };
@@ -146,9 +144,7 @@ pub(super) fn stay_out_while_hidden(web_view: &WKWebView) {
     static INSTALLED: std::sync::Once = std::sync::Once::new();
     INSTALLED.call_once(|| {
         // wry registers its class under a versioned module path.
-        let Some(class) = wry_class(web_view) else {
-            return;
-        };
+        let class = wry_class(web_view);
         let selector = sel!(acceptsFirstResponder);
         let Some(method) = <WKWebView as objc2::ClassType>::class().instance_method(selector)
         else {
