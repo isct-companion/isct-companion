@@ -290,6 +290,10 @@ impl CourseReviews {
             self.due.guard().refresh_now();
             (self.wake)();
         }
+        // The visit also looks after the identity's copy at the LMS.
+        if self.due.guard().look_now() {
+            (self.wake)();
+        }
         Ok(self.file())
     }
 

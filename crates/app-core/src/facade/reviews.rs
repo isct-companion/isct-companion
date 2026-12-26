@@ -54,7 +54,7 @@ impl Core {
         let had = anonymous.identity.held().is_ok();
         let answer = anonymous.identity.act(action, cancel).await?;
         let has = anonymous.identity.held().is_ok();
-        if had && !has {
+        if had && anonymous.identity.gone() {
             if let Err(error) = anonymous.reviews.forget_on_device() {
                 log::warn!("[course-reviews] {}", error.code().name());
             }

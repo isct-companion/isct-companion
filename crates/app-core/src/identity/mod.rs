@@ -240,6 +240,12 @@ impl IdentityService {
         }
     }
 
+    /// Whether this device has no identity. A vault that does not answer does
+    /// not say so.
+    pub(crate) fn gone(&self) -> bool {
+        matches!(self.load(), Ok(None))
+    }
+
     /// The review service now knows the pen.
     pub(crate) fn mark_registered(&self) -> Result<(), IdentityError> {
         let Some(mut identity) = self.load()? else {

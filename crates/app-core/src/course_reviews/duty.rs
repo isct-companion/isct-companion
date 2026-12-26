@@ -1,5 +1,6 @@
 //! When reviews act without the person: what waited for the network is sent,
-//! and the review file is asked for once a day.
+//! and once a day the review file is asked for and the identity's copy at the
+//! LMS looked at.
 use super::CourseReviews;
 use app_infra::{http::BoxFuture, lock::Guarded};
 use app_jobs::engine::{BackgroundWork, Duty};
@@ -9,10 +10,15 @@ use std::sync::Arc;
 
 /// The service publishes the day's file at 03:40 in Japan.
 const PUBLISHED_AFTER: Duration = Duration::hours(4);
+/// A page's requests within this long are one visit to the reviews.
+const VISIT: Duration = Duration::minutes(10);
 
 pub(super) struct Due {
     send: Option<DateTime<Utc>>,
     refresh: Option<DateTime<Utc>>,
+    look: Option<DateTime<Utc>>,
+    /// When the LMS copy was last looked at, found or not.
+    looked: Option<DateTime<Utc>>,
     failures: u32,
 }
 
@@ -22,6 +28,8 @@ impl Due {
         Self {
             send: now,
             refresh: now,
+            look: now,
+            looked: None,
             failures: 0,
         }
     }
@@ -31,6 +39,16 @@ impl Due {
         if self.failures == 0 {
             self.refresh = Some(app_infra::clock::now());
         }
+    }
+
+    /// Whether this visit is the first in a while, which looks now.
+    pub(super) fn look_now(&mut self) -> bool {
+        let now = app_infra::clock::now();
+        let due = self.looked.is_none_or(|at| now - at >= VISIT);
+        if due {
+            self.look = Some(now);
+        }
+        due
     }
 
     pub(super) fn send_later(&mut self) {
@@ -58,7 +76,10 @@ impl Duty for CourseReviews {
 
     fn next_due(&self) -> Option<DateTime<Utc>> {
         let due = self.due.guard();
-        [due.send, due.refresh].into_iter().flatten().min()
+        [due.send, due.refresh, due.look]
+            .into_iter()
+            .flatten()
+            .min()
     }
 
     fn run(self: Arc<Self>) -> BoxFuture<'static, ()> {
@@ -71,15 +92,29 @@ impl Duty for CourseReviews {
                 .is_ok_and(|identity| identity.registered)
             {
                 let mut due = self.due.guard();
-                (due.send, due.refresh) = (None, None);
+                (due.send, due.refresh, due.look) = (None, None, None);
                 return;
             }
             let now = app_infra::clock::now();
-            let (send, refresh) = {
+            let (send, refresh, look) = {
                 let due = self.due.guard();
                 let past = |at: Option<DateTime<Utc>>| at.is_some_and(|at| at <= now);
-                (past(due.send), past(due.refresh))
+                (past(due.send), past(due.refresh), past(due.look))
             };
+            if look {
+                {
+                    let mut due = self.due.guard();
+                    due.looked = Some(now);
+                    due.look = Some(tomorrow(now));
+                }
+                // Another device may have deleted the identity.
+                if !self.identity.found().await && self.identity.gone() {
+                    if let Err(error) = self.forget_on_device() {
+                        app_infra::diagnostics::report("course-reviews", &error);
+                    }
+                    return;
+                }
+            }
             let sent = if send { self.send().await } else { Ok(()) };
             let refreshed = if refresh {
                 self.refresh().await
