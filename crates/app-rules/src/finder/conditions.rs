@@ -286,7 +286,7 @@ fn recognize(word: &str, ctx: &FinderContext, next: Option<&str>) -> Condition {
         // language; a Japanese or English name typed still finds it.
         return make("dept", &d.id, &d.name, json!(d.unit_code));
     }
-    make("text", w, w, json!(lw))
+    make("text", w, w, json!(ctx.spelled(&lw)))
 }
 
 pub(crate) fn condition(key: &str, ctx: &FinderContext) -> Condition {

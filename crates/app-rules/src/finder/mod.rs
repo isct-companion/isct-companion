@@ -6,6 +6,7 @@ use crate::error::RuleError;
 use crate::finder::conditions::normalized;
 use crate::reviews::ReviewFile;
 use crate::school::departments::SyllabusDepartment;
+use crate::text::search::searchable;
 use crate::workspace::changes::WorkspaceChange;
 use crate::workspace::dates::Term;
 use crate::workspace::records::text_or_empty as text;
@@ -13,7 +14,7 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
-    collections::{BTreeMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
     sync::Arc,
 };
 #[cfg(feature = "ts")]
@@ -47,6 +48,17 @@ pub struct FinderContext {
     #[serde(skip)]
     #[cfg_attr(feature = "ts", ts(skip))]
     taken: Arc<HashSet<String>>,
+    /// The typed words the catalog spells another way (`text::spelling`).
+    #[serde(skip)]
+    #[cfg_attr(feature = "ts", ts(skip))]
+    respelled: HashMap<String, String>,
+}
+impl FinderContext {
+    /// `text` as the catalog spells it.
+    pub(crate) fn spelled(&self, text: &str) -> String {
+        let other = self.respelled.get(&searchable(text));
+        other.map_or_else(|| text.to_owned(), String::clone)
+    }
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
@@ -111,6 +123,7 @@ pub struct FinderPage {
     pub factors: Vec<Factor>,
     pub duplicates: usize,
     pub keys: Vec<String>,
+    /// The typed text the rows are narrowed by, as the catalog spells it.
     pub live: String,
     pub suggestions: Vec<Suggestion>,
     /// Matching rows in all.
@@ -183,10 +196,11 @@ pub fn page(
         .iter()
         .map(|department| FinderDepartment::shown(department, catalog.language))
         .collect();
-    let ctx = FinderContext {
+    let mut ctx = FinderContext {
         recommended: personal.recommended.clone(),
         departments,
         taken: personal.taken.clone(),
+        respelled: HashMap::new(),
     };
     let mut keys = request.keys;
     match &request.action {
@@ -203,6 +217,15 @@ pub fn page(
         }
         _ => {}
     }
+    ctx.respelled = keys
+        .iter()
+        .chain([&request.input])
+        .filter(|typed| condition(typed, &ctx).r#type == "text" && !typed.starts_with('!'))
+        .filter_map(|typed| {
+            let typed = searchable(typed.trim());
+            Some((typed.clone(), catalog.respelled(&typed, &[])?))
+        })
+        .collect();
     let parsed = factors_of(&keys, &ctx);
     if parsed
         .factors
@@ -229,8 +252,8 @@ pub fn page(
         .collect::<Vec<_>>();
     let row = |c: &IndexedCourse| personal.row(c, Vec::new());
     let suggestions = suggest(&request.input, &keys, &visible, &ctx, &row);
-    let live = live_text(&request.input, &ctx);
-    let matches = run(&visible, &parsed.factors, &ctx, &live);
+    let live = ctx.spelled(&live_text(&request.input, &ctx));
+    let matches = run(&visible, &parsed.factors, &ctx, &searchable(&live));
     let total = matches.len();
     let offset = (request.offset as usize).min(total);
     let rows = matches

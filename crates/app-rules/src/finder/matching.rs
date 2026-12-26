@@ -9,7 +9,7 @@ use crate::schedule::course_rooms::{printed_room, slots};
 use crate::schedule::credits::total_credits;
 use crate::school::subjects::SubjectIndex;
 use crate::text::locale::pick;
-use crate::text::search::{has_words, searchable};
+use crate::text::search::{has_words, rank, searchable, squeezed};
 use crate::workspace::records::{array, text_or_empty as text};
 use serde_json::Value;
 use std::{collections::HashSet, sync::Arc};
@@ -20,6 +20,9 @@ use std::{collections::HashSet, sync::Arc};
 pub(crate) struct IndexedCourse {
     pub course: Arc<Value>,
     pub(crate) haystack: String,
+    /// Its code, as printed and without the dot, and its titles, by which
+    /// matches are ranked (`rank`).
+    pub(crate) names: Vec<String>,
     /// The subject its code belongs to.
     pub(crate) subject: Option<String>,
     teachers: Vec<String>,
@@ -30,6 +33,15 @@ impl IndexedCourse {
     pub(crate) fn new(mut course: Value, subjects: &SubjectIndex, rooms: &Rooms) -> Self {
         let language = rooms.language();
         let haystack = names_and_code(&course);
+        let names = [
+            text(&course, "code").to_owned(),
+            undotted(text(&course, "code")),
+        ]
+        .into_iter()
+        .chain(["ja", "en"].map(|lang| text(&course["title"], lang).to_owned()))
+        .filter(|name| !name.is_empty())
+        .map(|name| squeezed(&searchable(&name)))
+        .collect();
         let teachers = array(&course, "instructors")
             .iter()
             .flat_map(|name| ["ja", "en"].map(|lang| searchable(text(name, lang))))
@@ -67,14 +79,21 @@ impl IndexedCourse {
             subject: subjects.offering(text(&course, "code")).map(str::to_owned),
             course: Arc::new(course),
             haystack,
+            names,
             teachers,
             rooms: spellings,
         }
     }
 }
+/// `MTH.T301` as it is typed in a hurry.
+pub(crate) fn undotted(code: &str) -> String {
+    code.replace('.', "")
+}
 fn names_and_code(course: &Value) -> String {
+    let undotted = undotted(text(course, "code"));
     let mut terms = vec![
         text(course, "code"),
+        &undotted,
         course
             .pointer("/title/ja")
             .and_then(Value::as_str)
@@ -180,18 +199,18 @@ pub(crate) struct FinderMatch<'a> {
     pub course: &'a IndexedCourse,
     pub(crate) matched: Vec<String>,
 }
-/// Every matching row, recommended first, then by code.
+/// Every matching row: the closest to the typed words first, then recommended
+/// ones, then by code. `live` is `searchable`.
 pub(crate) fn run<'a>(
     courses: &[&'a IndexedCourse],
     factors: &[Factor],
     ctx: &FinderContext,
     live: &str,
 ) -> Vec<FinderMatch<'a>> {
-    let live = searchable(live);
     let mut seen = HashSet::new();
     let mut rows: Vec<FinderMatch<'a>> = courses
         .iter()
-        .filter(|c| matches(c, factors, ctx, &live) && seen.insert(text(&c.course, "id")))
+        .filter(|c| matches(c, factors, ctx, live) && seen.insert(text(&c.course, "id")))
         .map(|c| FinderMatch {
             course: c,
             matched: factors
@@ -206,11 +225,18 @@ pub(crate) fn run<'a>(
                 .collect::<Vec<_>>(),
         })
         .collect();
+    let words = factors.iter().filter(|f| f.r#type == "text");
+    let words = words.flat_map(|f| &f.alts).flat_map(|c| &c.values);
+    let typed: Vec<&str> = words.filter_map(Value::as_str).chain([live]).collect();
+    let typed = typed.join(" ");
     let weight = |c: &Value| mark_strength(recommendation(&ctx.recommended, text(c, "code")));
-    rows.sort_by(|a, b| {
-        weight(&b.course.course)
-            .cmp(&weight(&a.course.course))
-            .then_with(|| text(&a.course.course, "code").cmp(text(&b.course.course, "code")))
+    rows.sort_by_cached_key(|row| {
+        let course = &row.course.course;
+        (
+            rank(&row.course.names, &typed),
+            std::cmp::Reverse(weight(course)),
+            text(course, "code").to_owned(),
+        )
     });
     rows
 }
@@ -334,20 +360,16 @@ pub(crate) fn suggest(
         add(key, &mut out);
     }
     if !exclude {
-        let upper = typed.to_uppercase();
+        let words = ctx.spelled(&lt);
         let chosen = factors_of(keys, ctx).factors;
         let mut seen = HashSet::new();
         let mut matching: Vec<_> = courses
             .iter()
-            .filter(|c| {
-                (text(&c.course, "code").starts_with(&upper) || has_words(&[&c.haystack], &lt))
-                    && seen.insert(text(&c.course, "code"))
-            })
+            .filter(|c| has_words(&[&c.haystack], &words) && seen.insert(text(&c.course, "code")))
             .map(|c| (c, !matches(c, &chosen, ctx, "")))
             .collect();
-        // Courses that fit the chosen conditions first, then code matches.
-        matching
-            .sort_by_key(|(c, outside)| (*outside, !text(&c.course, "code").starts_with(&upper)));
+        // Courses that fit the chosen conditions first, then the closest.
+        matching.sort_by_cached_key(|(c, outside)| (*outside, rank(&c.names, &words)));
         for (c, outside) in matching.into_iter().take(6) {
             out.push(Suggestion::Course { row: row(c), outside });
         }

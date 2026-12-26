@@ -1,6 +1,6 @@
 //! One year's catalog prepared for searching, and its departments as a search
 //! names them.
-use crate::finder::matching::IndexedCourse;
+use crate::finder::matching::{undotted, IndexedCourse};
 use crate::reviews::{ReviewBrief, ReviewFile};
 use crate::rooms::Rooms;
 use crate::school::departments::SyllabusDepartment;
@@ -9,10 +9,14 @@ use crate::school::subjects::SubjectIndex;
 use crate::school::syllabus::syllabus_url;
 use crate::text::locale::{ContentLanguage, Localized};
 use crate::text::search::searchable;
+use crate::text::spelling::{respelled, Words};
 use crate::workspace::records::{array, text_or_empty as text};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::{collections::BTreeMap, sync::Arc};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
 #[cfg(feature = "ts")]
 use ts_rs::TS;
 
@@ -61,6 +65,8 @@ pub(crate) struct CatalogSubject {
     pub(crate) classes: Vec<usize>,
     /// The search text of its codes, earlier years' included.
     pub(crate) codes: String,
+    /// Its codes and titles, by which matches are ranked (`rank`).
+    pub(crate) names: Vec<String>,
 }
 impl CatalogSubject {
     fn add(&mut self, at: usize, course: &Value) {
@@ -101,6 +107,15 @@ impl CatalogSubject {
     }
 }
 
+/// The search text of a subject's codes, each also without its dot.
+pub(crate) fn code_text(codes: &[String]) -> String {
+    let written: Vec<String> = codes
+        .iter()
+        .flat_map(|code| [code.clone(), undotted(code)])
+        .collect();
+    searchable(&written.join(" "))
+}
+
 /// One year's stored catalog prepared for searching, by class in the finder
 /// and by subject in course reviews: its rows with syllabus links and search
 /// text, and the subject registry they are matched through.
@@ -108,6 +123,7 @@ pub struct FinderCatalog {
     pub(crate) courses: Vec<Arc<IndexedCourse>>,
     /// The subjects its classes belong to.
     pub(crate) listed: BTreeMap<String, CatalogSubject>,
+    words: Words,
     pub subjects: SubjectIndex,
     pub(crate) language: ContentLanguage,
 }
@@ -138,14 +154,31 @@ impl FinderCatalog {
             }
         }
         for (id, subject) in &mut listed {
-            subject.codes = searchable(&subjects.codes(id).join(" "));
+            subject.codes = code_text(subjects.codes(id));
+            let codes = subject.codes.split_whitespace().map(str::to_owned);
+            let titles = subject.classes.iter().flat_map(|at| &courses[*at].names);
+            let names: BTreeSet<String> = codes.chain(titles.cloned()).collect();
+            subject.names = names.into_iter().collect();
         }
+        let words = Words::new(courses.iter().map(|class| class.haystack.as_str()));
         Self {
             courses,
             listed,
+            words,
             subjects,
             language,
         }
+    }
+
+    /// `typed` (`searchable`) as the catalog and `more` spell it, where they
+    /// contain a word of it nowhere.
+    pub(crate) fn respelled(&self, typed: &str, more: &[&str]) -> Option<String> {
+        let classes = || self.courses.iter().map(|class| class.haystack.as_str());
+        respelled(typed, &self.words, |word| {
+            classes()
+                .chain(more.iter().copied())
+                .any(|text| text.contains(word))
+        })
     }
 
     /// What `file` says of the teachers of one class.

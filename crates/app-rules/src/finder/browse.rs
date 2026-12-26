@@ -1,11 +1,11 @@
 //! The subject list of course reviews: this year's catalog and every reviewed subject, merged
 //! by subject id and searched on the device, so no server learns what a
 //! person looks for.
-use crate::finder::catalog::CatalogSubject;
+use crate::finder::catalog::{code_text, CatalogSubject};
 use crate::finder::FinderCatalog;
 use crate::reviews::{tags, BrowseFilter, BrowsePage, BrowseRow, BrowseTag, Leaders, ReviewFile};
 use crate::text::locale::ContentLanguage;
-use crate::text::search::{has_words, searchable};
+use crate::text::search::{has_words, rank, searchable};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The answers that pass each tag filter, with their question.
@@ -40,7 +40,10 @@ pub fn page(sources: Sources<'_>, filter: &BrowseFilter, offset: u32, limit: u32
     let past = file.iter().flat_map(|file| file.names.keys());
     let past = past.filter(|id| !catalog.listed.contains_key(*id));
     let typed = searchable(&filter.query);
-    let mut rows: Vec<BrowseRow> = Vec::new();
+    let names = file.iter().flat_map(|file| file.names.values());
+    let names: Vec<&str> = names.map(|names| names.search.as_str()).collect();
+    let typed = catalog.respelled(&typed, &names).unwrap_or(typed);
+    let mut rows: Vec<(_, BrowseRow)> = Vec::new();
     for (id, subject) in listed.chain(past.map(|id| (id.as_str(), &empty))) {
         let codes = catalog.subjects.codes(id);
         let given = |(unit, quarters): &(String, Vec<u8>)| {
@@ -63,7 +66,7 @@ pub fn page(sources: Sources<'_>, filter: &BrowseFilter, offset: u32, limit: u32
             .map(|at| catalog.courses[*at].haystack.as_str())
             .collect();
         let earlier = if subject.classes.is_empty() {
-            searchable(&codes.join(" "))
+            code_text(codes)
         } else {
             String::new()
         };
@@ -95,7 +98,9 @@ pub fn page(sources: Sources<'_>, filter: &BrowseFilter, offset: u32, limit: u32
         if !filter.tags.is_empty() && matched.is_empty() {
             continue;
         }
-        rows.push(BrowseRow {
+        let known = named.map_or(&[][..], |names| &names.ranked);
+        let rank = rank(&subject.names, &typed).min(rank(known, &typed));
+        let row = BrowseRow {
             current: current.iter().any(|current| current == id),
             title: if subject.title.is_empty() {
                 file.and_then(|file| file.title(id, english))
@@ -117,16 +122,17 @@ pub fn page(sources: Sources<'_>, filter: &BrowseFilter, offset: u32, limit: u32
             },
             quarters: subject.quarters(),
             subject: id.to_owned(),
-        });
+        };
+        rows.push((rank, row));
     }
     let first_current = typed.trim().is_empty();
-    rows.sort_by(|left, right| {
-        let current = if first_current {
+    rows.sort_by(|(left_rank, left), (right_rank, right)| {
+        let first = if first_current {
             right.current.cmp(&left.current)
         } else {
-            std::cmp::Ordering::Equal
+            left_rank.cmp(right_rank)
         };
-        current
+        first
             .then_with(|| right.people.cmp(&left.people))
             .then_with(|| left.codes.first().cmp(&right.codes.first()))
     });
@@ -136,6 +142,7 @@ pub fn page(sources: Sources<'_>, filter: &BrowseFilter, offset: u32, limit: u32
             .into_iter()
             .skip(offset as usize)
             .take(limit as usize)
+            .map(|(_, row)| row)
             .collect(),
         total,
         needs_identity: false,

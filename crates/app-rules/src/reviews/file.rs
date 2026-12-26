@@ -1,7 +1,7 @@
 //! The review file every member downloads, and the pages built from it on the
 //! device: which subject a person looks at never leaves it.
 use super::{model::*, tags};
-use crate::text::search::searchable;
+use crate::text::search::{searchable, squeezed};
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -72,6 +72,9 @@ pub(crate) struct Names {
     /// The search text of both.
     #[serde(skip)]
     pub(crate) search: String,
+    /// Both, by which matches are ranked (`rank`).
+    #[serde(skip)]
+    pub(crate) ranked: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -168,8 +171,12 @@ impl ReviewFile {
         }
         let mut names = contents.names;
         for names in names.values_mut() {
-            let en = names.en.as_deref().unwrap_or_default();
-            names.search = searchable(&format!("{} {en}", names.ja));
+            let both: Vec<String> = std::iter::once(&names.ja)
+                .chain(&names.en)
+                .map(|name| searchable(name))
+                .collect();
+            names.search = both.join(" ");
+            names.ranked = both.iter().map(|name| squeezed(name)).collect();
         }
         let mut file = Self {
             day: contents.day,
