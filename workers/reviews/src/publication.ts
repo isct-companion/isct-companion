@@ -46,7 +46,7 @@ interface Row {
  * of one review is in it. */
 export async function publish({ env, vault }: Service): Promise<void> {
   const { results } = await env.DB.prepare(
-    "SELECT id, subject, tags, ai_tags, ai_dropped, year, teachers, (state = 'public' AND body IS NOT NULL) AS text, score FROM review WHERE state != 'deleted' ORDER BY id",
+    "SELECT id, subject, tags, ai_tags, ai_dropped, year, teachers, (state = 'public' AND body IS NOT NULL) AS text, score FROM review ORDER BY id",
   ).all<Row>();
   const grades = new Map<
     string,

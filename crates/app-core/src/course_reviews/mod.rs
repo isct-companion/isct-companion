@@ -228,6 +228,33 @@ impl CourseReviews {
         }
     }
 
+    /// Reads this person's reviews again before a view that says which subjects
+    /// they reviewed or edits one: written from what this device last knew, a
+    /// new answer would replace a review from before a restart or from another
+    /// device. Out of reach, what was read since the start serves.
+    pub(crate) async fn load_own(&self, action: &ReviewAction) -> Result<(), ReviewError> {
+        if !matches!(
+            action,
+            ReviewAction::Taken | ReviewAction::Form { .. } | ReviewAction::DropAiTag { .. }
+        ) {
+            return Ok(());
+        }
+        match self.fetch_mine().await {
+            Ok(mine) => self.remember(mine),
+            // Without an identity there is nothing to replace.
+            Err(ReviewError::Identity(IdentityError::NotEnrolled)) => {}
+            Err(error) if error.offline() && self.state.guard().mine.is_some() => {}
+            Err(error) => return Err(error),
+        }
+        Ok(())
+    }
+
+    async fn fetch_mine(&self) -> Result<RemoteMine, ReviewError> {
+        let pen = self.registered().await?.secret.pen()?;
+        let mine = self.client.signed(&pen, Method::GET, "/v1/mine", None);
+        Ok(mine.await?)
+    }
+
     /// Whether answering `action` shows what this person wrote.
     pub(crate) fn shows_own(&self, action: &ReviewAction) -> bool {
         match action {
@@ -733,14 +760,7 @@ impl CourseReviews {
         if let Err(error) = self.send_or_wait().await {
             app_infra::diagnostics::report("course-reviews", &error);
         }
-        let remote = match self.registered().await {
-            Ok(identity) => self
-                .client
-                .signed::<RemoteMine>(&identity.secret.pen()?, Method::GET, "/v1/mine", None)
-                .await
-                .map_err(ReviewError::from),
-            Err(error) => Err(error),
-        };
+        let remote = self.fetch_mine().await;
         let (mut suspended_until, mut warning) = (None, None);
         let offline = match remote {
             Ok(mut mine) => {

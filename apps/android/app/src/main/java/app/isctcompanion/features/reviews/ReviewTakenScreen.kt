@@ -84,7 +84,8 @@ fun ReviewTakenScreen() {
     }
 
     val drafts = courses.orEmpty().mapNotNull { course ->
-        course.subject ?: return@mapNotNull null
+        // Reviewed in the full form since: the quick answer would replace it.
+        if (course.reviewed || course.subject == null) return@mapNotNull null
         val answer = answers[course.courseId] ?: return@mapNotNull null
         val score = parseScore(answer.score)
         if (answer.tag == null && score == null) return@mapNotNull null

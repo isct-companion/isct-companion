@@ -41,7 +41,7 @@ export interface Staged {
 
 export interface Stored extends Facts {
   id: string;
-  state: "public" | "hidden" | "deleted";
+  state: "public" | "hidden";
   aiTags: string[];
   body: string | null;
 }
@@ -117,7 +117,7 @@ async function stored(
   const row = await env.DB.prepare("SELECT * FROM review WHERE key = ?1")
     .bind(await vault.name("review", pen, subject))
     .first<Record<string, unknown>>();
-  if (!row || row.state === "deleted") return undefined;
+  if (!row) return undefined;
   const list = (value: unknown): string[] =>
     value === null ? [] : JSON.parse(value as string);
   return {
@@ -217,20 +217,12 @@ export async function remove(service: Service, pen: string, bytes: Bytes): Promi
   if (typeof subject !== "string" || !record.subjects.includes(subject)) {
     throw new Refusal(404, "not-found");
   }
-  await removeOn(service, pen, subject, someNight());
-}
-
-const removeOn = async (
-  service: Service,
-  pen: string,
-  subject: string,
-  date: string,
-): Promise<Staged> =>
-  service.change<Staged>(await stageKey(service.vault, pen, subject), () => ({
+  await service.change<Staged>(await stageKey(service.vault, pen, subject), () => ({
     pen,
     subject,
-    remove: date,
+    remove: someNight(),
   }));
+}
 
 /** Everything of one pen: what is public and what is on its way. */
 export async function mine(
@@ -285,13 +277,15 @@ function textState(next?: Staged, now?: Stored): string {
   return now.state === "hidden" ? "pending" : "public";
 }
 
-/** Ends a pen, for good. Its record stays, so that its certificate, which
- * still verifies, registers it no more. */
+/** Ends a pen, for good. One write says it all, and the night does the rest
+ * once no request is under way, so that a review sent at the same moment goes
+ * too. The bare record stays: its certificate, which still verifies, registers
+ * the pen no more. */
 export async function close(service: Service, pen: string, bytes: Bytes): Promise<void> {
   const { keepReviews } = object(bytes);
-  const { subjects } = await registeredPen(service, pen);
-  if (keepReviews !== true) {
-    for (const subject of subjects) await removeOn(service, pen, subject, day(1));
-  }
-  await changePen(service, pen, (record) => ({ ...registered(record), closed: true }));
+  await changePen(service, pen, (record) => ({
+    ...registered(record),
+    closed: true,
+    erase: keepReviews !== true,
+  }));
 }

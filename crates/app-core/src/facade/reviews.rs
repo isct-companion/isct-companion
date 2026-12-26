@@ -68,6 +68,7 @@ impl Core {
     /// own reviews proves who wrote them, so it opens behind the device check.
     pub async fn course_reviews(&self, action: ReviewAction) -> Result<ReviewAnswer, ReviewError> {
         let reviews = &self.anonymous()?.reviews;
+        reviews.load_own(&action).await?;
         if reviews.shows_own(&action) {
             self.owner_gate.pass().await?;
         }

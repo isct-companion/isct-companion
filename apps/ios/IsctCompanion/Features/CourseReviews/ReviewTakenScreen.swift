@@ -63,11 +63,16 @@ struct ReviewTakenScreen: View {
             }
         }
         .refreshable { await load() }
-        .task { if courses == nil { await load() } }
+        // Back from the full form, a course may now be reviewed.
+        .task { await load() }
         .reviewPageFeedback(page)
     }
 
-    private var sendable: [ReviewDraft] { Array(drafts.values) }
+    /// A course reviewed in the full form since sends no quick answer, which
+    /// would replace that review.
+    private var sendable: [ReviewDraft] {
+        (courses ?? []).filter { !$0.reviewed }.compactMap { drafts[$0.courseId] }
+    }
 
     @ViewBuilder
     private func row(_ course: TakenCourse) -> some View {
@@ -87,30 +92,34 @@ struct ReviewTakenScreen: View {
                 }
             }
             if let subject = course.subject {
-                let score = Binding {
-                    drafts[course.courseId]?.score
-                } set: { score in
-                    edit(course) { $0.score = score }
-                }
-                HStack(spacing: Theme.space3) {
-                    ForEach(verdicts, id: \.self) { tag in
-                        let chosen = drafts[course.courseId]?.tags.contains(tag) == true
-                        Button {
-                            edit(course) { draft in
-                                draft.tags.removeAll { verdicts.contains($0) }
-                                if !chosen { draft.tags.append(tag) }
-                            }
-                        } label: {
-                            ReviewChip(title: ReviewLabels.tag(tag), selected: chosen)
-                        }
+                // A review sent before is changed in the full form, which keeps its
+                // other answers.
+                if !course.reviewed {
+                    let score = Binding {
+                        drafts[course.courseId]?.score
+                    } set: { score in
+                        edit(course) { $0.score = score }
                     }
-                    ReviewScoreField(score: score)
-                        .multilineTextAlignment(.trailing)
-                        .frame(maxWidth: .infinity)
-                }
-                if score.wrappedValue == nil, let ownScore = course.ownScore {
-                    ReviewOwnScoreButton(ownScore: ownScore, score: score)
-                        .frame(maxWidth: .infinity, alignment: .trailing)
+                    HStack(spacing: Theme.space3) {
+                        ForEach(verdicts, id: \.self) { tag in
+                            let chosen = drafts[course.courseId]?.tags.contains(tag) == true
+                            Button {
+                                edit(course) { draft in
+                                    draft.tags.removeAll { verdicts.contains($0) }
+                                    if !chosen { draft.tags.append(tag) }
+                                }
+                            } label: {
+                                ReviewChip(title: ReviewLabels.tag(tag), selected: chosen)
+                            }
+                        }
+                        ReviewScoreField(score: score)
+                            .multilineTextAlignment(.trailing)
+                            .frame(maxWidth: .infinity)
+                    }
+                    if score.wrappedValue == nil, let ownScore = course.ownScore {
+                        ReviewOwnScoreButton(ownScore: ownScore, score: score)
+                            .frame(maxWidth: .infinity, alignment: .trailing)
+                    }
                 }
                 // A link here would make the whole row open the form.
                 Button(t(course.reviewed ? "courseReviews.edit" : "courseReviews.write")) {

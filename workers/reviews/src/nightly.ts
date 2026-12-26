@@ -2,7 +2,7 @@ import { day } from "../../shared/calendar.ts";
 import type { Staged } from "./authoring.ts";
 import { refreshCatalog } from "./catalog.ts";
 import type { Env } from "./env.ts";
-import { isRecord, type PenRecord } from "./pens.ts";
+import { isRecord, loadPen, newRecord, type PenRecord } from "./pens.ts";
 import { publish } from "./publication.ts";
 import { FRESH, pensBeyondCertificates } from "./registration.ts";
 import { Service } from "./service.ts";
@@ -36,6 +36,7 @@ export async function night(env: Env): Promise<void> {
       await env.BUCKET.put(key, await service.vault.seal("stage", rest, true));
     }
     await drop(env, done);
+    await dropReports(env);
     await drop(env, await keysIn(env, FRESH));
   });
   const today = day();
@@ -54,6 +55,16 @@ async function drop(env: Env, keys: string[]): Promise<void> {
   }
 }
 
+/** Reports of a text that is gone, or that its author replaced. */
+async function dropReports(env: Env): Promise<void> {
+  const { results } = await env.DB.prepare("SELECT id FROM review WHERE body IS NOT NULL").all<{
+    id: string;
+  }>();
+  const texts = new Set(results.map(({ id }) => id));
+  const reports = await keysIn(env, "reports/");
+  await drop(env, reports.filter((key) => !texts.has(key.split("/")[1]!)));
+}
+
 /** The writes of what is due tonight, the staged objects that are then done
  * with, and what stays of the others: a text still waiting for a person. */
 async function reviewsDue(service: Service, today: string) {
@@ -62,29 +73,44 @@ async function reviewsDue(service: Service, today: string) {
   const done: string[] = [];
   const kept = new Map<string, Staged>();
   const records = new Map<string, PenRecord>();
-  for (const { key } of await listAll(env.BUCKET, "stage/")) {
-    const found = await service.staged<PenRecord | Staged>(key);
-    if (!found) continue;
-    if (isRecord(key)) {
-      const record = found.value as PenRecord;
-      records.set(record.pen, record);
+  const erased = new Set<string>();
+  const forget = async (pen: string, subject: string) => {
+    const name = await vault.name("review", pen, subject);
+    statements.push(env.DB.prepare("DELETE FROM review WHERE key = ?1").bind(name));
+  };
+  const staged = await keysIn(env, "stage/");
+  // Records first: they say which pens take back all that waits.
+  for (const key of staged.filter(isRecord)) {
+    const record = (await service.staged<PenRecord>(key))?.value;
+    if (!record) continue;
+    const { pen, certificate, subjects, closed, erase } = record;
+    if (erase) {
+      erased.add(pen);
+      for (const subject of subjects) await forget(pen, subject);
+    }
+    // Of a closed pen only that stays.
+    records.set(pen, closed ? { ...newRecord(pen, certificate), closed } : record);
+    done.push(key);
+  }
+  for (const key of staged.filter((name) => !isRecord(name))) {
+    const review = (await service.staged<Staged>(key))?.value;
+    if (!review) continue;
+    if (erased.has(review.pen)) {
       done.push(key);
       continue;
     }
-    const review = found.value as Staged;
-    const name = await vault.name("review", review.pen, review.subject);
-    const penSeal = await vault.seal("pen", review.pen);
     if (review.remove) {
       if (review.remove > today) continue;
-      statements.push(
-        env.DB.prepare(
-          "UPDATE review SET state = 'deleted', tags = '[]', ai_tags = NULL, ai_dropped = '[]', year = NULL, teachers = NULL, lang = NULL, body = NULL, score = NULL WHERE key = ?1",
-        ).bind(name),
-      );
+      await forget(review.pen, review.subject);
       done.push(key);
       continue;
     }
-    const text = review.text;
+    const name = await vault.name("review", review.pen, review.subject);
+    const penSeal = await vault.seal("pen", review.pen);
+    // A closed pen has no author to send a text back to.
+    const returned =
+      review.text?.state === "returned" && (await loadPen(service, review.pen))?.closed;
+    const text = returned ? undefined : review.text;
     const textDue = text?.state === "approved" && (text.day ?? today) <= today;
     const facts = review.facts;
     const factsDue = facts && facts.day !== null && (facts.day <= today || textDue);
@@ -95,7 +121,6 @@ async function reviewsDue(service: Service, today: string) {
            VALUES (?1, ?2, ?3, 'public', ?4, ?5, ?6, ?7, ?8, ?9)
            ON CONFLICT (key) DO UPDATE SET tags = excluded.tags, ai_dropped = excluded.ai_dropped,
              year = excluded.year, teachers = excluded.teachers, score = excluded.score,
-             state = CASE review.state WHEN 'deleted' THEN 'public' ELSE review.state END,
              body = CASE WHEN ?10 THEN NULL ELSE review.body END,
              lang = CASE WHEN ?10 THEN NULL ELSE review.lang END,
              ai_tags = CASE WHEN ?10 THEN NULL ELSE review.ai_tags END`,
@@ -118,7 +143,7 @@ async function reviewsDue(service: Service, today: string) {
         env.DB.prepare(
           `INSERT INTO review (key, id, subject, state, tags, ai_dropped, lang, body, pen_enc)
            VALUES (?1, ?2, ?3, 'public', '[]', '[]', ?4, ?5, ?6)
-           ON CONFLICT (key) DO UPDATE SET state = 'public', lang = excluded.lang, body = excluded.body,
+           ON CONFLICT (key) DO UPDATE SET id = excluded.id, state = 'public', lang = excluded.lang, body = excluded.body,
              ai_tags = NULL`,
         ).bind(name, randomId(), review.subject, text.lang, text.body, penSeal),
       );

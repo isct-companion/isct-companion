@@ -15,6 +15,8 @@ import type { Vault } from "./vault.ts";
 
 /** Subjects whose texts one pen may read a day. */
 export const READS_PER_DAY = 30;
+/** Texts one pen may report a day. */
+const REPORTS_PER_DAY = 20;
 
 export const FILE = "public/reviews.json";
 
@@ -87,7 +89,7 @@ export async function texts(
   pass: Pass,
   subject: string,
 ): Promise<Record<string, unknown>> {
-  await count(env, pass);
+  await count(env, `${pass.day}/${pass.id}`, pass.limit, "daily-limit");
   const { results } = await env.DB.prepare(
     "SELECT id, lang, body FROM review WHERE subject = ?1 AND state = 'public' AND body IS NOT NULL ORDER BY id",
   )
@@ -96,13 +98,13 @@ export async function texts(
   return { texts: results };
 }
 
-/** Counts one read. Which subject it was is stored nowhere. */
-async function count(env: Env, pass: Pass): Promise<void> {
-  const key = `reads/${pass.day}/${pass.id}`;
+/** Counts one read or report of a day. Which subject it was is stored nowhere. */
+async function count(env: Env, name: string, limit: number, refusal: string): Promise<void> {
+  const key = `reads/${name}`;
   for (let attempt = 0; attempt < 5; attempt += 1) {
     const stored = await env.BUCKET.get(key);
     const read = stored ? Number(await stored.text()) : 0;
-    if (read >= pass.limit) throw new Refusal(429, "daily-limit");
+    if (read >= limit) throw new Refusal(429, refusal);
     const saved = await env.BUCKET.put(key, String(read + 1), {
       onlyIf: stored ? { etagMatches: stored.etag } : absent(),
     });
@@ -123,7 +125,7 @@ const REPORT_REASONS = [
 export const isReason = (value: unknown): value is string =>
   REPORT_REASONS.includes(value as string);
 
-/** One report per review, reader and day. */
+/** One report per text, reader and day, of a text that is public. */
 export async function report(
   { env, vault }: Service,
   pass: Pass,
@@ -133,6 +135,13 @@ export async function report(
   if (typeof id !== "string" || !/^[\w-]{22}$/.test(id) || !isReason(reason)) {
     throw new Refusal(400, "invalid-request");
   }
+  const text = await env.DB.prepare(
+    "SELECT 1 FROM review WHERE id = ?1 AND state = 'public' AND body IS NOT NULL",
+  )
+    .bind(id)
+    .first();
+  if (!text) throw new Refusal(404, "not-found");
+  await count(env, `${pass.day}/${pass.id}/reports`, REPORTS_PER_DAY, "report-limit");
   const reader = encode(await vault.name("reads", "report", pass.id, id));
   await env.BUCKET.put(
     `reports/${id}/${reader}`,

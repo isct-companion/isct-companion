@@ -2,9 +2,9 @@
 -- keeps a history of writes that cannot be switched off.
 CREATE TABLE review (
   key        BLOB PRIMARY KEY,     -- HMAC("review", pen, subject)
-  id         TEXT NOT NULL UNIQUE, -- random, public
+  id         TEXT NOT NULL UNIQUE, -- random, public; another one with each new text
   subject    TEXT NOT NULL,
-  state      TEXT NOT NULL CHECK (state IN ('public', 'hidden', 'deleted')), -- hidden: the text is held back
+  state      TEXT NOT NULL CHECK (state IN ('public', 'hidden')), -- hidden: the text is held back
   tags       TEXT NOT NULL,        -- JSON: what the author chose
   ai_tags    TEXT,                 -- JSON: what the model added; NULL until processed
   ai_dropped TEXT NOT NULL,        -- JSON: added tags the author took back

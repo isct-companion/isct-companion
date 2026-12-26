@@ -21,6 +21,8 @@ export interface PenRecord {
   warning?: string;
   /** Its owner deleted it, for good. */
   closed?: boolean;
+  /** Closed with everything it wrote, which goes the next night. */
+  erase?: boolean;
 }
 
 export const newRecord = (pen: string, certificate: string): PenRecord => ({

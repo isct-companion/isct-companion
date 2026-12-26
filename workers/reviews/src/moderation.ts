@@ -173,7 +173,8 @@ async function act(service: Service, path: string, bytes: Bytes): Promise<unknow
       const row = await env.DB.prepare("SELECT subject, lang, body, pen_enc FROM review WHERE id = ?1")
         .bind(String(request.id))
         .first<{ subject: string; lang: string; body: string | null; pen_enc: unknown }>();
-      if (!row) throw new Refusal(404, "not-found");
+      // Another text of its author has another id.
+      if (!row) throw new Refusal(409, "changed");
       const action = request.action;
       if (action === "hide" || action === "show") {
         service.inTime();
