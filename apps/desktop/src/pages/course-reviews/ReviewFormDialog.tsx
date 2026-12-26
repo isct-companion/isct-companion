@@ -214,9 +214,6 @@ function FormBody({
             )}
           </Group>
         </Field>
-        <Text size="xs" c="dimmed">
-          {t("courseReviews.nothingRequired")}
-        </Text>
         <FormQuestions
           check={check}
           draft={draft}

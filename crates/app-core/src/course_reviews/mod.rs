@@ -38,9 +38,8 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-/// Subjects whose texts one identity reads a day, until today's pass says
-/// otherwise.
-const DAILY_READS: u32 = 30;
+/// The day's reads are named once no more than this are left.
+const FEW_READS: u32 = 5;
 const FILE: &str = "review-file.json";
 const ETAG: &str = "review-file.etag";
 
@@ -415,14 +414,8 @@ impl CourseReviews {
                 .as_ref()
                 .map_or(0, |file| file.texts(&subject, &hidden)),
             texts_read: state.texts_day == day && state.texts.contains_key(&subject),
-            read_limit: state
-                .pass
-                .as_ref()
-                .filter(|pass| pass.day == day)
-                .map_or(DAILY_READS, |pass| pass.limit),
             file_day: file.as_ref().map(|file| file.day.clone()),
             needs_identity: file.is_none(),
-            class_teachers: class,
             subject,
         })
     }
@@ -542,7 +535,9 @@ impl CourseReviews {
         let pass = state.pass.as_ref().filter(|pass| pass.day == day);
         Ok(ReviewTexts {
             texts,
-            reads_left: pass.map(|pass| pass.limit.saturating_sub(state.texts.len() as u32)),
+            reads_left: pass
+                .map(|pass| pass.limit.saturating_sub(state.texts.len() as u32))
+                .filter(|left| *left <= FEW_READS),
         })
     }
 

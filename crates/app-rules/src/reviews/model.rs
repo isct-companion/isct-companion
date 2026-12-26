@@ -6,23 +6,13 @@ use serde::{Deserialize, Serialize};
 #[cfg(feature = "ts")]
 use ts_rs::TS;
 
-#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, PartialOrd, Ord)]
-#[cfg_attr(feature = "ts", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub enum ReviewSource {
-    App,
-    /// Counts of earlier years, from before this app had reviews.
-    Past,
-}
-
-/// People of one year and source, newest first in every list.
+/// People of one year, newest first in every list.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
 #[serde(rename_all = "camelCase")]
 pub struct YearCount {
     /// None where the author did not state it.
     pub year: Option<u16>,
-    pub source: ReviewSource,
     pub count: u32,
 }
 
@@ -64,10 +54,10 @@ pub enum TagDetail {
         unit: LengthUnit,
         low: Option<u32>,
         high: Option<u32>,
-        years: Vec<YearCount>,
+        count: u32,
     },
     /// Something that may be brought into the exam: a `bring.*` tag.
-    Bring { tag: String, years: Vec<YearCount> },
+    Bring { tag: String, count: u32 },
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -76,7 +66,6 @@ pub enum TagDetail {
 pub struct TagCount {
     pub tag: String,
     pub count: u32,
-    pub years: Vec<YearCount>,
     pub details: Vec<TagDetail>,
 }
 
@@ -107,23 +96,37 @@ pub struct GradeBands {
     pub bands: Vec<GradeBand>,
     /// Passed or recognized without a mark; in no band.
     pub passed: u32,
-    pub total: u32,
     /// Few people answered: say it may not be accurate.
     pub few: bool,
 }
 
-/// What was said of one teacher in recent years, or up to 2021.
+/// What was said of one teacher over some years: what a page shows at once.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
 #[serde(rename_all = "camelCase")]
 pub struct ReviewPeriod {
-    /// 2021 and before, shown apart: many exams were online.
+    /// The one year; none for all years after 2021 together, or for 2021 and
+    /// before.
+    pub year: Option<u16>,
+    /// 2021 and before, never counted with the later years: many exams were
+    /// online.
     pub early: bool,
-    pub people: Vec<YearCount>,
+    pub people: u32,
     /// Few people answered: say it may not be accurate.
     pub few: bool,
     pub rows: Vec<TagRow>,
     pub grades: Option<GradeBands>,
+    /// The reviews with a text, newest year first.
+    pub texts: Vec<PeriodText>,
+}
+
+/// A `ReviewText` by its id, and the year its author took the course.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[cfg_attr(feature = "ts", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub struct PeriodText {
+    pub id: String,
+    pub year: Option<u16>,
 }
 
 /// One teacher, or teachers who taught together where no one was singled
@@ -134,9 +137,11 @@ pub struct ReviewPeriod {
 pub struct TeacherBlock {
     /// Empty where the author named no teacher.
     pub teachers: Vec<String>,
-    /// Shares a teacher with the class the page was opened from. With such a
-    /// class the others start folded.
+    /// Shares a teacher with the class the page was opened from; such blocks
+    /// come first.
     pub this_class: bool,
+    /// The later years together where there are several, each of them, then
+    /// 2021 and before. Never empty.
     pub periods: Vec<ReviewPeriod>,
 }
 
@@ -147,15 +152,11 @@ pub struct SubjectReviews {
     pub subject: String,
     pub title: String,
     pub codes: Vec<String>,
-    /// The class's teachers when opened from a course.
-    pub class_teachers: Vec<String>,
     pub blocks: Vec<TeacherBlock>,
     /// Reviews with a text; reading them counts against the day's reads.
     pub texts: u32,
     /// The texts were read today and are kept on this device.
     pub texts_read: bool,
-    /// Subjects whose texts can be read in one day.
-    pub read_limit: u32,
     /// The day of the review file shown; none when this device has none yet.
     pub file_day: Option<String>,
     /// Reviews are for people with an anonymous identity, and this device
@@ -172,9 +173,7 @@ pub struct SubjectReviews {
 pub struct ReviewBrief {
     pub teachers: Vec<String>,
     pub people: Vec<YearCount>,
-    pub few: bool,
     pub rows: Vec<TagRow>,
-    pub grades: Option<GradeBands>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -191,7 +190,7 @@ pub struct ReviewText {
 #[serde(rename_all = "camelCase")]
 pub struct ReviewTexts {
     pub texts: Vec<ReviewText>,
-    /// Subjects whose texts can still be read today.
+    /// Subjects whose texts can still be read today, once few are left.
     pub reads_left: Option<u32>,
 }
 

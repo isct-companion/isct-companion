@@ -66,22 +66,17 @@ export const rowLabel = (row: string) =>
 /** Who said it: the count of each year, newest first as Core sends them. */
 export const yearText = (years: YearCount[]) =>
   years
-    .map(({ year, source, count }) =>
+    .map(({ year, count }) =>
       year === null
         ? t("courseReviews.noYearCount", { count })
-        : t(
-            source === "past"
-              ? "courseReviews.yearCountPast"
-              : "courseReviews.yearCount",
-            { year, count },
-          ),
+        : t("courseReviews.yearCount", { year, count }),
     )
     .join(" · ");
 
-/** A report's length, or something allowed in the exam, with its years. */
+/** A report's length, or something allowed in the exam, with its
+ * count. */
 export function detailText(detail: TagDetail) {
-  if (detail.kind === "bring")
-    return `${tagLabel(detail.tag)} · ${yearText(detail.years)}`;
+  if (detail.kind === "bring") return `${tagLabel(detail.tag)} ${detail.count}`;
   const { report, unit, low, high } = detail;
   const range =
     low === null
@@ -91,11 +86,7 @@ export function detailText(detail: TagDetail) {
         : low === high
           ? String(low)
           : t("courseReviews.range.between", { low, high });
-  return [
-    t(`courseReviews.report.${report}`),
-    t(`courseReviews.unit.${unit}`, { range }),
-    yearText(detail.years),
-  ].join(" · ");
+  return `${t(`courseReviews.report.${report}`)} ${t(`courseReviews.unit.${unit}`, { range })} ${detail.count}`;
 }
 
 /** A report or return reason's label. */

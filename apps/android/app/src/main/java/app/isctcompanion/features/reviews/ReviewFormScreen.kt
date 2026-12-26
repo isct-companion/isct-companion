@@ -80,7 +80,6 @@ fun ReviewFormScreen(subject: String?, courseId: String?) {
                 .padding(horizontal = Theme.gutter).padding(bottom = Theme.space11),
             verticalArrangement = Arrangement.spacedBy(Theme.space4),
         ) {
-            Note(t("courseReviews.nothingRequired"))
             DraftHeading(form, draft) { open.change(it) }
             ReviewQuestions(open)
             SectionLabel(t("courseReviews.text"))

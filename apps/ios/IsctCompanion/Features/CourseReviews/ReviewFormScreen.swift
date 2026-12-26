@@ -67,8 +67,6 @@ struct ReviewFormScreen: View {
         Section {
             teachers(form, editing.draft)
             year(editing.wrappedValue.year, editing.draft)
-        } header: {
-            Text(t("courseReviews.nothingRequired")).textCase(nil)
         } footer: {
             if form.teachersNarrow { Text(t("courseReviews.teachersNarrow")) }
         }

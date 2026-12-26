@@ -752,21 +752,19 @@ export type IdentityAction = { "kind": "status" } | { "kind": "enrol" } | { "kin
 
 export type IdentityAnswer = { "kind": "status", status: IdentityStatus, } | { "kind": "deleted", from: string, copyLeft: boolean, };
 
-export type ReviewSource = "app" | "past";
-
 export type YearCount = { 
 /**
  * None where the author did not state it.
  */
-year: number | null, source: ReviewSource, count: number, };
+year: number | null, count: number, };
 
 export type ReportKind = "final" | "midterm" | "everyClass" | "other";
 
 export type LengthUnit = "characters" | "words" | "pages";
 
-export type TagDetail = { "kind": "length", report: ReportKind, unit: LengthUnit, low: number | null, high: number | null, years: Array<YearCount>, } | { "kind": "bring", tag: string, years: Array<YearCount>, };
+export type TagDetail = { "kind": "length", report: ReportKind, unit: LengthUnit, low: number | null, high: number | null, count: number, } | { "kind": "bring", tag: string, count: number, };
 
-export type TagCount = { tag: string, count: number, years: Array<YearCount>, details: Array<TagDetail>, };
+export type TagCount = { tag: string, count: number, details: Array<TagDetail>, };
 
 export type TagRow = { row: string, tags: Array<TagCount>, };
 
@@ -780,7 +778,7 @@ export type GradeBands = { bands: Array<GradeBand>,
 /**
  * Passed or recognized without a mark; in no band.
  */
-passed: number, total: number, 
+passed: number, 
 /**
  * Few people answered: say it may not be accurate.
  */
@@ -788,13 +786,25 @@ few: boolean, };
 
 export type ReviewPeriod = { 
 /**
- * 2021 and before, shown apart: many exams were online.
+ * The one year; none for all years after 2021 together, or for 2021 and
+ * before.
  */
-early: boolean, people: Array<YearCount>, 
+year: number | null, 
+/**
+ * 2021 and before, never counted with the later years: many exams were
+ * online.
+ */
+early: boolean, people: number, 
 /**
  * Few people answered: say it may not be accurate.
  */
-few: boolean, rows: Array<TagRow>, grades: GradeBands | null, };
+few: boolean, rows: Array<TagRow>, grades: GradeBands | null, 
+/**
+ * The reviews with a text, newest year first.
+ */
+texts: Array<PeriodText>, };
+
+export type PeriodText = { id: string, year: number | null, };
 
 export type TeacherBlock = { 
 /**
@@ -802,16 +812,17 @@ export type TeacherBlock = {
  */
 teachers: Array<string>, 
 /**
- * Shares a teacher with the class the page was opened from. With such a
- * class the others start folded.
+ * Shares a teacher with the class the page was opened from; such blocks
+ * come first.
  */
-thisClass: boolean, periods: Array<ReviewPeriod>, };
-
-export type SubjectReviews = { subject: string, title: string, codes: Array<string>, 
+thisClass: boolean, 
 /**
- * The class's teachers when opened from a course.
+ * The later years together where there are several, each of them, then
+ * 2021 and before. Never empty.
  */
-classTeachers: Array<string>, blocks: Array<TeacherBlock>, 
+periods: Array<ReviewPeriod>, };
+
+export type SubjectReviews = { subject: string, title: string, codes: Array<string>, blocks: Array<TeacherBlock>, 
 /**
  * Reviews with a text; reading them counts against the day's reads.
  */
@@ -820,10 +831,6 @@ texts: number,
  * The texts were read today and are kept on this device.
  */
 textsRead: boolean, 
-/**
- * Subjects whose texts can be read in one day.
- */
-readLimit: number, 
 /**
  * The day of the review file shown; none when this device has none yet.
  */
@@ -834,13 +841,13 @@ fileDay: string | null,
  */
 needsIdentity: boolean, };
 
-export type ReviewBrief = { teachers: Array<string>, people: Array<YearCount>, few: boolean, rows: Array<TagRow>, grades: GradeBands | null, };
+export type ReviewBrief = { teachers: Array<string>, people: Array<YearCount>, rows: Array<TagRow>, };
 
 export type ReviewText = { id: string, lang: string, body: string, };
 
 export type ReviewTexts = { texts: Array<ReviewText>, 
 /**
- * Subjects whose texts can still be read today.
+ * Subjects whose texts can still be read today, once few are left.
  */
 readsLeft: number | null, };
 

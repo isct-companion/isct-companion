@@ -7,7 +7,6 @@ import {
   NumberInput,
   SegmentedControl,
   Stack,
-  Text,
 } from "../../components/ui";
 import { t } from "../../i18n";
 import type {
@@ -117,11 +116,6 @@ export function FormQuestions({
           </Field>
         );
       })}
-      {!open && (
-        <Text size="xs" c="dimmed">
-          {t("courseReviews.questionsDone")}
-        </Text>
-      )}
     </Stack>
   );
 }
@@ -191,10 +185,7 @@ function ScoreAnswer({
         onChange={set}
       />
       {ownScore !== null && typed === "" && (
-        <Group gap="space-3" align="center">
-          <Text size="xs" c="dimmed">
-            {t("courseReviews.ownScore", { score: ownScore })}
-          </Text>
+        <Group>
           <Button
             variant="light"
             size="compact-sm"

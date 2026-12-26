@@ -76,9 +76,6 @@ struct ReviewFormQuestions: View {
                     .foregroundStyle(Theme.ink)
                 }
             }
-            if open == nil {
-                Text(t("courseReviews.questionsDone")).foregroundStyle(Theme.muted)
-            }
         }
     }
 
@@ -95,8 +92,6 @@ struct ReviewFormQuestions: View {
             if question.score {
                 ReviewScoreField(score: $draft.score)
                 if draft.score == nil, let ownScore {
-                    Text(t("courseReviews.ownScore", ["score": Int(ownScore)]))
-                        .font(.footnote).foregroundStyle(Theme.muted)
                     ReviewOwnScoreButton(ownScore: ownScore, score: $draft.score)
                 }
                 Text(t("courseReviews.scoreNote")).font(.footnote).foregroundStyle(Theme.muted)

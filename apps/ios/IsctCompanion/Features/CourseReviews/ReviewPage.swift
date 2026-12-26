@@ -114,23 +114,19 @@ enum ReviewLabels {
 
     static func band(_ band: String) -> String { t("courseReviews.band.\(band)") }
 
-    /// How many people of each year, in Core's order.
-    static func years(_ counts: [YearCount]) -> String {
-        counts.map { entry in
-            let count = Int(entry.count)
-            guard let year = entry.year else { return t("courseReviews.noYearCount", ["count": count]) }
-            return t(entry.source == .past ? "courseReviews.yearCountPast" : "courseReviews.yearCount",
-                     ["year": String(year), "count": count])
-        }.joined(separator: " · ")
+    /// A year, the later years together, or 2021 and before.
+    static func period(_ period: ReviewPeriod) -> String {
+        if period.early { return t("courseReviews.early") }
+        return period.year.map { String($0) } ?? t("courseReviews.recent")
     }
 
-    /// A report's length, or something allowed in the exam, with its years.
+    /// A report's length, or something allowed in the exam, with its count.
     static func detail(_ detail: TagDetail) -> String {
         switch detail {
-        case let .bring(tag, years):
-            [Self.tag(tag), Self.years(years)].joined(separator: " · ")
-        case let .length(report, unit, low, high, years):
-            [Self.report(report), length(unit, low, high), Self.years(years)].compactMap { $0 }.joined(separator: " · ")
+        case let .bring(tag, count):
+            "\(Self.tag(tag)) \(count)"
+        case let .length(report, unit, low, high, count):
+            [Self.report(report), length(unit, low, high), String(count)].compactMap { $0 }.joined(separator: " ")
         }
     }
 
@@ -160,11 +156,9 @@ enum ReviewLabels {
     }
 }
 
-/// The one chip of course reviews: a tag on a list row or a subject page
-/// (with its count), or a choice in a filter or the form (`selected`).
+/// The one chip of course reviews: a tag on a list row, or a choice in a filter or the form (`selected`).
 struct ReviewChip: View {
     let title: String
-    var count: UInt32?
     var selected = false
     var systemImage: String?
 
@@ -172,11 +166,6 @@ struct ReviewChip: View {
         HStack(spacing: Theme.space2) {
             if let systemImage { Image(systemName: systemImage) }
             Text(title)
-            if let count {
-                Text(verbatim: String(count))
-                    .monospacedDigit()
-                    .foregroundStyle(selected ? Theme.accentInk : Theme.muted)
-            }
         }
         .font(.subheadline.weight(.medium))
         .lineLimit(1)

@@ -21,7 +21,6 @@ pub use tags::overall;
 pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
     use ts_rs::TS;
     vec![
-        ReviewSource::decl(cfg),
         YearCount::decl(cfg),
         ReportKind::decl(cfg),
         LengthUnit::decl(cfg),
@@ -31,6 +30,7 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         GradeBand::decl(cfg),
         GradeBands::decl(cfg),
         ReviewPeriod::decl(cfg),
+        PeriodText::decl(cfg),
         TeacherBlock::decl(cfg),
         SubjectReviews::decl(cfg),
         ReviewBrief::decl(cfg),

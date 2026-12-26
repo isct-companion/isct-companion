@@ -1,8 +1,8 @@
 import IsctCore
 import SwiftUI
 
-/// One subject's reviews as Core lays them out: a block for each teacher or
-/// group in its order, then the comments.
+/// One subject's reviews: a teacher and years to pick, what was said of them,
+/// and their comments.
 struct ReviewSubjectScreen: View {
     let route: ReviewSubjectRoute
     @Environment(AppModel.self) private var model
@@ -26,8 +26,7 @@ struct ReviewSubjectScreen: View {
                     if subject.blocks.isEmpty && !subject.needsIdentity {
                         Text(t("courseReviews.none")).foregroundStyle(Theme.muted)
                     }
-                    ReviewTeacherBlocks(blocks: subject.blocks)
-                    textsSection(subject)
+                    ReviewTeacherSections(blocks: subject.blocks) { comments(subject, $0.texts) }
                 } else if failed {
                     Button(t("common.retry")) { Task { await load() } }
                 }
@@ -66,7 +65,6 @@ struct ReviewSubjectScreen: View {
     private func header(_ subject: SubjectReviews) -> some View {
         let facts = [
             subject.codes.joined(separator: " / "),
-            subject.classTeachers.isEmpty ? nil : ReviewLabels.teachers(subject.classTeachers),
             subject.fileDay.map { t("courseReviews.fileDay", ["day": $0]) },
         ].compactMap { $0 }.filter { !$0.isEmpty }
         if !facts.isEmpty {
@@ -83,48 +81,31 @@ struct ReviewSubjectScreen: View {
 
     // MARK: Texts
 
-    @ViewBuilder
-    private func textsSection(_ subject: SubjectReviews) -> some View {
-        if subject.texts > 0 {
-            Section {
-                if let texts {
-                    ForEach(texts.texts.filter { !hidden.contains($0.id) }, id: \.id) { text in
-                        ReviewTextRow(text: text) {
-                            reporting = text
-                        } hide: {
-                            Task { await hide(text) }
-                        }
+    /// The comments of the teacher and years shown. Reading a subject's
+    /// comments takes one of the day's reads, so they wait for Show.
+    private func comments(_ subject: SubjectReviews, _ shown: [PeriodText]) -> some View {
+        var read: [String: ReviewText] = [:]
+        for text in texts?.texts ?? [] where !hidden.contains(text.id) { read[text.id] = text }
+        let listed = shown.filter { read[$0.id] != nil }
+        return Section {
+            ForEach(listed, id: \.id) { entry in
+                if let text = read[entry.id] {
+                    ReviewTextRow(text: text, year: entry.year) {
+                        reporting = text
+                    } hide: {
+                        Task { await hide(text) }
                     }
-                } else {
-                    HStack {
-                        Text(t("courseReviews.texts", ["count": Int(subject.texts)]))
-                        Spacer()
-                        Button(t("courseReviews.showTexts")) { showTexts(subject) }
-                            .fontWeight(.semibold)
-                            .buttonStyle(.borderless)
-                            .disabled(subject.needsIdentity || page.busy)
-                    }
-                }
-            } header: {
-                if texts != nil { Text(t("courseReviews.texts", ["count": Int(subject.texts)])) }
-            } footer: {
-                if let left = texts?.readsLeft {
-                    Text(t("courseReviews.readsLeft", ["count": Int(left)]))
                 }
             }
-        }
-    }
-
-    /// The first read of the day counts against the day's subjects, so it
-    /// is said before; a subject already read today opens at once.
-    private func showTexts(_ subject: SubjectReviews) {
-        if subject.textsRead {
-            Task { await loadTexts(subject.subject) }
-        } else {
-            model.notices.confirm(title: t("courseReviews.texts", ["count": Int(subject.texts)]),
-                                  message: t("courseReviews.textsCount", ["limit": Int(subject.readLimit)]),
-                                  action: t("courseReviews.showTexts")) {
-                Task { await loadTexts(subject.subject) }
+            if texts == nil && !shown.isEmpty {
+                Button(t("courseReviews.showTexts")) { Task { await loadTexts(subject.subject) } }
+                    .disabled(page.busy)
+            }
+        } header: {
+            Text(verbatim: "\(t("courseReviews.texts")) \(texts == nil ? shown.count : listed.count)")
+        } footer: {
+            if let left = texts?.readsLeft {
+                Text(t("courseReviews.readsLeft", ["count": Int(left)]))
             }
         }
     }
@@ -164,16 +145,20 @@ struct ReviewSubjectScreen: View {
     }
 }
 
-/// One comment, anonymous: its text, and Report or Hide.
+/// One comment: its text and year, and Report or Hide.
 private struct ReviewTextRow: View {
     let text: ReviewText
+    let year: UInt16?
     let report: () -> Void
     let hide: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.space3) {
+        VStack(alignment: .leading, spacing: Theme.space2) {
+            Text(text.body)
+                .foregroundStyle(Theme.ink)
+                .textSelection(.enabled)
             HStack {
-                Text(t("courseReviews.anonymous")).font(.footnote.weight(.semibold)).foregroundStyle(Theme.muted)
+                if let year { Text(verbatim: String(year)).font(.footnote).foregroundStyle(Theme.muted) }
                 Spacer()
                 Menu {
                     Button(t("courseReviews.report"), systemImage: "flag", role: .destructive, action: report)
@@ -182,10 +167,8 @@ private struct ReviewTextRow: View {
                     Image(systemName: "ellipsis").foregroundStyle(Theme.muted)
                 }
                 .buttonStyle(.borderless)
+                .accessibilityLabel(t("examShare.more"))
             }
-            Text(text.body)
-                .foregroundStyle(Theme.ink)
-                .textSelection(.enabled)
         }
         .padding(.vertical, Theme.space2)
     }

@@ -16,6 +16,7 @@ const FEW: u32 = 5;
 const BRIEF_ROWS: [&str; 4] = ["score", "exam", "workload", "attendance"];
 const EXAMS: [&str; 2] = ["basis.final-exam", "basis.midterm-exam"];
 const NO_EXAM: &str = "grade.no-exam";
+const ATTENDANCE: &str = "basis.attendance";
 
 /// Everything said of one year's classes with the same teachers.
 #[derive(Clone, Deserialize)]
@@ -95,7 +96,6 @@ pub struct ReviewFile {
 
 /// One review, one past class or one subject's marks, as the pages count it.
 struct Entry<'a> {
-    source: ReviewSource,
     year: Option<u16>,
     teachers: Vec<&'a str>,
     people: u32,
@@ -103,6 +103,8 @@ struct Entry<'a> {
     lengths: Vec<PastLength>,
     grades: Option<[u32; 5]>,
     passed: u32,
+    /// The id of a review with a text.
+    text: Option<&'a str>,
 }
 
 impl Entry<'_> {
@@ -111,11 +113,7 @@ impl Entry<'_> {
     }
 
     fn years(&self, count: u32) -> YearCount {
-        YearCount {
-            year: self.year,
-            source: self.source,
-            count,
-        }
+        YearCount { year: self.year, count }
     }
 }
 
@@ -178,7 +176,6 @@ impl ReviewFile {
                 .collect();
             let most = tags.iter().map(|(_, count)| *count).max().unwrap_or(0);
             Entry {
-                source: ReviewSource::Past,
                 year: Some(class.year),
                 teachers: sorted(&class.teachers),
                 people: class.people.unwrap_or(most),
@@ -186,6 +183,7 @@ impl ReviewFile {
                 lengths: class.lengths.clone(),
                 grades: class.grades,
                 passed: class.passed,
+                text: None,
             }
         });
         let reviews = subject
@@ -201,7 +199,6 @@ impl ReviewFile {
                 .collect();
             let length = said.iter().find_map(|tag| stated_length(tag));
             Entry {
-                source: ReviewSource::App,
                 year: review.year,
                 teachers: sorted(review.teachers.as_deref().unwrap_or_default()),
                 people: 1,
@@ -222,10 +219,10 @@ impl ReviewFile {
                     .collect(),
                 grades: None,
                 passed: 0,
+                text: review.text.then_some(review.id.as_str()),
             }
         });
         let grades = subject.grades.iter().map(|grades| Entry {
-            source: ReviewSource::App,
             year: None,
             teachers: sorted(grades.teachers.as_deref().unwrap_or_default()),
             people: 0,
@@ -233,6 +230,7 @@ impl ReviewFile {
             lengths: Vec::new(),
             grades: Some(grades.counts),
             passed: 0,
+            text: None,
         });
         for entry in past.chain(reviews).chain(grades) {
             groups
@@ -277,24 +275,17 @@ impl ReviewFile {
         let mut blocks: Vec<TeacherBlock> = self
             .groups(subject, hidden)
             .into_iter()
-            .map(|(teachers, entries)| {
-                let (early, recent): (Vec<_>, Vec<_>) = entries.into_iter().partition(Entry::early);
-                TeacherBlock {
-                    this_class: teachers
-                        .iter()
-                        .any(|name| class.iter().any(|ours| ours == name)),
-                    teachers: teachers.into_iter().map(str::to_owned).collect(),
-                    periods: [(recent, false), (early, true)]
-                        .into_iter()
-                        .filter(|(entries, _)| !entries.is_empty())
-                        .map(|(entries, early)| period(&entries, early))
-                        .collect(),
-                }
+            .map(|(teachers, entries)| TeacherBlock {
+                this_class: teachers
+                    .iter()
+                    .any(|name| class.iter().any(|ours| ours == name)),
+                teachers: teachers.into_iter().map(str::to_owned).collect(),
+                periods: periods(&entries),
             })
             .collect();
         let newest = |block: &TeacherBlock| {
-            let people = block.periods.iter().flat_map(|period| &period.people);
-            people.filter_map(|people| people.year).max()
+            let years = block.periods.iter().filter_map(|period| period.year);
+            years.max()
         };
         blocks.sort_by_key(|block| {
             std::cmp::Reverse((block.this_class, !block.teachers.is_empty(), newest(block)))
@@ -306,25 +297,31 @@ impl ReviewFile {
     /// each teacher or group. Empty when no one reviewed them: other teachers'
     /// reviews never stand in.
     pub fn briefs(&self, subject: &str, class: &[String]) -> Vec<ReviewBrief> {
-        self.blocks(subject, class, &BTreeSet::new())
+        let mut briefs: Vec<ReviewBrief> = self
+            .groups(subject, &BTreeSet::new())
             .into_iter()
-            .filter(|block| block.this_class)
-            .filter_map(|block| {
-                let period = block.periods.into_iter().find(|period| !period.early)?;
+            .filter(|(teachers, _)| class.iter().any(|name| teachers.contains(&name.as_str())))
+            .filter_map(|(teachers, mut entries)| {
+                entries.retain(|entry| !entry.early());
+                let entries: Vec<&Entry<'_>> = entries.iter().collect();
+                if entries.is_empty() {
+                    return None;
+                }
+                let answers = rows(&entries);
+                let rows = BRIEF_ROWS
+                    .iter()
+                    .filter_map(|wanted| answers.iter().find(|row| row.row == *wanted).cloned())
+                    .collect();
                 Some(ReviewBrief {
-                    teachers: block.teachers,
-                    people: period.people,
-                    few: period.few,
-                    rows: BRIEF_ROWS
-                        .iter()
-                        .filter_map(|wanted| {
-                            period.rows.iter().find(|row| row.row == *wanted).cloned()
-                        })
-                        .collect(),
-                    grades: period.grades,
+                    teachers: teachers.into_iter().map(str::to_owned).collect(),
+                    people: by_year(entries.iter().map(|entry| entry.years(entry.people))),
+                    rows,
                 })
             })
-            .collect()
+            .collect();
+        briefs
+            .sort_by_key(|brief| std::cmp::Reverse(brief.people.first().and_then(|new| new.year)));
+        briefs
     }
 
     /// For the list: how many people reviewed a subject, and for each teacher
@@ -337,6 +334,7 @@ impl ReviewFile {
             .map(|(teachers, entries)| {
                 let (early, recent): (Vec<_>, Vec<_>) = entries.into_iter().partition(Entry::early);
                 let entries = if recent.is_empty() { early } else { recent };
+                let entries: Vec<&Entry<'_>> = entries.iter().collect();
                 Leaders {
                     teachers: teachers.join("・"),
                     answers: rows(&entries)
@@ -359,26 +357,44 @@ pub(crate) struct Leaders {
     pub(crate) answers: BTreeMap<String, String>,
 }
 
-/// `counts` with one entry for each year and source, newest first.
+/// `counts` with one entry for each year, newest first.
 fn by_year(counts: impl IntoIterator<Item = YearCount>) -> Vec<YearCount> {
     let mut years: BTreeMap<_, u32> = BTreeMap::new();
-    for YearCount { year, source, count } in counts {
-        let key = (std::cmp::Reverse(year), source);
-        *years.entry(key).or_default() += count;
+    for YearCount { year, count } in counts {
+        *years.entry(std::cmp::Reverse(year)).or_default() += count;
     }
     years
         .into_iter()
         .filter(|(_, count)| *count > 0)
-        .map(|((std::cmp::Reverse(year), source), count)| YearCount { year, source, count })
+        .map(|(std::cmp::Reverse(year), count)| YearCount { year, count })
         .collect()
 }
 
-fn total(years: &[YearCount]) -> u32 {
-    years.iter().map(|year| year.count).sum()
+/// The later years together, unless all is of one year, then each of them,
+/// then 2021 and before.
+fn periods(entries: &[Entry<'_>]) -> Vec<ReviewPeriod> {
+    let (early, recent): (Vec<_>, Vec<_>) = entries.iter().partition(|entry| entry.early());
+    let years: BTreeSet<Option<u16>> = recent.iter().map(|entry| entry.year).collect();
+    let mut periods = Vec::new();
+    if years.len() > 1 || years.contains(&None) {
+        periods.push(period(&recent, None, false));
+    }
+    for year in years.into_iter().rev().flatten() {
+        let entries: Vec<_> = recent
+            .iter()
+            .copied()
+            .filter(|entry| entry.year == Some(year))
+            .collect();
+        periods.push(period(&entries, Some(year), false));
+    }
+    if !early.is_empty() {
+        periods.push(period(&early, None, true));
+    }
+    periods
 }
 
-fn period(entries: &[Entry<'_>], early: bool) -> ReviewPeriod {
-    let people = by_year(entries.iter().map(|entry| entry.years(entry.people)));
+fn period(entries: &[&Entry<'_>], year: Option<u16>, early: bool) -> ReviewPeriod {
+    let people = entries.iter().map(|entry| entry.people).sum();
     let mut counts = [0; 5];
     let mut passed = 0;
     for entry in entries {
@@ -388,11 +404,26 @@ fn period(entries: &[Entry<'_>], early: bool) -> ReviewPeriod {
         }
     }
     let graded = counts.iter().sum::<u32>() + passed;
+    let mut texts: Vec<PeriodText> = entries
+        .iter()
+        .filter_map(|entry| {
+            Some(PeriodText {
+                id: entry.text?.to_owned(),
+                year: entry.year,
+            })
+        })
+        .collect();
+    texts.sort_by_key(|text| std::cmp::Reverse(text.year));
+    // Attendance that only counts toward the grade is said by what the grade
+    // rests on.
+    let mut rows = rows(entries);
+    rows.retain(|row| row.row != "attendance" || row.tags.iter().any(|tag| tag.tag != ATTENDANCE));
     ReviewPeriod {
+        year,
         early,
-        few: total(&people) < FEW,
         people,
-        rows: rows(entries),
+        few: people < FEW,
+        rows,
         grades: (graded > 0).then(|| GradeBands {
             bands: BANDS
                 .iter()
@@ -400,17 +431,17 @@ fn period(entries: &[Entry<'_>], early: bool) -> ReviewPeriod {
                 .map(|(band, count)| GradeBand { band: (*band).to_owned(), count })
                 .collect(),
             passed,
-            total: graded,
             few: graded < FEW,
         }),
+        texts,
     }
 }
 
-fn rows(entries: &[Entry<'_>]) -> Vec<TagRow> {
-    let mut counts: BTreeMap<&str, Vec<YearCount>> = BTreeMap::new();
+fn rows(entries: &[&Entry<'_>]) -> Vec<TagRow> {
+    let mut counts: BTreeMap<&str, u32> = BTreeMap::new();
     for entry in entries {
         for (tag, count) in &entry.tags {
-            counts.entry(tag).or_default().push(entry.years(*count));
+            *counts.entry(tag).or_default() += *count;
         }
         // Whoever named what the grade rests on and named no exam said that
         // there is none.
@@ -423,7 +454,7 @@ fn rows(entries: &[Entry<'_>]) -> Vec<TagRow> {
             .max();
         if let Some(count) = basis {
             if !EXAMS.iter().any(|exam| named(exam)) && !named(NO_EXAM) {
-                counts.entry(NO_EXAM).or_default().push(entry.years(count));
+                *counts.entry(NO_EXAM).or_default() += count;
             }
         }
     }
@@ -438,16 +469,14 @@ fn rows(entries: &[Entry<'_>]) -> Vec<TagRow> {
         .into_iter()
         .partition(|(tag, _)| row_of(tag) == Some("bring"));
     let mut rows: BTreeMap<(usize, &str), Vec<TagCount>> = BTreeMap::new();
-    for (tag, years) in answers {
+    for (tag, count) in answers {
         let Some(row) = row_of(tag) else { continue };
-        let years = by_year(years);
         let answer = |tag: &str| TagCount {
             tag: tag.to_owned(),
-            count: total(&years),
-            years: years.clone(),
+            count,
             details: Vec::new(),
         };
-        if tag == "basis.attendance" {
+        if tag == ATTENDANCE {
             let row = (tags::row_order("attendance"), "attendance");
             rows.entry(row).or_default().push(answer(tag));
         }
@@ -461,10 +490,7 @@ fn rows(entries: &[Entry<'_>]) -> Vec<TagRow> {
     }
     let bring: Vec<TagDetail> = bring
         .into_iter()
-        .map(|(tag, years)| TagDetail::Bring {
-            tag: tag.to_owned(),
-            years: by_year(years),
-        })
+        .map(|(tag, count)| TagDetail::Bring { tag: tag.to_owned(), count })
         .collect();
     if !bring.is_empty() {
         attach(&mut rows, &["exam.open"], bring);
@@ -493,45 +519,46 @@ fn attach(
     let Some(tag) = holders.last().and_then(|holder| tags::tag(holder)) else {
         return;
     };
-    let years = by_year(details.iter().flat_map(|detail| match detail {
-        TagDetail::Length { years, .. } | TagDetail::Bring { years, .. } => years.clone(),
-    }));
+    let count = details
+        .iter()
+        .map(|detail| match detail {
+            TagDetail::Length { count, .. } | TagDetail::Bring { count, .. } => count,
+        })
+        .sum();
     rows.entry((tags::row_order(&tag.row), &tag.row))
         .or_default()
         .push(TagCount {
             tag: tag.id.clone(),
-            count: total(&years),
-            years,
+            count,
             details,
         });
 }
 
 /// One line for each kind of report and unit, as a range of what was said.
-fn lengths(entries: &[Entry<'_>]) -> Vec<TagDetail> {
-    type Range = (Option<u32>, Option<u32>, Vec<YearCount>);
+fn lengths(entries: &[&Entry<'_>]) -> Vec<TagDetail> {
+    type Range = (Option<u32>, Option<u32>, u32);
     let mut ranges: BTreeMap<(ReportKind, LengthUnit), Range> = BTreeMap::new();
     for entry in entries {
         for length in &entry.lengths {
-            let years = entry.years(length.count);
             ranges
                 .entry((length.report, length.unit))
-                .and_modify(|(low, high, counts)| {
+                .and_modify(|(low, high, count)| {
                     // An open end leaves the range open.
                     *low = low.zip(length.low).map(|(a, b)| a.min(b));
                     *high = high.zip(length.high).map(|(a, b)| a.max(b));
-                    counts.push(years.clone());
+                    *count += length.count;
                 })
-                .or_insert_with(|| (length.low, length.high, vec![years.clone()]));
+                .or_insert((length.low, length.high, length.count));
         }
     }
     ranges
         .into_iter()
-        .map(|((report, unit), (low, high, years))| TagDetail::Length {
+        .map(|((report, unit), (low, high, count))| TagDetail::Length {
             report,
             unit,
             low,
             high,
-            years: by_year(years),
+            count,
         })
         .collect()
 }

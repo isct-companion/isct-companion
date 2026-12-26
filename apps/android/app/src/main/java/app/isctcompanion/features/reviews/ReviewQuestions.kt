@@ -12,7 +12,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -39,7 +38,6 @@ internal fun ReviewQuestions(state: ReviewFormState) {
             else SettledQuestion(state, question)
         }
     }
-    if (current == null) Note(t("courseReviews.questionsDone"))
 }
 
 @Composable
@@ -99,7 +97,6 @@ private fun ScoreAnswer(state: ReviewFormState) {
         modifier = Modifier.fillMaxWidth(),
     )
     state.form.ownScore?.takeIf { score == null }?.let { own ->
-        Text(t("courseReviews.ownScore", "score" to own), style = MaterialTheme.typography.bodyMedium, color = Theme.colors.ink)
         ActionButton(
             t("courseReviews.useOwnScore", "score" to own),
             { state.change(state.draft.copy(score = own)) },

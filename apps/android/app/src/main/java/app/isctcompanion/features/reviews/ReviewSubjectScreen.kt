@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.AlertDialog
@@ -35,26 +34,30 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import app.isctcompanion.LocalModel
 import app.isctcompanion.LocalNavigator
+import app.isctcompanion.core.PeriodText
 import app.isctcompanion.core.ReportReason
 import app.isctcompanion.core.ReviewAction
 import app.isctcompanion.core.ReviewAnswer
+import app.isctcompanion.core.ReviewPeriod
 import app.isctcompanion.core.ReviewText
 import app.isctcompanion.core.ReviewTexts
 import app.isctcompanion.core.SubjectReviews
+import app.isctcompanion.core.TeacherBlock
 import app.isctcompanion.design.ActionButton
 import app.isctcompanion.design.BackButton
 import app.isctcompanion.design.ButtonLevel
 import app.isctcompanion.design.Card
-import app.isctcompanion.design.FoldToggle
+import app.isctcompanion.design.RowDivider
 import app.isctcompanion.design.Theme
 import app.isctcompanion.design.t
 import app.isctcompanion.features.pastexams.Loading
+import app.isctcompanion.features.settings.PickerRow
 import kotlinx.coroutines.launch
 
 /**
  * One subject's reviews, from a course ([courseId]) or from the list
- * ([subject]): what was said of each teacher, then the comments. Core groups
- * and counts everything shown.
+ * ([subject]): a teacher and years to pick, what was said of them, and their
+ * comments. Core groups and counts everything shown.
  */
 @Composable
 fun ReviewSubjectScreen(subject: String?, courseId: String?) {
@@ -64,7 +67,8 @@ fun ReviewSubjectScreen(subject: String?, courseId: String?) {
     val calls = rememberReviewCalls()
     var page by remember { mutableStateOf<SubjectReviews?>(null) }
     var texts by remember { mutableStateOf<ReviewTexts?>(null) }
-    var othersOpen by rememberSaveable { mutableStateOf(false) }
+    var teacher by rememberSaveable { mutableStateOf("") }
+    var years by rememberSaveable { mutableStateOf("") }
     var reporting by remember { mutableStateOf<String?>(null) }
 
     suspend fun load() {
@@ -105,31 +109,34 @@ fun ReviewSubjectScreen(subject: String?, courseId: String?) {
                 if (shown.blocks.isEmpty() && !shown.needsIdentity) {
                     item(key = "none") { Text(t("courseReviews.none"), color = Theme.colors.muted) }
                 }
-                // Without a class, as from the list, no teacher comes first and all are open.
-                val hasClass = shown.blocks.any { it.thisClass }
-                val (own, others) = shown.blocks.partition { it.thisClass || !hasClass }
-                val open = if (othersOpen) own + others else own
-                if (open.any(::countsPast)) item(key = "legend") { Note(t("courseReviews.pastLegend")) }
-                val compared = recentGrades(open)
-                if (compared.size > 1) item(key = "compare") { GradesCompare(compared) }
-                itemsIndexed(own, key = { index, _ -> "block:$index" }) { _, block -> TeacherSection(block) }
-                if (others.isNotEmpty()) {
-                    item(key = "others") {
-                        FoldToggle(othersOpen, t("courseReviews.otherTeachers")) { othersOpen = !othersOpen }
+                val block = shown.blocks.firstOrNull { ReviewLabels.teachers(it.teachers) == teacher } ?: shown.blocks.firstOrNull()
+                val period = block?.run { periods.firstOrNull { ReviewLabels.period(it) == years } ?: periods.first() }
+                if (block != null && period != null) {
+                    item(key = "pick") {
+                        Pick(
+                            shown.blocks, block, period,
+                            pickTeacher = {
+                                teacher = it
+                                years = ""
+                            },
+                            pickYears = { years = it },
+                        )
                     }
-                    if (othersOpen) itemsIndexed(others, key = { index, _ -> "other:$index" }) { _, block -> TeacherSection(block) }
-                }
-                if (shown.texts > 0u) item(key = "texts") {
-                    Texts(
-                        shown, texts, calls.busy,
-                        show = { scope.launch { readTexts(shown.subject) } },
-                        report = { reporting = it },
-                        hide = { id ->
-                            scope.launch {
-                                if (calls.call(ReviewAction.Hide(id)) != null) readTexts(shown.subject)
-                            }
-                        },
-                    )
+                    item(key = "period") { PeriodCard(period) }
+                    item(key = "texts") {
+                        Texts(
+                            period.texts, texts, calls.busy,
+                            show = { scope.launch { readTexts(shown.subject) } },
+                            report = { reporting = it },
+                            hide = { id ->
+                                scope.launch {
+                                    if (calls.call(ReviewAction.Hide(id)) != null) {
+                                        texts = texts?.let { all -> all.copy(texts = all.texts.filter { it.id != id }) }
+                                    }
+                                }
+                            },
+                        )
+                    }
                 }
             }
             calls.busy -> Loading()
@@ -175,35 +182,74 @@ private fun Head(page: SubjectReviews) {
     }
 }
 
-/** "Comments · N": shown on request, as anonymous texts, each reportable
- * and hideable on this device. */
+/** Whose reviews and of which years: a menu for each where there is a choice. */
+@Composable
+private fun Pick(
+    blocks: List<TeacherBlock>,
+    block: TeacherBlock,
+    period: ReviewPeriod,
+    pickTeacher: (String) -> Unit,
+    pickYears: (String) -> Unit,
+) {
+    val teacher = ReviewLabels.teachers(block.teachers)
+    val years = ReviewLabels.period(period)
+    Column(verticalArrangement = Arrangement.spacedBy(Theme.space4)) {
+        if (blocks.size == 1) Text(teacher, color = Theme.colors.ink, fontWeight = FontWeight.SemiBold)
+        if (blocks.size > 1 || block.periods.size > 1) Card {
+            if (blocks.size > 1) {
+                PickerRow(
+                    t("courseReviews.teachers"), teacher,
+                    blocks.map { ReviewLabels.teachers(it.teachers).let { name -> name to "$name · ${it.periods.first().people}" } },
+                    pickTeacher,
+                )
+            }
+            if (blocks.size > 1 && block.periods.size > 1) RowDivider(inset = Theme.rowX)
+            if (block.periods.size > 1) {
+                PickerRow(
+                    t("courseReviews.year"), years,
+                    block.periods.map { ReviewLabels.period(it).let { name -> name to "$name · ${it.people}" } },
+                    pickYears,
+                )
+            }
+        }
+        if (block.periods.size == 1) Note("$years · ${t("courseReviews.people", "count" to period.people)}")
+        if (period.few) FewTag()
+    }
+}
+
+/** The comments of the teacher and years shown. Reading a subject's comments
+ * takes one of the day's reads, so they wait for Show. */
 @Composable
 private fun Texts(
-    page: SubjectReviews,
+    shown: List<PeriodText>,
     texts: ReviewTexts?,
     busy: Boolean,
     show: () -> Unit,
     report: (String) -> Unit,
     hide: (String) -> Unit,
 ) {
+    val read = shown.mapNotNull { entry -> texts?.texts?.firstOrNull { it.id == entry.id }?.let { it to entry.year } }
     Column(verticalArrangement = Arrangement.spacedBy(Theme.space2)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(t("courseReviews.texts", "count" to page.texts), color = Theme.colors.ink, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-            if (texts == null) TextButton(enabled = !busy, onClick = show) { Text(t("courseReviews.showTexts")) }
+            Text(
+                "${t("courseReviews.texts")} ${if (texts == null) shown.size else read.size}",
+                color = Theme.colors.ink, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f),
+            )
+            if (texts == null && shown.isNotEmpty()) TextButton(enabled = !busy, onClick = show) { Text(t("courseReviews.showTexts")) }
         }
-        if (texts == null && !page.textsRead) Note(t("courseReviews.textsCount", "limit" to page.readLimit))
         texts?.readsLeft?.let { Note(t("courseReviews.readsLeft", "count" to it)) }
-        texts?.texts?.forEach { text -> TextCard(text, report, hide) }
+        read.forEach { (text, year) -> TextCard(text, year, report, hide) }
     }
 }
 
 @Composable
-private fun TextCard(text: ReviewText, report: (String) -> Unit, hide: (String) -> Unit) {
+private fun TextCard(text: ReviewText, year: UShort?, report: (String) -> Unit, hide: (String) -> Unit) {
     var menu by remember { mutableStateOf(false) }
     Card {
         Column(Modifier.padding(horizontal = Theme.rowX, vertical = Theme.rowY), verticalArrangement = Arrangement.spacedBy(Theme.space2)) {
+            Text(text.body, color = Theme.colors.ink)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(t("courseReviews.anonymous"), style = MaterialTheme.typography.bodySmall, color = Theme.colors.muted, modifier = Modifier.weight(1f))
+                Text(year?.toString().orEmpty(), style = MaterialTheme.typography.bodySmall, color = Theme.colors.muted, modifier = Modifier.weight(1f))
                 Box {
                     IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, t("examShare.more"), tint = Theme.colors.muted) }
                     DropdownMenu(menu, { menu = false }) {
@@ -218,7 +264,6 @@ private fun TextCard(text: ReviewText, report: (String) -> Unit, hide: (String) 
                     }
                 }
             }
-            Text(text.body, color = Theme.colors.ink)
         }
     }
 }

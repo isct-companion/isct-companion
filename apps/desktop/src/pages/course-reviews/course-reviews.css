@@ -45,85 +45,64 @@
   display: grid;
   gap: var(--space-4);
 }
-.reviewBlock h3 {
+.reviewBlock h3,
+.reviewTeacher,
+.reviewCommentsHead h3 {
   margin: 0;
   font-size: calc(var(--type-row-size) * var(--text));
   font-weight: 600;
 }
-.reviewBlock > .moreToggle {
-  justify-self: start;
-}
-.reviewPeriod {
-  display: grid;
-  gap: var(--space-3);
-  padding: var(--space-5) var(--space-6);
-  border-radius: var(--radius-surface);
-  background: var(--surface);
-}
 .reviewPeriodHead {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--space-2) var(--space-4);
-}
-.reviewPeriodHead small {
-  color: var(--muted);
-  font-size: calc(var(--type-note-size) * var(--text));
+  align-items: center;
+  gap: var(--space-3) var(--space-5);
 }
 
-/* Each question on one line: its label, then its answers side by side. */
+/* One table: every question's answers start at the same edge. */
 .reviewRows {
   display: grid;
-  gap: var(--space-3);
+  grid-template-columns: fit-content(35%) minmax(0, 1fr);
+  align-items: baseline;
+  gap: var(--space-5) var(--space-8);
   margin: 0;
 }
 .reviewRows > div {
-  display: grid;
-  grid-template-columns: minmax(96px, max-content) 1fr;
-  align-items: baseline;
-  gap: var(--space-4);
+  display: contents;
 }
 .reviewRows dt {
   color: var(--muted);
-  font-size: calc(var(--type-note-size) * var(--text));
 }
 .reviewRows dd {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-3) var(--space-4);
+  gap: var(--space-2) var(--space-7);
   margin: 0;
 }
-/* An answer, and under it who gave it by year. */
-.reviewTag {
-  display: grid;
-  justify-items: start;
-  gap: var(--space-1);
-}
-.reviewTag .num {
+.reviewRows dd small {
+  display: block;
   color: var(--muted);
-}
-.reviewTag small {
   font-size: calc(var(--type-note-size) * var(--text));
 }
-.reviewGradeBlock {
-  display: grid;
-  gap: var(--space-3);
+.reviewRows .num,
+.reviewPeriodHead > .num,
+.reviewCommentsHead .num {
+  color: var(--muted);
+  font-weight: 400;
 }
-/* Five equal-width bars; each bar's height is its share of the largest. */
+/* Five equal bars; each one's height is its share of the largest. */
 .reviewGrades {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  align-items: end;
-  gap: var(--space-3);
-  height: 160px;
+  grid-template-columns: repeat(5, 48px);
+  gap: var(--space-2);
+  height: 96px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 .reviewGrades > li {
   display: grid;
-  grid-template-rows: auto 1fr auto;
-  height: 100%;
+  grid-template-rows: auto minmax(0, 1fr) auto;
   justify-items: center;
   gap: var(--space-1);
   font-size: calc(var(--type-note-size) * var(--text));
@@ -132,59 +111,11 @@
   align-self: end;
   width: 100%;
   min-height: 1px;
-  border-radius: var(--radius-control) var(--radius-control) 0 0;
+  border-radius: var(--radius-chip) var(--radius-chip) 0 0;
   background: var(--accent);
 }
 .reviewGrades > li > small {
-  color: var(--muted);
   white-space: nowrap;
-}
-
-/* One bar per teacher, split into the bands: the darker, the higher. */
-.reviewCompare {
-  display: grid;
-  gap: var(--space-4);
-  margin: 0;
-}
-.reviewCompare > div {
-  display: grid;
-  gap: var(--space-1);
-}
-.reviewCompare dt {
-  font-size: calc(var(--type-note-size) * var(--text));
-}
-.reviewCompare dd {
-  display: flex;
-  gap: 1px;
-  margin: 0;
-  overflow: hidden;
-  border-radius: var(--radius-control);
-}
-.reviewCompare dd > span {
-  --band: 15%;
-  flex-basis: 0;
-  min-width: max-content;
-  padding: var(--space-1) var(--space-2);
-  background: color-mix(in srgb, var(--accent) var(--band), var(--surface));
-  font-size: calc(var(--type-note-size) * var(--text));
-}
-.reviewCompare small {
-  color: var(--muted);
-}
-.reviewCompare [data-band="60"] {
-  --band: 22%;
-}
-.reviewCompare [data-band="70"] {
-  --band: 29%;
-}
-.reviewCompare [data-band="80"] {
-  --band: 36%;
-}
-.reviewCompare [data-band="90"] {
-  --band: 43%;
-}
-.reviewCompare [data-band="fail"] {
-  background: color-mix(in srgb, var(--danger) 15%, var(--surface));
 }
 
 /* One quiet line under a course finder row. */
@@ -193,35 +124,37 @@
   font-size: calc(var(--type-note-size) * var(--text));
 }
 
-.reviewTextsGate {
-  display: grid;
-  justify-items: start;
-  gap: var(--space-3);
+.reviewCommentsHead {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
 }
 .reviewTexts {
-  display: grid;
-  gap: var(--space-4);
   margin: 0;
   padding: 0;
   list-style: none;
 }
-.reviewText {
+.reviewTexts > li {
   display: grid;
-  gap: var(--space-2);
-  padding: var(--space-5) var(--space-6);
-  border-radius: var(--radius-surface);
-  background: var(--surface);
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: start;
+  gap: var(--space-4);
+  padding: var(--space-5) 0;
+  border-top: 1px solid var(--line);
 }
-.reviewTextHead {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
+.reviewTexts > li:first-child {
+  margin-top: var(--space-4);
 }
-.reviewText > p {
+.reviewTexts p {
   margin: 0;
   line-height: 1.7;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+.reviewTexts small {
+  color: var(--muted);
+  font-size: calc(var(--type-note-size) * var(--text));
+  line-height: 2;
 }
 
 /* The form. */

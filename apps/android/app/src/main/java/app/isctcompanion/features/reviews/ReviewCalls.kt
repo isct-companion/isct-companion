@@ -25,8 +25,7 @@ import app.isctcompanion.core.ReportReason
 import app.isctcompanion.core.ReviewAction
 import app.isctcompanion.core.ReviewAnswer
 import app.isctcompanion.core.ReviewDraft
-import app.isctcompanion.core.ReviewSource
-import app.isctcompanion.core.YearCount
+import app.isctcompanion.core.ReviewPeriod
 import app.isctcompanion.core.courseReviews
 import app.isctcompanion.core.sdkCode
 import app.isctcompanion.design.NoticeBanner
@@ -132,17 +131,7 @@ internal object ReviewLabels {
     fun teachers(names: List<String>): String =
         names.joinToString("・").ifEmpty { t("courseReviews.noTeacher") }
 
-    /** People of each year, in Core's order; empty when Core counted none. */
-    fun years(counts: List<YearCount>): String = counts.joinToString(" · ") { people ->
-        when (val year = people.year) {
-            null -> t("courseReviews.noYearCount", "count" to people.count)
-            else -> t(
-                when (people.source) {
-                    ReviewSource.APP -> "courseReviews.yearCount"
-                    ReviewSource.PAST -> "courseReviews.yearCountPast"
-                },
-                "year" to year, "count" to people.count,
-            )
-        }
-    }
+    /** A year, the later years together, or 2021 and before. */
+    fun period(period: ReviewPeriod): String =
+        if (period.early) t("courseReviews.early") else period.year?.toString() ?: t("courseReviews.recent")
 }
