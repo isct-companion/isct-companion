@@ -77,7 +77,10 @@ host tools, model training), and `--with-emulator` and the x86_64 SDK smoke stay
 as CI infrastructure on x86_64 runners, not a product target. The desktop crate
 refuses to compile for any other system.
 
-Development diagnostics follow the same compile-time rule. A probe that
+Diagnostics written to chase one problem are temporary: add them locally,
+remove them before committing, and add them again if the problem returns.
+A diagnostic is kept only by a deliberate decision, for a use that recurs, and
+then follows the same compile-time rule. A probe that
 observes ordinary use requires an explicit development build option. Gate its
 event producers, state, listeners, IPC, frontend imports and tool registration
 together. Ordinary builds pay for product behavior. An on-demand tool may
