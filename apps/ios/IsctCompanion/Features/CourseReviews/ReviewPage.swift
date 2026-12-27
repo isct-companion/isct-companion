@@ -94,14 +94,14 @@ enum ReviewLabels {
         }
     }
 
-    /// A comment's state; none without a comment.
-    static func textState(_ state: TextState) -> String? {
+    /// Where one of the person's own reviews stands.
+    static func state(_ state: ReviewState) -> String {
         switch state {
-        case .none: nil
+        case .unsent: t("courseReviews.state.unsent")
+        case .refused: t("courseReviews.state.refused")
         case .pending: t("courseReviews.state.pending")
         case .waiting: t("courseReviews.state.waiting")
         case .`public`: t("courseReviews.state.public")
-        case .returned: t("courseReviews.state.returned")
         }
     }
 

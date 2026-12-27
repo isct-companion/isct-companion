@@ -21,7 +21,7 @@ const KEY_SHAPE = /^[a-z][A-Za-z0-9]*(\.[A-Za-z0-9-]+)+$/;
  * are named after the API word Core passes on (role, occasion, report reason,
  * request status, and an upload's provenance and answer source); course
  * review labels after the tag id, question, grade band, report kind, unit,
- * sort and report reason Core passes on. */
+ * filter, review state and report reason Core passes on. */
 const KEYS_BUILT_AT_RUNTIME = [
   "error.",
   "sync.run.",

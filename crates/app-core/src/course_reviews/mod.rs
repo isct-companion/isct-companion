@@ -109,8 +109,7 @@ struct RemoteReview {
     #[serde(flatten)]
     draft: ReviewDraft,
     ai_tags: Vec<String>,
-    waiting: bool,
-    text_state: TextState,
+    state: Option<ReviewState>,
     reason: Option<String>,
 }
 
@@ -793,10 +792,11 @@ impl CourseReviews {
             draft: item.draft,
             title: String::new(),
             ai_tags: Vec::new(),
-            unsent: true,
+            state: Some(match item.refused {
+                Some(_) => ReviewState::Refused,
+                None => ReviewState::Unsent,
+            }),
             refused: item.refused,
-            waiting: false,
-            text_state: TextState::None,
             reason: None,
         });
         let file = self.file();
@@ -805,10 +805,8 @@ impl CourseReviews {
                 draft: review.draft,
                 title: String::new(),
                 ai_tags: review.ai_tags,
-                unsent: false,
+                state: review.state,
                 refused: None,
-                waiting: review.waiting,
-                text_state: review.text_state,
                 reason: review.reason,
             })
             .chain(waiting)

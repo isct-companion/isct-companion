@@ -11,25 +11,19 @@ import {
 } from "../../components/ui";
 import { useHiding } from "../../components/saved-secret";
 import { confirmAction } from "../../components/confirm";
-import { lookup, t, type MessageKey } from "../../i18n";
-import type { MyReview, MyReviews as Mine } from "../../generated/persistence";
+import { lookup, t } from "../../i18n";
+import type {
+  MyReview,
+  MyReviews as Mine,
+  ReviewState,
+} from "../../generated/persistence";
 import { RemovableTag } from "./RemovableTag";
 import { ReviewFormDialog, type FormTarget } from "./ReviewFormDialog";
 import { reasonLabel, reviewCall, tagLabel } from "./reviews";
 import "./course-reviews.css";
 
-/** The states a review shows, in Core's words. */
-const states = (review: MyReview): MessageKey[] => {
-  const shown: MessageKey[] = [];
-  if (review.refused) shown.push("courseReviews.state.refused");
-  else if (review.unsent) shown.push("courseReviews.state.unsent");
-  if (review.waiting) shown.push("courseReviews.state.waiting");
-  if (review.textState !== "none") {
-    const key = `courseReviews.state.${review.textState}` as const;
-    if (!shown.includes(key)) shown.push(key);
-  }
-  return shown;
-};
+const stateTone = (state: ReviewState) =>
+  state === "refused" ? "danger" : state === "public" ? "ok" : "neutral";
 
 /** The person's own reviews, after the device's owner check (Core runs it):
  * their state, what was sent back, the tags a model added, edit and delete.
@@ -164,21 +158,11 @@ export function MyReviews({
             <li key={review.draft.subject}>
               <Group gap="space-3" align="center" wrap="wrap">
                 <b>{review.title}</b>
-                {states(review).map((key) => (
-                  <Tag
-                    key={key}
-                    tone={
-                      key === "courseReviews.state.returned" ||
-                      key === "courseReviews.state.refused"
-                        ? "danger"
-                        : key === "courseReviews.state.public"
-                          ? "ok"
-                          : "neutral"
-                    }
-                  >
-                    {t(key)}
+                {review.state && (
+                  <Tag tone={stateTone(review.state)}>
+                    {t(`courseReviews.state.${review.state}`)}
                   </Tag>
-                ))}
+                )}
               </Group>
               {review.refused && (
                 <Text size="sm" c="red">
@@ -186,8 +170,10 @@ export function MyReviews({
                 </Text>
               )}
               {review.reason && (
-                <Text size="sm" c="red">
-                  {reasonLabel(review.reason)}
+                <Text size="sm" c="dimmed">
+                  {t("courseReviews.textNotPublic", {
+                    reason: reasonLabel(review.reason),
+                  })}
                 </Text>
               )}
               {review.aiTags.length > 0 && (

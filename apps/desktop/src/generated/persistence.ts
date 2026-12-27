@@ -988,7 +988,7 @@ termsAccepted: boolean,
  */
 existing: boolean, };
 
-export type TextState = "none" | "pending" | "waiting" | "public" | "returned";
+export type ReviewState = "unsent" | "refused" | "pending" | "waiting" | "public";
 
 export type MyReview = { draft: ReviewDraft, title: string, 
 /**
@@ -996,19 +996,16 @@ export type MyReview = { draft: ReviewDraft, title: string,
  */
 aiTags: Array<string>, 
 /**
- * Still on this device: not yet sent.
+ * None when its text was returned and it says nothing else.
  */
-unsent: boolean, 
+state: ReviewState | null, 
 /**
- * Why the service refused it as it is; its author changes or deletes it.
+ * Why the service refused it as it is.
  */
 refused: ErrorCode | null, 
 /**
- * Sent; the tags and grade are public within three days.
- */
-waiting: boolean, textState: TextState, 
-/**
- * A fixed reason code when sent back.
+ * Why its text is not public, as a fixed reason code. It does not
+ * hold back the tags and the grade.
  */
 reason: string | null, };
 

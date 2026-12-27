@@ -36,7 +36,6 @@ import app.isctcompanion.core.MyReview
 import app.isctcompanion.core.MyReviews
 import app.isctcompanion.core.ReviewAction
 import app.isctcompanion.core.ReviewAnswer
-import app.isctcompanion.core.TextState
 import app.isctcompanion.core.errorCopyKey
 import app.isctcompanion.design.BackButton
 import app.isctcompanion.design.Card
@@ -125,29 +124,17 @@ fun MyReviewsScreen() {
     }
 }
 
-/** Where a review stands: refused, unsent, waiting to go public, and its comment's state. */
-private fun states(review: MyReview): List<String> = buildList {
-    if (review.refused != null) add(t("courseReviews.state.refused"))
-    else if (review.unsent) add(t("courseReviews.state.unsent"))
-    if (review.waiting) add(t("courseReviews.state.waiting"))
-    if (review.textState != TextState.NONE) add(t("courseReviews.state.${review.textState.wire}"))
-}
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun MyReviewCard(review: MyReview, busy: Boolean, edit: () -> Unit, delete: () -> Unit, dropTag: (String) -> Unit) {
     Card {
         Column(Modifier.padding(horizontal = Theme.rowX, vertical = Theme.rowY), verticalArrangement = Arrangement.spacedBy(Theme.space2)) {
             Text(review.title, color = Theme.colors.ink, fontWeight = FontWeight.SemiBold)
-            states(review).takeIf { it.isNotEmpty() }?.let {
-                Note(it.joinToString(" · "))
-            }
+            review.state?.let { Note(t("courseReviews.state.${it.wire}")) }
             review.refused?.let {
                 Text(t(errorCopyKey(it)), style = MaterialTheme.typography.bodySmall, color = Theme.colors.danger)
             }
-            review.reason?.takeIf { review.textState == TextState.RETURNED }?.let {
-                Text(ReviewLabels.reason(it), style = MaterialTheme.typography.bodySmall, color = Theme.colors.danger)
-            }
+            review.reason?.let { Note(t("courseReviews.textNotPublic", "reason" to ReviewLabels.reason(it))) }
             val added = review.aiTags.filter { it !in review.draft.aiDropped }
             if (added.isNotEmpty()) {
                 Note(t("courseReviews.aiTags"))

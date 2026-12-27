@@ -257,8 +257,7 @@ export async function mine(
       teachers: facts?.teachers ?? null,
       score: facts?.score ?? null,
       text: next?.text?.body ?? (next?.facts?.clearText ? null : (now?.body ?? null)),
-      waiting: next?.facts !== undefined,
-      textState: textState(next, now),
+      state: reviewState(next, now),
       reason: next?.text?.reason ?? null,
     });
   }
@@ -269,12 +268,24 @@ export async function mine(
   };
 }
 
-function textState(next?: Staged, now?: Stored): string {
-  if (next?.text) {
-    return next.text.state === "approved" ? "waiting" : next.text.state;
+/** The one state of a review as its author sees it: waiting for a person, on
+ * its way, or public. Null when its text was returned and it says nothing
+ * else, so that none of it is public. */
+function reviewState(next?: Staged, now?: Stored): "pending" | "waiting" | "public" | null {
+  const facts = next?.facts ?? now;
+  const text = next?.text?.state;
+  const published = now?.body && !next?.facts?.clearText ? now.state : undefined;
+  const says = facts && (facts.tags.length > 0 || facts.score !== null);
+  if (!says && !published && (!text || text === "returned")) return null;
+  if (
+    text === "pending" ||
+    next?.facts?.day === null ||
+    // Held back by a moderator, unless an approved text takes its place.
+    (published === "hidden" && text !== "approved")
+  ) {
+    return "pending";
   }
-  if (next?.facts?.clearText || !now?.body) return "none";
-  return now.state === "hidden" ? "pending" : "public";
+  return next?.facts || text === "approved" ? "waiting" : "public";
 }
 
 /** Ends a pen, for good. One write says it all, and the night does the rest

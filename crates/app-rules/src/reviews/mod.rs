@@ -52,7 +52,7 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         ReviewDraft::decl(cfg),
         DraftCheck::decl(cfg),
         ReviewForm::decl(cfg),
-        TextState::decl(cfg),
+        ReviewState::decl(cfg),
         MyReview::decl(cfg),
         MyReviews::decl(cfg),
         TakenCourse::decl(cfg),

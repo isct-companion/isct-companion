@@ -109,30 +109,19 @@ private struct MyReviewRow: View {
     let delete: () -> Void
     @Environment(\.push) private var push
 
-    private var states: [String] {
-        var states: [String] = []
-        if review.refused != nil {
-            states.append(t("courseReviews.state.refused"))
-        } else if review.unsent {
-            states.append(t("courseReviews.state.unsent"))
-        }
-        if review.waiting { states.append(t("courseReviews.state.waiting")) }
-        if let text = ReviewLabels.textState(review.textState) { states.append(text) }
-        return states
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.space3) {
             Text(review.title).foregroundStyle(Theme.ink)
-            if !states.isEmpty {
-                Text(states.joined(separator: " · ")).font(.footnote).foregroundStyle(Theme.muted)
+            if let state = review.state {
+                Text(ReviewLabels.state(state)).font(.footnote).foregroundStyle(Theme.muted)
             }
             if let refused = review.refused {
                 Text(AppModel.describe(CoreFailure(code: refused, params: [:], detail: "")))
                     .font(.footnote).foregroundStyle(Theme.danger)
             }
-            if review.textState == .returned, let reason = review.reason {
-                Text(ReviewLabels.reason(reason)).font(.footnote).foregroundStyle(Theme.danger)
+            if let reason = review.reason {
+                Text(t("courseReviews.textNotPublic", ["reason": ReviewLabels.reason(reason)]))
+                    .font(.footnote).foregroundStyle(Theme.muted)
             }
             if !review.draft.tags.isEmpty {
                 FlowLayout {

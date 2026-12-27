@@ -413,15 +413,16 @@ pub struct ReviewForm {
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[cfg_attr(feature = "ts", derive(TS))]
 #[serde(rename_all = "camelCase")]
-pub enum TextState {
-    None,
-    /// Waiting for a person to read it.
+pub enum ReviewState {
+    /// Still on this device.
+    Unsent,
+    /// The service did not take it; its author changes or deletes it.
+    Refused,
+    /// Waiting for a person to look at it.
     Pending,
-    /// Approved; public within three days.
+    /// Public within three days.
     Waiting,
     Public,
-    /// Sent back with `reason`; only its author sees it.
-    Returned,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -432,14 +433,12 @@ pub struct MyReview {
     pub title: String,
     /// Tags the model added from the text, which the author may take back.
     pub ai_tags: Vec<String>,
-    /// Still on this device: not yet sent.
-    pub unsent: bool,
-    /// Why the service refused it as it is; its author changes or deletes it.
+    /// None when its text was returned and it says nothing else.
+    pub state: Option<ReviewState>,
+    /// Why the service refused it as it is.
     pub refused: Option<ErrorCode>,
-    /// Sent; the tags and grade are public within three days.
-    pub waiting: bool,
-    pub text_state: TextState,
-    /// A fixed reason code when sent back.
+    /// Why its text is not public, as a fixed reason code. It does not
+    /// hold back the tags and the grade.
     pub reason: Option<String>,
 }
 
