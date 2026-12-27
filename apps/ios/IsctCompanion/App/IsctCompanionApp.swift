@@ -87,13 +87,17 @@ enum Layout {
     /// Assignments live on 今日, and 設定 is the last tab.
     static var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
 
-    /// The iPad's tab bar holds every page, as its rail does, so turning it
-    /// moves nothing. In a narrow Split View the bar sits at the bottom,
-    /// where a sixth item would fold into "More": there it is the iPhone's.
+    /// The pages the TabView holds, whatever the window's size: a page left
+    /// out loses everything open and typed in it.
+    static let pages: [AppTab] = isPad
+        ? [.today, .timetable, .lectures, .web, .courseInfo, .settings]
+        : [.today, .timetable, .web, .courseInfo, .settings]
+
+    /// The pages the window offers. In a narrow Split View the tab bar sits at
+    /// the bottom, where a sixth item would fold into "More": there it is the
+    /// iPhone's.
     static func tabs(width: CGFloat) -> [AppTab] {
-        isPad && width > 600
-            ? [.today, .timetable, .lectures, .web, .courseInfo, .settings]
-            : [.today, .timetable, .web, .courseInfo, .settings]
+        width > 600 ? pages : pages.filter { $0 != .lectures }
     }
 
     /// The workstation's rail, as desktop's; 設定 sits apart at its foot.
@@ -110,6 +114,10 @@ enum LectureMode: Hashable {
 struct CourseRoute: Hashable {
     let id: String
     var zoom: String? = nil
+
+    /// One course, whichever row it grew out of.
+    static func == (left: CourseRoute, right: CourseRoute) -> Bool { left.id == right.id }
+    func hash(into hasher: inout Hasher) { hasher.combine(id) }
 }
 
 /// Every assignment of the quarter, pushed from 課題.
@@ -120,64 +128,87 @@ struct AssignmentListRoute: Hashable {}
 /// page's path: a view pushed outside it (a destination-closure
 /// NavigationLink) is dropped the moment a value is appended, which popped
 /// the screen the person was on.
+///
+/// 今日 and 授業 open beside their list on the workstation and over it when
+/// stacked. Both are the same path in the same stack (`SplitPage`), so
+/// turning the screen keeps what is open and typed there.
 @MainActor
 @Observable
 final class Navigator {
     var tab: AppTab = .today
     var paths: [AppTab: NavigationPath] = [:]
-    /// The course open beside the list in the split 授業.
-    var lecture: String?
-    /// The assignment open beside 授業's 課題 list.
-    var lectureAssignment: String?
+    /// The first page of each path, which `NavigationPath` does not tell.
+    private var firsts: [AppTab: any Hashable] = [:]
     /// The quarter 授業 shows, this quarter until one is picked.
-    var lectureTerm: String?
+    private(set) var lectureTerm: String?
     /// Whether 授業 lists the quarter's courses or its assignments.
-    var lectureMode = LectureMode.courses
+    private(set) var lectureMode = LectureMode.courses
+    /// What the workstation's 授業 had open beside the list not shown.
+    private var lectureAside: (any Hashable)?
     var timetableDate: String?
-    /// The workstation is up: 今日 opens what its column points at beside
-    /// itself instead of pushing it.
-    private(set) var workbench = false
-    /// What 今日 opened beside itself, the root of its pane's stack.
-    var bench: (any Hashable)?
+    /// The workstation is up: 今日 and 授業 open beside their list.
+    var workbench = false
+
+    /// The first page `tab` has open, while it has any.
+    func first(in tab: AppTab) -> (any Hashable)? {
+        paths[tab]?.isEmpty == false ? firsts[tab] : nil
+    }
 
     /// Pushes onto the current page, for actions that cannot be a
     /// NavigationLink (menu items, buttons).
-    func push<Route: Hashable>(_ route: Route) {
-        paths[tab, default: NavigationPath()].append(route)
+    func push(_ route: any Hashable) {
+        var path = paths[tab] ?? NavigationPath()
+        path.append(route)
+        paths[tab] = path
+    }
+
+    /// A page came up in `tab`'s stack, by whichever way it was pushed.
+    func appeared(_ route: any Hashable, in tab: AppTab) {
+        if paths[tab]?.count == 1 { firsts[tab] = route }
     }
 
     /// Opens from 今日's column: beside it on the workstation, pushed
     /// otherwise. Opening what is already open closes it, as on desktop.
     func open(_ route: any Hashable) {
         guard workbench, tab == .today else { return push(route) }
-        var route = route
-        // One course, whichever card it grew out of.
-        if var course = route as? CourseRoute {
-            course.zoom = nil
-            route = course
-        }
-        let shown = bench.map { AnyHashable($0) == AnyHashable(route) } ?? false
-        bench = shown && paths[.today]?.isEmpty != false ? nil : route
-        paths[.today] = NavigationPath()
+        let shown = first(in: .today).map { AnyHashable($0) == AnyHashable(route) } ?? false
+        show(shown && paths[.today]?.count == 1 ? nil : route, in: .today)
     }
 
-    /// Closes 今日's pane.
-    func closeBench() {
-        bench = nil
-        paths[.today] = NavigationPath()
+    /// Makes `route` all that `tab` has open, or closes what it has.
+    func show(_ route: (any Hashable)?, in tab: AppTab) {
+        var path = NavigationPath()
+        if let route { path.append(route) }
+        firsts[tab] = route
+        // A page takes the place of the one before it; it does not slide over.
+        var transaction = Transaction()
+        transaction.disablesAnimations = route != nil && paths[tab]?.isEmpty == false
+        withTransaction(transaction) { paths[tab] = path }
     }
 
-    /// Follows the container. Leaving the workstation, what was open beside
-    /// 今日 becomes its push; pages pushed over it there do not follow.
-    func setWorkbench(_ wide: Bool) {
-        guard wide != workbench else { return }
-        workbench = wide
-        if !wide, let bench {
-            var path = NavigationPath()
-            path.append(bench)
-            paths[.today] = path
-            self.bench = nil
+    /// Back to the page's root: its list, with 授業's choice still open beside it.
+    func returnToRoot(_ tab: AppTab) {
+        if workbench, tab == .lectures, let count = paths[tab]?.count, count > 0 {
+            paths[tab]?.removeLast(count - 1)
+        } else {
+            paths[tab] = NavigationPath()
         }
+    }
+
+    /// Switches 授業's list. On the workstation each list has its own page open.
+    func showLectures(_ mode: LectureMode) {
+        guard mode != lectureMode else { return }
+        lectureMode = mode
+        guard workbench else { return }
+        let left = first(in: .lectures)
+        show(lectureAside, in: .lectures)
+        lectureAside = left
+    }
+
+    func showLectures(of term: String) {
+        lectureTerm = term
+        lectureAside = nil
+        show(nil, in: .lectures)
     }
 }
 
@@ -191,6 +222,8 @@ struct PushAction {
 
 extension EnvironmentValues {
     @Entry var push = PushAction()
+    /// The tab whose stack a page is in.
+    @Entry var stackTab = AppTab.today
 }
 
 struct RootView: View {
@@ -254,14 +287,8 @@ struct RootView: View {
     /// checks this chain apart from `content`'s switch.
     private func ready(_ proxy: GeometryProxy) -> some View {
         let stacked = Layout.isStacked(proxy.size)
-        return Group {
-            if stacked {
-                tabs(Layout.tabs(width: proxy.size.width))
-            } else {
-                workstation
-            }
-        }
-        .onChange(of: stacked, initial: true) { _, stacked in navigator.setWorkbench(!stacked) }
+        return container(wide: !stacked, Layout.tabs(width: proxy.size.width))
+        .onChange(of: stacked, initial: true) { _, stacked in navigator.workbench = !stacked }
         .onChange(of: scenePhase, initial: true) { _, phase in
             switch phase {
             case .active:
@@ -305,7 +332,7 @@ struct RootView: View {
         }
         .modifier(AppNoticeLayer(
             blocked: inbox.transfer != nil || calendarFile != nil || campusMapRequest != nil || !web.downloads.isEmpty,
-            atToday: navigator.tab == .today && navigator.bench == nil && navigator.paths[.today]?.isEmpty != false,
+            atToday: navigator.tab == .today && navigator.paths[.today]?.isEmpty != false,
             tabBar: stacked ? max(0, pageBottom - proxy.safeAreaInsets.bottom) : 0,
             connect: {
                 navigator.tab = .today
@@ -319,16 +346,48 @@ struct RootView: View {
         ))
     }
 
-    private func tabs(_ tabs: [AppTab]) -> some View {
+    /// One TabView in every window (slotledger
+    /// `approach/ipad-landscape-workstation`): when wide, the desktop's page
+    /// rail and school status bar stand around it in place of its tab bar.
+    /// Turning the screen never builds a page again, so nothing open or typed
+    /// is lost.
+    private func container(wide: Bool, _ tabs: [AppTab]) -> some View {
+        HStack(spacing: 0) {
+            if wide {
+                PageRail(selection: selection) { tab in
+                    switch tab {
+                    case .web: SitePickerRows { pickSite($0) }
+                    default: EmptyView()
+                    }
+                }
+                Divider().ignoresSafeArea()
+            }
+            VStack(spacing: 0) {
+                pages(wide: wide, tabs)
+                if wide { SchoolStatusBar() }
+            }
+        }
+        .background(Theme.bg)
+        // A page the window does not offer falls back to 今日.
+        .onChange(of: tabs, initial: true) { _, tabs in
+            if !tabs.contains(navigator.tab) { navigator.tab = .today }
+        }
+        .onChange(of: wide) { sitePress.dismiss() }
+    }
+
+    private func pages(wide: Bool, _ tabs: [AppTab]) -> some View {
         ZStack {
             TabView(selection: selection) {
-                ForEach(tabs, id: \.self) { tab in
-                    page(tab)
-                        .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { bottom in
-                            if tab == navigator.tab { pageBottom = bottom }
-                        }
-                        .tabItem { Label(tab.title, systemImage: tab.symbol) }
-                        .tag(tab)
+                ForEach(Layout.pages, id: \.self) { tab in
+                    Tab(tab.title, systemImage: tab.symbol, value: tab) {
+                        page(tab, wide: wide)
+                            .environment(\.stackTab, tab)
+                            .toolbarVisibility(wide ? .hidden : .automatic, for: .tabBar)
+                            .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { bottom in
+                                if tab == navigator.tab { pageBottom = bottom }
+                            }
+                    }
+                    .hidden(!tabs.contains(tab))
                 }
             }
             // Long-pressing the ウェブ item raises the site picker over it. The
@@ -343,10 +402,6 @@ struct RootView: View {
                 SitePickerRows(highlighted: highlighted, report: report, pick: pick)
             }
         }
-        // A page the tab bar lacks falls back to 今日.
-        .onChange(of: tabs, initial: true) { _, tabs in
-            if !tabs.contains(navigator.tab) { navigator.tab = .today }
-        }
     }
 
     /// A site picked from the ウェブ tab's panel or the rail row's menu
@@ -356,14 +411,10 @@ struct RootView: View {
         switch route {
         case .course(let id):
             navigator.tab = .today
-            navigator.paths[.today] = NavigationPath()
-            navigator.closeBench()
-            navigator.open(CourseRoute(id: id))
+            navigator.show(CourseRoute(id: id), in: .today)
         case .assignment(let id, _):
             navigator.tab = .today
-            navigator.paths[.today] = NavigationPath()
-            navigator.closeBench()
-            navigator.open(AssignmentRoute(id: id))
+            navigator.show(AssignmentRoute(id: id), in: .today)
         case .exam(_, _, let date):
             navigator.timetableDate = date
             navigator.tab = .timetable
@@ -371,9 +422,7 @@ struct RootView: View {
             navigator.tab = .timetable
         case .assignments, .unavailableAssignment:
             navigator.tab = .today
-            navigator.paths[.today] = NavigationPath()
-            navigator.closeBench()
-            navigator.open(AssignmentListRoute())
+            navigator.show(AssignmentListRoute(), in: .today)
         case .sync:
             navigator.tab = .settings
             navigator.paths[.settings] = NavigationPath()
@@ -402,42 +451,25 @@ struct RootView: View {
         }
     }
 
-    /// Wide: the desktop's workstation (slotledger
-    /// `approach/ipad-landscape-workstation`): the page rail, one page beside it and the school status bar
-    /// under the page.
-    private var workstation: some View {
-        HStack(spacing: 0) {
-            PageRail(selection: selection) { tab in
-                switch tab {
-                case .web: SitePickerRows { pickSite($0) }
-                default: EmptyView()
-                }
-            }
-            Divider().ignoresSafeArea()
-            VStack(spacing: 0) {
-                Group {
-                    switch navigator.tab {
-                    case .today: TodayWorkbench()
-                    case .lectures: LecturesSplit()
-                    default: page(navigator.tab)
-                    }
-                }
-                SchoolStatusBar()
-            }
-        }
-        .background(Theme.bg)
-    }
-
-    /// A page in its own stack; the same views fill tabs and the workstation.
+    /// A page in its own stack.
     @ViewBuilder
-    private func page(_ tab: AppTab) -> some View {
+    private func page(_ tab: AppTab, wide: Bool) -> some View {
         switch tab {
-        case .today: stack(.today) { TodayScreen() }
-        case .timetable: stack(.timetable) { TimetableScreen() }
-        case .lectures: stack(.lectures) { LecturesScreen() }
-        case .web: stack(.web) { WebTabScreen() }
-        case .courseInfo: stack(.courseInfo) { CourseInfoScreen() }
-        case .settings: stack(.settings) { SettingsScreen() }
+        case .today:
+            SplitPage(tab: tab, wide: wide) { open in
+                TodayScreen(columns: wide && !open)
+            }
+        case .lectures:
+            SplitPage(tab: tab, wide: wide, empty: navigator.lectureMode == .courses
+                ? .init(text: t("common.chooseACourse"), symbol: "books.vertical")
+                : .init(text: t("lectures.chooseAnAssignment"), symbol: "checklist")
+            ) { _ in
+                LecturesScreen(selects: wide)
+            }
+        case .timetable: PageStack(tab: tab) { TimetableScreen() }
+        case .web: PageStack(tab: tab) { WebTabScreen() }
+        case .courseInfo: PageStack(tab: tab) { CourseInfoScreen() }
+        case .settings: PageStack(tab: tab) { SettingsScreen() }
         }
     }
 
@@ -448,48 +480,89 @@ struct RootView: View {
             get: { navigator.tab },
             set: { next in
                 if next == navigator.tab {
-                    navigator.paths[next] = NavigationPath()
-                    if next == .today { navigator.bench = nil }
+                    navigator.returnToRoot(next)
                     if next == .web { web.goHome(web.tabSite) }
                 }
                 navigator.tab = next
             })
     }
+}
 
-    private func stack<Content: View>(_ tab: AppTab, @ViewBuilder content: () -> Content) -> some View {
+/// A tab's stack over its path in `Navigator`.
+struct PageStack<Root: View>: View {
+    let tab: AppTab
+    @ViewBuilder let root: Root
+    @Environment(Navigator.self) private var navigator
+
+    var body: some View {
         NavigationStack(path: Binding(
             get: { navigator.paths[tab] ?? NavigationPath() }, set: { navigator.paths[tab] = $0 }
         )) {
-            content().appDestinations()
+            root.appDestinations()
         }
     }
 }
 
+/// A pushed page. As the first one beside 今日 or 授業 it has nothing to go
+/// back to; 今日's closes instead.
+private struct StackedPage<Route: Hashable>: ViewModifier {
+    let route: Route
+    @Environment(Navigator.self) private var navigator
+    @Environment(\.stackTab) private var tab
+
+    func body(content: Content) -> some View {
+        content
+            // Another page in this place starts afresh.
+            .id(route)
+            .navigationBarBackButtonHidden(beside)
+            .toolbar {
+                if beside, tab == .today {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button(t("common.close"), systemImage: "xmark") { navigator.show(nil, in: tab) }
+                    }
+                }
+            }
+            .onAppear { navigator.appeared(route, in: tab) }
+    }
+
+    private var beside: Bool {
+        navigator.workbench && (tab == .today || tab == .lectures)
+            && navigator.first(in: tab).map { AnyHashable($0) == AnyHashable(route) } == true
+    }
+}
+
 extension View {
-    /// Everything a page can push, registered once per stack. `BenchRoot`
-    /// shows the same pages as the root of 今日's pane.
+    fileprivate func page<Route: Hashable>(
+        _ type: Route.Type, @ViewBuilder _ screen: @escaping (Route) -> some View
+    ) -> some View {
+        navigationDestination(for: type) { route in screen(route).modifier(StackedPage(route: route)) }
+    }
+
+    /// Everything a page can push, registered once per stack.
     func appDestinations() -> some View {
         navigationDestination(for: CourseRoute.self) { route in
-            CourseDetailScreen(courseId: route.id).courseZoomDestination(route.zoom)
+            CourseDetailScreen(courseId: route.id)
+                .modifier(StackedPage(route: route))
+                .courseZoomDestination(route.zoom)
         }
-        .navigationDestination(for: WebRouter.PushedPage.self) { WebPageScreen(page: $0) }
-        .navigationDestination(for: CourseMarkdownRoute.self) { CourseMarkdownScreen(route: $0) }
-        .navigationDestination(for: CourseDocumentRoute.self) { CourseDocumentScreen(route: $0) }
-        .navigationDestination(for: CourseArchiveRoute.self) { CourseArchiveScreen(route: $0) }
-        .navigationDestination(for: AssignmentListRoute.self) { _ in AssignmentListScreen() }
-        .navigationDestination(for: AssignmentRecordRoute.self) { _ in RecordScreen() }
-        .navigationDestination(for: PrintGuideRoute.self) { _ in PrintGuideScreen() }
-        .navigationDestination(for: AssignmentRoute.self) { AssignmentScreen(assignmentId: $0.id) }
-        .navigationDestination(for: PastExamsRoute.self) { route in
+        .page(WebRouter.PushedPage.self) { WebPageScreen(page: $0) }
+        .page(CourseMarkdownRoute.self) { CourseMarkdownScreen(route: $0) }
+        .page(CourseDocumentRoute.self) { CourseDocumentScreen(route: $0) }
+        .page(CourseArchiveRoute.self) { CourseArchiveScreen(route: $0) }
+        .page(AssignmentListRoute.self) { _ in AssignmentListScreen() }
+        .page(AssignmentRecordRoute.self) { _ in RecordScreen() }
+        .page(PrintGuideRoute.self) { _ in PrintGuideScreen() }
+        .page(AssignmentRoute.self) { AssignmentScreen(assignmentId: $0.id) }
+        .page(PastExamsRoute.self) { route in
             PastExamsScreen(courseId: route.courseId)
         }
-        .navigationDestination(for: ExamSubjectRoute.self) { ExamSubjectScreen(route: $0) }
-        .navigationDestination(for: ExamDocumentRoute.self) { ExamDocumentScreen(route: $0) }
-        .navigationDestination(for: ExamRequestRoute.self) { ExamRequestScreen(route: $0) }
-        .navigationDestination(for: ReviewSubjectRoute.self) { ReviewSubjectScreen(route: $0) }
-        .navigationDestination(for: ReviewFormRoute.self) { ReviewFormScreen(route: $0) }
-        .navigationDestination(for: ReviewTakenRoute.self) { _ in ReviewTakenScreen() }
-        .navigationDestination(for: MyReviewsRoute.self) { _ in MyReviewsScreen() }
-        .navigationDestination(for: SettingsRoute.self) { SettingsDestination(route: $0) }
+        .page(ExamSubjectRoute.self) { ExamSubjectScreen(route: $0) }
+        .page(ExamDocumentRoute.self) { ExamDocumentScreen(route: $0) }
+        .page(ExamRequestRoute.self) { ExamRequestScreen(route: $0) }
+        .page(ReviewSubjectRoute.self) { ReviewSubjectScreen(route: $0) }
+        .page(ReviewFormRoute.self) { ReviewFormScreen(route: $0) }
+        .page(ReviewTakenRoute.self) { _ in ReviewTakenScreen() }
+        .page(MyReviewsRoute.self) { _ in MyReviewsScreen() }
+        .page(SettingsRoute.self) { SettingsDestination(route: $0) }
     }
 }

@@ -14,16 +14,6 @@ struct ReviewSubjectRoute: Hashable {
 struct ReviewFormRoute: Hashable {
     var subject: String?
     var courseId: String?
-    /// The form as its author has it. It lives with the page's place on the
-    /// stack: on iPad another tab or a turned screen builds the page again.
-    let open: OpenReviewForm
-
-    @MainActor
-    init(subject: String?, courseId: String? = nil) {
-        self.subject = subject
-        self.courseId = courseId
-        open = OpenReviewForm()
-    }
 }
 
 /// "Review my courses": every course the person took, by term.
@@ -43,10 +33,11 @@ final class ReviewPage {
     var busy: Bool { running > 0 }
 
     /// Runs one action; a failure shows its message. A closed owner check
-    /// or a left page is no failure.
-    func call(_ model: AppModel, _ action: ReviewAction) async -> ReviewAnswer? {
+    /// or a left page is no failure. Reading again after a failed step keeps
+    /// what that step said (`keepsProblem`).
+    func call(_ model: AppModel, _ action: ReviewAction, keepsProblem: Bool = false) async -> ReviewAnswer? {
         running += 1
-        problem = nil
+        if !keepsProblem { problem = nil }
         defer { running -= 1 }
         do { return try await model.courseReviews(action) }
         catch let error as SdkError where error.code == .cancelled { return nil }

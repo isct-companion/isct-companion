@@ -6,17 +6,15 @@ import SwiftUI
 /// it is locked.
 @MainActor
 @Observable
-final class OpenReviewForm {
+private final class OpenReviewForm {
     let page = ReviewPage()
-    fileprivate var editing: Editing?
-    fileprivate var acceptTerms = false
-    /// Sent or deleted: nothing is left to do here.
-    fileprivate var sent = false
+    var editing: Editing?
+    var acceptTerms = false
     /// The app was left with an earlier review open: it shows again once the
     /// device check passed, with what was changed in it.
-    fileprivate var locked = false
+    var locked = false
     /// Counts the times the app was left: an answer from before one shows nothing.
-    fileprivate var hidings = 0
+    var hidings = 0
     @ObservationIgnored private var leaving: AnyCancellable?
 
     // Heard here, since the page may be away behind another tab.
@@ -32,7 +30,7 @@ final class OpenReviewForm {
     }
 
     /// The form with Core's latest check, and the draft as the author has it.
-    fileprivate struct Editing {
+    struct Editing {
         var form: ReviewForm
         var draft: ReviewDraft
         var progress: ReviewProgress
@@ -51,26 +49,21 @@ final class OpenReviewForm {
     }
 }
 
-extension OpenReviewForm: Hashable {
-    nonisolated static func == (left: OpenReviewForm, right: OpenReviewForm) -> Bool { left === right }
-    nonisolated func hash(into hasher: inout Hasher) { hasher.combine(ObjectIdentifier(self)) }
-}
-
 /// The review form for one subject. Core says after every change what is
 /// asked now, how long the text is and whether the draft can be sent.
 struct ReviewFormScreen: View {
     let route: ReviewFormRoute
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
+    @State private var open = OpenReviewForm()
     @State private var failed = false
     @Environment(\.scenePhase) private var scenePhase
 
     private typealias Editing = OpenReviewForm.Editing
-    private var open: OpenReviewForm { route.open }
-    private var page: ReviewPage { route.open.page }
+    private var page: ReviewPage { open.page }
 
     var body: some View {
-        @Bindable var open = route.open
+        @Bindable var open = open
         Form {
             Group {
                 if open.locked {
@@ -201,8 +194,6 @@ struct ReviewFormScreen: View {
     // MARK: Core
 
     private func show() async {
-        // Sent while its page was away.
-        if open.sent { return dismiss() }
         if open.editing == nil { await load() } else if open.locked { await unlock() }
     }
 
@@ -261,14 +252,12 @@ struct ReviewFormScreen: View {
         let action = ReviewAction.submit(drafts: [editing.draft], acceptTerms: editing.needsTerms && open.acceptTerms)
         if case .done? = await page.call(model, action) {
             model.notices.show(t("courseReviews.submitted"))
-            open.sent = true
             dismiss()
         }
     }
 
     private func delete(_ subject: String) async {
         if case .done? = await page.call(model, .delete(subject: subject)) {
-            open.sent = true
             dismiss()
         }
     }

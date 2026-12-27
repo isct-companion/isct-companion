@@ -15,15 +15,16 @@ struct LecturesScreen: View {
     @State private var board: AssignmentBoard?
 
     var body: some View {
-        @Bindable var navigator = navigator
         VStack(spacing: 0) {
         PageHeader(t("common.courses"))
         List(selection: selection) {
             // The picker section's own clear background still wins.
             Group {
                 Section {
-                    TermPicker(term: term, terms: lectures?.allTerms ?? []) { navigator.lectureTerm = $0 }
-                    Picker(t("lectures.show"), selection: $navigator.lectureMode) {
+                    TermPicker(term: term, terms: lectures?.allTerms ?? []) { navigator.showLectures(of: $0) }
+                    Picker(t("lectures.show"), selection: Binding(
+                        get: { navigator.lectureMode }, set: { navigator.showLectures($0) }
+                    )) {
                         Text(t("common.courses")).tag(LectureMode.courses)
                         Text(t("common.assignments")).tag(LectureMode.assignments)
                     }
@@ -42,7 +43,7 @@ struct LecturesScreen: View {
                                 // selection, so the chosen row draws its own,
                                 // as the workstation sidebar does.
                                 row(course).tag(id)
-                                    .listRowBackground(navigator.lecture == id ? Theme.accentSoft : Theme.surface)
+                                    .listRowBackground(selected == id ? Theme.accentSoft : Theme.surface)
                             } else {
                                 NavigationLink(value: CourseRoute(id: id, zoom: "lecture-\(id)")) { row(course) }
                                     .courseZoomSource("lecture-\(id)")
@@ -51,7 +52,7 @@ struct LecturesScreen: View {
                     }
                 case .assignments:
                     if let record = board?.record {
-                        RecordSections(record: record, selectable: selects, selected: navigator.lectureAssignment)
+                        RecordSections(record: record, selectable: selects, selected: selected)
                     }
                 }
             }
@@ -77,20 +78,30 @@ struct LecturesScreen: View {
             async let assignments = model.board(term: term)
             (lectures, board) = await (courses, assignments)
         }
-        .onChange(of: term) {
-            navigator.lecture = nil
-            navigator.lectureAssignment = nil
-        }
     }
 
     /// The quarter shown: the one picked, or this quarter.
     private var term: String? { navigator.lectureTerm ?? model.today?.term }
 
     /// On the workstation, the course or the assignment open beside the list.
+    private var selected: String? {
+        switch navigator.first(in: .lectures) {
+        case let route as CourseRoute: route.id
+        case let route as AssignmentRoute: route.id
+        default: nil
+        }
+    }
+
     private var selection: Binding<String?>? {
         guard selects else { return nil }
-        @Bindable var navigator = navigator
-        return navigator.lectureMode == .courses ? $navigator.lecture : $navigator.lectureAssignment
+        return Binding(get: { selected }, set: { id in
+            // The list clears it when the row leaves; the page stays.
+            guard let id, id != selected else { return }
+            switch navigator.lectureMode {
+            case .courses: navigator.show(CourseRoute(id: id), in: .lectures)
+            case .assignments: navigator.show(AssignmentRoute(id: id), in: .lectures)
+            }
+        })
     }
 
     /// The quarter is known but Core has not answered for it yet.
