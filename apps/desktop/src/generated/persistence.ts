@@ -1231,7 +1231,8 @@ labelNumber: number | null,
 summaryHtml: string, originalSummaryHtml: string | null, 
 /**
  * The first line of that text without a short leading label
- * (授業計画：, Course schedule:), which heads a folded lesson.
+ * (授業計画：, Course schedule:), which heads a folded lesson. A section
+ * without text has what its title says after the lesson number.
  */
 summary: string, items: Array<LessonItem>, 
 /**

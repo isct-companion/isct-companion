@@ -3877,6 +3877,85 @@ fn a_lesson_mark_decides_where_the_course_is() {
     assert_eq!(read(&marked).current_section, Some(2));
 }
 
+/// Teachers title their sections in their own ways. Each title that counts
+/// a lesson gives its number, and heads the section with its own words when
+/// the section has no text; other sections stay off the rail.
+#[test]
+fn section_titles_give_their_lesson_numbers() {
+    let now = DateTime::parse_from_rfc3339("2026-11-24T12:00:00+09:00").unwrap();
+    let read = |titles: &[&str]| {
+        let mut data = multi_quarter_workspace();
+        data["courses"][0]["offeringId"] = json!("202630001");
+        let sections: Vec<Value> = titles
+            .iter()
+            .enumerate()
+            .map(|(index, title)| json!({"id":index + 1,"number":index + 1,"title":title}))
+            .collect();
+        data["lmsCourses"] = json!([{"lmsId":9,"offeringId":"202630001","sections":sections}]);
+        data["materials"] = json!([]);
+        course_content(&data, &SchoolReads::fixture(&data), "multi", now)
+            .unwrap()
+            .unwrap()
+            .lessons
+            .into_iter()
+            .map(|lesson| (lesson.label, lesson.number, lesson.summary))
+            .collect::<Vec<_>>()
+    };
+    let lesson = |label: &str, number: u32, heading: &str| {
+        (label.to_owned(), Some(number), heading.to_owned())
+    };
+    // Sections without text or material show only when they are lessons.
+    assert_eq!(
+        read(&[
+            "01 (2026-12-04)",
+            "02 (2026-12-08)",
+            "期末試験 (2027-02-05)"
+        ]),
+        [lesson("1", 1, "2026-12-04"), lesson("2", 2, "2026-12-08")]
+    );
+    assert_eq!(
+        read(&["Additional Resources", "Lesson 3Q-1", "Lesson 3Q-2"]),
+        [lesson("1", 1, ""), lesson("2", 2, "")]
+    );
+    assert_eq!(
+        read(&["01. イントロダクション", "02. 【演習】版管理", "03 Modules"]),
+        [
+            lesson("1", 1, "イントロダクション"),
+            lesson("2", 2, "【演習】版管理"),
+            lesson("3", 3, "Modules")
+        ]
+    );
+    assert_eq!(
+        read(&[
+            "Lecture 0: Introduction",
+            "Lecture 1: Basic Techniques",
+            "Lecture ?: Other topics"
+        ]),
+        [
+            lesson("0", 0, "Introduction"),
+            lesson("1", 1, "Basic Techniques")
+        ]
+    );
+    assert_eq!(
+        read(&[
+            "第1回（4/7）",
+            "第２回（5/1）東工大をつくった人々",
+            "演習第1回",
+            "1. 資料"
+        ]),
+        [
+            lesson("1", 1, "4/7"),
+            lesson("2", 2, "(5/1)東工大をつくった人々"),
+            lesson("演習 1", 1, "")
+        ]
+    );
+    // Dates and years are not lesson numbers.
+    assert_eq!(
+        read(&["12/4 (金)", "12/8 (火)", "2026年度", "2026. 12"]),
+        []
+    );
+}
+
 /// Search inside a course looks where a student reads: section titles and
 /// text, item titles and bodies (a file's description too), and assignment
 /// titles and descriptions, including the LMS text a shell shows for one.
