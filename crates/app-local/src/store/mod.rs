@@ -28,6 +28,7 @@ mod schedule_overrides;
 mod school_projection;
 mod session_records;
 mod settings;
+mod syllabus_store;
 pub mod sync_state;
 mod table_changes;
 pub mod versioned;
@@ -60,6 +61,7 @@ pub use lms_store::{lms_course, strip_lms_course};
 use records::*;
 pub(crate) use records::{offering_course_id, resolve_course_id};
 pub use room_table_store::{put_room_table, room_table_rooms};
+pub use syllabus_store::SyllabusFile;
 
 #[cfg(feature = "agent")]
 pub use root::StoreKind;

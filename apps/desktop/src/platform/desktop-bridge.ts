@@ -10,6 +10,7 @@ import { invoke } from "./native-error";
 import { listen as tauriListen } from "@tauri-apps/api/event";
 import type {
   CoreFailure,
+  CourseSyllabus,
   FinderPage,
   SchoolPageAvailability,
   SyncHint,
@@ -278,6 +279,8 @@ export interface DesktopBridge
   finderQuery(request: FinderRequest): Promise<FinderPage>;
   /** Builds the finder's catalog ahead of the first search. */
   prepareFinder(): Promise<void>;
+  /** The structured syllabus behind a syllabus link, or why there is none. */
+  courseSyllabus(url: string): Promise<CourseSyllabus>;
   scheduleQuery(queries: readonly unknown[]): Promise<{
     values: { kind: string; value: unknown }[];
     /** The changes the values read (`WorkspaceQuery::reads`). */
@@ -386,6 +389,8 @@ export function createTauriDesktopBridge(
     mutateWorkspace: (intent) => result("commit", { intent }),
     finderQuery: (request) => result("finder_query", { request }),
     prepareFinder: () => invokeCommand<void>("prepare_finder"),
+    courseSyllabus: (url) =>
+      invokeCommand<CourseSyllabus>("course_syllabus", { url }),
     ...pastExamsCommands(commands, listen),
     scheduleQuery: (queries) => result("schedule_query", { queries }),
     getRuntimeCapabilities: () => result("runtime_capabilities"),

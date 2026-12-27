@@ -6,8 +6,7 @@ const SYLLABUS_ORIGIN: &str = "https://syllabus.s.isct.ac.jp";
 
 /// The offering a シラバス link names, by its `jwc` query value or its last
 /// path segment. Offering IDs contain nine digits.
-#[cfg(not(feature = "demo"))]
-pub(crate) fn syllabus_offering(url: &str) -> Option<String> {
+pub fn syllabus_offering(url: &str) -> Option<String> {
     let url = url::Url::parse(url)
         .ok()
         .filter(|url| url.origin().ascii_serialization() == SYLLABUS_ORIGIN)?;

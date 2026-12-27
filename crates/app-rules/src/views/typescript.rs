@@ -36,7 +36,7 @@ use crate::views::today::{RecentKind, TodayClass, TodayPhase, TodayView};
 use crate::views::today_agenda::TodayAgenda;
 use crate::views::{
     assignment_board, course_content, course_detail, exam_courses, lecture_list, lms_html,
-    preferences, today, today_agenda,
+    preferences, syllabus, today, today_agenda,
 };
 use crate::workspace::checks::{CourseCheck, EventCheck, EventProblem, MeetingProblem};
 use crate::workspace::class_groups::ClassGroup;
@@ -87,6 +87,13 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         PlanningWeek::decl(cfg),
         occurrence::EventCarryOver::decl(cfg),
         CourseDetail::decl(cfg),
+        syllabus::SyllabusPart::decl(cfg),
+        syllabus::CourseSyllabus::decl(cfg),
+        syllabus::SyllabusView::decl(cfg),
+        syllabus::SyllabusGradingItem::decl(cfg),
+        syllabus::SyllabusLesson::decl(cfg),
+        syllabus::SyllabusBook::decl(cfg),
+        syllabus::SyllabusCourse::decl(cfg),
         AssignmentDetail::decl(cfg),
         AssignmentState::decl(cfg),
         HandInAvailability::decl(cfg),

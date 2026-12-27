@@ -38,6 +38,8 @@ pub struct CourseOffering {
     pub format: CourseFormat,
     #[serde(default)]
     pub language: Option<String>,
+    /// When the school last wrote the syllabus; none while it is unwritten.
+    pub syllabus_updated: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -158,6 +160,7 @@ impl CourseOffering {
             "intensive": self.schedule.iter().any(|slot| slot.kind == "intensive"),
             "schedule": schedule,
             "syllabusUrl": app_rules::school::syllabus::syllabus_url(&self.id, "ja"),
+            "syllabusWritten": self.syllabus_updated.is_some(),
             "units": self.units,
             "sourceKey": format!("reference:courses:{year}:{}", self.id),
             "catalogFile": group,

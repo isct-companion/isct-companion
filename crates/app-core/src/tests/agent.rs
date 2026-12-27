@@ -952,6 +952,10 @@ const NOT_TOOLS: &[(&str, &[&str])] = &[
             "reset-preview",
         ],
     ),
+    (
+        "`course` links the syllabus page; its text is for the course page so far",
+        &["courses.syllabus"],
+    ),
     ("deletes what the person wrote", &["notes.move"]),
     (
         "signing in and out is the person's own, and takes their secrets",

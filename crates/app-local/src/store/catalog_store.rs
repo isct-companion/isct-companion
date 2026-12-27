@@ -249,7 +249,6 @@ impl DataStore {
         rows
     }
 
-    #[cfg(test)]
     pub(crate) fn catalog_offering(&self, id: &str) -> Result<Option<Value>, DataError> {
         let connection = self.open()?;
         catalog_offering_in(&connection, id)

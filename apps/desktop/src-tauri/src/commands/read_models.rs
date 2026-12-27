@@ -34,3 +34,19 @@ pub(crate) async fn prepare_finder(
     let core = core_ports::core(&app);
     run_read_command(move || core.prepare_finder().map_err(CommandError::from)).await
 }
+
+/// The structured syllabus behind a course's syllabus link, or why there is
+/// none (`Core::course_syllabus`).
+#[tauri::command]
+pub(crate) async fn course_syllabus(
+    webview: tauri::Webview,
+    app: tauri::AppHandle,
+    url: String,
+) -> Result<app_core::views::CourseSyllabus, CommandError> {
+    require_local_main(&webview)?;
+    let core = core_ports::core(&app);
+    core_ports::runtime(&app)
+        .run(async move { core.course_syllabus(&url).await })
+        .await?
+        .map_err(CommandError::from)
+}

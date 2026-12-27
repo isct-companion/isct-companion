@@ -1069,6 +1069,53 @@ lmsCourseId: number | null, syllabusUrl: string | null,
  */
 contentLanguage: "ja" | "en", };
 
+export type SyllabusPart = "summary" | "grading" | "textbooks" | "references" | "practice" | "officeHours" | "other";
+
+export type CourseSyllabus = { "kind": "structured", syllabus: SyllabusView, } | { "kind": "unwritten" } | { "kind": "schoolPage" };
+
+export type SyllabusView = { summary: string | null, keywords: Array<string>, grading: Array<SyllabusGradingItem>, 
+/**
+ * The course is only passed or failed.
+ */
+passFail: boolean, 
+/**
+ * The Japanese and the English page give different shares.
+ */
+gradingDiffers: boolean, 
+/**
+ * What the school asks for before or while taking it, in its words.
+ */
+prerequisites: string | null, lessons: Array<SyllabusLesson>, textbooks: Array<SyllabusBook>, references: Array<SyllabusBook>, related: Array<SyllabusCourse>, 
+/**
+ * Parts with something the copy could not read: unknown, not absent.
+ */
+unread: Array<SyllabusPart>, 
+/**
+ * Parts the school's page says more about.
+ */
+more: Array<SyllabusPart>, };
+
+export type SyllabusGradingItem = { label: string, 
+/**
+ * Its share. The shares given add up to 100; a page may name items
+ * without one beside them.
+ */
+percent: number | null, };
+
+export type SyllabusLesson = { topic: string | null, 
+/**
+ * What to do for it.
+ */
+work: string | null, };
+
+export type SyllabusBook = { title: string, 
+/**
+ * Who wrote it, the edition, the publisher and the year, as far as given.
+ */
+detail: string, isbn: Array<string>, };
+
+export type SyllabusCourse = { code: string, title: string | null, };
+
 export type AssignmentDetail = { assignmentId: string, courseId: string, 
 /**
  * The course's name as every shell shows it (`CourseDetail::title`).

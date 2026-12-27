@@ -3,6 +3,7 @@
 pub mod course_detail;
 pub mod lms_html;
 pub mod search;
+pub mod syllabus;
 pub mod timetable;
 
 pub mod course_content;

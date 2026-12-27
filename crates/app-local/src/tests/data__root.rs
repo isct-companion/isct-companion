@@ -140,7 +140,7 @@ fn school_tables_of_another_format_are_emptied_and_the_rest_refused() {
             .unwrap()
             .execute_batch(&format!(
                 "DROP TABLE subjects; DROP TABLE subject_codes; DROP TABLE catalog_files;
-                 DROP TABLE room_table; {older}
+                 DROP TABLE room_table; DROP TABLE syllabus_files; {older}
                  CREATE TABLE timetable_courses(id TEXT PRIMARY KEY);
                  CREATE TABLE memberships(id TEXT PRIMARY KEY);
                  INSERT OR REPLACE INTO offerings(id,value,hash,updated_at,updated_by,rev)
@@ -150,7 +150,9 @@ fn school_tables_of_another_format_are_emptied_and_the_rest_refused() {
                    VALUES('catalog.official','2025/PHY','2025-10-01T00:00:00Z');
                  INSERT INTO sync_runs(run,dataset,key,started_at,finished_at,outcome)
                    VALUES('r','catalog.official','2025/PHY','2025-10-01T00:00:00Z',
-                          '2025-10-01T00:00:01Z','complete');"
+                          '2025-10-01T00:00:01Z','complete');
+                 INSERT OR REPLACE INTO dataset_state(dataset,key,validator)
+                   VALUES('reference','courses/2026','v'),('reference','exams/2026','v');"
             ))
             .unwrap();
         set_version(user, from);
@@ -182,26 +184,32 @@ fn school_tables_of_another_format_are_emptied_and_the_rest_refused() {
         assert_eq!(store.table_rows("lms_courses").unwrap().len(), 1);
         // 教務's offerings stay until Isct-Data's file of their year replaces them.
         assert!(store.catalog_offering("202501234").unwrap().is_some());
-        let states = store.freshness(None).unwrap();
+        // From 9/10 on the stored rows are the same, so only the catalog is
+        // read again, and whole: its offerings do not say yet whether their
+        // syllabus is written.
+        let mut states: Vec<_> = store
+            .freshness(None)
+            .unwrap()
+            .into_iter()
+            .map(|state| (state.key, state.validator, state.due_marks.is_empty()))
+            .collect();
+        states.sort();
+        let same = written >= 9;
         assert_eq!(
-            states
-                .iter()
-                .map(|state| state.dataset.as_str())
-                .collect::<Vec<_>>(),
-            ["kyomu.page"],
-            "format {from}"
-        );
-        // From 9/10 on the stored rows are the same, so nothing is read again.
-        assert_eq!(
-            states[0].due_marks.is_empty(),
-            written >= 9,
+            states,
+            [
+                ("courses/2026".into(), None, false),
+                ("exams/2026".into(), Some("v".into()), same),
+                ("grades".into(), None, same),
+            ],
             "format {from}"
         );
         let (runs, added, unwritten): (i64, i64, i64) = rusqlite::Connection::open(&path)
             .unwrap()
             .query_row(
                 "SELECT (SELECT COUNT(*) FROM sync_runs), (SELECT COUNT(*) FROM subjects)
-                          + (SELECT COUNT(*) FROM room_table),
+                          + (SELECT COUNT(*) FROM room_table)
+                          + (SELECT COUNT(*) FROM syllabus_files),
                         (SELECT COUNT(*) FROM sqlite_master
                          WHERE name IN ('timetable_courses','memberships'))",
                 [],
