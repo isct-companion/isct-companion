@@ -3,6 +3,7 @@ import { pageProgress, runsFor } from "../../platform/sync";
 import { notify } from "../../components/notifications/notify";
 import { t } from "../../i18n";
 import type { CourseEntry } from "../../features/lms";
+import { TitleRow } from "../../components/TitleRow";
 import { LectureDesk } from "./LectureDesk";
 import { lazy, Suspense } from "react";
 import type { workspaceActions } from "../../store/workspace";
@@ -139,7 +140,16 @@ export function LectureWorkspacePage({
         const record = lmsRecordFor(schoolRecords, course);
         const timetable = placements[course.id]?.timetable;
         return (
-          <Suspense fallback={<p role="status">{t("common.loading")}</p>}>
+          <Suspense
+            fallback={
+              // The course's own title row, so nothing jumps under the window
+              // buttons while the workspace's code loads.
+              <TitleRow>
+                {sidebarToggle}
+                <h1>{course.title}</h1>
+              </TitleRow>
+            }
+          >
             <LmsWorkspace
               openAccounts={openAccounts}
               course={course}

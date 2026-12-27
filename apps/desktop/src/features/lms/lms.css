@@ -406,6 +406,9 @@
 
 /* ---------- Syllabus: the school's page fills the reader ---------- */
 .lmsSyllabus:has(.syllabusFrame), .lmsSyllabus > .syllabusViews:has(> .syllabusFrame) { display: flex; flex-direction: column; height: 100%; }
+/* The reader's title already names the syllabus; only the switch stays. */
+.lmsSyllabus > .syllabusViews > header { justify-content: flex-end; }
+.lmsSyllabus > .syllabusViews > header > h3 { display: none; }
 .lmsSyllabus .syllabusFrame { flex: 1; }
 .lmsSyllabus .syllabusFrame iframe { flex: 1; height: auto; }
 .lmsRefresh[aria-pressed="true"] { background: var(--accent-soft); }
