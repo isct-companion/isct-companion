@@ -1,4 +1,4 @@
-import { useState, type CSSProperties, type ReactNode } from "react";
+import { useId, useState, type CSSProperties, type ReactNode } from "react";
 import { SegmentedControl, Tag } from "../../components/ui";
 import { lookup, t } from "../../i18n";
 import type {
@@ -33,6 +33,7 @@ export function TeacherReviews({
     block.periods.find((period) => periodLabel(period) === picked.period) ??
     block.periods[0]!;
   const teacher = teacherLabel(block);
+  const headingId = useId();
   return (
     <>
       {blocks.length > 1 && (
@@ -44,8 +45,8 @@ export function TeacherReviews({
           }
         />
       )}
-      <section className="reviewBlock" aria-labelledby="review-teacher">
-        <h3 id="review-teacher" aria-live="polite">
+      <section className="reviewBlock" aria-labelledby={headingId}>
+        <h3 id={headingId} aria-live="polite">
           {teacher}
         </h3>
         <div className="reviewPeriodHead">

@@ -49,6 +49,9 @@ export function ReviewFormDialog({
   changed: () => void;
 }) {
   const [form, setForm] = useState<ReviewForm>();
+  /** Sent and refused, it waits in Core: the views behind read it on closing. */
+  const refused = useRef(false);
+  const leave = () => (refused.current ? changed() : close());
   /** Hidden with the window. An earlier review shows again once the device
    * check passed; what was changed in it waits behind. */
   const [hidden, setHidden] = useState(false);
@@ -86,7 +89,7 @@ export function ReviewFormDialog({
     <Modal
       opened
       size="lg"
-      onClose={close}
+      onClose={leave}
       holdsInput
       title={(!locked && form?.title) || t("courseReviews.write")}
     >
@@ -114,8 +117,9 @@ export function ReviewFormDialog({
               <FormBody
                 form={form}
                 shown={shown}
-                close={close}
+                close={leave}
                 changed={changed}
+                refused={refused}
               />
             </div>
           ) : (
@@ -132,12 +136,14 @@ function FormBody({
   shown,
   close,
   changed,
+  refused,
 }: {
   form: ReviewForm;
   /** Aborts when the form is hidden with the window. */
   shown: RefObject<AbortController>;
   close: () => void;
   changed: () => void;
+  refused: RefObject<boolean>;
 }) {
   const [draft, setDraft] = useState(form.check.draft);
   const [check, setCheck] = useState(form.check);
@@ -182,7 +188,10 @@ function FormBody({
       acceptTerms: needTerms,
     });
     setSending(false);
-    if (!answer) return;
+    if (!answer) {
+      refused.current = true;
+      return;
+    }
     notify.info(t("courseReviews.submitted"));
     changed();
   };

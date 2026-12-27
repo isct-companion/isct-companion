@@ -3,7 +3,8 @@ import { day, semester } from "../../shared/calendar.ts";
 import { catalog } from "./catalog.ts";
 import { banned, changePen, isRecord, registered, registeredPen, stageFolder } from "./pens.ts";
 import type { Service } from "./service.ts";
-import { choosable } from "./tags.ts";
+import type { Named } from "./ai.ts";
+import { choosable, counted } from "./tags.ts";
 import { blob, listAll, randomBelow, type Vault } from "./vault.ts";
 
 export const NEW_PER_SEMESTER = 150;
@@ -13,13 +14,19 @@ const TEACHERS_LIMIT = 200;
 /** What an author sends is public within this many nights. */
 const SPREAD_DAYS = 3;
 
-/** What an author chose, as it will stand in the database. */
-export interface Facts {
+/** What an author chose. */
+interface Chosen {
   tags: string[];
   aiDropped: string[];
   year: number | null;
   teachers: string[] | null;
   score: number | null;
+}
+
+/** The same as it will stand in the database, with the tags a moderator took
+ * off because they do not fit the text. */
+export interface Facts extends Chosen {
+  removed: string[];
 }
 
 /** One review on its way, sealed in the bucket. Its facts and its text
@@ -36,6 +43,8 @@ export interface Staged {
     lang: string;
     reason?: string;
     day?: string;
+    /** The tags the model compared with the text, and those it contradicts. */
+    checked?: { tags: string[]; conflicts: Named[] };
   };
   /** The night that deletes the review. */
   remove?: string;
@@ -66,7 +75,7 @@ interface Refused {
   code: "invalid-review" | "unknown-subject" | "quota";
 }
 
-interface Draft extends Facts {
+interface Draft extends Chosen {
   subject: string;
   text: string | null;
 }
@@ -111,7 +120,7 @@ function language(text: string): string {
   return /\p{Script=Han}/u.test(text) ? "zh" : "en";
 }
 
-async function stored(
+export async function stored(
   { env, vault }: Service,
   pen: string,
   subject: string,
@@ -128,6 +137,7 @@ async function stored(
     tags: list(row.tags),
     aiTags: list(row.ai_tags),
     aiDropped: list(row.ai_dropped),
+    removed: list(row.removed),
     year: row.year as number | null,
     teachers: row.teachers === null ? null : list(row.teachers),
     score:
@@ -188,27 +198,44 @@ export async function submit(service: Service, pen: string, bytes: Bytes): Promi
   });
   for (const { subject, text, ...chosen } of taken) {
     const published = await stored(service, pen, subject);
-    const teachers = subjects[subject]?.teachers ?? [];
-    await service.change<Staged>(await stageKey(service.vault, pen, subject), (before) => {
-      const review: Staged = {
-        pen,
-        subject,
-        facts: {
-          ...chosen,
-          day: chosen.teachers?.every((name) => teachers.includes(name)) ?? true
-            ? someNight()
-            : null,
-          clearText: text === null,
-        },
-      };
-      if (text !== null && text !== published?.body) {
-        review.text =
-          before?.text?.body === text
-            ? before.text
-            : { state: "pending", body: text, lang: language(text) };
-      }
-      return review;
-    });
+    await service.change<Staged>(
+      await stageKey(service.vault, pen, subject),
+      (before) => {
+        // Names of the catalog, and those a person has looked at already.
+        const teachers = [
+          ...(subjects[subject]?.teachers ?? []),
+          ...(published?.teachers ?? []),
+          ...((before?.facts?.day && before.facts.teachers) || []),
+        ];
+        // What was taken off stays off this text, unless its author chooses it again.
+        const same =
+          text !== null && text === (before?.text?.body ?? published?.body);
+        const removed = same
+          ? ((before?.facts ?? published)?.removed ?? [])
+          : [];
+        const review: Staged = {
+          pen,
+          subject,
+          facts: {
+            ...chosen,
+            removed: removed.filter((tag) => !chosen.tags.includes(tag)),
+            day:
+              (chosen.teachers?.every((name) => teachers.includes(name)) ??
+              true)
+                ? someNight()
+                : null,
+            clearText: text === null,
+          },
+        };
+        if (text !== null && text !== published?.body) {
+          review.text =
+            before?.text?.body === text
+              ? before.text
+              : { state: "pending", body: text, lang: language(text) };
+        }
+        return review;
+      },
+    );
   }
   return refused;
 }
@@ -250,11 +277,13 @@ export async function mine(
     reviews.push({
       subject,
       tags: facts?.tags ?? [],
-      aiTags: (now?.aiTags ?? []).filter(
-        (tag) =>
-          !facts?.tags.includes(tag) && !facts?.aiDropped.includes(tag),
+      aiTags: counted(
+        now?.aiTags ?? [],
+        facts?.tags ?? [],
+        facts?.aiDropped ?? [],
       ),
       aiDropped: facts?.aiDropped ?? [],
+      removedTags: facts?.removed ?? [],
       year: facts?.year ?? null,
       teachers: facts?.teachers ?? null,
       score: facts?.score ?? null,
@@ -265,7 +294,10 @@ export async function mine(
   }
   return {
     suspendedUntil: banned(record) ? record.ban?.until : null,
-    warning: record.warning ?? null,
+    warning:
+      record.warning && day() < record.warning.until
+        ? record.warning.reason
+        : null,
     reviews,
   };
 }
@@ -293,12 +325,15 @@ function reviewState(next?: Staged, now?: Stored): "pending" | "waiting" | "publ
 /** Ends a pen, for good. One write says it all, and the night does the rest
  * once no request is under way, so that a review sent at the same moment goes
  * too. The bare record stays: its certificate, which still verifies, registers
- * the pen no more. */
-export async function close(service: Service, pen: string, bytes: Bytes): Promise<void> {
+ * the pen no more. Until the night, closing it again changes what goes. */
+export async function close(
+  service: Service,
+  pen: string,
+  bytes: Bytes,
+): Promise<void> {
   const { keepReviews } = object(bytes);
-  await changePen(service, pen, (record) => ({
-    ...registered(record),
-    closed: true,
-    erase: keepReviews !== true,
-  }));
+  await changePen(service, pen, (record) => {
+    if (!record) throw new Refusal(403, "not-registered");
+    return { ...record, closed: true, erase: keepReviews !== true };
+  });
 }

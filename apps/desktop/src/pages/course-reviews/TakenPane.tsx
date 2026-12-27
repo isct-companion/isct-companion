@@ -104,7 +104,8 @@ export function TakenPane({
       drafts,
     });
     setSending(false);
-    if (!answer) return;
+    // One was refused; the others went, and their rows are read again.
+    if (!answer) return sent();
     notify.info(t("courseReviews.submitted"));
     setQuick({});
     sent();

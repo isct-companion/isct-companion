@@ -8,6 +8,7 @@ CREATE TABLE review (
   tags       TEXT NOT NULL,        -- JSON: what the author chose
   ai_tags    TEXT,                 -- JSON: what the model added; NULL until processed
   ai_dropped TEXT NOT NULL,        -- JSON: added tags the author took back
+  removed    TEXT NOT NULL,        -- JSON: tags a moderator took off, which do not fit the text
   year       INTEGER,
   teachers   TEXT,                 -- JSON: Japanese names
   lang       TEXT,

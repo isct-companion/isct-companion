@@ -17,6 +17,7 @@ import type {
   MyReviews as Mine,
   ReviewState,
 } from "../../generated/persistence";
+import { NeedIdentity } from "./NeedIdentity";
 import { RemovableTag } from "./RemovableTag";
 import { ReviewFormDialog, type FormTarget } from "./ReviewFormDialog";
 import { reasonLabel, reviewCall, tagLabel } from "./reviews";
@@ -159,8 +160,12 @@ export function MyReviews({
             {t("courseReviews.warning", { reason: reasonLabel(mine.warning) })}
           </Alert>
         )}
-        {!mine.reviews.length && (
-          <Text c="dimmed">{t("courseReviews.none")}</Text>
+        {mine.needsIdentity ? (
+          <NeedIdentity openSettings={openSettings} />
+        ) : (
+          !mine.reviews.length && (
+            <Text c="dimmed">{t("courseReviews.none")}</Text>
+          )
         )}
         <ul className="reviewMineList">
           {mine.reviews.map((review) => (
@@ -198,6 +203,16 @@ export function MyReviews({
                       disabled={!!busy}
                       remove={() => void dropTag(review, tag)}
                     />
+                  ))}
+                </Group>
+              )}
+              {review.removedTags.length > 0 && (
+                <Group gap="space-2" align="center" wrap="wrap">
+                  <Text size="xs" c="dimmed">
+                    {t("courseReviews.removedTags")}
+                  </Text>
+                  {review.removedTags.map((tag) => (
+                    <Tag key={tag}>{tagLabel(tag)}</Tag>
                   ))}
                 </Group>
               )}

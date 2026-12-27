@@ -26,7 +26,7 @@ pub(crate) fn signing_keys() -> Vec<(u8, PublicKeySha384PSSRandomized)> {
 }
 
 /// The identity project's Google client this platform signs in with. Never
-/// the one cloud sync or past exams use (`identity` docs, section 3).
+/// the one cloud sync or past exams use.
 #[cfg(target_os = "ios")]
 pub(crate) fn google_client() -> Option<OAuthClient> {
     let id = option_env!("ISCT_IDENTITY_GOOGLE_IOS_CLIENT_ID").filter(|id| !id.is_empty())?;

@@ -10,7 +10,7 @@ interface Row {
   /** Not asked once one of these is chosen. */
   unless?: string[];
 }
-interface Tag {
+export interface Tag {
   id: string;
   row: string;
   rule?: string;
@@ -45,17 +45,42 @@ export function choosable(chosen: string[]): boolean {
   );
 }
 
-/** What the model may add: tags with a rule, leaving out every question the
- * author answered and every tag the author took back. */
-export function addable(chosen: string[], dropped: string[]): Tag[] {
+/** What stays of `chosen` once `tag` is taken off: nothing it was asked for. */
+export function without(chosen: string[], tag: string): string[] {
+  const left = chosen.filter((other) => other !== tag);
+  const orphan = left.find((other) => {
+    const row = rowOf(other);
+    return row !== undefined && !asked(row, left);
+  });
+  return orphan === undefined ? left : without(left, orphan);
+}
+
+/** The tags with what each says, as the model reads them. */
+export const described = (chosen: string[]): Tag[] =>
+  chosen.flatMap((id) => tags.get(id) ?? []);
+
+/** Which of the model's `added` tags count beside its author's: none of a
+ * question the author answered, and none `dropped` from the review. */
+export function counted(
+  added: string[],
+  chosen: string[],
+  dropped: string[],
+): string[] {
   const answered = new Set(
     chosen.map(rowOf).flatMap((row) => (row?.select === "one" ? [row.id] : [])),
   );
-  return [...tags.values()].filter(
+  return added.filter(
     (tag) =>
-      tag.rule &&
-      !answered.has(tag.row) &&
-      !chosen.includes(tag.id) &&
-      !dropped.includes(tag.id),
+      !answered.has(tags.get(tag)?.row ?? "") &&
+      !chosen.includes(tag) &&
+      !dropped.includes(tag),
   );
+}
+
+/** What the model may add: tags with a rule that would count. */
+export function addable(chosen: string[], dropped: string[]): Tag[] {
+  const ruled = [...tags.values()]
+    .filter((tag) => tag.rule)
+    .map((tag) => tag.id);
+  return described(counted(ruled, chosen, dropped));
 }

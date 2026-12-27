@@ -34,8 +34,8 @@ the optional anonymous identity and course reviews described below.
 
 Course reviews are optional. Nothing is sent to these services until you set up
 an anonymous identity in Settings and open the reviews. From then on the app
-contacts them when you open or write reviews or manage the identity, and about
-once a day in the background, to fetch the day's reviews, send what waited for
+contacts them when you open or write reviews or manage the identity, and, when
+it starts and about once a day in the background, to fetch the day's reviews, send what waited for
 the network and check that the identity is still valid.
 
 **Anonymous identity.** When you set it up, you sign in with your school Google
@@ -72,7 +72,10 @@ identity reads per day; it does not store which courses. These counts are
 deleted daily.
 
 Comments are processed by Cloudflare Workers AI, on the same provider as the
-services, to suggest tags; suggested tags are marked and you can remove them.
+services, to suggest tags and to show a moderator which of your own tags a
+comment contradicts. Suggested tags are marked and you can remove them. A
+moderator can remove a tag that does not fit your comment; My reviews shows
+which, and you can change the review and send it again.
 
 **What this means.** The developers do not know which identity belongs to which
 student. Reviews and scores written under one identity are linked to each

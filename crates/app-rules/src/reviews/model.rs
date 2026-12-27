@@ -433,6 +433,8 @@ pub struct MyReview {
     pub title: String,
     /// Tags the model added from the text, which the author may take back.
     pub ai_tags: Vec<String>,
+    /// Tags a moderator took off, which do not fit the text.
+    pub removed_tags: Vec<String>,
     /// None when its text was returned and it says nothing else.
     pub state: Option<ReviewState>,
     /// Why the service refused it as it is.
@@ -446,6 +448,8 @@ pub struct MyReview {
 #[cfg_attr(feature = "ts", derive(TS))]
 #[serde(rename_all = "camelCase")]
 pub struct MyReviews {
+    /// This device has no identity to have written any under.
+    pub needs_identity: bool,
     pub reviews: Vec<MyReview>,
     /// Suspended until this day.
     pub suspended_until: Option<String>,

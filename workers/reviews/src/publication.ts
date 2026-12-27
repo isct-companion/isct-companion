@@ -2,6 +2,7 @@ import { day } from "../../shared/calendar.ts";
 import { catalog } from "./catalog.ts";
 import { FILE } from "./reading.ts";
 import type { Service } from "./service.ts";
+import { counted } from "./tags.ts";
 import { blob } from "./vault.ts";
 
 /** The upper ends of the grade bands: 0–59, 60–69, 70–79, 80–89, 90–100. */
@@ -65,9 +66,7 @@ export async function publish({ env, vault }: Service): Promise<void> {
     }
     const tags: string[] = JSON.parse(row.tags);
     const dropped: string[] = JSON.parse(row.ai_dropped);
-    const ai = (JSON.parse(row.ai_tags ?? "[]") as string[]).filter(
-      (tag) => !dropped.includes(tag) && !tags.includes(tag),
-    );
+    const ai = counted(JSON.parse(row.ai_tags ?? "[]"), tags, dropped);
     if (tags.length === 0 && ai.length === 0 && !row.text) continue;
     reviews.push({
       id: row.id,

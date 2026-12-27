@@ -36,11 +36,22 @@ pub(super) struct Entry<'a> {
     pub(super) passed: u32,
     /// The id of a review with a text.
     pub(super) text: Option<&'a str>,
+    /// Who said that there is no exam, without naming a tag for it.
+    pub(super) no_exam: u32,
 }
 
 impl Entry<'_> {
     pub(super) fn early(&self) -> bool {
         self.year.is_some_and(|year| year <= EARLY_UNTIL)
+    }
+
+    /// The marks of a subject, which say no year and nothing else.
+    fn only_marks(&self) -> bool {
+        self.year.is_none() && self.people == 0
+    }
+
+    pub(super) fn recent(&self) -> bool {
+        !self.early() && !self.only_marks()
     }
 
     pub(super) fn years(&self, count: u32) -> YearCount {
@@ -61,6 +72,29 @@ pub(super) fn by_year(counts: impl IntoIterator<Item = YearCount>) -> Vec<YearCo
         .collect()
 }
 
+/// How many of the `tags` on what the grade rests on come without an exam.
+pub(super) fn without_exam(tags: &[(&str, u32)]) -> u32 {
+    if tags
+        .iter()
+        .any(|(tag, _)| *tag == NO_EXAM || EXAMS.contains(tag))
+    {
+        return 0;
+    }
+    let basis = tags.iter().filter(|(tag, _)| in_row(tag, &["basis"]));
+    basis.map(|(_, count)| *count).max().unwrap_or(0)
+}
+
+/// Whether `tag` says that there is an exam, or that there is none.
+pub(super) fn speaks_of_exam(tag: &str) -> bool {
+    tag == NO_EXAM
+        || EXAMS.contains(&tag)
+        || in_row(tag, &["exam", "examForm", "materials", "bring", "pastPapers"])
+}
+
+fn in_row(tag: &str, rows: &[&str]) -> bool {
+    tags::tag(tag).is_some_and(|tag| rows.contains(&tag.row.as_str()))
+}
+
 /// What teachers are compared by: the first of their `periods`.
 pub(super) fn compared(periods: &[ReviewPeriod]) -> ComparedTeacher {
     let first = periods.first();
@@ -77,12 +111,14 @@ pub(super) fn compared(periods: &[ReviewPeriod]) -> ComparedTeacher {
 }
 
 /// The later years together, unless all is of one year, then each of them,
-/// then 2021 and before.
+/// then 2021 and before. Marks say no year: they count with the later years,
+/// and stand last where no one said anything of those.
 pub(super) fn periods(entries: &[Entry<'_>]) -> Vec<ReviewPeriod> {
     let (early, recent): (Vec<_>, Vec<_>) = entries.iter().partition(|entry| entry.early());
     let years: BTreeSet<Option<u16>> = recent.iter().map(|entry| entry.year).collect();
+    let marks = recent.iter().all(|entry| entry.only_marks());
     let mut periods = Vec::new();
-    if years.len() > 1 || years.contains(&None) {
+    if !marks && (years.len() > 1 || years.contains(&None)) {
         periods.push(period(&recent, None, false));
     }
     for year in years.into_iter().rev().flatten() {
@@ -95,6 +131,9 @@ pub(super) fn periods(entries: &[Entry<'_>]) -> Vec<ReviewPeriod> {
     }
     if !early.is_empty() {
         periods.push(period(&early, None, true));
+    }
+    if marks && !recent.is_empty() {
+        periods.push(period(&recent, None, false));
     }
     periods
 }
@@ -153,19 +192,8 @@ pub(super) fn rows(entries: &[&Entry<'_>]) -> Vec<TagRow> {
         for (tag, count) in &entry.tags {
             *counts.entry(tag).or_default() += *count;
         }
-        // Whoever named what the grade rests on and named no exam said that
-        // there is none.
-        let named = |tag: &str| entry.tags.iter().any(|(name, _)| *name == tag);
-        let basis = entry
-            .tags
-            .iter()
-            .filter(|(tag, _)| tags::tag(tag).is_some_and(|tag| tag.row == "basis"))
-            .map(|(_, count)| *count)
-            .max();
-        if let Some(count) = basis {
-            if !EXAMS.iter().any(|exam| named(exam)) && !named(NO_EXAM) {
-                *counts.entry(NO_EXAM).or_default() += count;
-            }
+        if entry.no_exam > 0 {
+            *counts.entry(NO_EXAM).or_default() += entry.no_exam;
         }
     }
     // "No exam" answers how hard the exam is, and a grade that rests on

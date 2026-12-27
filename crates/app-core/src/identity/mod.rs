@@ -255,18 +255,30 @@ impl IdentityService {
         matches!(self.load(), Ok(None))
     }
 
-    /// The certified identity, with its pen known to the review service.
+    /// The certified identity, with its pen known to the review service. One
+    /// deleted on another device goes here too.
     pub(crate) async fn registered(&self) -> Result<Held, IdentityError> {
         let identity = self.held()?;
-        if !identity.registered {
-            let pen = identity.secret.pen()?;
-            let body = json!({ "certificate": identity.certificate.encode() });
-            self.reviews
-                .signed::<serde_json::Value>(&pen, Method::POST, "/v1/pen", Some(&body))
-                .await?;
-            self.mark_registered()?;
+        match self.register(&identity).await {
+            Ok(()) => Ok(identity),
+            Err(IdentityError::Closed) => {
+                self.leave(&identity.secret).await?;
+                Err(IdentityError::NotEnrolled)
+            }
+            Err(error) => Err(error),
         }
-        Ok(identity)
+    }
+
+    async fn register(&self, identity: &Held) -> Result<(), IdentityError> {
+        if identity.registered {
+            return Ok(());
+        }
+        let pen = identity.secret.pen()?;
+        let body = json!({ "certificate": identity.certificate.encode() });
+        self.reviews
+            .signed::<serde_json::Value>(&pen, Method::POST, "/v1/pen", Some(&body))
+            .await?;
+        self.mark_registered()
     }
 
     fn mark_registered(&self) -> Result<(), IdentityError> {
@@ -309,7 +321,7 @@ impl IdentityService {
     }
 
     /// The LMS copy as this device's identity, if there is one that was not
-    /// deleted.
+    /// deleted. The deletion of one that was is finished.
     async fn adopt(&self) -> Result<Option<Identity>, IdentityError> {
         let found = self.copy.read().await?;
         let Some(copy) = found.contents.as_deref().and_then(LmsCopy::read) else {
@@ -317,7 +329,11 @@ impl IdentityService {
         };
         let proof = match self.certificate_of(&copy.secret).await {
             Ok(certificate) => Proof::Certified { certificate, registered: true },
-            Err(IdentityError::Closed) => return Ok(None),
+            // Its deletion may have got no further, on a device since reset.
+            Err(IdentityError::Closed) => {
+                self.leave(&copy.secret).await?;
+                return Ok(None);
+            }
             Err(IdentityError::NotRegistered) => match copy.blinding {
                 Some(blinding) => Proof::Waiting(blinding),
                 None => return Ok(None),
@@ -532,21 +548,28 @@ impl IdentityService {
     /// next look at the LMS copy finishes it. The LMS failing holds nothing up,
     /// since a closed pen is of no use to anyone.
     async fn delete(&self, keep_reviews: bool) -> Result<IdentityAnswer, IdentityError> {
-        let secret = self.held()?.secret;
-        // A pen the service never met could still come to it from another
-        // device, so it is registered to be closed.
-        match self.registered().await {
-            Ok(_) | Err(IdentityError::Closed) => {}
-            Err(error) => return Err(error),
-        }
-        let body = json!({ "keepReviews": keep_reviews });
-        let closed = self
-            .reviews
-            .signed::<serde_json::Value>(&secret.pen()?, Method::POST, "/v1/close", Some(&body))
-            .await;
-        match closed.map_err(IdentityError::from) {
-            // Closed already on an earlier try.
-            Ok(_) | Err(IdentityError::Closed) => {}
+        let secret = self.load()?.ok_or(IdentityError::NotEnrolled)?.secret;
+        let met = match self.held() {
+            // A pen the service never met could still come to it from another
+            // device, so it is registered to be closed.
+            Ok(identity) => self.register(&identity).await,
+            // Its sign-in never finished here, but may have on another device.
+            Err(_) => self.certificate_of(&secret).await.map(|_| ()),
+        };
+        match met {
+            Ok(()) | Err(IdentityError::Closed) => {
+                // Said again on a later try, whose choice then counts.
+                let body = json!({ "keepReviews": keep_reviews });
+                self.reviews
+                    .signed::<serde_json::Value>(
+                        &secret.pen()?,
+                        Method::POST,
+                        "/v1/close",
+                        Some(&body),
+                    )
+                    .await?;
+            }
+            Err(IdentityError::NotRegistered) => {}
             Err(error) => return Err(error),
         }
         self.leave(&secret).await

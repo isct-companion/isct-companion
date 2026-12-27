@@ -19,6 +19,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -32,6 +33,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.isctcompanion.LocalModel
 import app.isctcompanion.LocalNavigator
+import app.isctcompanion.core.AppModel
 import app.isctcompanion.core.ReviewAction
 import app.isctcompanion.core.ReviewAnswer
 import app.isctcompanion.core.ReviewDraft
@@ -49,7 +51,8 @@ import kotlinx.coroutines.launch
 
 /** The open form for as long as its page is on the stack: another tab takes the
  * page down, and coming back builds it again. */
-internal class ReviewFormHolder(val calls: ReviewCalls) : ViewModel() {
+internal class ReviewFormHolder(private val model: AppModel) : ViewModel() {
+    val calls = ReviewCalls(model)
     var state by mutableStateOf<ReviewFormState?>(null)
     var accepted by mutableStateOf(false)
 
@@ -59,6 +62,23 @@ internal class ReviewFormHolder(val calls: ReviewCalls) : ViewModel() {
 
     fun open(form: ReviewForm) {
         state = ReviewFormState(form, calls, viewModelScope)
+    }
+
+    private var sending: Job? = null
+    val busy: Boolean get() = sending?.isActive == true
+
+    /** The review was sent or deleted: the page leaves. */
+    var done by mutableStateOf(false)
+        private set
+
+    /** Sends or deletes the review. It runs on while the page is away or built
+     * again, which then finds [done]. */
+    fun finish(action: ReviewAction, notice: String? = null) {
+        sending = viewModelScope.launch {
+            if (calls.call(action) == null) return@launch
+            if (notice != null) model.notices.show(notice)
+            done = true
+        }
     }
 }
 
@@ -72,7 +92,7 @@ fun ReviewFormScreen(subject: String?, courseId: String?) {
     val navigator = LocalNavigator.current
     val model = LocalModel.current
     val scope = rememberCoroutineScope()
-    val holder = viewModel { ReviewFormHolder(ReviewCalls(model)) }
+    val holder = viewModel { ReviewFormHolder(model) }
     val calls = holder.calls
 
     suspend fun load() {
@@ -88,6 +108,7 @@ fun ReviewFormScreen(subject: String?, courseId: String?) {
     // Leaving the page ends a reading: its answer would show unchecked later.
     var reading by remember { mutableStateOf<Job?>(null) }
     fun read() {
+        if (holder.busy || holder.done) return
         reading?.cancel()
         reading = scope.launch { if (holder.state == null) load() else if (holder.locked) unlock() }
     }
@@ -98,6 +119,8 @@ fun ReviewFormScreen(subject: String?, courseId: String?) {
             holder.locked = holder.state?.form?.existing == true
         }
     }
+
+    LaunchedEffect(holder.done) { if (holder.done) navigator.back() }
 
     val open = holder.state
     val locked = holder.locked
@@ -156,13 +179,10 @@ fun ReviewFormScreen(subject: String?, courseId: String?) {
             ActionButton(
                 t("courseReviews.submit"),
                 {
-                    scope.launch {
-                        val answer = calls.call(ReviewAction.Submit(listOf(open.draft), needsTerms && holder.accepted))
-                        if (answer != null) {
-                            model.notices.show(t("courseReviews.submitted"))
-                            navigator.back()
-                        }
-                    }
+                    holder.finish(
+                        ReviewAction.Submit(listOf(open.draft), needsTerms && holder.accepted),
+                        notice = t("courseReviews.submitted"),
+                    )
                 },
                 enabled = !calls.busy && open.check.sendable && (!needsTerms || holder.accepted),
             )
@@ -170,7 +190,7 @@ fun ReviewFormScreen(subject: String?, courseId: String?) {
                 t("courseReviews.delete"),
                 {
                     model.notices.confirm(t("courseReviews.deleteConfirm"), t("common.delete"), destructive = true) {
-                        scope.launch { if (calls.call(ReviewAction.Delete(form.subject)) != null) navigator.back() }
+                        holder.finish(ReviewAction.Delete(form.subject))
                     }
                 },
                 level = ButtonLevel.Text, danger = true, enabled = !calls.busy,

@@ -17,8 +17,8 @@ export interface PenRecord {
   strikes: number;
   /** `until` is the first free day. */
   ban?: { until: string; reason: string };
-  /** A warning the app shows once its author opens their reviews. */
-  warning?: string;
+  /** A warning the app shows with the author's reviews before this day. */
+  warning?: { until: string; reason: string };
   /** Its owner deleted it, for good. */
   closed?: boolean;
   /** Closed with everything it wrote, which goes the next night. */

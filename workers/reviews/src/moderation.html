@@ -11,6 +11,7 @@
   .meta { color: #666; font-size: 13px; }
   .alarm { background: #fdd; padding: .75rem; }
   button, select { margin: .25rem .25rem 0 0; }
+  .conflict { background: #fdd; }
 </style>
 <h1>Review moderation</h1>
 <p class="meta">Pens are never shown here. A suspension ends by itself.</p>
@@ -70,13 +71,41 @@ const card = (html, buttons) => {
     if (withDecision) node.append($("decision").content.cloneNode(true));
     const button = document.createElement("button");
     button.textContent = label;
-    button.onclick = async () => { await run(node); load(); };
+    button.onclick = async () => { await run(node); refresh(); };
     node.append(button);
   }
   return node;
 };
 const escape = (text) => String(text ?? "").replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 const name = (subject) => `${escape(subject.ja ?? subject.id)} <span class="meta">${escape(subject.id)}</span>`;
+
+/** The tags beside a text, each with a button that takes it off. `where` names
+ * the review; `conflicts` are the tags the text contradicts, with its words. */
+const tagList = (tags, label, where, conflicts = []) => {
+  const list = document.createElement("div");
+  if (tags.length) list.append(`${label}:`);
+  for (const tag of tags) {
+    const found = conflicts.find(({ id }) => id === tag);
+    const row = document.createElement("div");
+    if (found) row.className = "conflict";
+    row.append(found ? `${tag}: the text says “${found.evidence}” ` : `${tag} `);
+    const button = document.createElement("button");
+    button.textContent = "Take off";
+    button.onclick = async () => { await post("/api/tag", { ...where, tag }); refresh(); };
+    row.append(button);
+    list.append(row);
+  }
+  return list;
+};
+const withTags = (node, ...lists) => {
+  node.querySelector("blockquote").after(...lists);
+  return node;
+};
+const publicCard = (html, item) => withTags(
+  card(html, published(item)),
+  tagList(item.tags, "Author's tags", { id: item.id }),
+  tagList(item.aiTags, "Tags from the model", { id: item.id }),
+);
 
 /** What can be done to a public text, or to one held back. */
 const published = ({ id, state }) => [
@@ -85,7 +114,20 @@ const published = ({ id, state }) => [
   ["Take down and send back", (node) => post("/api/public", { id, action: "remove", ...decision(node) }), true],
 ];
 
+/** A waiting text's tags, marked once the model compared them with it. */
+const besideText = (item) => {
+  const list = tagList(item.tags, "Author's tags", { key: item.key, hash: item.hash }, item.conflicts ?? []);
+  const note = document.createElement("span");
+  note.className = "meta";
+  if (item.tags.length) note.textContent = item.conflicts ? "" : "Not yet compared with the text.";
+  list.append(note);
+  return list;
+};
+
+/** Counts the readings of the queue: only the last one goes on comparing. */
+let reading = 0;
 async function load() {
+  const current = ++reading;
   const answer = await fetch("/api/queue");
   const queue = await answer.json();
   if (!answer.ok) {
@@ -99,13 +141,14 @@ async function load() {
     ? `<p class="alarm">The last night did not finish; what it left is done by the next one that does. ${escape(queue.brokenNight)}</p>`
     : "";
   $("n-texts").textContent = `(${queue.texts.length})`;
-  $("texts").replaceChildren(...queue.texts.map((item) => card(
-    `<b>${name(item.subject)}</b> <span class="meta">strikes ${item.strikes} · ${escape(item.text.lang)} · tags ${escape(item.tags.join(", "))}</span><blockquote>${escape(item.text.body)}</blockquote>`,
+  const beside = new Map(queue.texts.map((item) => [item, besideText(item)]));
+  $("texts").replaceChildren(...queue.texts.map((item) => withTags(card(
+    `<b>${name(item.subject)}</b> <span class="meta">strikes ${item.strikes} · ${escape(item.text.lang)}</span><blockquote>${escape(item.text.body)}</blockquote>`,
     [
       ["Approve", () => post("/api/text", { key: item.key, hash: item.hash, approve: true })],
       ["Send back", (node) => post("/api/text", { key: item.key, hash: item.hash, ...decision(node) }), true],
     ],
-  )));
+  ), beside.get(item))));
   $("teachers").replaceChildren(...queue.teachers.map((item) => card(
     `<b>${name(item.subject)}</b>: ${escape((item.teachers ?? []).join(", "))}`,
     [
@@ -113,11 +156,31 @@ async function load() {
       ["Drop them", () => post("/api/teachers", { key: item.key, teachers: item.teachers, keep: false })],
     ],
   )));
-  $("reports").replaceChildren(...queue.reports.map((item) => card(
+  $("reports").replaceChildren(...queue.reports.map((item) => publicCard(
     `<b>${escape(item.subject)}</b> <span class="meta">${escape(item.state)} · ${escape(JSON.stringify(item.reasons))}</span><blockquote>${escape(item.body ?? "(no text)")}</blockquote>`,
-    published(item),
+    item,
   )));
+  for (const item of queue.texts) {
+    if (item.conflicts) continue;
+    const answer = await fetch("/api/check", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ key: item.key, hash: item.hash }),
+    });
+    if (current !== reading) return;
+    // One the model fails on stays marked; the text can be decided all the same.
+    if (!answer.ok) continue;
+    const list = beside.get(item);
+    const compared = besideText({ ...item, ...(await answer.json()) });
+    list.replaceWith(compared);
+    beside.set(item, compared);
+  }
 }
+
+const refresh = () => {
+  load();
+  if ($("found").childElementCount) find();
+};
 
 async function processAll(again) {
   let answer = await post("/api/ai", { again });
@@ -131,13 +194,14 @@ async function processAll(again) {
 }
 $("ai").onclick = () => processAll(false);
 $("ai-again").onclick = () => confirm("Run the model over every text again?") && processAll(true);
-$("find").onclick = async () => {
+async function find() {
   const { texts } = await (await fetch(`/api/texts?subject=${encodeURIComponent($("subject").value)}`)).json();
-  $("found").replaceChildren(...texts.map((item) => card(
+  $("found").replaceChildren(...texts.map((item) => publicCard(
     `<span class="meta">${escape(item.id)} · ${escape(item.state)}</span><blockquote>${escape(item.body)}</blockquote>`,
-    published(item),
+    item,
   )));
-};
+}
+$("find").onclick = find;
 load();
 </script>
 </html>

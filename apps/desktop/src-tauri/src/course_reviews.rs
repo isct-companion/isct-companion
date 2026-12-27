@@ -19,17 +19,15 @@ pub(crate) fn open(app: &tauri::AppHandle, vault: OsVault) {
     );
 }
 
-/// A sign-in the page closes ends with the command: its token drops.
+/// `IdentityAction::CancelSignIn` ends a sign-in under way.
 #[tauri::command]
 pub(crate) async fn identity(
     webview: Webview,
     action: IdentityAction,
 ) -> Result<IdentityAnswer, CommandError> {
     require_local_main(&webview)?;
-    let cancel = CancellationToken::new();
-    let _guard = cancel.clone().drop_guard();
     let core = crate::core_ports::core(webview.app_handle());
-    Ok(core.identity(action, cancel).await?)
+    Ok(core.identity(action, CancellationToken::new()).await?)
 }
 
 #[tauri::command]

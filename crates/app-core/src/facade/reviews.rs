@@ -54,6 +54,9 @@ impl Core {
     ) -> Result<IdentityAnswer, IdentityError> {
         let anonymous = self.anonymous()?;
         let had = anonymous.identity.held().is_ok();
+        if had && matches!(action, IdentityAction::Delete { keep_reviews: true }) {
+            anonymous.reviews.finish_deletes().await?;
+        }
         let answer = anonymous.identity.act(action, cancel).await?;
         let has = anonymous.identity.held().is_ok();
         if had && anonymous.identity.gone() {

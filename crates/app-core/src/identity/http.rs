@@ -1,6 +1,6 @@
 //! The two anonymous services, each over a client of its own: the review
 //! service must not see the identity service's connection, and the other
-//! way round (`identity` docs, section 3).
+//! way round.
 use super::IdentityError;
 use app_infra::http::{client_builder, read_response_limited};
 use reqwest::{Method, StatusCode};

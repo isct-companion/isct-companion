@@ -139,8 +139,8 @@ struct ReviewTakenScreen: View {
         drafts[course.courseId] = draft == course.draft ? nil : draft
     }
 
-    private func load() async {
-        if case let .taken(first, value, quick)? = await page.call(model, .taken) {
+    private func load(keepsProblem: Bool = false) async {
+        if case let .taken(first, value, quick)? = await page.call(model, .taken, keepsProblem: keepsProblem) {
             courses = value
             // Reviewed meanwhile, a row has nothing to send.
             let open = Set(value.filter(\.quick).map(\.courseId))
@@ -155,6 +155,9 @@ struct ReviewTakenScreen: View {
             drafts = [:]
             model.notices.show(t("courseReviews.submitted"))
             dismiss()
+        } else {
+            // One was refused; the others went, and their rows are read again.
+            await load(keepsProblem: true)
         }
     }
 }

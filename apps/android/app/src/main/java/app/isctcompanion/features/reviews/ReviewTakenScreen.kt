@@ -76,8 +76,8 @@ fun ReviewTakenScreen() {
     // Kept while a course's reviews are looked at.
     var answers by rememberSaveable { mutableStateOf(emptyMap<String, QuickAnswer>()) }
 
-    suspend fun load() {
-        (calls.call(ReviewAction.Taken) as? ReviewAnswer.Taken)?.let {
+    suspend fun load(keepError: Boolean = false) {
+        (calls.call(ReviewAction.Taken, keepError) as? ReviewAnswer.Taken)?.let {
             courses = it.courses
             // Reviewed meanwhile, a row has nothing to send.
             val open = it.courses.filter { course -> course.quick }.map { course -> course.courseId }.toSet()
@@ -111,7 +111,7 @@ fun ReviewTakenScreen() {
                     contentPadding = PaddingValues(Theme.gutter),
                     verticalArrangement = Arrangement.spacedBy(Theme.space4),
                 ) {
-                    if (shown.isEmpty()) item { Text(t("examShare.noItems"), color = Theme.colors.muted) }
+                    if (shown.isEmpty()) item { Text(t("courseReviews.noTaken"), color = Theme.colors.muted) }
                     val taken = shown.filter { it.term == term }
                     if (taken.isNotEmpty()) item(key = "term:$term") {
                         Card {
@@ -138,6 +138,9 @@ fun ReviewTakenScreen() {
                                 answers = emptyMap()
                                 model.notices.show(t("courseReviews.submitted"))
                                 load()
+                            } else {
+                                // One was refused; the others went, and their rows are read again.
+                                load(keepError = true)
                             }
                         }
                     },

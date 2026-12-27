@@ -15,9 +15,12 @@ struct IdentityScreen: View {
     var body: some View {
         List {
             Group {
-                // Empty when the account had no row left to delete.
-                if let deletedFrom, !deletedFrom.isEmpty {
-                    Section { Text(t("identity.deleted", ["from": deletedFrom])) }
+                if let deletedFrom {
+                    // Empty when the account had no row left to delete.
+                    Section {
+                        Text(deletedFrom.isEmpty
+                            ? t("identity.deletedAll") : t("identity.deleted", ["from": deletedFrom]))
+                    }
                 }
                 if copyLeft { Section { Text(t("identity.copyLeft")) } }
                 if let status = model.identityStatus { sections(status) }
@@ -45,6 +48,7 @@ struct IdentityScreen: View {
                 Text(t("identity.enrolling"))
                 enrolButton
             }
+            Section { deleteButton } footer: { Text(t("identity.deleteNote")) }
         case .ready:
             ready
         }
@@ -90,14 +94,18 @@ struct IdentityScreen: View {
         }
         Section {
             Toggle(t("identity.deleteKeepReviews"), isOn: $keepReviews)
-            Button(t("identity.delete"), role: .destructive) {
-                model.notices.confirm(title: t("identity.delete"), message: t("identity.deleteNote"),
-                                      action: t("common.delete"), destructive: true) {
-                    Task { await run(.delete(keepReviews: keepReviews)) }
-                }
-            }
+            deleteButton
         } footer: {
             Text(t("identity.deleteNote"))
+        }
+    }
+
+    private var deleteButton: some View {
+        Button(t("identity.delete"), role: .destructive) {
+            model.notices.confirm(title: t("identity.delete"), message: t("identity.deleteNote"),
+                                  action: t("common.delete"), destructive: true) {
+                Task { await run(.delete(keepReviews: keepReviews)) }
+            }
         }
     }
 
@@ -117,13 +125,11 @@ struct IdentityScreen: View {
                 _ = try await model.identity(.status)
             }
             return true
-        } catch let error as SdkError where error.code == .cancelled {
-            return false
         } catch is CancellationError {
             return false
         } catch {
-            problem = AppModel.describe(error)
-            // A refused sign-in may have changed what this device has.
+            if (error as? SdkError)?.code != .cancelled { problem = AppModel.describe(error) }
+            // A refused or closed sign-in may have changed what this device has.
             if case .status = action {} else { _ = try? await model.identity(.status) }
             return false
         }

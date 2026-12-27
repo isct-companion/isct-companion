@@ -1,7 +1,7 @@
 //! The review file every member downloads, and the pages built from it on the
 //! device: which subject a person looks at never leaves it.
 use super::{
-    counts::{by_year, compared, periods, rows, Entry, PastLength},
+    counts::{by_year, compared, periods, rows, speaks_of_exam, without_exam, Entry, PastLength},
     model::*,
 };
 use crate::text::search::{searchable, squeezed};
@@ -180,6 +180,7 @@ impl ReviewFile {
                 year: Some(class.year),
                 teachers: sorted(&class.teachers),
                 people: class.people.unwrap_or(most),
+                no_exam: without_exam(&tags),
                 tags,
                 lengths: class.lengths.clone(),
                 grades: class.grades,
@@ -199,6 +200,13 @@ impl ReviewFile {
                 .map(String::as_str)
                 .collect();
             let length = said.iter().find_map(|tag| stated_length(tag));
+            // Whoever answered what the grade rests on and named no exam said
+            // that there is none. A tag the model added answers nothing for them.
+            let chosen: Vec<_> = review.tags.iter().map(|tag| (tag.as_str(), 1)).collect();
+            let no_exam = match said.iter().any(|tag| speaks_of_exam(tag)) {
+                true => 0,
+                false => without_exam(&chosen),
+            };
             Entry {
                 year: review.year,
                 teachers: sorted(review.teachers.as_deref().unwrap_or_default()),
@@ -221,6 +229,7 @@ impl ReviewFile {
                 grades: None,
                 passed: 0,
                 text: review.text.then_some(review.id.as_str()),
+                no_exam,
             }
         });
         let grades = subject.grades.iter().map(|grades| Entry {
@@ -232,6 +241,7 @@ impl ReviewFile {
             grades: Some(grades.counts),
             passed: 0,
             text: None,
+            no_exam: 0,
         });
         for entry in past.chain(reviews).chain(grades) {
             groups
@@ -335,7 +345,8 @@ impl ReviewFile {
         let mut briefs = Vec::new();
         for (teachers, entries) in groups {
             let teachers: Vec<String> = teachers.into_iter().map(str::to_owned).collect();
-            let (early, recent): (Vec<_>, Vec<_>) = entries.iter().partition(|entry| entry.early());
+            let (recent, early): (Vec<_>, Vec<_>) =
+                entries.iter().partition(|entry| entry.recent());
             let answers = rows(if recent.is_empty() { &early } else { &recent });
             if !recent.is_empty() {
                 briefs.push(ReviewBrief {

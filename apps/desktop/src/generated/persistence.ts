@@ -996,6 +996,10 @@ export type MyReview = { draft: ReviewDraft, title: string,
  */
 aiTags: Array<string>, 
 /**
+ * Tags a moderator took off, which do not fit the text.
+ */
+removedTags: Array<string>, 
+/**
  * None when its text was returned and it says nothing else.
  */
 state: ReviewState | null, 
@@ -1009,7 +1013,11 @@ refused: ErrorCode | null,
  */
 reason: string | null, };
 
-export type MyReviews = { reviews: Array<MyReview>, 
+export type MyReviews = { 
+/**
+ * This device has no identity to have written any under.
+ */
+needsIdentity: boolean, reviews: Array<MyReview>, 
 /**
  * Suspended until this day.
  */

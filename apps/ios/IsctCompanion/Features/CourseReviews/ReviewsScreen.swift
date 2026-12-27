@@ -69,7 +69,7 @@ struct ReviewsScreen: View {
                             }
                         }
                         if list.rows.isEmpty {
-                            Text(t("courseReviews.none")).foregroundStyle(Theme.muted)
+                            Text(t("examShare.noSubjects")).foregroundStyle(Theme.muted)
                         }
                     }
                 }

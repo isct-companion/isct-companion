@@ -77,6 +77,20 @@ export function IdentitySettings({ openMine }: { openMine: () => void }) {
       {pending === "enrol" && cancelButton}
     </>
   );
+  const deleteButton = (
+    <Button
+      variant="light"
+      color="red"
+      loading={pending === "delete"}
+      disabled={busy}
+      onClick={async () => {
+        if (await confirmAction(t("identity.deleteNote"), t("identity.delete")))
+          await run({ kind: "delete", keepReviews });
+      }}
+    >
+      {t("identity.delete")}
+    </Button>
+  );
   const body = !status ? (
     <Skeleton count={3} />
   ) : status.kind === "unavailable" ? (
@@ -86,6 +100,7 @@ export function IdentitySettings({ openMine }: { openMine: () => void }) {
       <Status tone="warn" action={enrolButton}>
         {t("identity.enrolling")}
       </Status>
+      <div className="actions">{deleteButton}</div>
     </SettingsGroup>
   ) : status.kind === "none" ? (
     <>
@@ -134,34 +149,18 @@ export function IdentitySettings({ openMine }: { openMine: () => void }) {
             onChange={setKeepReviews}
           />
         </Row>
-        <div className="actions">
-          <Button
-            variant="light"
-            color="red"
-            loading={pending === "delete"}
-            disabled={busy}
-            onClick={async () => {
-              if (
-                await confirmAction(
-                  t("identity.deleteNote"),
-                  t("identity.delete"),
-                )
-              )
-                await run({ kind: "delete", keepReviews });
-            }}
-          >
-            {t("identity.delete")}
-          </Button>
-        </div>
+        <div className="actions">{deleteButton}</div>
       </SettingsGroup>
     </>
   );
   return (
     <>
       <SettingsHeader title="identity.title" description="identity.intro" />
-      {deleted?.from && (
+      {deleted && (
         <Status tone="ok">
-          {t("identity.deleted", { from: deleted.from })}
+          {deleted.from
+            ? t("identity.deleted", { from: deleted.from })
+            : t("identity.deletedAll")}
         </Status>
       )}
       {deleted?.copyLeft && (

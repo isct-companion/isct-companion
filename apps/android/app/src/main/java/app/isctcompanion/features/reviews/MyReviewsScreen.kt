@@ -99,7 +99,8 @@ fun MyReviewsScreen() {
                 shown.warning?.let { reason ->
                     item(key = "warning") { NoticeBanner(t("courseReviews.warning", "reason" to ReviewLabels.reason(reason)), Theme.colors.warnSoft) }
                 }
-                if (shown.reviews.isEmpty()) item(key = "empty") { Text(t("examShare.noItems"), color = Theme.colors.muted) }
+                if (shown.needsIdentity) item(key = "identity") { NeedIdentity() }
+                else if (shown.reviews.isEmpty()) item(key = "empty") { Text(t("courseReviews.none"), color = Theme.colors.muted) }
                 items(shown.reviews, key = { it.draft.subject }) { review ->
                     MyReviewCard(
                         review, calls.busy,
@@ -149,6 +150,13 @@ private fun MyReviewCard(review: MyReview, busy: Boolean, edit: () -> Unit, dele
                         )
                     }
                 }
+            }
+            if (review.removedTags.isNotEmpty()) {
+                Note(t("courseReviews.removedTags"))
+                Text(
+                    review.removedTags.joinToString(" · ") { ReviewLabels.tag(it) },
+                    style = MaterialTheme.typography.bodySmall, color = Theme.colors.ink,
+                )
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 TextButton(enabled = !busy, onClick = edit) { Text(t("common.edit")) }

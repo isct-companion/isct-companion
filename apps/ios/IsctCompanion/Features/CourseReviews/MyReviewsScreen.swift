@@ -28,7 +28,11 @@ struct MyReviewsScreen: View {
                             }
                         }
                     }
-                    if mine.reviews.isEmpty {
+                    if mine.needsIdentity {
+                        NeedIdentityNotice()
+                            .listRowInsets(EdgeInsets())
+                            .listRowBackground(Color.clear)
+                    } else if mine.reviews.isEmpty {
                         Text(t("courseReviews.none")).foregroundStyle(Theme.muted)
                     }
                 } else if asked && !page.busy {
@@ -137,6 +141,12 @@ private struct MyReviewRow: View {
                         }
                         .accessibilityLabel("\(t("courseReviews.removeAiTag")) \(ReviewLabels.tag(tag))")
                     }
+                }
+            }
+            if !review.removedTags.isEmpty {
+                Text(t("courseReviews.removedTags")).font(.footnote).foregroundStyle(Theme.muted)
+                FlowLayout {
+                    ForEach(review.removedTags, id: \.self) { ReviewChip(title: ReviewLabels.tag($0)) }
                 }
             }
             HStack(spacing: Theme.space8) {

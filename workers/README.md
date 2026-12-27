@@ -73,7 +73,9 @@ maintainer with access to the Cloudflare account named in the config files.
 
    Then measure how long one signature takes on the deployed Worker.
 7. Try the tag model on real comments before launch; change the model
-   (`AI_MODEL`) or the rules if more than 5% of tags are wrong.
+   (`AI_MODEL`) or the rules if more than 5% of tags are wrong. The same
+   model points out, on the moderation page, author's tags that a waiting text
+   contradicts; only a moderator takes a tag off.
 8. Earlier years' counts, if there are any, as a JSON array of `PastClass`
    (`reviews/src/publication.ts`):
 

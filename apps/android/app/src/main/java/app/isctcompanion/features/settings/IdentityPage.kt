@@ -14,6 +14,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -37,6 +38,7 @@ import app.isctcompanion.design.Theme
 import app.isctcompanion.design.t
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 
 /** Settings → Anonymous identity: Core says where this device stands, and
@@ -47,13 +49,13 @@ internal fun IdentityPage() {
     val navigator = LocalNavigator.current
     val scope = rememberCoroutineScope()
     var status by remember { mutableStateOf<IdentityStatus?>(null) }
-    var deletedFrom by remember { mutableStateOf<String?>(null) }
-    var copyLeft by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var deletedFrom by rememberSaveable { mutableStateOf<String?>(null) }
+    var copyLeft by rememberSaveable { mutableStateOf(false) }
+    var error by rememberSaveable { mutableStateOf<String?>(null) }
     // The running action; cancelling it ends a sign-in in Core too.
     var running by remember { mutableStateOf<Job?>(null) }
     var signingIn by remember { mutableStateOf(false) }
-    var keepReviews by remember { mutableStateOf(false) }
+    var keepReviews by rememberSaveable { mutableStateOf(false) }
 
     /** Once after an enrol: Past exams signs in with the same Google account. */
     suspend fun offerPastExams() {
@@ -82,8 +84,7 @@ internal fun IdentityPage() {
                         if (action is IdentityAction.Enrol && answer.status == IdentityStatus.READY) offerPastExams()
                     }
                     is IdentityAnswer.Deleted -> {
-                        // Empty when the account had no record to go.
-                        deletedFrom = answer.from.ifEmpty { null }
+                        deletedFrom = answer.from
                         copyLeft = answer.copyLeft
                         status = (model.identity(IdentityAction.Status) as? IdentityAnswer.Status)?.status
                     }
@@ -101,11 +102,34 @@ internal fun IdentityPage() {
         }
     }
 
+    /** A closed sign-in, too, may have changed what this device has. */
+    fun cancelSignIn() {
+        scope.launch {
+            running?.cancelAndJoin()
+            perform(IdentityAction.Status)
+        }
+    }
+
     LaunchedEffect(Unit) { perform(IdentityAction.Status) }
     val idle = running == null
+    val delete: @Composable () -> Unit = {
+        ActionButton(
+            t("identity.delete"),
+            {
+                val keep = keepReviews
+                model.notices.confirm(t("identity.delete"), t("common.delete"), t("identity.deleteNote"), destructive = true) {
+                    perform(IdentityAction.Delete(keep))
+                }
+            },
+            level = ButtonLevel.Secondary, danger = true, enabled = idle,
+        )
+    }
 
     Page {
-        deletedFrom?.let { Footer(t("identity.deleted", "from" to it), Theme.colors.ok) }
+        // Empty when the account had no record to go.
+        deletedFrom?.let {
+            Footer(if (it.isEmpty()) t("identity.deletedAll") else t("identity.deleted", "from" to it), Theme.colors.ok)
+        }
         if (copyLeft) Footer(t("identity.copyLeft"))
         error?.let { Footer(it, Theme.colors.danger) }
         when (status) {
@@ -113,7 +137,7 @@ internal fun IdentityPage() {
             IdentityStatus.UNAVAILABLE -> Footer(t("identity.unavailable"))
             IdentityStatus.NONE -> {
                 Footer(t("identity.intro"))
-                SignIn(signingIn, idle, cancel = { running?.cancel() }) { perform(IdentityAction.Enrol) }
+                SignIn(signingIn, idle, ::cancelSignIn) { perform(IdentityAction.Enrol) }
                 Footer(t("identity.enrolNote"))
                 Card(Modifier.padding(top = Theme.space8)) {
                     ActionRow(t("identity.lost"), enabled = idle) {
@@ -126,7 +150,9 @@ internal fun IdentityPage() {
             }
             IdentityStatus.ENROLLING -> {
                 Footer(t("identity.enrolling"))
-                SignIn(signingIn, idle, cancel = { running?.cancel() }) { perform(IdentityAction.Enrol) }
+                SignIn(signingIn, idle, ::cancelSignIn) { perform(IdentityAction.Enrol) }
+                delete()
+                Footer(t("identity.deleteNote"))
             }
             IdentityStatus.READY -> {
                 Footer(t("identity.ready"), Theme.colors.ok)
@@ -138,16 +164,7 @@ internal fun IdentityPage() {
                     SwitchRow(t("identity.deleteKeepReviews"), keepReviews, enabled = idle) { keepReviews = it }
                     RowDivider(inset = Theme.rowX)
                     Box(Modifier.padding(horizontal = Theme.space8, vertical = Theme.space5)) {
-                        ActionButton(
-                            t("identity.delete"),
-                            {
-                                val keep = keepReviews
-                                model.notices.confirm(t("identity.delete"), t("common.delete"), t("identity.deleteNote"), destructive = true) {
-                                    perform(IdentityAction.Delete(keep))
-                                }
-                            },
-                            level = ButtonLevel.Secondary, danger = true, enabled = idle,
-                        )
+                        delete()
                     }
                 }
                 Footer(t("identity.deleteNote"))

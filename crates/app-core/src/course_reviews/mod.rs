@@ -116,6 +116,7 @@ struct RemoteReview {
     #[serde(flatten)]
     draft: ReviewDraft,
     ai_tags: Vec<String>,
+    removed_tags: Vec<String>,
     state: Option<ReviewState>,
     reason: Option<String>,
 }
@@ -291,7 +292,11 @@ impl CourseReviews {
     }
 
     /// Whether answering `action` shows or deletes what this person wrote.
+    /// Without an identity there is nothing of theirs to ask the check for.
     pub(crate) fn touches_own(&self, action: &ReviewAction) -> bool {
+        if matches!(self.identity.held(), Err(IdentityError::NotEnrolled)) {
+            return false;
+        }
         match action {
             ReviewAction::Mine | ReviewAction::DropAiTag { .. } | ReviewAction::Delete { .. } => {
                 true
@@ -353,7 +358,12 @@ impl CourseReviews {
             Err(error) => return Err(error.into()),
         }
         if self.file().is_none() {
-            self.registered().await?;
+            match self.registered().await {
+                Ok(_) => {}
+                // Deleted on another device meanwhile.
+                Err(ReviewError::Identity(IdentityError::NotEnrolled)) => return Ok(None),
+                Err(error) => return Err(error),
+            }
             self.refresh().await?;
         } else if self.state.guard().checked != Some(file_day(app_infra::clock::now())) {
             self.due.guard().refresh_now();
@@ -794,6 +804,15 @@ impl CourseReviews {
                 false
             }
             Err(error) if error.offline() => true,
+            Err(ReviewError::Identity(IdentityError::NotEnrolled)) => {
+                return Ok(MyReviews {
+                    needs_identity: true,
+                    reviews: Vec::new(),
+                    suspended_until,
+                    warning,
+                    offline: false,
+                })
+            }
             Err(error) => return Err(error),
         };
         let outbox = self.load_outbox()?;
@@ -810,6 +829,7 @@ impl CourseReviews {
             draft: item.draft,
             title: String::new(),
             ai_tags: Vec::new(),
+            removed_tags: Vec::new(),
             state: Some(match item.refused {
                 Some(_) => ReviewState::Refused,
                 None => ReviewState::Unsent,
@@ -823,6 +843,7 @@ impl CourseReviews {
                 draft: review.draft,
                 title: String::new(),
                 ai_tags: review.ai_tags,
+                removed_tags: review.removed_tags,
                 state: review.state,
                 refused: None,
                 reason: review.reason,
@@ -833,6 +854,7 @@ impl CourseReviews {
             review.title = self.title(&review.draft.subject, None, file.as_deref())?;
         }
         Ok(MyReviews {
+            needs_identity: false,
             reviews,
             suspended_until,
             warning,
@@ -876,6 +898,26 @@ impl CourseReviews {
             },
             terms_accepted: self.load_outbox()?.terms_accepted,
             subject,
+        })
+    }
+
+    /// Sends the deletions that wait, before the pen that signs them goes.
+    /// Whatever else fails, the drafts, goes with it.
+    pub(crate) async fn finish_deletes(&self) -> Result<(), IdentityError> {
+        let waiting = || match self.load_outbox() {
+            Ok(outbox) => Ok(!outbox.deletes.is_empty()),
+            Err(_) => Err(IdentityError::Storage),
+        };
+        if !waiting()? {
+            return Ok(());
+        }
+        let sent = self.send().await;
+        if !waiting()? {
+            return Ok(());
+        }
+        Err(match sent {
+            Err(ReviewError::Identity(error)) => error,
+            _ => IdentityError::Response,
         })
     }
 

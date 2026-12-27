@@ -31,7 +31,9 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,6 +43,7 @@ import app.isctcompanion.LocalNavigator
 import app.isctcompanion.core.BrowseFilter
 import app.isctcompanion.core.BrowsePage
 import app.isctcompanion.core.BrowseRow
+import app.isctcompanion.core.BrowseTag
 import app.isctcompanion.core.FinderDepartment
 import app.isctcompanion.core.ReviewAction
 import app.isctcompanion.core.ReviewAnswer
@@ -67,9 +70,12 @@ private enum class CourseInfoPart(val key: String) {
 fun CourseInfoScreen() {
     var part by rememberSaveable { mutableStateOf(CourseInfoPart.PastExams) }
     val switch: @Composable () -> Unit = { CourseInfoSwitch(part) { part = it } }
-    when (part) {
-        CourseInfoPart.Reviews -> ReviewsScreen(switch)
-        CourseInfoPart.PastExams -> PastExamsScreen(switch = switch)
+    // Each half keeps its search while the other shows.
+    rememberSaveableStateHolder().SaveableStateProvider(part) {
+        when (part) {
+            CourseInfoPart.Reviews -> ReviewsScreen(switch)
+            CourseInfoPart.PastExams -> PastExamsScreen(switch = switch)
+        }
     }
 }
 
@@ -91,6 +97,18 @@ private fun CourseInfoSwitch(part: CourseInfoPart, choose: (CourseInfoPart) -> U
 /** One page of the list; Core decides which subjects match and in what order. */
 private const val PAGE_SIZE = 30u
 
+/** The chosen filters, kept when the activity is built again; the tags follow
+ * the three fixed ones. The typed query is saved on its own. */
+private val FilterSaver = listSaver<BrowseFilter, Any?>(
+    save = { listOf(it.department, it.quarter?.toInt(), it.reviewed) + it.tags.map { tag -> tag.name } },
+    restore = { saved ->
+        BrowseFilter(
+            "", saved[0] as String?, (saved[1] as Int?)?.toUByte(), saved[2] as Boolean,
+            saved.drop(3).map { BrowseTag.valueOf(it as String) },
+        )
+    },
+)
+
 /** Every subject with what most reviewers agree on; each opens its page. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -100,7 +118,7 @@ private fun ReviewsScreen(switch: @Composable () -> Unit) {
     val scope = rememberCoroutineScope()
     val calls = rememberReviewCalls()
     var query by rememberSaveable { mutableStateOf("") }
-    var filter by remember { mutableStateOf(BrowseFilter("", null, null, false, emptyList())) }
+    var filter by rememberSaveable(stateSaver = FilterSaver) { mutableStateOf(BrowseFilter("", null, null, false, emptyList())) }
     var page by remember { mutableStateOf<BrowsePage?>(null) }
     /** What [page] answers. */
     var listed by remember { mutableStateOf<BrowseFilter?>(null) }

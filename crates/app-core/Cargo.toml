@@ -87,8 +87,7 @@ futures-util = "0.3"
 schemars = { version = "1.2", optional = true, features = ["chrono04"] }
 semver = "1"
 # The anonymous identity (`identity`): RFC 9474 blind signatures for the pen's
-# certificate, the recovery phrase in BIP-39 English words and its QR code,
-# and the keys derived from its secret.
+# certificate, and the keys derived from its secret.
 blind-rsa-signatures = "0.19"
 ring = "0.17"
 

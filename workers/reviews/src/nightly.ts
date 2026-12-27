@@ -132,9 +132,10 @@ async function reviewsDue(service: Service, today: string) {
     if (factsDue) {
       statements.push(
         env.DB.prepare(
-          `INSERT INTO review (key, id, subject, state, tags, ai_dropped, year, teachers, score, pen_enc)
-           VALUES (?1, ?2, ?3, 'public', ?4, ?5, ?6, ?7, ?8, ?9)
+          `INSERT INTO review (key, id, subject, state, tags, ai_dropped, removed, year, teachers, score, pen_enc)
+           VALUES (?1, ?2, ?3, 'public', ?4, ?5, ?11, ?6, ?7, ?8, ?9)
            ON CONFLICT (key) DO UPDATE SET tags = excluded.tags, ai_dropped = excluded.ai_dropped,
+             removed = excluded.removed,
              year = excluded.year, teachers = excluded.teachers, score = excluded.score,
              body = CASE WHEN ?10 THEN NULL ELSE review.body END,
              lang = CASE WHEN ?10 THEN NULL ELSE review.lang END,
@@ -150,14 +151,15 @@ async function reviewsDue(service: Service, today: string) {
           facts.score === null ? null : await vault.seal("score", facts.score),
           penSeal,
           facts.clearText && !textDue ? 1 : 0,
+          JSON.stringify(facts.removed),
         ),
       );
     }
     if (textDue && text) {
       statements.push(
         env.DB.prepare(
-          `INSERT INTO review (key, id, subject, state, tags, ai_dropped, lang, body, pen_enc)
-           VALUES (?1, ?2, ?3, 'public', '[]', '[]', ?4, ?5, ?6)
+          `INSERT INTO review (key, id, subject, state, tags, ai_dropped, removed, lang, body, pen_enc)
+           VALUES (?1, ?2, ?3, 'public', '[]', '[]', '[]', ?4, ?5, ?6)
            ON CONFLICT (key) DO UPDATE SET id = excluded.id, state = 'public', lang = excluded.lang, body = excluded.body,
              ai_tags = NULL
            -- A night done again leaves what a moderator did since.

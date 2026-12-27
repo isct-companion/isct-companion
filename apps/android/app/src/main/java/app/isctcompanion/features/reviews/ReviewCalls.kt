@@ -42,9 +42,11 @@ internal class ReviewCalls(private val model: AppModel) {
     val busy: Boolean get() = running > 0
     var error by mutableStateOf<String?>(null)
 
-    suspend fun call(action: ReviewAction): ReviewAnswer? {
+    /** Reading again after a failed step keeps what that step said
+     * ([keepError]). */
+    suspend fun call(action: ReviewAction, keepError: Boolean = false): ReviewAnswer? {
         running++
-        error = null
+        if (!keepError) error = null
         return try {
             ask(action)
         } finally {
