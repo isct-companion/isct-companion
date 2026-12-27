@@ -62,6 +62,30 @@ fn ids(rows: &[FinderRowView]) -> Vec<&str> {
     rows.iter().map(|row| text(&row.course, "id")).collect()
 }
 
+fn extend_stored(workspace: &mut Value, field: &str, rows: Value) {
+    let items = stored(field, rows);
+    workspace[field]
+        .as_array_mut()
+        .unwrap()
+        .extend(items.as_array().cloned().unwrap_or_default());
+}
+
+fn finder_catalog(year: u16, offerings: Vec<Value>, workspace: &Value) -> FinderCatalog {
+    FinderCatalog::new(
+        [year; 4],
+        offerings,
+        SubjectIndex::default(),
+        &Rooms::new(Arc::default(), ContentLanguage::of(workspace)),
+    )
+}
+
+fn required_view(workspace: &Value, catalog: &FinderCatalog, request: Value) -> RequiredCourses {
+    let term = request["term"].as_str().unwrap().to_owned();
+    let personal = FinderPersonal::new(workspace, catalog, &term).unwrap();
+    let request = serde_json::from_value(request).unwrap();
+    required_courses(workspace, catalog, &personal, &request).unwrap()
+}
+
 #[test]
 #[ignore = "needs Isct-Data in ISCT_DATA_DIR"]
 fn isct_data_first_year_eligibility_uses_the_planned_year_and_keeps_all_course_search_visible() {
@@ -939,15 +963,9 @@ fn required_courses_take_the_free_class_and_leave_settled_ones_alone() {
             guide("TSE.A301", 300, "required"), guide("TSE.A101", 100, ""),
         ],
     });
-    let catalog = FinderCatalog::new(
-        [2026; 4],
-        offerings.to_vec(),
-        SubjectIndex::default(),
-        &Rooms::new(Arc::default(), ContentLanguage::of(&workspace)),
-    );
-    let personal = FinderPersonal::new(&workspace, &catalog, "2026-1Q").unwrap();
-    let request = serde_json::from_value(json!({"term":"2026-1Q"})).unwrap();
-    let found = required_courses(&workspace, &catalog, &personal, &request).unwrap();
+    let catalog = finder_catalog(2026, offerings.to_vec(), &workspace);
+    let request = json!({"term":"2026-1Q"});
+    let found = required_view(&workspace, &catalog, request.clone());
     // The second year of someone admitted in 2025.
     assert_eq!((found.level, found.levels), (Some(200), vec![200, 300]));
     let read = serde_json::to_value(&found.courses).unwrap();
@@ -994,8 +1012,7 @@ fn required_courses_take_the_free_class_and_leave_settled_ones_alone() {
     let elective = |state: &str| {
         let mut workspace = workspace.clone();
         workspace["planItems"][1]["state"] = json!(state);
-        let personal = FinderPersonal::new(&workspace, &catalog, "2026-1Q").unwrap();
-        let found = required_courses(&workspace, &catalog, &personal, &request).unwrap();
+        let found = required_view(&workspace, &catalog, request.clone());
         let course = found.electives.iter().find(|row| row.code == "TSE.A208");
         let status = serde_json::to_value(course.unwrap().status).unwrap();
         (status, found.elective_planned)
@@ -1005,13 +1022,11 @@ fn required_courses_take_the_free_class_and_leave_settled_ones_alone() {
     assert_eq!(elective("planned"), (json!("planned"), 2.0));
 
     // The other level of the same year lists its own courses.
-    let other = serde_json::from_value(json!({"term":"2026-1Q","level":300})).unwrap();
-    let found = required_courses(&workspace, &catalog, &personal, &other).unwrap();
+    let found = required_view(&workspace, &catalog, json!({"term":"2026-1Q","level":300}));
     let picked: Vec<_> = found.courses.iter().map(|c| c.picked.as_deref()).collect();
     assert_eq!(picked, [Some("202600007")]);
     let status = |workspace: &Value, code: &str| {
-        let personal = FinderPersonal::new(workspace, &catalog, "2026-1Q").unwrap();
-        let found = required_courses(workspace, &catalog, &personal, &request).unwrap();
+        let found = required_view(workspace, &catalog, request.clone());
         let course = found
             .courses
             .into_iter()
@@ -1026,19 +1041,16 @@ fn required_courses_take_the_free_class_and_leave_settled_ones_alone() {
     };
     // A candidate holds its course as it is: neither added again nor chosen.
     let mut held = workspace.clone();
-    held["courses"].as_array_mut().unwrap().extend(
-        stored(
-            "courses",
-            json!([{"id":"kept","code":"TSE.A201-01","termId":"2026-1Q","offeringId":"202600001"}]),
-        )
-        .as_array()
-        .cloned()
-        .unwrap_or_default(),
+    extend_stored(
+        &mut held,
+        "courses",
+        json!([{"id":"kept","code":"TSE.A201-01","termId":"2026-1Q","offeringId":"202600001"}]),
     );
-    held["planItems"]
-        .as_array_mut()
-        .unwrap()
-        .extend(stored("planItems", json!([{"id":"k","termId":"2026-1Q","courseId":"kept","offeringId":"202600001","state":"candidate"}])).as_array().cloned().unwrap_or_default());
+    extend_stored(
+        &mut held,
+        "planItems",
+        json!([{"id":"k","termId":"2026-1Q","courseId":"kept","offeringId":"202600001","state":"candidate"}]),
+    );
     assert_eq!(status(&held, "TSE.A201"), (json!("held"), false, json!(null)));
     // A quarter under way is past registering: none of its classes is
     // picked for the person, and the course says why.
@@ -1050,35 +1062,20 @@ fn required_courses_take_the_free_class_and_leave_settled_ones_alone() {
     // of the year's classes: TSE.A201-02 is gone in 2027.
     let mut own = class("202700001", "TSE.A201-01", "1Q", Some((1, [1, 2])));
     own["year"] = 2027.into();
-    let next = FinderCatalog::new(
-        [2027; 4],
-        vec![own],
-        SubjectIndex::default(),
-        &Rooms::new(Arc::default(), ContentLanguage::of(&workspace)),
-    );
+    let next = finder_catalog(2027, vec![own], &workspace);
     let mut trial = workspace.clone();
-    trial["courses"].as_array_mut().unwrap().extend(
-        stored(
-            "courses",
-            json!([{"id":"trial","code":"TSE.A201-02","termId":"2027-1Q",
-        "offeringId":"202600002","meetings":[{"days":[2],"periods":[1,2]}]}]),
-        )
-        .as_array()
-        .cloned()
-        .unwrap_or_default(),
+    extend_stored(
+        &mut trial,
+        "courses",
+        json!([{"id":"trial","code":"TSE.A201-02","termId":"2027-1Q",
+            "offeringId":"202600002","meetings":[{"days":[2],"periods":[1,2]}]}]),
     );
-    trial["planItems"].as_array_mut().unwrap().extend(
-        stored(
-            "planItems",
-            json!([{"id":"t","termId":"2027-1Q","courseId":"trial","offeringId":"202600002"}]),
-        )
-        .as_array()
-        .cloned()
-        .unwrap_or_default(),
+    extend_stored(
+        &mut trial,
+        "planItems",
+        json!([{"id":"t","termId":"2027-1Q","courseId":"trial","offeringId":"202600002"}]),
     );
-    let personal = FinderPersonal::new(&trial, &next, "2027-1Q").unwrap();
-    let request = serde_json::from_value(json!({"term":"2027-1Q","level":200})).unwrap();
-    let found = required_courses(&trial, &next, &personal, &request).unwrap();
+    let found = required_view(&trial, &next, json!({"term":"2027-1Q","level":200}));
     let course = found
         .courses
         .iter()
@@ -1107,18 +1104,9 @@ fn the_first_year_lists_its_courses_and_leaves_each_class_to_pick() {
         "courses":[], "memberships":[], "planItems":[], "recommendedCourses":[],
         "grades":[{"id":"g","code":"LAH.H101","result":"80"}],
     });
-    let catalog = FinderCatalog::new(
-        [2026; 4],
-        offerings.to_vec(),
-        SubjectIndex::default(),
-        &Rooms::new(Arc::default(), ContentLanguage::of(&workspace)),
-    );
+    let catalog = finder_catalog(2026, offerings.to_vec(), &workspace);
     let list = |workspace: &Value, catalog: &FinderCatalog, request: Value| {
-        let term = request["term"].as_str().unwrap().to_owned();
-        let personal = FinderPersonal::new(workspace, catalog, &term).unwrap();
-        let request = serde_json::from_value(request).unwrap();
-        serde_json::to_value(required_courses(workspace, catalog, &personal, &request).unwrap())
-            .unwrap()
+        serde_json::to_value(required_view(workspace, catalog, request)).unwrap()
     };
     let shown = |courses: &Value| -> Vec<String> {
         let courses = courses.as_array().unwrap().iter();
@@ -1205,22 +1193,15 @@ fn the_first_year_lists_its_courses_and_leaves_each_class_to_pick() {
         "completed":"2026前学期","quarter":"1"});
     taken["grades"].as_array_mut().unwrap().push(failed);
     assert_eq!(english(&taken).0, "LAE.E111 202600001 open 1.0");
-    taken["courses"].as_array_mut().unwrap().extend(
-        stored(
-            "courses",
-            json!([{"id":"again","code":"LAE.E111","termId":"2026-3Q","offeringId":"202600001"}]),
-        )
-        .as_array()
-        .unwrap()
-        .iter()
-        .cloned(),
+    extend_stored(
+        &mut taken,
+        "courses",
+        json!([{"id":"again","code":"LAE.E111","termId":"2026-3Q","offeringId":"202600001"}]),
     );
-    taken["memberships"].as_array_mut().unwrap().extend(
-        stored("memberships", json!([{"id":"ma","termId":"2026-3Q","courseId":"again"}]))
-            .as_array()
-            .unwrap()
-            .iter()
-            .cloned(),
+    extend_stored(
+        &mut taken,
+        "memberships",
+        json!([{"id":"ma","termId":"2026-3Q","courseId":"again"}]),
     );
     let (shown, terms, _) = english(&taken);
     assert_eq!(shown, "LAE.E111 202600001 awaiting 1.0");
@@ -1243,12 +1224,7 @@ fn the_first_year_lists_its_courses_and_leaves_each_class_to_pick() {
     for row in [&mut next, &mut later] {
         row["year"] = 2027.into();
     }
-    let catalog = FinderCatalog::new(
-        [2027; 4],
-        vec![next, later],
-        SubjectIndex::default(),
-        &Rooms::new(Arc::default(), ContentLanguage::of(&trial)),
-    );
+    let catalog = finder_catalog(2027, vec![next, later], &trial);
     let read = list(&trial, &catalog, json!({"term":"2027-1Q","department":"first-year"}));
     assert_eq!(
         groups(&read)[1].1,
@@ -1295,12 +1271,7 @@ fn an_unreadable_plan_row_is_named_and_the_rest_reads_on() {
             {"id":"bad-offering","termId":"2026-1Q","courseId":"a","offeringId":"2026-01"}
         ],
     });
-    let catalog = FinderCatalog::new(
-        [2026; 4],
-        offerings.to_vec(),
-        SubjectIndex::default(),
-        &Rooms::new(Arc::default(), ContentLanguage::of(&workspace)),
-    );
+    let catalog = finder_catalog(2026, offerings.to_vec(), &workspace);
     let personal = FinderPersonal::new(&workspace, &catalog, "2026-1Q").unwrap();
     let request: YearPlanRequest = serde_json::from_value(json!({"term":"2026-1Q"})).unwrap();
     let plan = year_plan(&workspace, &catalog, &request).unwrap();
@@ -1463,8 +1434,6 @@ fn a_clash_lists_its_ways_out_and_says_when_no_class_helps() {
     assert_eq!(groups().len(), 2);
 }
 
-// The view a search reads carries only what its changes feed; without the
-// study guide in it the finder has no marks and no required courses.
 /// A draft planned from last year's syllabus is a trial while its quarter's
 /// own is not out. Once it is, each trial is checked against it: the same
 /// subject in the same quarter at the same times matches, the same class
@@ -1654,6 +1623,8 @@ fn a_trial_draft_is_checked_against_its_quarters_own_syllabus_and_adopted() {
     assert_eq!(checks()[0], "202600001 matches 202700001");
 }
 
+// The view a search reads carries only what its changes feed; without the
+// study guide in it the finder has no marks and no required courses.
 #[test]
 fn the_stored_study_guide_reaches_the_finder() {
     let (store, cache) = planned_year("stored-guide", &[], &[]);

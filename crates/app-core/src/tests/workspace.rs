@@ -1675,11 +1675,26 @@ fn catalog_add_judges_stored_content_in_every_placed_quarter_and_rejects_the_who
     assert_eq!(others(), unchanged);
 }
 
-/// Live plan items as `(id, courseId, termId)`.
-fn live_plans(workspace: &Value) -> Vec<(String, String, String)> {
-    let mut plans: Vec<_> = rows(workspace, "planItems")
+/// Live plan items in the workspace.
+fn live_plan_rows(workspace: &Value) -> impl Iterator<Item = &Value> {
+    rows(workspace, "planItems")
         .unwrap()
         .filter(|row| is_live(row))
+}
+
+/// The course a live draft of `offering` (optionally in `term`) is planned as.
+fn plan_course_id(workspace: &Value, offering: &str, term: Option<&str>) -> String {
+    live_plan_rows(workspace)
+        .find(|plan| {
+            plan["offeringId"] == offering && term.is_none_or(|term| plan["termId"] == term)
+        })
+        .map(|plan| text(plan, "courseId").to_owned())
+        .unwrap()
+}
+
+/// Live plan items as `(id, courseId, termId)`.
+fn live_plans(workspace: &Value) -> Vec<(String, String, String)> {
+    let mut plans: Vec<_> = live_plan_rows(workspace)
         .map(|row| {
             (
                 row["id"].as_str().unwrap().to_string(),
@@ -1727,16 +1742,10 @@ fn another_class_with_a_note_of_its_own_keeps_both() {
         let kept = kept.as_str().unwrap();
         run(&service, mark_plan("2027-3Q", kept, PlanState::Candidate)).unwrap();
         let added = run(&service, add_courses(&service, "2026-3Q", vec![first])).unwrap();
-        let course = |offering: &str| {
-            rows(&added, "planItems")
-                .unwrap()
-                .find(|plan| plan["offeringId"] == offering)
-                .unwrap()["courseId"]
-                .as_str()
-                .unwrap()
-                .to_owned()
-        };
-        let (from, to) = (course("202630020"), course("202630021"));
+        let (from, to) = (
+            plan_course_id(&added, "202630020", None),
+            plan_course_id(&added, "202630021", None),
+        );
         for (course_id, note) in [(&from, carried), (&to, own)] {
             mutate(
                 &service,
@@ -1789,9 +1798,7 @@ fn a_draft_moves_to_another_year_or_class_whole_and_undo_puts_it_back() {
         },
     };
     let planned = |workspace: &Value| -> Vec<String> {
-        let mut plans: Vec<_> = rows(workspace, "planItems")
-            .unwrap()
-            .filter(|plan| plan["deletedAt"].is_null())
+        let mut plans: Vec<_> = live_plan_rows(workspace)
             .map(|plan| {
                 let field = |name: &str| plan[name].as_str().unwrap().to_owned();
                 format!("{} {}", field("termId"), field("offeringId"))
@@ -1851,9 +1858,7 @@ fn a_draft_moves_to_another_year_or_class_whole_and_undo_puts_it_back() {
     // step of its own that Undo takes back.
     let mark = |state| mark_plan("2026-4Q", &course_id, state);
     let states = |workspace: &Value| -> Vec<String> {
-        rows(workspace, "planItems")
-            .unwrap()
-            .filter(|plan| plan["deletedAt"].is_null())
+        live_plan_rows(workspace)
             .map(|plan| plan["state"].as_str().unwrap().to_owned())
             .collect()
     };
@@ -1874,9 +1879,7 @@ fn a_draft_moves_to_another_year_or_class_whole_and_undo_puts_it_back() {
     // new draft of its quarter does: a class sat in on this year is a plan
     // in a later one.
     let by_term = |workspace: &Value| -> Vec<(String, String)> {
-        let mut found: Vec<_> = rows(workspace, "planItems")
-            .unwrap()
-            .filter(|plan| plan["deletedAt"].is_null())
+        let mut found: Vec<_> = live_plan_rows(workspace)
             .map(|plan| {
                 let field = |name: &str| plan[name].as_str().unwrap().to_owned();
                 (field("termId"), field("state"))
@@ -1920,18 +1923,10 @@ fn a_move_onto_a_class_its_year_plans_already_changes_nothing() {
         .unwrap();
     let workspace = || service.read_back().unwrap().workspace;
     // The course a live draft of `offering` in `term` is planned as.
-    let course = |offering: &str, term: &str| -> String {
-        rows(&workspace(), "planItems")
-            .unwrap()
-            .find(|plan| is_live(plan) && plan["offeringId"] == offering && plan["termId"] == term)
-            .map(|plan| text(plan, "courseId").to_owned())
-            .unwrap()
-    };
+    let course = |offering: &str, term: &str| plan_course_id(&workspace(), offering, Some(term));
     // Each live draft as "quarter offering state".
     let plans = || -> Vec<String> {
-        let mut found: Vec<_> = rows(&workspace(), "planItems")
-            .unwrap()
-            .filter(|plan| is_live(plan))
+        let mut found: Vec<_> = live_plan_rows(&workspace())
             .map(|plan| {
                 let field = |name: &str| text(plan, name).to_owned();
                 format!("{} {} {}", field("termId"), field("offeringId"), field("state"))
