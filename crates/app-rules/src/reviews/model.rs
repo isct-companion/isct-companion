@@ -209,6 +209,8 @@ pub struct SubjectReviews {
     /// The teachers of the class the page was opened from, when none of
     /// `blocks` is about them.
     pub class_unreviewed: Vec<String>,
+    /// This person has reviewed the subject, so writing edits that review.
+    pub reviewed: bool,
     /// Reviews with a text; reading them counts against the day's reads.
     pub texts: u32,
     /// The texts were read today and are kept on this device.

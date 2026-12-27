@@ -853,6 +853,10 @@ export type SubjectReviews = { subject: string, title: string, codes: Array<stri
  */
 classUnreviewed: Array<string>, 
 /**
+ * This person has reviewed the subject, so writing edits that review.
+ */
+reviewed: boolean, 
+/**
  * Reviews with a text; reading them counts against the day's reads.
  */
 texts: number, 

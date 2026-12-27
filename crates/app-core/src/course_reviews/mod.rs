@@ -263,6 +263,16 @@ impl CourseReviews {
         Ok(())
     }
 
+    /// Reads this person's reviews once after a start, to name what a page
+    /// offers. The page shows without them too: the form reads them again.
+    async fn learn_own(&self) {
+        if self.state.guard().mine.is_none() {
+            if let Ok(mine) = self.fetch_mine().await {
+                self.remember(mine);
+            }
+        }
+    }
+
     async fn fetch_mine(&self) -> Result<RemoteMine, ReviewError> {
         let pen = self.registered().await?.secret.pen()?;
         let mine = self.client.signed(&pen, Method::GET, "/v1/mine", None);
@@ -404,7 +414,9 @@ impl CourseReviews {
         course_id: Option<String>,
     ) -> Result<SubjectReviews, ReviewError> {
         let (subject, course) = self.subject_of(subject, course_id.as_deref())?;
-        let file = self.page_file().await?;
+        let (file, ()) = tokio::join!(self.page_file(), self.learn_own());
+        let file = file?;
+        let reviewed = self.reviewed_subjects().contains(&subject);
         let class = course
             .as_ref()
             .map(|course| course.teachers.clone())
@@ -422,6 +434,7 @@ impl CourseReviews {
             codes: self.store.subject_index()?.codes(&subject).to_vec(),
             blocks,
             class_unreviewed: if class_reviewed { Vec::new() } else { class },
+            reviewed,
             texts: file
                 .as_ref()
                 .map_or(0, |file| file.texts(&subject, &hidden)),

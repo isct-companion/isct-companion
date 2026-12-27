@@ -87,7 +87,7 @@ export function SubjectPane({
               openForm({ subject: page.subject, courseId: target.courseId })
             }
           >
-            {t("courseReviews.write")}
+            {t(page.reviewed ? "courseReviews.edit" : "courseReviews.write")}
           </Button>
         )}
       </header>

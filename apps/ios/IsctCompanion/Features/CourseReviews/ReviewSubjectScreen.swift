@@ -44,7 +44,7 @@ struct ReviewSubjectScreen: View {
             if let subject {
                 ToolbarItem(placement: .topBarTrailing) {
                     NavigationLink(value: ReviewFormRoute(subject: subject.subject, courseId: route.courseId)) {
-                        Label(t("courseReviews.write"), systemImage: "square.and.pencil")
+                        Label(t(subject.reviewed ? "courseReviews.edit" : "courseReviews.write"), systemImage: "square.and.pencil")
                     }
                     .disabled(subject.needsIdentity)
                 }

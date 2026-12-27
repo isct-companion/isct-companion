@@ -1,4 +1,4 @@
-import { MoreHorizontal } from "lucide-react";
+import { EyeOff, Flag, MoreHorizontal } from "lucide-react";
 import { Button, Menu, Text } from "../../components/ui";
 import { notify } from "../../components/notifications/notify";
 import { t } from "../../i18n";
@@ -100,25 +100,32 @@ function Comment({
           </Button>
         </Menu.Target>
         <Menu.Dropdown>
-          <Menu.Item onClick={() => hide(text.id)}>
+          <Menu.Item
+            leftSection={<EyeOff size={14} strokeWidth={1.75} aria-hidden />}
+            onClick={() => hide(text.id)}
+          >
             {t("courseReviews.hide")}
           </Menu.Item>
-          <Menu.Label>{t("courseReviews.report")}</Menu.Label>
-          {REPORT_REASONS.map((reason) => (
-            <Menu.Item
-              key={reason}
-              onClick={async () => {
-                const answer = await reviewCall({
-                  kind: "report",
-                  id: text.id,
-                  reason,
-                });
-                if (answer) notify.info(t("courseReviews.reported"));
-              }}
-            >
-              {reasonLabel(reason)}
-            </Menu.Item>
-          ))}
+          <Menu.Sub
+            label={t("courseReviews.report")}
+            leftSection={<Flag size={14} strokeWidth={1.75} aria-hidden />}
+          >
+            {REPORT_REASONS.map((reason) => (
+              <Menu.Item
+                key={reason}
+                onClick={async () => {
+                  const answer = await reviewCall({
+                    kind: "report",
+                    id: text.id,
+                    reason,
+                  });
+                  if (answer) notify.info(t("courseReviews.reported"));
+                }}
+              >
+                {reasonLabel(reason)}
+              </Menu.Item>
+            ))}
+          </Menu.Sub>
         </Menu.Dropdown>
       </Menu>
     </li>

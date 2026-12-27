@@ -632,7 +632,8 @@ textarea.uiInput {
   [data-selected="true"],
   [data-state="on"]
 ),
-.uiMenuItem[data-highlighted] {
+.uiMenuItem[data-highlighted],
+.uiMenuSub[data-state="open"] {
   color: var(--accent);
   background: var(--accent-soft);
 }
@@ -640,6 +641,12 @@ textarea.uiInput {
 .uiSelectOption[aria-disabled="true"] {
   opacity: 0.5;
   pointer-events: none;
+}
+.uiMenuSub {
+  padding-right: var(--space-4);
+}
+.uiMenuSub > :last-child {
+  margin-left: auto;
 }
 .uiSelectIndicator {
   position: absolute;

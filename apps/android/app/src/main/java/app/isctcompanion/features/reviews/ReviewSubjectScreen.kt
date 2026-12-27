@@ -100,7 +100,7 @@ fun ReviewSubjectScreen(subject: String?, courseId: String?) {
                 item(key = "write") {
                     if (shown.needsIdentity) NeedIdentity()
                     else ActionButton(
-                        t("courseReviews.write"),
+                        t(if (shown.reviewed) "courseReviews.edit" else "courseReviews.write"),
                         { navigator.openReviewForm(subject = shown.subject, courseId = courseId) },
                         level = ButtonLevel.Secondary,
                     )
