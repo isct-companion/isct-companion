@@ -371,7 +371,7 @@ pub fn page(
         opened: request
             .opened
             .as_deref()
-            .and_then(|id| catalog.courses.iter().find(|c| text(&c.course, "id") == id))
+            .and_then(|id| catalog.offering(id))
             .map(row),
         missing_codes,
         ineligible_codes,

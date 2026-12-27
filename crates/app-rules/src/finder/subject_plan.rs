@@ -32,6 +32,13 @@ pub(crate) struct SubjectPlan {
 }
 
 impl SubjectPlan {
+    fn normalize(&mut self) {
+        for list in [&mut self.planned, &mut self.awaiting, &mut self.courses] {
+            list.sort();
+            list.dedup();
+        }
+    }
+
     /// How a result of it stands, when its record or plan decides that, and
     /// the quarters that say so.
     pub(crate) fn standing(&self) -> Option<(RowStanding, &[String])> {
@@ -114,10 +121,7 @@ impl SubjectPlans {
             }
         }
         for plan in plans.values_mut() {
-            for list in [&mut plan.planned, &mut plan.awaiting, &mut plan.courses] {
-                list.sort();
-                list.dedup();
-            }
+            plan.normalize();
         }
         Self(plans)
     }
@@ -135,14 +139,7 @@ impl SubjectPlans {
             merged.awaiting.extend_from_slice(&plan.awaiting);
             merged.courses.extend_from_slice(&plan.courses);
         }
-        for list in [
-            &mut merged.planned,
-            &mut merged.awaiting,
-            &mut merged.courses,
-        ] {
-            list.sort();
-            list.dedup();
-        }
+        merged.normalize();
         merged
     }
 }
