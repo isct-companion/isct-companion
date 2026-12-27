@@ -2,7 +2,7 @@ import type { ReactElement, ReactNode } from "react";
 import {
   BookOpen,
   CalendarDays,
-  Files,
+  ClipboardPen,
   Globe,
   House,
   Info,
@@ -33,7 +33,7 @@ const icons: Record<Page, ReactElement> = {
   lectures: <BookOpen aria-hidden strokeWidth={1.75} />,
   web: <Globe aria-hidden strokeWidth={1.75} />,
   tools: <Wrench aria-hidden strokeWidth={1.75} />,
-  pastExams: <Files aria-hidden strokeWidth={1.75} />,
+  pastExams: <ClipboardPen aria-hidden strokeWidth={1.75} />,
   settings: <SlidersHorizontal aria-hidden strokeWidth={1.75} />,
   about: <Info aria-hidden strokeWidth={1.75} />,
 };

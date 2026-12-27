@@ -7,6 +7,7 @@ import {
   SearchInput,
   SegmentedControl,
   Skeleton,
+  Tooltip,
 } from "../../components/ui";
 import "./lectures.css";
 import {
@@ -22,7 +23,7 @@ import {
   civilWeekday,
   tokyoDate,
 } from "../../lib/civil-date";
-import { UiSelect } from "../../components/ui";
+import { QuarterSelect } from "../../components/courses/QuarterSelect";
 import { t } from "../../i18n";
 import type { CourseEntry } from "../../features/lms";
 import { useClock } from "../../platform/use-clock";
@@ -34,7 +35,6 @@ import {
 } from "../../platform/core-query";
 import { withRecords } from "../../platform/records";
 import { LectureAssignments } from "./LectureAssignments";
-import { LectureExamList, LectureExamDetails } from "./LectureExams";
 import type { LectureMeeting } from "../../generated/persistence";
 
 function meetingLabel(
@@ -71,9 +71,7 @@ function LectureDeskBody({
   data,
   term,
   entry,
-  examEntry,
   select,
-  selectExam,
   active,
   renderWorkspace,
   restoreAssignment,
@@ -84,13 +82,11 @@ function LectureDeskBody({
   data: Workspace;
   term: TermId;
   entry: CourseEntry | null;
-  examEntry: { key: string; term: TermId; request: number } | null;
   select: (
     courseId: string,
     assignmentId?: string,
     term?: TermId | null,
   ) => void;
-  selectExam: (key: string, term: string) => void;
   active: boolean;
   renderWorkspace: (
     entry: CourseEntry,
@@ -137,12 +133,8 @@ function LectureDeskBody({
     }
   }, [term]);
   const [query, setQuery] = useState("");
-  const [examSelection, setExamSelection] = useState<typeof examEntry>(null);
-  const examKey = examSelection?.key ?? null;
   // The list shows the quarter's lectures, or all of its assignments.
-  const [mode, setMode] = useState<"lectures" | "assignments" | "exams">(
-    "lectures",
-  );
+  const [mode, setMode] = useState<"lectures" | "assignments">("lectures");
   const [allQuarters, setAllQuarters] = useState(false);
   const allAssignments = mode === "assignments" && allQuarters;
   // Only a new request switches; a quarter change keeps the chosen mode.
@@ -152,8 +144,8 @@ function LectureDeskBody({
     setQuery("");
     setShownTerm(term);
   });
-  // A course or exam chosen from this list enters its pane; one opened from
-  // another page arrives with that page's transition instead.
+  // A course chosen from this list enters its pane; one opened from another
+  // page arrives with that page's transition instead.
   const chosenHere = useRef(false);
   const takeChoice = () => {
     const here = chosenHere.current;
@@ -164,24 +156,17 @@ function LectureDeskBody({
   const endEntrance = (event: React.AnimationEvent) => {
     if (event.target === event.currentTarget) setEntering(null);
   };
-  // Only a new navigation selects its mode and quarter.
+  // Only a new navigation selects its quarter, and its mode unless it was
+  // chosen here: the work due on a lecture opens without leaving the list.
   useEntrance(entry?.request, () => {
     if (!entry) return;
     if (takeChoice()) setEntering(entry.courseId);
+    else setMode(entry.assignmentId ? "assignments" : "lectures");
     setAllQuarters(entry.term === null);
-    setMode(entry.assignmentId ? "assignments" : "lectures");
     setQuery("");
     const course = data.courses.find((course) => course.id === entry.courseId);
     const target = entry.term ?? course?.termId;
     if (entry.term !== null && target) setShownTerm(target as TermId);
-  });
-  useEntrance(examEntry?.request, () => {
-    if (!examEntry) return;
-    setMode("exams");
-    setQuery("");
-    setExamSelection(examEntry);
-    setShownTerm(examEntry.term);
-    if (takeChoice()) setEntering(`exam:${examEntry.key}`);
   });
   const nowIso = useClock(active);
   const today = tokyoDate(new Date(nowIso));
@@ -203,10 +188,6 @@ function LectureDeskBody({
   const taskView = snapshot?.[1];
   const terms = schedule?.allTerms.length ? schedule.allTerms : [term];
   const courses = schedule?.courses ?? [];
-  const selectedExam =
-    mode === "exams"
-      ? schedule?.exams?.find((exam) => exam.key === examKey)
-      : undefined;
 
   // Whether the assignment list has anything to pick, in this quarter or,
   // across quarters, in the whole record.
@@ -302,31 +283,15 @@ function LectureDeskBody({
               <h1>{t("common.lectures")}</h1>
             </TitleRow>
           )}
-          <UiSelect
-            className="lectureTerm"
-            aria-label={t("common.quarter")}
+          <QuarterSelect
             value={allAssignments ? "all" : shownTerm}
+            terms={terms}
+            all={mode === "assignments"}
             onChange={(value) => {
               setQuery("");
               setAllQuarters(value === "all");
               if (value !== "all") setShownTerm(value as TermId);
             }}
-            data={[
-              ...(mode === "assignments"
-                ? [{ value: "all", label: t("lectures.allQuarters") }]
-                : []),
-              ...[...new Set(terms.map((item) => item.slice(0, 4)))].map(
-                (year) => ({
-                  group: year,
-                  items: terms
-                    .filter((item) => item.startsWith(`${year}-`))
-                    .map((item) => ({
-                      value: item,
-                      label: item.replace("-", " "),
-                    })),
-                }),
-              ),
-            ]}
           />
           <div
             className="lectureModeGroup"
@@ -344,7 +309,6 @@ function LectureDeskBody({
               data={[
                 { value: "lectures", label: t("common.lectures") },
                 { value: "assignments", label: t("common.assignments") },
-                { value: "exams", label: t("common.exams") },
               ]}
             />
           </div>
@@ -355,20 +319,6 @@ function LectureDeskBody({
             value={query}
             onChange={setQuery}
           />
-          {mode === "exams" && (
-            <LectureExamList
-              schedule={schedule}
-              query={query}
-              search={search}
-              selection={examSelection}
-              chooseExam={(key, term) => {
-                setQuery("");
-                setFloating(false);
-                chosenHere.current = true;
-                selectExam(key, term);
-              }}
-            />
-          )}
           {mode === "assignments" && (
             <LectureAssignments
               data={data}
@@ -389,28 +339,47 @@ function LectureDeskBody({
               const workId = taskView?.nearestByCourse[lecture.id];
               const due = workId ? taskView?.deadlines[workId] : undefined;
               return (
-                <button
-                  type="button"
+                <div
                   key={lecture.id}
                   className={`lectureRow${entry?.courseId === lecture.id ? " selected" : ""}${meeting?.inClass ? " now" : ""}`}
-                  aria-current={
-                    entry?.courseId === lecture.id ? "true" : undefined
-                  }
                   style={{ "--course": lecture.color } as React.CSSProperties}
-                  onClick={() => choose(lecture.id)}
                 >
-                  <b>{lecture.title}</b>
-                  <small>
-                    {[
-                      lecture.code,
-                      meeting && meetingLabel(meeting, today, tomorrow),
-                      meeting?.room,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </small>
-                  {due && <DueChip due={due} locale={data.settings.locale} />}
-                </button>
+                  <button
+                    type="button"
+                    className="lectureRowMain"
+                    aria-current={
+                      entry?.courseId === lecture.id ? "true" : undefined
+                    }
+                    onClick={() => choose(lecture.id)}
+                  >
+                    <b>{lecture.title}</b>
+                    <small>
+                      {[
+                        lecture.code,
+                        meeting && meetingLabel(meeting, today, tomorrow),
+                        meeting?.room,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </small>
+                  </button>
+                  {due && workId && (
+                    <Tooltip
+                      label={
+                        data.assignments.find((item) => item.id === workId)
+                          ?.title ?? t("common.assignments")
+                      }
+                    >
+                      <button
+                        type="button"
+                        className="lectureRowDue"
+                        onClick={() => choose(lecture.id, workId)}
+                      >
+                        <DueChip due={due} locale={data.settings.locale} />
+                      </button>
+                    </Tooltip>
+                  )}
+                </div>
               );
             })}
           {mode === "lectures" && !listLoading && !shown.length && (
@@ -424,16 +393,7 @@ function LectureDeskBody({
           )}
         </nav>
         <div className="lectureContent">
-          {mode === "exams" && (
-            <LectureExamDetails
-              selectedExam={selectedExam}
-              entering={entering}
-              endEntrance={endEntrance}
-              sidebarToggle={contentStart}
-              onRemoved={() => setExamSelection(null)}
-            />
-          )}
-          <div className="lectureCourseContent" hidden={mode === "exams"}>
+          <div className="lectureCourseContent">
             {!entry && (
               <TitleRow className="lectureEmptyHeader">{contentStart}</TitleRow>
             )}
@@ -456,19 +416,11 @@ function LectureDeskBody({
                 onAnimationEnd={endEntrance}
               >
                 {/* Its own overlay layer, so a course's popovers hide with it
-                    when the exam list or another course takes the pane. */}
-                <KeptPage
-                  visible={
-                    active &&
-                    mode !== "exams" &&
-                    entry?.courseId === item.courseId
-                  }
-                >
+                    when another course takes the pane. */}
+                <KeptPage visible={active && entry?.courseId === item.courseId}>
                   {renderWorkspace(
                     item,
-                    active &&
-                      mode !== "exams" &&
-                      entry?.courseId === item.courseId,
+                    active && entry?.courseId === item.courseId,
                     entry?.courseId === item.courseId
                       ? contentStart
                       : undefined,

@@ -15,21 +15,26 @@
 .lmsWorkspace svg { flex: 0 0 auto; }
 /* The course's title row (components/TitleRow): its name on one line, its
    actions at the right; the plane's edge below is the divider. */
-.lmsWorkspaceHeader { gap: var(--space-4); }
+.lmsWorkspaceHeader { gap: var(--space-4); container: lmsHeader / inline-size; }
+/* Beside an open reader the course's name keeps its room and the buttons
+   fold to their icons. */
+@container lmsHeader (max-width: 640px) {
+  .lmsHeaderActions > .placeButton > span { display: none; }
+}
 .lmsCourseIdentity { display: flex; align-items: baseline; gap: var(--space-4); flex: 1 1 auto; min-width: 0; overflow: hidden; }
 .lmsCourseIdentity small { flex: 0 0 auto; white-space: nowrap; color: var(--muted); font-size: calc(var(--type-note-size) * var(--text)); font-variant-numeric: tabular-nums; }
 .lmsCourseIdentity h1 {
   flex: 0 1 auto; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   font-size: calc(var(--type-row-size) * var(--text)); font-weight: 650;
 }
-.lmsHeaderActions { display: flex; flex: 0 0 auto; align-items: center; gap: var(--space-2); margin-left: auto; }
+.lmsHeaderActions { display: flex; flex: 0 0 auto; align-items: center; gap: var(--space-1); margin-left: auto; }
 .lmsEntryTime { white-space: nowrap; color: var(--muted); font-size: calc(var(--type-note-size) * var(--text)); font-variant-numeric: tabular-nums; }
-.lmsRefresh, .lmsOriginal, .lmsOutlineTools button {
+.lmsRefresh, .lmsOriginal, .lmsOutlineTools > button {
   display: inline-flex; align-items: center; gap: var(--space-3); border: 0; border-radius: var(--radius-control);
   background: none; color: var(--accent) !important; white-space: nowrap; font-size: calc(var(--type-note-size) * var(--text)) !important; font-weight: 500;
 }
 .lmsRefresh { height: 28px; padding: 0 var(--space-5); border-radius: 999px; }
-.lmsRefresh:hover:not(:disabled), .lmsOutlineTools button:hover { background: var(--accent-soft); }
+.lmsRefresh:hover:not(:disabled), .lmsOutlineTools > button:hover { background: var(--accent-soft); }
 .lmsRefresh:disabled { opacity: .5; cursor: default; }
 
 .lmsWorkspaceBody { display: grid; grid-template-columns: minmax(0, 1fr); flex: 1; min-height: 0; }
@@ -41,12 +46,8 @@
 .lmsFilePopover .lmsFileCard { width: 100%; padding: var(--space-card); animation: none; box-shadow: var(--shadow); }
 .lmsFilePopover .lmsFileCardActions { padding-top: var(--space-6); }
 .lmsOutlineTools { display: flex; align-items: center; gap: var(--space-4); width: 100%; max-width: 900px; align-self: center; padding: var(--space-7) var(--space-10) var(--space-5); }
-.lmsOutlineTools input {
-  width: 100%; min-width: 0; padding: var(--space-4) var(--space-6); border: 1px solid var(--line); border-radius: var(--radius-control);
-  background: var(--surface); color: var(--ink); font: inherit; font-size: calc(var(--type-row-size) * var(--text)); transition: border-color var(--motion-duration-base);
-}
-.lmsOutlineTools input:focus { outline: none; border-color: var(--lms-active-line); }
-.lmsOutlineTools button { padding: var(--space-3) var(--space-4); }
+.lmsOutlineTools > div { flex: 1; min-width: 0; }
+.lmsOutlineTools > button { padding: var(--space-3) var(--space-4); }
 .lmsOutlineScroll { position: relative; flex: 1; min-height: 0; overflow: auto; overflow-anchor: none; padding: 0 var(--space-10) 60px; }
 .lmsOutlineScroll > * { max-width: 850px; margin-left: auto; margin-right: auto; }
 .lmsOutlineScroll h2 { display: flex; gap: var(--space-4); margin: var(--space-11) auto var(--space-4); color: var(--muted); font-size: calc(var(--type-note-size) * var(--text)); font-weight: 600; letter-spacing: .01em; }
@@ -394,7 +395,7 @@
 /* Progress stays above the workspace; search belongs only to the outline. */
 
 .lmsOutlineMain > .lmsOutlineTools { flex: 0 0 auto; max-width: none; padding: var(--space-5) var(--space-6) var(--space-5); }
-.lmsOutlineTools button { flex-shrink: 0; }
+.lmsOutlineTools > button { flex-shrink: 0; }
 .lmsOutlineScroll > h2:first-child { margin-top: var(--space-8); }
 
 /* Here, not in styles.css: a keyframe defined later wins over an override

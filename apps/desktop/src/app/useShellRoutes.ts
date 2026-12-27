@@ -99,11 +99,9 @@ export function useShellRoutes(
     };
   }, [params.examKey, params.examTerm, location.state?.lectureRequest]);
   if (page === "settings") renderedRoutes.current.section = section;
-  if (page === "lectures") {
-    renderedRoutes.current.lectureEntry = lectureEntry;
-    renderedRoutes.current.examEntry = examEntry;
-  }
+  if (page === "lectures") renderedRoutes.current.lectureEntry = lectureEntry;
   if (page === "pastExams") {
+    renderedRoutes.current.examEntry = examEntry;
     const courseId = params.examCourseId;
     const retained = renderedRoutes.current.pastExamCourse;
     renderedRoutes.current.pastExamCourse = courseId

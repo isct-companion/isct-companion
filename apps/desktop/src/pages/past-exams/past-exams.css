@@ -8,9 +8,6 @@
 .pastExams {
   min-height: 0;
 }
-.pastExamsTitle .uiSegments {
-  margin-inline-end: auto;
-}
 .examAccount {
   max-width: 260px;
   overflow: hidden;
@@ -30,8 +27,7 @@
 .examPane > .uiSegments {
   align-self: flex-start;
 }
-.examPane > .uiEmpty,
-.pastExams > .uiEmpty {
+.examPane > .uiEmpty {
   flex: 1;
 }
 /* The reader fills the pane and scrolls inside; left at its content height
@@ -532,9 +528,33 @@ ol.examUploadFiles {
   flex: 1;
   height: auto;
 }
+/* My exams or past exams, over the list; what a view adds goes under it. */
+.examViews {
+  align-self: stretch;
+  display: flex;
+  margin: var(--space-3) var(--space-5) 0;
+}
+.examViews > .uiSegment {
+  flex: 1;
+}
+/* The person's exams: Lectures' list, on this column's margins. */
+.examColumn > .lectureList {
+  flex: 1;
+}
+.examColumn > .lectureList > * {
+  margin-inline: var(--space-5);
+}
+/* The past exams' own lists, a level under that switch: no track, and the
+   chosen one filled instead of raised. */
 .examTabs {
   align-self: flex-start;
   margin: var(--space-3) var(--space-5) 0;
+  padding: 0;
+  background: none;
+}
+.examTabs > .uiSegment[data-state="on"] {
+  background: var(--surface-3);
+  box-shadow: none;
 }
 .examFooter {
   display: flex;

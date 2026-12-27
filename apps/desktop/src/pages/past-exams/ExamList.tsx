@@ -105,13 +105,20 @@ export const ExamChrome = createContext<{
 } | null>(null);
 
 /** The list on the left and what it opens on the right; one layout for all
- * three tabs. Each column runs up to the window's top row: the list's with
+ * three tabs and for the person's own exams. Each column runs up to the window's top row: the list's with
  * the page title, the reader's with its own tools (ReaderPane). */
-export function Workspace({ children }: { children: [ReactNode, ReactNode] }) {
+export function Workspace({
+  id = "past-exams",
+  children,
+}: {
+  /** Names the columns' saved widths. */
+  id?: string;
+  children: [ReactNode, ReactNode];
+}) {
   const chrome = useContext(ExamChrome);
   return (
     <ResizableWorkspace
-      id="past-exams"
+      id={id}
       enabled
       firstSize={320}
       firstMin={260}

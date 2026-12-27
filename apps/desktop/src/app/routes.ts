@@ -13,12 +13,12 @@ export const routePatterns = {
   home: "/home",
   timetable: "/timetable",
   lectures: "/lectures",
-  exam: "/lectures/exams/:examTerm/:examKey",
   course: "/lectures/:courseId",
   assignment: "/lectures/:courseId/assignments/:aid",
   web: "/web",
   tools: "/tools",
   pastExams: "/past-exams",
+  exam: "/past-exams/exams/:examTerm/:examKey",
   pastExamCourse: "/past-exams/course/:examCourseId",
   settings: "/settings",
   section: "/settings/:section",
@@ -29,7 +29,7 @@ export const paths = {
   home: () => routePatterns.home,
   timetable: () => routePatterns.timetable,
   exam: (key: string, term: string) =>
-    `${routePatterns.lectures}/exams/${encode(term)}/${encode(key)}`,
+    `${routePatterns.pastExams}/exams/${encode(term)}/${encode(key)}`,
   lectures: (courseId?: string, assignmentId?: string) =>
     courseId
       ? `${routePatterns.lectures}/${encode(courseId)}${assignmentId ? `/assignments/${encode(assignmentId)}` : ""}`
@@ -57,10 +57,7 @@ export function parseRoute(location: string) {
   const page: Page =
     id === "timetable"
       ? "timetable"
-      : id === "course" ||
-          id === "assignment" ||
-          id === "lectures" ||
-          id === "exam"
+      : id === "course" || id === "assignment" || id === "lectures"
         ? "lectures"
         : id === "settings" || id === "section"
           ? "settings"
@@ -68,7 +65,7 @@ export function parseRoute(location: string) {
             ? "web"
             : id === "tools"
               ? "tools"
-              : id === "pastExams" || id === "pastExamCourse"
+              : id === "pastExams" || id === "pastExamCourse" || id === "exam"
                 ? "pastExams"
                 : id === "about"
                   ? "about"

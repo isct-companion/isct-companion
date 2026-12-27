@@ -9,6 +9,7 @@ import { LmsReader } from "./LmsReader";
 import { LmsSection } from "./LmsSection";
 import { useCourseView } from "./useCourseView";
 import { ResizableWorkspace } from "../../components/ResizableWorkspace";
+import { SearchInput } from "../../components/ui";
 import { type OpenedContent } from "./reading-state";
 import { useCourseNotes } from "./useCourseNotes";
 import type { LinkedFolders } from "./RichContent";
@@ -385,11 +386,11 @@ export function LmsWorkspaceBody({
               )}
               <div className="lmsOutlineMain">
                 <div className="lmsOutlineTools">
-                  <input
+                  <SearchInput
                     aria-label={t("lms.searchCourseContent")}
                     placeholder={t("lms.searchThisCourse")}
                     value={query}
-                    onChange={(e) => setQuery(e.target.value)}
+                    onChange={setQuery}
                   />
                   {lessons.length ? null : (
                     <button

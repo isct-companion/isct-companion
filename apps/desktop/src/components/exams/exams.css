@@ -114,33 +114,30 @@
   justify-content: flex-end;
   gap: var(--space-4);
 }
-.lectureExamScope {
+.myExamScope {
   margin-bottom: var(--space-6);
 }
-.lectureCourseContent {
-  height: 100%;
-}
-.lectureExamDetails {
+.myExamDetails {
   height: 100%;
   overflow: auto;
 }
-.lectureExamDetails > :not(.titleRow) {
+.myExamDetails > :not(.titleRow) {
   margin: var(--space-card) var(--space-10);
 }
-.lectureExamHeader > small {
+.myExamHeader > small {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   color: var(--muted);
   font-size: calc(var(--type-note-size) * var(--text));
 }
-.lectureExamDetails .examEditor {
+.myExamDetails .examEditor {
   max-width: 560px;
 }
 .lectureRow.exam {
   grid-template-columns: minmax(0, 1fr);
 }
-.lectureExamScope > small {
+.myExamScope > small {
   color: var(--muted);
   font-size: calc(var(--type-block-size) * var(--text));
 }

@@ -8,7 +8,6 @@ import {
   Pencil,
   Plus,
   Trash2,
-  type LucideIcon,
 } from "lucide-react";
 import { Button, CloseButton, Paper } from "../../components/ui";
 import type { ReactNode } from "react";
@@ -31,6 +30,7 @@ import { useClock } from "../../platform/use-clock";
 import { workspaceActions } from "../../store/workspace";
 import { ClassGroupSwitch } from "./ClassGroupPicker";
 import { Syllabus } from "../../components/courses/Syllabus";
+import { PlaceButton } from "../../components/courses/PlaceButton";
 import "../../components/courses/course-hue.css";
 import "./course-panel.css";
 
@@ -94,32 +94,6 @@ function PlanningPanel({
       <div className="coursePanelBody">{children}</div>
       {foot && <footer className="coursePanelFoot">{foot}</footer>}
     </Paper>
-  );
-}
-
-/** One place the course is open at, with the icon the rail has for it. A
- * narrow panel keeps the icon only (course-panel.css). */
-function PlaceButton({
-  icon: Icon,
-  label,
-  title,
-  open,
-}: {
-  icon: LucideIcon;
-  label: string;
-  title: string;
-  open: () => void;
-}) {
-  return (
-    <Button
-      variant="subtle"
-      leftSection={<Icon {...ICON} />}
-      aria-label={title}
-      title={title}
-      onClick={open}
-    >
-      <span>{label}</span>
-    </Button>
   );
 }
 

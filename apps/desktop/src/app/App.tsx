@@ -41,7 +41,7 @@ import { saveVpnOnDemand } from "../store/vpn-settings";
 import { vpnNoticeText } from "../lib/vpn-text";
 import { About } from "../pages/about/AboutPage";
 import { Tools } from "../pages/tools/ToolsPage";
-import { PastExams } from "../pages/past-exams/PastExamsPage";
+import { Exams } from "../pages/exams/ExamsPage";
 import { useEffect, useState } from "react";
 import { workspaceActions, workspaceStore } from "../store/workspace";
 import { useWorkspace } from "../store/useWorkspace";
@@ -210,7 +210,7 @@ export function WorkspaceApp() {
     lectures: t("common.lectures"),
     web: t("common.web"),
     tools: t("common.tools"),
-    pastExams: t("examShare.title"),
+    pastExams: t("common.exams"),
     settings: t("common.settings"),
     about: t("settings.main.about"),
   };
@@ -248,7 +248,7 @@ export function WorkspaceApp() {
   const openExam = (key: string, term: string) => {
     void navigate(paths.exam(key, term), {
       state: { lectureRequest: Date.now() },
-      ...(page === "lectures" && { viewTransition: false }),
+      ...(page === "pastExams" && { viewTransition: false }),
     });
   };
   // Refresh buttons ask Core for a scope; progress and failures arrive in
@@ -288,8 +288,6 @@ export function WorkspaceApp() {
       placements={workspaceView.placements}
       lectureRailHovered={lectureRailHovered}
       todayTerm={todayTerm}
-      examEntry={kept.examEntry}
-      openExam={openExam}
       retainedLecture={kept.lectureEntry}
       active={page === "lectures"}
       assignmentsRequest={assignmentsRequest}
@@ -441,10 +439,14 @@ export function WorkspaceApp() {
         {keep("tools", toolsPage)}
         {keep(
           "pastExams",
-          <PastExams
-            key={kept.pastExamCourse?.key}
-            courseId={kept.pastExamCourse?.courseId}
+          <Exams
             active={page === "pastExams"}
+            term={todayTerm}
+            examEntry={kept.examEntry}
+            examCourse={kept.pastExamCourse}
+            openExam={openExam}
+            openLecture={openLecture}
+            openPastExams={openPastExams}
           />,
         )}
         {keep("settings", settingsPage)}

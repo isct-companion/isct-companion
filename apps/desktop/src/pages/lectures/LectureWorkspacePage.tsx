@@ -58,8 +58,6 @@ export function LectureWorkspacePage({
   placements,
   lectureRailHovered,
   todayTerm,
-  examEntry,
-  openExam,
   retainedLecture,
   active,
   assignmentsRequest,
@@ -78,8 +76,6 @@ export function LectureWorkspacePage({
   placements: Readonly<Record<string, CoursePlacementActions>>;
   lectureRailHovered: boolean;
   todayTerm: TermId;
-  examEntry: { key: string; term: TermId; request: number } | null;
-  openExam: (key: string, term: string) => void;
   retainedLecture: CourseEntry | null;
   active: boolean;
   assignmentsRequest?: number;
@@ -105,8 +101,6 @@ export function LectureWorkspacePage({
     <LectureDesk
       railHovered={lectureRailHovered}
       term={todayTerm}
-      examEntry={examEntry}
-      selectExam={openExam}
       entry={
         retainedLecture &&
         data.courses.some((c) => c.id === retainedLecture.courseId)

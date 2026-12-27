@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
-import { CalendarDays, Files, Globe } from "lucide-react";
+import { CalendarDays, Files, FileText, Globe } from "lucide-react";
+import { PlaceButton } from "../../components/courses/PlaceButton";
 import { TitleRow } from "../../components/TitleRow";
 import { Button, Tooltip } from "../../components/ui";
 import { t } from "../../i18n";
@@ -68,23 +69,22 @@ export function LmsHeader({
           </span>
         )}
         {lmsPage && (
-          <button
-            type="button"
-            className="lmsRefresh"
-            aria-pressed={selected === `official:${lmsPage}`}
-            onClick={() =>
+          <PlaceButton
+            icon={Globe}
+            label="LMS"
+            title={t("courses.openLms")}
+            pressed={selected === `official:${lmsPage}`}
+            open={() =>
               openPage({ site: "science-lms", url: lmsPage }, course.title)
             }
-          >
-            <Globe size={14} strokeWidth={1.75} aria-hidden /> LMS
-          </button>
+          />
         )}
         {syllabus && (
-          <button
-            type="button"
-            className="lmsRefresh"
-            aria-pressed={selected === "syllabus"}
-            onClick={() =>
+          <PlaceButton
+            icon={FileText}
+            label={t("common.syllabus")}
+            pressed={selected === "syllabus"}
+            open={() =>
               open({
                 id: "syllabus",
                 title: t("common.syllabus"),
@@ -92,29 +92,23 @@ export function LmsHeader({
                 url: syllabus,
               })
             }
-          >
-            <LmsIcon name="doc" size={14} /> {t("common.syllabus")}
-          </button>
+          />
         )}
         {alignDates && (
-          // The desktop has room for the words; the phones show the
-          // calendar alone.
-          <button
-            type="button"
-            className="lmsRefresh"
-            aria-pressed={aligning}
-            onClick={alignDates}
-          >
-            <CalendarDays size={14} strokeWidth={1.75} aria-hidden />{" "}
-            {t("lessonDates.title")}
-          </button>
+          <PlaceButton
+            icon={CalendarDays}
+            label={t("lessonDates.title")}
+            pressed={aligning}
+            open={alignDates}
+          />
         )}
         {openPastExams && (
-          <button type="button" className="lmsRefresh" onClick={openPastExams}>
-            {/* The sidebar's past-exams icon and name. */}
-            <Files size={14} strokeWidth={1.75} aria-hidden />{" "}
-            {t("examShare.title")}
-          </button>
+          <PlaceButton
+            icon={Files}
+            label={t("examShare.title")}
+            title={t("examShare.openCourse")}
+            open={openPastExams}
+          />
         )}
         {restoreTimetable && (
           <button

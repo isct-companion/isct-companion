@@ -20,6 +20,7 @@ import {
   type MountedApp,
 } from "@tests/harness";
 import { paths } from "@app/app/routes";
+import type { ExamView } from "@app/generated/persistence";
 import { addCivilDays, tokyoDate } from "@app/lib/civil-date";
 import type { Assignment, Course, TaskView, Workspace } from "@app/lib/model";
 
@@ -559,5 +560,120 @@ describe("the lecture desk", () => {
     await until(() =>
       expect(window.location.hash).toContain(paths.lectures("later", "a1")),
     );
+  }, 20_000);
+
+  it("opens the work due on a lecture from its row, keeping the lectures listed", async () => {
+    const tasks = lectureTasks();
+    tasks.nearestByCourse = { later: "a1" };
+    tasks.deadlines = {
+      a1: {
+        at: "2026-10-08T15:00:00Z",
+        state: "remaining",
+        units: [{ unit: "days", count: 2 }],
+        countdownTone: "soon",
+        nextChangeAt: null,
+      },
+    };
+    const mounted = await mountApp(
+      {
+        workspace: lectureWorkspace(),
+        queries: { ...shellQueries, taskView: tasks },
+        handle: nativeNoise,
+      },
+      { route: paths.lectures() },
+    );
+    app = mounted;
+    await readyLectureRows(mounted.host);
+    await click(
+      await required(
+        () => mounted.host.querySelector<HTMLElement>(".lectureRowDue"),
+        "the work due on a lecture",
+      ),
+    );
+    await until(() =>
+      expect(window.location.hash).toContain(paths.lectures("later", "a1")),
+    );
+    expect(lectureRows(mounted.host)).toHaveLength(3);
+    expect(
+      mounted.host.querySelector('.lectureRowMain[aria-current="true"]')
+        ?.textContent,
+    ).toContain("Course later");
+  }, 20_000);
+});
+
+describe("exams", () => {
+  it("opens an exam beside past exams, and leads on to its course and back", async () => {
+    const schedule = {
+      date: "2026-11-30",
+      startTime: "10:45",
+      endTime: "12:25",
+      room: "",
+    };
+    const exam: ExamView = {
+      ...schedule,
+      id: "e1",
+      key: "e1",
+      kind: "exam",
+      origin: "session",
+      term: TERM,
+      courseId: "later",
+      autoLinked: false,
+      code: "LATER",
+      title: "Final of later",
+      periods: [3, 4],
+      roomLabel: "",
+      color: "#556b8d",
+      status: "scheduled",
+      source: schedule,
+      edited: false,
+    };
+    const mounted = await mountApp(
+      {
+        workspace: lectureWorkspace(),
+        queries: {
+          ...shellQueries,
+          lectureList: (_query, core) => ({
+            ...lectureListFor(core.workspace),
+            exams: [exam],
+            examGroups: { upcomingKeys: ["e1"], classKeys: [], endedKeys: [] },
+          }),
+          taskView: lectureTasks(),
+        },
+        handle: nativeNoise,
+      },
+      { route: paths.exam("e1", TERM) },
+    );
+    app = mounted;
+    const { host } = mounted;
+    const details = await required(
+      () =>
+        [...host.querySelectorAll<HTMLElement>(".myExamDetails")].find((pane) =>
+          pane.textContent?.includes("Final of later"),
+        ),
+      "the exam the address names",
+    );
+    expect(host.querySelector(".rail .active")?.textContent).toBe("Exams");
+    const shownView = () =>
+      [...host.querySelectorAll<HTMLElement>(".pastExams")].find(
+        (view) => view.dataset.active !== undefined,
+      )!;
+    expect(shownView().contains(details)).toBe(true);
+
+    await click(buttonByText(details, "Lectures"));
+    await until(() =>
+      expect(window.location.hash).toContain(paths.lectures("later")),
+    );
+    // Lectures lists lectures and assignments; exams are the other page's.
+    await readyLectureRows(host);
+    expect(
+      [...host.querySelectorAll(".lectureMode button")].map(
+        (button) => button.textContent,
+      ),
+    ).toEqual(["Lectures", "Assignments"]);
+    // Back on Exams the same exam is still open; the switch shows past exams.
+    await click(buttonByText(host.querySelector(".rail")!, "Exams"));
+    await until(() => expect(shownView().contains(details)).toBe(true));
+    await click(buttonByText(shownView(), "Past exams"));
+    await until(() => expect(shownView().contains(details)).toBe(false));
   }, 20_000);
 });

@@ -2335,6 +2335,11 @@ fieldset.sheetCol {
 .coursesSide > .courseFinder {
   flex: 1;
 }
+/* The panel rises in; clipped here, it cannot flash the pane's scrollbar. */
+.coursesLeft,
+.coursesSide {
+  overflow: clip;
+}
 .coursesSidePanel {
   position: absolute;
   inset: 0;
@@ -3165,6 +3170,21 @@ textarea.codeArea {
 .titleRow .titleRowSpacer {
   flex: 1;
 }
+/* Where else the row's course or exam opens (PlaceButton): quiet beside its
+   name, in the accent while what it opens is on screen. */
+.titleRow .uiButton.placeButton {
+  flex: 0 0 auto;
+  color: var(--muted);
+  font-size: calc(var(--type-note-size) * var(--text));
+  font-weight: 500;
+}
+.titleRow .uiButton.placeButton:hover {
+  color: var(--ink);
+}
+.titleRow .uiButton.placeButton[aria-pressed="true"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
 .titlebarNav {
   flex: 0 0 auto;
   display: flex;
@@ -3276,7 +3296,9 @@ textarea.codeArea {
   flex-wrap: nowrap;
   align-items: center;
   min-height: var(--titlebar);
-  padding: 0 var(--space-3);
+  /* Not the end: under the window buttons the title row leaves them room. */
+  padding-block: 0;
+  padding-inline-start: var(--space-3);
   border-bottom: 0;
   background: transparent;
 }

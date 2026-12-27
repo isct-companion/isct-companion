@@ -4,6 +4,7 @@ import {
   useEffectEvent,
   useRef,
   useState,
+  type ReactNode,
 } from "react";
 import { TitleRow } from "../../components/TitleRow";
 import { Globe, LoaderCircle } from "lucide-react";
@@ -41,6 +42,7 @@ import {
   roleName,
   subjectLabel,
   useReload,
+  Workspace,
   type Call,
 } from "./ExamList";
 
@@ -96,10 +98,13 @@ const documentTitle = (document: ExamDocument) =>
 export function PastExams({
   active,
   courseId,
+  viewSwitch,
 }: {
   active: boolean;
   /** A course to open its subject for, once, when the page is shown. */
   courseId?: string;
+  /** The switch to the person's own exams, at the head of the list. */
+  viewSwitch: ReactNode;
 }) {
   const { call, inFlight } = useExamShare();
   const [account, setAccount] = useState<ExamAccount>();
@@ -340,24 +345,29 @@ export function PastExams({
       <span>{t("examShare.openOnWeb")}</span>
     </ExternalLink>
   );
-  const chrome = account && {
+  const chrome = {
     head: (
       <>
         <TitleRow nav className="examTitleRow">
-          <h1>{t("examShare.title")}</h1>
+          <h1>{t("common.exams")}</h1>
           <span className="titleRowSpacer" />
           {siteLink}
         </TitleRow>
-        <SegmentedControl
-          className="examTabs"
-          value={tab}
-          onChange={switchTab}
-          data={tabs.map((value) => ({
-            value,
-            label: t(`examShare.${value}`),
-          }))}
-        />
-        {!upload &&
+        {viewSwitch}
+        {connected && (
+          <SegmentedControl
+            size="xs"
+            className="examTabs"
+            value={tab}
+            onChange={switchTab}
+            data={tabs.map((value) => ({
+              value,
+              label: t(`examShare.${value}`),
+            }))}
+          />
+        )}
+        {connected &&
+          !upload &&
           (uploadRunning ? (
             <UploadProgress status={account.upload} cancel={cancelUpload} />
           ) : (
@@ -369,7 +379,9 @@ export function PastExams({
           ))}
       </>
     ),
-    foot: (
+    foot: !connected ? (
+      <footer className="examFooter">{partner}</footer>
+    ) : (
       <footer className="examFooter">
         {partner}
         <Menu position="top-start">
@@ -417,26 +429,23 @@ export function PastExams({
   };
   return (
     <section className="page pastExams" data-active={active || undefined}>
-      {!connected && (
-        <TitleRow nav className="pastExamsTitle">
-          <h1>{t("examShare.title")}</h1>
-          <span className="titleRowSpacer" />
-          {partner}
-          {siteLink}
-        </TitleRow>
-      )}
-      <ExamChrome.Provider value={connected ? chrome || null : null}>
+      <ExamChrome.Provider value={chrome}>
         {!connected ? (
-          <AccountGate
-            account={account}
-            site={site}
-            pending={
-              pending === "disconnect" || pending === "deleteAccount"
-                ? undefined
-                : pending
-            }
-            run={(action) => void accountAction(action)}
-          />
+          <Workspace>
+            <div className="examPane">
+              <AccountGate
+                account={account}
+                site={site}
+                pending={
+                  pending === "disconnect" || pending === "deleteAccount"
+                    ? undefined
+                    : pending
+                }
+                run={(action) => void accountAction(action)}
+              />
+            </div>
+            {null}
+          </Workspace>
         ) : tab === "browse" ? (
           <BrowseList
             {...shared}

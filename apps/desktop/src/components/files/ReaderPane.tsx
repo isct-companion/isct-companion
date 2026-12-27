@@ -8,6 +8,11 @@ import { Tooltip } from "../ui";
 
 const ToolsHost = createContext<HTMLElement | null>(null);
 
+/** A page opened by its bare address is named by its site: the address itself
+ * stands in the bar below. */
+const siteName = (title: string) =>
+  /^https?:\/\/([^/?#]+)/i.exec(title)?.[1] ?? title;
+
 /** The title row names the document; its tools share one bar below it,
  * and the reader under that owns scrolling. */
 export function ReaderPane({
@@ -30,7 +35,7 @@ export function ReaderPane({
       <TitleRow className="workspaceToolPanel lmsReaderTools">
         {titleStart}
         <span className="lmsReaderTitle" title={title}>
-          {title}
+          {siteName(title)}
         </span>
         <Tooltip label={t("common.close")}>
           <button

@@ -25,11 +25,19 @@
 .lectureRow::before { content: ""; position: absolute; left: 3px; top: 10px; bottom: 10px; width: 3px; border-radius: 999px; background: var(--course, var(--muted)); opacity: .55; }
 .lectureRow:hover { background: var(--surface-2); }
 .lectureRow.selected { background: var(--surface-3); }
+/* The selected row's fill is the quiet chip's own. */
+.lectureRow.selected .dueChip.normal { background: var(--surface); }
 .lectureRow.selected::before, .lectureRow.now::before { opacity: 1; }
 .lectureRow b { grid-column: 1; overflow: hidden; font-size: calc(var(--type-row-size) * var(--text)); font-weight: 500; line-height: 1.35; text-overflow: ellipsis; white-space: nowrap; }
 .lectureRow small { grid-column: 1; overflow: hidden; color: var(--muted); font-size: calc(var(--type-block-size) * var(--text)); font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap; }
 .lectureRow.now small { color: var(--accent); font-weight: 500; }
-.lectureRow .dueChip { grid-column: 2; grid-row: 1 / span 2; }
+.lectureRow > .dueChip { grid-column: 2; grid-row: 1 / span 2; }
+/* A lecture's row opens the lecture; the work due on it is its own button
+   above the row's, which reaches every edge. */
+.lectureRowMain { display: grid; min-width: 0; padding: 0; border: 0; background: none; color: inherit; text-align: left; cursor: default; }
+.lectureRowMain::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
+.lectureRowDue { position: relative; z-index: 1; padding: var(--space-3) 0; border: 0; background: none; cursor: default; }
+.lectureRowDue:hover .dueChip { box-shadow: 0 0 0 1px currentColor; }
 .lectureRow.hidden { cursor: default; }
 .lectureRow.done { background: color-mix(in srgb, var(--ok-soft) 70%, transparent); }
 .lectureRow.missed { background: color-mix(in srgb, var(--danger-soft) 70%, transparent); }
@@ -39,10 +47,10 @@
 .lectureRow.hidden b { color: var(--muted); }
 .lectureRow.hidden .textButton { grid-column: 2; grid-row: 1 / span 2; }
 .lectureContent { flex: 1; min-width: 0; min-height: 0; overflow: hidden; contain: layout paint; }
-.lectureSlot { height: 100%; }
-/* A course or exam chosen here: only its pane enters (styles.css paneEnter,
+.lectureCourseContent, .lectureSlot { height: 100%; }
+/* A course chosen here, or an exam on its page: only its pane enters (styles.css paneEnter,
    a plain fade under Reduce Motion); the list and the page stay still. */
-.lectureSlot.entering, .lectureExamDetails.entering { animation: paneEnter var(--motion-duration-slow) var(--motion-easing-emphasized); }
+.lectureSlot.entering, .myExamDetails.entering { animation: paneEnter var(--motion-duration-slow) var(--motion-easing-emphasized); }
 .lectureSlot[hidden] { display: none; }
 
 /* Keep the same list mounted while the panel takes zero layout space. It
