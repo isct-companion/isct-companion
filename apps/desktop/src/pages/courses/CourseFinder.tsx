@@ -21,7 +21,6 @@ import {
   BorrowedCatalog,
 } from "./FinderParts";
 import { FinderFooter, FinderHeader, FinderResultList } from "./FinderSections";
-import { termQuarter } from "../../lib/academic";
 
 /**
  * Browser-address-bar style course search: type, pick a suggestion, conditions become
@@ -35,6 +34,9 @@ export function CourseFinder({
   activate,
   finder,
   years = [],
+  targetYear,
+  setTargetYear,
+  targetTerm,
   add,
   manual,
   summary,
@@ -49,6 +51,11 @@ export function CourseFinder({
   finder: Finder;
   /** The years of study an add can go to; the one on screen when empty. */
   years?: number[];
+  /** The year an add goes to, lifted so the syllabus panel shares it. */
+  targetYear: number;
+  setTargetYear: (year: number) => void;
+  /** The quarter of `targetYear` matching the quarter on screen. */
+  targetTerm: TermId;
   /** Plans the rows in `termId`: the quarter on screen, or that quarter of
    * another year. */
   add: (rows: FinderRowView[], termId: TermId) => Promise<unknown>;
@@ -65,13 +72,7 @@ export function CourseFinder({
   // No suggestion is picked until the arrow keys pick one: Enter then
   // searches what was typed, whatever the list shows.
   const [active, setActive] = useState(-1);
-  // The year an add goes to; the clashes shown are still the year on screen's.
-  // Another year on screen starts from that year again.
-  const [target, setTarget] = useState({ shown: year, year });
-  const targetYear = target.shown === year ? target.year : year;
-  const setTargetYear = (item: number) =>
-    setTarget({ shown: year, year: item });
-  const targetTerm = `${targetYear}-${termQuarter(term)}` as TermId;
+  // The clashes shown are still the year on screen's.
   const selection = useFinderSelection(finder, year, (rows) =>
     add(rows, targetTerm),
   );

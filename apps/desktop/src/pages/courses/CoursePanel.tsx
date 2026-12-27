@@ -514,6 +514,7 @@ export function OfferingPanel({
   readOnly,
   waiting,
   blocked,
+  addTitle,
   close,
   add,
 }: {
@@ -526,6 +527,8 @@ export function OfferingPanel({
   waiting: boolean;
   /** Why it is not added, as the search says. */
   blocked?: string;
+  /** Tooltip for Add when it adds to another year. */
+  addTitle?: string;
   close: () => void;
   add: () => void;
 }) {
@@ -553,6 +556,7 @@ export function OfferingPanel({
             )}
             <Button
               disabled={placed || waiting || Boolean(blocked)}
+              title={addTitle}
               onClick={add}
             >
               {placed ? t("courses.onTimetable") : t("common.add")}

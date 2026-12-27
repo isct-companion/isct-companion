@@ -1288,7 +1288,10 @@ describe("course eligibility", () => {
       eligibility,
     };
     app = await mountPlanner({
-      handle: finderHandler(options),
+      handle: (command, args, core) =>
+        command === "year_plan"
+          ? emptyYearPlan(core, { years: [2026, 2027] })
+          : finderHandler(options)(command, args, core),
       apply: applySettings,
     });
     const { host, core } = app;
@@ -1405,9 +1408,25 @@ describe("course eligibility", () => {
     options.standings = {};
     await typeInto(input, "theories");
     await settled(() => expect(panelAdd().disabled).toBe(false));
+    expect(panelAdd().title).toBe("");
+    await click(
+      await required(
+        () => buttonByText(host, "Add to 2026"),
+        "the target year menu",
+      ),
+    );
+    await click(await required(() => menuItem("2027"), "2027 target year"));
+    const footerAdd = () =>
+      host.querySelector<HTMLButtonElement>(".finderFoot .primary")!;
+    await settled(() => {
+      expect(footerAdd().title).not.toBe("");
+      expect(panelAdd().title).toBe(footerAdd().title);
+    });
     await click(panelAdd());
     await settled(() =>
       expect(recordedEdit(core, "add")).toMatchObject({
+        termId: "2027-3Q",
+        pickedIn: 2026,
         offerings: [{ id: eligible.id }],
       }),
     );

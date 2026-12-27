@@ -133,6 +133,20 @@ export function CoursePlanningPage({
   );
   const currentTerm = workspaceView.currentTerm;
   const courseTerm = courseViewTerm ?? workspaceView.coursesTerm;
+  const courseYear = termYear(courseTerm);
+  // The year an add goes to, shared by the search and the syllabus panel.
+  // Another year on screen, or another search, starts from the year on screen.
+  const [target, setTarget] = useState({
+    session: finderSession,
+    shown: courseYear,
+    year: courseYear,
+  });
+  if (target.session !== finderSession || target.shown !== courseYear)
+    setTarget({ session: finderSession, shown: courseYear, year: courseYear });
+  const targetYear = target.year;
+  const setTargetYear = (year: number) =>
+    setTarget((current) => ({ ...current, year }));
+  const targetTerm = `${targetYear}-${termQuarter(courseTerm)}` as TermId;
   const finderTermCourses = workspaceView.courses;
   const yearPlan = useYearPlan(courseTerm, active);
   // A block and its menus come from two reads: its state from the quarter's,
@@ -265,6 +279,9 @@ export function CoursePlanningPage({
             activeId={offeringPanel?.course.id}
             readOnly={readOnly}
             years={year?.years}
+            targetYear={targetYear}
+            setTargetYear={setTargetYear}
+            targetTerm={targetTerm}
             add={plan.add}
             manual={
               readOnly
@@ -283,10 +300,15 @@ export function CoursePlanningPage({
               readOnly={readOnly}
               waiting={!opened}
               blocked={offeringBlocked}
+              addTitle={
+                targetYear !== courseYear
+                  ? t("courses.finder.otherYearNote", { year: courseYear })
+                  : undefined
+              }
               close={() => setOfferingPanel(null)}
               add={() => {
                 if (!opened?.row || offeringBlocked) return;
-                void plan.add([opened.row]).catch(notify.error);
+                void plan.add([opened.row], targetTerm).catch(notify.error);
               }}
             />
           )
