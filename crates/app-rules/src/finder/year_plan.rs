@@ -9,7 +9,7 @@ use crate::finder::catalog::FinderCatalog;
 use crate::finder::clash::{FinderClash, Timetable};
 use crate::finder::contracts::FinderRowView;
 use crate::finder::personal::{meet_together, recommendation, weekly, FinderPersonal};
-use crate::finder::subject_plan::sets_aside;
+use crate::finder::subject_plan::{sets_aside, MoveCheck};
 use crate::finder::Recommendation;
 use crate::merge::catalog::catalog_plan_terms;
 use crate::rooms::Rooms;
@@ -28,7 +28,7 @@ use crate::workspace::study_profile::{
     catalog_course_eligibility, CourseEligibilityStatus, PlannedTerm,
 };
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 #[cfg(feature = "ts")]
@@ -578,21 +578,26 @@ fn moves(
             continue;
         }
         let offering = catalog.offering(offering_id).map(|c| c.course.as_ref());
+        // A class the catalog no longer lists (its year's own syllabus came
+        // out without it) keeps its code and credits on the plan: the moves
+        // are checked by those, and the subject's other classes are still the
+        // way out.
+        let class = offering.cloned().unwrap_or_else(|| {
+            let course = visible_by_id(workspace, "courses", course_id);
+            json!({
+                "id": offering_id,
+                "code": course.map_or("", |course| text(course, "code")),
+                "credits": course.map(|course| &course["creditSplit"]),
+            })
+        });
         let (draft_term, quarter) = (draft.term_id, draft.term.quarter);
         let targets = tables
             .iter()
             .zip(&first_quarters)
-            // A year that plans the class already keeps its own draft
-            // there (`move_refusal`).
-            .filter(|((year, _), _)| {
-                !rows
-                    .of_year(**year)
-                    .any(|other| other.offering == draft.offering)
-            })
-            .map(|((year, table), own)| (format!("{year}-{quarter}Q"), table, own))
+            .map(|((to_year, table), own)| (to_year, format!("{to_year}-{quarter}Q"), table, own))
             // Quarters already over are not planned any more.
-            .filter(|(target, _, _)| today.is_empty() || target.as_str() >= today)
-            .filter(|(target, _, _)| {
+            .filter(|(_, target, _, _)| today.is_empty() || target.as_str() >= today)
+            .filter(|(_, target, _, _)| {
                 offering.is_none_or(|offering| {
                     let planned = eligibility
                         .entry(target.clone())
@@ -600,7 +605,12 @@ fn moves(
                     planned.eligibility(offering).status != CourseEligibilityStatus::Ineligible
                 })
             })
-            .map(|(term_id, table, own)| {
+            .filter(|(to_year, _, _, _)| {
+                MoveCheck::new(workspace, &rows, &catalog.subjects, (course_id, year), **to_year)
+                    .refusal(&class)
+                    .is_none()
+            })
+            .map(|(_, term_id, table, own)| {
                 let clashes = offering.map(|offering| {
                     let mut found = table.clashes(offering);
                     for clash in &mut found {
@@ -611,19 +621,21 @@ fn moves(
                 MoveTarget { term_id, clashes }
             })
             .collect();
-        // A class the catalog no longer lists (its year's own syllabus came
-        // out without it) keeps its code on the plan: the subject's other
-        // classes are still the way out.
-        let code = offering
-            .or(visible_by_id(workspace, "courses", course_id))
-            .map_or("", |course| text(course, "code"));
         moves.insert(
             course_id.to_owned(),
             PlanMove {
                 draft_term: draft_term.to_owned(),
                 offering_id: offering_id.to_owned(),
                 targets,
-                classes: other_classes(catalog, personal, course_id, code, offering_id),
+                classes: other_classes(
+                    workspace,
+                    &rows,
+                    catalog,
+                    personal,
+                    (course_id, year),
+                    text(&class, "code"),
+                    offering_id,
+                ),
             },
         );
     }
@@ -687,23 +699,34 @@ fn member(
     }
 }
 
-/// The other classes of a draft's course a person may take, fewest clashes
-/// first. The class it would replace leaves the timetable, so it is no clash.
+/// The other classes of a draft's course a person may take and move onto,
+/// fewest clashes first. The class it would replace leaves the timetable, so
+/// it is no clash.
 fn other_classes(
+    workspace: &Value,
+    rows: &PlanRows<'_>,
     catalog: &FinderCatalog,
     personal: &FinderPersonal,
-    course_id: &str,
+    (course_id, year): (&str, i32),
     code: &str,
     offering: &str,
 ) -> Vec<FinderRowView> {
     if code.is_empty() {
         return Vec::new();
     }
+    let candidates: Vec<_> = catalog
+        .classes(code)
+        .into_iter()
+        .filter(|class| text(&class.course, "id") != offering)
+        .collect();
+    if candidates.is_empty() {
+        return Vec::new();
+    }
+    let check = MoveCheck::new(workspace, rows, &catalog.subjects, (course_id, year), year);
     let mut classes = personal.allowed_rows(
-        catalog
-            .classes(code)
+        candidates
             .into_iter()
-            .filter(|class| text(&class.course, "id") != offering),
+            .filter(|class| check.refusal(&class.course).is_none()),
     );
     for row in &mut classes {
         row.clashes

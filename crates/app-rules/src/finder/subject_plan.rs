@@ -158,7 +158,64 @@ pub fn add_refusal(
     term: &str,
     offerings: &[Value],
 ) -> Result<Option<String>, RuleError> {
-    refusal(workspace, subjects, term, offerings, None)
+    let year = Term::parse(term)?.year;
+    let rows = plan_rows(workspace);
+    let plans = SubjectPlans::new(workspace, subjects, year, None);
+    Ok(offerings_refusal(&rows, subjects, &plans, year, offerings))
+}
+
+/// Checks moves of one draft into one destination year, keeping its
+/// `SubjectPlans` so several classes or drafts reuse them.
+pub(crate) struct MoveCheck<'a> {
+    rows: &'a PlanRows<'a>,
+    subjects: &'a SubjectIndex,
+    plans: SubjectPlans,
+    leaving: (&'a str, i32),
+    to: i32,
+}
+
+impl<'a> MoveCheck<'a> {
+    pub(crate) fn new(
+        workspace: &'a Value,
+        rows: &'a PlanRows<'a>,
+        subjects: &'a SubjectIndex,
+        (course_id, from): (&'a str, i32),
+        to: i32,
+    ) -> Self {
+        let leaving = (course_id, from);
+        Self {
+            rows,
+            subjects,
+            plans: SubjectPlans::new(workspace, subjects, to, Some(leaving)),
+            leaving,
+            to,
+        }
+    }
+
+    pub(crate) fn refusal(&self, offering: &Value) -> Option<String> {
+        let (course_id, from) = self.leaving;
+        let planned_there = self.rows.of_year(self.to).any(|draft| {
+            let moved = draft.course_id == course_id && from == self.to;
+            !moved
+                && draft
+                    .offering
+                    .is_some_and(|id| offering["id"] == id.as_str())
+        });
+        if planned_there {
+            let code = text(offering, "code");
+            return Some(format!(
+                "{code} is planned in {} already: change or remove that draft instead.",
+                self.to
+            ));
+        }
+        offerings_refusal(
+            self.rows,
+            self.subjects,
+            &self.plans,
+            self.to,
+            std::slice::from_ref(offering),
+        )
+    }
 }
 
 /// Why the draft of `course_id` in the year of `from_term` does not become
@@ -180,32 +237,16 @@ pub fn move_refusal(
     let from = Term::parse(from_term)?.year;
     let to = Term::parse(to_term)?.year;
     let rows = plan_rows(workspace);
-    let planned_there = rows.of_year(to).any(|draft| {
-        let moved = draft.course_id == course_id && from == to;
-        !moved
-            && draft
-                .offering
-                .is_some_and(|id| offering["id"] == id.as_str())
-    });
-    if planned_there {
-        let code = text(offering, "code");
-        return Ok(Some(format!(
-            "{code} is planned in {to} already: change or remove that draft instead."
-        )));
-    }
-    let offerings = std::slice::from_ref(offering);
-    refusal(workspace, subjects, to_term, offerings, Some((course_id, from)))
+    Ok(MoveCheck::new(workspace, &rows, subjects, (course_id, from), to).refusal(offering))
 }
 
-fn refusal(
-    workspace: &Value,
+fn offerings_refusal(
+    rows: &PlanRows<'_>,
     subjects: &SubjectIndex,
-    term: &str,
+    plans: &SubjectPlans,
+    year: i32,
     offerings: &[Value],
-    leaving: Option<(&str, i32)>,
-) -> Result<Option<String>, RuleError> {
-    let year = Term::parse(term)?.year;
-    let rows = plan_rows(workspace);
+) -> Option<String> {
     let in_year = |offering: &Value| {
         rows.of_year(year).any(|draft| {
             draft
@@ -213,7 +254,6 @@ fn refusal(
                 .is_some_and(|id| offering["id"] == id.as_str())
         })
     };
-    let plans = SubjectPlans::new(workspace, subjects, year, leaving);
     let mut classes = HashMap::new();
     for offering in offerings.iter().filter(|offering| !in_year(offering)) {
         let code = text(offering, "code");
@@ -231,17 +271,17 @@ fn refusal(
             None => None,
         };
         if refusal.is_some() {
-            return Ok(refusal);
+            return refusal;
         }
         for subject in own {
             if let Some(other) = classes.insert(subject, code) {
-                return Ok(Some(format!(
+                return Some(format!(
                     "{other} and {code} are classes of one course: plan one of them."
-                )));
+                ));
             }
         }
     }
-    Ok(None)
+    None
 }
 
 /// The other classes of `course_id`'s subject chosen in `year`, by course

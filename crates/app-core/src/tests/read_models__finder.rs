@@ -1369,7 +1369,7 @@ fn a_clash_lists_its_ways_out_and_says_when_no_class_helps() {
     let title = offerings[2]["title"]["en"].as_str().unwrap();
     // Each draft can go to its quarter of every other year of study, here up
     // to two past its own when the admission year is unknown, none that is
-    // over by today, and none that plans the same class.
+    // over by today, and none that `move_refusal` refuses.
     let target = |line: &String| line.split(['→', ' ']).nth(2).unwrap().to_owned();
     assert_eq!(
         moving,
@@ -1377,9 +1377,8 @@ fn a_clash_lists_its_ways_out_and_says_when_no_class_helps() {
             // Monday 1–2 in 2027-1Q holds TSE.A202.
             format!("202600001 2026-1Q→2027-1Q 2027-1Q {title}"),
             "202600001 2026-1Q→2028-1Q ".to_owned(),
-            // Not to 2027, which plans it already: that draft keeps its own
-            // state (`move_refusal`).
-            "202600003 2026-1Q→2028-1Q ".to_owned(),
+            // 202600003 is planned in 2027-1Q already, so `move_refusal`
+            // refuses moving it to 2027 or 2028.
             "202600004 2026-2Q→2027-2Q ".to_owned(),
             "202600004 2026-2Q→2028-2Q ".to_owned(),
             "202600005 2026-2Q→2027-2Q ".to_owned(),
@@ -1389,6 +1388,56 @@ fn a_clash_lists_its_ways_out_and_says_when_no_class_helps() {
         .filter(|line| target(line) >= today)
         .collect::<Vec<_>>()
     );
+    // A listed destination really goes through the edit, and a candidate
+    // whose subject has another class chosen in a later year lists neither
+    // that year nor any other class or year `move_refusal` refuses.
+    let course_of = |offering: &str, term: &str| {
+        let workspace = service.read_back().unwrap().workspace;
+        let plans = workspace["planItems"].as_array().unwrap().clone();
+        let plan = plans.iter().find(|row| {
+            row["offeringId"] == offering && row["termId"] == term && row["deletedAt"].is_null()
+        });
+        plan.unwrap()["courseId"].as_str().unwrap().to_owned()
+    };
+    let listed = moves
+        .values()
+        .find(|row| row.offering_id == "202600004")
+        .unwrap();
+    let to = listed.targets[0].term_id.clone();
+    mutate(
+        &service,
+        WorkspaceIntent::EditPlan {
+            edit: crate::workspace::PlanEdit::Replace {
+                course_id: course_of("202600004", "2026-2Q"),
+                term_id: listed.draft_term.clone(),
+                offering_id: listed.offering_id.clone(),
+                to_term_id: to,
+            },
+        },
+    );
+    mutate(&service, WorkspaceIntent::UndoPlanEdit { step: None });
+    mutate(
+        &service,
+        WorkspaceIntent::EditPlan {
+            edit: crate::workspace::PlanEdit::Mark {
+                course_id: course_of("202600001", "2026-1Q"),
+                term_id: "2026-1Q".into(),
+                state: PlanState::Candidate,
+                sets_aside: None,
+            },
+        },
+    );
+    mutate(&service, add_rows("2027-1Q", &offerings[1..2]));
+    let refused_moves = cache.year_choices(&store, request()).unwrap().moves;
+    let candidate_move = refused_moves
+        .values()
+        .find(|row| row.offering_id == "202600001")
+        .unwrap();
+    assert!(candidate_move.targets.is_empty(), "{:?}", candidate_move.targets);
+    assert!(candidate_move.classes.is_empty(), "{:?}", candidate_move.classes);
+    // Restore the workspace for the candidate-clash check below.
+    mutate(&service, WorkspaceIntent::UndoPlanEdit { step: None });
+    mutate(&service, WorkspaceIntent::UndoPlanEdit { step: None });
 
     // A candidate stays on the timetable without being chosen: it makes no
     // clash and adds no credits, and a search names it as a candidate. A
@@ -1540,6 +1589,26 @@ fn a_trial_draft_is_checked_against_its_quarters_own_syllabus_and_adopted() {
     let classes = &moves[course("202600003")]["classes"];
     assert_eq!(classes.as_array().map(Vec::len), Some(1));
     assert_eq!(classes[0]["course"]["id"], "202700003");
+    // Gone from its year's own syllabus, it is still held to `move_refusal`:
+    // with another class of its subject chosen in a later year it stays put.
+    let gone_moves = || {
+        let choices = cache.year_choices(&store, request()).unwrap();
+        choices.moves[&course("202600003")].targets.len()
+    };
+    assert!(gone_moves() > 0);
+    mutate(
+        &service,
+        edit(PlanEdit::Mark {
+            course_id: course("202600003"),
+            term_id: "2027-1Q".into(),
+            state: PlanState::Candidate,
+            sets_aside: None,
+        }),
+    );
+    mutate(&service, add_rows("2028-1Q", &[own("202700003", "TSE.A203-02", (3, [3, 4]))]));
+    assert_eq!(gone_moves(), 0);
+    mutate(&service, WorkspaceIntent::UndoPlanEdit { step: None });
+    mutate(&service, WorkspaceIntent::UndoPlanEdit { step: None });
 
     let matched = course("202600001");
     mutate(
