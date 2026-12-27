@@ -9,35 +9,24 @@ import { useFinder } from "./useFinder";
 import { addBlock } from "./FinderParts";
 import type { FinderRowView } from "../../platform/finder-query";
 import { notify } from "../../components/notifications/notify";
-import { confirmAction } from "../../components/confirm";
 import { t } from "../../i18n";
 import { desktopBridge } from "../../platform/native";
 import type { CourseEntry } from "../../features/lms";
 import { Courses } from "./CoursesPage";
-import { useRef, useState } from "react";
-import type { QueryState } from "../../platform/view-query";
+import { useState } from "react";
 import type { workspaceActions } from "../../store/workspace";
 import { CourseFinder } from "./CourseFinder";
 import { AcademicSummary } from "./AcademicSummary";
-import { CoursePanel, OfferingPanel } from "./CoursePanel";
-import { ClashPanel } from "./ClashPanel";
+import { OfferingPanel } from "./CoursePanel";
+import { PlannerNotices } from "./PlannerNotices";
+import { PlannerSidePanel } from "./PlannerSidePanel";
 import { RequiredCoursesDialog } from "./RequiredCoursesDialog";
 import { PlanHistoryButtons } from "./PlanHistoryButtons";
-import { TrialNotice } from "./TrialNotice";
-import { Alert, ErrorBanner } from "../../components/ui";
-import {
-  PLAN_STATES,
-  usePlanActions,
-  useYearChoices,
-  useYearPlan,
-} from "./usePlan";
+import { usePlanActions, useYearChoices, useYearPlan } from "./usePlan";
+import { useDraftActions } from "./useDraftActions";
 import { DAYS as FINDER_DAYS } from "../../lib/course-query";
-import type { Block, BlockAction } from "../../components/timetable/timetable";
 import type { Course, TermId } from "../../lib/model";
-import type { PlanState, YearPlan } from "../../generated/persistence";
 import { courseEditors } from "../../store/course-editors";
-import { deleteOwnedCourse } from "./CourseEditors";
-import { Trash2 } from "lucide-react";
 import { useOpenHint } from "../../app/useOpenHint";
 import type { useCoursePlanningTerm } from "./useCoursePlanningTerm";
 import { useRecords, type ShellRecords } from "../../platform/records";
@@ -153,15 +142,6 @@ export function CoursePlanningPage({
     quarter.refreshing || !!yearPlan.refreshing,
   );
   const trials = year?.trials;
-  // Choosing a draft sets the other classes of its course chosen in the
-  // year aside (Core's `setsAside`). It waits for the year's plan as read
-  // now: not while it loads or refreshes, nor once it failed (retried from
-  // its notice).
-  const yearNow = useRef(yearPlan);
-  yearNow.current = yearPlan;
-  const readNow = ({ pending, error, value }: QueryState<YearPlan>) =>
-    pending || error ? undefined : value;
-  const canChoose = readNow(yearPlan) !== undefined;
   const pickFinderTime = (key: string, append = false, slot?: string) => {
     activateFinder();
     finder.toggleTime(key, append, slot);
@@ -192,13 +172,20 @@ export function CoursePlanningPage({
     ? view.placements[panelCourse.id]
     : undefined;
   const plan = usePlanActions(academicIntentOrThrow, courseTerm);
-  // Only a draft of the quarter on screen changes here; the school keeps its
-  // own courses.
-  const isDraft = (courseId: string) =>
-    !readOnly &&
-    view.term === courseTerm &&
-    view.placements[courseId]?.planState != null;
-  const panelDraft = panelCourse && isDraft(panelCourse.id);
+  const closePanel = (courseId: string) => () =>
+    setPanelCourseId((shown) => (shown === courseId ? null : shown));
+  const draftActions = useDraftActions({
+    view,
+    courses: data.courses,
+    courseTerm,
+    readOnly,
+    yearPlan,
+    plan,
+    closePanel,
+    clearPanel: () => setPanelCourseId(null),
+    academicIntentOrThrow,
+  });
+  const panelDraft = panelCourse && draftActions.isDraft(panelCourse.id);
   const choices = useYearChoices(courseTerm, active && !!panelDraft).value;
   const panelMove = panelCourse && choices?.moves[panelCourse.id];
   const addRequiredCourses = async (rows: FinderRowView[]) => {
@@ -207,121 +194,14 @@ export function CoursePlanningPage({
     setPanelCourseId(null);
     setClashesOpen(true);
   };
-  const closePanel = (courseId: string) => () =>
-    setPanelCourseId((shown) => (shown === courseId ? null : shown));
-  /** Only a draft leaves the plan here. */
-  const planRemoval = (courseId: string) =>
-    isDraft(courseId)
-      ? () => plan.remove(courseId, courseTerm, closePanel(courseId))
-      : undefined;
-  /** A course's right-click entries after its note's. The school's courses
-   * have none. Every course the person made can be deleted: a draft leaves
-   * the plan (with an Undo), a course made by hand is deleted once confirmed,
-   * as from its editor. A draft also says what it is, the timetable's names
-   * with the one it is now checked, and changes to another. */
-  const courseActions = (block: Block): BlockAction[] => {
-    const courseId = block.courseId ?? block.id;
-    if (block.kind !== "course" || readOnly) return [];
-    const placement = view.placements[courseId];
-    const course = data.courses.find((item) => item.id === courseId);
-    // A course made by hand goes whole, as its editor deletes it.
-    const remove =
-      course && placement?.owned
-        ? () => void deleteMade(course)
-        : planRemoval(courseId);
-    const section = t("courses.planState");
-    const states: BlockAction[] = isDraft(courseId)
-      ? PLAN_STATES.map(({ state, short }) => ({
-          label: t(short),
-          section,
-          current: state === placement?.planState,
-          disabled: state === "planned" && !canChoose,
-          run: () => void markDraft(courseId, block.title, state),
-        }))
-      : [];
-    return remove
-      ? [
-          ...states,
-          {
-            label: t("common.delete"),
-            icon: Trash2,
-            danger: true,
-            run: remove,
-          },
-        ]
-      : states;
+  const findOtherTimes = (course: Course) => {
+    // Class groups share the code without the "-NN" class suffix.
+    const key = course.code.replace(/-\d+$/, "") || course.title;
+    setPanelCourseId(null);
+    setClashesOpen(false);
+    finder.replace([key]);
+    activateFinder();
   };
-  /** Gives a draft a state. Chosen, it keeps the other classes of its
-   * course chosen in the year as candidates: the person confirms the ones
-   * the year's plan names now, and is asked again if they changed while
-   * asked. Core checks the same ones and does both in one step. */
-  const markDraft = async (
-    courseId: string,
-    title: string,
-    state: PlanState,
-  ) => {
-    if (state !== "planned") return plan.mark(courseId, title, state);
-    const asideNow = () => {
-      const year = readNow(yearNow.current);
-      return year && (year.setsAside[courseId] ?? []);
-    };
-    for (let ids = asideNow(); ids;) {
-      const names = ids
-        .map((id) => data.courses.find((item) => item.id === id)?.title ?? id)
-        .join(" / ");
-      if (
-        ids.length &&
-        !(await confirmAction(
-          t("courses.chooseInstead", { title, others: names }),
-          t("courses.chooseThisClass"),
-        ))
-      )
-        return;
-      const now = asideNow();
-      if (now?.join() === ids.join())
-        return plan.mark(courseId, title, state, { ids, names });
-      ids = now;
-    }
-    notify.info(t("courses.choiceWaits"));
-  };
-  /** Deletes a course made by hand, once the person confirms. */
-  const deleteMade = async (course: Course) => {
-    if (
-      !(await confirmAction(
-        t("courses.deleteTitleThisCannotBe", { title: course.title }),
-        t("common.delete"),
-      ))
-    )
-      return;
-    try {
-      await deleteOwnedCourse(academicIntentOrThrow, course);
-      closePanel(course.id)();
-    } catch (error) {
-      notify.error(error);
-    }
-  };
-  const showOnTimetable = async (course: Course, on: boolean) => {
-    if (
-      !on &&
-      view.placements[course.id]?.timetable?.kind === "lms" &&
-      !(await confirmAction(
-        t("courses.hideLmsTimetableTitle", { title: course.title }),
-        t("courses.hideLmsTimetable"),
-      ))
-    )
-      return;
-    try {
-      await academicIntentOrThrow({
-        kind: "setCourseOnTimetable",
-        courseId: course.id,
-        onTimetable: on,
-      });
-      setPanelCourseId(null);
-    } catch (error) {
-      notify.error(error);
-    }
-  };
-
   const copyEvents = (from: TermId, term: TermId) =>
     academicIntentOrThrow({
       kind: "copyEvents",
@@ -364,7 +244,7 @@ export function CoursePlanningPage({
     }
     openWeb(KYOMU_REGISTRATION);
   };
-  const timetablePage = (
+  return (
     <div className="quarterPage">
       {" "}
       <Courses
@@ -412,122 +292,35 @@ export function CoursePlanningPage({
           )
         }
         panel={
-          panelCourse ? (
-            <CoursePanel
-              key={panelCourse.id}
-              course={panelCourse}
+          (panelCourse || clashesOpen) && (
+            <PlannerSidePanel
+              panelCourse={panelCourse}
+              panelPlacement={panelPlacement}
+              clashesOpen={clashesOpen}
+              courseTerm={courseTerm}
               readOnly={readOnly}
-              close={() => setPanelCourseId(null)}
-              timetable={panelPlacement?.timetable}
-              term={courseTerm}
-              trial={trials?.[panelCourse.id]}
-              adoptTrial={
-                panelDraft
-                  ? (offering) => {
-                      const trial = trials?.[panelCourse.id];
-                      const done = closePanel(panelCourse.id);
-                      // Only a matching class is adopted as it is; one at a
-                      // new time is the person's own class change.
-                      if (trial?.check.kind === "matches")
-                        plan.adopt(
-                          [
-                            {
-                              courseId: panelCourse.id,
-                              offeringId: offering.id,
-                            },
-                          ],
-                          done,
-                        );
-                      else
-                        plan.changeClass(
-                          panelCourse.id,
-                          panelCourse.title,
-                          offering,
-                          trial?.termId,
-                          done,
-                        );
-                    }
-                  : undefined
+              trials={trials}
+              panelMove={panelMove}
+              conflicts={
+                panelCourse
+                  ? (planning?.conflicts ?? []).filter(
+                      (conflict) => conflict.courseId === panelCourse.id,
+                    )
+                  : []
               }
-              draft={
-                panelDraft && panelPlacement?.planState
-                  ? {
-                      move: panelMove,
-                      state: panelPlacement.planState,
-                      busy: plan.busy,
-                      changeClass: (course) =>
-                        panelMove &&
-                        plan.changeClass(
-                          panelCourse.id,
-                          panelCourse.title,
-                          course,
-                          panelMove.draftTerm,
-                        ),
-                      moveTo: (to) =>
-                        panelMove &&
-                        plan.moveTo(
-                          panelCourse.id,
-                          panelCourse.title,
-                          panelMove,
-                          to,
-                          closePanel(panelCourse.id),
-                        ),
-                      canChoose,
-                      mark: (state) =>
-                        void markDraft(
-                          panelCourse.id,
-                          panelCourse.title,
-                          state,
-                        ),
-                      remove: () =>
-                        plan.remove(
-                          panelCourse.id,
-                          courseTerm,
-                          closePanel(panelCourse.id),
-                        ),
-                    }
-                  : undefined
-              }
-              showOnTimetable={(on) => void showOnTimetable(panelCourse, on)}
-              edit={() =>
-                courseEditors.editCourse({
-                  course: panelCourse,
-                  term: courseTerm,
-                })
-              }
-              editIntensive={() => courseEditors.editIntensive(panelCourse.id)}
-              openWeb={(url) => openWeb(url)}
-              openPastExams={
-                openPastExams && (() => openPastExams(panelCourse.id))
-              }
-              openLecture={() =>
-                openLecture(panelCourse.id, { term: courseTerm })
-              }
-              conflicts={(planning?.conflicts ?? []).filter(
-                (conflict) => conflict.courseId === panelCourse.id,
-              )}
-              conflictRemoval={planRemoval}
+              plan={plan}
+              draftActions={draftActions}
+              closePanel={closePanel}
+              clearCourse={() => setPanelCourseId(null)}
               openCourse={(courseId) => setPanelCourseId(courseId)}
-              findOtherTimes={() => {
-                // Class groups share the code without the "-NN" class suffix.
-                const key =
-                  panelCourse.code.replace(/-\d+$/, "") || panelCourse.title;
-                setPanelCourseId(null);
-                setClashesOpen(false);
-                finder.replace([key]);
-                activateFinder();
-              }}
+              closeClashes={() => setClashesOpen(false)}
+              openWeb={openWeb}
+              openPastExams={openPastExams}
+              openLecture={(courseId) =>
+                openLecture(courseId, { term: courseTerm })
+              }
+              findOtherTimes={findOtherTimes}
             />
-          ) : (
-            clashesOpen && (
-              <ClashPanel
-                term={courseTerm}
-                readOnly={readOnly}
-                plan={plan}
-                close={() => setClashesOpen(false)}
-                openCourse={(courseId) => setPanelCourseId(courseId)}
-              />
-            )
           )
         }
         currentTerm={currentTerm}
@@ -569,28 +362,17 @@ export function CoursePlanningPage({
         intensiveActive={finder.keys.includes("集中")}
         addTerm={() => courseEditors.addTerm(true)}
         addRequired={() => setAddingRequired(true)}
-        courseActions={courseActions}
+        courseActions={draftActions.courseActions}
         trials={trials}
         notice={
-          <>
-            <TrialNotice
-              trials={trials}
-              busy={plan.busy}
-              adopt={readOnly ? undefined : (drafts) => plan.adopt(drafts)}
-            />
-            {yearPlan.error && (
-              <ErrorBanner onRetry={yearPlan.retry} className="plannerNotice">
-                {t("courses.yearPlanUnread", { reason: yearPlan.error })}
-              </ErrorBanner>
-            )}
-            {!!year?.unreadable.length && (
-              <Alert tone="warn" role="status" className="plannerNotice">
-                {t("courses.unreadablePlans", {
-                  count: year.unreadable.length,
-                })}
-              </Alert>
-            )}
-          </>
+          <PlannerNotices
+            trials={trials}
+            busy={plan.busy}
+            adopt={readOnly ? undefined : (drafts) => plan.adopt(drafts)}
+            yearPlanError={yearPlan.error}
+            retryYearPlan={yearPlan.retry}
+            unreadableCount={year?.unreadable.length ?? 0}
+          />
         }
         history={
           <PlanHistoryButtons active={active} mutate={academicIntentOrThrow} />
@@ -634,5 +416,4 @@ export function CoursePlanningPage({
       )}
     </div>
   );
-  return timetablePage;
 }
