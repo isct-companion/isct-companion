@@ -83,11 +83,11 @@ struct TimetableScreen: View {
                 .equatable()
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headerHeight = $0 }
                 pager
-                    .frame(maxHeight: .infinity, alignment: .top)
-                    .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
-                        gridHeight = size.height
-                        gridWidth = size.width
-                    }
+                    // The space the page gives, never the weeks' own size: they
+                    // are laid out from it, and measured by themselves would
+                    // hold whatever width they had when the window changes.
+                    .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading)
+                    .onGeometryChange(for: CGSize.self) { $0.size } action: { fit($0) }
                     // The whole frame takes the drag: while a turn glides, the
                     // week under the finger is a neighbour that takes no touches,
                     // and a swipe then must still reach the pan.
@@ -294,6 +294,17 @@ struct TimetableScreen: View {
 
     private func columnWidth(_ shown: Int) -> CGFloat {
         max(0, (dayArea - CGFloat(shown - 1) * WeekGrid.columnSpacing) / CGFloat(shown))
+    }
+
+    /// Lays the weeks out in `size`, with the same day still first in view.
+    private func fit(_ size: CGSize) {
+        gridHeight = size.height
+        guard size.width != gridWidth else { return }
+        let length = WeekGrid.length(week)
+        let stride = columnStride(shownColumns(length))
+        let first = stride > 0 ? (dayShift / stride).rounded() : 0
+        gridWidth = size.width
+        dayShift = min(first * columnStride(shownColumns(length)), maxShift(week))
     }
 
     private func columnStride(_ shown: Int) -> CGFloat { columnWidth(shown) + WeekGrid.columnSpacing }
