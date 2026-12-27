@@ -3417,8 +3417,9 @@ textarea.codeArea {
   background: var(--danger);
   color: var(--accent-ink);
 }
-/* A title row under the buttons (WindowControls marks it) ends before them. */
-.titleRow[data-under-caption] {
+/* A title row, or the crash banner in its place, ends before the buttons when
+   it is under them (WindowControls marks it). */
+:is(.titleRow, .pageError)[data-under-caption] {
   padding-inline-end: calc(3 * var(--caption-button) + var(--space-4));
 }
 /* A column below its title row: the part that scrolls. */

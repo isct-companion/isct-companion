@@ -84,9 +84,10 @@ function useMaximized() {
 
 /**
  * Marks the title rows the caption buttons sit over (`data-under-caption`),
- * so their content ends before the buttons. Which column reaches the
- * window's right edge depends on the page, its open panes and their widths,
- * so the rows are measured rather than listed.
+ * so their content ends before the buttons; a crashed page's banner
+ * (PageErrorBoundary) takes the title row's place and counts as one. Which
+ * column reaches the window's right edge depends on the page, its open panes
+ * and their widths, so the rows are measured rather than listed.
  */
 function useCaptionClearance() {
   useEffect(() => {
@@ -96,7 +97,9 @@ function useCaptionClearance() {
       const buttons = document.querySelector(".windowControls");
       if (!buttons) return;
       const caption = buttons.getBoundingClientRect();
-      for (const row of document.querySelectorAll<HTMLElement>(".titleRow")) {
+      for (const row of document.querySelectorAll<HTMLElement>(
+        ".titleRow, .pageError",
+      )) {
         const box = row.getBoundingClientRect();
         row.toggleAttribute(
           "data-under-caption",
