@@ -721,8 +721,8 @@ fn course_subject(
             .map_err(|_| ExamError::Storage)?
             .ok_or(ExamError::NotFound)?;
         let code = offering["code"].as_str().unwrap_or_default();
-        let codes = app_rules::views::search::class_subject_code(code);
-        return Ok((codes.into_iter().collect(), course_id.parse().ok()));
+        let own = app_rules::school::subjects::printed_codes(code)[0];
+        return Ok((vec![own.to_owned()], course_id.parse().ok()));
     };
     let codes = app_rules::views::search::subject_codes(&workspace, &school, &course);
     let class_id = course.offering_id.and_then(|id| id.parse().ok());

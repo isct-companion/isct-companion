@@ -75,20 +75,10 @@ internal class ReviewFormState(
         if (question.single && !on) settle(question)
     }
 
+    /** Leaves the question, answered or not; what was answered stays. */
     fun settle(question: FormQuestion) {
         settled = settled + question.row
         reopened = null
-    }
-
-    /** Leaves the question without an answer. */
-    fun skip(question: FormQuestion) {
-        if (answered(question)) {
-            change(
-                if (question.score) draft.copy(score = null)
-                else draft.copy(tags = draft.tags - question.tags.toSet()),
-            )
-        }
-        settle(question)
     }
 
     fun reopen(question: FormQuestion) {

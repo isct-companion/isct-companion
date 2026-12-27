@@ -15,7 +15,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -72,12 +71,10 @@ private fun OpenQuestion(state: ReviewFormState, question: FormQuestion) {
                 FilterChip(tag in state.draft.tags, { state.toggle(question, tag) }, label = { Text(ReviewLabels.tag(tag)) })
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(Theme.space4), verticalAlignment = Alignment.CenterVertically) {
-            // A single answer leads on by itself; reopened, Next keeps it.
-            if (!question.single || state.answered(question)) {
-                ActionButton(t("courseReviews.next"), { state.settle(question) }, level = ButtonLevel.Secondary)
-            }
-            ActionButton(t("courseReviews.skip"), { state.skip(question) }, level = ButtonLevel.Text)
+        if (state.answered(question)) {
+            ActionButton(t("courseReviews.next"), { state.settle(question) }, level = ButtonLevel.Secondary)
+        } else {
+            ActionButton(t("courseReviews.skip"), { state.settle(question) }, level = ButtonLevel.Text)
         }
     }
 }

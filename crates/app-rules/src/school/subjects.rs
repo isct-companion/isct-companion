@@ -1,9 +1,15 @@
 //! Isct-Data's subject registry: which subject a printed code belongs to.
 use std::collections::HashMap;
 
-/// The subject codes an offering's printed code names: one, or two for a
-/// code the syllabus prints as `ENT.A635(LAC.A635)`.
+/// The subject codes a printed code names, its class section (`-01`) aside:
+/// one, or two for a code printed as `ENT.A635(LAC.A635)`, its own first. The
+/// review service reads codes by the same rule (`printedCodes` in
+/// `workers/reviews/src/catalog.ts`).
 pub fn printed_codes(code: &str) -> Vec<&str> {
+    let code = match code.rsplit_once('-') {
+        Some((code, class)) if class.bytes().all(|byte| byte.is_ascii_digit()) => code,
+        _ => code,
+    };
     match code.strip_suffix(')').and_then(|code| code.split_once('(')) {
         Some((first, second)) => vec![first, second],
         None => vec![code],
@@ -66,10 +72,8 @@ impl SubjectIndex {
         self.subject_of.get(code).map(String::as_str)
     }
 
-    /// The subject of an offering's code, its class section aside
-    /// (`PHY.M204-01`).
+    /// The subject of an offering's printed code.
     pub fn offering(&self, code: &str) -> Option<&str> {
-        let code = code.split('-').next().unwrap_or(code);
         printed_codes(code)
             .into_iter()
             .find_map(|code| self.subject(code))

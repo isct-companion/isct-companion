@@ -16,7 +16,8 @@ export async function signedBy(
   const at = request.headers.get("x-at") ?? "";
   if (!/^\d{1,12}$/.test(at)) throw new Refusal(400, "invalid-request");
   if (Math.abs(Date.now() / 1000 - Number(at)) > WINDOW_SECONDS) {
-    throw new Refusal(401, "clock");
+    // The app signs again by this time.
+    throw new Refusal(401, "clock", { now: Math.floor(Date.now() / 1000) });
   }
   const path = new URL(request.url).pathname;
   const message = concat(

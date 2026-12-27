@@ -35,6 +35,12 @@ interface Courses {
   offerings: { code: string; title: Names; instructors: Names[] }[];
 }
 
+/** The subject codes a printed code names, its class section aside: one, or
+ * two for `ENT.G602(LAW.X602)`. The app reads codes by the same rule
+ * (`printed_codes` in `crates/app-rules/src/school/subjects.rs`). */
+const printedCodes = (code: string): string[] =>
+  code.replace(/-\d+$/, "").split(/[()]/).filter(Boolean);
+
 export async function catalog(env: Env): Promise<Catalog> {
   const stored = await env.BUCKET.get(STORED);
   if (!stored) throw new Refusal(503, "unavailable");
@@ -72,7 +78,8 @@ export async function refreshCatalog(env: Env): Promise<void> {
   for (const file of files) {
     const courses = await read<Courses>(new URL(file.source, INDEX));
     for (const { code, title, instructors } of courses.offerings) {
-      const subject = subjects[subjectOf.get(code.replace(/-\d+$/, "")) ?? ""];
+      const id = printedCodes(code).map((part) => subjectOf.get(part)).find(Boolean);
+      const subject = subjects[id ?? ""];
       if (!subject) continue;
       subject.ja = title.ja;
       subject.en = title.en;

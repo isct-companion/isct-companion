@@ -20,7 +20,6 @@ use crate::read_models::finder::FinderCache;
 use app_infra::{files::durable_replace, lock::Guarded};
 use app_local::store::DataStore;
 use app_rules::{
-    error::Coded,
     finder::{browse_page, FinderCatalog, Sources},
     freshness::reference::academic_year,
     schedule::school_reads::SchoolReads,
@@ -695,11 +694,11 @@ impl CourseReviews {
             Ok(mine) => mine,
             Err(failure) => {
                 let error = ReviewError::from(failure);
-                // It waits out a suspension as it waits for the network.
-                if error.offline() || matches!(error, ReviewError::Suspended { .. }) {
-                    return Err(error);
+                // Only a request the service cannot read is the drafts' own
+                // fault; after any other failure they still wait.
+                if let ReviewError::Refused(code) = error {
+                    self.settle_sent(&sent, |_| Some(code))?;
                 }
-                self.settle_sent(&sent, |_| Some(error.code()))?;
                 return Err(error);
             }
         };

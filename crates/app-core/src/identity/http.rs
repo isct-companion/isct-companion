@@ -6,7 +6,10 @@ use app_infra::http::{client_builder, read_response_limited};
 use reqwest::{Method, StatusCode};
 use serde::de::DeserializeOwned;
 use serde_json::Value;
-use std::time::Duration;
+use std::{
+    sync::atomic::{AtomicI64, Ordering},
+    time::Duration,
+};
 
 const LIMIT: usize = 32 * 1024 * 1024;
 
@@ -16,12 +19,25 @@ pub(crate) struct ServiceClient {
     /// The label a signed request names, so that a signature for one service
     /// means nothing to the other.
     pub(crate) label: &'static str,
+    /// Seconds the service's clock runs ahead of this device's, once a
+    /// refusal told it.
+    ahead: AtomicI64,
 }
 
 /// What a request failed with: the service's own code, or the transport.
 pub(crate) enum Failure {
     Refused { code: String, detail: Value },
     Transport(IdentityError),
+}
+
+impl Failure {
+    /// The service's time, where it refused a request for its time.
+    fn service_time(&self) -> Option<i64> {
+        match self {
+            Self::Refused { code, detail } if code == "clock" => detail.get("now")?.as_i64(),
+            _ => None,
+        }
+    }
 }
 
 impl From<Failure> for IdentityError {
@@ -58,6 +74,7 @@ impl ServiceClient {
                 .map_err(|_| IdentityError::Unavailable)?,
             host,
             label,
+            ahead: AtomicI64::new(0),
         })
     }
 
@@ -131,7 +148,9 @@ impl ServiceClient {
         Err(Failure::Refused { code, detail })
     }
 
-    /// A request signed by `key`.
+    /// A request signed by `key`. Where this device's clock is wrong, the
+    /// service refuses it and names its own time; it is then signed once more
+    /// by that time.
     pub(crate) async fn signed<T: DeserializeOwned>(
         &self,
         key: &super::keys::SigningKey,
@@ -145,8 +164,20 @@ impl ServiceClient {
             }
             None => Vec::new(),
         };
-        let headers = key.sign_request(self.label, method.as_str(), path, &bytes);
-        let (answer, _) = self.send_bytes(method, path, bytes, &headers).await?;
+        let device = || app_infra::clock::now().timestamp();
+        let sign = |at| key.sign_request(self.label, method.as_str(), path, &bytes, at);
+        let headers = sign(device() + self.ahead.load(Ordering::Relaxed));
+        let mut answer = self
+            .send_bytes(method.clone(), path, bytes.clone(), &headers)
+            .await;
+        if let Some(now) = answer.as_ref().err().and_then(Failure::service_time) {
+            self.ahead.store(now - device(), Ordering::Relaxed);
+            let headers = sign(now);
+            answer = self
+                .send_bytes(method.clone(), path, bytes.clone(), &headers)
+                .await;
+        }
+        let (answer, _) = answer?;
         serde_json::from_slice(&answer).map_err(|_| Failure::Transport(IdentityError::Response))
     }
 }

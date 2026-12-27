@@ -101,21 +101,21 @@ impl SigningKey {
         key
     }
 
-    /// The headers that sign a request to `service`: this key, the time, and
-    /// a signature over the service, method, path, time and the body's hash.
+    /// The headers that sign a request to `service`: this key, the time `at`
+    /// in Unix seconds, and a signature over the service, method, path, time and the body's hash.
     pub(crate) fn sign_request(
         &self,
         service: &str,
         method: &str,
         path: &str,
         body: &[u8],
+        at: i64,
     ) -> [(&'static str, String); 3] {
-        let at = app_infra::clock::now().timestamp().to_string();
         let mut message = format!("{service}\n{method}\n{path}\n{at}\n").into_bytes();
         message.extend_from_slice(&Sha256::digest(body));
         [
             ("x-key", URL_SAFE_NO_PAD.encode(self.public())),
-            ("x-at", at),
+            ("x-at", at.to_string()),
             ("x-signature", URL_SAFE_NO_PAD.encode(self.0.sign(&message).as_ref())),
         ]
     }
