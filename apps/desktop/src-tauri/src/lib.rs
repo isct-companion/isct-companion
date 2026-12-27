@@ -597,6 +597,14 @@ pub fn run() {
                 if let Some(main) = app.get_window("main") {
                     traffic_lights_macos::place(&main);
                 }
+                #[cfg(target_os = "macos")]
+                if let Some(main) = app.get_webview("main") {
+                    let _ = main.with_webview(|platform| {
+                        // SAFETY: `inner()` is the main view's live WKWebView, and
+                        // `with_webview` invokes this closure on the main thread.
+                        unsafe { school_webkit::install_main_view_keys(platform.inner()) };
+                    });
+                }
             }
             // After the main window exists: the initial focus fact and event
             // delivery both refer to it.

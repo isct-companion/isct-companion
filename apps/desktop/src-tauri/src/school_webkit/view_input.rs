@@ -1,30 +1,76 @@
+use objc2::rc::Weak;
 use objc2::runtime::{AnyObject, Bool, Sel};
 use objc2::{msg_send, sel, MainThreadOnly};
-use objc2_app_kit::{NSApplication, NSEvent, NSResponder, NSView};
+use objc2_app_kit::{
+    NSApplication, NSEvent, NSEventModifierFlags, NSEventType, NSResponder, NSView,
+};
 use objc2_foundation::NSPoint;
 use objc2_web_kit::WKWebView;
+use std::cell::RefCell;
 use std::ptr::null_mut;
+
+thread_local! {
+    /// The app's own main view, recorded at startup so Cmd+Z / Shift+Cmd+Z
+    /// go to WebKit before the Edit menu. Weak: tauri owns it.
+    static APP_MAIN_VIEW: RefCell<Option<Weak<WKWebView>>> = const { RefCell::new(None) };
+}
+
+pub(super) fn set_app_main_view(web_view: &WKWebView) {
+    APP_MAIN_VIEW.with_borrow_mut(|slot| {
+        *slot = Some(Weak::new(web_view));
+    });
+}
+
+fn is_app_main_view(view: &NSView) -> bool {
+    APP_MAIN_VIEW.with_borrow(|slot| {
+        slot.as_ref().and_then(Weak::load).is_some_and(|main| {
+            let main_view: &NSView = &main;
+            std::ptr::eq(main_view, view)
+        })
+    })
+}
+
+fn is_undo_or_redo(event: &NSEvent) -> bool {
+    if event.r#type() != NSEventType::KeyDown {
+        return false;
+    }
+    let flags = event.modifierFlags();
+    if !flags.contains(NSEventModifierFlags::Command)
+        || flags.intersects(NSEventModifierFlags::Control | NSEventModifierFlags::Option)
+    {
+        return false;
+    }
+    event
+        .charactersIgnoringModifiers()
+        .is_some_and(|chars| chars.to_string().eq_ignore_ascii_case("z"))
+}
 
 /// A command key at a school view or popup. WKWebView alone keeps ⌘C and ⌘V
 /// from the Edit menu in a popup (its context menu's Copy works), and wry's
 /// main views answer no at once, so a page never sees ⌘B. The focused view
 /// asks the menu first and gives `webkit` the rest; any other view leaves the
 /// key to the one that has focus.
-pub(super) fn key_equivalent(
+pub(super) fn key_equivalent(view: &NSView, event: &NSEvent, webkit: impl Fn() -> bool) -> bool {
+    key_equivalent_order(view, event, false, webkit)
+}
+
+fn key_equivalent_order(
     view: &NSView,
     event: &NSEvent,
-    webkit: impl FnOnce() -> bool,
+    webkit_first: bool,
+    webkit: impl Fn() -> bool,
 ) -> bool {
     let this: &NSResponder = view;
     let focused = view
         .window()
         .and_then(|window| window.firstResponder())
         .is_some_and(|responder| std::ptr::eq(&*responder, this));
-    focused
-        && (NSApplication::sharedApplication(view.mtm())
+    let menu = || {
+        NSApplication::sharedApplication(view.mtm())
             .mainMenu()
             .is_some_and(|menu| menu.performKeyEquivalent(event))
-            || webkit())
+    };
+    focused && ((webkit_first && webkit()) || menu() || (!webkit_first && webkit()))
 }
 
 static WEBKIT_KEY_EQUIVALENT: std::sync::OnceLock<objc2::runtime::Imp> = std::sync::OnceLock::new();
@@ -36,7 +82,10 @@ unsafe extern "C-unwind" fn main_view_key_equivalent(
 ) -> Bool {
     // SAFETY: the class this is installed on is a WKWebView subclass.
     let view = unsafe { &*(this as *const AnyObject as *const NSView) };
-    Bool::new(key_equivalent(view, event, || {
+    // Let the app's own main view dispatch Cmd+Z / Shift+Cmd+Z to WebKit first
+    // so the planner handles them; unhandled keys fall back to the Edit menu.
+    let webkit_first = is_app_main_view(view) && is_undo_or_redo(event);
+    Bool::new(key_equivalent_order(view, event, webkit_first, || {
         let Some(original) = WEBKIT_KEY_EQUIVALENT.get() else {
             return false;
         };
