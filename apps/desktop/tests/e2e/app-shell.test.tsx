@@ -695,7 +695,7 @@ describe("web-page residency", () => {
       await required(
         () =>
           host.querySelector<HTMLButtonElement>(
-            ".coursePanel .officialLink button",
+            '.coursePanel button[aria-label="Open LMS in Web"]',
           ),
         "the official LMS link",
       ),

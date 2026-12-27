@@ -1,8 +1,18 @@
-import { Button, CloseButton, Paper, Tooltip } from "../../components/ui";
-import { ExternalCue } from "../../components/ExternalLink";
+import {
+  BookOpen,
+  CalendarClock,
+  Eye,
+  EyeOff,
+  Files,
+  Globe,
+  Pencil,
+  Plus,
+  Trash2,
+  type LucideIcon,
+} from "lucide-react";
+import { Button, CloseButton, Paper } from "../../components/ui";
 import type { ReactNode } from "react";
 import { useEventListener } from "usehooks-ts";
-import { openExternalUrl } from "../../platform/external-url";
 import { examWhen } from "../../components/exams/ExamCards";
 import { dayShort } from "../../components/timetable/timetable";
 import { t } from "../../i18n";
@@ -24,6 +34,8 @@ import { Syllabus } from "../../components/courses/Syllabus";
 import "../../components/courses/course-hue.css";
 import "./course-panel.css";
 
+const ICON = { size: 14, strokeWidth: 1.75, "aria-hidden": true } as const;
+
 /**
  * The Timetable's planning panel. A timetable course and a search result open
  * the same frame: the facts that decide a timetable, the syllabus, and the
@@ -34,6 +46,7 @@ function PlanningPanel({
   subtitle,
   instructor,
   color,
+  places,
   close,
   notice,
   children,
@@ -43,6 +56,8 @@ function PlanningPanel({
   subtitle: string;
   instructor: string;
   color?: string;
+  /** Where else the course opens, beside Close. */
+  places?: ReactNode;
   close: () => void;
   notice?: ReactNode;
   children: ReactNode;
@@ -69,10 +84,11 @@ function PlanningPanel({
       <header className="courseHue">
         <div>
           <span>{subtitle}</span>
-          <b>{title}</b>
-          {instructor && <span>{instructor}</span>}
+          {places && <div className="coursePanelPlaces">{places}</div>}
+          <CloseButton onClick={close} />
         </div>
-        <CloseButton onClick={close} />
+        <b>{title}</b>
+        {instructor && <span>{instructor}</span>}
       </header>
       {notice}
       <div className="coursePanelBody">{children}</div>
@@ -81,31 +97,29 @@ function PlanningPanel({
   );
 }
 
-/** Opens in the app's Web page; the ↗ next to it opens the system browser. */
-function OfficialLink({
-  url,
+/** One place the course is open at, with the icon the rail has for it. A
+ * narrow panel keeps the icon only (course-panel.css). */
+function PlaceButton({
+  icon: Icon,
   label,
-  openWeb,
+  title,
+  open,
 }: {
-  url: string;
-  label: ReactNode;
-  openWeb: (url: string) => void;
+  icon: LucideIcon;
+  label: string;
+  title: string;
+  open: () => void;
 }) {
   return (
-    <Button.Group className="officialLink">
-      <Button variant="light" onClick={() => openWeb(url)}>
-        {label}
-      </Button>
-      <Tooltip label={t("common.openInBrowser")}>
-        <Button
-          variant="light"
-          aria-label={t("common.openInBrowser")}
-          onClick={() => void openExternalUrl(url).catch(() => undefined)}
-        >
-          <ExternalCue />
-        </Button>
-      </Tooltip>
-    </Button.Group>
+    <Button
+      variant="subtle"
+      leftSection={<Icon {...ICON} />}
+      aria-label={title}
+      title={title}
+      onClick={open}
+    >
+      <span>{label}</span>
+    </Button>
   );
 }
 
@@ -224,21 +238,60 @@ export function CoursePanel({
       subtitle={`${course.code} · ${course.termId.replace("-", " ")}`}
       instructor={course.instructor}
       color={course.color}
+      places={
+        <>
+          <PlaceButton
+            icon={BookOpen}
+            label={t("common.lectures")}
+            title={t("courses.openInLectures")}
+            open={openLecture}
+          />
+          {openPastExams && (
+            <PlaceButton
+              icon={Files}
+              label={t("examShare.title")}
+              title={t("examShare.openCourse")}
+              open={openPastExams}
+            />
+          )}
+          {detail?.lmsUrl && (
+            <PlaceButton
+              icon={Globe}
+              label="LMS"
+              title={t("courses.openLms")}
+              open={() => openWeb(detail.lmsUrl!)}
+            />
+          )}
+        </>
+      }
       close={close}
       notice={notice}
       foot={
         !readOnly && (
           <>
             {!course.meetings.length && (
-              <Button variant="subtle" onClick={editIntensive}>
+              <Button
+                variant="subtle"
+                leftSection={<CalendarClock {...ICON} />}
+                onClick={editIntensive}
+              >
                 {t("courses.intensiveDates")}
               </Button>
             )}
-            <Button variant="subtle" onClick={edit}>
+            <Button
+              variant="subtle"
+              leftSection={<Pencil {...ICON} />}
+              onClick={edit}
+            >
               {t("common.edit")}
             </Button>
             {removePlan && (
-              <Button color="red" variant="subtle" onClick={removePlan}>
+              <Button
+                color="red"
+                variant="subtle"
+                leftSection={<Trash2 {...ICON} />}
+                onClick={removePlan}
+              >
                 {t("courses.removeCoursePlan")}
               </Button>
             )}
@@ -246,6 +299,7 @@ export function CoursePanel({
               <Button
                 color="red"
                 variant="subtle"
+                leftSection={<Trash2 {...ICON} />}
                 onClick={() => showOnTimetable(false)}
               >
                 {t("common.remove")}
@@ -254,6 +308,9 @@ export function CoursePanel({
             {timetable?.kind === "lms" && (
               <Button
                 variant="subtle"
+                leftSection={
+                  timetable.visible ? <EyeOff {...ICON} /> : <Eye {...ICON} />
+                }
                 onClick={() => showOnTimetable(!timetable.visible)}
               >
                 {t(
@@ -336,19 +393,6 @@ export function CoursePanel({
           </>
         )}
       </dl>
-      <div className="coursePanelLinks">
-        <Button size="xs" variant="light" onClick={openLecture}>
-          {t("courses.openInLectures")}
-        </Button>
-        {openPastExams && (
-          <Button size="xs" variant="light" onClick={openPastExams}>
-            {t("examShare.openCourse")}
-          </Button>
-        )}
-        {detail?.lmsUrl && (
-          <OfficialLink url={detail.lmsUrl} label="LMS" openWeb={openWeb} />
-        )}
-      </div>
       {detail && <Syllabus key={detail.syllabusUrl} url={detail.syllabusUrl} />}
     </PlanningPanel>
   );
@@ -411,7 +455,11 @@ export function OfferingPanel({
             {!placed && clashes.length > 0 && (
               <span className="coursePanelNote">{clashText(clashes)}</span>
             )}
-            <Button disabled={placed} onClick={add}>
+            <Button
+              disabled={placed}
+              leftSection={!placed && <Plus {...ICON} />}
+              onClick={add}
+            >
               {placed ? t("courses.onTimetable") : t("common.add")}
             </Button>
           </>

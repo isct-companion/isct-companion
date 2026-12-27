@@ -660,6 +660,9 @@ summary,
   font-size: calc(var(--type-block-size) * var(--text));
   color: var(--muted);
 }
+.listCard > header .uiClose {
+  color: var(--muted);
+}
 .courseListTools {
   display: flex;
   gap: var(--space-2);
@@ -712,6 +715,8 @@ summary,
   align-items: center;
 }
 .sheetBody {
+  /* Its fields' hidden inputs scroll with it, not with the drawer. */
+  position: relative;
   flex: 1;
   min-height: 0;
   display: grid;
@@ -817,7 +822,7 @@ summary,
 }
 .meetingRow {
   display: grid;
-  grid-template-columns: auto minmax(150px, 1fr) minmax(90px, 0.6fr) auto;
+  grid-template-columns: minmax(150px, 1fr) minmax(90px, 0.6fr) auto;
   gap: var(--space-4);
   align-items: center;
   padding: var(--space-5);
@@ -825,6 +830,8 @@ summary,
   border-radius: var(--radius-surface);
   background: var(--surface-2);
 }
+/* The days keep one line, so the period beside the room reads whole. */
+.meetingRow > :first-child,
 .meetingRow .timeRange {
   grid-column: 1 / -1;
   display: flex;
@@ -1495,10 +1502,8 @@ fieldset.sheetCol {
   /* The school's page assumes the web's white canvas, in either theme. */
   background: #fff;
 }
-.syllabusFrame > .syllabusOutside {
-  align-self: flex-end;
-}
 .syllabusOutside {
+  align-self: flex-end;
   font-size: calc(var(--type-note-size) * var(--text));
 }
 /* ---------- task workspace ---------- */
@@ -1842,7 +1847,6 @@ fieldset.sheetCol {
 .courseFinder .courseListTools {
   flex: none;
 }
-.finderStatus .textButton,
 .finderFoot .textButton {
   border: 0;
   background: none;
@@ -1851,8 +1855,9 @@ fieldset.sheetCol {
   font: inherit;
   cursor: default;
 }
-.finderStatus .textButton {
-  margin-left: auto;
+.finderStatus > div {
+  display: flex;
+  margin-inline-start: auto;
 }
 .courseFinder .finderResults {
   flex: 1;
@@ -2121,8 +2126,8 @@ fieldset.sheetCol {
 .finderStatus {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-4);
-  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
   padding: var(--space-1) var(--space-7) var(--space-3);
   font-size: calc(var(--type-block-size) * var(--text));
   color: var(--muted);

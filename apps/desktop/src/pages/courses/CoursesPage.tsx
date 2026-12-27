@@ -270,7 +270,7 @@ function CoursesBody({
         <ResizableWorkspace
           id="planner"
           enabled
-          secondSize={380}
+          secondSize="44%"
           firstMin="40%"
           secondMin={280}
           secondMax="55%"

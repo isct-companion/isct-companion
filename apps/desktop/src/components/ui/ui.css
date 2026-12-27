@@ -818,6 +818,12 @@ textarea.uiInput {
   height: 100dvh;
   transform: none;
   border-radius: 0;
+  display: flex;
+  flex-direction: column;
+}
+.uiDrawerContent > .uiDialogBody {
+  flex: 1;
+  min-height: 0;
 }
 .uiVisuallyHidden {
   position: absolute;

@@ -1,11 +1,12 @@
 import { FileText } from "lucide-react";
 import { useState, type CSSProperties, type ReactNode } from "react";
+import { useLocalStorage } from "usehooks-ts";
 import type { SyllabusBook, SyllabusView } from "../../generated/persistence";
 import { t } from "../../i18n";
 import { courseSyllabus } from "../../platform/course-syllabus";
 import { useViewQuery } from "../../platform/view-query";
-import { EmptyState, MoreToggle, Skeleton, Tag } from "../ui";
-import { SyllabusFrame, SyllabusLink } from "./syllabus-frame";
+import { EmptyState, MoreToggle, SegmentedControl, Skeleton, Tag } from "../ui";
+import { SyllabusFrame } from "./syllabus-frame";
 import "./syllabus.css";
 
 /** Lessons shown before the rest is asked for. */
@@ -13,35 +14,54 @@ const LESSONS_SHOWN = 5;
 
 /**
  * The syllabus behind the link Core gives a course: Isct-Data's structured
- * copy in the app's own layout, a line saying the school has not written it,
- * or the school's page while there is no copy or it cannot be read. `key` it by course: a course opens folded.
+ * copy in the app's own layout, or a line saying the school has not written
+ * it, with a switch to the school's own page; that page alone while there is
+ * no copy or it cannot be read. `key` it by course: a course opens folded.
  */
 export function Syllabus({ url }: { url?: string | null }) {
+  // Kept from course to course: who reads the school's page reads it for all.
+  const [view, setView] = useLocalStorage<"app" | "school">(
+    "isct-companion-syllabus-view",
+    "app",
+  );
   const { value, pending } = useViewQuery(
     ["courseSyllabus", url],
     () => courseSyllabus(url ?? ""),
     !!url,
     false,
   );
-  if (url && value?.kind === "structured")
-    return <SyllabusBody syllabus={value.syllabus} url={url} />;
-  if (url && value?.kind === "unwritten")
-    return (
-      <EmptyState compact icon={FileText} action={<SyllabusLink url={url} />}>
-        {t("syllabus.unwritten")}
-      </EmptyState>
-    );
   if (pending && value === undefined) return <Skeleton count={4} />;
-  return <SyllabusFrame url={url} />;
+  if (!url || !value || value.kind === "schoolPage")
+    return <SyllabusFrame url={url} />;
+  return (
+    <section className="syllabusViews" aria-label={t("common.syllabus")}>
+      <header>
+        <h3>{t("common.syllabus")}</h3>
+        <SegmentedControl
+          size="xs"
+          aria-label={t("syllabus.view")}
+          value={view}
+          onChange={(next) => setView(next === "school" ? "school" : "app")}
+          data={[
+            { value: "app", label: t("syllabus.view.app") },
+            { value: "school", label: t("syllabus.view.school") },
+          ]}
+        />
+      </header>
+      {view === "school" ? (
+        <SyllabusFrame url={url} />
+      ) : value.kind === "structured" ? (
+        <SyllabusBody syllabus={value.syllabus} />
+      ) : (
+        <EmptyState compact icon={FileText}>
+          {t("syllabus.unwritten")}
+        </EmptyState>
+      )}
+    </section>
+  );
 }
 
-function SyllabusBody({
-  syllabus,
-  url,
-}: {
-  syllabus: SyllabusView;
-  url: string;
-}) {
+function SyllabusBody({ syllabus }: { syllabus: SyllabusView }) {
   const [allLessons, setAllLessons] = useState(false);
   const { grading, lessons, textbooks, references, related, unread } = syllabus;
   const shared = grading.some((item) => item.percent !== null);
@@ -49,7 +69,7 @@ function SyllabusBody({
   const numbered = lessons.length > 1;
   const hidden = lessons.length - LESSONS_SHOWN;
   return (
-    <section className="syllabus" aria-label={t("common.syllabus")}>
+    <div className="syllabus">
       {(syllabus.summary || syllabus.keywords.length > 0) && (
         <div className="syllabusLead">
           {syllabus.summary && <p>{syllabus.summary}</p>}
@@ -158,8 +178,8 @@ function SyllabusBody({
           ))}
         </ul>
       </Part>
-      <footer>
-        {syllabus.more.length > 0 && (
+      {syllabus.more.length > 0 && (
+        <footer>
           <small>
             {t("syllabus.moreOnTheSchoolPage", {
               parts: syllabus.more
@@ -167,10 +187,9 @@ function SyllabusBody({
                 .join(" / "),
             })}
           </small>
-        )}
-        <SyllabusLink url={url} />
-      </footer>
-    </section>
+        </footer>
+      )}
+    </div>
   );
 }
 

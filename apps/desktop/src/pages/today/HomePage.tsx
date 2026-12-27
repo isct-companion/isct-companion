@@ -106,7 +106,7 @@ export function HomePage({
       <ResizableWorkspace
         id="home"
         enabled
-        firstSize={440}
+        firstSize="44%"
         firstMin={240}
         firstMax="50%"
         secondMin="45%"

@@ -161,8 +161,11 @@ function EditorDrawer({
           </Text>
         </div>
       }
+      // Cancel stands at the foot; a second × here would lie under the
+      // window's own on Windows.
+      withCloseButton={false}
       overlayProps={{ backgroundOpacity: 0.28, blur: 1 }}
-      styles={{ body: { height: "calc(100% - 64px)", padding: 0 } }}
+      styles={{ body: { padding: 0 } }}
     >
       <form
         className={narrow ? "sheetInner narrow" : "sheetInner"}
@@ -323,7 +326,6 @@ export function CourseEditor({
               required
               value={values.title}
               onChange={(e) => setValues({ ...values, title: e.target.value })}
-              placeholder={t("courses.titleExample")}
             />
           </label>
           <label className="field">
@@ -333,7 +335,6 @@ export function CourseEditor({
               disabled={!owned}
               value={values.code}
               onChange={(e) => setValues({ ...values, code: e.target.value })}
-              placeholder="CSC.T354"
             />
           </label>
           <label className="field">
@@ -635,7 +636,6 @@ export function EventEditor({
             required
             value={draft.title}
             onChange={(e) => setDraft({ ...draft, title: e.target.value })}
-            placeholder={t("courses.titleExampleEvent")}
           />
         </label>
         <label className="field wide">

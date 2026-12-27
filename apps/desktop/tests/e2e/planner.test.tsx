@@ -805,7 +805,7 @@ describe("the course planner", () => {
         panel.querySelector('iframe[title="Official syllabus"]'),
       ).not.toBeNull(),
     );
-    // One the school has not written says so instead, with the way there.
+    // One the school has not written says so instead; its page is a switch away.
     await click(host.querySelectorAll(".finderMain")[1]);
     await settled(() =>
       expect(host.querySelector(".coursePanel")?.textContent).toContain(
@@ -813,6 +813,9 @@ describe("the course planner", () => {
       ),
     );
     expect(host.querySelector(".coursePanel iframe")).toBeNull();
+    await click(
+      buttonByText(host.querySelector(".coursePanel")!, "School page"),
+    );
     expect(
       host.querySelector<HTMLAnchorElement>(".coursePanel .syllabusOutside")
         ?.href,
@@ -895,6 +898,19 @@ describe("the course planner", () => {
       /Reference booksSome of this could not be read/,
     );
     expect(syllabus.textContent).toMatch(/Textbooks \/ Office hours/);
+    // The school's page is one switch away, and the choice outlives the panel.
+    await click(buttonByText(details()!, "School page"));
+    expect(details()?.querySelector(".syllabus")).toBeNull();
+    expect(
+      details()?.querySelector('iframe[title="Official syllabus"]'),
+    ).not.toBeNull();
+    await click(details()!.querySelector(".uiClose"));
+    await click(row());
+    await settled(() =>
+      expect(details()?.querySelector("iframe")).not.toBeNull(),
+    );
+    await click(buttonByText(details()!, "Arranged"));
+    expect(details()?.querySelector(".syllabus")).not.toBeNull();
     await click(details()!.querySelector(".uiClose"));
 
     // A search takes the list's place, and closing it gives the list back.
@@ -904,7 +920,7 @@ describe("the course planner", () => {
     );
     expect(row()).toBeNull();
     const side = host.querySelector(".coursesSide .courseFinder")!;
-    await click(buttonByText(side, "Close"));
+    await click(side.querySelector(":scope > header .uiClose"));
     expect(row()).not.toBeNull();
     expect(host.querySelector(".finderRow, .finderPill")).toBeNull();
     await enablePlanning(app);
@@ -928,7 +944,9 @@ describe("the course planner", () => {
     expect(host.querySelector(".coursesSide .courseFinder")).not.toBeNull();
     expect(host.querySelector(".ttBlock.course")).not.toBeNull();
 
-    const toLectures = buttonByText(panel, "Open in Lectures");
+    const toLectures = panel.querySelector(
+      'button[aria-label="Open in Lectures"]',
+    );
     if (!toLectures) throw new Error("the Open in Lectures action is missing");
     await click(toLectures);
     await until(() =>
@@ -1231,7 +1249,7 @@ async function openEditorFor(course: Course): Promise<MountedApp> {
 /** Renames the course and saves, returning the intent the host recorded. */
 async function saveEditor(core: FakeCore, selectValue?: string) {
   const title = document.querySelector<HTMLInputElement>(
-    'input[placeholder="Parallel Programming"]',
+    ".courseEditBody input[required]",
   );
   if (!title) throw new Error("the title field is not ready");
   await typeInto(title, "Renamed course");

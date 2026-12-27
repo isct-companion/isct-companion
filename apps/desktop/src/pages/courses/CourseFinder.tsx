@@ -1,7 +1,22 @@
 import { errorText } from "../../lib/error-text";
-import { SearchX, Check, ChevronRight, X } from "lucide-react";
+import {
+  Check,
+  ChevronRight,
+  Eye,
+  EyeOff,
+  Plus,
+  SearchX,
+  X,
+} from "lucide-react";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { Checkbox, Paper, EmptyState, Skeleton } from "../../components/ui";
+import {
+  Button,
+  Checkbox,
+  CloseButton,
+  EmptyState,
+  Paper,
+  Skeleton,
+} from "../../components/ui";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { UiButton } from "../../components/ui";
@@ -24,6 +39,8 @@ import { heldText } from "../../lib/sync-text";
 import i18n, { t, type MessageKey } from "../../i18n";
 import type { Finder } from "./useFinder";
 import { unavailable, useFinderSelection } from "./useFinderSelection";
+
+const ICON = { size: 14, strokeWidth: 1.75, "aria-hidden": true } as const;
 
 /** Core names the official filter groups in English; this table gives each
  * name its catalog key and leaves any other name as Core wrote it. */
@@ -379,31 +396,11 @@ export function CourseFinder({
                   : t("common.loading")}
           </span>
         </div>
-        <div className="courseListTools">
-          {(showUnavailable || Boolean(view?.ineligible)) && (
-            <UiButton
-              type="button"
-              aria-pressed={showUnavailable}
-              onClick={() => finder.showIneligible(!showUnavailable)}
-            >
-              {showUnavailable
-                ? t("courses.hideUnavailableCourses")
-                : t("courses.showUnavailableCourses")}
-            </UiButton>
-          )}
-          {enabled && manual && (
-            <UiButton type="button" onClick={manual}>
-              {t("courses.manual")}
-            </UiButton>
-          )}
-          {enabled ? (
-            <UiButton type="button" onClick={close}>
-              {t("common.close")}
-            </UiButton>
-          ) : (
-            roster.tools
-          )}
-        </div>
+        {enabled ? (
+          <CloseButton onClick={close} />
+        ) : (
+          <div className="courseListTools">{roster.tools}</div>
+        )}
       </header>
 
       <div className="finderOmni">
@@ -465,7 +462,7 @@ export function CourseFinder({
             placeholder={
               factors.length || pendingPills.length
                 ? ""
-                : t("courses.titleCode34Teacher")
+                : t("courses.finder.searchBy")
             }
             onChange={(event) =>
               onChange(
@@ -637,6 +634,34 @@ export function CourseFinder({
             {(error || finder.error) && (
               <span className="finderError">{error || finder.error}</span>
             )}
+            {/* What to do about a course the list does not show. */}
+            <div>
+              {(showUnavailable || Boolean(view?.ineligible)) && (
+                <Button
+                  size="compact-xs"
+                  variant="subtle"
+                  aria-pressed={showUnavailable}
+                  leftSection={
+                    showUnavailable ? <EyeOff {...ICON} /> : <Eye {...ICON} />
+                  }
+                  onClick={() => finder.showIneligible(!showUnavailable)}
+                >
+                  {showUnavailable
+                    ? t("courses.hideUnavailableCourses")
+                    : t("courses.showUnavailableCourses")}
+                </Button>
+              )}
+              {manual && (
+                <Button
+                  size="compact-xs"
+                  variant="subtle"
+                  leftSection={<Plus {...ICON} />}
+                  onClick={manual}
+                >
+                  {t("courses.addManually")}
+                </Button>
+              )}
+            </div>
           </div>
 
           <div

@@ -1,20 +1,46 @@
 /* A course's details over the timetable (CoursePanel): its head in the
    course's hue, the facts that decide a timetable, then its syllabus. */
 .coursePanel {
+  container: coursePanel / inline-size;
   display: flex;
   flex-direction: column;
   min-height: 0;
 }
 .coursePanel > header {
-  align-items: flex-start;
-  padding: var(--space-6) var(--space-5) var(--space-6) var(--space-7);
+  display: grid;
+  justify-content: stretch;
+  gap: var(--space-2);
+  padding: var(--space-4) var(--space-7) var(--space-6);
   border-bottom: 0;
 }
+/* The code, then where else the course opens, then Close by itself: only
+   Close leaves the course. */
 .coursePanel > header > div {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  /* The buttons' glyphs, not their boxes, end where the text column does. */
+  margin-inline-end: calc(-1 * var(--space-4));
+}
+.coursePanel > header > div > span {
   flex: 1;
   min-width: 0;
-  display: grid;
-  gap: var(--space-2);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.coursePanelPlaces {
+  display: flex;
+  padding-inline-end: var(--space-3);
+  border-inline-end: 1px solid color-mix(in srgb, var(--ink) 14%, transparent);
+}
+.coursePanelPlaces > .uiButton {
+  color: inherit;
+}
+@container coursePanel (max-width: 400px) {
+  .coursePanelPlaces > .uiButton > span {
+    display: none;
+  }
 }
 .coursePanel > header b {
   font-size: calc(var(--type-title-size) * var(--text));
@@ -27,9 +53,6 @@
 .coursePanel > header span {
   color: color-mix(in srgb, var(--ink) 68%, var(--course, var(--muted)));
   font-size: calc(var(--type-note-size) * var(--text));
-}
-.coursePanel > header .uiClose {
-  color: var(--muted);
 }
 .coursePanelBody {
   flex: 1;
@@ -71,19 +94,6 @@
 }
 .coursePanel dd .roomConflict {
   color: var(--warn);
-}
-/* Where the course goes next: Lectures for studying, the LMS page. */
-.coursePanelLinks {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-4);
-}
-/* One button in two parts: its page here, and the same page outside. */
-.coursePanelLinks .officialLink > :first-child {
-  padding-inline-end: var(--space-3);
-}
-.coursePanelLinks .officialLink > :last-child {
-  padding-inline: var(--space-3) var(--space-4);
 }
 .coursePanelFoot {
   display: flex;
@@ -130,4 +140,17 @@
   align-self: center;
   color: var(--warn);
   font-size: calc(var(--type-note-size) * var(--text));
+}
+/* The school's page takes the height the facts leave, so only it scrolls. */
+.coursePanelBody:has(.syllabusFrame) {
+  align-content: stretch;
+  grid-template-rows: auto minmax(360px, 1fr);
+}
+.coursePanelBody > .syllabusViews:has(> .syllabusFrame) {
+  grid-template-rows: auto minmax(0, 1fr);
+}
+.coursePanelBody .syllabusFrame iframe {
+  flex: 1;
+  height: auto;
+  min-height: 0;
 }
