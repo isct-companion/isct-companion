@@ -226,7 +226,9 @@
  {"kind":"object","name":"地图数据下载","def":"校园地图数据取到设备上的方式"}]},
 {"id":"t51","title":"校园地图功能与界面","kind":"behavior","desc":"校园地图的提供范围、Core 规则与 scene、教室匹配、点击交互和页面样式","members":["approach/campus-map-card","approach/campus-map-entrances","approach/campus-map-geojson-in-core","approach/campus-map-icons","approach/campus-map-room-matching","approach/campus-map-search","approach/campus-map-selection","goal/campus-map-desktop","goal/campus-map-ios"],"names":[
  {"kind":"object","name":"地图图标","def":"校园地图自设计的 SVG 图标"}]},
-{"id":"t56","members":["approach/sciencetokyoexam-auth","approach/sciencetokyoexam-navigation","d/5qmwsx","d/ybhc3a","goal/sciencetokyoexam-integration"],"title":"ScienceTokyoExam 接入","kind":"behavior","desc":"ScienceTokyoExam 的接入范围、登录与会话、对方接口与协作前提","names":[]},
+{"id":"t56","members":["approach/sciencetokyoexam-auth","approach/sciencetokyoexam-navigation","d/4h9ndf","d/5qmwsx","d/ybhc3a","goal/sciencetokyoexam-integration"],"title":"ScienceTokyoExam 接入","kind":"behavior","desc":"ScienceTokyoExam 的接入范围、登录与会话、对方接口与协作前提","names":[
+ {"kind":"object","name":"“考试”标签","def":"桌面端侧栏里放考试安排和过去问的标签"},
+ {"kind":"object","name":"“课堂”标签","def":"桌面端侧栏里列课程和作业的标签"}]},
 {"id":"t59","title":"学校数据来源与频率","kind":"behavior","desc":"每类学校与订阅数据的日常来源、权威来源、读取频率和打开阈值","members":["approach/subscription-polling","d/0mzmh8","d/33a15k","d/8j3ytx","d/a81nx4","d/aa17ta","d/h8nbng","d/jdedyx","d/p26m6s","d/wdhsvf","d/wdhvm1"],"names":[
  {"kind":"cond","name":"大纲更新日","def":"课程目录里这门课的シラバス更新日是否为空"},
  {"kind":"cond","name":"大纲栏目","def":"大纲里某一栏是否读取到"},
