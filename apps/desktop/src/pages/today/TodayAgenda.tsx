@@ -1,10 +1,11 @@
 import { zoomFrom } from "../../components/timetable/course-zoom";
-import { CalendarCheck } from "lucide-react";
+import { CalendarCheck, ChevronRight } from "lucide-react";
 import { t } from "../../i18n";
 import { periodsLabel } from "../../lib/periods";
 import { UiButton, EmptyState, Skeleton, Tag } from "../../components/ui";
 import { type PersonalEvent, type Workspace } from "../../lib/model";
 import { addCivilDays as addDays, formatJst } from "../../lib/civil-date";
+import "../../components/courses/course-hue.css";
 import "./today.css";
 import type {
   AgendaRow,
@@ -20,8 +21,7 @@ const agendaLabel = {
 } as const satisfies Record<AgendaStatus, Parameters<typeof t>[0]>;
 
 const timeLabel = (value: string) => value.replace(/^0/, "");
-/** The class on now, or next, as one compact row at the head of Today's
- * column. The week calendar beside it shows the rest of the day. */
+/** The class on now, or next, as one tinted card over the work. */
 export function TodayAgenda({
   data,
   rows = [],
@@ -76,15 +76,10 @@ export function TodayAgenda({
   };
   const selected = (block: Occurrence) =>
     selection?.courseId === block.id && !selection.assignmentId;
-  // One row for today's blocks and the card for the next day's: the time
-  // column holds only the start time (and the day, on that card), so an
-  // exam's kind and slot go in the detail line under the title.
-  const row = (
-    block: Occurrence,
-    state: string,
-    focus: boolean,
-    day?: string,
-  ) => {
+  // The time column holds only the start time (and the day, unless it is
+  // today), so an exam's kind and slot go in the detail line under the title.
+  const card = (block: Occurrence, state: string, day?: string) => {
+    const inert = block.kind === "event" && !openEvent;
     const exam = block.kind === "exam";
     const detail = [
       block.roomLabel || block.subtitle,
@@ -99,10 +94,10 @@ export function TodayAgenda({
       .join(" · ");
     return (
       <UiButton
-        className={`dayAgendaRow ${block.kind}${focus ? " focus" : ""}${day ? " nextClass" : ""}${selected(block) ? " selected" : ""}${block.conflict ? " conflict" : ""}`}
+        className={`dayAgendaRow courseHue ${block.kind}${selected(block) ? " selected" : ""}${block.conflict ? " conflict" : ""}`}
         aria-current={selected(block) ? "true" : undefined}
         style={{ "--course": block.color } as React.CSSProperties}
-        disabled={block.kind === "event" && !openEvent}
+        disabled={inert}
         onClick={(event) => openBlock(block, event.currentTarget)}
         key={block.key}
       >
@@ -123,6 +118,7 @@ export function TodayAgenda({
             {detail || (exam ? "" : "—")}
           </small>
         </span>
+        {!inert && <ChevronRight size={16} strokeWidth={1.75} aria-hidden />}
       </UiButton>
     );
   };
@@ -130,7 +126,7 @@ export function TodayAgenda({
   const lead = current?.occurrence ?? nextClass ?? undefined;
   return (
     <section
-      className="todaySection todayNext"
+      className="todayNext"
       data-today-section="classes"
       aria-label={t("today.nextClass")}
     >
@@ -140,10 +136,9 @@ export function TodayAgenda({
         <div
           className={`dayAgenda${scheduleReveal ? ` ${scheduleReveal}` : ""}`}
         >
-          {row(
+          {card(
             lead,
             t(agendaLabel[current?.status ?? "next"]),
-            true,
             lead.date === todayIso
               ? undefined
               : lead.date === addDays(todayIso, 1)

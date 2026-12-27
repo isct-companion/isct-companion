@@ -38,7 +38,8 @@ export const dayShort: MessageKey[] = [
   "common.weekday.sun",
 ];
 
-const CLOCK = /^\d{1,2}:\d{2}$/;
+/** A time the grid can place; a block without one is not drawn. */
+export const CLOCK = /^\d{1,2}:\d{2}$/;
 // Classes run Monday to Saturday; Sunday has no teaching slots to pick.
 const SLOT_DAYS = 6;
 
@@ -120,7 +121,7 @@ export function WeekTimetable({
   onSelect,
   selectedId,
   leadKeys,
-  headExtra,
+  foot,
   compact,
   now,
   onSlot,
@@ -136,8 +137,9 @@ export function WeekTimetable({
   /** The class on now, or next, by its blocks' keys: drawn outlined in its
    * course's colour so the eye finds it in the week. */
   leadKeys?: ReadonlySet<string>;
-  /** What a day's header shows under its date (Today: the work due). */
-  headExtra?: (column: DayColumn) => ReactNode;
+  /** A row under the last period, with its name beside it and each day's
+   * part (Today: the work due). */
+  foot?: { label: string; cell: (column: DayColumn) => ReactNode };
   /** Blocks keep to a line of title and the room: a person who knows the
    * week reads a class by its colour and first characters. */
   compact?: boolean;
@@ -207,7 +209,6 @@ export function WeekTimetable({
                   {column.calendarNotice}
                 </span>
               )}
-              {headExtra?.(column)}
             </div>
           );
           return head;
@@ -470,6 +471,19 @@ export function WeekTimetable({
             )}
           </div>
         ))}
+        {foot && (
+          <>
+            <div className="ttFootLabel">{foot.label}</div>
+            {days.map((column) => (
+              <div
+                className={`ttFoot${column.noClasses ? " noClasses" : ""}`}
+                key={column.label}
+              >
+                {foot.cell(column)}
+              </div>
+            ))}
+          </>
+        )}
       </div>
     </div>
   );

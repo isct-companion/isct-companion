@@ -1793,5 +1793,8 @@
   "web.turnOffSiteStyles": "关闭页面美化",
   "web.siteStylesCouldNotBeChanged": "无法切换页面美化。",
   "schoolSession.retryWhen": "{{time}} 后可重试",
-  "today.notices": "公告"
+  "today.notices": "公告",
+  "today.noNotices": "暂无新公告",
+  "today.goToDate": "跳到某一天",
+  "today.backToThisWeek": "回到本周"
 }

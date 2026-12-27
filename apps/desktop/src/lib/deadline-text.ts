@@ -8,9 +8,18 @@ const UNIT_KEYS: Record<CountdownUnit, MessageKey> = {
   seconds: "format.countdownSeconds",
 };
 
-export function countdownText(deadline: TaskDeadlineView, locale: string) {
+/** `brief` keeps only the days while a day or more is left. */
+export function countdownText(
+  deadline: TaskDeadlineView,
+  locale: string,
+  brief = false,
+) {
   const number = new Intl.NumberFormat(locale);
-  const duration = deadline.units
+  const units =
+    brief && deadline.units[0]?.unit === "days"
+      ? deadline.units.slice(0, 1)
+      : deadline.units;
+  const duration = units
     .map(({ unit, count }) =>
       t(UNIT_KEYS[unit], { count: number.format(count) }),
     )

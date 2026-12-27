@@ -1,24 +1,30 @@
 import { EyeOff } from "lucide-react";
-import type { CSSProperties } from "react";
+import { useState, type CSSProperties } from "react";
 import { DueChip } from "../../components/DueChip";
-import { assignmentRowStatus, submissionLabel } from "../../lib/academic";
+import {
+  assignmentRowStatus,
+  attentionOrder,
+  submissionLabel,
+} from "../../lib/academic";
 import { t } from "../../i18n";
 import {
   ContextMenu,
   EmptyState,
+  MoreToggle,
   Skeleton,
   UiButton,
   cx,
 } from "../../components/ui";
 import { type Assignment, type Workspace } from "../../lib/model";
+import { formatJst, jstClock, tokyoDate } from "../../lib/civil-date";
 import { type TaskView } from "../../platform/core-query";
 
-/** Cards shown before the rest go behind "All assignments". */
-const CARDS = 6;
+/** Pieces of work shown before the rest fold. */
+const SHOWN = 12;
 
-/** The work to hand in as a stack of cards, a piece of work each: what is
- * missed first, then Core's groups nearest first. The week calendar beside
- * it shows the day each is due; these say what to do first. */
+/** The work to hand in, by the day it is due: the date leads as it does in
+ * the week beside it, and work due the same day shares it. What is missed
+ * comes first, then Core's groups nearest first. */
 export function TodayAssignments({
   data,
   taskView,
@@ -38,27 +44,34 @@ export function TodayAssignments({
   hideAssignment: (assignmentId: string) => void;
   openAssignments?: () => void;
 }) {
-  const groups = taskView?.today;
+  const [expanded, setExpanded] = useState(false);
   const byAssignment = new Map(data.assignments.map((item) => [item.id, item]));
-  const ordered = [
-    ...new Set([
-      ...(groups?.pastRecentIds ?? []),
-      ...(groups?.pinnedIds ?? []),
-      ...(groups?.dueTodayIds ?? []),
-      ...(groups?.dueTomorrowIds ?? []),
-      ...(groups?.dueThisWeekIds ?? []),
-      ...(groups?.dueNextWeekIds ?? []),
-      ...(groups?.laterIds ?? []),
-      ...(groups?.undatedIds ?? []),
-    ]),
-  ].flatMap((id) => byAssignment.get(id) ?? []);
-  const shown = ordered.slice(0, CARDS);
-  const card = (assignment: Assignment) => {
+  const ordered = attentionOrder(taskView?.today).flatMap(
+    (id) => byAssignment.get(id) ?? [],
+  );
+  const shown = expanded ? ordered : ordered.slice(0, SHOWN);
+  // Neighbours due the same day share one date.
+  const days: { day?: string; missed: boolean; items: Assignment[] }[] = [];
+  for (const assignment of shown) {
+    const due = taskView?.deadlines?.[assignment.id];
+    const day = due && tokyoDate(new Date(due.at));
+    const missed = due?.state === "overdue";
+    const last = days.at(-1);
+    if (last && last.day === day && last.missed === missed)
+      last.items.push(assignment);
+    else days.push({ day, missed, items: [assignment] });
+  }
+  const row = (assignment: Assignment) => {
     const course = data.courses.find((item) => item.id === assignment.courseId);
     const due = taskView?.deadlines?.[assignment.id];
     const state = taskView?.states?.[assignment.id];
     const { submitted, tone } = assignmentRowStatus(state, due);
     const selected = selection?.assignmentId === assignment.id;
+    // Open work is what this list is for; only another status is said.
+    const status =
+      submitted || assignment.submission !== "open"
+        ? submissionLabel(assignment, t, state)
+        : undefined;
     return (
       <ContextMenu
         key={assignment.id}
@@ -71,23 +84,28 @@ export function TodayAssignments({
         ]}
       >
         <UiButton
-          className={cx("workCard", tone.trim(), selected && "selected")}
+          className={cx("workRow", tone.trim(), selected && "selected")}
           style={{ "--course": course?.color } as CSSProperties}
           aria-current={selected ? "true" : undefined}
           onClick={() => openTask(assignment.id)}
         >
-          <small className="workCourse">{course?.title ?? "LMS"}</small>
           <b>{assignment.title}</b>
-          <span className="workFoot">
-            {due && (
-              <DueChip
-                due={due}
-                submitted={submitted}
-                locale={data.settings.locale}
-              />
-            )}
-            <small>{submissionLabel(assignment, t, state)}</small>
-          </span>
+          {due && (
+            <DueChip
+              due={due}
+              submitted={submitted}
+              brief
+              locale={data.settings.locale}
+            />
+          )}
+          <small>
+            <i aria-hidden="true" />
+            <span>
+              {[course?.title ?? "LMS", status].filter(Boolean).join(" · ")}
+            </span>
+            {/* A deadline at 0:00 ends the night before its date. */}
+            {due && <time>{jstClock(new Date(due.at))}</time>}
+          </small>
         </UiButton>
       </ContextMenu>
     );
@@ -111,13 +129,30 @@ export function TodayAssignments({
       ) : ordered.length === 0 ? (
         <EmptyState compact>{t("today.nothingDueThisWeek")}</EmptyState>
       ) : (
-        <div className={cx("workCards", tasksReveal)}>
-          {shown.map(card)}
-          {ordered.length > CARDS && openAssignments && (
-            <UiButton className="workCard more" onClick={openAssignments}>
-              <b>+{ordered.length - CARDS}</b>
-              <small>{t("common.allAssignments")} ›</small>
-            </UiButton>
+        <div className={cx("workDays", tasksReveal)}>
+          {days.map(({ day, missed, items }) => (
+            <div className="workDay" key={`${day}:${items[0].id}`}>
+              <div className={cx("workDate", missed && "missed")}>
+                <b>
+                  {day
+                    ? `${Number(day.slice(5, 7))}/${Number(day.slice(8))}`
+                    : "—"}
+                </b>
+                {day && (
+                  <small>
+                    {formatJst(day, data.settings.locale, { weekday: "short" })}
+                  </small>
+                )}
+              </div>
+              <div>{items.map(row)}</div>
+            </div>
+          ))}
+          {ordered.length > SHOWN && (
+            <MoreToggle
+              open={expanded}
+              count={ordered.length - SHOWN}
+              onToggle={() => setExpanded((value) => !value)}
+            />
           )}
         </div>
       )}

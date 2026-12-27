@@ -1,7 +1,7 @@
 import { TitleRow } from "../../components/TitleRow";
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef } from "react";
 import { t } from "../../i18n";
-import { ErrorBanner, useReveal } from "../../components/ui";
+import { ErrorBanner, UiButton, useReveal } from "../../components/ui";
 import { type PersonalEvent, type Workspace } from "../../lib/model";
 import { formatJst, tokyoDate } from "../../lib/civil-date";
 import { wallNow } from "../../platform/use-clock";
@@ -9,14 +9,12 @@ import { AnnouncementBanners } from "../../components/notifications/Announcement
 import type {
   AgendaDayKind,
   AnnouncementView,
-  RecentKind,
 } from "../../generated/persistence";
 import type { ImportantDateView } from "../../platform/core-query";
 import { useTodayAgenda } from "./use-today-agenda";
-import { TodayAssignments } from "./TodayAssignments";
 import { TodayAgenda } from "./TodayAgenda";
-import { TodayChips } from "./TodayChips";
-import { TodayRecent } from "./TodayRecent";
+import { TodayAssignments } from "./TodayAssignments";
+import { TodayNotices } from "./TodayNotices";
 
 const teachingLabel = {
   teachingDay: "today.teachingDay",
@@ -34,20 +32,13 @@ export function Today({
   openTask,
   openAssignments,
   hideAssignment,
-  markRecentSeen,
-  markAllRecentSeen,
   focusSection,
   selection,
-  sidebar,
   active = true,
 }: {
   data: Workspace;
   announcements?: readonly AnnouncementView[];
-  open: (
-    courseId: string,
-    tab?: "assignments",
-    context?: { date: string; startTime: string; endTime: string },
-  ) => void;
+  open: Parameters<typeof TodayAgenda>[0]["open"];
   openExam?: (key: string, term: string) => void;
   /** Absent when the workspace is read-only. */
   openEvent?: (event: PersonalEvent) => void;
@@ -55,14 +46,9 @@ export function Today({
   /** Lecture Desk's full assignment archive. */
   openAssignments?: () => void;
   hideAssignment: (assignmentId: string) => void;
-  /** Absent when the workspace is read-only. */
-  markRecentSeen?: (list: RecentKind, id: string) => void;
-  markAllRecentSeen?: () => void;
   active?: boolean;
   selection?: { courseId: string; assignmentId?: string };
   focusSection?: { section: "classes" | "assignments"; request: number };
-  /** The button that folds Today away beside the calendar. */
-  sidebar?: ReactNode;
 }) {
   const page = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -77,28 +63,25 @@ export function Today({
     dashboard.value?.today === todayIso ? dashboard.value : undefined;
   const viewDate = new Date(`${todayIso}T12:00:00+09:00`);
   const importantDates = (agenda?.importantDates ?? []) as ImportantDateView[];
-  // A critical announcement keeps its banner on top; the rest wait in a
-  // chip at the foot of the column.
+  // A critical announcement is a full banner on top; the rest are
+  // strips over the next class.
   const urgentNotices = announcements?.filter(
     (item) => item.severity === "critical",
   );
-  const quietNotices = announcements?.filter(
-    (item) => item.severity !== "critical",
-  );
-  const scheduleLoading = dashboard.pending && !agenda;
+  const notices = announcements?.filter((item) => item.severity !== "critical");
   // A failed read with nothing cached is not an empty day: say so and offer
   // a retry instead of "nothing today".
   const failed = !agenda && !dashboard.pending && dashboard.error;
-  const reveal = useReveal(scheduleLoading);
   const tasks = agenda?.tasks;
   const tasksLoading = dashboard.pending && !tasks;
   const tasksReveal = useReveal(tasksLoading);
+  const exam = agenda?.exams.find((item) => item.status !== "cancelled");
   const stateLabel =
     agenda?.calendarNotice || (agenda ? t(teachingLabel[agenda.dayKind]) : "");
 
   return (
     <div className="page todayPage" ref={page}>
-      <TitleRow nav sidebar={sidebar} className="todayHeader">
+      <TitleRow nav className="todayHeader">
         <h1>
           {formatJst(viewDate, data.settings.locale, {
             date: true,
@@ -115,6 +98,11 @@ export function Today({
 
       <div className="todayFlow">
         <AnnouncementBanners items={urgentNotices} />
+        {/* "No new notices" waits for the read, and never stands under a
+            critical one. */}
+        {notices && (notices.length > 0 || !urgentNotices?.length) && (
+          <TodayNotices items={notices} />
+        )}
         {importantDates.length > 0 && (
           <aside
             className="importantDates"
@@ -143,13 +131,26 @@ export function Today({
               rows={agenda?.rows}
               nextClass={agenda?.nextClass}
               todayIso={todayIso}
-              scheduleLoading={scheduleLoading}
-              scheduleReveal={reveal}
+              scheduleLoading={dashboard.pending && !agenda}
               selection={selection}
               open={open}
               openExam={openExam}
               openEvent={openEvent}
             />
+            {exam && (
+              <UiButton
+                className="nextExam"
+                onClick={() => openExam?.(exam.key, exam.term)}
+              >
+                {t("today.nextExam")} · {exam.title || exam.code} ·{" "}
+                {exam.date === todayIso
+                  ? t("common.today")
+                  : formatJst(exam.date, data.settings.locale, {
+                      date: true,
+                      weekday: "short",
+                    })}
+              </UiButton>
+            )}
             <TodayAssignments
               data={data}
               taskView={tasks}
@@ -159,23 +160,6 @@ export function Today({
               openTask={openTask}
               hideAssignment={hideAssignment}
               openAssignments={openAssignments}
-            />
-            {agenda && (
-              <TodayRecent
-                first={agenda.recent}
-                more={agenda.moreRecent}
-                open={open}
-                openTask={openTask}
-                markSeen={markRecentSeen}
-                markAllSeen={markAllRecentSeen}
-              />
-            )}
-            <TodayChips
-              announcements={quietNotices}
-              exam={agenda?.exams.find((exam) => exam.status !== "cancelled")}
-              today={todayIso}
-              locale={data.settings.locale}
-              openExam={openExam}
             />
           </>
         )}

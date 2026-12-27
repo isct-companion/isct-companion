@@ -575,7 +575,8 @@ summary,
 }
 /* Preserve timetable context on holidays without implying a class takes place. */
 .ttHead.noClasses,
-.ttCol.noClasses {
+.ttCol.noClasses,
+.ttFoot.noClasses {
   background: color-mix(in srgb, var(--muted) 8%, var(--surface));
 }
 .ttHead.noClasses {
@@ -1566,60 +1567,6 @@ fieldset.sheetCol {
   color: var(--muted);
   font-size: calc(var(--type-block-size) * var(--text));
 }
-.dueList {
-  display: grid;
-}
-.dueRow {
-  width: 100%;
-  min-height: 60px;
-  display: grid;
-  grid-template-columns: 10px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: var(--space-row-gap);
-  padding: var(--space-row-y) var(--space-row-x);
-  border: 0;
-  border-bottom: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
-  background: transparent;
-  text-align: left;
-}
-.dueRow:hover {
-  background: color-mix(in srgb, var(--surface) 58%, transparent);
-}
-/* "Belongs to this course": the small square every platform uses. */
-.dueRow > i {
-  width: 10px;
-  height: 10px;
-  border-radius: var(--radius-course-marker);
-}
-.dueRow > span {
-  min-width: 0;
-  display: grid;
-  gap: 3px;
-}
-.dueRow b,
-.dueRow small {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.dueRow b {
-  font-size: calc(var(--type-row-size) * var(--text));
-}
-.dueRow small {
-  color: var(--muted);
-  font-size: calc(var(--type-block-size) * var(--text));
-}
-.dueRow time {
-  color: var(--muted);
-  font-size: calc(var(--type-block-size) * var(--text));
-  white-space: nowrap;
-}
-.dueRow time.warning {
-  color: var(--warn);
-}
-.dueRow time.overdue {
-  color: var(--danger);
-}
 .scheduleControls {
   display: flex;
   align-items: center;
@@ -2482,81 +2429,12 @@ fieldset.sheetCol {
 /* Today: assignments heading with its count and link */
 .dueSection > header {
   flex-wrap: wrap;
-  gap: var(--space-5);
+  gap: var(--space-3);
 }
-/* Submitted ahead of the deadline: green; past and never submitted: red;
-   past and submitted: gray. */
-.dueRow.done {
-  background: color-mix(in srgb, var(--ok-soft) 70%, transparent);
-}
-.dueRow.missed {
-  background: color-mix(in srgb, var(--danger-soft) 70%, transparent);
-}
-.dueRow.closed b,
-.dueRow.closed time {
-  color: var(--muted);
-}
-.dueRow.closed > i {
-  opacity: 0.4;
+.dueSection > header > span {
+  margin-inline-end: auto;
 }
 
-/* Today: assignment rows (title + course stacked, deadline aligned right).
-   Hide floats over the deadline on hover instead of reserving a column, so
-   the deadline chips line up at the row's right edge. */
-.dueRow {
-  position: relative;
-  grid-template-columns: 10px minmax(0, 1fr);
-}
-.dueAssignment {
-  min-width: 0;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: var(--space-6);
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  text-align: left;
-  cursor: default;
-}
-.dueAssignment > span {
-  min-width: 0;
-  display: grid;
-  gap: 3px;
-}
-.dueRow > .uiButton.dueHide {
-  position: absolute;
-  top: 50%;
-  right: var(--space-row-x);
-  transform: translateY(-50%);
-  background: var(--surface);
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity var(--motion-duration-fast) var(--motion-easing-standard);
-}
-.dueRow > .uiButton.dueHide:focus-visible {
-  opacity: 1;
-  pointer-events: auto;
-}
-@media (hover: hover) and (pointer: fine) {
-  .dueRow:hover > .uiButton.dueHide {
-    opacity: 1;
-    pointer-events: auto;
-  }
-}
-/* Without hover the button stays visible in its own column. */
-@media (hover: none) {
-  .dueRow {
-    grid-template-columns: 10px minmax(0, 1fr) auto;
-  }
-  .dueRow > .uiButton.dueHide {
-    position: static;
-    transform: none;
-    opacity: 1;
-    pointer-events: auto;
-  }
-}
 .moreToggle {
   justify-self: start;
   margin-top: var(--space-2);
@@ -3083,6 +2961,17 @@ textarea.codeArea {
   cursor: default;
 }
 .actions > label.button:hover {
+.calendarTitle > .calendarBar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+/* Text buttons in the pill, each in a part of its own: its direct buttons
+   are round icons. */
+.calendarPick,
+.calendarBack {
+  display: flex;
+}
   background: var(--surface-2);
 }
 .profileLine.columnHeads span {
@@ -3147,10 +3036,11 @@ textarea.codeArea {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 0;
-  min-width: 0;
+  overflow-y: auto;
   min-height: 0;
 }
 .homePage.needsSetup {
+  align-content: start;
   grid-template-rows: auto minmax(0, 1fr);
 }
 .homeSetup {
@@ -3203,43 +3093,72 @@ textarea.codeArea {
   gap: 0;
 }
 .calendarRange {
-  flex: 0 0 auto;
-  color: var(--muted);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: 26px;
+  padding: 0 var(--space-4);
+  border-radius: 999px;
+  color: var(--ink);
   font-size: calc(var(--type-note-size) * var(--text));
   font-variant-numeric: tabular-nums;
+}
+.calendarRange:hover {
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+}
+.calendarRange > svg {
+  color: var(--muted);
+}
+/* The way back joins the control while another week is shown. */
+.calendarBack {
+  margin-left: 2px;
+  padding-left: 2px;
+  border-left: 1px solid var(--line-strong);
+}
+.calendarBack > .calendarRange {
+  color: var(--accent);
 }
 .calendarWorkspace .ttCard {
   flex: 1;
   min-height: 0;
-  overflow: auto;
+  /* A week sliding in must not show a scrollbar for its way there. */
+  overflow: hidden auto;
 }
-/* Today's week, drawn small: rows of a fixed height for the class hours
-   only, the card as tall as they are, blocks a line of title and the room. */
+/* Today's week: the whole day. A row is 40px while the new items under it
+   have height left to give; then it shrinks to 28px, where a class still
+   shows two lines of title and its room. Height nobody needs is the week's. */
+.calendarWorkspace:has(.tt.compact) {
+  overflow: hidden auto;
+}
 .calendarWorkspace .ttCard:has(.tt.compact) {
-  flex: 0 1 auto;
+  /* The work due shows four and a half lines, then scrolls. */
+  --due: calc(min(var(--due-rows), 4.5) * 20px * var(--text));
+  --around: calc(var(--space-11) + var(--due));
+  flex: 1 1 calc(var(--axis-rows) * 40px * var(--text) + var(--around));
+  min-height: calc(var(--axis-rows) * 28px * var(--text) + var(--around));
 }
-.tt.compact,
-.tt.compact .ttGrid {
-  flex: none;
-}
-.tt.compact .ttGrid {
-  grid-template-rows: auto calc(var(--axis-rows) * 64px * var(--text));
-}
-.tt.compact .ttHead {
-  flex-wrap: wrap;
-  align-content: flex-start;
-  padding: var(--space-3) var(--space-2);
-}
-.tt.compact .ttBlock b {
-  -webkit-line-clamp: 1;
+/* A day's line runs from its name to the work due on it. */
+.tt.compact :is(.ttHead, .ttFoot) {
+  border-left: 1px solid var(--line);
 }
 .tt.compact .ttBlock :is(.ttCode, .ttAlternation) {
   display: none;
 }
-/* The work due on a day, under its date: a line each in its course's
+/* The work due on a day, under its last period: a line each in its course's
    colour. */
-.ttDue {
-  flex-basis: 100%;
+.ttFootLabel,
+.ttFoot {
+  min-width: 0;
+  max-height: calc(var(--due) + var(--space-4));
+  padding: var(--space-2);
+  border-top: 1px solid var(--line);
+}
+.ttFootLabel {
+  color: var(--muted);
+  font-size: calc(var(--type-tick-size) * var(--text));
+  text-align: center;
+}
+.ttFoot {
   display: grid;
   gap: 2px;
   min-width: 0;
@@ -3537,22 +3456,6 @@ textarea.codeArea {
   background: color-mix(in srgb, var(--ink) 8%, transparent) !important;
   color: var(--ink) !important;
 }
-.toolPillLabel {
-  padding: 0 var(--space-3);
-  color: var(--ink);
-  font-size: calc(var(--type-note-size) * var(--text));
-  font-variant-numeric: tabular-nums;
-}
-/* A single labelled action as its own pill. */
-.toolPill.toolPillButton {
-  width: auto;
-  padding: 0 var(--space-5);
-  color: var(--ink);
-  font-size: calc(var(--type-note-size) * var(--text));
-}
-.toolPill.toolPillButton:hover {
-  background: color-mix(in srgb, var(--ink) 10%, var(--surface-3));
-}
 .paneToolbar .lmsPdfFindToggle {
   width: 30px;
   height: 30px;
@@ -3585,13 +3488,6 @@ textarea.codeArea {
   min-height: 26px;
   border: 0;
   background: transparent;
-}
-.paneToolbar input[type="date"] {
-  height: 30px;
-  min-height: 30px;
-  border: 0;
-  border-radius: 999px;
-  background: var(--surface-3);
 }
 .titleRow .lmsReaderTitle {
   flex: 1;

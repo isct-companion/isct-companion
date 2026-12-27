@@ -7,7 +7,11 @@ import {
   parseIsoTimestamp,
   tokyoDate,
 } from "@app/lib/civil-date";
-import { axisPosition, nowPercent } from "@app/lib/timetable-layout";
+import {
+  axisPosition,
+  nowPercent,
+  withoutIdleEvening,
+} from "@app/lib/timetable-layout";
 import {
   agendaColumns,
   planningColumns,
@@ -166,6 +170,16 @@ describe("timetable axis placement", () => {
     expect(nowPercent(axis, 13 * 60 + 30)).toBe(36);
     expect(nowPercent(axis, 7 * 60)).toBeUndefined();
     expect(nowPercent(axis, 21 * 60)).toBeUndefined();
+  });
+
+  it("leaves the evening row out only while nothing runs into it", () => {
+    const idle = withoutIdleEvening(axis, ["12:25", "18:55"]);
+    expect(idle.rows.at(-1)?.periods).toEqual([9, 10]);
+    // What is left fills the grid to its foot.
+    const { topPercent, heightPercent } = axisPosition(idle, "17:15", "18:55");
+    expect(topPercent + heightPercent).toBeCloseTo(100);
+    expect(withoutIdleEvening(axis, ["18:56"])).toBe(axis);
+    expect(withoutIdleEvening(idle, [])).toBe(idle);
   });
 
   // The now line and today tint follow `isToday`; a column adapter that

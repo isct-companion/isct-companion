@@ -911,14 +911,16 @@ describe("store failures", () => {
     expect(restored).toEqual(["first", "second"]);
   }, 20_000);
 
-  it("shows announcements as alerts from a chip on Today, never as a dialog, and closes only the closable ones", async () => {
+  it("says announcements over the next class on Today, never in a dialog, opens only one with a link, and closes only the closable ones", async () => {
     const alert = (id: string, title: string, closable: boolean) => ({
       id,
       severity: "warning" as const,
       title,
       body: `${title} body`,
       closable,
-      action: null,
+      action: closable
+        ? { url: "https://isctcomp.app", label: "Read on" }
+        : null,
     });
     let feed = {
       items: [
@@ -938,29 +940,22 @@ describe("store failures", () => {
     );
     const { core } = app;
     const banner = (title: string) =>
-      [...document.querySelectorAll<HTMLElement>(".uiAlert")].find((node) =>
-        node.textContent?.includes(title),
+      [...document.querySelectorAll<HTMLElement>(".noticeList > article")].find(
+        (node) => node.textContent?.includes(title),
       );
-    // Warnings wait in the Notices chip at the foot of Today; it opens
-    // them in place.
-    await click(
-      await until(() => {
-        const chip = document.querySelector<HTMLElement>(
-          ".todayChip[aria-expanded]",
-        );
-        expect(chip).not.toBeNull();
-        return chip!;
-      }),
-    );
     const closable = await until(() => {
       expect(banner("Closable alert")).toBeDefined();
       return banner("Closable alert")!;
     });
+    // One that only says something says it whole, with nothing to press.
+    expect(banner("Fixed alert")?.textContent).toContain("Fixed alert body");
+    expect(banner("Fixed alert")?.querySelector("button")).toBeNull();
+    // One with somewhere to go opens in place.
+    expect(closable.querySelector("a")).toBeNull();
+    await click(closable.querySelector<HTMLElement>("[aria-expanded]"));
+    expect(closable.querySelector("a")?.textContent).toBe("Read on");
     // The person closes an alert where it is; nothing opens over the page.
     expect(document.querySelector('[role="dialog"]')).toBeNull();
-    expect(
-      banner("Fixed alert")?.querySelector('button[aria-label="Close"]'),
-    ).toBeNull();
     await click(
       closable.querySelector<HTMLButtonElement>('button[aria-label="Close"]'),
     );
@@ -978,6 +973,20 @@ describe("store failures", () => {
     });
     await until(() => expect(banner("Closable alert")).toBeUndefined());
     expect(banner("Fixed alert")).toBeDefined();
+    // With none left the place stays and says so.
+    feed = { items: [] };
+    await act(async () => {
+      core.emit("workspace-changed", {
+        seq: core.commit().seq,
+        source: "reference-pull",
+        changes: ["announcements"],
+      });
+    });
+    await until(() =>
+      expect(document.querySelector("p.noticeRow")?.textContent).toBe(
+        "No new notices",
+      ),
+    );
   }, 20_000);
 });
 

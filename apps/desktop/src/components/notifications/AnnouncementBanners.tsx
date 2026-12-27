@@ -16,32 +16,54 @@ const severities = {
   critical: { tone: "danger", Icon: CircleAlert },
 } as const satisfies Record<AnnouncementSeverity, object>;
 
-function AnnouncementBanner({ item }: { item: AnnouncementView }) {
-  const { tone, Icon } = severities[item.severity];
+export function AnnouncementIcon({
+  severity,
+}: {
+  severity: AnnouncementSeverity;
+}) {
+  const { Icon } = severities[severity];
+  return <Icon size={18} strokeWidth={1.75} aria-hidden />;
+}
+
+/** The whole text and, below it, where to go. */
+export function AnnouncementBody({ item }: { item: AnnouncementView }) {
   return (
-    <Alert
-      role={item.severity === "critical" ? "alert" : "status"}
-      tone={tone}
-      icon={<Icon size={18} strokeWidth={1.75} />}
-      title={item.title}
-      end={
-        item.closable && (
-          <CloseButton
-            onClick={() =>
-              void workspaceActions
-                .mutate({ kind: "dismissAnnouncement", id: item.id })
-                .catch(notify.error)
-            }
-          />
-        )
-      }
-    >
+    <>
       <Text size="sm" style={{ whiteSpace: "pre-wrap" }}>
         {item.body}
       </Text>
       {item.action && (
         <ExternalLink href={item.action.url}>{item.action.label}</ExternalLink>
       )}
+    </>
+  );
+}
+
+/** Closes an announcement for good on this device; nothing for one that
+ * may not be closed, which stays until it ends. */
+export function AnnouncementClose({ item }: { item: AnnouncementView }) {
+  if (!item.closable) return null;
+  return (
+    <CloseButton
+      onClick={() =>
+        void workspaceActions
+          .mutate({ kind: "dismissAnnouncement", id: item.id })
+          .catch(notify.error)
+      }
+    />
+  );
+}
+
+function AnnouncementBanner({ item }: { item: AnnouncementView }) {
+  return (
+    <Alert
+      role={item.severity === "critical" ? "alert" : "status"}
+      tone={severities[item.severity].tone}
+      icon={<AnnouncementIcon severity={item.severity} />}
+      title={item.title}
+      end={<AnnouncementClose item={item} />}
+    >
+      <AnnouncementBody item={item} />
     </Alert>
   );
 }

@@ -1,0 +1,71 @@
+/* react-day-picker's parts (MonthCalendar), in the app's own tokens. */
+.monthCalendar {
+  --cell: calc(32px * var(--text));
+  position: relative;
+  font-size: calc(var(--type-note-size) * var(--text));
+  font-variant-numeric: tabular-nums;
+}
+.monthCalendar .rdp-month_caption {
+  display: flex;
+  align-items: center;
+  height: var(--cell);
+  padding: 0 var(--space-4);
+  font-weight: 600;
+}
+.monthCalendar .rdp-nav {
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: flex;
+}
+.monthCalendar button {
+  display: grid;
+  place-items: center;
+  width: var(--cell);
+  height: var(--cell);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: inherit;
+  font: inherit;
+}
+.monthCalendar button:hover {
+  background: var(--state-hover);
+}
+.monthCalendar .rdp-chevron {
+  width: 14px;
+  height: 14px;
+  fill: var(--muted);
+}
+.monthCalendar .rdp-month_grid {
+  border-collapse: collapse;
+}
+.monthCalendar :is(.rdp-weekday, .rdp-day) {
+  width: var(--cell);
+  height: var(--cell);
+  padding: 0;
+  text-align: center;
+}
+.monthCalendar .rdp-weekday {
+  color: var(--muted);
+  font-weight: 400;
+}
+.monthCalendar .rdp-outside {
+  color: var(--muted);
+}
+/* The week on show is one band; today keeps the grid's filled date. */
+.monthCalendar .rdp-selected {
+  background: var(--accent-soft);
+}
+.monthCalendar .rdp-range_start {
+  border-radius: var(--radius-control) 0 0 var(--radius-control);
+}
+.monthCalendar .rdp-range_end {
+  border-radius: 0 var(--radius-control) var(--radius-control) 0;
+}
+.monthCalendar .rdp-today button {
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 600;
+}

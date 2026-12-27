@@ -1,19 +1,18 @@
-import { useState, type ComponentProps } from "react";
-import { usePanelRef } from "react-resizable-panels";
-import {
-  ResizableWorkspace,
-  WorkspaceSidebarToggle,
-} from "../../components/ResizableWorkspace";
-import { TitlebarNav } from "../../components/TitleRow";
+import type { ComponentProps } from "react";
+import { ResizableWorkspace } from "../../components/ResizableWorkspace";
 import { notify } from "../../components/notifications/notify";
 import { UiButton } from "../../components/ui";
 import type { CourseEntry } from "../../features/lms";
 import { t, type MessageKey } from "../../i18n";
 import type { WorkspaceIntent } from "../../lib/workspace-intents";
+import { tokyoDate } from "../../lib/civil-date";
+import { wallNow } from "../../platform/use-clock";
 import { courseEditors } from "../../store/course-editors";
 import { workspaceActions } from "../../store/workspace";
 import { CalendarView } from "./CalendarView";
 import { Today } from "./TodayPage";
+import { TodayRecent } from "./TodayRecent";
+import { useTodayAgenda } from "./use-today-agenda";
 
 type MarkSession = NonNullable<ComponentProps<typeof CalendarView>["mark"]>;
 
@@ -40,7 +39,7 @@ const markSession: MarkSession = (block, mark) =>
       notify.error,
     );
 
-/** Today beside the week. */
+/** The work beside the week, with what is new under the week. */
 export function HomePage({
   data,
   active,
@@ -68,9 +67,6 @@ export function HomePage({
   ComponentProps<typeof Today>,
   "data" | "announcements" | "openAssignments"
 >) {
-  // Today folds away beside the calendar as the lecture list does.
-  const todayPanel = usePanelRef();
-  const [todayFolded, setTodayFolded] = useState(false);
   const setHidden = (assignmentId: string, hidden: boolean) =>
     academicIntentOrThrow({ kind: "setAssignmentMark", assignmentId, hidden });
   const hideAssignment = (assignmentId: string) =>
@@ -82,13 +78,9 @@ export function HomePage({
         ),
       notify.error,
     );
-  const todayToggle = (
-    <WorkspaceSidebarToggle
-      panel={todayPanel}
-      collapsed={todayFolded}
-      controls="home-today"
-    />
-  );
+  const today = tokyoDate(new Date(wallNow()));
+  const dashboard = useTodayAgenda(null, active);
+  const agenda = dashboard.value?.today === today ? dashboard.value : undefined;
   const openTask = (assignmentId: string) => {
     const assignment = data.assignments.find(
       (item) => item.id === assignmentId,
@@ -96,10 +88,7 @@ export function HomePage({
     if (assignment) openLecture(assignment.courseId, { assignmentId });
   };
   return (
-    <div
-      className={`homePage${needsSetup ? " needsSetup" : ""}`}
-      data-sidebar-collapsed={todayFolded}
-    >
+    <div className={`homePage${needsSetup ? " needsSetup" : ""}`}>
       {needsSetup && (
         // One line: the welcome sheet already offered this, so after
         // "Later" the page only keeps the way back to it.
@@ -118,21 +107,18 @@ export function HomePage({
         id="home"
         enabled
         firstSize={440}
-        firstCollapsible
-        firstPanelRef={todayPanel}
-        onFirstCollapse={setTodayFolded}
         firstMin={240}
         firstMax="50%"
         secondMin="45%"
+        secondMax="100%"
       >
-        <div className="homeDay" id="home-today" inert={todayFolded}>
+        <div className="homeDay">
           <Today
             data={data}
-            sidebar={todayFolded ? undefined : todayToggle}
-            active={active && !todayFolded}
+            active={active}
             announcements={announcements}
-            openExam={openExam}
             open={(courseId, _tab, context) => openLecture(courseId, context)}
+            openExam={openExam}
             openEvent={
               readOnly
                 ? undefined
@@ -141,24 +127,6 @@ export function HomePage({
             }
             openTask={openTask}
             hideAssignment={hideAssignment}
-            markRecentSeen={
-              readOnly
-                ? undefined
-                : (list, id) =>
-                    void academicIntentOrThrow({
-                      kind: "markRecentSeen",
-                      list,
-                      id,
-                    }).catch(notify.error)
-            }
-            markAllRecentSeen={
-              readOnly
-                ? undefined
-                : () =>
-                    void academicIntentOrThrow({
-                      kind: "markAllRecentSeen",
-                    }).catch(notify.error)
-            }
             openAssignments={openAssignments}
           />
         </div>
@@ -166,10 +134,32 @@ export function HomePage({
           <CalendarView
             data={data}
             openTask={openTask}
-            titleStart={
-              todayFolded ? <TitlebarNav sidebar={todayToggle} /> : undefined
-            }
             mark={readOnly ? undefined : markSession}
+            feed={
+              <TodayRecent
+                items={agenda ? [...agenda.recent, ...agenda.moreRecent] : []}
+                open={(courseId) => openLecture(courseId)}
+                openTask={openTask}
+                markSeen={
+                  readOnly
+                    ? undefined
+                    : (list, id) =>
+                        void academicIntentOrThrow({
+                          kind: "markRecentSeen",
+                          list,
+                          id,
+                        }).catch(notify.error)
+                }
+                markAllSeen={
+                  readOnly
+                    ? undefined
+                    : () =>
+                        void academicIntentOrThrow({
+                          kind: "markAllRecentSeen",
+                        }).catch(notify.error)
+                }
+              />
+            }
             open={(block) => {
               if (block.kind === "exam" && block.termId)
                 openExam(block.key, block.termId);

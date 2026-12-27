@@ -11,6 +11,7 @@ import {
   mountApp,
   DEFAULT_TIMETABLE_AXIS,
   lectureListFor,
+  buttonByText,
   required,
   shellQueries,
   todayAgendaFor,
@@ -186,20 +187,20 @@ describe("Today's assignments", () => {
         changes: ["assignments"],
       });
     });
-    // A piece of work is a card; its right-click menu hides it.
-    const card = await required(
-      () => section.querySelector<HTMLElement>(".workCard"),
+    // A piece of work is a row; its right-click menu hides it.
+    const row = await required(
+      () => section.querySelector<HTMLElement>(".workRow"),
       "the refreshed assignment",
     );
     await act(async () => {
-      card.dispatchEvent(
+      row.dispatchEvent(
         new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
       );
     });
     await click(
       await required(
         () => document.querySelector<HTMLElement>('[role="menuitem"]'),
-        "the card's hide item",
+        "the row's hide item",
       ),
     );
     await until(() =>
@@ -309,7 +310,7 @@ async function assignmentModeButton(
 }
 
 describe("Today's calendar", () => {
-  it("rings the next class in the week that holds it, not in another", async () => {
+  it("rings the next class in the week that holds it, reached by arrow or date, over the work due", async () => {
     const today = tokyoDate(new Date());
     const later = addCivilDays(today, 14);
     const next = lectureBlock("c1", later, "10:45", "12:25", "M-124");
@@ -319,7 +320,22 @@ describe("Today's calendar", () => {
         queries: {
           ...shellQueries,
           taskView: lectureTasks(),
-          todayAgenda: (query) => todayAgendaFor(query, { nextClass: next }),
+          todayAgenda: (query) =>
+            todayAgendaFor(query, {
+              nextClass: next,
+              tasks: {
+                ...lectureTasks(),
+                deadlines: {
+                  a1: {
+                    at: `${later}T23:59:00+09:00`,
+                    state: "remaining",
+                    units: [{ unit: "days", count: 14 }],
+                    countdownTone: "normal",
+                    nextChangeAt: null,
+                  },
+                },
+              },
+            }),
           // Each week holds the class on the weekday of the one Core names.
           timetableWeeks: (query) => {
             const { monday } = query as { monday: string };
@@ -354,6 +370,11 @@ describe("Today's calendar", () => {
       "this week's grid",
     );
     expect(host.querySelector(".ttBlock.lead")).toBeNull();
+    expect(host.querySelector(".ttFoot")).toBeNull();
+    // Today stays beside the week: only the lecture list folds away.
+    expect(host.querySelector('.homePage [aria-label="Toggle sidebar"]')).toBe(
+      null,
+    );
     // Its own week rings it, and only it.
     for (const _ of [0, 1])
       await click(
@@ -367,6 +388,38 @@ describe("Today's calendar", () => {
     );
     expect(ringed.textContent).toContain("Course c1");
     expect(host.querySelectorAll(".ttBlock.lead")).toHaveLength(1);
+    // The work due that day stands under the last period in use, and the
+    // evening row nobody has a class in is left out.
+    expect(host.querySelector(".ttFoot .ttDueItem")?.textContent).toBe(
+      "23:59Report",
+    );
+    expect(host.querySelector(".ttAxis > :last-child")?.textContent).toContain(
+      "9-10",
+    );
+    // The way back shows only away from this week; a picked date leads there.
+    const back = () =>
+      buttonByText(host.querySelector(".calendarBar")!, "Back to this week");
+    await click(back());
+    await until(() => expect(host.querySelector(".ttBlock.lead")).toBeNull());
+    expect(back()).toBeFalsy();
+    const range = () =>
+      host.querySelector<HTMLElement>('.calendarBar [title="Go to a date"]');
+    const month = () => document.querySelector<HTMLElement>(".monthCalendar");
+    // The date opens the month, and pressed again closes it.
+    await click(range());
+    await until(() => expect(month()).not.toBeNull());
+    await click(range());
+    await until(() => expect(month()).toBeNull());
+    await click(range());
+    await until(() => expect(month()).not.toBeNull());
+    const day = () =>
+      month()!.querySelector<HTMLElement>(`[data-day="${later}"] button`);
+    if (!day()) await click(month()!.querySelector(".rdp-button_next"));
+    await click(day());
+    await until(() => expect(month()).toBeNull());
+    await until(() =>
+      expect(host.querySelectorAll(".ttBlock.lead")).toHaveLength(1),
+    );
   });
 });
 

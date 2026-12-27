@@ -1,16 +1,16 @@
-import { ChevronLeft, ChevronRight, MapPin } from "lucide-react";
+import { CalendarDays, ChevronLeft, ChevronRight, MapPin } from "lucide-react";
 import { TitleRow } from "../../components/TitleRow";
 import { useState, type CSSProperties, type ReactNode } from "react";
-import { ErrorBanner, Paper, Input, Skeleton } from "../../components/ui";
+import { ErrorBanner, Paper, Popover, Skeleton } from "../../components/ui";
 import { UiButton } from "../../components/ui";
 import {
+  CLOCK,
   WeekTimetable,
   blockHalves,
   type Block,
   type BlockAction,
 } from "../../components/timetable/timetable";
 import { agendaColumns } from "../../components/timetable/workspace";
-import { cropAxis } from "../../lib/timetable-layout";
 import {
   useScheduleQuery,
   type TimetablePage,
@@ -23,7 +23,10 @@ import {
   jstClock,
   tokyoDate,
 } from "../../lib/civil-date";
+import { attentionOrder } from "../../lib/academic";
+import { withoutIdleEvening } from "../../lib/timetable-layout";
 import type { Workspace } from "../../lib/model";
+import { MonthCalendar } from "../../components/MonthCalendar";
 import { ClassRoomEditor } from "./ClassRoomEditor";
 import { useTodayAgenda } from "./use-today-agenda";
 import { t } from "../../i18n";
@@ -34,14 +37,13 @@ export function CalendarView({
   open,
   openTask,
   mark,
-  titleStart,
+  feed,
 }: {
   data: Workspace;
-  /** Opens an assignment from the deadline row. */
+  /** Opens an assignment from the row of work due. */
   openTask: (assignmentId: string) => void;
-  /** Back, Forward and Today's button, once Today is folded away and the
-   * calendar is the first column. */
-  titleStart?: ReactNode;
+  /** What is new, under the week; the two share the column's height. */
+  feed?: ReactNode;
   open: (block: Block) => void;
   /** Marks one session; absent when the workspace is read-only. */
   mark?: (block: Block, as: "exam" | "quiz" | "cancelled" | "class") => void;
@@ -84,6 +86,7 @@ export function CalendarView({
   const now = useClock();
   const today = tokyoDate(new Date(now));
   const [anchor, setAnchor] = useState<string>();
+  const [picking, setPicking] = useState(false);
   // Which way the last step went: the grid slides in from that side.
   const [slide, setSlide] = useState(0);
   const step = (next: string | undefined, direction: number) => {
@@ -113,27 +116,17 @@ export function CalendarView({
   const leadKeys = new Set(
     lead ? blockHalves(lead as Block).map(({ block }) => block.key) : [],
   );
-  // The work still open, by the day it is due: a row of course-coloured
-  // titles in each day's header, so the week shows where work gathers.
-  const groups = agenda?.tasks.today;
+  // The work still open, by the day it is due: course-coloured titles under
+  // each day, where a deadline late in the evening is looked for.
   const dueByDay = new Map<
     string,
     { id: string; title: string; time: string; color?: string; late: boolean }[]
   >();
-  for (const id of [
-    ...(groups?.pastRecentIds ?? []),
-    ...(groups?.pinnedIds ?? []),
-    ...(groups?.dueTodayIds ?? []),
-    ...(groups?.dueTomorrowIds ?? []),
-    ...(groups?.dueThisWeekIds ?? []),
-    ...(groups?.dueNextWeekIds ?? []),
-    ...(groups?.laterIds ?? []),
-  ]) {
+  for (const id of attentionOrder(agenda?.tasks.today)) {
     const deadline = agenda?.tasks.deadlines?.[id];
     const assignment = data.assignments.find((item) => item.id === id);
     if (!deadline || !assignment) continue;
     const day = tokyoDate(new Date(deadline.at));
-    if (dueByDay.get(day)?.some((item) => item.id === id)) continue;
     dueByDay.set(day, [
       ...(dueByDay.get(day) ?? []),
       {
@@ -149,64 +142,94 @@ export function CalendarView({
   for (const items of dueByDay.values())
     items.sort((a, b) => a.time.localeCompare(b.time));
   const columns = agendaColumns(week?.agendas ?? [], today);
-  // Only the hours the week's classes use, so the grid stays small.
   const axis =
-    week?.axis &&
-    cropAxis(
+    week &&
+    withoutIdleEvening(
       week.axis,
-      columns.flatMap((column) =>
-        column.blocks.map((block) => ({
-          start: block.grid?.startTime ?? block.startTime,
-          end: block.grid?.endTime ?? block.endTime,
-        })),
-      ),
+      columns
+        .flatMap((column) =>
+          column.blocks.map((block) => block.grid?.endTime ?? block.endTime),
+        )
+        .filter((end) => CLOCK.test(end)),
     );
+  const dueRows = Math.max(
+    0,
+    ...columns.map(({ date }) => (date && dueByDay.get(date)?.length) || 0),
+  );
   return (
-    <section className="calendarWorkspace" aria-label={t("today.calendar")}>
+    <section
+      className="calendarWorkspace"
+      aria-label={t("today.calendar")}
+      style={
+        {
+          "--axis-rows": axis?.length ?? 0,
+          "--due-rows": dueRows,
+        } as CSSProperties
+      }
+    >
       <TitleRow className="calendarTitle">
-        {titleStart}
-        <h1>{t("today.calendar")}</h1>
-      </TitleRow>
-      {/* Stepping through weeks is the calendar's own tool: it sits on the
-          calendar, under the title row. */}
-      <div className="calendarBar paneToolbar">
-        <div className="toolPill">
-          <UiButton
-            aria-label={t("today.previousWeek")}
-            onClick={() => step(addCivilDays(date, -7), -1)}
+        <div className="calendarBar">
+          <Popover
+            opened={picking}
+            onChange={setPicking}
+            position="bottom-start"
           >
-            <ChevronLeft size={14} strokeWidth={1.75} aria-hidden />
-          </UiButton>
-          <span className="calendarRange toolPillLabel">
-            {formatDay(visibleFrom, data.settings.locale)} –{" "}
-            {formatDay(visibleTo, data.settings.locale)}
-          </span>
-          <UiButton
-            aria-label={t("today.nextWeek")}
-            onClick={() => step(addCivilDays(date, 7), 1)}
-          >
-            <ChevronRight size={14} strokeWidth={1.75} aria-hidden />
-          </UiButton>
+            <Popover.Anchor>
+              <div className="toolPill">
+                <UiButton
+                  aria-label={t("today.previousWeek")}
+                  onClick={() => step(addCivilDays(date, -7), -1)}
+                >
+                  <ChevronLeft size={14} strokeWidth={1.75} aria-hidden />
+                </UiButton>
+                {/* The week shown is also where another date is picked. */}
+                <span className="calendarPick">
+                  <Popover.Target>
+                    <UiButton
+                      className="calendarRange"
+                      title={t("today.goToDate")}
+                    >
+                      <CalendarDays size={14} strokeWidth={1.75} aria-hidden />
+                      {formatDay(visibleFrom, data.settings.locale)} –{" "}
+                      {formatDay(visibleTo, data.settings.locale)}
+                    </UiButton>
+                  </Popover.Target>
+                </span>
+                <UiButton
+                  aria-label={t("today.nextWeek")}
+                  onClick={() => step(addCivilDays(date, 7), 1)}
+                >
+                  <ChevronRight size={14} strokeWidth={1.75} aria-hidden />
+                </UiButton>
+                {from !== addCivilDays(today, 1 - civilWeekday(today)) && (
+                  <span className="calendarBack">
+                    <UiButton
+                      className="calendarRange"
+                      onClick={() =>
+                        step(undefined, Math.sign(today.localeCompare(date)))
+                      }
+                    >
+                      {t("today.backToThisWeek")}
+                    </UiButton>
+                  </span>
+                )}
+              </div>
+            </Popover.Anchor>
+            <Popover.Dropdown aria-label={t("today.goToDate")}>
+              <MonthCalendar
+                from={visibleFrom}
+                to={visibleTo}
+                today={today}
+                locale={data.settings.locale}
+                onPick={(next) => {
+                  setPicking(false);
+                  step(next, Math.sign(next.localeCompare(date)));
+                }}
+              />
+            </Popover.Dropdown>
+          </Popover>
         </div>
-        <UiButton
-          className="toolPill toolPillButton"
-          onClick={() => step(undefined, Math.sign(today.localeCompare(date)))}
-        >
-          {t("common.thisWeek")}
-        </UiButton>
-        <Input
-          type="date"
-          aria-label={t("common.date")}
-          value={date}
-          onChange={(event) =>
-            event.target.value &&
-            step(
-              event.target.value,
-              Math.sign(event.target.value.localeCompare(date)),
-            )
-          }
-        />
-      </div>
+      </TitleRow>
       <Paper className="ttCard">
         {view.pending && !view.value ? (
           <Skeleton shape="week" />
@@ -224,25 +247,31 @@ export function CalendarView({
               days={columns}
               axis={axis}
               compact
-              headExtra={(column) => {
-                const items = column.date ? dueByDay.get(column.date) : [];
-                return items?.length ? (
-                  <span className="ttDue">
-                    {items.map((item) => (
-                      <UiButton
-                        key={item.id}
-                        className={item.late ? "ttDueItem late" : "ttDueItem"}
-                        style={{ "--course": item.color } as CSSProperties}
-                        title={`${item.time} ${item.title}`}
-                        onClick={() => openTask(item.id)}
-                      >
-                        <time>{item.time}</time>
-                        <span>{item.title}</span>
-                      </UiButton>
-                    ))}
-                  </span>
-                ) : null;
-              }}
+              foot={
+                dueRows > 0
+                  ? {
+                      label: t("lms.due"),
+                      cell: (column) =>
+                        (column.date
+                          ? dueByDay.get(column.date)
+                          : undefined
+                        )?.map((item) => (
+                          <UiButton
+                            key={item.id}
+                            className={
+                              item.late ? "ttDueItem late" : "ttDueItem"
+                            }
+                            style={{ "--course": item.color } as CSSProperties}
+                            title={`${item.time} ${item.title}`}
+                            onClick={() => openTask(item.id)}
+                          >
+                            <time>{item.time}</time>
+                            <span>{item.title}</span>
+                          </UiButton>
+                        )),
+                    }
+                  : undefined
+              }
               onSelect={open}
               leadKeys={leadKeys}
               actionsFor={actionsFor}
@@ -252,6 +281,7 @@ export function CalendarView({
           </div>
         )}
       </Paper>
+      {feed}
       {roomOf && (
         <ClassRoomEditor
           key={roomOf.key}

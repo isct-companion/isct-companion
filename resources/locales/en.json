@@ -1793,5 +1793,8 @@
   "web.turnOffSiteStyles": "Turn off page redesign",
   "web.siteStylesCouldNotBeChanged": "The page redesign could not be switched.",
   "schoolSession.retryWhen": "Retry at {{time}}",
-  "today.notices": "Notices"
+  "today.notices": "Notices",
+  "today.noNotices": "No new notices",
+  "today.goToDate": "Go to a date",
+  "today.backToThisWeek": "Back to this week"
 }

@@ -74,6 +74,29 @@ export const axisRows = (axis: TimetableAxis) =>
     heightPercent: percentOf(axis, row.bottom - row.top),
   }));
 
+/** The first of the evening periods (11-12): few weeks have a class there. */
+const EVENING = 11;
+
+/** The axis without its evening row when nothing in the week ends that
+ * late, given when the week's blocks end. The rest of the day is whole. */
+export function withoutIdleEvening(
+  axis: TimetableAxis,
+  ends: readonly string[],
+): TimetableAxis {
+  const evening = axis.rows.findIndex(
+    ({ periods }) => periods && periods[0] >= EVENING,
+  );
+  if (evening < 1) return axis;
+  const last = axis.rows[evening - 1];
+  const close = clockMinutes(last.endTime);
+  if (ends.some((end) => clockMinutes(end) > close)) return axis;
+  return {
+    length: last.bottom,
+    rows: axis.rows.slice(0, evening),
+    stops: axis.stops.filter((stop) => stop.minutes <= close),
+  };
+}
+
 /** The now line's place, while now falls inside the drawn day. */
 export function nowPercent(
   axis: TimetableAxis,
@@ -84,46 +107,4 @@ export function nowPercent(
   if (!first || !last || minutes < first.minutes || minutes > last.minutes)
     return undefined;
   return percentOf(axis, axisOffset(axis, minutes));
-}
-
-/** Core's axis cut down to the rows from the first to the last that a span
- * in `spans` touches, so a week drawn small shows only its class hours.
- * Offsets inside stay Core's, shifted to start at zero; with no span the
- * axis is kept whole. */
-export function cropAxis(
-  axis: TimetableAxis,
-  spans: readonly { start: string; end: string }[],
-): TimetableAxis {
-  const touched = axis.rows.filter(
-    (row) =>
-      row.periods &&
-      spans.some(
-        ({ start, end }) =>
-          clockMinutes(start) < clockMinutes(row.endTime) &&
-          clockMinutes(end) > clockMinutes(row.startTime),
-      ),
-  );
-  if (!touched.length) return axis;
-  const first = touched[0];
-  const last = touched[touched.length - 1];
-  const from = clockMinutes(first.startTime);
-  const to = clockMinutes(last.endTime);
-  const length = last.bottom - first.top;
-  return {
-    length,
-    rows: axis.rows
-      .filter((row) => row.top >= first.top && row.bottom <= last.bottom)
-      .map((row) => ({
-        ...row,
-        top: row.top - first.top,
-        bottom: row.bottom - first.top,
-      })),
-    stops: [
-      { minutes: from, offset: 0 },
-      ...axis.stops
-        .filter((stop) => stop.minutes > from && stop.minutes < to)
-        .map((stop) => ({ ...stop, offset: stop.offset - first.top })),
-      { minutes: to, offset: length },
-    ],
-  };
 }

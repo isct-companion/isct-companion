@@ -1,4 +1,5 @@
 import type {
+  AssignmentGroups,
   AssignmentState,
   CreditSplit,
   TaskDeadlineView,
@@ -42,6 +43,23 @@ export function submissionLabel(
   return translate(
     assignment.submission === "open" ? "status.open" : "status.unknown",
   );
+}
+
+/** Core's groups in one list: what was missed, what is pinned, then the
+ * nearest deadline first and what has none. */
+export function attentionOrder(groups: AssignmentGroups | undefined): string[] {
+  return [
+    ...new Set([
+      ...(groups?.pastRecentIds ?? []),
+      ...(groups?.pinnedIds ?? []),
+      ...(groups?.dueTodayIds ?? []),
+      ...(groups?.dueTomorrowIds ?? []),
+      ...(groups?.dueThisWeekIds ?? []),
+      ...(groups?.dueNextWeekIds ?? []),
+      ...(groups?.laterIds ?? []),
+      ...(groups?.undatedIds ?? []),
+    ]),
+  ];
 }
 
 /** Visual status of a list row and its deadline chip. */

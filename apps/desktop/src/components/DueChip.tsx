@@ -12,10 +12,13 @@ import { Tag, type TagRole } from "./ui";
 export function DueChip({
   due,
   submitted = false,
+  brief = false,
   locale,
 }: {
   due: TaskDeadlineView;
   submitted?: boolean;
+  /** Whole days only while days are left: the date stands beside it. */
+  brief?: boolean;
   locale: string;
 }) {
   const { ref, isIntersecting } = useIntersectionObserver();
@@ -66,7 +69,7 @@ export function DueChip({
         }),
       })}
     >
-      {submitted ? t("common.submitted") : countdownText(view, locale)}
+      {submitted ? t("common.submitted") : countdownText(view, locale, brief)}
     </Tag>
   );
 }
