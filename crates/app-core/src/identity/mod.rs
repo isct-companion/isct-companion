@@ -22,7 +22,7 @@ use app_infra::{
     oauth::{
         self,
         code_exchange::{OAuthClient, Options},
-        NativeBrowserAuth, OAuthError,
+        NativeBrowserAuth, OAuthError, OpenSignIn,
     },
     vault::SecretVault,
 };
@@ -132,8 +132,7 @@ pub struct IdentityService {
     /// One change at a time. A sign-in lets go of it while the person is in
     /// the browser.
     gate: Mutex<()>,
-    /// Ends the sign-in that is open.
-    signing_in: StdMutex<CancellationToken>,
+    open: OpenSignIn,
     /// When the LMS copy was last looked for.
     looked: StdMutex<Option<Instant>>,
 }
@@ -166,7 +165,7 @@ impl IdentityService {
             keys: config::signing_keys(),
             copy,
             gate: Mutex::new(()),
-            signing_in: StdMutex::default(),
+            open: OpenSignIn::default(),
             looked: StdMutex::default(),
         })
     }
@@ -210,9 +209,9 @@ impl IdentityService {
                 let _gate = self.gate.lock().await;
                 self.look().await?;
             }
-            IdentityAction::Enrol => self.claim(Purpose::Enrol, &cancel).await?,
-            IdentityAction::Replace => self.claim(Purpose::Replace, &cancel).await?,
-            IdentityAction::CancelSignIn => self.signing_in.guard().cancel(),
+            IdentityAction::Enrol => self.sign_up(Purpose::Enrol, &cancel).await?,
+            IdentityAction::Replace => self.sign_up(Purpose::Replace, &cancel).await?,
+            IdentityAction::CancelSignIn => self.open.cancel(),
             IdentityAction::Delete { keep_reviews } => {
                 let _gate = self.gate.lock().await;
                 return self.delete(keep_reviews).await;
@@ -434,15 +433,23 @@ impl IdentityService {
         Ok(identity)
     }
 
-    /// Certifies this device's pen. An identity found on the way needs no
-    /// sign-in. A sign-in left open in the browser ends for this one.
-    async fn claim(
+    async fn sign_up(
         &self,
         purpose: Purpose,
         cancel: &CancellationToken,
     ) -> Result<(), IdentityError> {
-        let cancel = cancel.child_token();
-        std::mem::replace(&mut *self.signing_in.guard(), cancel.clone()).cancel();
+        self.open
+            .run(cancel, |cancel| self.claim(purpose, cancel))
+            .await
+    }
+
+    /// Certifies this device's pen. An identity found on the way needs no
+    /// sign-in.
+    async fn claim(
+        &self,
+        purpose: Purpose,
+        cancel: CancellationToken,
+    ) -> Result<(), IdentityError> {
         let mut identity = {
             let _gate = self.gate.lock().await;
             self.prepare().await?

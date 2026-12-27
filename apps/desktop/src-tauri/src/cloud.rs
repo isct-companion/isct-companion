@@ -9,7 +9,7 @@ use app_core::{
     os_vault::OsVault,
     ports::{
         installed_client, CloudWorkspaceFile, DocumentError, DocumentFuture, NativeBrowserAuth,
-        OAuthClient, WorkspaceTransport,
+        OAuthClient, OpenSignIn, WorkspaceTransport,
     },
 };
 use tokio_util::sync::CancellationToken;
@@ -18,6 +18,7 @@ use tokio_util::sync::CancellationToken;
 /// the system browser and keeps the iCloud store.
 pub(crate) struct DesktopCloudService {
     drive: GoogleDrive<Pkce<OsVault>>,
+    open: OpenSignIn,
     shutdown: CancellationToken,
     #[cfg(target_os = "macos")]
     icloud: TaggedWorkspace<crate::icloud::Store>,
@@ -30,6 +31,7 @@ impl DesktopCloudService {
         let pkce = Pkce::new(vault, client)?;
         Ok(Self {
             drive: GoogleDrive::new(pkce)?,
+            open: OpenSignIn::default(),
             shutdown: CancellationToken::new(),
             #[cfg(target_os = "macos")]
             icloud: TaggedWorkspace::new(crate::icloud::Store),
@@ -41,10 +43,16 @@ impl DesktopCloudService {
         override_id: Option<&str>,
         browser: &dyn NativeBrowserAuth,
     ) -> Result<(), CloudSyncError> {
-        self.drive
-            .authorization()
-            .connect(override_id, browser, &self.shutdown)
+        let drive = self.drive.authorization();
+        self.open
+            .run(&self.shutdown, |cancel| async move {
+                drive.connect(override_id, browser, &cancel).await
+            })
             .await
+    }
+
+    pub(crate) fn cancel_connect(&self) {
+        self.open.cancel();
     }
 
     pub(crate) fn shutdown(&self) {

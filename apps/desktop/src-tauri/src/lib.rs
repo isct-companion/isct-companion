@@ -432,6 +432,7 @@ pub fn run() {
             exam_files::exam_save_copy,
             commands::cloud::cloud_state,
             commands::cloud::set_cloud_enabled,
+            commands::cloud::cancel_cloud_sign_in,
             commands::cloud::sync_cloud,
             commands::cloud::set_cloud_automatic,
             commands::cloud::preview_cloud_restore,

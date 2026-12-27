@@ -5,9 +5,10 @@ pub mod code_exchange;
 #[cfg(not(target_os = "ios"))]
 pub mod loopback;
 
-use crate::http::BoxFuture;
+use crate::{http::BoxFuture, lock::Guarded};
 use app_rules::error::{Coded, ErrorCode};
 use code_exchange::{CodeExchange, OAuthClient, Options, PendingAuthorization, Tokens};
+use std::{future::Future, sync::Mutex};
 use tokio_util::sync::CancellationToken;
 use url::Url;
 
@@ -83,6 +84,33 @@ pub async fn sign_in(
         biased;
         _ = cancel.cancelled() => Err(OAuthError::Cancelled),
         tokens = async { CodeExchange::new()?.exchange(client, &pending, &callback).await } => tokens,
+    }
+}
+
+/// The sign-in a service has open in the browser. The person can end it, and
+/// starting another ends it too: whoever starts over has given up on the first.
+#[derive(Default)]
+pub struct OpenSignIn {
+    cancel: Mutex<CancellationToken>,
+    /// Held until the one before is over and its port is free.
+    one: tokio::sync::Mutex<()>,
+}
+
+impl OpenSignIn {
+    /// Runs `work` with a token that `cancel`, [`Self::cancel`] and the next run end.
+    pub async fn run<T, F: Future<Output = T>>(
+        &self,
+        cancel: &CancellationToken,
+        work: impl FnOnce(CancellationToken) -> F,
+    ) -> T {
+        let cancel = cancel.child_token();
+        std::mem::replace(&mut *self.cancel.guard(), cancel.clone()).cancel();
+        let _one = self.one.lock().await;
+        work(cancel).await
+    }
+
+    pub fn cancel(&self) {
+        self.cancel.guard().cancel();
     }
 }
 
