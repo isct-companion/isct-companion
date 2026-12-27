@@ -263,8 +263,9 @@ impl CourseReviews {
         Ok(())
     }
 
-    /// Reads this person's reviews once after a start, to name what a page
-    /// offers. The page shows without them too: the form reads them again.
+    /// Reads this person's reviews once after a start, in the background: a
+    /// subject page names what it offers from them and waits for nothing. The
+    /// form reads them again.
     async fn learn_own(&self) {
         if self.state.guard().mine.is_none() {
             if let Ok(mine) = self.fetch_mine().await {
@@ -414,8 +415,7 @@ impl CourseReviews {
         course_id: Option<String>,
     ) -> Result<SubjectReviews, ReviewError> {
         let (subject, course) = self.subject_of(subject, course_id.as_deref())?;
-        let (file, ()) = tokio::join!(self.page_file(), self.learn_own());
-        let file = file?;
+        let file = self.page_file().await?;
         let reviewed = self.reviewed_subjects().contains(&subject);
         let class = course
             .as_ref()

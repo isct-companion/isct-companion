@@ -107,6 +107,7 @@ impl Duty for CourseReviews {
                     due.looked = Some(now);
                     due.look = Some(tomorrow(now));
                 }
+                self.learn_own().await;
                 // Another device may have deleted the identity.
                 if !self.identity.found().await && self.identity.gone() {
                     if let Err(error) = self.forget_on_device() {

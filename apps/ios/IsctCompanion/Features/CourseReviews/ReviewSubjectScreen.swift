@@ -51,8 +51,8 @@ struct ReviewSubjectScreen: View {
             }
         }
         .refreshable { await load() }
-        // Back from Settings, an identity may be there.
-        .task { if subject?.needsIdentity != false { await load() } }
+        // Also on the way back from the form or from Settings.
+        .task { await load() }
         .confirmationDialog(t("courseReviews.report"), isPresented: Binding(
             get: { reporting != nil }, set: { if !$0 { reporting = nil } }
         ), titleVisibility: .visible, presenting: reporting) { text in
