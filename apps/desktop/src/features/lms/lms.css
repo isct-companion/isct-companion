@@ -403,8 +403,8 @@
   @keyframes lmsPopIn { from { opacity: 0; } }
 }
 
-/* ---------- Syllabus: the school's page, inside the reader ---------- */
-.lmsSyllabus { display: flex; flex-direction: column; height: 100%; }
+/* ---------- Syllabus: the school's page fills the reader ---------- */
+.lmsSyllabus:has(> .syllabusFrame) { display: flex; flex-direction: column; height: 100%; }
 .lmsSyllabus .syllabusFrame { flex: 1; }
 .lmsSyllabus .syllabusFrame iframe { flex: 1; height: auto; }
 .lmsRefresh[aria-pressed="true"] { background: var(--accent-soft); }

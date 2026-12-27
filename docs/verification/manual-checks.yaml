@@ -3551,7 +3551,7 @@ checks:
           result.
         reason: |
           Both must show the same frame: header, schedule, instructor,
-          credits, format and the school's syllabus page below. Two different
+          credits and the syllabus below. Two different
           layouts mean the two panels drifted apart again.
       - action: |
           In the course block's panel, look for Materials or Assignments.
@@ -3768,13 +3768,14 @@ checks:
       course on the timetable and its LMS course synced.
     steps:
       - action: |
-          Open a registered course's page and its Syllabus tab, then the same
-          course in the LMS reader (its syllabus entry), then any course in the
-          course search side panel.
+          Open a course of a year without structured syllabi (2025): its page
+          and its Syllabus tab, then the same course in the LMS reader (its
+          syllabus entry).
         reason: |
-          All three must show the school's own page for that offering inside
-          the app. "No syllabus is linked" or a blank frame means the shell got
-          no URL from Core or the school started refusing to be framed.
+          Both must show the school's own page for that offering inside the
+          app; a course with a structured syllabus shows that instead. "No
+          syllabus is linked" or a blank frame means the shell got no URL from
+          Core or the school started refusing to be framed.
       - action: |
           Click "Open in browser" under one of them.
         reason: |
@@ -3797,7 +3798,7 @@ checks:
       The course page, the LMS reader and the course search panel; the 教務Web
       pages in the app while English names arrive; the finder empty state.
     expected: |
-      The school's syllabus page in all three places (English page with
+      The school's syllabus page in both places (English page with
       `?hl=en` in English content), a working external link, English titles
       in the finder without the visible 教務 page ever turning English, and
       "Sign in to 教務 to search courses" when signed out.
@@ -9682,8 +9683,8 @@ checks:
       on Wednesday afternoon, and a later quarter with no weekly events.
     steps:
       - action: |
-          Open 课表. Look at the toolbar, press ＋ 固定日程, add 组会 on
-          Wednesday over one of the classes and save.
+          Open 课表. Open the toolbar's ⋯ menu, choose ＋ 固定日程, add 组会
+          on Wednesday over one of the classes and save.
         reason: |
           ＋ 计划 and the one-date choice are gone; a second add button, a
           Repeats switch, a date field or the old conflict checkbox means the
@@ -9713,8 +9714,8 @@ checks:
           Today shows and edits weekly events but has no add entry; an add
           button or a dead click means the page kept or lost the wrong path.
       - action: |
-          Open 导出到日历应用 and verify that the menu names the selected academic
-          year and quarter. Choose 课程＋固定日程, save the file and import it
+          Open the ⋯ menu and verify that its export heading names the selected
+          academic year and quarter. Choose 课程＋固定日程, save the file and import it
           into Apple Calendar.
         reason: |
           The export used to skip events entirely. 组会 missing on the
@@ -9723,7 +9724,7 @@ checks:
       The timetable toolbar and editor, the conflict badge, the later
       quarter's grid, Today's week calendar, and Apple Calendar after the import.
     expected: |
-      One ＋ 固定日程 button; the editor asks only title, room, weekdays,
+      One ＋ 固定日程 entry, in the ⋯ menu; the editor asks only title, room, weekdays,
       times and colour; 组会 is drawn in a palette colour, then in the picked
       one, on the timetable and Today; the clash adds one to the badge; the later quarter gets 组会
       with one press; Today opens it but cannot add one; Apple Calendar shows
@@ -9734,7 +9735,7 @@ checks:
       export logic is pinned by the Core schedule and workspace suites.
     covers:
       - apps/desktop/src/pages/courses/CoursesPage.tsx
-      - apps/desktop/src/pages/courses/TimetableExportButton.tsx
+      - apps/desktop/src/pages/courses/TimetableMenu.tsx
       - apps/desktop/src/pages/courses/editors.tsx
       - apps/desktop/src/pages/today/CalendarView.tsx
     verified: null

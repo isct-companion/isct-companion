@@ -21,7 +21,7 @@ const SCOPES: { scope: GpaSummary["scope"]; label: MessageKey }[] = [
 const fixed = (value: number | undefined, digits: number) =>
   value === undefined ? "—" : value.toFixed(digits);
 
-/** Quarter credits stay visible; grades are rendered only after clicking Details. */
+/** Credits and GPA behind a button: grades are rendered only once asked for. */
 export function AcademicSummary({
   summaries,
   termCredits,
@@ -44,142 +44,129 @@ export function AcademicSummary({
     : undefined;
   const [opened, setOpened] = useState(false);
   return (
-    <div className="academicSummaryTrigger">
-      <span className="academicQuarterLabel">
-        {t("courses.thisTerm")} <b>{termCredits}</b> {t("common.creditsUnit")}
-      </span>
-      <Popover
-        position="bottom-end"
-        withinPortal
-        shadow="md"
-        width={300}
-        opened={opened}
-        onChange={setOpened}
-        focusOnOpen
-      >
-        <Popover.Target>
-          <Button
-            size="xs"
-            variant="subtle"
-            className="academicDetailsTrigger"
-            onClick={() => setOpened((value) => !value)}
+    <Popover
+      position="bottom-end"
+      withinPortal
+      shadow="md"
+      width={300}
+      opened={opened}
+      onChange={setOpened}
+      focusOnOpen
+    >
+      <Popover.Target>
+        <Button
+          size="xs"
+          variant="subtle"
+          onClick={() => setOpened((value) => !value)}
+        >
+          {t("courses.academicSummary")}
+          <DisclosureChevron />
+        </Button>
+      </Popover.Target>
+      <Popover.Dropdown style={{ padding: 0 }}>
+        {opened && (
+          <Paper
+            component="section"
+            className="academicPanel"
+            aria-label={t("courses.academicSummary")}
           >
-            {t("courses.details")}
-            <DisclosureChevron />
-          </Button>
-        </Popover.Target>
-        <Popover.Dropdown style={{ padding: 0 }}>
-          {opened && (
-            <Paper
-              component="section"
-              className="academicPanel"
-              aria-label={t("courses.academicSummary")}
-            >
-              <header>
-                <h2>{t("courses.academicSummary")}</h2>
-              </header>
-              <div className="academicTermCredits">
-                <span>{t("courses.thisQuarter")}</span>
-                <b>
-                  {termCredits} <small>{t("common.creditsUnit")}</small>
-                </b>
-              </div>
-              <Text size="xs" c="dimmed">
-                {t("courses.creditsForMultiQuarterCourses")}
-              </Text>
-              <div className="academicGradeDetails">
-                {unavailable && (
-                  <div className="academicAvailability" role="status">
-                    <b>{t("courses.thisGPAPageIsNot")}</b>
-                    <small>
-                      {all
-                        ? t("courses.theValuesBelowWereRetained")
-                        : availability.message}
-                    </small>
-                  </div>
-                )}
-                {(!unavailable || all) && (
-                  <table>
-                    <caption className="uiVisuallyHidden">
-                      {t("courses.gradesFromWeb")}
-                    </caption>
-                    <thead>
-                      <tr>
-                        <th scope="col">{t("courses.scope")}</th>
-                        <th scope="col">GPA</th>
-                        <th
-                          scope="col"
-                          title={t("courses.gradePointTotalHint")}
-                        >
-                          {t("courses.gradePointTotal")}
-                        </th>
-                        <th scope="col">{t("courses.earned")}</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {SCOPES.map(({ scope, label }) => {
-                        const row = summaries.find(
-                          (item) => item.scope === scope,
-                        );
-                        return (
-                          <tr key={scope}>
-                            <th scope="row">{t(label)}</th>
-                            <td>{fixed(row?.gpa, 2)}</td>
-                            <td>{fixed(row?.gpt, 2)}</td>
-                            <td>{row?.earnedCredits ?? "—"}</td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                )}
-                <small>
-                  {all
-                    ? `${unavailable ? `${t("courses.previousFetch")}: ` : ""}${
-                        formatTimestamp(
-                          // The row keeps the time its content last changed;
-                          // the page's own check says when it was last read.
-                          unavailable
-                            ? all.fetchedAt
-                            : (availability?.checkedAt ?? all.fetchedAt),
-                          intlLocale(i18n.language),
-                        ) ?? t("courses.notFetchedYet")
-                      }`
-                    : unavailable
-                      ? `${t("courses.checked")}: ${availabilityChecked ?? availability.checkedAt}`
-                      : t("courses.notFetchedYet")}
-                </small>
-              </div>
-              <footer>
+            <header>
+              <h2>{t("courses.academicSummary")}</h2>
+            </header>
+            <div className="academicTermCredits">
+              <span>{t("courses.thisQuarter")}</span>
+              <b>
+                {termCredits} <small>{t("common.creditsUnit")}</small>
+              </b>
+            </div>
+            <Text size="xs" c="dimmed">
+              {t("courses.creditsForMultiQuarterCourses")}
+            </Text>
+            <div className="academicGradeDetails">
+              {unavailable && (
+                <div className="academicAvailability" role="status">
+                  <b>{t("courses.thisGPAPageIsNot")}</b>
+                  <small>
+                    {all
+                      ? t("courses.theValuesBelowWereRetained")
+                      : availability.message}
+                  </small>
+                </div>
+              )}
+              {(!unavailable || all) && (
+                <table>
+                  <caption className="uiVisuallyHidden">
+                    {t("courses.gradesFromWeb")}
+                  </caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">{t("courses.scope")}</th>
+                      <th scope="col">GPA</th>
+                      <th scope="col" title={t("courses.gradePointTotalHint")}>
+                        {t("courses.gradePointTotal")}
+                      </th>
+                      <th scope="col">{t("courses.earned")}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {SCOPES.map(({ scope, label }) => {
+                      const row = summaries.find(
+                        (item) => item.scope === scope,
+                      );
+                      return (
+                        <tr key={scope}>
+                          <th scope="row">{t(label)}</th>
+                          <td>{fixed(row?.gpa, 2)}</td>
+                          <td>{fixed(row?.gpt, 2)}</td>
+                          <td>{row?.earnedCredits ?? "—"}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              )}
+              <small>
+                {all
+                  ? `${unavailable ? `${t("courses.previousFetch")}: ` : ""}${
+                      formatTimestamp(
+                        // The row keeps the time its content last changed;
+                        // the page's own check says when it was last read.
+                        unavailable
+                          ? all.fetchedAt
+                          : (availability?.checkedAt ?? all.fetchedAt),
+                        intlLocale(i18n.language),
+                      ) ?? t("courses.notFetchedYet")
+                    }`
+                  : unavailable
+                    ? `${t("courses.checked")}: ${availabilityChecked ?? availability.checkedAt}`
+                    : t("courses.notFetchedYet")}
+              </small>
+            </div>
+            <footer>
+              <Button size="compact-xs" variant="subtle" onClick={openOfficial}>
+                {t("syncStatus.source.kyomu")} ›
+              </Button>
+              {refresh && (
                 <Button
                   size="compact-xs"
-                  variant="subtle"
-                  onClick={openOfficial}
+                  variant="default"
+                  disabled={progress !== null}
+                  leftSection={
+                    progress !== null ? (
+                      <SyncRing progress={progress} size={14} />
+                    ) : undefined
+                  }
+                  onClick={refresh}
                 >
-                  {t("syncStatus.source.kyomu")} ›
+                  {progress !== null
+                    ? progressLabel(progress)
+                    : t("courses.refresh")}
                 </Button>
-                {refresh && (
-                  <Button
-                    size="compact-xs"
-                    variant="default"
-                    disabled={progress !== null}
-                    leftSection={
-                      progress !== null ? (
-                        <SyncRing progress={progress} size={14} />
-                      ) : undefined
-                    }
-                    onClick={refresh}
-                  >
-                    {progress !== null
-                      ? progressLabel(progress)
-                      : t("courses.refresh")}
-                  </Button>
-                )}
-              </footer>
-            </Paper>
-          )}
-        </Popover.Dropdown>
-      </Popover>
-    </div>
+              )}
+            </footer>
+          </Paper>
+        )}
+      </Popover.Dropdown>
+    </Popover>
   );
 }

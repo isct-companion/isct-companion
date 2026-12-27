@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Button, DisclosureChevron, Menu } from "../../components/ui";
+import { Ellipsis } from "lucide-react";
+import { Menu, UiButton } from "../../components/ui";
 import { notify } from "../../components/notifications/notify";
 import type { CalendarExportScope } from "../../generated/persistence";
 import { t } from "../../i18n";
@@ -8,12 +9,16 @@ import { scheduleQuery } from "../../platform/core-query";
 import { saveExportFile } from "../../platform/save-export";
 import { wallNow } from "../../platform/use-clock";
 
-export function TimetableExportButton({
+/** What is done to a quarter now and then: a weekly event, an export. */
+export function TimetableMenu({
   term,
   available,
+  addEvent,
 }: {
   term: TermId;
+  /** The quarter has dates, so its classes can be exported. */
   available: boolean;
+  addEvent?: () => void;
 }) {
   const [exporting, setExporting] = useState(false);
   const title = t("common.exportICS");
@@ -43,17 +48,18 @@ export function TimetableExportButton({
   return (
     <Menu position="bottom-end">
       <Menu.Target>
-        <Button
-          size="xs"
-          variant="default"
-          disabled={!available}
+        <UiButton
+          aria-label={t("web.more")}
+          title={t("web.more")}
           aria-busy={exporting}
         >
-          {title}
-          <DisclosureChevron />
-        </Button>
+          <Ellipsis size={16} strokeWidth={1.75} aria-hidden />
+        </UiButton>
       </Menu.Target>
       <Menu.Dropdown>
+        {addEvent && (
+          <Menu.Item onClick={addEvent}>{t("courses.weeklyEvent")}</Menu.Item>
+        )}
         <Menu.Label>
           {title} · {term.replace("-", " ")}
         </Menu.Label>

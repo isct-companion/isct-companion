@@ -1,4 +1,5 @@
-import { Button, Paper, Tooltip } from "../../components/ui";
+import { Button, CloseButton, Paper, Tooltip } from "../../components/ui";
+import { ExternalCue } from "../../components/ExternalLink";
 import type { ReactNode } from "react";
 import { useEventListener } from "usehooks-ts";
 import { openExternalUrl } from "../../platform/external-url";
@@ -8,7 +9,7 @@ import { t } from "../../i18n";
 import type { ClassGroupChoice, Course } from "../../lib/model";
 import { tokyoDate } from "../../lib/civil-date";
 import { creditText } from "../../lib/academic";
-import { clashText, DAYS, type FinderCourse } from "../../lib/course-query";
+import { clashText, type FinderCourse } from "../../lib/course-query";
 import type {
   CourseConflict,
   CourseTimetableControl,
@@ -19,7 +20,9 @@ import { useScheduleQuery, type CourseDetail } from "../../platform/core-query";
 import { useClock } from "../../platform/use-clock";
 import { workspaceActions } from "../../store/workspace";
 import { ClassGroupSwitch } from "./ClassGroupPicker";
-import { SyllabusFrame } from "../../components/courses/syllabus-frame";
+import { Syllabus } from "../../components/courses/Syllabus";
+import "../../components/courses/course-hue.css";
+import "./course-panel.css";
 
 /**
  * The Timetable's planning panel. A timetable course and a search result open
@@ -29,6 +32,7 @@ import { SyllabusFrame } from "../../components/courses/syllabus-frame";
 function PlanningPanel({
   title,
   subtitle,
+  instructor,
   color,
   close,
   notice,
@@ -37,6 +41,7 @@ function PlanningPanel({
 }: {
   title: string;
   subtitle: string;
+  instructor: string;
   color?: string;
   close: () => void;
   notice?: ReactNode;
@@ -61,16 +66,13 @@ function PlanningPanel({
       shadow="xs"
       style={color ? ({ "--course": color } as React.CSSProperties) : undefined}
     >
-      <header>
-        <div className="finderTitle">
-          <b>{title}</b>
+      <header className="courseHue">
+        <div>
           <span>{subtitle}</span>
+          <b>{title}</b>
+          {instructor && <span>{instructor}</span>}
         </div>
-        <div className="courseListTools">
-          <button type="button" onClick={close}>
-            {t("common.close")}
-          </button>
-        </div>
+        <CloseButton onClick={close} />
       </header>
       {notice}
       <div className="coursePanelBody">{children}</div>
@@ -90,21 +92,20 @@ function OfficialLink({
   openWeb: (url: string) => void;
 }) {
   return (
-    <span className="officialLink">
-      <button type="button" onClick={() => openWeb(url)}>
+    <Button.Group className="officialLink">
+      <Button variant="light" onClick={() => openWeb(url)}>
         {label}
-      </button>
+      </Button>
       <Tooltip label={t("common.openInBrowser")}>
-        <button
-          type="button"
-          className="officialOutside"
+        <Button
+          variant="light"
           aria-label={t("common.openInBrowser")}
           onClick={() => void openExternalUrl(url).catch(() => undefined)}
         >
-          ↗
-        </button>
+          <ExternalCue />
+        </Button>
       </Tooltip>
-    </span>
+    </Button.Group>
   );
 }
 
@@ -180,22 +181,28 @@ export function CoursePanel({
               key={`${conflict.day}-${conflict.startTime}-${conflict.withCourseId ?? conflict.withTitle}`}
             >
               <span className="num">
-                {DAYS[conflict.day - 1]} {conflict.startTime}–{conflict.endTime}
+                {t(dayShort[conflict.day - 1])} {conflict.startTime}–
+                {conflict.endTime}
               </span>
               <span>{conflict.withTitle}</span>
               {conflict.withCourseId && openCourse && (
-                <button
-                  type="button"
-                  className="textButton"
+                <Button
+                  size="compact-xs"
+                  variant="subtle"
                   onClick={() => openCourse(conflict.withCourseId!)}
                 >
                   {t("courses.open")}
-                </button>
+                </Button>
               )}
               {remove && (
-                <button type="button" className="textButton" onClick={remove}>
+                <Button
+                  size="compact-xs"
+                  variant="subtle"
+                  color="red"
+                  onClick={remove}
+                >
                   {t("common.remove")}
-                </button>
+                </Button>
               )}
             </li>
           );
@@ -208,10 +215,14 @@ export function CoursePanel({
       )}
     </section>
   );
+  /** A meeting's room, with where it is when that is known. */
+  const roomLine = (label: string) =>
+    detail?.rooms.find((room) => room.label === label)?.line ?? label;
   return (
     <PlanningPanel
       title={course.title}
       subtitle={`${course.code} · ${course.termId.replace("-", " ")}`}
+      instructor={course.instructor}
       color={course.color}
       close={close}
       notice={notice}
@@ -219,22 +230,22 @@ export function CoursePanel({
         !readOnly && (
           <>
             {!course.meetings.length && (
-              <Button variant="default" onClick={editIntensive}>
+              <Button variant="subtle" onClick={editIntensive}>
                 {t("courses.intensiveDates")}
               </Button>
             )}
-            <Button variant="default" onClick={edit}>
+            <Button variant="subtle" onClick={edit}>
               {t("common.edit")}
             </Button>
             {removePlan && (
-              <Button color="red" variant="light" onClick={removePlan}>
+              <Button color="red" variant="subtle" onClick={removePlan}>
                 {t("courses.removeCoursePlan")}
               </Button>
             )}
             {timetable?.kind === "manual" && timetable.visible && (
               <Button
                 color="red"
-                variant="light"
+                variant="subtle"
                 onClick={() => showOnTimetable(false)}
               >
                 {t("common.remove")}
@@ -242,7 +253,7 @@ export function CoursePanel({
             )}
             {timetable?.kind === "lms" && (
               <Button
-                variant="default"
+                variant="subtle"
                 onClick={() => showOnTimetable(!timetable.visible)}
               >
                 {t(
@@ -260,19 +271,25 @@ export function CoursePanel({
         <dt>{t("common.schedule")}</dt>
         <dd>
           {detail &&
-            (detail.meetings.length
-              ? detail.meetings.map((meeting, index) => (
-                  <div key={index}>
-                    {meeting.days
-                      .map((day) => t(dayShort[day - 1]))
-                      .join(" / ")}{" "}
-                    {meeting.startTime}–{meeting.endTime}
-                    {meeting.roomLabel ? ` · ${meeting.roomLabel}` : ""}
-                  </div>
-                ))
-              : t("timetable.intensiveUnscheduled"))}
+            (detail.meetings.length ? (
+              <MeetingTimes
+                meetings={detail.meetings.flatMap((meeting) =>
+                  meeting.days.map((day) => ({
+                    day,
+                    time: `${meeting.startTime}–${meeting.endTime}`,
+                    room: roomLine(meeting.roomLabel),
+                  })),
+                )}
+              />
+            ) : (
+              t("timetable.intensiveUnscheduled")
+            ))}
           {detail?.rooms.map(
-            (room) => room.line && <small key={room.label}>{room.line}</small>,
+            (room) =>
+              room.line &&
+              !detail.meetings.some(
+                (meeting) => meeting.roomLabel === room.label,
+              ) && <small key={room.label}>{room.line}</small>,
           )}
           {detail?.roomConflicts.map((conflict) => (
             <small
@@ -304,16 +321,8 @@ export function CoursePanel({
             </dd>
           </>
         )}
-        <dt>{t("courses.instructor")}</dt>
-        <dd>{course.instructor || "—"}</dd>
         <dt>{t("courses.credits")}</dt>
         <dd>{creditText(course.creditSplit, t, course.credits)}</dd>
-        {detail?.format && (
-          <>
-            <dt>{t("courses.format")}</dt>
-            <dd>{detail.format.kinds.join(" / ") || "—"}</dd>
-          </>
-        )}
         {exams.length > 0 && (
           <>
             {/* One line each: enough to see a clash while planning; the
@@ -340,9 +349,37 @@ export function CoursePanel({
           <OfficialLink url={detail.lmsUrl} label="LMS" openWeb={openWeb} />
         )}
       </div>
-      <SyllabusFrame url={detail?.syllabusUrl} />
+      {detail && <Syllabus key={detail.syllabusUrl} url={detail.syllabusUrl} />}
     </PlanningPanel>
   );
+}
+
+interface MeetingTime {
+  day?: number;
+  time: string;
+  room: string;
+}
+
+/** When a course meets, each room said once under its times and each time once
+ * after its days. */
+function MeetingTimes({ meetings }: { meetings: MeetingTime[] }) {
+  const rooms = new Map<string, Map<string, string[]>>();
+  for (const { day, time, room } of meetings) {
+    const times = rooms.get(room) ?? new Map<string, string[]>();
+    const days = times.get(time) ?? [];
+    if (day) days.push(t(dayShort[day - 1]));
+    rooms.set(room, times.set(time, days));
+  }
+  return [...rooms].map(([room, times]) => (
+    <div key={room}>
+      {[...times].map(([time, days]) => (
+        <div key={time}>
+          {days.join(" / ")} {time}
+        </div>
+      ))}
+      {room && <small>{room}</small>}
+    </div>
+  ));
 }
 
 /** A syllabus search result, with Add at the bottom. */
@@ -362,19 +399,11 @@ export function OfferingPanel({
   close: () => void;
   add: () => void;
 }) {
-  const times = course.schedule
-    .map((entry) => {
-      const time =
-        entry.kind === "weekly" && entry.day && entry.periods
-          ? `${DAYS[entry.day - 1]}${entry.periods[0]}-${entry.periods[1]}`
-          : t("timetable.intensiveUnscheduled");
-      return entry.room ? `${time} · ${entry.room}` : time;
-    })
-    .join(" / ");
   return (
     <PlanningPanel
       title={course.title}
       subtitle={`${course.code} · ${course.quarters.join(" ")}`}
+      instructor={course.instructors.join(" / ")}
       close={close}
       foot={
         !readOnly && (
@@ -391,15 +420,30 @@ export function OfferingPanel({
     >
       <dl>
         <dt>{t("common.schedule")}</dt>
-        <dd>{times || "—"}</dd>
-        <dt>{t("courses.instructor")}</dt>
-        <dd>{course.instructors.join(" / ") || "—"}</dd>
+        <dd>
+          {course.schedule.length ? (
+            <MeetingTimes
+              meetings={course.schedule.map((entry) =>
+                entry.kind === "weekly" && entry.day && entry.periods
+                  ? {
+                      day: entry.day,
+                      time: `${entry.periods[0]}-${entry.periods[1]}`,
+                      room: entry.room ?? "",
+                    }
+                  : {
+                      time: t("timetable.intensiveUnscheduled"),
+                      room: entry.room ?? "",
+                    },
+              )}
+            />
+          ) : (
+            "—"
+          )}
+        </dd>
         <dt>{t("courses.credits")}</dt>
         <dd>{creditText(course.credits, t)}</dd>
-        <dt>{t("courses.format")}</dt>
-        <dd>{course.format.kinds.join(" / ") || "—"}</dd>
       </dl>
-      <SyllabusFrame url={course.syllabusUrl} />
+      <Syllabus key={course.syllabusUrl} url={course.syllabusUrl} />
     </PlanningPanel>
   );
 }

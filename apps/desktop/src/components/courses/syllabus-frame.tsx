@@ -23,10 +23,17 @@ export function SyllabusFrame({ url }: { url?: string | null }) {
         src={url}
         referrerPolicy="no-referrer"
       />
-      <ExternalLink className="syllabusOutside" href={url}>
-        {t("common.openInBrowser")}
-        <ExternalCue />
-      </ExternalLink>
+      <SyllabusLink url={url} />
     </section>
+  );
+}
+
+/** The way to the school's own page. */
+export function SyllabusLink({ url }: { url: string }) {
+  return (
+    <ExternalLink className="syllabusOutside" href={url}>
+      {t("common.openInBrowser")}
+      <ExternalCue />
+    </ExternalLink>
   );
 }

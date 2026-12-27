@@ -31,6 +31,8 @@ import type {
   FinderCourse,
   FinderPage,
   FinderRowView,
+  CourseSyllabus,
+  SyllabusView,
 } from "@app/generated/persistence";
 import type { Course, TermId } from "@app/lib/model";
 import type { WorkspaceIntent } from "@app/lib/workspace-intents";
@@ -281,6 +283,39 @@ function plannerQueries(
       lectureListFor(core.workspace),
   };
 }
+
+/** Offering 202601740 as Isct-Data publishes it, the way Core answers it. */
+const chemistryForSafety: SyllabusView = {
+  summary: null,
+  keywords: ["Laboratory Safety", "Fire Service Act"],
+  grading: [
+    { label: "Exercise problems in each class", percent: 30 },
+    { label: "a final exam", percent: 70 },
+  ],
+  passFail: false,
+  gradingDiffers: false,
+  prerequisites: "No prerequisites are necessary.",
+  lessons: [
+    "Introduction to Laboratory Safety for Chemistry Students",
+    "Fire extinguisher training",
+    "Chemical Substance Management 1: Industrial Safety and Health Law, Fire Service Act",
+    "Laboratory Waste Management Guide: Water Pollution and Sewerage Law; Waste Management Law",
+    "Risk assessment for chemical hazards",
+    "Chemical Substance and Global Environmental Issues",
+    "Chemical Substance Management 2: Poisonous and Deleterious Substances Control Law, GHS label, Safety Data Sheet",
+  ].map((topic) => ({ topic, work: null })),
+  textbooks: [
+    {
+      title: "To perform experiments safely",
+      detail: "Kagakudojin",
+      isbn: [],
+    },
+  ],
+  references: [],
+  related: [{ code: "LAS.E101", title: "Environment and Safety" }],
+  unread: ["references"],
+  more: ["textbooks", "officeHours"],
+};
 
 /** The planner over an empty quarter whose catalog holds one course. */
 function mountPlanner(
@@ -740,7 +775,15 @@ describe("the course planner", () => {
   }, 60_000);
 
   it("opens a search result's details over the timetable", async () => {
-    app = await mountPlanner();
+    app = await mountPlanner({
+      handle: finderHandler(
+        { courses: [eligible, clashing] },
+        (command, args) =>
+          command === "course_syllabus" && args.url === clashing.syllabusUrl
+            ? ({ kind: "unwritten" } satisfies CourseSyllabus)
+            : undefined,
+      ),
+    });
     const { host } = app;
     const input = await enablePlanning(app);
     await typeInto(input, "graph");
@@ -756,15 +799,29 @@ describe("the course planner", () => {
       "the result details panel",
     );
     expect(panel.textContent).toContain("Graph Algorithms");
-    // The school's syllabus page is shown inside the panel.
+    // No structured syllabus is published for it: the school's page stands in.
+    await settled(() =>
+      expect(
+        panel.querySelector('iframe[title="Official syllabus"]'),
+      ).not.toBeNull(),
+    );
+    // One the school has not written says so instead, with the way there.
+    await click(host.querySelectorAll(".finderMain")[1]);
+    await settled(() =>
+      expect(host.querySelector(".coursePanel")?.textContent).toContain(
+        "has not written this syllabus yet",
+      ),
+    );
+    expect(host.querySelector(".coursePanel iframe")).toBeNull();
     expect(
-      panel.querySelector('iframe[title="Official syllabus"]'),
-    ).not.toBeNull();
+      host.querySelector<HTMLAnchorElement>(".coursePanel .syllabusOutside")
+        ?.href,
+    ).toBe(clashing.syllabusUrl);
     // It covers the timetable rather than replacing it.
     expect(host.querySelector(".coursesLeft .ttCard")).not.toBeNull();
   }, 60_000);
 
-  it("opens a placed course's details over the search panel", async () => {
+  it("lists the quarter's courses until a search, and opens a placed course's details", async () => {
     const course = courseFor(eligible, {
       meetings: eligibleCourse.meetings.map((meeting) => ({
         ...meeting,
@@ -776,8 +833,80 @@ describe("the course planner", () => {
         courses: [course],
         planItems: [planItemFor(course)],
       }),
+      queries: {
+        ...plannerQueries(),
+        courseDetail: {
+          meetings: [2, 5].map((day) => ({
+            days: [day],
+            periods: [7, 8],
+            startTime: "15:25",
+            endTime: "17:05",
+            room: "W9-323",
+            roomLabel: "W9-323",
+          })),
+          rooms: [
+            {
+              room: "W9-323",
+              label: "W9-323",
+              line: "W9-323 · Ookayama West 9",
+            },
+          ],
+          roomConflicts: [],
+          lmsUrl: null,
+          syllabusUrl: eligible.syllabusUrl,
+        },
+      },
+      handle: finderHandler({ courses: [eligible] }, (command) =>
+        command === "course_syllabus"
+          ? ({
+              kind: "structured",
+              syllabus: chemistryForSafety,
+            } satisfies CourseSyllabus)
+          : undefined,
+      ),
     });
     const { host } = app;
+    const row = () => host.querySelector<HTMLButtonElement>(".rosterRow");
+    const details = () =>
+      host.querySelector(".coursesSide .coursesSidePanel .coursePanel");
+    // A course with no enrolment is marked, not passed off as taken.
+    await settled(() =>
+      expect(row()?.textContent).toMatch(/Graph Algorithms.*Planned/),
+    );
+    await click(row());
+    // Two days at one time in one room are said once.
+    await settled(() =>
+      expect(details()?.querySelector("dd")?.textContent).toBe(
+        "Tue / Fri 15:25–17:05W9-323 · Ookayama West 9",
+      ),
+    );
+    // The published syllabus is laid out here instead of the school's page.
+    const syllabus = await required(
+      () => details()?.querySelector<HTMLElement>(".syllabus"),
+      "the structured syllabus",
+    );
+    expect(syllabus.querySelector("iframe")).toBeNull();
+    expect(syllabus.textContent).toMatch(/final exam70%/);
+    expect(syllabus.textContent).not.toContain("GHS label");
+    await click(buttonByText(syllabus, "+2 more"));
+    expect(syllabus.textContent).toContain("GHS label");
+    // What could not be read is said, never passed off as "none".
+    expect(syllabus.textContent).toMatch(
+      /Reference booksSome of this could not be read/,
+    );
+    expect(syllabus.textContent).toMatch(/Textbooks \/ Office hours/);
+    await click(details()!.querySelector(".uiClose"));
+
+    // A search takes the list's place, and closing it gives the list back.
+    await enablePlanning(app);
+    await settled(() =>
+      expect(host.querySelector(".finderRow")).not.toBeNull(),
+    );
+    expect(row()).toBeNull();
+    const side = host.querySelector(".coursesSide .courseFinder")!;
+    await click(buttonByText(side, "Close"));
+    expect(row()).not.toBeNull();
+    expect(host.querySelector(".finderRow, .finderPill")).toBeNull();
     await enablePlanning(app);
 
     const block = await required(
@@ -989,7 +1118,7 @@ describe("a clashing course", () => {
       ),
     );
     await settled(() =>
-      expect(panel()?.querySelector(".finderTitle b")?.textContent).toBe(
+      expect(panel()?.querySelector("header b")?.textContent).toBe(
         "Graph Algorithms",
       ),
     );
@@ -1000,13 +1129,13 @@ describe("a clashing course", () => {
     expect(recordedIntent(core, "removeCatalogPlans")).toMatchObject({
       courseIds: [sectioned.id],
     });
-    expect(panel()?.querySelector(".finderTitle b")?.textContent).toBe(
+    expect(panel()?.querySelector("header b")?.textContent).toBe(
       "Graph Algorithms",
     );
 
     await click(button("Open")!);
     await settled(() =>
-      expect(panel()?.querySelector(".finderTitle b")?.textContent).toBe(
+      expect(panel()?.querySelector("header b")?.textContent).toBe(
         "Clashing Lecture",
       ),
     );

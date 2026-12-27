@@ -1,0 +1,232 @@
+import { FileText } from "lucide-react";
+import { useState, type CSSProperties, type ReactNode } from "react";
+import type { SyllabusBook, SyllabusView } from "../../generated/persistence";
+import { t } from "../../i18n";
+import { courseSyllabus } from "../../platform/course-syllabus";
+import { useViewQuery } from "../../platform/view-query";
+import { EmptyState, MoreToggle, Skeleton, Tag } from "../ui";
+import { SyllabusFrame, SyllabusLink } from "./syllabus-frame";
+import "./syllabus.css";
+
+/** Lessons shown before the rest is asked for. */
+const LESSONS_SHOWN = 5;
+
+/**
+ * The syllabus behind the link Core gives a course: Isct-Data's structured
+ * copy in the app's own layout, a line saying the school has not written it,
+ * or the school's page while there is no copy or it cannot be read. `key` it by course: a course opens folded.
+ */
+export function Syllabus({ url }: { url?: string | null }) {
+  const { value, pending } = useViewQuery(
+    ["courseSyllabus", url],
+    () => courseSyllabus(url ?? ""),
+    !!url,
+    false,
+  );
+  if (url && value?.kind === "structured")
+    return <SyllabusBody syllabus={value.syllabus} url={url} />;
+  if (url && value?.kind === "unwritten")
+    return (
+      <EmptyState compact icon={FileText} action={<SyllabusLink url={url} />}>
+        {t("syllabus.unwritten")}
+      </EmptyState>
+    );
+  if (pending && value === undefined) return <Skeleton count={4} />;
+  return <SyllabusFrame url={url} />;
+}
+
+function SyllabusBody({
+  syllabus,
+  url,
+}: {
+  syllabus: SyllabusView;
+  url: string;
+}) {
+  const [allLessons, setAllLessons] = useState(false);
+  const { grading, lessons, textbooks, references, related, unread } = syllabus;
+  const shared = grading.some((item) => item.percent !== null);
+  // A research course's plan is one row for the whole quarter.
+  const numbered = lessons.length > 1;
+  const hidden = lessons.length - LESSONS_SHOWN;
+  return (
+    <section className="syllabus" aria-label={t("common.syllabus")}>
+      {(syllabus.summary || syllabus.keywords.length > 0) && (
+        <div className="syllabusLead">
+          {syllabus.summary && <p>{syllabus.summary}</p>}
+          <div className="syllabusKeywords">
+            {syllabus.keywords.map((word, index) => (
+              <Tag key={index}>{word}</Tag>
+            ))}
+          </div>
+        </div>
+      )}
+      <Part
+        title={t("syllabus.grading")}
+        aside={
+          syllabus.passFail && <Tag tone="accent">{t("syllabus.passFail")}</Tag>
+        }
+        shown={grading.length > 0 || syllabus.passFail}
+        unread={unread.includes("grading")}
+      >
+        {shared && (
+          <div className="syllabusShares" aria-hidden>
+            {grading.map(
+              (item, index) =>
+                item.percent !== null && (
+                  <i
+                    key={index}
+                    style={
+                      {
+                        flexGrow: item.percent,
+                        "--rank": index,
+                      } as CSSProperties
+                    }
+                  />
+                ),
+            )}
+          </div>
+        )}
+        <ul>
+          {grading.map((item, index) => (
+            <li
+              key={index}
+              className="syllabusShare"
+              style={{ "--rank": index } as CSSProperties}
+            >
+              <i data-shared={item.percent !== null || undefined} aria-hidden />
+              <span>{item.label}</span>
+              {item.percent !== null && <b>{item.percent}%</b>}
+            </li>
+          ))}
+        </ul>
+        {syllabus.gradingDiffers && (
+          <small className="syllabusCaution">
+            {t("syllabus.gradingDiffers")}
+          </small>
+        )}
+      </Part>
+      <Part
+        title={t("syllabus.prerequisites")}
+        shown={!!syllabus.prerequisites}
+      >
+        <p className="syllabusAsWritten">{syllabus.prerequisites}</p>
+      </Part>
+      <Part
+        title={t("syllabus.lessons")}
+        aside={numbered && <small>{lessons.length}</small>}
+        shown={lessons.length > 0}
+      >
+        <ol
+          data-numbered={numbered || undefined}
+          data-folded={(hidden > 0 && !allLessons) || undefined}
+        >
+          {(allLessons ? lessons : lessons.slice(0, LESSONS_SHOWN)).map(
+            (lesson, index) => (
+              <li key={index}>
+                {numbered && <i>{index + 1}</i>}
+                <span>{lesson.topic ?? lesson.work}</span>
+                {lesson.topic && lesson.work && <small>{lesson.work}</small>}
+              </li>
+            ),
+          )}
+        </ol>
+        {hidden > 0 && (
+          <MoreToggle
+            open={allLessons}
+            count={hidden}
+            onToggle={() => setAllLessons(!allLessons)}
+          />
+        )}
+      </Part>
+      <Books
+        title={t("syllabus.textbooks")}
+        books={textbooks}
+        unread={unread.includes("textbooks")}
+      />
+      <Books
+        title={t("syllabus.references")}
+        books={references}
+        unread={unread.includes("references")}
+      />
+      <Part title={t("syllabus.related")} shown={related.length > 0}>
+        <ul>
+          {related.map((course, index) => (
+            <li key={index} className="syllabusRow">
+              <span>{course.title ?? course.code}</span>
+              {course.title && <small>{course.code}</small>}
+            </li>
+          ))}
+        </ul>
+      </Part>
+      <footer>
+        {syllabus.more.length > 0 && (
+          <small>
+            {t("syllabus.moreOnTheSchoolPage", {
+              parts: syllabus.more
+                .map((part) => t(`syllabus.${part}`))
+                .join(" / "),
+            })}
+          </small>
+        )}
+        <SyllabusLink url={url} />
+      </footer>
+    </section>
+  );
+}
+
+/** One titled part; left out when the syllabus says nothing about it, but
+ * not when what it says could not be read. */
+function Part({
+  title,
+  aside,
+  shown,
+  unread = false,
+  children,
+}: {
+  title: string;
+  /** Beside the title. */
+  aside?: ReactNode;
+  shown: boolean;
+  unread?: boolean;
+  children: ReactNode;
+}) {
+  if (!shown && !unread) return null;
+  return (
+    <section>
+      <header>
+        <h3>{title}</h3>
+        {aside}
+      </header>
+      {shown && children}
+      {unread && (
+        <small className="syllabusCaution">{t("syllabus.unread")}</small>
+      )}
+    </section>
+  );
+}
+
+function Books({
+  title,
+  books,
+  unread,
+}: {
+  title: string;
+  books: readonly SyllabusBook[];
+  unread: boolean;
+}) {
+  return (
+    <Part title={title} shown={books.length > 0} unread={unread}>
+      <ul>
+        {books.map((book, index) => (
+          <li key={index}>
+            <span>{book.title}</span>
+            {book.detail && <small>{book.detail}</small>}
+            {book.isbn.length > 0 && (
+              <small>ISBN {book.isbn.join(" / ")}</small>
+            )}
+          </li>
+        ))}
+      </ul>
+    </Part>
+  );
+}

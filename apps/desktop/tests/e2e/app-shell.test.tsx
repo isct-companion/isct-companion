@@ -414,9 +414,9 @@ describe("shell navigation", () => {
 
     await click(
       await required(() => {
-        const button = buttonByText(app!.host, i18n.t("common.exportICS"));
-        return button && !button.disabled ? button : undefined;
-      }, "the timetable export button"),
+        const page = app!.host.querySelector(".timetableBar");
+        return page?.querySelector<HTMLButtonElement>('[aria-label="More"]');
+      }, "the timetable's More button"),
     );
     const menu = await required(
       () => document.querySelector('[role="menu"]'),
@@ -1763,8 +1763,8 @@ it("sends Core the hints the rail's status menu, an opened page and a page refre
   await click(
     await required(
       () =>
-        [...app!.host.querySelectorAll<HTMLButtonElement>("button")].find(
-          (button) => button.textContent?.trim() === "Refresh timetable",
+        app!.host.querySelector<HTMLButtonElement>(
+          '[aria-label="Refresh timetable"]',
         ),
       "the timetable refresh action",
     ),

@@ -208,8 +208,13 @@ export function useFinder({
   }
 
   // A new session searches once it is enabled; an action may have started it.
+  // One opened again reads what changed while it was closed.
   useEffect(() => {
-    if (!enabled || started.current === session) return;
+    if (!enabled) return;
+    if (started.current === session) {
+      refresh.current();
+      return;
+    }
     started.current = session;
     if (s.sent === s.shown && !s.actions) search();
   }, [enabled, session]); // eslint-disable-line react-hooks/exhaustive-deps

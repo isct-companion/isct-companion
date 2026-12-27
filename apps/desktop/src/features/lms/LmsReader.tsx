@@ -8,7 +8,7 @@ import { t } from "../../i18n";
 import { safeUrl } from "./content";
 import { formatTimestamp } from "../../lib/civil-date";
 import { OfficialLmsView } from "./OfficialLmsView";
-import { SyllabusFrame } from "../../components/courses/syllabus-frame";
+import { Syllabus } from "../../components/courses/Syllabus";
 import type { useLmsReader } from "./useLmsReader";
 
 const FilePreview = lazy(() =>
@@ -90,7 +90,7 @@ export function LmsReader({
         </div>
       ) : opened.kind === "syllabus" ? (
         <div className="lmsDocument lmsSyllabus">
-          <SyllabusFrame url={shown.url} />
+          <Syllabus key={shown.url} url={shown.url} />
         </div>
       ) : opened.kind === "note" ? (
         <Suspense fallback={<p>{t("lms.loadingEditor")}</p>}>

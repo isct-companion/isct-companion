@@ -362,7 +362,7 @@ an unverified area becomes an assumed-good one.
 | `SCHOOL-ACCOUNT-STATES` | school | Two devices, interrupted work | —<br>not run | apps/desktop/src/lib/sync-text.ts<br>apps/desktop/src/pages/settings/SchoolAccounts.tsx<br>apps/desktop/src/app/SchoolStatus.tsx<br>apps/ios/IsctCompanion/Features/SchoolStatus/SchoolStatusViews.swift<br>apps/ios/IsctCompanion/Features/Settings/SettingsScreen.swift<br>apps/ios/IsctCompanion/Features/Settings/SchoolAccountScreen.swift<br>apps/ios/IsctCompanion/Core/AppModelSchoolAccount.swift<br>apps/android/app/src/main/java/app/isctcompanion/features/schoolstatus/SyncStatus.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/settings/SettingsScreen.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/settings/SchoolAccountScreen.kt<br>apps/android/app/src/main/java/app/isctcompanion/core/AppModelSchoolAccount.kt |
 | `SCHOOL-REFUSAL-UNSAVED-COPY` | school | Two devices, interrupted work | —<br>not run | apps/desktop/src/lib/sync-text.ts<br>crates/app-school/src/session/auth/refusals.rs<br>crates/app-school/src/session/auth/matrix.rs<br>crates/app-school/src/session/auth/otp_setup.rs |
 | `DESKTOP-ERROR-CODE-COPY` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src/platform/native-error.ts<br>apps/desktop/src-tauri/src/command_error.rs<br>crates/app-core/src/surface/error.rs<br>crates/app-rules/src/error.rs<br>resources/locales/*.json |
-| `DESKTOP-WEEKLY-EVENTS` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src/pages/courses/CoursesPage.tsx<br>apps/desktop/src/pages/courses/TimetableExportButton.tsx<br>apps/desktop/src/pages/courses/editors.tsx<br>apps/desktop/src/pages/today/CalendarView.tsx |
+| `DESKTOP-WEEKLY-EVENTS` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src/pages/courses/CoursesPage.tsx<br>apps/desktop/src/pages/courses/TimetableMenu.tsx<br>apps/desktop/src/pages/courses/editors.tsx<br>apps/desktop/src/pages/today/CalendarView.tsx |
 | `MOBILE-ERROR-CODE-COPY` | native | International student | —<br>not run | apps/ios/IsctCompanion/Core/AppModel.swift<br>apps/android/app/src/main/java/app/isctcompanion/core/AppModel.kt<br>crates/app-ffi/src/error.rs |
 | `DESKTOP-QUERY-CACHE-INVALIDATION` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src/platform/query-client.ts<br>apps/desktop/src/platform/view-query.ts<br>apps/desktop/src/platform/records.ts<br>apps/desktop/src/store/workspace.ts<br>crates/app-local/src/store/views.rs<br>crates/app-core/src/facade/relay.rs<br>crates/app-core/src/read_models/schedule.rs<br>crates/app-local/src/store/workspace_changes.rs<br>crates/app-rules/src/workspace/changes.rs<br>apps/desktop/src-tauri/src/commands/workspace.rs<br>apps/desktop/src-tauri/src/lms_files.rs<br>apps/desktop/src-tauri/src/agent_server.rs<br>crates/app-local/src/store/mod.rs<br>crates/app-local/src/store/workspace_write.rs<br>crates/app-jobs/src/runtime.rs<br>crates/app-local/src/files/notes.rs<br>apps/desktop/src-tauri/src/commands/backup.rs<br>apps/desktop/src/storage/repository.ts<br>crates/app-local/src/ingest/lms.rs<br>crates/app-rules/src/school/lms.rs |
 | `MOBILE-VIEW-QUERIES` | native | Two devices, interrupted work | —<br>not run | apps/ios/IsctCompanion/Core/AppModel.swift<br>apps/android/app/src/main/java/app/isctcompanion/core/AppModel.kt<br>crates/app-ffi/src/session.rs |
@@ -4104,7 +4104,7 @@ year's course catalog downloaded, so course search returns results.
 1. On Timetable, click a course block, then click a course search
    result.
    - *Why:* Both must show the same frame: header, schedule, instructor,
-     credits, format and the school's syllabus page below. Two different
+     credits and the syllabus below. Two different
      layouts mean the two panels drifted apart again.
 2. In the course block's panel, look for Materials or Assignments.
    - *Why:* They must be gone; studying lives in Lectures. The panel shows exams
@@ -4361,12 +4361,13 @@ course on the timetable and its LMS course synced.
 
 **Steps**
 
-1. Open a registered course's page and its Syllabus tab, then the same
-   course in the LMS reader (its syllabus entry), then any course in the
-   course search side panel.
-   - *Why:* All three must show the school's own page for that offering inside
-     the app. "No syllabus is linked" or a blank frame means the shell got
-     no URL from Core or the school started refusing to be framed.
+1. Open a course of a year without structured syllabi (2025): its page
+   and its Syllabus tab, then the same course in the LMS reader (its
+   syllabus entry).
+   - *Why:* Both must show the school's own page for that offering inside the
+     app; a course with a structured syllabus shows that instead. "No
+     syllabus is linked" or a blank frame means the shell got no URL from
+     Core or the school started refusing to be framed.
 2. Click "Open in browser" under one of them.
    - *Why:* The way out when the frame cannot be used; it must open the same
      page in the system browser.
@@ -4387,7 +4388,7 @@ pages in the app while English names arrive; the finder empty state.
 
 **Expected**
 
-The school's syllabus page in all three places (English page with
+The school's syllabus page in both places (English page with
 `?hl=en` in English content), a working external link, English titles
 in the finder without the visible 教務 page ever turning English, and
 "Sign in to 教務 to search courses" when signed out.
@@ -10978,8 +10979,8 @@ on Wednesday afternoon, and a later quarter with no weekly events.
 
 **Steps**
 
-1. Open 课表. Look at the toolbar, press ＋ 固定日程, add 组会 on
-   Wednesday over one of the classes and save.
+1. Open 课表. Open the toolbar's ⋯ menu, choose ＋ 固定日程, add 组会
+   on Wednesday over one of the classes and save.
    - *Why:* ＋ 计划 and the one-date choice are gone; a second add button, a
      Repeats switch, a date field or the old conflict checkbox means the
      removed paths are still drawn.
@@ -10999,8 +11000,8 @@ on Wednesday afternoon, and a later quarter with no weekly events.
    calendar, then look for any way to add an event there.
    - *Why:* Today shows and edits weekly events but has no add entry; an add
      button or a dead click means the page kept or lost the wrong path.
-6. Open 导出到日历应用 and verify that the menu names the selected academic
-   year and quarter. Choose 课程＋固定日程, save the file and import it
+6. Open the ⋯ menu and verify that its export heading names the selected
+   academic year and quarter. Choose 课程＋固定日程, save the file and import it
    into Apple Calendar.
    - *Why:* The export used to skip events entirely. 组会 missing on the
      Wednesdays of the quarter means the scope did not reach Core.
@@ -11012,7 +11013,7 @@ quarter's grid, Today's week calendar, and Apple Calendar after the import.
 
 **Expected**
 
-One ＋ 固定日程 button; the editor asks only title, room, weekdays,
+One ＋ 固定日程 entry, in the ⋯ menu; the editor asks only title, room, weekdays,
 times and colour; 组会 is drawn in a palette colour, then in the picked
 one, on the timetable and Today; the clash adds one to the badge; the later quarter gets 组会
 with one press; Today opens it but cannot add one; Apple Calendar shows
@@ -11027,7 +11028,7 @@ export logic is pinned by the Core schedule and workspace suites.
 **Covers**
 
 - `apps/desktop/src/pages/courses/CoursesPage.tsx`
-- `apps/desktop/src/pages/courses/TimetableExportButton.tsx`
+- `apps/desktop/src/pages/courses/TimetableMenu.tsx`
 - `apps/desktop/src/pages/courses/editors.tsx`
 - `apps/desktop/src/pages/today/CalendarView.tsx`
 

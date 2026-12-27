@@ -197,7 +197,10 @@ export function overviewFor(
     declaredCredits: null,
     termCredits: active.reduce((total, row) => total + row.credits, 0),
     colors,
-    enrolledCourseIds: active.map((row) => row.id),
+    // A course with a plan item and no membership is only planned.
+    enrolledCourseIds: active
+      .filter((row) => !workspace.planItems.some((p) => p.courseId === row.id))
+      .map((row) => row.id),
     placements: {},
     allTerms: [TERM],
     defaultFinderKeys: [],

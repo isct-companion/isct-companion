@@ -16,6 +16,7 @@ import { useState } from "react";
 import type { workspaceActions } from "../../store/workspace";
 import { CourseFinder } from "./CourseFinder";
 import { AcademicSummary } from "./AcademicSummary";
+import { QuarterRoster } from "./QuarterRoster";
 import { CoursePanel, OfferingPanel } from "./CoursePanel";
 import { DAYS as FINDER_DAYS, type FinderCourse } from "../../lib/course-query";
 import type { Course, TermId } from "../../lib/model";
@@ -114,6 +115,15 @@ export function CoursePlanningPage({
   const currentTerm = workspaceView.currentTerm;
   const courseTerm = courseViewTerm ?? workspaceView.coursesTerm;
   const finderTermCourses = workspaceView.courses;
+  const closeFinder = () => {
+    finder.type("", false);
+    setActiveFinderSession(null);
+  };
+  const openCoursePanel = (courseId: string) => {
+    setOfferingPanel(null);
+    setPanelCourseId(courseId);
+  };
+  const conflicts = cachedTimetable?.planning?.conflicts ?? [];
   const pickFinderTime = (key: string, append = false, slot?: string) => {
     activateFinder();
     finder.toggleTime(key, append, slot);
@@ -242,8 +252,40 @@ export function CoursePlanningPage({
             activate={activateFinder}
             year={Number(courseTerm.slice(0, 4))}
             term={courseTerm}
-            // Credits are shown once, in the toolbar's summary.
-            summary={`${finderTermCourses.length} ${t("course.status.onTimetable")}`}
+            close={closeFinder}
+            roster={{
+              summary: `${t("courses.finder.countCourses", { count: finderTermCourses.length })} · ${t(
+                // The school counts only what is registered with it, which
+                // the courses listed can exceed.
+                workspaceView.declaredCredits === termCredits
+                  ? "courses.registeredCredits"
+                  : "courses.creditTotal",
+                { count: termCredits },
+              )}`,
+              tools: (
+                <AcademicSummary
+                  summaries={data.gpaSummary}
+                  termCredits={termCredits}
+                  availability={pageAvailability?.["kyomu:gpa"]}
+                  progress={kyomuProgress}
+                  refresh={canSync ? refreshKyomu : undefined}
+                  openOfficial={() => openWeb(KYOMU_GPA)}
+                />
+              ),
+              body: (
+                <QuarterRoster
+                  courses={finderTermCourses}
+                  enrolledIds={workspaceView.enrolledCourseIds}
+                  conflicts={conflicts}
+                  open={openCoursePanel}
+                  register={
+                    desktopBridge?.setKyomuGuide && !readOnly
+                      ? () => void openRegistration(courseTerm)
+                      : undefined
+                  }
+                />
+              ),
+            }}
             finder={finder}
             openCourse={(row) => {
               setPanelCourseId(null);
@@ -306,7 +348,7 @@ export function CoursePlanningPage({
               openLecture={() =>
                 openLecture(panelCourse.id, { term: panelCourse.termId })
               }
-              conflicts={(cachedTimetable?.planning?.conflicts ?? []).filter(
+              conflicts={conflicts.filter(
                 (conflict) => conflict.courseId === panelCourse.id,
               )}
               conflictRemoval={planRemoval}
@@ -342,10 +384,7 @@ export function CoursePlanningPage({
             throw error;
           }
         }}
-        open={(courseId) => {
-          setOfferingPanel(null);
-          setPanelCourseId(courseId);
-        }}
+        open={openCoursePanel}
         openEvent={(event, term, slot) =>
           !readOnly && courseEditors.editEvent({ event, term, slot })
         }
@@ -359,29 +398,14 @@ export function CoursePlanningPage({
                 )
         }
         onSlot={toggleFinderSlot}
-        activeSlots={finder.slots}
+        activeSlots={finderActive ? finder.slots : undefined}
         onIntensive={(append) => pickFinderTime("集中", append)}
-        intensiveActive={finder.keys.includes("集中")}
+        intensiveActive={finderActive && finder.keys.includes("集中")}
         addTerm={() => courseEditors.addTerm(true)}
         refreshSchedule={
           canSync ? () => refresh({ kind: "timetable" }) : undefined
         }
         pullProgress={timetableProgress}
-        register={
-          desktopBridge?.setKyomuGuide
-            ? (term) => void openRegistration(term)
-            : undefined
-        }
-        academic={
-          <AcademicSummary
-            summaries={data.gpaSummary}
-            termCredits={termCredits}
-            availability={pageAvailability?.["kyomu:gpa"]}
-            progress={kyomuProgress}
-            refresh={canSync ? refreshKyomu : undefined}
-            openOfficial={() => openWeb(KYOMU_GPA)}
-          />
-        }
       />
     </div>
   );

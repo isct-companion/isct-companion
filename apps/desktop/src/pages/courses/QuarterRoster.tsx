@@ -1,0 +1,95 @@
+import { Button, EmptyState, Tag, UiButton } from "../../components/ui";
+import { CalendarDays } from "lucide-react";
+import { dayShort } from "../../components/timetable/timetable";
+import type { CourseConflict } from "../../generated/persistence";
+import { t } from "../../i18n";
+import type { Course } from "../../lib/model";
+
+/** When a course meets, in the timetable's own terms: `Mon · Thu 3-4`. */
+function meets(course: Course) {
+  const slots = course.meetings.filter((meeting) => meeting.days.length);
+  if (!slots.length) return t("timetable.intensiveUnscheduled");
+  return slots
+    .map(({ days, periods, startTime }) => {
+      const at = periods.length
+        ? `${Math.min(...periods)}-${Math.max(...periods)}`
+        : startTime;
+      return `${days.map((day) => t(dayShort[day - 1])).join(" · ")} ${at}`;
+    })
+    .join(", ");
+}
+
+/** The courses on the quarter's timetable, each opening its details. It
+ * holds the side panel until a search takes it. */
+export function QuarterRoster({
+  courses,
+  enrolledIds,
+  conflicts,
+  open,
+  register,
+}: {
+  courses: readonly Course[];
+  /** Core's enrolments in this quarter; any other course is only planned. */
+  enrolledIds: readonly string[];
+  conflicts: readonly CourseConflict[];
+  open: (courseId: string) => void;
+  /** Opens 教務Web registration with this quarter's courses queued. */
+  register?: () => void;
+}) {
+  const enrolled = new Set(enrolledIds);
+  const clashing = new Set(conflicts.map((conflict) => conflict.courseId));
+  const planned = courses.filter((course) => !enrolled.has(course.id)).length;
+  // Weekly classes, then those without a time, then what is only planned.
+  const rank = (course: Course) =>
+    !enrolled.has(course.id) ? 2 : course.meetings.length ? 0 : 1;
+  const listed = [...courses].sort((a, b) => rank(a) - rank(b));
+  return (
+    <>
+      <div className="quarterRoster">
+        {courses.length === 0 && (
+          <EmptyState icon={CalendarDays}>
+            {t("lectures.noCoursesThisTermYet")}
+          </EmptyState>
+        )}
+        {listed.map((course) => (
+          <UiButton
+            key={course.id}
+            className={`rosterRow${enrolled.has(course.id) ? "" : " planned"}`}
+            style={{ "--course": course.color } as React.CSSProperties}
+            onClick={() => open(course.id)}
+          >
+            <i aria-hidden />
+            <b>{course.title}</b>
+            <span>
+              {clashing.has(course.id) && (
+                <Tag tone="danger">{t("courses.timeConflict")}</Tag>
+              )}
+              {!enrolled.has(course.id) && (
+                <Tag variant="outline">{t("timetable.planned")}</Tag>
+              )}
+            </span>
+            <small>
+              {meets(course)} ·{" "}
+              {t("courses.creditTotal", { count: course.credits })}
+            </small>
+          </UiButton>
+        ))}
+      </div>
+      {register && (
+        <footer className="finderFoot">
+          <span>
+            {planned > 0 && t("courses.plannedCount", { count: planned })}
+          </span>
+          <Button
+            size="xs"
+            variant={planned > 0 ? "filled" : "default"}
+            title={t("courses.openWebRegistrationWithThis")}
+            onClick={register}
+          >
+            {t("courses.register")}
+          </Button>
+        </footer>
+      )}
+    </>
+  );
+}

@@ -23,7 +23,8 @@ import { planningColumns } from "../../components/timetable/workspace";
 import { tokyoDate } from "../../lib/civil-date";
 import { UiButton } from "../../components/ui";
 import { YearQuarterPicker } from "./YearQuarterPicker";
-import { TimetableExportButton } from "./TimetableExportButton";
+import { RefreshCw } from "lucide-react";
+import { TimetableMenu } from "./TimetableMenu";
 import { SyncRing, progressLabel } from "../../components/PullRing";
 import type { PageProgress } from "../../platform/sync";
 import type { WorkspaceIntent } from "../../lib/workspace-intents";
@@ -37,9 +38,10 @@ import { confirmAction } from "../../components/confirm";
 import { withRecords } from "../../platform/records";
 
 /**
- * Timetable on the left, syllabus search on the right. Clicking a course opens
- * its details over the search (`panel`); removing happens there, so a stray
- * click on the timetable never deletes anything.
+ * Timetable on the left; on the right the quarter's courses, or a syllabus
+ * search. Clicking a course opens its details over that side (`panel`);
+ * removing happens there, so a stray click on the timetable never deletes
+ * anything.
  */
 function CoursesBody({
   data,
@@ -62,8 +64,6 @@ function CoursesBody({
   intensiveActive,
   refreshSchedule,
   pullProgress = null,
-  register,
-  academic,
   copyEvents,
 }: {
   data: Workspace;
@@ -84,9 +84,9 @@ function CoursesBody({
   /** Copies an earlier quarter's weekly events into this one; absent when read-only. */
   copyEvents?: (from: TermId, term: TermId) => Promise<unknown>;
   addTerm: () => void;
-  /** The syllabus search panel. */
+  /** The quarter's courses and the syllabus search. */
   side?: ReactNode;
-  /** Course details covering the search panel while open. */
+  /** Course details covering that side while open. */
   panel?: ReactNode;
   /** A search result's details covering the timetable while open. */
   leftPanel?: ReactNode;
@@ -100,10 +100,6 @@ function CoursesBody({
   refreshSchedule?: () => void;
   /** 0–100 while an official pull runs, else null. */
   pullProgress?: PageProgress;
-  /** Opens 教務Web registration with this quarter's planned courses queued. */
-  register?: (term: TermId) => void;
-  /** GPA / credits summary opened from the top toolbar. */
-  academic?: ReactNode;
 }) {
   const lastQuarterClick = useRef(-Infinity);
   const commitTerm = useDebounceCallback(
@@ -175,8 +171,8 @@ function CoursesBody({
           {t("common.timetable")}
         </h1>
       </TitleRow>
-      {/* The page's tools: the quarter shown, its credits, refreshing and
-          exporting it, and what to add to it. The title row only names it. */}
+      {/* The quarter shown, and what is done to it now and then. What is in
+          it, its credits and its registration are beside the grid. */}
       <div className="timetableBar">
         <YearQuarterPicker
           terms={terms}
@@ -186,33 +182,6 @@ function CoursesBody({
           onAdd={canEdit ? addTerm : undefined}
         />
         <div className="timetableBarEnd">
-          {refreshSchedule && (
-            <Button
-              size="xs"
-              variant="default"
-              disabled={pullProgress !== null}
-              leftSection={
-                pullProgress !== null ? (
-                  <SyncRing progress={pullProgress} />
-                ) : undefined
-              }
-              onClick={refreshSchedule}
-              title={t("courses.refreshTimetable")}
-            >
-              {pullProgress !== null
-                ? progressLabel(pullProgress)
-                : t("courses.refreshTimetable")}
-            </Button>
-          )}
-          {register && canEdit && (
-            <UiButton
-              className="button"
-              onClick={() => register(term)}
-              title={t("courses.openWebRegistrationWithThis")}
-            >
-              {t("courses.register")}
-            </UiButton>
-          )}
           {readOnly && (
             <Badge
               variant="light"
@@ -237,11 +206,6 @@ function CoursesBody({
             </Tag>
           )}
 
-          <TimetableExportButton
-            term={term}
-            available={overview.term === term && overview.range !== null}
-          />
-          {academic}
           {removable && canEdit && (
             <UiButton
               className="button danger"
@@ -275,23 +239,40 @@ function CoursesBody({
               })}
             </Button>
           )}
-          {canEdit && (
-            <UiButton
-              className="button"
-              onClick={() => openEvent(undefined, term)}
-            >
-              {t("courses.weeklyEvent")}
-            </UiButton>
-          )}
+          <div className="toolPill">
+            {refreshSchedule && (
+              <UiButton
+                disabled={pullProgress !== null}
+                onClick={refreshSchedule}
+                aria-label={t("courses.refreshTimetable")}
+                title={
+                  pullProgress !== null
+                    ? progressLabel(pullProgress)
+                    : t("courses.refreshTimetable")
+                }
+              >
+                {pullProgress !== null ? (
+                  <SyncRing progress={pullProgress} />
+                ) : (
+                  <RefreshCw size={14} strokeWidth={1.75} aria-hidden />
+                )}
+              </UiButton>
+            )}
+            <TimetableMenu
+              term={term}
+              available={overview.term === term && overview.range !== null}
+              addEvent={canEdit ? () => openEvent(undefined, term) : undefined}
+            />
+          </div>
         </div>
       </div>
       <div className="coursesBody">
         <ResizableWorkspace
           id="planner"
           enabled
-          secondSize={320}
+          secondSize={380}
           firstMin="40%"
-          secondMin={240}
+          secondMin={280}
           secondMax="55%"
         >
           <div className="coursesLeft">

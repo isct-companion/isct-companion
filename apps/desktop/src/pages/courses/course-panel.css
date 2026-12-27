@@ -1,0 +1,133 @@
+/* A course's details over the timetable (CoursePanel): its head in the
+   course's hue, the facts that decide a timetable, then its syllabus. */
+.coursePanel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.coursePanel > header {
+  align-items: flex-start;
+  padding: var(--space-6) var(--space-5) var(--space-6) var(--space-7);
+  border-bottom: 0;
+}
+.coursePanel > header > div {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: var(--space-2);
+}
+.coursePanel > header b {
+  font-size: calc(var(--type-title-size) * var(--text));
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+/* The text on the hue is mixed from it, as on Today's card. */
+.coursePanel > header span {
+  color: color-mix(in srgb, var(--ink) 68%, var(--course, var(--muted)));
+  font-size: calc(var(--type-note-size) * var(--text));
+}
+.coursePanel > header .uiClose {
+  color: var(--muted);
+}
+.coursePanelBody {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--space-7);
+  display: grid;
+  align-content: start;
+  gap: var(--space-7);
+}
+.coursePanelBody > * {
+  min-width: 0;
+}
+.coursePanelBody > dl {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: baseline;
+  gap: var(--space-4) var(--space-6);
+  margin: 0;
+}
+.coursePanelBody > dl > dt {
+  color: var(--muted);
+  font-size: calc(var(--type-note-size) * var(--text));
+}
+.coursePanelBody > dl > dd {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+  font-size: calc(var(--type-row-size) * var(--text));
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+/* The room under its time, and where each room is. */
+.coursePanelBody > dl > dd small {
+  display: block;
+  color: var(--muted);
+  font-size: calc(var(--type-note-size) * var(--text));
+  font-weight: 400;
+}
+.coursePanel dd .roomConflict {
+  color: var(--warn);
+}
+/* Where the course goes next: Lectures for studying, the LMS page. */
+.coursePanelLinks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+}
+/* One button in two parts: its page here, and the same page outside. */
+.coursePanelLinks .officialLink > :first-child {
+  padding-inline-end: var(--space-3);
+}
+.coursePanelLinks .officialLink > :last-child {
+  padding-inline: var(--space-3) var(--space-4);
+}
+.coursePanelFoot {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-4);
+  padding: var(--space-5) var(--space-7);
+  border-top: 1px solid var(--line);
+}
+/* A clash is explained where the click lands, with the way out beside it. */
+.coursePanelConflict {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-3);
+  margin: var(--space-5) var(--space-7) 0;
+  padding: var(--space-5) var(--space-6);
+  border-radius: var(--radius-chip);
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-size: calc(var(--type-note-size) * var(--text));
+}
+.coursePanelConflict ul {
+  display: grid;
+  gap: var(--space-2);
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.coursePanelConflict li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: baseline;
+  gap: var(--space-4);
+  color: var(--ink);
+}
+.coursePanelConflict li span:nth-child(2) {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.coursePanelNote {
+  margin-right: auto;
+  align-self: center;
+  color: var(--warn);
+  font-size: calc(var(--type-note-size) * var(--text));
+}

@@ -1495,8 +1495,10 @@ fieldset.sheetCol {
   /* The school's page assumes the web's white canvas, in either theme. */
   background: #fff;
 }
-.syllabusOutside {
+.syllabusFrame > .syllabusOutside {
   align-self: flex-end;
+}
+.syllabusOutside {
   font-size: calc(var(--type-note-size) * var(--text));
 }
 /* ---------- task workspace ---------- */
@@ -2255,6 +2257,58 @@ fieldset.sheetCol {
   flex: 1;
   color: var(--muted);
 }
+/* The quarter's courses: the course colour, the name, what is not settled
+   about it, and when it meets under the name. */
+.quarterRoster {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--space-3) var(--space-4);
+  border-top: 1px solid var(--line);
+}
+.rosterRow {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 10px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-1) var(--space-4);
+  padding: var(--space-row-y) var(--space-4);
+  border-radius: var(--radius-control);
+  text-align: left;
+}
+.rosterRow:hover {
+  background: var(--state-hover);
+}
+.rosterRow > i {
+  width: 10px;
+  height: 10px;
+  border-radius: var(--radius-course-marker);
+  background: var(--course);
+}
+/* Planned only: an outline, as the timetable draws it. */
+.rosterRow.planned > i {
+  background: none;
+  box-shadow: inset 0 0 0 1.5px var(--course);
+}
+.rosterRow > b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: calc(var(--type-row-size) * var(--text));
+  font-weight: 500;
+}
+.rosterRow > span {
+  display: flex;
+  gap: var(--space-2);
+}
+.rosterRow > small {
+  grid-column: 2 / -1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: calc(var(--type-block-size) * var(--text));
+}
 /* ---------- Courses: syllabus side panel and course details over it ---------- */
 .coursesLeft {
   position: relative;
@@ -2286,126 +2340,14 @@ fieldset.sheetCol {
 .coursesSidePanel > .coursePanel {
   flex: 1;
 }
-.coursePanel > header {
-  border-top: 3px solid var(--course, var(--muted));
-  padding-block: var(--space-4);
-}
-.coursePanel .courseListTools a {
-  color: var(--muted);
-  font-size: calc(var(--type-block-size) * var(--text));
-  padding: 5px 7px;
-  text-decoration: none;
-  white-space: nowrap;
-}
-.coursePanel .courseListTools a:hover {
-  color: var(--ink);
-}
-.coursePanel .courseListTools button {
-  white-space: nowrap;
-}
-.coursePanelBody {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  padding: var(--space-6) var(--space-7);
-  display: grid;
-  align-content: start;
-  gap: var(--space-6);
-}
-.coursePanelBody > * {
-  min-width: 0;
-}
-.coursePanelBody > dl {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  gap: var(--space-2) var(--space-6);
-  margin: 0;
-  font-size: calc(var(--type-note-size) * var(--text));
-}
-.coursePanelBody > dl > dt {
-  color: var(--muted);
-}
-.coursePanelBody > dl > dd {
-  margin: 0;
-}
-/* Where each of the course's rooms is, under its times. */
-.coursePanelBody > dl > dd small {
-  display: block;
-  color: var(--muted);
-}
-/* Where the course goes next: Lectures for studying, the LMS page. */
-.coursePanelLinks {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-4);
-}
-.coursePanelLinks .officialLink {
-  border: 1px solid var(--line);
-  border-radius: var(--radius-control);
-  padding: 3px var(--space-2) 3px var(--space-5);
-}
-.coursePanelFoot {
-  display: flex;
-  justify-content: flex-end;
-  gap: var(--space-4);
-  padding: var(--space-5) var(--space-7);
-  border-top: 1px solid var(--line);
-}
-/* A clash is explained where the click lands, with the way out beside it. */
-.coursePanelConflict {
-  display: grid;
-  justify-items: start;
-  gap: var(--space-3);
-  margin: var(--space-5) var(--space-7) 0;
-  padding: var(--space-5) var(--space-6);
-  border-radius: var(--radius-chip);
-  background: var(--danger-soft);
-  color: var(--danger);
-  font-size: calc(var(--type-note-size) * var(--text));
-}
-.coursePanelConflict ul {
-  display: grid;
-  gap: var(--space-2);
-  width: 100%;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.coursePanelConflict li {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto auto;
-  align-items: baseline;
-  gap: var(--space-4);
-  color: var(--ink);
-}
-.coursePanelConflict li span:nth-child(2) {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
 .conflictBadge {
   cursor: default;
-}
-.finderTitle b small {
-  font-weight: 400;
-  color: var(--muted);
-  font-size: calc(var(--type-block-size) * var(--text));
 }
 
 /* A crashed page keeps its place: the banner sits where the page's top was. */
 .pageError {
   align-self: flex-start;
   width: 100%;
-}
-.coursePanel dd .roomConflict {
-  color: var(--warn);
-}
-.coursePanelNote {
-  margin-right: auto;
-  align-self: center;
-  color: var(--warn);
-  font-size: calc(var(--type-note-size) * var(--text));
 }
 
 .dueGroup {
@@ -2441,44 +2383,6 @@ fieldset.sheetCol {
 }
 .todaySection {
   padding-top: var(--space-8);
-}
-.officialLink {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-width: 0;
-}
-.officialLink button {
-  border: 0;
-  background: transparent;
-  color: var(--accent);
-  font: inherit;
-  padding: var(--space-1) 0;
-  text-align: left;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.officialLink button:hover {
-  text-decoration: underline;
-}
-.officialLink .officialOutside {
-  flex: none;
-  width: 24px;
-  height: 24px;
-  border-radius: var(--radius-chip);
-  color: var(--muted);
-  text-align: center;
-}
-.officialLink .officialOutside:hover {
-  background: var(--surface-2);
-  text-decoration: none;
-}
-.coursePanel {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
 }
 .weekLength {
   margin-left: auto;
@@ -2621,29 +2525,6 @@ fieldset.sheetCol {
   gap: var(--space-4);
   margin-top: var(--space-6);
 }
-.academicSummaryTrigger {
-  display: inline-flex;
-  align-items: center;
-  min-height: 26px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-control);
-  background: var(--surface);
-  font-size: calc(var(--type-note-size) * var(--text));
-  white-space: nowrap;
-  overflow: hidden;
-}
-.academicQuarterLabel {
-  padding: 0 var(--space-5);
-  font-variant-numeric: tabular-nums;
-}
-.academicQuarterLabel b {
-  font-weight: 700;
-}
-.academicDetailsTrigger {
-  border-left: 1px solid var(--line);
-  border-radius: 0;
-}
-
 /* Native proximity snapping attracts nearby section starts, without locking long sections. */
 
 .courseStorageSettings {
@@ -2961,17 +2842,6 @@ textarea.codeArea {
   cursor: default;
 }
 .actions > label.button:hover {
-.calendarTitle > .calendarBar {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-}
-/* Text buttons in the pill, each in a part of its own: its direct buttons
-   are round icons. */
-.calendarPick,
-.calendarBack {
-  display: flex;
-}
   background: var(--surface-2);
 }
 .profileLine.columnHeads span {
@@ -3036,11 +2906,10 @@ textarea.codeArea {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 0;
-  overflow-y: auto;
+  min-width: 0;
   min-height: 0;
 }
 .homePage.needsSetup {
-  align-content: start;
   grid-template-rows: auto minmax(0, 1fr);
 }
 .homeSetup {
@@ -3091,6 +2960,17 @@ textarea.codeArea {
 }
 .calendarWorkspace {
   gap: 0;
+}
+.calendarTitle > .calendarBar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+/* Text buttons in the pill, each in a part of its own: its direct buttons
+   are round icons. */
+.calendarPick,
+.calendarBack {
+  display: flex;
 }
 .calendarRange {
   display: flex;
@@ -3160,8 +3040,9 @@ textarea.codeArea {
 }
 .ttFoot {
   display: grid;
+  align-content: start;
   gap: 2px;
-  min-width: 0;
+  overflow-y: auto;
 }
 .ttDueItem {
   --course: var(--muted);
