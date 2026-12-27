@@ -8,6 +8,7 @@ import { useLayoutEffect, useEffect, useMemo, useRef, useState } from "react";
 import type { Assignment } from "../../lib/model";
 import {
   gravityTarget,
+  sectionAt,
   springScroll,
   type SpringScroll,
 } from "./spring-scroll";
@@ -18,7 +19,10 @@ import type { LessonContent } from "../../generated/persistence";
  * A section as Core lays it out (`courseContent`), keyed by its LMS section
  * id (its number in a course without an LMS record) and named by its title.
  */
-export type Section = Omit<LessonContent, "title"> & { id: number; title: string };
+export type Section = Omit<LessonContent, "title"> & {
+  id: number;
+  title: string;
+};
 
 /** The rail's entry for course activities outside any section. */
 export const ACTIVITIES = -1;
@@ -192,8 +196,7 @@ export function useOutlineReading(
     clearTimeout(state.rest);
     state.rest = window.setTimeout(() => settleInto(host), 90);
   };
-  // Scrolling keeps the page in step with what is read:
-  // the last page whose top has reached the upper third of the outline.
+  // Scrolling keeps the page in step with what is read (`sectionAt`).
   const followScroll = (host: HTMLDivElement) => {
     const state = pull.current;
     if (state.turning != null) {
@@ -201,14 +204,16 @@ export function useOutlineReading(
       state.turning = null;
     }
     if (!paged) return;
-    const line = host.scrollTop + host.clientHeight / 3;
-    let found: number | undefined;
-    for (const element of host.querySelectorAll<HTMLElement>("[data-page]")) {
-      if (element.offsetTop > line) break;
-      const key = element.dataset.page!;
-      found = key === "activities" ? ACTIVITIES : Number(key);
-    }
-    if (found != null && found !== pageRef.current) setPage(found);
+    const pages = [...host.querySelectorAll<HTMLElement>("[data-page]")];
+    const index = sectionAt(
+      host.scrollTop,
+      host.clientHeight,
+      pages.map((element) => element.offsetTop),
+    );
+    if (index == null) return;
+    const key = pages[index].dataset.page!;
+    const found = key === "activities" ? ACTIVITIES : Number(key);
+    if (found !== pageRef.current) setPage(found);
   };
   // Keep the current lesson visible on a rail that scrolls.
   const rail = useRef<HTMLElement>(null);

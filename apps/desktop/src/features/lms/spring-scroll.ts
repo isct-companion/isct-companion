@@ -23,7 +23,8 @@ export function springStep(
   const h = dt / steps;
   for (let i = 0; i < steps; i++) {
     const acceleration =
-      -2 * damping * stiffness * velocity - stiffness * stiffness * (position - target);
+      -2 * damping * stiffness * velocity -
+      stiffness * stiffness * (position - target);
     velocity += acceleration * h;
     position += velocity * h;
   }
@@ -34,7 +35,10 @@ export function springStep(
  * never looks frantic. */
 export function stiffnessFor(distance: number) {
   const natural = (2 * Math.PI) / settle.duration;
-  return natural * Math.min(1, Math.max(0.55, Math.sqrt(520 / Math.max(1, distance))));
+  return (
+    natural *
+    Math.min(1, Math.max(0.55, Math.sqrt(520 / Math.max(1, distance))))
+  );
 }
 
 export function springScroll(
@@ -45,7 +49,8 @@ export function springScroll(
   const max = Math.max(0, host.scrollHeight - host.clientHeight);
   const end = Math.max(0, Math.min(target, max));
   const reduced =
-    typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+    typeof matchMedia === "function" &&
+    matchMedia("(prefers-reduced-motion: reduce)").matches;
   let frame = 0;
   let safety = 0;
   let done = false;
@@ -64,7 +69,8 @@ export function springScroll(
     onDone?.();
     return { cancel: () => undefined };
   }
-  for (const type of STOPPERS) host.addEventListener(type, stop, { passive: true, once: true });
+  for (const type of STOPPERS)
+    host.addEventListener(type, stop, { passive: true, once: true });
   const stiffness = stiffnessFor(Math.abs(end - host.scrollTop));
   let position = host.scrollTop;
   let speed = 0;
@@ -72,9 +78,16 @@ export function springScroll(
   const tick = (now: number) => {
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now;
-    ({ position, velocity: speed } = springStep(position, speed, end, dt, stiffness));
+    ({ position, velocity: speed } = springStep(
+      position,
+      speed,
+      end,
+      dt,
+      stiffness,
+    ));
     host.scrollTop = position;
-    if (Math.abs(position - end) < 0.5 && Math.abs(speed) < 8) return finish(true);
+    if (Math.abs(position - end) < 0.5 && Math.abs(speed) < 8)
+      return finish(true);
     frame = requestAnimationFrame(tick);
   };
   frame = requestAnimationFrame(tick);
@@ -84,6 +97,23 @@ export function springScroll(
 }
 
 const STOPPERS = ["wheel", "touchstart", "keydown", "pointerdown"] as const;
+
+/**
+ * The section being read, as its index in `tops` (ascending): the one that
+ * starts at the outline's top, where opening a lesson puts it, else the last
+ * whose top has reached the upper third. Without the first rule, a lesson
+ * shorter than that third would give way to the next one as soon as it opens.
+ */
+export function sectionAt(
+  top: number,
+  height: number,
+  tops: number[],
+): number | undefined {
+  const opened = tops.findIndex((start) => Math.abs(start - top) <= 2);
+  if (opened >= 0) return opened;
+  const reached = tops.filter((start) => start <= top + height / 3).length;
+  return reached > 0 ? reached - 1 : undefined;
+}
 
 /** Where sections pull: bands at the outline's edges, as fractions of its height. */
 export const GRAVITY = { nearTop: 0.2, beyondTop: 0.15, nearBottom: 0.2 };

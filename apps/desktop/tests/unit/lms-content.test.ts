@@ -15,6 +15,7 @@ import type { Assignment } from "@app/lib/model";
 import { textLanguage } from "@app/components/files/TextDocument";
 import {
   gravityTarget,
+  sectionAt,
   springStep,
   stiffnessFor,
 } from "@app/features/lms/spring-scroll";
@@ -383,6 +384,17 @@ describe("outline scroll gravity", () => {
     expect(gravityTarget(940, height, [1000, 1400])).toBe(1000);
     // The settled position stays inside the scrollable range.
     expect(gravityTarget(940, height, boundaries, 1300)).toBe(800);
+  });
+
+  it("reads the lesson at the outline's top, however short, and otherwise the last to reach its upper third", () => {
+    const tops = [0, 100, 200, 1000];
+    expect(sectionAt(100, 600, tops)).toBe(1);
+    // Opened at a fraction of a pixel, as a scaled display places it.
+    expect(sectionAt(99.4, 600, tops)).toBe(1);
+    expect(sectionAt(150, 600, tops)).toBe(2);
+    expect(sectionAt(780, 600, tops)).toBe(2);
+    expect(sectionAt(810, 600, tops)).toBe(3);
+    expect(sectionAt(0, 600, [])).toBeUndefined();
   });
 });
 
