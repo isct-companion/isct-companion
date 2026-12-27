@@ -14,10 +14,10 @@
 </style>
 <h1>Review moderation</h1>
 <p class="meta">Pens are never shown here. A suspension ends by itself.</p>
-<div id="alarm"></div>
+<div id="alarm"></div><div id="night"></div>
 <section><h2>Texts waiting <span id="n-texts"></span></h2><div id="texts"></div></section>
 <section><h2>Teachers the catalog does not know</h2><div id="teachers"></div></section>
-<section><h2>Reports</h2><div id="reports"></div></section>
+<section><h2>Reported or held back</h2><div id="reports"></div></section>
 <section><h2>Tags from the model</h2>
   <button id="ai">Process new texts</button><button id="ai-again">Process all texts again</button>
   <span id="ai-left" class="meta"></span>
@@ -78,10 +78,25 @@ const card = (html, buttons) => {
 const escape = (text) => String(text ?? "").replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 const name = (subject) => `${escape(subject.ja ?? subject.id)} <span class="meta">${escape(subject.id)}</span>`;
 
+/** What can be done to a public text, or to one held back. */
+const published = ({ id, state }) => [
+  ...(state === "hidden" ? [] : [["Hide now", () => post("/api/public", { id, action: "hide" })]]),
+  [state === "hidden" ? "Show again" : "Leave it", () => post("/api/public", { id, action: "show" })],
+  ["Take down and send back", (node) => post("/api/public", { id, action: "remove", ...decision(node) }), true],
+];
+
 async function load() {
-  const queue = await (await fetch("/api/queue")).json();
+  const answer = await fetch("/api/queue");
+  const queue = await answer.json();
+  if (!answer.ok) {
+    $("night").innerHTML = `<p class="alarm">The queue could not be read: ${escape(queue.error)}</p>`;
+    return;
+  }
   $("alarm").innerHTML = queue.alarm
     ? `<p class="alarm">On ${escape(queue.alarm)} there were more pens than certificates: a signing key may have leaked. Stop enrolment and rotate the key.</p>`
+    : "";
+  $("night").innerHTML = queue.brokenNight
+    ? `<p class="alarm">The last night did not finish; what it left is done by the next one that does. ${escape(queue.brokenNight)}</p>`
     : "";
   $("n-texts").textContent = `(${queue.texts.length})`;
   $("texts").replaceChildren(...queue.texts.map((item) => card(
@@ -100,11 +115,7 @@ async function load() {
   )));
   $("reports").replaceChildren(...queue.reports.map((item) => card(
     `<b>${escape(item.subject)}</b> <span class="meta">${escape(item.state)} · ${escape(JSON.stringify(item.reasons))}</span><blockquote>${escape(item.body ?? "(no text)")}</blockquote>`,
-    [
-      ["Hide now", () => post("/api/public", { id: item.id, action: "hide" })],
-      ["Show again", () => post("/api/public", { id: item.id, action: "show" })],
-      ["Take down and send back", (node) => post("/api/public", { id: item.id, action: "remove", ...decision(node) }), true],
-    ],
+    published(item),
   )));
 }
 
@@ -124,11 +135,7 @@ $("find").onclick = async () => {
   const { texts } = await (await fetch(`/api/texts?subject=${encodeURIComponent($("subject").value)}`)).json();
   $("found").replaceChildren(...texts.map((item) => card(
     `<span class="meta">${escape(item.id)} · ${escape(item.state)}</span><blockquote>${escape(item.body)}</blockquote>`,
-    [
-      ["Hide now", () => post("/api/public", { id: item.id, action: "hide" })],
-      ["Show again", () => post("/api/public", { id: item.id, action: "show" })],
-      ["Take down and send back", (node) => post("/api/public", { id: item.id, action: "remove", ...decision(node) }), true],
-    ],
+    published(item),
   )));
 };
 load();

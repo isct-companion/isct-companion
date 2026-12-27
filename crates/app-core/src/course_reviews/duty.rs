@@ -5,7 +5,7 @@ use super::CourseReviews;
 use app_infra::{http::BoxFuture, lock::Guarded};
 use app_jobs::engine::{BackgroundWork, Duty};
 use app_rules::{freshness::backoff, workspace::dates::japan_today};
-use chrono::{DateTime, Duration, Utc};
+use chrono::{DateTime, Duration, NaiveDate, Utc};
 use std::sync::Arc;
 
 /// The service publishes the day's file at 03:40 in Japan.
@@ -57,10 +57,15 @@ impl Due {
     }
 }
 
-/// The next day's file, spread over three hours so that not every device
+/// The day of the newest file the service has: before today's is out, yesterday.
+pub(super) fn file_day(now: DateTime<Utc>) -> NaiveDate {
+    japan_today(now - PUBLISHED_AFTER)
+}
+
+/// When the next file is out, spread over three hours so that not every device
 /// asks at once.
-fn tomorrow(now: DateTime<Utc>) -> DateTime<Utc> {
-    let today = japan_today(now).and_time(chrono::NaiveTime::MIN).and_utc();
+fn next_file(now: DateTime<Utc>) -> DateTime<Utc> {
+    let today = file_day(now).and_time(chrono::NaiveTime::MIN).and_utc();
     let spread = i64::from(uuid::Uuid::new_v4().as_bytes()[0]) * 180 / 256;
     today - Duration::hours(9) + Duration::days(1) + PUBLISHED_AFTER + Duration::minutes(spread)
 }
@@ -105,7 +110,7 @@ impl Duty for CourseReviews {
                 {
                     let mut due = self.due.guard();
                     due.looked = Some(now);
-                    due.look = Some(tomorrow(now));
+                    due.look = Some(next_file(now));
                 }
                 self.learn_own().await;
                 // Another device may have deleted the identity.
@@ -145,7 +150,7 @@ impl Duty for CourseReviews {
                 due.refresh = Some(if refreshed.is_err() {
                     later
                 } else {
-                    tomorrow(now)
+                    next_file(now)
                 });
             }
         })

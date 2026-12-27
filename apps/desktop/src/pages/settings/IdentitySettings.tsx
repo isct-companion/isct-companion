@@ -56,14 +56,26 @@ export function IdentitySettings({ openMine }: { openMine: () => void }) {
       await offerPastExams();
   };
   const busy = pending !== undefined;
-  const enrolButton = (
+  /** A way out while the browser is open. */
+  const cancelButton = (
     <Button
-      loading={pending === "enrol"}
-      disabled={busy}
-      onClick={() => void enrol()}
+      variant="subtle"
+      onClick={() => void identityCall({ kind: "cancelSignIn" })}
     >
-      {t("identity.enrol")}
+      {t("common.cancel")}
     </Button>
+  );
+  const enrolButton = (
+    <>
+      <Button
+        loading={pending === "enrol"}
+        disabled={busy}
+        onClick={() => void enrol()}
+      >
+        {t("identity.enrol")}
+      </Button>
+      {pending === "enrol" && cancelButton}
+    </>
   );
   const body = !status ? (
     <Skeleton count={3} />
@@ -96,6 +108,7 @@ export function IdentitySettings({ openMine }: { openMine: () => void }) {
           >
             {t("identity.lost")}
           </Button>
+          {pending === "replace" && cancelButton}
         </div>
       </SettingsGroup>
     </>

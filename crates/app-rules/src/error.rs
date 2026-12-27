@@ -163,6 +163,7 @@ codes! {
     ReviewsSuspended => "reviews-suspended",
     ReviewsQuota => "reviews-quota",
     ReviewsDailyLimit => "reviews-daily-limit",
+    ReviewsReportLimit => "reviews-report-limit",
     ReviewsUnknownSubject => "reviews-unknown-subject",
     ReviewsTerms => "reviews-terms",
 }

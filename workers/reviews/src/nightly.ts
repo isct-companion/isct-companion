@@ -4,7 +4,7 @@ import { refreshCatalog } from "./catalog.ts";
 import type { Env } from "./env.ts";
 import { isRecord, loadPen, newRecord, type PenRecord } from "./pens.ts";
 import { publish } from "./publication.ts";
-import { FRESH, pensBeyondCertificates } from "./registration.ts";
+import { FRESH } from "./registration.ts";
 import { Service } from "./service.ts";
 import { blob, listAll, randomId, shuffle } from "./vault.ts";
 
@@ -12,7 +12,9 @@ import { blob, listAll, randomId, shuffle } from "./vault.ts";
 const ROWS = 50;
 /** Keys one R2 call deletes. */
 const KEYS = 1000;
-export const ALARM = "admin/alarm";
+/** The day of a night that did not finish, and why where it could still say so.
+ * The next one that finishes takes it away; the moderation page shows it. */
+export const BROKEN_NIGHT = "admin/broken-night";
 
 /** The night's one pass. Everything that waited for tonight reaches the
  * database together, in random order, and every pen row is written again,
@@ -20,6 +22,17 @@ export const ALARM = "admin/alarm";
  * what today. What waited goes only once the database has all of it: a night
  * that breaks off is done again by the next. */
 export async function night(env: Env): Promise<void> {
+  await env.BUCKET.put(BROKEN_NIGHT, `${day()}: it was cut short`);
+  try {
+    await work(env);
+  } catch (error) {
+    await env.BUCKET.put(BROKEN_NIGHT, `${day()}: ${error}`);
+    throw error;
+  }
+  await env.BUCKET.delete(BROKEN_NIGHT);
+}
+
+async function work(env: Env): Promise<void> {
   const service = await Service.open(env);
   try {
     await refreshCatalog(env);
@@ -43,7 +56,6 @@ export async function night(env: Env): Promise<void> {
   const today = day();
   const reads = await keysIn(env, "reads/");
   await drop(env, reads.filter((key) => key.slice(6, 16) < today));
-  if (await pensBeyondCertificates(env)) await env.BUCKET.put(ALARM, today);
   await publish(service);
 }
 

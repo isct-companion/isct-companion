@@ -14,6 +14,16 @@ struct ReviewSubjectRoute: Hashable {
 struct ReviewFormRoute: Hashable {
     var subject: String?
     var courseId: String?
+    /// The form as its author has it. It lives with the page's place on the
+    /// stack: on iPad another tab or a turned screen builds the page again.
+    let open: OpenReviewForm
+
+    @MainActor
+    init(subject: String?, courseId: String? = nil) {
+        self.subject = subject
+        self.courseId = courseId
+        open = OpenReviewForm()
+    }
 }
 
 /// "Review my courses": every course the person took, by term.

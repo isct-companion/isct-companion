@@ -163,6 +163,8 @@ function ScoreAnswer({
   invalid: (invalid: boolean) => void;
 }) {
   const [typed, setTyped] = useState<number | string>(score ?? "");
+  // What was typed goes with the field, once the question is left.
+  useEffect(() => () => invalid(false), []);
   const set = (value: number | string) => {
     setTyped(value);
     const mark =

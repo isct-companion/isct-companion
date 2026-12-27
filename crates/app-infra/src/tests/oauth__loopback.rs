@@ -26,6 +26,7 @@ async fn unrelated_requests_do_not_consume_a_callback_and_success_closes_the_soc
             offline: false,
             hosted_domain: None,
             nonce: None,
+            port: 0,
         },
     )
     .unwrap();

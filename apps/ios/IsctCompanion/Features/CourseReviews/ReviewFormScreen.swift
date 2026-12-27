@@ -1,25 +1,38 @@
+import Combine
 import IsctCore
 import SwiftUI
 
-/// The review form for one subject. Core says after every change what is
-/// asked now, how long the text is and whether the draft can be sent.
-struct ReviewFormScreen: View {
-    let route: ReviewFormRoute
-    @Environment(AppModel.self) private var model
-    @Environment(\.dismiss) private var dismiss
-    @State private var page = ReviewPage()
-    @State private var editing: Editing?
-    @State private var failed = false
-    @State private var acceptTerms = false
+/// An open review form: what Core answered, what was changed in it, and whether
+/// it is locked.
+@MainActor
+@Observable
+final class OpenReviewForm {
+    let page = ReviewPage()
+    fileprivate var editing: Editing?
+    fileprivate var acceptTerms = false
+    /// Sent or deleted: nothing is left to do here.
+    fileprivate var sent = false
     /// The app was left with an earlier review open: it shows again once the
     /// device check passed, with what was changed in it.
-    @State private var locked = false
+    fileprivate var locked = false
     /// Counts the times the app was left: an answer from before one shows nothing.
-    @State private var hidings = 0
-    @Environment(\.scenePhase) private var scenePhase
+    fileprivate var hidings = 0
+    @ObservationIgnored private var leaving: AnyCancellable?
+
+    // Heard here, since the page may be away behind another tab.
+    init() {
+        leaving = NotificationCenter.default
+            .publisher(for: UIApplication.didEnterBackgroundNotification)
+            .sink { [weak self] _ in MainActor.assumeIsolated { self?.hide() } }
+    }
+
+    private func hide() {
+        hidings += 1
+        locked = editing?.form.existing == true
+    }
 
     /// The form with Core's latest check, and the draft as the author has it.
-    private struct Editing {
+    fileprivate struct Editing {
         var form: ReviewForm
         var draft: ReviewDraft
         var progress: ReviewProgress
@@ -36,14 +49,34 @@ struct ReviewFormScreen: View {
         /// A first text waits for the terms.
         var needsTerms: Bool { !form.termsAccepted && form.check.textUsed > 0 }
     }
+}
+
+extension OpenReviewForm: Hashable {
+    nonisolated static func == (left: OpenReviewForm, right: OpenReviewForm) -> Bool { left === right }
+    nonisolated func hash(into hasher: inout Hasher) { hasher.combine(ObjectIdentifier(self)) }
+}
+
+/// The review form for one subject. Core says after every change what is
+/// asked now, how long the text is and whether the draft can be sent.
+struct ReviewFormScreen: View {
+    let route: ReviewFormRoute
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    @State private var failed = false
+    @Environment(\.scenePhase) private var scenePhase
+
+    private typealias Editing = OpenReviewForm.Editing
+    private var open: OpenReviewForm { route.open }
+    private var page: ReviewPage { route.open.page }
 
     var body: some View {
+        @Bindable var open = route.open
         Form {
             Group {
-                if locked {
+                if open.locked {
                     Text(t("courseReviews.mineLocked")).foregroundStyle(Theme.muted)
                     Button(t("common.retry")) { Task { await unlock() } }
-                } else if let editing = Binding($editing) {
+                } else if let editing = Binding($open.editing) {
                     fields(editing)
                 } else if failed {
                     Button(t("common.retry")) { Task { await load() } }
@@ -53,27 +86,22 @@ struct ReviewFormScreen: View {
         }
         .themedList()
         .disabled(page.busy)
-        .overlay { if editing == nil && !failed { ProgressView() } }
-        .navigationTitle((locked ? nil : editing?.form.title) ?? t("courseReviews.write"))
+        .overlay { if open.editing == nil && !failed { ProgressView() } }
+        .navigationTitle((open.locked ? nil : open.editing?.form.title) ?? t("courseReviews.write"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if !locked, let editing {
+            if !open.locked, let editing = open.editing {
                 ToolbarItem(placement: .confirmationAction) {
                     Button(t("courseReviews.submit")) { Task { await submit(editing) } }
-                        .disabled(page.busy || !editing.form.check.sendable || (editing.needsTerms && !acceptTerms))
+                        .disabled(page.busy || !editing.form.check.sendable || (editing.needsTerms && !open.acceptTerms))
                 }
             }
         }
-        .task { if editing == nil { await load() } }
+        .task { await show() }
         // A newer change ends the check of the one before it.
-        .task(id: editing?.draft) { await check() }
+        .task(id: open.editing?.draft) { await check() }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .background {
-                hidings += 1
-                locked = editing?.form.existing == true
-            } else if phase == .active, !page.busy {
-                if locked { Task { await unlock() } } else if editing == nil { Task { await load() } }
-            }
+            if phase == .active, !page.busy { Task { await show() } }
         }
         .reviewPageFeedback(page)
     }
@@ -93,7 +121,7 @@ struct ReviewFormScreen: View {
         if editing.wrappedValue.needsTerms {
             Section {
                 Text(t("courseReviews.terms"))
-                Toggle(t("courseReviews.acceptTerms"), isOn: $acceptTerms)
+                Toggle(t("courseReviews.acceptTerms"), isOn: Bindable(open).acceptTerms)
             }
         }
         if form.existing {
@@ -172,33 +200,39 @@ struct ReviewFormScreen: View {
 
     // MARK: Core
 
+    private func show() async {
+        // Sent while its page was away.
+        if open.sent { return dismiss() }
+        if open.editing == nil { await load() } else if open.locked { await unlock() }
+    }
+
     private func load() async {
         failed = false
-        let before = hidings
+        let before = open.hidings
         let answer = await page.call(model, .form(subject: route.subject, courseId: route.courseId))
-        if case let .form(value)? = answer, hidings == before {
-            editing = Editing(value)
+        if case let .form(value)? = answer, open.hidings == before {
+            open.editing = Editing(value)
         } else {
-            failed = editing == nil
+            failed = open.editing == nil
         }
     }
 
     /// Asks Core about the draft as it stands, typing a moment after it
     /// stops. The page stays usable meanwhile, so this is no `page.call`.
     private func check() async {
-        guard let asked = editing?.draft, let checked = editing?.form.check.draft, asked != checked else { return }
+        guard let asked = open.editing?.draft, let checked = open.editing?.form.check.draft, asked != checked else { return }
         if asked.tags == checked.tags {
             try? await Task.sleep(for: .milliseconds(300))
             guard !Task.isCancelled else { return }
         }
         do {
             guard case let .check(answer) = try await model.courseReviews(.check(draft: asked)),
-                editing?.draft == asked
+                open.editing?.draft == asked
             else { return }
             withAnimation(.smooth(duration: Theme.motionBase)) {
-                editing?.form.check = answer
-                editing?.draft = answer.draft
-                editing?.progress.settle(answer.questions)
+                open.editing?.form.check = answer
+                open.editing?.draft = answer.draft
+                open.editing?.progress.settle(answer.questions)
             }
         } catch {
             if !Task.isCancelled { page.problem = AppModel.describe(error) }
@@ -208,30 +242,34 @@ struct ReviewFormScreen: View {
     /// Next or Skip: at once when Core has seen the draft, else with its
     /// answer.
     private func leave(_ row: String) {
-        guard let form = editing?.form, let draft = editing?.draft else { return }
+        guard let form = open.editing?.form, let draft = open.editing?.draft else { return }
         withAnimation(.smooth(duration: Theme.motionBase)) {
-            editing?.progress.leave(row)
-            if draft == form.check.draft { editing?.progress.settle(form.check.questions) }
+            open.editing?.progress.leave(row)
+            if draft == form.check.draft { open.editing?.progress.settle(form.check.questions) }
         }
     }
 
     /// My reviews always asks for the check; the form does not, once the review
     /// is gone.
     private func unlock() async {
-        let before = hidings
+        let before = open.hidings
         let answer = await page.call(model, .mine)
-        if answer != nil, hidings == before { locked = false }
+        if answer != nil, open.hidings == before { open.locked = false }
     }
 
     private func submit(_ editing: Editing) async {
-        let action = ReviewAction.submit(drafts: [editing.draft], acceptTerms: editing.needsTerms && acceptTerms)
+        let action = ReviewAction.submit(drafts: [editing.draft], acceptTerms: editing.needsTerms && open.acceptTerms)
         if case .done? = await page.call(model, action) {
             model.notices.show(t("courseReviews.submitted"))
+            open.sent = true
             dismiss()
         }
     }
 
     private func delete(_ subject: String) async {
-        if case .done? = await page.call(model, .delete(subject: subject)) { dismiss() }
+        if case .done? = await page.call(model, .delete(subject: subject)) {
+            open.sent = true
+            dismiss()
+        }
     }
 }

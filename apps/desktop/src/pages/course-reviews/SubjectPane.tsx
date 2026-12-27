@@ -63,7 +63,7 @@ export function SubjectPane({
   if (!page)
     return failed ? (
       <ErrorBanner onRetry={() => void load()}>
-        {t("examShare.loadFailed")}
+        {t("courseReviews.loadFailed")}
       </ErrorBanner>
     ) : (
       <Skeleton count={5} />

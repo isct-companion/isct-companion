@@ -46,8 +46,11 @@ export function MyReviews({
   const [busy, setBusy] = useState<string>();
   // Counts the readings and hidings: only the last one's answer shows.
   const seq = useRef(0);
+  /** Hidden with the window: only the person opens the list again. */
+  const hidden = useRef(false);
   const load = async () => {
     const current = ++seq.current;
+    hidden.current = false;
     setAsked(false);
     const answer = await reviewCall({ kind: "mine" });
     if (current !== seq.current) return;
@@ -56,16 +59,22 @@ export function MyReviews({
   };
   const shown = useHiding(() => {
     seq.current += 1;
+    hidden.current = true;
     setMine(undefined);
     setAsked(true);
   });
+  // A page come back to reads again; so does a change, unless hidden.
   useEffect(() => {
-    void load();
-  }, [generation]);
+    hidden.current = false;
+  }, []);
+  const reload = () => {
+    if (!hidden.current) void load();
+  };
+  useEffect(reload, [generation]);
   const after = () => {
     // Told of a change, the page reads every view again, this one too.
     if (changed) changed();
-    else void load();
+    else reload();
   };
   const dropTag = async (review: MyReview, tag: string) => {
     const { subject } = review.draft;

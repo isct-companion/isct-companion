@@ -40,6 +40,9 @@ pub enum IdentityAction {
     /// a year. The old one's reviews stay, and their author can no longer
     /// change them.
     Replace,
+    /// End the sign-in open in the browser; the action that waits for it
+    /// answers `cancelled`.
+    CancelSignIn,
     /// Delete the identity: its reviews too unless `keep_reviews`, then the
     /// account's row at the identity service, then the
     /// LMS copy and this device's.

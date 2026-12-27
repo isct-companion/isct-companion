@@ -154,6 +154,7 @@ dependencies {
     // Google Play services (the button hides without them).
     implementation("com.google.android.gms:play-services-mlkit-document-scanner:16.0.0")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.0")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.0")
     // Pull to refresh around the school WebView, which Compose's nested
     // scrolling cannot see into.
     implementation("androidx.swiperefreshlayout:swiperefreshlayout:1.2.0")

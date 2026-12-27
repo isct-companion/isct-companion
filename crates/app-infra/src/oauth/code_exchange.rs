@@ -52,6 +52,9 @@ pub struct Options<'a> {
     pub offline: bool,
     pub hosted_domain: Option<&'a str>,
     pub nonce: Option<&'a str>,
+    /// Where the browser returns to: a port of this device, 0 for any free one.
+    #[cfg(not(target_os = "ios"))]
+    pub port: u16,
 }
 
 pub struct PendingAuthorization {

@@ -5,9 +5,10 @@ import { forgetTags, process } from "./ai.ts";
 import { someNight, stageKey, type Staged } from "./authoring.ts";
 import { catalog } from "./catalog.ts";
 import type { Env } from "./env.ts";
-import { ALARM } from "./nightly.ts";
+import { BROKEN_NIGHT } from "./nightly.ts";
 import { changePen, isRecord, loadPen } from "./pens.ts";
 import { isReason } from "./reading.ts";
+import { ALARM } from "./registration.ts";
 import type { Service } from "./service.ts";
 import { blob, listAll } from "./vault.ts";
 import page from "./moderation.html";
@@ -87,7 +88,11 @@ async function queue(service: Service): Promise<Record<string, unknown>> {
       teachers.push({ key, subject, teachers: review.facts.teachers });
     }
   }
-  const reported = new Map<string, Record<string, number>>();
+  // A text held back waits for a decision too, reported or not.
+  const { results: hidden } = await env.DB.prepare(
+    "SELECT id FROM review WHERE state = 'hidden' AND body IS NOT NULL",
+  ).all<{ id: string }>();
+  const reported = new Map<string, Record<string, number>>(hidden.map(({ id }) => [id, {}]));
   for (const { key } of await listAll(env.BUCKET, "reports/")) {
     const [, id] = key.split("/");
     const found = await env.BUCKET.get(key);
@@ -108,9 +113,13 @@ async function queue(service: Service): Promise<Record<string, unknown>> {
     texts,
     teachers,
     reports,
-    alarm: await (await env.BUCKET.get(ALARM))?.text() ?? null,
+    alarm: await note(env, ALARM),
+    brokenNight: await note(env, BROKEN_NIGHT),
   };
 }
+
+const note = async (env: Env, key: string): Promise<string | null> =>
+  (await (await env.BUCKET.get(key))?.text()) ?? null;
 
 async function decide(
   service: Service,
@@ -202,8 +211,11 @@ async function act(service: Service, path: string, bytes: Bytes): Promise<unknow
       } else {
         throw new Refusal(400, "invalid-request");
       }
-      for (const { key } of await listAll(env.BUCKET, `reports/${String(request.id)}/`)) {
-        await env.BUCKET.delete(key);
+      // Hidden, it is not decided yet: what it was reported for stays with it.
+      if (action !== "hide") {
+        for (const { key } of await listAll(env.BUCKET, `reports/${String(request.id)}/`)) {
+          await env.BUCKET.delete(key);
+        }
       }
       return {};
     }

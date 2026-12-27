@@ -26,7 +26,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.compose.viewModel
 import app.isctcompanion.LocalModel
 import app.isctcompanion.LocalNavigator
 import app.isctcompanion.core.ReviewAction
@@ -44,6 +47,21 @@ import app.isctcompanion.features.pastexams.Loading
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
+/** The open form for as long as its page is on the stack: another tab takes the
+ * page down, and coming back builds it again. */
+internal class ReviewFormHolder(val calls: ReviewCalls) : ViewModel() {
+    var state by mutableStateOf<ReviewFormState?>(null)
+    var accepted by mutableStateOf(false)
+
+    /** The page was left with an earlier review open: it shows again once the
+     * device check passed, with what was changed in it. */
+    var locked by mutableStateOf(false)
+
+    fun open(form: ReviewForm) {
+        state = ReviewFormState(form, calls, viewModelScope)
+    }
+}
+
 /**
  * The review form for one subject: Core fills the draft (from the course or
  * an earlier review), asks its questions one at a time and says when the draft
@@ -54,37 +72,35 @@ fun ReviewFormScreen(subject: String?, courseId: String?) {
     val navigator = LocalNavigator.current
     val model = LocalModel.current
     val scope = rememberCoroutineScope()
-    val calls = rememberReviewCalls()
-    var state by remember { mutableStateOf<ReviewFormState?>(null) }
-    var accepted by remember { mutableStateOf(false) }
+    val holder = viewModel { ReviewFormHolder(ReviewCalls(model)) }
+    val calls = holder.calls
 
     suspend fun load() {
         (calls.call(ReviewAction.Form(subject, courseId)) as? ReviewAnswer.Form)?.form
-            ?.let { state = ReviewFormState(it, calls, scope) }
+            ?.let(holder::open)
     }
 
-    // The app was left with an earlier review open: it shows again once the
-    // device check passed, with what was changed in it. My reviews always asks
-    // for the check; the form does not, once the review is gone.
-    var locked by remember { mutableStateOf(false) }
+    // My reviews always asks for the check; the form does not, once the review
+    // is gone.
     suspend fun unlock() {
-        if (calls.call(ReviewAction.Mine) != null) locked = false
+        if (calls.call(ReviewAction.Mine) != null) holder.locked = false
     }
-    // Leaving the app ends a reading: its answer would show unchecked later.
+    // Leaving the page ends a reading: its answer would show unchecked later.
     var reading by remember { mutableStateOf<Job?>(null) }
     fun read() {
         reading?.cancel()
-        reading = scope.launch { if (state == null) load() else if (locked) unlock() }
+        reading = scope.launch { if (holder.state == null) load() else if (holder.locked) unlock() }
     }
     LifecycleResumeEffect(Unit) {
         read()
         onPauseOrDispose {
             reading?.cancel()
-            locked = state?.form?.existing == true
+            holder.locked = holder.state?.form?.existing == true
         }
     }
 
-    val open = state
+    val open = holder.state
+    val locked = holder.locked
     ReviewPage(calls, open?.form?.title?.takeUnless { locked }.orEmpty(), navigationIcon = { BackButton { navigator.back() } }) {
         // Also while the draft is sent: what is typed then would go unsent.
         if (calls.busy) {
@@ -132,7 +148,7 @@ fun ReviewFormScreen(subject: String?, courseId: String?) {
                 Column(Modifier.padding(horizontal = Theme.rowX, vertical = Theme.rowY), verticalArrangement = Arrangement.spacedBy(Theme.space2)) {
                     Text(t("courseReviews.terms"), color = Theme.colors.ink)
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(accepted, { accepted = it })
+                        Checkbox(holder.accepted, { holder.accepted = it })
                         Text(t("courseReviews.acceptTerms"), color = Theme.colors.ink)
                     }
                 }
@@ -141,14 +157,14 @@ fun ReviewFormScreen(subject: String?, courseId: String?) {
                 t("courseReviews.submit"),
                 {
                     scope.launch {
-                        val answer = calls.call(ReviewAction.Submit(listOf(open.draft), needsTerms && accepted))
+                        val answer = calls.call(ReviewAction.Submit(listOf(open.draft), needsTerms && holder.accepted))
                         if (answer != null) {
                             model.notices.show(t("courseReviews.submitted"))
                             navigator.back()
                         }
                     }
                 },
-                enabled = !calls.busy && open.check.sendable && (!needsTerms || accepted),
+                enabled = !calls.busy && open.check.sendable && (!needsTerms || holder.accepted),
             )
             if (form.existing) ActionButton(
                 t("courseReviews.delete"),

@@ -26,7 +26,8 @@ use app_rules::{
     text::locale::ContentLanguage,
     workspace::dates::japan_today,
 };
-use duty::Due;
+use chrono::NaiveDate;
+use duty::{file_day, Due};
 use outbox::{Outbox, Waiting};
 use reqwest::Method;
 use serde::Deserialize;
@@ -47,6 +48,10 @@ fn today() -> String {
     japan_today(app_infra::clock::now()).to_string()
 }
 
+fn subjects_of(drafts: &[ReviewDraft]) -> Vec<String> {
+    drafts.iter().map(|draft| draft.subject.clone()).collect()
+}
+
 struct Pass {
     day: String,
     pass: String,
@@ -57,8 +62,11 @@ struct Pass {
 struct State {
     file: Option<Arc<ReviewFile>>,
     etag: Option<String>,
-    /// The day the file was last asked for.
-    checked: Option<String>,
+    /// The newest file day already asked for.
+    checked: Option<NaiveDate>,
+    /// Counts the times the device forgot everything: a download begun before
+    /// one is not kept.
+    forgotten: u32,
     pass: Option<Pass>,
     /// Texts read on `texts_day`, by subject.
     texts: BTreeMap<String, Vec<ReviewText>>,
@@ -194,9 +202,12 @@ impl CourseReviews {
                 Ok(ReviewAnswer::Done)
             }
             ReviewAction::SubmitQuick { mut drafts } => {
+                let subjects = subjects_of(&drafts);
                 let reviewed = self.reviewed_subjects();
                 drafts.retain(|draft| !reviewed.contains(&draft.subject));
                 self.submit(drafts, false).await?;
+                // One refused before waits in the outbox and was not sent.
+                self.none_refused(&subjects)?;
                 Ok(ReviewAnswer::Done)
             }
             ReviewAction::Delete { subject } => {
@@ -212,7 +223,8 @@ impl CourseReviews {
             ReviewAction::DropAiTag { subject, tag } => {
                 let mut draft = self.own_draft(&subject)?.ok_or(ReviewError::NotFound)?;
                 draft.ai_dropped.push(tag);
-                self.submit(vec![draft], false).await?;
+                // Its text is the one the terms were accepted for.
+                self.submit(vec![draft], true).await?;
                 Ok(ReviewAnswer::Done)
             }
             ReviewAction::Mine => {
@@ -343,7 +355,7 @@ impl CourseReviews {
         if self.file().is_none() {
             self.registered().await?;
             self.refresh().await?;
-        } else if self.state.guard().checked.as_deref() != Some(today().as_str()) {
+        } else if self.state.guard().checked != Some(file_day(app_infra::clock::now())) {
             self.due.guard().refresh_now();
             (self.wake)();
         }
@@ -354,16 +366,16 @@ impl CourseReviews {
         Ok(self.file())
     }
 
-    /// Asks for today's review file, once a day.
+    /// Asks for the day's review file, once.
     async fn refresh(&self) -> Result<(), ReviewError> {
         let _one = self.fetching.lock().await;
-        let day = today();
-        let etag = {
+        let day = file_day(app_infra::clock::now());
+        let (etag, forgotten) = {
             let state = self.state.guard();
-            if state.checked.as_deref() == Some(day.as_str()) {
+            if state.checked == Some(day) {
                 return Ok(());
             }
-            state.etag.clone()
+            (state.etag.clone(), state.forgotten)
         };
         let (bytes, etag) = self
             .with_pass(|pass| {
@@ -377,9 +389,16 @@ impl CourseReviews {
             })
             .await?;
         // An unchanged file answers no bytes.
-        let mut fresh = None;
-        if !bytes.is_empty() {
-            let file = ReviewFile::read(&bytes).ok_or(IdentityError::Response)?;
+        let file = match bytes.is_empty() {
+            true => None,
+            false => Some(ReviewFile::read(&bytes).ok_or(IdentityError::Response)?),
+        };
+        // Held while the files are written, so that a reset finds them.
+        let mut state = self.state.guard();
+        if state.forgotten != forgotten {
+            return Ok(());
+        }
+        if let Some(file) = file {
             // The copy on disk is a cache: losing it costs one download.
             let kept = std::fs::create_dir_all(&self.folder)
                 .and_then(|()| durable_replace(&self.folder.join(FILE), &bytes))
@@ -390,11 +409,7 @@ impl CourseReviews {
             if let Err(error) = kept {
                 log::warn!("[course-reviews] the review file was not kept: {error}");
             }
-            fresh = Some(Arc::new(file));
-        }
-        let mut state = self.state.guard();
-        if fresh.is_some() {
-            state.file = fresh;
+            state.file = Some(Arc::new(file));
             state.etag = etag;
         }
         state.checked = Some(day);
@@ -630,7 +645,7 @@ impl CourseReviews {
         if !accepted && drafts.iter().any(|draft| draft.text.is_some()) {
             return Err(ReviewError::Terms);
         }
-        let subjects: Vec<String> = drafts.iter().map(|draft| draft.subject.clone()).collect();
+        let subjects = subjects_of(&drafts);
         self.change_outbox(|outbox| {
             outbox.terms_accepted = accepted;
             for draft in drafts {
@@ -638,7 +653,11 @@ impl CourseReviews {
             }
         })?;
         self.send_or_wait().await?;
-        // Whoever pressed "send" hears at once which review was refused.
+        self.none_refused(&subjects)
+    }
+
+    /// Whoever pressed "send" hears at once which review was refused.
+    fn none_refused(&self, subjects: &[String]) -> Result<(), ReviewError> {
         let refused = self.load_outbox()?.drafts.into_iter().find_map(|item| {
             item.refused
                 .filter(|_| subjects.contains(&item.draft.subject))
@@ -873,7 +892,11 @@ impl CourseReviews {
     /// The identity left this device: its waiting reviews and the files only
     /// members have go.
     pub(crate) fn forget_on_device(&self) -> Result<(), ReviewError> {
-        *self.state.guard() = State::default();
+        let mut state = self.state.guard();
+        *state = State {
+            forgotten: state.forgotten + 1,
+            ..State::default()
+        };
         match std::fs::remove_dir_all(&self.folder) {
             Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(ReviewError::Storage),
             _ => Ok(()),

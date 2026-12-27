@@ -6,6 +6,7 @@ import {
   Button,
   Chip,
   EmptyState,
+  ErrorBanner,
   FoldToggle,
   SearchInput,
   SegmentedControl,
@@ -183,25 +184,27 @@ function SubjectList({
   /** The rows shown, and the search they answer. */
   const [listed, setListed] = useState<{ key: string; page: BrowsePage }>();
   const page = listed?.page;
+  const [failed, setFailed] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const seq = useRef(0);
   const shownFilter = { ...filter, query: debounced };
   const key = JSON.stringify(shownFilter);
-  useEffect(() => {
-    if (!active) return;
+  const load = async () => {
     const current = ++seq.current;
     const filter = JSON.parse(key) as BrowseFilter;
-    void reviewCall({
+    setFailed(false);
+    const answer = await reviewCall({
       kind: "browse",
       filter,
       offset: 0,
       limit: PAGE,
-    }).then((answer) => {
-      if (current !== seq.current) return;
-      setListed(
-        answer?.kind === "browse" ? { key, page: answer.page } : undefined,
-      );
     });
+    if (current !== seq.current) return;
+    if (answer?.kind === "browse") setListed({ key, page: answer.page });
+    else setFailed(true);
+  };
+  useEffect(() => {
+    if (active) void load();
   }, [active, key]);
   const more = async () => {
     // The rows shown until a new search answers have no next page in it.
@@ -297,7 +300,11 @@ function SubjectList({
         </div>
       )}
       <div className="scroll">
-        {!page ? (
+        {failed ? (
+          <ErrorBanner onRetry={() => void load()}>
+            {t("courseReviews.loadFailed")}
+          </ErrorBanner>
+        ) : !page ? (
           <Skeleton count={6} />
         ) : page.rows.length ? (
           <>

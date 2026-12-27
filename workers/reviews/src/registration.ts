@@ -1,3 +1,4 @@
+import { day } from "../../shared/calendar.ts";
 import { decode, encode, field, object, Refusal, type Bytes } from "../../shared/bytes.ts";
 import { certifies, CERTIFICATE_BYTES, verifyingKey } from "../../shared/certificate.ts";
 import type { Env } from "./env.ts";
@@ -8,6 +9,8 @@ import { listAll } from "./vault.ts";
 /** One empty object for each pen the database does not have yet, so that
  * counting them reads none. */
 export const FRESH = "fresh/";
+/** The day a pen was last refused for having no certificate of its own. */
+export const ALARM = "admin/alarm";
 
 async function keys(env: Env): Promise<Map<number, CryptoKey>> {
   const found = new Map<number, CryptoKey>();
@@ -19,7 +22,7 @@ async function keys(env: Env): Promise<Map<number, CryptoKey>> {
 
 /** Pens this service knows, against certificates the identity service
  * signed. More pens than certificates means a signing key leaked. */
-export async function pensBeyondCertificates(env: Env): Promise<boolean> {
+async function pensBeyondCertificates(env: Env): Promise<boolean> {
   const row = await env.DB.prepare("SELECT COUNT(*) AS count FROM pen").first<{
     count: number;
   }>();
@@ -45,6 +48,7 @@ export async function register(service: Service, key: Bytes, bytes: Bytes): Prom
   service.inTime();
   await env.BUCKET.put(FRESH + encode(await vault.name("fresh", pen)), "");
   if (await pensBeyondCertificates(env)) {
+    await env.BUCKET.put(ALARM, day());
     throw new Refusal(503, "registration-closed");
   }
   await changePen(service, pen, (record) => record ?? newRecord(pen, encode(certificate)));

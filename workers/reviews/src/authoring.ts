@@ -8,6 +8,8 @@ import { blob, listAll, randomBelow, type Vault } from "./vault.ts";
 
 export const NEW_PER_SEMESTER = 150;
 const TEXT_LIMIT = 500;
+/** Above any class: research seminars name some eighty teachers. */
+const TEACHERS_LIMIT = 200;
 /** What an author sends is public within this many nights. */
 const SPREAD_DAYS = 3;
 
@@ -87,7 +89,7 @@ function draft(value: Record<string, unknown>): Draft | undefined {
     !choosable(tags) ||
     !strings(aiDropped, 60) ||
     !integer(year, 2000, Number(day().slice(0, 4))) ||
-    !(teachers === null || (strings(teachers, 20) && teachers.length > 0)) ||
+    !(teachers === null || (strings(teachers, TEACHERS_LIMIT) && teachers.length > 0)) ||
     !integer(score, 0, 100) ||
     !(
       text === null ||

@@ -21,7 +21,7 @@ use app_infra::{
     lock::Guarded,
     oauth::{
         self,
-        code_exchange::{CodeExchange, OAuthClient, Options},
+        code_exchange::{OAuthClient, Options},
         NativeBrowserAuth, OAuthError,
     },
     vault::SecretVault,
@@ -129,8 +129,11 @@ pub struct IdentityService {
     google: Option<(OAuthClient, Arc<dyn NativeBrowserAuth>)>,
     keys: Vec<(u8, PublicKeySha384PSSRandomized)>,
     copy: PrivateFile,
-    /// One change at a time.
+    /// One change at a time. A sign-in lets go of it while the person is in
+    /// the browser.
     gate: Mutex<()>,
+    /// Ends the sign-in that is open.
+    signing_in: StdMutex<CancellationToken>,
     /// When the LMS copy was last looked for.
     looked: StdMutex<Option<Instant>>,
 }
@@ -163,6 +166,7 @@ impl IdentityService {
             keys: config::signing_keys(),
             copy,
             gate: Mutex::new(()),
+            signing_in: StdMutex::default(),
             looked: StdMutex::default(),
         })
     }
@@ -201,12 +205,18 @@ impl IdentityService {
                 status: IdentityStatus::Unavailable,
             });
         }
-        let _gate = self.gate.lock().await;
         match action {
-            IdentityAction::Status => self.look().await?,
+            IdentityAction::Status => {
+                let _gate = self.gate.lock().await;
+                self.look().await?;
+            }
             IdentityAction::Enrol => self.claim(Purpose::Enrol, &cancel).await?,
             IdentityAction::Replace => self.claim(Purpose::Replace, &cancel).await?,
-            IdentityAction::Delete { keep_reviews } => return self.delete(keep_reviews).await,
+            IdentityAction::CancelSignIn => self.signing_in.guard().cancel(),
+            IdentityAction::Delete { keep_reviews } => {
+                let _gate = self.gate.lock().await;
+                return self.delete(keep_reviews).await;
+            }
         }
         Ok(IdentityAnswer::Status { status: self.status()? })
     }
@@ -334,7 +344,8 @@ impl IdentityService {
         }
         match self.certificate_of(&identity.secret).await {
             Ok(_) => {}
-            Err(IdentityError::Closed) => return stored::erase(self.vault.as_ref()),
+            // Also where a deletion on this device got no further.
+            Err(IdentityError::Closed) => return self.leave(&identity.secret).await.map(|_| ()),
             Err(error) => return Err(error),
         }
         let found = self.copy.read().await?;
@@ -424,20 +435,30 @@ impl IdentityService {
     }
 
     /// Certifies this device's pen. An identity found on the way needs no
-    /// sign-in.
+    /// sign-in. A sign-in left open in the browser ends for this one.
     async fn claim(
         &self,
         purpose: Purpose,
         cancel: &CancellationToken,
     ) -> Result<(), IdentityError> {
-        let mut identity = self.prepare().await?;
+        let cancel = cancel.child_token();
+        std::mem::replace(&mut *self.signing_in.guard(), cancel.clone()).cancel();
+        let mut identity = {
+            let _gate = self.gate.lock().await;
+            self.prepare().await?
+        };
         let Proof::Waiting(blinding) = &identity.proof else {
             return Ok(());
         };
-        let claimed = match self
-            .sign_in(&identity.secret, blinding, purpose, cancel)
-            .await
-        {
+        let claimed = self
+            .sign_in(&identity.secret, blinding, purpose, &cancel)
+            .await;
+        let _gate = self.gate.lock().await;
+        // The device was reset meanwhile.
+        if self.load()?.is_none_or(|now| now.secret != identity.secret) {
+            return Err(IdentityError::Cancelled);
+        }
+        let claimed = match claimed {
             Err(IdentityError::Enrolled) => {
                 // The account has another pen, so this one has no future. Its
                 // copy makes room for the other's, which may be there by now.
@@ -480,20 +501,13 @@ impl IdentityService {
             offline: false,
             hosted_domain: Some("m.isct.ac.jp"),
             nonce: Some(&nonce),
+            #[cfg(not(target_os = "ios"))]
+            port: 0,
         };
-        #[cfg(target_os = "ios")]
-        let (authorization, callback) =
-            oauth::authorize(client, options, browser.as_ref(), cancel).await?;
-        #[cfg(not(target_os = "ios"))]
-        let (authorization, callback) =
-            oauth::authorize(&client.id, 0, options, browser.as_ref(), cancel).await?;
-        let token = tokio::select! {
-            biased;
-            _ = cancel.cancelled() => return Err(IdentityError::Cancelled),
-            tokens = async { CodeExchange::new()?.exchange(client, &authorization, &callback).await } => tokens?,
-        }
-        .id_token
-        .ok_or(IdentityError::SignIn)?;
+        let token = oauth::sign_in(client, options, browser.as_ref(), cancel)
+            .await?
+            .id_token
+            .ok_or(IdentityError::SignIn)?;
         let body = json!({
             "token": token,
             "blinded": blinding.blinded(),
@@ -506,12 +520,12 @@ impl IdentityService {
             .await?)
     }
 
-    /// Reviews first, while the pen still signs; then the account's row; then
-    /// the copy at the LMS and this device's. The first two failing leaves
-    /// the rest undone, so the person can try again. The LMS failing holds
-    /// nothing up, since a closed pen is of no use to anyone.
+    /// Reviews first, while the pen still signs, then the rest (`leave`). A
+    /// failure leaves what follows undone, so the person can try again, and the
+    /// next look at the LMS copy finishes it. The LMS failing holds nothing up,
+    /// since a closed pen is of no use to anyone.
     async fn delete(&self, keep_reviews: bool) -> Result<IdentityAnswer, IdentityError> {
-        let identity = self.held()?;
+        let secret = self.held()?.secret;
         // A pen the service never met could still come to it from another
         // device, so it is registered to be closed.
         match self.registered().await {
@@ -521,37 +535,34 @@ impl IdentityService {
         let body = json!({ "keepReviews": keep_reviews });
         let closed = self
             .reviews
-            .signed::<serde_json::Value>(
-                &identity.secret.pen()?,
-                Method::POST,
-                "/v1/close",
-                Some(&body),
-            )
+            .signed::<serde_json::Value>(&secret.pen()?, Method::POST, "/v1/close", Some(&body))
             .await;
         match closed.map_err(IdentityError::from) {
             // Closed already on an earlier try.
             Ok(_) | Err(IdentityError::Closed) => {}
             Err(error) => return Err(error),
         }
+        self.leave(&secret).await
+    }
+
+    /// What is left to do for a closed pen: the account's row, then the copy at
+    /// the LMS and this device's. The secret goes last, since only it can ask
+    /// for the row to go.
+    async fn leave(&self, secret: &IdentitySecret) -> Result<IdentityAnswer, IdentityError> {
         #[derive(Deserialize)]
         struct Left {
             from: String,
         }
         let left = self
             .identity
-            .signed::<Left>(
-                &identity.secret.manager()?,
-                Method::POST,
-                "/v1/leave",
-                Some(&json!({})),
-            )
+            .signed::<Left>(&secret.manager()?, Method::POST, "/v1/leave", Some(&json!({})))
             .await;
         let from = match left.map_err(IdentityError::from) {
             Ok(left) => left.from,
             Err(IdentityError::NotEnrolled) => String::new(),
             Err(error) => return Err(error),
         };
-        let copy_left = self.delete_copy(&identity.secret).await.is_err();
+        let copy_left = self.delete_copy(secret).await.is_err();
         stored::erase(self.vault.as_ref())?;
         Ok(IdentityAnswer::Deleted { from, copy_left })
     }

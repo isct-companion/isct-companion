@@ -24,6 +24,8 @@ pub enum ReviewError {
     Suspended { until: String },
     #[error("Today's reads are used up")]
     DailyLimit,
+    #[error("Today's reports are used up")]
+    ReportLimit,
     #[error("The terms must be accepted before a text is sent")]
     Terms,
     #[error("The review was refused: {}", .0.name())]
@@ -55,6 +57,7 @@ impl From<Failure> for ReviewError {
                 }
             }
             "daily-limit" => Self::DailyLimit,
+            "report-limit" => Self::ReportLimit,
             "invalid-request" => Self::Refused(ErrorCode::InvalidInput),
             "not-found" => Self::NotFound,
             _ => Self::Identity(failure.into()),
@@ -85,6 +88,7 @@ impl Coded for ReviewError {
             Self::Storage => ErrorCode::Storage,
             Self::Suspended { .. } => ErrorCode::ReviewsSuspended,
             Self::DailyLimit => ErrorCode::ReviewsDailyLimit,
+            Self::ReportLimit => ErrorCode::ReviewsReportLimit,
             Self::Terms => ErrorCode::ReviewsTerms,
             Self::Refused(code) => *code,
             Self::OwnerCheck(error) => error.code(),
