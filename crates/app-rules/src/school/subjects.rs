@@ -1,4 +1,5 @@
 //! Isct-Data's subject registry: which subject a printed code belongs to.
+use crate::text::search::undotted;
 use std::collections::HashMap;
 
 /// The subject codes a printed code names, its class section (`-01`) aside:
@@ -85,6 +86,13 @@ impl SubjectIndex {
             .get(subject)
             .map(Vec::as_slice)
             .unwrap_or_default()
+    }
+
+    /// The code typed without its dot (`phym204`).
+    pub(crate) fn printed(&self, typed: &str) -> Option<&str> {
+        let mut codes = self.subject_of.keys();
+        let code = codes.find(|code| undotted(code).eq_ignore_ascii_case(typed));
+        code.map(String::as_str)
     }
 
     /// Every code of the subject `code` belongs to, `code` included; just

@@ -22,8 +22,7 @@ use crate::read_models::finder::FinderCache;
 use app_infra::{files::durable_replace, lock::Guarded};
 use app_local::store::DataStore;
 use app_rules::{
-    finder::{browse_page, FinderCatalog, Sources},
-    freshness::reference::academic_year,
+    finder::{browse_page, Sources},
     schedule::school_reads::SchoolReads,
     text::locale::ContentLanguage,
     workspace::dates::japan_today,
@@ -468,7 +467,7 @@ impl CourseReviews {
         file: Option<&ReviewFile>,
     ) -> Result<String, ReviewError> {
         let (workspace, _) = self.courses()?;
-        let (_, catalog) = self.catalog(&workspace)?;
+        let catalog = self.finder.viewed_catalog(&self.store, &workspace)?;
         if let Some(title) = catalog.subject_title(subject) {
             return Ok(title.to_owned());
         }
@@ -483,15 +482,6 @@ impl CourseReviews {
         }))
     }
 
-    /// This year's catalog.
-    fn catalog(&self, workspace: &Value) -> Result<(u64, Arc<FinderCatalog>), ReviewError> {
-        let year = academic_year(workspace).and_then(|year| year.try_into().ok());
-        let catalog = self
-            .finder
-            .catalog(&self.store, year.unwrap_or_default(), workspace)?;
-        Ok(catalog)
-    }
-
     async fn browse(
         &self,
         filter: &BrowseFilter,
@@ -500,7 +490,7 @@ impl CourseReviews {
     ) -> Result<BrowsePage, ReviewError> {
         let file = self.page_file().await?;
         let (workspace, school) = self.courses()?;
-        let (_, catalog) = self.catalog(&workspace)?;
+        let catalog = self.finder.viewed_catalog(&self.store, &workspace)?;
         let current = current_subjects(&workspace, &school, &catalog.subjects);
         let sources = Sources {
             file: file.as_deref(),

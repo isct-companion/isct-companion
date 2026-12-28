@@ -9,6 +9,7 @@ use app_rules::{
     finder::{
         page, validate, FinderCatalog, FinderPage, FinderPersonal, FinderRequest, FINDER_READS,
     },
+    freshness::reference::academic_year,
     reviews::ReviewFile,
     rooms::Rooms,
     text::locale::ContentLanguage,
@@ -170,6 +171,16 @@ impl FinderCache {
         }
         entries.push((key, catalog.clone()));
         Ok((version, catalog))
+    }
+    /// The catalog of the academic year being viewed.
+    pub(crate) fn viewed_catalog(
+        &self,
+        store: &DataStore,
+        workspace: &Value,
+    ) -> Result<Arc<FinderCatalog>, DataError> {
+        let year = academic_year(workspace).and_then(|year| year.try_into().ok());
+        let (_, catalog) = self.catalog(store, year.unwrap_or_default(), workspace)?;
+        Ok(catalog)
     }
     fn personal(
         &self,

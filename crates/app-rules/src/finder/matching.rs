@@ -10,7 +10,7 @@ use crate::schedule::course_rooms::{printed_room, slots};
 use crate::schedule::credits::total_credits;
 use crate::school::subjects::SubjectIndex;
 use crate::text::locale::pick;
-use crate::text::search::{has_words, rank, searchable, squeezed};
+use crate::text::search::{has_words, rank, searchable, squeezed, undotted};
 use crate::workspace::records::{array, text_or_empty as text};
 use serde::Deserialize;
 use serde_json::Value;
@@ -94,10 +94,6 @@ impl IndexedCourse {
             rooms: spellings,
         }
     }
-}
-/// `MTH.T301` as it is typed in a hurry.
-pub(crate) fn undotted(code: &str) -> String {
-    code.replace('.', "")
 }
 fn names_and_code(course: &Value) -> String {
     let undotted = undotted(text(course, "code"));

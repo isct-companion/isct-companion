@@ -1,13 +1,14 @@
 //! One year's catalog prepared for searching, and its departments as a search
 //! names them.
-use crate::finder::matching::{undotted, IndexedCourse};
+use crate::finder::matching::IndexedCourse;
+use crate::reviews::names_someone;
 use crate::rooms::Rooms;
 use crate::school::departments::SyllabusDepartment;
 use crate::school::subjects::SubjectIndex;
 #[cfg(not(feature = "demo"))]
 use crate::school::syllabus::syllabus_url;
 use crate::text::locale::{ContentLanguage, Localized};
-use crate::text::search::searchable;
+use crate::text::search::{searchable, undotted};
 use crate::text::spelling::{respelled, Words};
 use crate::workspace::records::{array, text_or_empty as text};
 use serde::{Deserialize, Serialize};
@@ -80,7 +81,7 @@ impl CatalogSubject {
             .iter()
             .filter_map(Value::as_str)
         {
-            if name != "各教員" && !self.teachers.iter().any(|known| known == name) {
+            if names_someone(name) && !self.teachers.iter().any(|known| known == name) {
                 self.teachers.push(name.to_owned());
             }
         }
@@ -177,5 +178,18 @@ impl FinderCatalog {
                 .chain(more.iter().copied())
                 .any(|text| text.contains(word))
         })
+    }
+
+    /// `typed` as the catalog prints it, a code with its dot, for a search
+    /// elsewhere that knows no other way. None when nothing changes.
+    pub fn as_printed(&self, typed: &str) -> Option<String> {
+        let typed = searchable(typed);
+        let words = typed.split_whitespace();
+        let dotted: Vec<&str> = words
+            .map(|word| self.subjects.printed(word).unwrap_or(word))
+            .collect();
+        let dotted = dotted.join(" ");
+        let printed = self.respelled(&dotted, &[]).unwrap_or(dotted);
+        (printed != typed).then_some(printed)
     }
 }

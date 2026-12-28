@@ -1,11 +1,12 @@
 //! What a typed word that nothing contains was meant to be: a Chinese term in
 //! the Japanese the catalog prints, or a Latin word a letter or two off.
 //! Codes and Japanese words are never guessed at.
+use crate::text::search::searchable;
 use std::cmp::Reverse;
 use std::collections::HashMap;
 
 /// Chinese terms (and one Japanese short form) the catalog prints otherwise, a longer one before
-/// any it contains.
+/// any it contains; `searchable`, which writes 德 as 徳.
 const TERMS: [(&str, &str); 52] = [
     ("操作系统", "オペレーティングシステム"),
     ("人工智能", "人工知能"),
@@ -52,7 +53,7 @@ const TERMS: [(&str, &str); 52] = [
     ("语言", "言語"),
     ("英语", "英語"),
     ("日语", "日本語"),
-    ("德语", "ドイツ語"),
+    ("徳语", "ドイツ語"),
     ("法语", "フランス語"),
     ("汉语", "中国語"),
     ("中文", "中国語"),
@@ -131,4 +132,15 @@ pub(crate) fn respelled(
         })
         .collect();
     changed.then(|| spelled.join(" "))
+}
+
+/// `typed` in the words that `texts` (`searchable`) print, for a search that
+/// keeps no word table: one is built only for a word none of them contains.
+pub(crate) fn spelled_as(typed: &str, texts: &[&str]) -> String {
+    let typed = searchable(typed);
+    let known = |word: &str| texts.iter().any(|text| text.contains(word));
+    if typed.split_whitespace().all(known) {
+        return typed;
+    }
+    respelled(&typed, &Words::new(texts.iter().copied()), known).unwrap_or(typed)
 }

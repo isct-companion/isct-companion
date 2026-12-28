@@ -729,7 +729,7 @@ export const Chip = Object.assign(
         value={value}
         onValueChange={onChange}
         disabled={disabled}
-        className="uiGroup"
+        className="uiGroup uiChips"
       >
         {children}
       </ToggleGroup.Root>

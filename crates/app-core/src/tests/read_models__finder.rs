@@ -487,8 +487,15 @@ fn isct_data_the_listed_departments_are_the_study_guides() {
 #[test]
 fn a_typed_name_finds_the_closest_course_however_it_is_spelt() {
     // 応用微分積分 and 確率論基礎 in 2Q; プログラミング第一 (MCS) and
-    // オブジェクト指向プログラミング (CSC) in 3Q.
-    let offerings = ["202602372", "202602380", "202602384", "202602431"].map(science);
+    // オブジェクト指向プログラミング (CSC) in 3Q; 岡﨑 直観's class in 4Q.
+    let offerings = [
+        "202602372",
+        "202602380",
+        "202602384",
+        "202602431",
+        "202627792",
+    ]
+    .map(science);
     let workspace = json!({});
     let found = |input: &str| -> Vec<String> {
         let term = |quarter: u8| {
@@ -509,6 +516,7 @@ fn a_typed_name_finds_the_closest_course_however_it_is_spelt() {
     assert_eq!(found("概率"), found("確率"));
     assert_eq!(found("probabilty"), found("probability"));
     assert_eq!(found("mcst212"), ["MCS.T212"]);
+    assert_eq!(found("岡崎"), ["CSC.T254"]);
     assert!(!found("確率").is_empty() && !found("微分積分").is_empty());
     assert!(found("zzzzzz").is_empty());
 }

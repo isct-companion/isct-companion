@@ -65,7 +65,36 @@ impl Core {
         cancel: CancellationToken,
     ) -> Result<ExamAnswer, ExamError> {
         let service = self.exam_share.get().ok_or(ExamError::Unavailable)?;
-        service.act(action, cancel, &self.store).await
+        let typed = match &action {
+            ExamAction::Search { query } => Some(query.clone()),
+            _ => None,
+        };
+        let answer = service.act(action, cancel.clone(), &self.store).await?;
+        let nothing = matches!(&answer, ExamAnswer::Subjects(subjects) if subjects.is_empty());
+        let Some(typed) = typed.filter(|_| nothing) else {
+            return Ok(answer);
+        };
+        match self.as_printed(typed).await {
+            Some(query) => {
+                let again = ExamAction::Search { query };
+                service.act(again, cancel, &self.store).await
+            }
+            None => Ok(answer),
+        }
+    }
+
+    /// `typed` as the course catalog prints it, by the course finder's own
+    /// rules, for a search the service answers. Off the async workers: the
+    /// first search of a run builds the catalog.
+    #[cfg(not(feature = "demo"))]
+    async fn as_printed(&self, typed: String) -> Option<String> {
+        let (store, finder) = (self.store.clone(), self.finder.clone());
+        let printed = tokio::task::spawn_blocking(move || {
+            let (workspace, ..) = store.view(&["settings"].into()).ok()?;
+            let catalog = finder.viewed_catalog(&store, &workspace).ok()?;
+            catalog.as_printed(&typed)
+        });
+        printed.await.ok().flatten()
     }
 
     /// The demo scene keeps no downloads: its sample exam is always at hand.

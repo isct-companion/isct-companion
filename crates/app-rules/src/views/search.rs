@@ -6,7 +6,8 @@ use crate::schedule::exams::{exam_terms, exam_views};
 use crate::schedule::school_reads::SchoolReads;
 use crate::school::syllabus::{course_code_key, lms_course_code};
 use crate::text::html::plain_text;
-use crate::text::search::searchable;
+use crate::text::search::{has_words, searchable, undotted};
+use crate::text::spelling::spelled_as;
 use crate::views::course_content::course_layout;
 use crate::views::course_detail::{assignment_source_html, course_rooms};
 use crate::workspace::contracts::{Assignment, Course};
@@ -14,6 +15,7 @@ use crate::workspace::records::{array, text};
 use crate::workspace::rows;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::collections::HashMap;
 #[cfg(feature = "ts")]
 use ts_rs::TS;
 
@@ -122,19 +124,15 @@ fn course_code_aliases(workspace: &Value, school: &SchoolReads, course: &Course)
 }
 
 fn course_fields(workspace: &Value, school: &SchoolReads, course: &Course) -> Vec<Value> {
+    let codes = course_code_aliases(workspace, school, course);
+    let undotted: Vec<String> = codes.iter().map(|code| undotted(code)).collect();
     vec![
-        serde_json::json!(course_code_aliases(workspace, school, course)),
+        codes.into(),
+        undotted.into(),
         course.title.clone().into(),
         serde_json::json!(course.names),
         course.instructor.clone().into(),
     ]
-}
-
-fn compact(value: &str) -> String {
-    searchable(value)
-        .chars()
-        .filter(|c| c.is_alphanumeric())
-        .collect()
 }
 
 fn strings(value: &Value, into: &mut Vec<String>) {
@@ -146,23 +144,11 @@ fn strings(value: &Value, into: &mut Vec<String>) {
     }
 }
 
-fn matches(fields: &[Value], query: &str) -> bool {
+/// All the text of one thing a search can find, `searchable`.
+fn haystack(fields: &[Value]) -> String {
     let mut values = Vec::new();
     fields.iter().for_each(|value| strings(value, &mut values));
-    let normalized: Vec<_> = values.iter().map(|value| searchable(value)).collect();
-    let compacted: Vec<_> = values.iter().map(|value| compact(value)).collect();
-    query
-        .split_whitespace()
-        .map(compact)
-        .filter(|part| !part.is_empty())
-        .all(|part| {
-            compacted.iter().any(|value| value.contains(&part))
-            // A single misspelling is useful for names, but never changes a
-            // course identity or an automatic exam association.
-            || (part.len() >= 5 && part.chars().all(|c| c.is_ascii_alphabetic())
-                && normalized.iter().flat_map(|value| value.split(|c: char| !c.is_alphanumeric()))
-                    .any(|word| strsim::damerau_levenshtein(word, &part) <= 1))
-        })
+    searchable(&values.join(" "))
 }
 
 /// The visible text of LMS HTML, in every language it carries: `original`
@@ -182,85 +168,104 @@ pub(crate) fn course_search(
     let Some(layout) = course_layout(workspace, course_id)? else {
         return Ok(None);
     };
-    let assignment_hit = |id: &str| {
-        rows::shown::<Assignment>(workspace, id).is_some_and(|assignment| {
-            let source = html_field(assignment_source_html(workspace, &assignment), None);
-            matches(
-                &[
-                    Value::String(assignment.title),
-                    Value::String(assignment.details),
-                    source,
-                ],
-                query,
-            )
-        })
+    let assignment = |id: &String| {
+        let assignment = rows::shown::<Assignment>(workspace, id)?;
+        let source = html_field(assignment_source_html(workspace, &assignment), None);
+        let fields = [assignment.title.into(), assignment.details.into(), source];
+        Some((id.clone(), haystack(&fields)))
     };
-    let mut result = CourseSearch::default();
-    for lesson in &layout.lessons {
-        let whole = matches(
-            &[
+    let sections: Vec<SectionText> = layout
+        .lessons
+        .iter()
+        .map(|lesson| SectionText {
+            section: lesson.section,
+            own: haystack(&[
                 serde_json::json!(lesson.title),
-                Value::String(lesson.label.clone()),
+                lesson.label.clone().into(),
                 html_field(&lesson.summary_html, lesson.original_summary_html.as_deref()),
-            ],
-            query,
-        );
-        let items: Vec<&str> = lesson
-            .items
-            .iter()
-            .filter(|item| {
-                whole || {
+            ]),
+            items: lesson
+                .items
+                .iter()
+                .map(|item| {
                     let reader = layout.material_reader_html.get(&item.material_id);
-                    matches(
-                        &[
-                            Value::String(item.title.clone()),
-                            html_field(
-                                item.body_html.as_deref().unwrap_or_default(),
-                                item.original_body_html.as_deref(),
-                            ),
-                            reader.map_or(Value::Null, |html| {
-                                html_field(&html.preferred, html.original.as_deref())
-                            }),
-                        ],
-                        query,
-                    )
+                    let own = haystack(&[
+                        item.title.clone().into(),
+                        html_field(
+                            item.body_html.as_deref().unwrap_or_default(),
+                            item.original_body_html.as_deref(),
+                        ),
+                        reader.map_or(Value::Null, |html| {
+                            html_field(&html.preferred, html.original.as_deref())
+                        }),
+                    ]);
                     // A forum is found by any of its posts.
-                    || item.posts.iter().any(|post| {
-                        matches(
-                            &[
-                                Value::String(post.title.clone()),
-                                html_field(&post.body.preferred, post.body.original.as_deref()),
-                            ],
-                            query,
-                        )
-                    })
-                }
-            })
-            .map(|item| item.material_id.as_str())
-            .collect();
-        let assignments: Vec<&String> = lesson
-            .assignment_ids
-            .iter()
-            .filter(|id| whole || assignment_hit(id))
-            .collect();
-        if whole || !items.is_empty() || !assignments.is_empty() {
-            result.sections.push(lesson.section);
-            result
-                .material_ids
-                .extend(items.into_iter().map(str::to_owned));
-            result
+                    let posts = item.posts.iter().map(|post| {
+                        haystack(&[
+                            post.title.clone().into(),
+                            html_field(&post.body.preferred, post.body.original.as_deref()),
+                        ])
+                    });
+                    let texts = std::iter::once(own).chain(posts).collect();
+                    (item.material_id.clone(), texts)
+                })
+                .collect(),
+            assignments: lesson
                 .assignment_ids
-                .extend(assignments.into_iter().cloned());
+                .iter()
+                .filter_map(assignment)
+                .collect(),
+        })
+        .collect();
+    let others: Vec<(String, String)> = layout
+        .other_assignment_ids
+        .iter()
+        .filter_map(assignment)
+        .collect();
+    let texts: Vec<&str> = sections
+        .iter()
+        .flat_map(SectionText::texts)
+        .chain(others.iter().map(|(_, text)| text.as_str()))
+        .collect();
+    let typed = spelled_as(query, &texts);
+    let found = |text: &String| has_words(&[text], &typed);
+    let mut result = CourseSearch::default();
+    for section in &sections {
+        let whole = found(&section.own);
+        let items = section.items.iter();
+        let items = items.filter(|(_, texts)| whole || texts.iter().any(found));
+        let items: Vec<String> = items.map(|(id, _)| id.clone()).collect();
+        let assignments = section.assignments.iter();
+        let assignments = assignments.filter(|(_, text)| whole || found(text));
+        let assignments: Vec<String> = assignments.map(|(id, _)| id.clone()).collect();
+        if whole || !items.is_empty() || !assignments.is_empty() {
+            result.sections.push(section.section);
+            result.material_ids.extend(items);
+            result.assignment_ids.extend(assignments);
         }
     }
-    result.assignment_ids.extend(
-        layout
-            .other_assignment_ids
-            .iter()
-            .filter(|id| assignment_hit(id))
-            .cloned(),
-    );
+    let others = others.into_iter().filter(|(_, text)| found(text));
+    result.assignment_ids.extend(others.map(|(id, _)| id));
     Ok(Some(result))
+}
+
+/// One section of a course as it is searched.
+struct SectionText {
+    section: i32,
+    own: String,
+    items: Vec<(String, Vec<String>)>,
+    assignments: Vec<(String, String)>,
+}
+
+impl SectionText {
+    fn texts(&self) -> impl Iterator<Item = &str> {
+        let items = self.items.iter().flat_map(|(_, texts)| texts);
+        let assignments = self.assignments.iter().map(|(_, text)| text);
+        std::iter::once(&self.own)
+            .chain(items)
+            .chain(assignments)
+            .map(String::as_str)
+    }
 }
 
 pub fn lecture_search(
@@ -269,62 +274,73 @@ pub fn lecture_search(
     term: Option<&str>,
     query: &str,
 ) -> LectureSearch {
-    let courses = lecture_courses(workspace, term);
-    let mut result = LectureSearch::default();
-    for course in courses {
-        let mut fields = course_fields(workspace, school, &course);
-        for (raw, _) in course_rooms(school, &course) {
-            fields.extend(school.rooms.spellings(raw).into_iter().map(Value::String));
-        }
-        if matches(&fields, query) {
-            result.course_ids.push(course.meta.id);
-        }
-    }
+    let courses: Vec<(String, String)> = lecture_courses(workspace, term)
+        .into_iter()
+        .map(|course| {
+            let mut fields = course_fields(workspace, school, &course);
+            for (raw, _) in course_rooms(school, &course) {
+                fields.extend(school.rooms.spellings(raw).into_iter().map(Value::String));
+            }
+            (course.meta.id, haystack(&fields))
+        })
+        .collect();
     let assignment_courses = match term {
         Some(term) => term_courses(workspace, term),
         None => rows::all::<Course>(workspace).collect(),
     };
-    let assignment_courses: std::collections::HashMap<_, _> = assignment_courses
+    let assignment_courses: HashMap<String, String> = assignment_courses
         .into_iter()
-        .map(|course| (course.meta.id.clone(), course))
+        .map(|course| {
+            let text = haystack(&course_fields(workspace, school, &course));
+            (course.meta.id, text)
+        })
         .collect();
-    for assignment in rows::all::<Assignment>(workspace) {
-        let course = assignment_courses.get(&assignment.course_id);
-        if term.is_some() && course.is_none() {
-            continue;
-        }
-        let mut fields = course
-            .map(|course| course_fields(workspace, school, course))
-            .unwrap_or_default();
-        fields.push(Value::String(assignment.title));
-        if matches(&fields, query) {
-            result.assignment_ids.push(assignment.meta.id);
-        }
-    }
+    let assignments: Vec<(String, String)> = rows::all::<Assignment>(workspace)
+        .filter_map(|assignment| {
+            let course = assignment_courses.get(&assignment.course_id);
+            if term.is_some() && course.is_none() {
+                return None;
+            }
+            let title = searchable(&assignment.title);
+            let text = course.map_or(title.clone(), |course| format!("{course} {title}"));
+            Some((assignment.meta.id, text))
+        })
+        .collect();
     let terms = term
         .map(|term| [term.to_string()].into_iter().collect())
         .unwrap_or_else(|| exam_terms(workspace, school));
-    for exam in terms
+    let exams: Vec<(String, String)> = terms
         .iter()
         .flat_map(|term| exam_views(workspace, school, term))
-    {
-        let raw = school
-            .exams
-            .rows()
-            .iter()
-            .find(|row| row.meta.id == exam.id);
-        if matches(
-            &[
-                Value::String(exam.code),
-                Value::String(exam.title),
+        .map(|exam| {
+            let raw = school
+                .exams
+                .rows()
+                .iter()
+                .find(|row| row.meta.id == exam.id);
+            let fields = [
+                undotted(&exam.code).into(),
+                exam.code.into(),
+                exam.title.into(),
                 serde_json::json!(school.rooms.spellings(&exam.room)),
-                Value::String(exam.room_label),
+                exam.room_label.into(),
                 raw.map_or(Value::Null, |row| serde_json::json!(row.label)),
-            ],
-            query,
-        ) {
-            result.exam_keys.push(exam.key);
-        }
+            ];
+            (exam.key, haystack(&fields))
+        })
+        .collect();
+    let texts = courses.iter().chain(&assignments).chain(&exams);
+    let texts: Vec<&str> = texts.map(|(_, text)| text.as_str()).collect();
+    let typed = spelled_as(query, &texts);
+    let found = |entries: &[(String, String)]| -> Vec<String> {
+        let entries = entries
+            .iter()
+            .filter(|(_, text)| has_words(&[text], &typed));
+        entries.map(|(id, _)| id.clone()).collect()
+    };
+    LectureSearch {
+        course_ids: found(&courses),
+        assignment_ids: found(&assignments),
+        exam_keys: found(&exams),
     }
-    result
 }

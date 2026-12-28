@@ -25,13 +25,19 @@ pub struct CourseSubject {
     pub term: String,
 }
 
+/// Whether the catalog names a teacher, not "each teacher", which it prints
+/// with a space and without.
+pub(crate) fn names_someone(name: &str) -> bool {
+    !matches!(name, "" | "各教員" | "各 教員")
+}
+
 /// The teachers among a class's Japanese names, each once: the catalog lists
 /// some twice.
 fn teachers<'a>(names: impl Iterator<Item = &'a str>) -> Vec<String> {
     let mut seen = BTreeSet::new();
     names
         .map(str::trim)
-        .filter(|name| !name.is_empty() && *name != "各教員" && seen.insert(*name))
+        .filter(|name| names_someone(name) && seen.insert(*name))
         .map(str::to_owned)
         .collect()
 }

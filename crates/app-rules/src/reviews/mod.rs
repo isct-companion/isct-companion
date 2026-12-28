@@ -10,6 +10,7 @@ mod layout;
 mod model;
 pub(crate) mod tags;
 
+pub(crate) use courses::names_someone;
 pub use courses::{
     class_subject, course_subject, current_subjects, own_score, taken_courses, taken_subject,
     taken_term, CourseSubject,

@@ -77,6 +77,11 @@
   text-align: start;
   cursor: default;
 }
+/* In a planning panel the grade columns need the room their heads take. */
+.reviewInPanel .reviewTeacherRow {
+  grid-template-columns: minmax(0, 1.1fr) 1.5em minmax(0, 1fr) minmax(0, 2fr);
+  gap: var(--space-3);
+}
 .reviewTeacherRow > .num {
   color: var(--muted);
   text-align: end;

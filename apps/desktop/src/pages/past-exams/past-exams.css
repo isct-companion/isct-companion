@@ -533,10 +533,11 @@ ol.examUploadFiles {
   align-self: stretch;
   margin: var(--space-3) var(--space-5) 0;
 }
+/* Before the account is read there is no list: it stands where it will. */
 .pastExams > .courseInfoSwitch {
   display: flex;
-  width: min(100%, 320px);
-  margin-inline: auto;
+  align-self: flex-start;
+  width: 300px;
 }
 .courseInfoSwitch > .uiSegment {
   flex: 1;
