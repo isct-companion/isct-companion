@@ -14,17 +14,19 @@ import type {
   YearCount,
 } from "../../generated/persistence";
 
-/** Runs one Core review action. A failure goes to the toast and answers
- * `undefined`; a cancelled owner check says nothing. */
+/** Runs one Core review action. A failure goes to the toast, or to `failed`
+ * in a dialog, which holds toasts back, and answers `undefined`; a cancelled
+ * owner check says nothing. */
 export async function reviewCall(
   action: ReviewAction,
+  failed: (error: unknown) => void = notify.error,
 ): Promise<ReviewAnswer | undefined> {
   try {
     const run = desktopBridge?.courseReviews;
     if (!run) throw new Error(t("error.unavailable"));
     return await run(action);
   } catch (error) {
-    if (errorCode(error) !== "cancelled") notify.error(error);
+    if (errorCode(error) !== "cancelled") failed(error);
     return undefined;
   }
 }

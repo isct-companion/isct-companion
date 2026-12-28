@@ -17,6 +17,7 @@ import { notify } from "../../components/notifications/notify";
 import { useHiding } from "../../components/saved-secret";
 import { confirmAction } from "../../components/confirm";
 import { t } from "../../i18n";
+import { errorText } from "../../lib/error-text";
 import type { ReviewDraft, ReviewForm } from "../../generated/persistence";
 import { FormQuestions } from "./FormQuestions";
 import { RemovableTag } from "./RemovableTag";
@@ -135,6 +136,8 @@ function FormBody({
   const [accepted, setAccepted] = useState(false);
   const [sending, setSending] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [error, setError] = useState<string>();
+  const failed = (cause: unknown) => setError(errorText(cause));
   const asked = useRef(0);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
@@ -146,7 +149,7 @@ function FormBody({
     setDraft(next);
     clearTimeout(timer.current);
     timer.current = setTimeout(async () => {
-      const answer = await reviewCall({ kind: "check", draft: next });
+      const answer = await reviewCall({ kind: "check", draft: next }, failed);
       if (current !== asked.current || answer?.kind !== "check") return;
       setDraft(answer.check.draft);
       setCheck(answer.check);
@@ -165,11 +168,11 @@ function FormBody({
   };
   const submit = async () => {
     setSending(true);
-    const answer = await reviewCall({
-      kind: "submit",
-      drafts: [draft],
-      acceptTerms: needTerms,
-    });
+    setError(undefined);
+    const answer = await reviewCall(
+      { kind: "submit", drafts: [draft], acceptTerms: needTerms },
+      failed,
+    );
     setSending(false);
     if (!answer) return;
     notify.info(t("courseReviews.submitted"));
@@ -188,7 +191,11 @@ function FormBody({
     )
       return;
     setDeleting(true);
-    const answer = await reviewCall({ kind: "delete", subject: form.subject });
+    setError(undefined);
+    const answer = await reviewCall(
+      { kind: "delete", subject: form.subject },
+      failed,
+    );
     setDeleting(false);
     if (answer) changed();
   };
@@ -303,6 +310,11 @@ function FormBody({
               onCheckedChange={(checked) => setAccepted(checked === true)}
             />
           </div>
+        )}
+        {error && (
+          <p className="formError" role="alert">
+            {error}
+          </p>
         )}
         <Group justify="flex-end">
           {form.existing && (
