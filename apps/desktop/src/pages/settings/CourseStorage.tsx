@@ -7,7 +7,7 @@ import {
   chooseStorage,
   storageInfo,
   type StorageInfo,
-} from "../../platform/course-storage";
+} from "../../api/course-storage";
 import styles from "./settings.module.scss";
 import forms from "../../components/forms.module.scss";
 export function CourseStorage() {

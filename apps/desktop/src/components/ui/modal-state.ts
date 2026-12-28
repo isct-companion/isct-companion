@@ -1,7 +1,7 @@
 import { useLayoutEffect } from "react";
 import { create } from "zustand";
-import { getDesktopBridge } from "../../platform/desktop-bridge";
-import { useWindowActive } from "../../platform/use-window-active";
+import { getDesktopBridge } from "../../api/desktop-bridge";
+import { useWindowActive } from "../../hooks/use-window-active";
 
 const useModals = create(() => ({ app: 0, native: 0, held: 0 }));
 

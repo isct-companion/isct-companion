@@ -1,5 +1,5 @@
-import { invoke } from "../../platform/native-error";
-import { nativeOs, type NativeOs } from "../../platform/desktop-bridge";
+import { invoke } from "../../api/native-error";
+import { nativeOs, type NativeOs } from "../../api/desktop-bridge";
 import type { LocalFile, OpenedMaterial } from "../../generated/persistence";
 /** Where a note lives: a section of a course; Core names the course's folder. */
 export type CourseFolder = { courseId: string; section: string };

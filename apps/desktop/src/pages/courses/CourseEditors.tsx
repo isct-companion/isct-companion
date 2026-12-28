@@ -1,16 +1,13 @@
 import { editedRow } from "../../lib/workspace-intents";
-import { notify } from "../../components/notifications/notify";
+import { notify } from "../../stores/notifications";
 import { t } from "../../i18n";
 import { resolvedTeachingPeriods } from "../../lib/timetable-layout";
-import {
-  useScheduleQuery,
-  type WorkspaceOverview,
-} from "../../platform/core-query";
+import { useScheduleQuery, type WorkspaceOverview } from "../../api/core-query";
 import { tokyoDate } from "../../lib/civil-date";
-import { wallNow } from "../../platform/use-clock";
-import type { ShellRecords } from "../../platform/records";
-import { courseEditors, useCourseEditors } from "../../store/course-editors";
-import type { workspaceActions } from "../../store/workspace";
+import { wallNow } from "../../lib/clock";
+import type { ShellRecords } from "../../api/records";
+import { courseEditors, useCourseEditors } from "../../stores/course-editors";
+import type { workspaceActions } from "../../stores/workspace";
 import { CourseEditor, EventEditor, TermDialog } from "./editors";
 import { IntensiveEditor } from "./IntensiveEditor";
 

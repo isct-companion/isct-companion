@@ -3,9 +3,8 @@ import { matchRoutes, replace, type RouteObject } from "react-router";
 import type { Course } from "../lib/model";
 import type { Page, Section } from "../lib/route-contract";
 import {
-  sectionParent,
-  sectionSupported,
-  visibleSections,
+  isSection,
+  settingsSection,
   type SectionContext,
 } from "../pages/settings/registry";
 
@@ -80,38 +79,6 @@ export function parseRoute(location: string) {
     examKey: match?.params.examKey,
     examTerm: match?.params.examTerm,
   };
-}
-
-const sections = new Set<string>([
-  "general",
-  "accounts",
-  "study",
-  "notifications",
-  "calendar",
-  "class-times",
-  "appearance",
-  "files",
-  "backup",
-  "cloud-backups",
-  "sources",
-  "agent",
-  "extensions",
-  "diagnostics",
-]);
-export function isSection(value: string | undefined): value is Section {
-  return value !== undefined && sections.has(value);
-}
-export function settingsSection(
-  value: string | undefined,
-  context: SectionContext,
-): Section {
-  if (
-    isSection(value) &&
-    sectionSupported(value, context) &&
-    visibleSections(context).some((item) => item.id === sectionParent(value))
-  )
-    return value;
-  return "general";
 }
 
 /** Runtime validation waits for courses/capabilities; redirects always replace history. */

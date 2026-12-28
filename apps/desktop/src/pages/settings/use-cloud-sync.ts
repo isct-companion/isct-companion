@@ -1,0 +1,63 @@
+import type { CloudSyncState } from "../../generated/persistence";
+import { useEffect, useState } from "react";
+import { t } from "../../i18n";
+import { errorText } from "../../lib/error-text";
+import { desktopBridge } from "../../api/native";
+import type { resolveCapabilities } from "../../api/capabilities";
+
+/** Core's sync state and the one way the sync pages run an action on it. */
+export function useCloudSync(
+  caps: ReturnType<typeof resolveCapabilities>,
+  notify: (message: string) => void,
+) {
+  const [sync, setSync] = useState<CloudSyncState | null>(null);
+  const [syncError, setSyncError] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  const bridge = desktopBridge;
+  const syncAvailable =
+    caps["cloud-sync"].support === "supported" &&
+    Boolean(bridge?.onCloudSyncState);
+
+  useEffect(() => {
+    if (!syncAvailable) return;
+    return bridge?.onCloudSyncState?.(
+      (state) => {
+        setSync(state);
+        setSyncError(undefined);
+      },
+      (error) => setSyncError(errorText(error)),
+    );
+  }, [syncAvailable, bridge]);
+
+  // A failed action shows as a toast: the button may be a scroll away from the
+  // top of the page. What stays wrong shows in the provider's row.
+  const run = async (action: () => Promise<CloudSyncState | undefined>) => {
+    try {
+      setBusy(true);
+      const next = await action();
+      if (next) setSync(next);
+    } catch (error) {
+      notify(errorText(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const enabled = (sync?.providers ?? []).filter((item) => item.enabled);
+  const upToDate = sync?.uploaded ?? false;
+  // A restore is the newest edit. What this device has not uploaded is in no
+  // cloud backup, so restoring over it cannot be undone from the list.
+  const restoreWarning = (message: string) =>
+    upToDate ? message : `${message} ${t("settings.backup.restoreIsFinal")}`;
+
+  return {
+    sync,
+    syncError,
+    syncAvailable,
+    busy,
+    run,
+    enabled,
+    upToDate,
+    restoreWarning,
+  };
+}

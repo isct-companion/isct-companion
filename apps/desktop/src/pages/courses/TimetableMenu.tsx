@@ -2,13 +2,13 @@ import { useState } from "react";
 import { Ellipsis } from "lucide-react";
 import { Menu } from "@mantine/core";
 import { IconButton } from "../../components/ui";
-import { notify } from "../../components/notifications/notify";
+import { notify } from "../../stores/notifications";
 import type { CalendarExportScope } from "../../generated/persistence";
 import { t } from "../../i18n";
 import type { TermId } from "../../lib/model";
-import { scheduleQuery } from "../../platform/core-query";
+import { scheduleQuery } from "../../api/core-query";
 import { saveExportFile } from "../../platform/save-export";
-import { wallNow } from "../../platform/use-clock";
+import { wallNow } from "../../lib/clock";
 
 /** What is done to a quarter now and then: a weekly event, an export. */
 export function TimetableMenu({

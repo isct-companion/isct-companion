@@ -15,14 +15,11 @@ import {
 import {
   agendaColumns,
   planningColumns,
-} from "@app/components/timetable/workspace";
-import type { DatedAgenda, PlanningWeek } from "@app/platform/core-query";
+} from "@app/features/timetable/workspace";
+import type { DatedAgenda, PlanningWeek } from "@app/api/core-query";
 import { DEFAULT_TIMETABLE_AXIS } from "@tests/harness/fixtures";
-import {
-  minuteNow,
-  resyncClock,
-  subscribeClock,
-} from "@app/platform/use-clock";
+import { minuteNow } from "@app/lib/clock";
+import { resyncClock, subscribeClock } from "@app/hooks/use-clock";
 
 /**
  * Dates, timetable geometry and the day formatting the

@@ -19,7 +19,7 @@ import {
   type ReactNode,
 } from "react";
 import { useLocalStorage } from "usehooks-ts";
-import { notify } from "../../components/notifications/notify";
+import { notify } from "../../stores/notifications";
 import { TextInput, UnstyledButton } from "@mantine/core";
 import type { SchoolSite } from "../../generated/persistence";
 import { t } from "../../i18n";

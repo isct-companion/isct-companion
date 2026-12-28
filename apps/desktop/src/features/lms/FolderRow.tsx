@@ -1,5 +1,5 @@
 import type { SchoolWebTarget } from "../../generated/persistence";
-import { notify } from "../../components/notifications/notify";
+import { notify } from "../../stores/notifications";
 import { byName, FileName, fileSize, megabytes } from "./file-row";
 import { fileFamily, listsAsFolder } from "../../lib/file-types";
 import { pageOf, useCourseFile, type OpenPage } from "./course-file";

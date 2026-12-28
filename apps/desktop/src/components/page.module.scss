@@ -1,0 +1,24 @@
+/* A retained page's overlay layer (KeptPage.tsx) takes no space; its
+   popovers and modals position themselves against the viewport. */
+.pageLayerHost,
+.pageLayer {
+  display: contents;
+}
+/* A nested view's layer, hidden with its view (KeptPage). */
+.pageLayerHost[hidden] {
+  display: none;
+}
+.page {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+/* A column below its title row: the part that scrolls. */
+.pageBody {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}

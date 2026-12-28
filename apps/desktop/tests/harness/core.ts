@@ -8,7 +8,7 @@ import {
   type WorkspaceChange,
 } from "@app/generated/persistence";
 import type { Workspace } from "@app/lib/model";
-import type { DesktopTool } from "@app/platform/desktop-bridge";
+import type { DesktopTool } from "@app/api/desktop-bridge";
 import { SCHEDULE_READS, schoolProfiles } from "./fixtures";
 
 /**

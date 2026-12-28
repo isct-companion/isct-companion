@@ -5,11 +5,11 @@ import {
   isCivilDate,
   tokyoDate,
 } from "../../lib/civil-date";
-import { useClock } from "../../platform/use-clock";
-import { refresh } from "../../platform/sync-intents";
-import { useSync } from "../../store/sync";
-import { labelText } from "../../lib/sync-text";
-import { notify as appNotify } from "../../components/notifications/notify";
+import { useClock } from "../../hooks/use-clock";
+import { refresh } from "../../api/sync-intents";
+import { useSync } from "../../stores/sync";
+import { labelText } from "../../features/sync/sync-text";
+import { notify as appNotify } from "../../stores/notifications";
 import { confirmAction } from "../../components/confirm";
 import { Fragment, useEffect, useRef, useState, type FormEvent } from "react";
 import { t, type MessageKey } from "../../i18n";
@@ -24,7 +24,7 @@ import {
   useScheduleQuery,
   type CalendarDayView,
   type CalendarOrigin,
-} from "../../platform/core-query";
+} from "../../api/core-query";
 import type { WorkspaceIntent } from "../../lib/workspace-intents";
 import {
   Button,

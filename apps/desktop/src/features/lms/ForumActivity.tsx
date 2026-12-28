@@ -10,7 +10,7 @@ import type { ComponentProps } from "react";
 import styles from "./lms.module.scss";
 import { Button, UnstyledButton } from "@mantine/core";
 import clsx from "clsx";
-import reader from "../../components/files/reader.module.scss";
+import reader from "../reader/reader.module.scss";
 
 function postId(item: LessonItem, post: CoursePost) {
   return `announcement:${item.materialId}:${post.id}`;

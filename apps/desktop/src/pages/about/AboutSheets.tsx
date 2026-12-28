@@ -3,10 +3,10 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Button } from "@mantine/core";
 import { Disclosure, Modal } from "../../components/ui";
 import { ExternalCue } from "../../components/ExternalLink";
-import { notify } from "../../components/notifications/notify";
+import { notify } from "../../stores/notifications";
 import { t } from "../../i18n";
 import { applicationLogs } from "../../platform/application-logs";
-import { desktopBridge } from "../../platform/native";
+import { desktopBridge } from "../../api/native";
 import styles from "./about.module.scss";
 
 /** The About page's secondary pages, each a dialog over it so the page itself

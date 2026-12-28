@@ -1,15 +1,15 @@
 import type { ComponentType } from "react";
 import { TitleRow } from "../../components/TitleRow";
 import { t } from "../../i18n";
-import type { Platform } from "../../platform/capabilities";
+import type { Platform } from "../../api/capabilities";
 import { CampusPrinter } from "./CampusPrinter";
 import { CampusVpn } from "./CampusVpn";
 import { CampusWifi } from "./CampusWifi";
-import { availableTools } from "../../platform/available-tools";
-import type { DesktopTool } from "../../platform/desktop-bridge";
+import { availableTools } from "../../api/available-tools";
+import type { DesktopTool } from "../../api/desktop-bridge";
 import styles from "./tools.module.scss";
 import clsx from "clsx";
-import shell from "../../app/shell.module.scss";
+import frame from "../../components/page.module.scss";
 
 const cards: Record<
   DesktopTool,
@@ -32,11 +32,11 @@ export function Tools({
   notify: (message: string) => void;
 }) {
   return (
-    <div className={clsx(shell.page, styles.tools)}>
+    <div className={clsx(frame.page, styles.tools)}>
       <TitleRow nav>
         <h1>{t("common.tools")}</h1>
       </TitleRow>
-      <div className={clsx(styles.toolCards, shell.pageBody)}>
+      <div className={clsx(styles.toolCards, frame.pageBody)}>
         {availableTools(platform).map((tool) => {
           const Card = cards[tool];
           return <Card key={tool} notify={notify} />;

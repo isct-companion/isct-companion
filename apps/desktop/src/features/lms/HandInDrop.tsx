@@ -4,7 +4,7 @@ import type {
 } from "../../generated/persistence";
 import { useCallback, useRef, useState } from "react";
 import { t } from "../../i18n";
-import { useFileDrop } from "../../platform/use-file-drop";
+import { useFileDrop } from "../../hooks/use-file-drop";
 import { fileSize } from "./file-row";
 import { LmsIcon } from "./LmsIcon";
 import {

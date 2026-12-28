@@ -14,7 +14,7 @@ import {
   tabsThatFit,
   takeOut,
 } from "@app/pages/web/site-tabs";
-import { schoolSessions } from "@app/platform/school-session";
+import { schoolSessions } from "@app/api/school-session";
 import { schoolWebBounds } from "@app/platform/school-web-bounds";
 import { schoolProfiles } from "@tests/harness";
 

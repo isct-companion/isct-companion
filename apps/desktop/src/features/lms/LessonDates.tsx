@@ -17,7 +17,7 @@ import type {
   CourseContent,
   SessionMark,
 } from "../../generated/persistence";
-import { scheduleQuery, useScheduleQuery } from "../../platform/core-query";
+import { scheduleQuery, useScheduleQuery } from "../../api/core-query";
 import type { WorkspaceIntent } from "../../lib/workspace-intents";
 import { formatJst } from "../../lib/civil-date";
 import { t, type MessageKey } from "../../i18n";

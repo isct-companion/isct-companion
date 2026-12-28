@@ -1,6 +1,6 @@
 import { errorText } from "../../lib/error-text";
 import { useEffect, useState } from "react";
-import { desktopBridge } from "../../platform/native";
+import { desktopBridge } from "../../api/native";
 import { t } from "../../i18n";
 import type { StudyEnrollment, Workspace } from "../../lib/model";
 import { tokyoDate } from "../../lib/civil-date";
@@ -12,11 +12,11 @@ import {
   SettingsHeader,
   Toggle,
 } from "../../components/forms";
-import { useScheduleQuery } from "../../platform/core-query";
-import { finderQuery } from "../../platform/finder-query";
-import { useViewQuery } from "../../platform/view-query";
+import { useScheduleQuery } from "../../api/core-query";
+import { finderQuery } from "../../api/finder-query";
+import { useViewQuery } from "../../api/view-query";
 import type { FinderDepartment } from "../../generated/persistence";
-import { useClock } from "../../platform/use-clock";
+import { useClock } from "../../hooks/use-clock";
 import clsx from "clsx";
 import styles from "./settings.module.scss";
 

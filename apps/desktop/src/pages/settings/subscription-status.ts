@@ -1,5 +1,5 @@
-import { useScheduleQuery } from "../../platform/core-query";
+import { useScheduleQuery } from "../../api/core-query";
 
-export type { SubscriptionView } from "../../platform/core-query";
+export type { SubscriptionView } from "../../api/core-query";
 export const useSubscriptionViews = () =>
   useScheduleQuery({ kind: "subscriptionViews" });

@@ -214,11 +214,16 @@ release app's data and credentials, so it refuses to start.
 apps/desktop/
   src/                     React application and disposable view caches
     app/                   application composition, routes and lifecycle
-    pages/                 desktop screens
-    features/              feature UI and document viewers
-    platform/              Tauri client, query hooks and platform presentation
-    lib/                   desktop presentation helpers and preview fixtures
-    generated/             contracts generated from Rust
+    pages/                 one folder per screen
+    features/              one folder per subject (courses, exams, lms, reader),
+                           the UI and view logic several screens share
+    components/            UI that knows no subject; ui/ is the theme and controls
+    hooks/                 shared React hooks
+    stores/                shell state that several places read
+    platform/              what the OS or window does: menus, camera, save dialog
+    api/                   the bridge to Core, its queries and their cache
+    lib/                   pure functions
+    generated/             contracts generated from Rust and the design tokens
   src-tauri/               Tauri host, native ports, commands and HTTP MCP
   tests/                   every frontend test: harness, unit, e2e and live
   public/                  desktop web assets
@@ -240,6 +245,11 @@ config/                    cross-platform build configuration (OAuth clients)
 scripts/                   desktop, bindings, checks, data and shared build tools
 docs/                      runbooks, user pages, legal texts, LMS API and verification evidence
 ```
+
+The folders of `apps/desktop/src` are layers, listed from the top down. A file
+imports from its own layer and the ones under it, never from one above;
+`yarn lint` checks this. Component files are named after the component
+(`TitleRow.tsx`), everything else in kebab-case, hooks as `use-<name>.ts`.
 
 The SwiftUI and Compose applications live in `apps/ios/` and `apps/android/`.
 Swift/Kotlin SDK packages live under `bindings/`, backed by the shared Rust

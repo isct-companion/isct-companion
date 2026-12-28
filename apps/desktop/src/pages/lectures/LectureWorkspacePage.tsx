@@ -1,14 +1,14 @@
-import { refresh } from "../../platform/sync-intents";
-import { notify } from "../../components/notifications/notify";
+import { refresh } from "../../api/sync-intents";
+import { notify } from "../../stores/notifications";
 import { t } from "../../i18n";
 import type { CourseEntry } from "../../features/lms";
 import { TitleRow } from "../../components/TitleRow";
 import { LectureDesk } from "./LectureDesk";
 import { lazy, Suspense } from "react";
-import type { workspaceActions } from "../../store/workspace";
+import type { workspaceActions } from "../../stores/workspace";
 import type { Course, TermId } from "../../lib/model";
 import type { WorkspaceIntent } from "../../lib/workspace-intents";
-import { useRecords, type ShellRecords } from "../../platform/records";
+import { useRecords, type ShellRecords } from "../../api/records";
 import type {
   CoursePlacementActions,
   SyncView,

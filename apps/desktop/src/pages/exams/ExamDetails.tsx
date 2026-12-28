@@ -1,7 +1,7 @@
 import { BookOpen, CalendarClock } from "lucide-react";
-import { PlaceButton } from "../../components/courses/PlaceButton";
-import { examKindLabel } from "../../components/exams/ExamCards";
-import { ExamEditor } from "../../components/exams/ExamEditor";
+import { PlaceButton } from "../../features/courses/PlaceButton";
+import { examKindLabel } from "../../features/exams/ExamCards";
+import { ExamEditor } from "../../features/exams/ExamEditor";
 import { TitleRow } from "../../components/TitleRow";
 import { EmptyState } from "@mantine/core";
 import { t } from "../../i18n";

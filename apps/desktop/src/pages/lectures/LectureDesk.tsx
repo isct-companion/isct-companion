@@ -1,8 +1,8 @@
-import { useEntrance } from "../../components/use-entrance";
-import { dayShort } from "../../components/timetable/timetable";
+import { useEntrance } from "../../hooks/use-entrance";
+import { dayShort } from "../../features/timetable/timetable";
 import { TitleRow, TitlebarNav } from "../../components/TitleRow";
 import { BookOpen, ListChecks } from "lucide-react";
-import { DueChip } from "../../components/DueChip";
+import { DueChip } from "../../features/assignments/DueChip";
 import {
   EmptyState,
   SegmentedControl,
@@ -15,7 +15,7 @@ import {
   ResizableWorkspace,
   WorkspaceSidebarToggle,
 } from "../../components/ResizableWorkspace";
-import { KeptPage } from "../../app/KeptPage";
+import { KeptPage } from "../../components/KeptPage";
 import { usePanelRef } from "react-resizable-panels";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { TermId, Workspace } from "../../lib/model";
@@ -24,20 +24,17 @@ import {
   civilWeekday,
   tokyoDate,
 } from "../../lib/civil-date";
-import { QuarterSelect } from "../../components/courses/QuarterSelect";
+import { QuarterSelect } from "../../features/courses/QuarterSelect";
 import { t } from "../../i18n";
 import type { CourseEntry } from "../../features/lms";
-import { useClock } from "../../platform/use-clock";
-import {
-  useScheduleQueries,
-  useScheduleQuery,
-} from "../../platform/core-query";
-import { withRecords } from "../../platform/records";
+import { useClock } from "../../hooks/use-clock";
+import { useScheduleQueries, useScheduleQuery } from "../../api/core-query";
+import { withRecords } from "../../api/records";
 import { LectureAssignments } from "./LectureAssignments";
 import type { LectureMeeting } from "../../generated/persistence";
-import courseRows from "../../components/courses/course-rows.module.scss";
+import courseRows from "../../features/courses/course-rows.module.scss";
 import clsx from "clsx";
-import shell from "../../app/shell.module.scss";
+import frame from "../../components/page.module.scss";
 
 function meetingLabel(
   meeting: LectureMeeting,
@@ -228,7 +225,7 @@ function LectureDeskBody({
 
   return (
     <div
-      className={clsx(shell.page, styles.lectureDesk)}
+      className={clsx(frame.page, styles.lectureDesk)}
       data-sidebar-collapsed={collapsed}
       data-sidebar-floating={collapsed && floating}
       onKeyDown={(event) => {
@@ -431,7 +428,7 @@ function LectureDeskBody({
   );
 }
 
-/** LectureDesk with the records it shows (`platform/records`). */
+/** LectureDesk with the records it shows (`api/records`). */
 export const LectureDesk = withRecords(
   [
     "assignments",

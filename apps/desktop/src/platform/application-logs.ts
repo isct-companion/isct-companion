@@ -1,9 +1,9 @@
 import { t } from "../i18n";
 import { errorText } from "../lib/error-text";
 import { tokyoDate } from "../lib/civil-date";
-import { desktopBridge } from "./native";
+import { desktopBridge } from "../api/native";
 import { saveExportFile } from "./save-export";
-import { wallNow } from "./use-clock";
+import { wallNow } from "../lib/clock";
 
 /** Saving and copying Core's redacted log, from wherever a page offers it. */
 export const applicationLogs = {

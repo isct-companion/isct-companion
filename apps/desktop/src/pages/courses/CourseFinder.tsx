@@ -26,14 +26,14 @@ import {
 } from "../../lib/course-query";
 import type { TermId } from "../../lib/model";
 import { creditText } from "../../lib/academic";
-import type { FinderRowView } from "../../platform/finder-query";
+import type { FinderRowView } from "../../api/finder-query";
 import type { CourseEligibility } from "../../generated/persistence";
-import { runsFor } from "../../platform/sync";
-import { useSync } from "../../store/sync";
-import { heldText } from "../../lib/sync-text";
+import { runsFor } from "../../api/sync";
+import { useSync } from "../../stores/sync";
+import { heldText } from "../../features/sync/sync-text";
 import i18n, { t, type MessageKey } from "../../i18n";
-import type { Finder } from "./useFinder";
-import { unavailable, useFinderSelection } from "./useFinderSelection";
+import type { Finder } from "./use-finder";
+import { unavailable, useFinderSelection } from "./use-finder-selection";
 import styles from "./courses.module.scss";
 import clsx from "clsx";
 

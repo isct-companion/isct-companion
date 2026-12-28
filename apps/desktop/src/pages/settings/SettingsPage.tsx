@@ -2,8 +2,8 @@
 import styles from "./settings.module.scss";
 import type { Preference, SchoolSite } from "../../generated/persistence";
 import { TitleRow } from "../../components/TitleRow";
-import { notify as appNotify } from "../../components/notifications/notify";
-import { settingsSection } from "../../app/routes";
+import { notify as appNotify } from "../../stores/notifications";
+import { settingsSection } from "./registry";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { flushSync } from "react-dom";
 import { english, t, type MessageKey } from "../../i18n";
@@ -14,12 +14,12 @@ import type {
 } from "../../lib/model";
 import type { WorkspaceIntent } from "../../lib/workspace-intents";
 import type { Section } from "../../lib/route-contract";
-import type { Platform } from "../../platform/capabilities";
+import type { Platform } from "../../api/capabilities";
 
-import { performAction } from "../../platform/actions";
-import { resolveCapabilities } from "../../platform/capabilities";
-import { scheduleQuery } from "../../platform/core-query";
-import { workspaceActions } from "../../store/workspace";
+import { performAction } from "../../api/actions";
+import { resolveCapabilities } from "../../api/capabilities";
+import { scheduleQuery } from "../../api/core-query";
+import { workspaceActions } from "../../stores/workspace";
 import { NavLink } from "@mantine/core";
 import { SearchInput } from "../../components/ui";
 import { SettingsHeader, SettingsTitleHost } from "../../components/forms";
@@ -45,9 +45,9 @@ import {
   visibleSections,
   type SectionContext,
 } from "./registry";
-import { withRecords, type ShellRecords } from "../../platform/records";
+import { withRecords, type ShellRecords } from "../../api/records";
 import clsx from "clsx";
-import shell from "../../app/shell.module.scss";
+import frame from "../../components/page.module.scss";
 
 type Update = (f: (d: Workspace) => Workspace) => void;
 
@@ -293,13 +293,13 @@ function SettingsBody({
     ) : null;
 
   return (
-    <div className={clsx(shell.page, styles.settings)}>
+    <div className={clsx(frame.page, styles.settings)}>
       <div className={styles.settingsNavColumn}>
         <TitleRow nav>
           <h1>{t("common.settings")}</h1>
         </TitleRow>
         <nav
-          className={clsx(styles.settingsNav, shell.pageBody)}
+          className={clsx(styles.settingsNav, frame.pageBody)}
           aria-label={t("settings.main.settingsSections")}
         >
           <SearchInput
@@ -363,7 +363,7 @@ function SettingsBody({
         </TitleRow>
         <SettingsTitleHost.Provider value={titleHost}>
           <section
-            className={clsx(styles.settingsPane, shell.pageBody)}
+            className={clsx(styles.settingsPane, frame.pageBody)}
             data-settings-pane
             key={current}
           >
@@ -375,7 +375,7 @@ function SettingsBody({
   );
 }
 
-/** Settings with the records it shows (`platform/records`). */
+/** Settings with the records it shows (`api/records`). */
 export const Settings = withRecords(
   [
     "academicProfile",

@@ -1,29 +1,29 @@
 // First: a page's own rules come after the shell's.
 import styles from "./shell.module.scss";
-import { zoomArmed } from "../components/timetable/course-zoom";
-import { refresh, syncAvailable } from "../platform/sync-intents";
+import { zoomArmed } from "../features/timetable/course-zoom";
+import { refresh, syncAvailable } from "../api/sync-intents";
 import { WorkspaceDialogs } from "./WorkspaceDialogs";
 import { AppRail, railPagesFor } from "./AppRail";
-import { useOpenHint } from "./useOpenHint";
-import { useShellRoutes } from "./useShellRoutes";
-import { useWidgetRoutes } from "./useWidgetRoutes";
+import { useOpenHint } from "../hooks/use-open-hint";
+import { useShellRoutes } from "./use-shell-routes";
+import { useWidgetRoutes } from "./use-widget-routes";
 import { usePageNavigate } from "./navigation";
 import { SchoolStatusDot } from "./SchoolStatus";
-import { useCoreLifecycle } from "./useCoreLifecycle";
-import { useWorkspaceRuntime } from "./useWorkspaceRuntime";
-import { useAppearance } from "./useAppearance";
-import { useScheduleQuery } from "../platform/core-query";
+import { useCoreLifecycle } from "./use-core-lifecycle";
+import { useWorkspaceRuntime } from "./use-workspace-runtime";
+import { useAppearance } from "./use-appearance";
+import { useScheduleQuery } from "../api/core-query";
 import { Notifications } from "../components/notifications/notifications";
 import { createHashRouter, RouterProvider } from "react-router";
 import { requestSchoolWeb } from "../platform/school-web-request";
 import { paths, workspaceRoutes } from "./routes";
-import { notify } from "../components/notifications/notify";
+import { notify } from "../stores/notifications";
 import { ErrorBanner } from "../components/ui";
 import { t } from "../i18n";
 import { useTranslation } from "react-i18next";
-import { desktopBridge } from "../platform/native";
-import { nativeOs } from "../platform/desktop-bridge";
-import { shortcutPage } from "../lib/shortcuts";
+import { desktopBridge } from "../api/native";
+import { nativeOs } from "../api/desktop-bridge";
+import { shortcutPage } from "../platform/shortcuts";
 import { type Page } from "../lib/route-contract";
 import { HomePage } from "../pages/today/HomePage";
 import type { CourseEntry } from "../features/lms";
@@ -31,29 +31,29 @@ import {
   LectureWorkspacePage,
   lectureOpenView,
 } from "../pages/lectures/LectureWorkspacePage";
-import { useCoursePlanningTerm } from "../pages/courses/useCoursePlanningTerm";
+import { useCoursePlanningTerm } from "../pages/courses/use-course-planning-term";
 import { CoursePlanningPage } from "../pages/courses/CoursePlanningPage";
 import { CourseEditors } from "../pages/courses/CourseEditors";
 import { Web } from "../pages/web/WebPage";
 import { Settings } from "../pages/settings/SettingsPage";
-import { saveVpnOnDemand } from "../store/vpn-settings";
-import { vpnNoticeText } from "../lib/vpn-text";
+import { saveVpnOnDemand } from "../stores/vpn-settings";
+import { vpnNoticeText } from "../features/campus-vpn/vpn-text";
 import { About } from "../pages/about/AboutPage";
 import { Tools } from "../pages/tools/ToolsPage";
 import { Exams } from "../pages/exams/ExamsPage";
 import { useEffect, useState } from "react";
-import { workspaceActions, workspaceStore } from "../store/workspace";
-import { useWorkspace } from "../store/useWorkspace";
-import { detectPlatform, resolveCapabilities } from "../platform/capabilities";
-import { useSchoolSession } from "../platform/school-session";
+import { workspaceActions, workspaceStore } from "../stores/workspace";
+import { useWorkspace } from "../stores/use-workspace";
+import { detectPlatform, resolveCapabilities } from "../api/capabilities";
+import { useSchoolSession } from "../api/school-session";
 import type { SchoolProfileSession } from "../generated/persistence";
-import { performAction } from "../platform/actions";
+import { performAction } from "../api/actions";
 import { listenForApplicationErrors } from "./application-errors";
 import { PageErrorBoundary } from "./PageErrorBoundary";
-import { KeptPage } from "./KeptPage";
+import { KeptPage } from "../components/KeptPage";
 import { useAppModalOpen } from "../components/ui/modal-state";
 import type { AcademicProfile, Workspace } from "../lib/model";
-import { useRecords } from "../platform/records";
+import { useRecords } from "../api/records";
 import type { WorkspaceIntent } from "../lib/workspace-intents";
 
 /** Credentials are saved and the school has not turned them down. */
@@ -84,7 +84,7 @@ export function WorkspaceApp() {
   const scienceSession = useSchoolSession(desktopBridge, "science");
   const tokyoTechSession = useSchoolSession(desktopBridge, "tokyo-tech");
   // The shell reads only the records it renders itself; each page asks
-  // Core for its own (`platform/records`).
+  // Core for its own (`api/records`).
   const storeReady = useWorkspace((state) => state.status === "ready");
   const storeError = useWorkspace((state) => state.error);
   const data = useRecords(SHELL_RECORDS, storeReady);

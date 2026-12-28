@@ -2,9 +2,9 @@ import { errorText } from "../../lib/error-text";
 import { Button, MultiSelect, Select } from "@mantine/core";
 import { t } from "../../i18n";
 import type { Workspace } from "../../lib/model";
-import { desktopBridge } from "../../platform/native";
-import { resolveCapabilities } from "../../platform/capabilities";
-import type { ShellRecords } from "../../platform/records";
+import { desktopBridge } from "../../api/native";
+import { resolveCapabilities } from "../../api/capabilities";
+import type { ShellRecords } from "../../api/records";
 import {
   Row,
   SettingsGroup,

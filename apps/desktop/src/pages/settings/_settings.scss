@@ -1,7 +1,7 @@
 .muted {
   color: var(--muted);
 }
-/* The class twice: over the shell's `.page` whichever file loads last. */
+/* The class twice: over the shared `.page` whichever file loads last. */
 .settings.settings {
   flex-direction: row;
   gap: 0;

@@ -10,7 +10,11 @@ import {
   routeRedirect,
   workspaceRoutes,
 } from "@app/app/routes";
-import { railPageOrder, shortcutHint, shortcutPage } from "@app/lib/shortcuts";
+import {
+  railPageOrder,
+  shortcutHint,
+  shortcutPage,
+} from "@app/platform/shortcuts";
 import { seedWorkspace, type Workspace } from "@app/lib/model";
 import type {
   CoreWorkspaceCommit,
@@ -24,34 +28,34 @@ import type {
   WorkspaceChange,
 } from "@app/generated/persistence";
 import type { SectionContext } from "@app/pages/settings/registry";
-import { can, performAction, type AppAction } from "@app/platform/actions";
+import { can, performAction, type AppAction } from "@app/api/actions";
 import {
   detectPlatform,
   resolveCapabilities,
   type CapabilityRuntime,
-} from "@app/platform/capabilities";
-import { scheduleQueries, scheduleQuery } from "@app/platform/core-query";
+} from "@app/api/capabilities";
+import { scheduleQueries, scheduleQuery } from "@app/api/core-query";
 import {
   createTauriDesktopBridge,
   type InvokeNative,
   type ListenNative,
   type WorkspaceChangedEvent,
-} from "@app/platform/desktop-bridge";
-import { finderQuery } from "@app/platform/finder-query";
+} from "@app/api/desktop-bridge";
+import { finderQuery } from "@app/api/finder-query";
 import {
   changesCommitted,
   freshAnswer,
   queryClient,
   resetQueries,
   type CoreAnswer,
-} from "@app/platform/query-client";
-import { pageProgress, progressLine, runsFor } from "@app/platform/sync";
-import { LocalRepository, SqliteRepository } from "@app/storage/repository";
+} from "@app/api/query-client";
+import { pageProgress, progressLine, runsFor } from "@app/api/sync";
+import { LocalRepository, SqliteRepository } from "@app/api/repository";
 import {
   createWorkspaceStore,
   workspaceActions,
   workspaceStore,
-} from "@app/store/workspace";
+} from "@app/stores/workspace";
 import {
   installFakeCore,
   workspaceFixture,

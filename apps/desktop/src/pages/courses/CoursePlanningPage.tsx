@@ -1,29 +1,26 @@
-import { refresh } from "../../platform/sync-intents";
-import { useSyncProgress } from "../../store/sync";
-import {
-  scheduleQuery,
-  type WorkspaceOverview,
-} from "../../platform/core-query";
-import { useFinder } from "./useFinder";
-import type { FinderRowView } from "../../platform/finder-query";
-import { notify } from "../../components/notifications/notify";
+import { refresh } from "../../api/sync-intents";
+import { useSyncProgress } from "../../stores/sync";
+import { scheduleQuery, type WorkspaceOverview } from "../../api/core-query";
+import { useFinder } from "./use-finder";
+import type { FinderRowView } from "../../api/finder-query";
+import { notify } from "../../stores/notifications";
 import { confirmAction } from "../../components/confirm";
 import { t } from "../../i18n";
-import { desktopBridge } from "../../platform/native";
+import { desktopBridge } from "../../api/native";
 import type { CourseEntry } from "../../features/lms";
 import { Courses } from "./CoursesPage";
 import { useState } from "react";
-import type { workspaceActions } from "../../store/workspace";
+import type { workspaceActions } from "../../stores/workspace";
 import { CourseFinder } from "./CourseFinder";
 import { AcademicSummary } from "./AcademicSummary";
 import { QuarterRoster } from "./QuarterRoster";
 import { CoursePanel, OfferingPanel } from "./CoursePanel";
 import { DAYS as FINDER_DAYS, type FinderCourse } from "../../lib/course-query";
 import type { Course, TermId } from "../../lib/model";
-import { courseEditors } from "../../store/course-editors";
-import { useOpenHint } from "../../app/useOpenHint";
-import type { useCoursePlanningTerm } from "./useCoursePlanningTerm";
-import { useRecords, type ShellRecords } from "../../platform/records";
+import { courseEditors } from "../../stores/course-editors";
+import { useOpenHint } from "../../hooks/use-open-hint";
+import type { useCoursePlanningTerm } from "./use-course-planning-term";
+import { useRecords, type ShellRecords } from "../../api/records";
 import type { SyncView } from "../../generated/persistence";
 import styles from "./courses.module.scss";
 

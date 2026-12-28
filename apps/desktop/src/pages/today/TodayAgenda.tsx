@@ -1,4 +1,4 @@
-import { zoomFrom } from "../../components/timetable/course-zoom";
+import { zoomFrom } from "../../features/timetable/course-zoom";
 import { CalendarCheck, ChevronRight } from "lucide-react";
 import { t } from "../../i18n";
 import { periodsLabel } from "../../lib/periods";
@@ -6,7 +6,7 @@ import { EmptyState, Badge, UnstyledButton } from "@mantine/core";
 import { Skeleton } from "../../components/ui";
 import { type PersonalEvent, type Workspace } from "../../lib/model";
 import { addCivilDays as addDays, formatJst } from "../../lib/civil-date";
-import courseHueStyles from "../../components/courses/course-hue.module.scss";
+import courseHueStyles from "../../features/courses/course-hue.module.scss";
 import styles from "./today.module.scss";
 import type {
   AgendaRow,

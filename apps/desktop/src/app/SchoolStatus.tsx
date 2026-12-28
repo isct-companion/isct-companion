@@ -1,18 +1,18 @@
 import type { SchoolProfileSession } from "../generated/persistence";
-import { notify } from "../components/notifications/notify";
+import { notify } from "../stores/notifications";
 import { Tooltip, UnstyledButton } from "@mantine/core";
 import { t } from "../i18n";
-import { desktopBridge } from "../platform/native";
+import { desktopBridge } from "../api/native";
 import { popupNativeMenu } from "../platform/native-menu";
-import { progressLine } from "../platform/sync";
-import { retry } from "../platform/sync-intents";
-import { schoolSessions } from "../platform/school-session";
-import { useSync } from "../store/sync";
+import { progressLine } from "../api/sync";
+import { retry } from "../api/sync-intents";
+import { schoolSessions } from "../api/school-session";
+import { useSync } from "../stores/sync";
 import {
   statusMenu,
   statusOverview,
   type StatusMenuAction,
-} from "../lib/sync-text";
+} from "../features/sync/sync-text";
 import styles from "./school-status.module.scss";
 
 /** The school status at the very foot of the rail: one dot whose colour

@@ -1,6 +1,6 @@
 import { EyeOff } from "lucide-react";
 import { useState, type CSSProperties } from "react";
-import { DueChip } from "../../components/DueChip";
+import { DueChip } from "../../features/assignments/DueChip";
 import {
   assignmentRowStatus,
   attentionOrder,
@@ -12,7 +12,7 @@ import clsx from "clsx";
 import { ContextMenu, MoreToggle, Skeleton } from "../../components/ui";
 import { type Assignment, type Workspace } from "../../lib/model";
 import { formatJst, jstClock, tokyoDate } from "../../lib/civil-date";
-import { type TaskView } from "../../platform/core-query";
+import { type TaskView } from "../../api/core-query";
 import styles from "./today.module.scss";
 
 /** Pieces of work shown before the rest fold. */

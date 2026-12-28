@@ -1302,7 +1302,7 @@ fn a_repeated_presence_hint_does_not_evaluate_again() {
 #[test]
 fn hints_read_the_shapes_the_desktop_sends() {
     use serde_json::json;
-    // apps/desktop/src/platform/sync.ts
+    // apps/desktop/src/api/sync.ts
     let course = json!({"kind":"course","lmsCourseId":12345});
     for (input, expected) in [
         (

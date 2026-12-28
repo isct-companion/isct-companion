@@ -12,11 +12,11 @@ import {
 import { NavLink, Tooltip } from "@mantine/core";
 import { t } from "../i18n";
 import type { Page } from "../lib/route-contract";
-import { railPageOrder, shortcutHint } from "../lib/shortcuts";
-import { availableTools } from "../platform/available-tools";
-import type { Platform } from "../platform/capabilities";
-import { nativeOs } from "../platform/desktop-bridge";
-import { desktopBridge } from "../platform/native";
+import { railPageOrder, shortcutHint } from "../platform/shortcuts";
+import { availableTools } from "../api/available-tools";
+import type { Platform } from "../api/capabilities";
+import { nativeOs } from "../api/desktop-bridge";
+import { desktopBridge } from "../api/native";
 import styles from "./app-rail.module.scss";
 
 /** The rail pages this build shows. */

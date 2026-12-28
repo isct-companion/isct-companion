@@ -3,19 +3,19 @@ import styles from "./lms.module.scss";
 import { errorText } from "../../lib/error-text";
 import { downloadLimit } from "../../lib/course-file-policy";
 import { formatJst } from "../../lib/civil-date";
-import { ExamCards } from "../../components/exams/ExamCards";
+import { ExamCards } from "../exams/ExamCards";
 import { useResizeObserver } from "usehooks-ts";
 import type { CourseEntry } from "./course-entry";
 import { LmsHeader } from "./LmsHeader";
 import { LessonRail, SectionTabs } from "./LmsOutlineNav";
 import { LmsReader } from "./LmsReader";
 import { LmsSection } from "./LmsSection";
-import { useCourseView } from "./useCourseView";
+import { useCourseView } from "./use-course-view";
 import { ResizableWorkspace } from "../../components/ResizableWorkspace";
 import { Button, Paper } from "@mantine/core";
 import { SearchInput } from "../../components/ui";
 import { type OpenedContent } from "./reading-state";
-import { useCourseNotes } from "./useCourseNotes";
+import { useCourseNotes } from "./use-course-notes";
 import type { LinkedFolders } from "./RichContent";
 import { openedPost } from "./ForumActivity";
 import { FolderRow } from "./FolderRow";
@@ -29,17 +29,17 @@ import {
 } from "react";
 import type { Assignment, Course, Workspace } from "../../lib/model";
 import { t } from "../../i18n";
-import { detectPlatform } from "../../platform/capabilities";
+import { detectPlatform } from "../../api/capabilities";
 import { listsAsFolder } from "../../lib/file-types";
-import { withRecords } from "../../platform/records";
+import { withRecords } from "../../api/records";
 import { moveNote } from "./files";
 import {
   useOutlineReadingState,
   useOutlineReading,
   useOutlineEntrance,
   type Section,
-} from "./useOutlineReading";
-import { resourceFile, useLmsReader } from "./useLmsReader";
+} from "./use-outline-reading";
+import { resourceFile, useLmsReader } from "./use-lms-reader";
 import { LmsAssignmentCard } from "./LmsAssignmentCard";
 import {
   ClassDatePicker,
@@ -48,7 +48,7 @@ import {
   type EditLessons,
 } from "./LessonDates";
 import clsx from "clsx";
-import readerStyles from "../../components/files/reader.module.scss";
+import readerStyles from "../reader/reader.module.scss";
 
 const FilePopover = lazy(() =>
   import("./FilePreview").then((m) => ({ default: m.FilePopover })),
@@ -612,7 +612,7 @@ export function LmsWorkspaceBody({
   );
 }
 
-/** LmsWorkspace with the records it shows (`platform/records`). */
+/** LmsWorkspace with the records it shows (`api/records`). */
 export const LmsWorkspace = withRecords(
   [
     "assignments",

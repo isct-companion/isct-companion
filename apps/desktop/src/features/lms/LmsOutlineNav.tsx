@@ -2,7 +2,7 @@ import type { ComponentProps, RefObject } from "react";
 import { Tooltip, UnstyledButton } from "@mantine/core";
 import { ContextMenu } from "../../components/ui";
 import { t } from "../../i18n";
-import { ACTIVITIES, type Section } from "./useOutlineReading";
+import { ACTIVITIES, type Section } from "./use-outline-reading";
 import styles from "./lms.module.scss";
 import clsx from "clsx";
 

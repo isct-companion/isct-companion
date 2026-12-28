@@ -7,16 +7,16 @@ import {
 } from "react";
 import { TitleRow } from "../../components/TitleRow";
 import { ChevronLeft, Globe, Inbox, Library } from "lucide-react";
-import { KeptPage } from "../../app/KeptPage";
-import { PlaceButton } from "../../components/courses/PlaceButton";
+import { KeptPage } from "../../components/KeptPage";
+import { PlaceButton } from "../../features/courses/PlaceButton";
 import { Button, Menu, Loader } from "@mantine/core";
-import { useEntrance } from "../../components/use-entrance";
+import { useEntrance } from "../../hooks/use-entrance";
 import { confirmAction } from "../../components/confirm";
 import { ExternalLink } from "../../components/ExternalLink";
-import { desktopBridge } from "../../platform/native";
-import { notify } from "../../components/notifications/notify";
-import { errorCode } from "../../platform/native-error";
-import { useRecords } from "../../platform/records";
+import { desktopBridge } from "../../api/native";
+import { notify } from "../../stores/notifications";
+import { errorCode } from "../../api/native-error";
+import { useRecords } from "../../api/records";
 import { t } from "../../i18n";
 import type { TermId } from "../../lib/model";
 import type {
@@ -53,7 +53,7 @@ import {
 } from "./ExamList";
 import clsx from "clsx";
 import titleRow from "../../components/title-row.module.scss";
-import shell from "../../app/shell.module.scss";
+import frame from "../../components/page.module.scss";
 
 /** What the list column shows: the exams with their past papers, or one of
  * the two ScienceTokyoExam lists its foot leads to. */
@@ -466,7 +466,7 @@ export function Exams({
   };
   return (
     <section
-      className={clsx(shell.page, styles.pastExams)}
+      className={clsx(frame.page, styles.pastExams)}
       data-active={active || undefined}
     >
       <ExamChrome.Provider value={chrome}>

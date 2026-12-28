@@ -1,18 +1,18 @@
 import type { ReactNode } from "react";
 import { CalendarDays, Files, FileText, Globe } from "lucide-react";
-import { PlaceButton } from "../../components/courses/PlaceButton";
+import { PlaceButton } from "../courses/PlaceButton";
 import { TitleRow } from "../../components/TitleRow";
 import { Button, Loader, Tooltip } from "@mantine/core";
 import { t } from "../../i18n";
 import { shownDate } from "../../lib/civil-date";
 import type { Course, Workspace } from "../../lib/model";
-import { ageText } from "../../lib/sync-text";
+import { ageText } from "../sync/sync-text";
 import { LmsIcon } from "./LmsIcon";
-import { useSyncProgress } from "../../store/sync";
+import { useSyncProgress } from "../../stores/sync";
 import type { CourseEntry } from "./course-entry";
 import type { OpenedContent } from "./reading-state";
-import type { CourseView } from "./useCourseView";
-import type { useLmsReader } from "./useLmsReader";
+import type { CourseView } from "./use-course-view";
+import type { useLmsReader } from "./use-lms-reader";
 import styles from "./lms.module.scss";
 
 /** What Core reads for one course page. */

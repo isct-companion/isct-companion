@@ -75,7 +75,7 @@ disagree, slotledger wins. The notes below only say how the tokens are meant.
 ## Desktop workspaces
 
 The shared workspace treatment lives in
-`apps/desktop/src/components/files/_reader.scss`; `ResizableWorkspace` owns
+`apps/desktop/src/features/reader/_reader.scss`; `ResizableWorkspace` owns
 column sizing and local layout persistence. Web and course readers share
 `workspacePane`; readers head it with `workspaceToolPanel`, Web with its address toolbar.
 Keep the outer panel rounder than its controls, use one quiet border, and reserve the accent for interaction.

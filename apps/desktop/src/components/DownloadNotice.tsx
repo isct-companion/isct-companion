@@ -1,13 +1,13 @@
 import clsx from "clsx";
 import { useState, type HTMLAttributes } from "react";
-import { desktopBridge } from "../platform/native";
-import { notify } from "./notifications/notify";
+import { desktopBridge } from "../api/native";
+import { notify } from "../stores/notifications";
 import { t, type MessageKey } from "../i18n";
 import {
   nativeOs,
   type DownloadEvent,
   type SavedDownload,
-} from "../platform/desktop-bridge";
+} from "../api/desktop-bridge";
 
 import styles from "./download-notice.module.scss";
 import { Button, Paper } from "@mantine/core";

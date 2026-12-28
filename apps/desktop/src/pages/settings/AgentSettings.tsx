@@ -1,15 +1,15 @@
-import { errorCode, failureText } from "../../platform/native-error";
+import { errorCode, failureText } from "../../api/native-error";
 import { Server, ServerOff } from "lucide-react";
 import { useEffect, useState } from "react";
 import { t, type MessageKey } from "../../i18n";
 import type { Workspace } from "../../lib/model";
-import { desktopBridge } from "../../platform/native";
+import { desktopBridge } from "../../api/native";
 import type {
   AgentClient,
   AgentClientStatus,
   AgentConnection,
-} from "../../platform/desktop-bridge";
-import { useToolStatus } from "../../platform/use-tool-status";
+} from "../../api/desktop-bridge";
+import { useToolStatus } from "../../hooks/use-tool-status";
 import { errorText } from "../../lib/error-text";
 import { Button, EmptyState, Paper } from "@mantine/core";
 import {

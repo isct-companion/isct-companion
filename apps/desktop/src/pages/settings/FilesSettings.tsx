@@ -7,7 +7,7 @@ import type { Workspace } from "../../lib/model";
 import { Row, SettingsGroup, SettingsHeader } from "../../components/forms";
 import { CourseStorage } from "./CourseStorage";
 import { t } from "../../i18n";
-import { cleanWorkspaces } from "../../platform/course-storage";
+import { cleanWorkspaces } from "../../api/course-storage";
 import styles from "./settings.module.scss";
 
 export function FilesSettings({

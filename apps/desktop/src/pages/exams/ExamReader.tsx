@@ -6,13 +6,13 @@ import {
   Flag,
   SquareArrowOutUpRight,
 } from "lucide-react";
-import { desktopBridge } from "../../platform/native";
-import { notify } from "../../components/notifications/notify";
+import { desktopBridge } from "../../api/native";
+import { notify } from "../../stores/notifications";
 import { notifyDownload } from "../../components/DownloadNotice";
 import { Badge, Group } from "@mantine/core";
 import { ErrorBanner, IconButton } from "../../components/ui";
-import { FileView } from "../../components/files/FileView";
-import { ReaderPane, ReaderTools } from "../../components/files/ReaderPane";
+import { FileView } from "../../features/reader/FileView";
+import { ReaderPane, ReaderTools } from "../../features/reader/ReaderPane";
 import type {
   ExamChoices,
   ExamLocalDocument,
@@ -21,7 +21,7 @@ import { t } from "../../i18n";
 import { ReportDialog } from "./ExamDialogs";
 import { loadChoices, type Call } from "./ExamList";
 import clsx from "clsx";
-import styles from "../../components/files/reader.module.scss";
+import styles from "../../features/reader/reader.module.scss";
 
 /** The opened document in the shared LMS reader frame, with its own tools.
  * Every type Core accepts shows here; the system application is one of

@@ -1,4 +1,4 @@
-import { DueChip } from "../../components/DueChip";
+import { DueChip } from "../assignments/DueChip";
 import { Button, Badge, UnstyledButton } from "@mantine/core";
 import { formatJst } from "../../lib/civil-date";
 import { type OpenedContent } from "./reading-state";
@@ -7,7 +7,7 @@ import type { Assignment } from "../../lib/model";
 import { t } from "../../i18n";
 import { AssignmentWorkspaceFooter } from "./AssignmentWorkspaceCard";
 import { LmsIcon } from "./LmsIcon";
-import { type AssignmentDetail } from "../../platform/core-query";
+import { type AssignmentDetail } from "../../api/core-query";
 import styles from "./lms.module.scss";
 import clsx from "clsx";
 

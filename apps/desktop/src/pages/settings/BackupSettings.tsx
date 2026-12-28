@@ -1,18 +1,18 @@
 import type { CloudProvider } from "../../generated/persistence";
-import { failureText } from "../../platform/native-error";
+import { failureText } from "../../api/native-error";
 import { useEffect, useState } from "react";
 import { Button, FileButton, PasswordInput, Alert } from "@mantine/core";
 import {
   SavedPasswordInput,
   useSavedSecret,
-} from "../../components/saved-secret";
+} from "../../features/school-account/saved-secret";
 import { t, type MessageKey } from "../../i18n";
 import type { Workspace } from "../../lib/model";
 import { errorText } from "../../lib/error-text";
-import { desktopBridge } from "../../platform/native";
+import { desktopBridge } from "../../api/native";
 import { saveExportFile } from "../../platform/save-export";
-import { workspaceActions } from "../../store/workspace";
-import { resolveCapabilities } from "../../platform/capabilities";
+import { workspaceActions } from "../../stores/workspace";
+import { resolveCapabilities } from "../../api/capabilities";
 import { confirmAction } from "../../components/confirm";
 import {
   LinkRow,
@@ -26,7 +26,7 @@ import {
   type CredentialBackupState,
 } from "../../generated/persistence";
 import { formatDay } from "../../lib/civil-date";
-import { useCloudSync } from "./useCloudSync";
+import { useCloudSync } from "./use-cloud-sync";
 import styles from "./settings.module.scss";
 import forms from "../../components/forms.module.scss";
 

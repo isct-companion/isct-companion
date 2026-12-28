@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { desktopBridge } from "../../platform/native";
+import { desktopBridge } from "../../api/native";
 import { schoolWebExit } from "../../platform/school-web-exit";
 import type { SchoolSite, SchoolWebPage } from "../../generated/persistence";
 import { schoolWebBounds } from "../../platform/school-web-bounds";

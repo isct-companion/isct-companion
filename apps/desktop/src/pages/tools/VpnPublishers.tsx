@@ -3,7 +3,7 @@ import { useState, type FormEvent } from "react";
 import { t } from "../../i18n";
 import { ActionIcon, Button, Popover, TextInput } from "@mantine/core";
 import { RemovablePill } from "../../components/ui";
-import type { VpnStatus } from "../../platform/desktop-bridge";
+import type { VpnStatus } from "../../api/desktop-bridge";
 import styles from "./tools.module.scss";
 
 /**

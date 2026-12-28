@@ -2,18 +2,15 @@ import type { PrinterAccount } from "../../generated/persistence";
 import { Printer } from "lucide-react";
 import { useState } from "react";
 import { t, type MessageKey } from "../../i18n";
-import { desktopBridge } from "../../platform/native";
-import {
-  nativeOs,
-  type CampusPrinterStatus,
-} from "../../platform/desktop-bridge";
+import { desktopBridge } from "../../api/native";
+import { nativeOs, type CampusPrinterStatus } from "../../api/desktop-bridge";
 import { accountText } from "../../features/campus-print";
 import { Button } from "@mantine/core";
 import { InfoTip } from "../../components/ui";
 import { ToolCard } from "./ToolCard";
 import { errorText } from "../../lib/error-text";
-import { useToolStatus } from "../../platform/use-tool-status";
-import { useBriefFlag } from "../../components/use-brief-flag";
+import { useToolStatus } from "../../hooks/use-tool-status";
+import { useBriefFlag } from "../../hooks/use-brief-flag";
 
 /** What the last Add said, kept as data so it follows a language switch. */
 type Result =

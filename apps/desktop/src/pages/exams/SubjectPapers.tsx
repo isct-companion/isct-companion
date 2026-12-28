@@ -2,7 +2,7 @@ import { useState } from "react";
 import { FileText } from "lucide-react";
 import { Button } from "@mantine/core";
 import { ErrorBanner, FoldToggle, Skeleton } from "../../components/ui";
-import { notify } from "../../components/notifications/notify";
+import { notify } from "../../stores/notifications";
 import { t } from "../../i18n";
 import type {
   ExamChoices,

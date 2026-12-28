@@ -6,7 +6,7 @@ import { mount, type Mounted } from "./render";
 /**
  * Mounts the real application over a scripted host.
  *
- * `platform/native.ts` captures the bridge once, at first import, and only when
+ * `api/native.ts` captures the bridge once, at first import, and only when
  * `window.__TAURI_INTERNALS__` already exists. Every e2e suite therefore goes
  * through this helper: install the fake host, then import the shell. The bridge
  * keeps delegating to whichever fake is installed, so each suite gets a clean
@@ -35,7 +35,8 @@ export type MountedApp = Mounted & {
 let shell: Promise<typeof import("@app/app/App")> | undefined;
 let routerModule: Promise<typeof import("react-router")> | undefined;
 let pathsModule: Promise<typeof import("@app/app/routes")> | undefined;
-let guideModule: Promise<typeof import("@app/components/guide")> | undefined;
+let guideModule:
+  Promise<typeof import("@app/features/guide/guide")> | undefined;
 
 /**
  * Installs the scripted host and reloads the workspace store from it without
@@ -54,7 +55,7 @@ export async function installComponentHost(
 }
 
 async function reloadStore(): Promise<void> {
-  const { workspaceStore } = await import("@app/store/workspace");
+  const { workspaceStore } = await import("@app/stores/workspace");
   await workspaceStore.reload();
 }
 
@@ -66,7 +67,7 @@ export async function mountApp(
   shell ??= import("@app/app/App");
   routerModule ??= import("react-router");
   pathsModule ??= import("@app/app/routes");
-  guideModule ??= import("@app/components/guide");
+  guideModule ??= import("@app/features/guide/guide");
   const [
     { default: App, WorkspaceApp },
     { createHashRouter: buildRouter },

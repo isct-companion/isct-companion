@@ -8,7 +8,7 @@ import type {
   HandInView,
 } from "../../generated/persistence";
 import { confirmAction } from "../../components/confirm";
-import { useSubmissionGuard } from "../../components/use-submission-guard";
+import { useSubmissionGuard } from "../../hooks/use-submission-guard";
 import {
   Button,
   SegmentedControl,
@@ -17,7 +17,7 @@ import {
   Card,
 } from "@mantine/core";
 import { IconButton } from "../../components/ui";
-import { wallNow } from "../../platform/use-clock";
+import { wallNow } from "../../lib/clock";
 import { HandInDrop } from "./HandInDrop";
 import { FileTile, LmsIcon } from "./LmsIcon";
 import {

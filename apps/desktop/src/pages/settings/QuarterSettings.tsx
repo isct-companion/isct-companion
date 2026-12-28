@@ -7,7 +7,7 @@ import type { AcademicYearConfig } from "../../generated/persistence";
 import { formatDay } from "../../lib/civil-date";
 import { errorText } from "../../lib/error-text";
 import type { AcademicProfile, Workspace } from "../../lib/model";
-import type { AcademicYearCalendar } from "../../platform/core-query";
+import type { AcademicYearCalendar } from "../../api/core-query";
 import clsx from "clsx";
 import styles from "./settings.module.scss";
 import forms from "../../components/forms.module.scss";

@@ -12,7 +12,7 @@ import type { MatrixCaptureMetrics } from "@app/generated/persistence";
 import { english } from "@app/i18n";
 import { submissionLabel } from "@app/lib/academic";
 import type { Assignment } from "@app/lib/model";
-import { textLanguage } from "@app/components/files/TextDocument";
+import { textLanguage } from "@app/features/reader/TextDocument";
 import {
   gravityTarget,
   sectionAt,
@@ -24,12 +24,12 @@ import {
   normalizeMatrixText,
   prepareMatrixImage,
   recognizeMatrixImage,
-} from "@app/lib/matrix-ocr";
+} from "@app/platform/matrix-ocr";
 
 type FilesModule = typeof import("@app/features/lms/files");
 
 /**
- * `platform/native.ts` captures `getDesktopBridge()` when it is first imported, so
+ * `api/native.ts` captures `getDesktopBridge()` when it is first imported, so
  * the scripted host has to exist before a module that reaches it. Everything
  * above is bridge-free; this one is imported after `beforeAll` installs it.
  * The bridge delegates to whichever fake is installed at call time, so each

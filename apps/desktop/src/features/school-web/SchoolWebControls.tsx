@@ -13,8 +13,8 @@ import { chooseAction } from "../../components/confirm";
 import { Button, Group } from "@mantine/core";
 import { CoverPanel, IconButton } from "../../components/ui";
 import i18n, { t, type MessageKey } from "../../i18n";
-import { timedText } from "../../lib/sync-text";
-import { desktopBridge } from "../../platform/native";
+import { timedText } from "../sync/sync-text";
+import { desktopBridge } from "../../api/native";
 import type {
   SchoolAuthProfile,
   SchoolDownloadEvent,
@@ -25,7 +25,7 @@ import type {
   SchoolWebPage,
   SchoolWebProblem,
 } from "../../generated/persistence";
-import { type SchoolWebNotice } from "../../platform/desktop-bridge";
+import { type SchoolWebNotice } from "../../api/desktop-bridge";
 import styles from "./school-web.module.scss";
 
 /** Core's one-time notes about the page on screen. */

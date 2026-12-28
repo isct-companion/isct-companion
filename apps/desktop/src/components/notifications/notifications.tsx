@@ -1,44 +1,17 @@
 import { useHotkeys } from "@mantine/hooks";
 import { useEffect, useRef, useState } from "react";
-import { create } from "zustand";
 import { useTranslation } from "react-i18next";
 import { t } from "../../i18n";
 import { trackNativeModals, useSurfaceBlocked } from "../ui/modal-state";
 import { Button, CloseButton } from "@mantine/core";
+import {
+  closeNotice,
+  useNotices,
+  type Notice,
+} from "../../stores/notifications";
 import styles from "./notifications.module.scss";
 
-type Notice = {
-  id: string;
-  message: string;
-  action?: { label: string; run: () => void };
-  undo?: boolean;
-  /** An error is marked in the danger role; the shape stays the same. */
-  tone?: "error";
-  revision: number;
-};
-
 const DURATION = 4000;
-const useNotices = create<{ items: Notice[] }>(() => ({ items: [] }));
-let revision = 0;
-
-export const notifications = {
-  show(notice: Omit<Notice, "revision">) {
-    const entry = { ...notice, revision: ++revision };
-    useNotices.setState(({ items }) => ({
-      items: [...items.filter((item) => item.id !== entry.id), entry],
-    }));
-  },
-};
-
-function close(notice: Notice) {
-  const { items } = useNotices.getState();
-  if (!items.includes(notice)) return false;
-  useNotices.setState({ items: items.filter((item) => item !== notice) });
-  return true;
-}
-
-export const useUndoAvailable = () =>
-  useNotices(({ items }) => items.some((item) => item.undo));
 
 /** Keeps a single remaining-time countdown across hover/focus and modal/window
  * blocks, so Undo (and feedback) only consume time while visible and usable. */
@@ -58,7 +31,10 @@ function NoticeToast({
     }
     if (paused) return;
     const start = performance.now();
-    const timer = window.setTimeout(() => close(notice), remaining.current);
+    const timer = window.setTimeout(
+      () => closeNotice(notice),
+      remaining.current,
+    );
     return () => {
       window.clearTimeout(timer);
       remaining.current = Math.max(
@@ -77,7 +53,7 @@ function NoticeToast({
       onFocus={() => setPaused(true)}
       onBlur={() => setPaused(false)}
       onKeyDown={(event) => {
-        if (event.key === "Escape") close(notice);
+        if (event.key === "Escape") closeNotice(notice);
       }}
     >
       <span>{notice.message}</span>
@@ -87,7 +63,7 @@ function NoticeToast({
           variant="light"
           color={notice.tone === "error" ? "danger" : undefined}
           onClick={() => {
-            if (close(notice)) notice.action?.run();
+            if (closeNotice(notice)) notice.action?.run();
           }}
         >
           {notice.action.label}
@@ -95,7 +71,7 @@ function NoticeToast({
       )}
       <CloseButton
         aria-label={t("common.close")}
-        onClick={() => close(notice)}
+        onClick={() => closeNotice(notice)}
       />
     </div>
   );

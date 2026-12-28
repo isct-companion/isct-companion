@@ -1,5 +1,5 @@
 import { downloadLimit } from "../../lib/course-file-policy";
-import { ReaderPane } from "../../components/files/ReaderPane";
+import { ReaderPane } from "../reader/ReaderPane";
 import { type OpenedContent } from "./reading-state";
 import { RichContent, type LinkedFolders } from "./RichContent";
 import { lazy, Suspense, type ReactNode } from "react";
@@ -8,11 +8,11 @@ import { t } from "../../i18n";
 import { safeUrl } from "./content";
 import { formatTimestamp } from "../../lib/civil-date";
 import { OfficialLmsView } from "./OfficialLmsView";
-import { Syllabus } from "../../components/courses/Syllabus";
-import type { useLmsReader } from "./useLmsReader";
+import { Syllabus } from "../courses/Syllabus";
+import type { useLmsReader } from "./use-lms-reader";
 import styles from "./lms.module.scss";
 import clsx from "clsx";
-import readerStyles from "../../components/files/reader.module.scss";
+import readerStyles from "../reader/reader.module.scss";
 
 const FilePreview = lazy(() =>
   import("./FilePreview").then((m) => ({ default: m.FilePreview })),

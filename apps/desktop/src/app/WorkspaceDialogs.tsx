@@ -1,21 +1,21 @@
 import { useEffect, useRef, useState } from "react";
-import { dataNoticeDialog } from "../components/DataNotice";
-import { useWelcome, WelcomeSheet } from "../components/guide";
+import { dataNoticeDialog } from "../features/guide/DataNotice";
+import { useWelcome, WelcomeSheet } from "../features/guide/guide";
 import {
   ConfirmDialogs,
   useConfirmationPending,
   type NoticeDialog,
 } from "../components/confirm";
 import { classGroupDialog } from "../pages/courses/ClassGroupPicker";
-import { notify } from "../components/notifications/notify";
-import { useUndoAvailable } from "../components/notifications/notifications";
+import { notify } from "../stores/notifications";
+import { useUndoAvailable } from "../stores/notifications";
 import { useSurfaceBlocked } from "../components/ui/modal-state";
-import { useDesktopUpdates } from "./useDesktopUpdates";
-import { useSync } from "../store/sync";
-import { workspaceActions } from "../store/workspace";
-import { scheduleQuery } from "../platform/core-query";
+import { useDesktopUpdates } from "./use-desktop-updates";
+import { useSync } from "../stores/sync";
+import { workspaceActions } from "../stores/workspace";
+import { scheduleQuery } from "../api/core-query";
 import { tokyoDate } from "../lib/civil-date";
-import { wallNow } from "../platform/use-clock";
+import { wallNow } from "../lib/clock";
 import type { ClassGroupChoice, Workspace } from "../lib/model";
 
 export function WorkspaceDialogs({

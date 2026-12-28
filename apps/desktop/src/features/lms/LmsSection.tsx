@@ -11,13 +11,13 @@ import { FolderRow } from "./FolderRow";
 import { ForumActivity } from "./ForumActivity";
 import { FileTile, LmsIcon } from "./LmsIcon";
 import { RichContent, type LinkedFolders } from "./RichContent";
-import type { useCourseNotes } from "./useCourseNotes";
-import type { CourseView } from "./useCourseView";
-import { resourceFile, type useLmsReader } from "./useLmsReader";
-import type { Section } from "./useOutlineReading";
+import type { useCourseNotes } from "./use-course-notes";
+import type { CourseView } from "./use-course-view";
+import { resourceFile, type useLmsReader } from "./use-lms-reader";
+import type { Section } from "./use-outline-reading";
 import styles from "./lms.module.scss";
 import clsx from "clsx";
-import readerStyles from "../../components/files/reader.module.scss";
+import readerStyles from "../reader/reader.module.scss";
 
 type Reader = ReturnType<typeof useLmsReader>;
 

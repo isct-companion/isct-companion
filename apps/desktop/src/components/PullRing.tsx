@@ -1,6 +1,6 @@
 import { t } from "../i18n";
 import { RingProgress, Loader } from "@mantine/core";
-import type { PageProgress } from "../platform/sync";
+import type { PageProgress } from "../api/sync";
 
 /** A run's progress as a small determinate ring (0–100). */
 export function PullRing({

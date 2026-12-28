@@ -104,7 +104,7 @@ import {
 ```
 
 Import production code through the `@app` alias (`@app/lib/model`,
-`@app/platform/desktop-bridge`) so the suite's location stays independent of the
+`@app/api/desktop-bridge`) so the suite's location stays independent of the
 module's.
 
 ### `installFakeCore(options)`

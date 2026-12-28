@@ -4,7 +4,7 @@ import {
   AnnouncementBody,
   AnnouncementClose,
   AnnouncementIcon,
-} from "../../components/notifications/AnnouncementBanners";
+} from "../../features/announcements/AnnouncementBanners";
 import { UnstyledButton } from "@mantine/core";
 import { MoreToggle } from "../../components/ui";
 import type { AnnouncementView } from "../../generated/persistence";

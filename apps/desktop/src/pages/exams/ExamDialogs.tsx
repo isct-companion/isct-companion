@@ -1,6 +1,6 @@
 import { ChevronLeft, ChevronRight, Search, X } from "lucide-react";
 import { useEffect, useState } from "react";
-import { desktopBridge } from "../../platform/native";
+import { desktopBridge } from "../../api/native";
 import { errorText } from "../../lib/error-text";
 import {
   ActionIcon,

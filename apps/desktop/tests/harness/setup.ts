@@ -1,6 +1,6 @@
 import { afterEach, beforeEach } from "vitest";
 import { installDomGlobals, installWindowGlobals, resetDocument } from "./dom";
-import { resetQueries } from "@app/platform/query-client";
+import { resetQueries } from "@app/api/query-client";
 
 const scope = globalThis as unknown as Record<string, unknown>;
 

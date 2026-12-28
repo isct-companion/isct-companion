@@ -1,5 +1,5 @@
 import type { ProjectLink } from "../../generated/persistence";
-import { failureText } from "../../platform/native-error";
+import { failureText } from "../../api/native-error";
 import {
   GitBranch,
   Globe,
@@ -13,11 +13,11 @@ import { Button, Switch } from "@mantine/core";
 import { ErrorBanner, InfoTip } from "../../components/ui";
 import { ExternalCue } from "../../components/ExternalLink";
 import { openExternalUrl } from "../../platform/external-url";
-import { useResetGuide } from "../../components/guide";
-import { desktopBridge } from "../../platform/native";
+import { useResetGuide } from "../../features/guide/guide";
+import { desktopBridge } from "../../api/native";
 import { lastInstallText } from "../../lib/app-update-text";
-import { useAppUpdate } from "../../store/app-update";
-import { workspaceStore } from "../../store/workspace";
+import { useAppUpdate } from "../../stores/app-update";
+import { workspaceStore } from "../../stores/workspace";
 import type { Workspace } from "../../lib/model";
 import i18n, { t, type MessageKey } from "../../i18n";
 import { IconToy } from "./IconToy";
@@ -29,7 +29,7 @@ import {
 } from "./AboutSheets";
 import styles from "./about.module.scss";
 import forms from "../../components/forms.module.scss";
-import shell from "../../app/shell.module.scss";
+import frame from "../../components/page.module.scss";
 
 /** Opens one of the project's pages (Core keeps the addresses) in the
  * system browser. */
@@ -103,7 +103,7 @@ export function About({
         } MB`
       : "";
   return (
-    <div className={shell.page}>
+    <div className={frame.page}>
       <TitleRow nav />
       <div className={styles.aboutCanvas}>
         <div className={styles.aboutLayout}>

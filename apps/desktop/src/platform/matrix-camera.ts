@@ -1,5 +1,5 @@
 import { Channel } from "@tauri-apps/api/core";
-import { invoke, nativeError } from "./native-error";
+import { invoke, nativeError } from "../api/native-error";
 import type {
   MatrixCameraSnapshot,
   MatrixCaptureMetrics,

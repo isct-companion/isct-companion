@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { CalendarClock, ChevronDown, ChevronRight } from "lucide-react";
-import { QuarterSelect } from "../../components/courses/QuarterSelect";
-import { examConflictLabel } from "../../components/exams/ExamCards";
-import { useEntrance } from "../../components/use-entrance";
+import { QuarterSelect } from "../../features/courses/QuarterSelect";
+import { examConflictLabel } from "../../features/exams/ExamCards";
+import { useEntrance } from "../../hooks/use-entrance";
 import { Collapse, EmptyState, UnstyledButton } from "@mantine/core";
 import {
   ErrorBanner,
@@ -13,8 +13,8 @@ import {
 import { t } from "../../i18n";
 import { shownDate } from "../../lib/civil-date";
 import type { TermId } from "../../lib/model";
-import { useScheduleQuery } from "../../platform/core-query";
-import { useClock } from "../../platform/use-clock";
+import { useScheduleQuery } from "../../api/core-query";
+import { useClock } from "../../hooks/use-clock";
 import type { ExamView } from "../../generated/persistence";
 import { ExamDetails } from "./ExamDetails";
 import {
@@ -31,10 +31,10 @@ import {
   useSubjectSearch,
 } from "./exam-queries";
 // The list's rows and quarter are the ones Lectures draws.
-import courseRows from "../../components/courses/course-rows.module.scss";
+import courseRows from "../../features/courses/course-rows.module.scss";
 import clsx from "clsx";
 import styles from "./exams-page.module.scss";
-import assignmentGroups from "../../components/assignments/assignment-groups.module.scss";
+import assignmentGroups from "../../features/assignments/assignment-groups.module.scss";
 
 export type ExamEntry = { key: string; term: TermId; request: number };
 export type ExamCourseEntry = { courseId: string; key: string };

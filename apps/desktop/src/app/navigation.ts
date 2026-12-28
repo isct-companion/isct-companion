@@ -1,7 +1,7 @@
 import { useCallback } from "react";
 import { useNavigate, type NavigateOptions, type To } from "react-router";
 
-import { clearZoom } from "../components/timetable/course-zoom";
+import { clearZoom } from "../features/timetable/course-zoom";
 
 /**
  * Page changes switch at once and the new page enters by CSS

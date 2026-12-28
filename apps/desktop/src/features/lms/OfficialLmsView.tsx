@@ -5,7 +5,7 @@ import { IconButton } from "../../components/ui";
 import { Globe } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { schoolWebExit } from "../../platform/school-web-exit";
-import { desktopBridge } from "../../platform/native";
+import { desktopBridge } from "../../api/native";
 import { useAppModalOpen } from "../../components/ui/modal-state";
 import { ExternalCue, ExternalLink } from "../../components/ExternalLink";
 import { t } from "../../i18n";
@@ -19,10 +19,10 @@ import {
   useSchoolWebPage,
 } from "../school-web";
 import { LmsIcon } from "./LmsIcon";
-import { ReaderTools } from "../../components/files/ReaderPane";
+import { ReaderTools } from "../reader/ReaderPane";
 import styles from "./lms.module.scss";
 import clsx from "clsx";
-import readerStyles from "../../components/files/reader.module.scss";
+import readerStyles from "../reader/reader.module.scss";
 
 /** Each mounted reader presents the LMS view as a surface of its own. */
 let readers = 0;

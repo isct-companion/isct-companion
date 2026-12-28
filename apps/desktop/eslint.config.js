@@ -19,6 +19,28 @@ const parsedAs = (...plugins) => ({
   },
 });
 
+// The folders of src, lowest first: a file imports from its own layer and the
+// ones before it, never from a later one (docs/development.md).
+const layers = [
+  "lib",
+  "api",
+  "platform",
+  "stores",
+  "hooks",
+  "components",
+  "features",
+  "pages",
+  "app",
+];
+
+// Controls come from Mantine itself, in the theme's look. These three have a
+// version of ours that does more, so the plain one is a mistake.
+const ownVersions = {
+  name: "@mantine/core",
+  importNames: ["Modal", "Drawer", "Skeleton"],
+  message: "Import it from components/ui.",
+};
+
 export default defineConfig(
   globalIgnores(["dist", "src/generated"]),
   { files: ["**/*.ts"], languageOptions: parsedAs("typescript") },
@@ -32,24 +54,23 @@ export default defineConfig(
       "react-hooks/exhaustive-deps": "error",
     },
   },
-  {
-    // Controls come from Mantine itself, in the theme's look. These three
-    // have a version of ours that does more, so the plain one is a mistake.
-    files: ["src/**/*.{ts,tsx}"],
-    ignores: ["src/components/ui/**"],
+  ...layers.map((layer, depth) => ({
+    files: [`src/${layer}/**/*.{ts,tsx}`],
     rules: {
       "no-restricted-imports": [
         "error",
         {
-          paths: [
-            {
-              name: "@mantine/core",
-              importNames: ["Modal", "Drawer", "Skeleton"],
-              message: "Import it from components/ui.",
-            },
-          ],
+          paths: [ownVersions],
+          patterns: layers.slice(depth + 1).map((above) => ({
+            group: [`**/${above}/**`],
+            message: `src/${layer} sits under src/${above} and does not import from it.`,
+          })),
         },
       ],
     },
+  })),
+  {
+    files: ["src/components/ui/**/*.{ts,tsx}"],
+    rules: { "no-restricted-imports": "off" },
   },
 );

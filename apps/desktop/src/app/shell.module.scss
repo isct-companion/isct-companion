@@ -36,32 +36,14 @@
     background: var(--surface);
   }
 }
-/* A retained page's overlay layer (app/KeptPage.tsx) takes no space; its
-   popovers and modals position themselves against the viewport. */
-.pageLayerHost,
-.pageLayer {
-  display: contents;
-}
-/* A nested view's layer, hidden with its view (KeptPage). */
-.pageLayerHost[hidden] {
-  display: none;
-}
-.page {
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 0;
-}
-/* The page that takes over (app/KeptPage.tsx) enters: showing it again ends
+/* The page that takes over (components/KeptPage.tsx) enters: showing it again ends
    its `display: none`, which restarts the animation. Without a fill mode no
    transform stays on it. Reduced motion makes it a fade (styles.scss). */
 .workspaceMain[data-page-enters] > * {
   animation: global(pageIn) var(--motion-duration-slow)
     var(--motion-easing-emphasized);
 }
-/* Course zoom (components/timetable/course-zoom.ts): the clicked block or row
+/* Course zoom (features/timetable/course-zoom.ts): the clicked block or row
    and the course page's title share one name while paired, and the group
    morphs between them while the page around them changes. The rail, in the
    root, stays put. react-router also replays a zoom's transition on a later
@@ -100,10 +82,4 @@
   to {
     opacity: 0;
   }
-}
-/* A column below its title row: the part that scrolls. */
-.pageBody {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
 }

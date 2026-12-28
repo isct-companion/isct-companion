@@ -5,7 +5,7 @@ import { Modal } from "./ui";
 import { t } from "../i18n";
 import { useTranslation } from "react-i18next";
 import { useAutomaticDialogsHeld, useSurfaceBlocked } from "./ui/modal-state";
-import { useUndoAvailable } from "./notifications/notifications";
+import { useUndoAvailable } from "../stores/notifications";
 
 /** One button of a dialog; the last one is the primary action unless styled.
  * A subtle choice before it is a quiet way out, in gray. */

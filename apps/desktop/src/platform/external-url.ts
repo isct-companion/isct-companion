@@ -1,5 +1,5 @@
-import type { Platform } from "./capabilities";
-import { getDesktopBridge } from "./desktop-bridge";
+import type { Platform } from "../api/capabilities";
+import { getDesktopBridge } from "../api/desktop-bridge";
 
 /**
  * Opens a URL in the system browser. Inside the desktop app a plain

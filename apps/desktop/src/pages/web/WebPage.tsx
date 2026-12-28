@@ -31,20 +31,20 @@ import {
   SchoolWebPanel,
   useSchoolWebPage,
 } from "../../features/school-web";
-import { desktopBridge } from "../../platform/native";
+import { desktopBridge } from "../../api/native";
 import { siteName } from "../../lib/school-sites";
 import { schoolWebExit } from "../../platform/school-web-exit";
 import {
   dropSchoolWebRequest,
   requestedSchoolWeb,
 } from "../../platform/school-web-request";
-import { type Platform } from "../../platform/capabilities";
+import { type Platform } from "../../api/capabilities";
 import { errorText } from "../../lib/error-text";
 import { useAppModalOpen } from "../../components/ui/modal-state";
 import { TitleRow } from "../../components/TitleRow";
 import styles from "./web.module.scss";
 import clsx from "clsx";
-import shell from "../../app/shell.module.scss";
+import frame from "../../components/page.module.scss";
 
 const clamp = (value: number, minimum: number, maximum: number) =>
   Math.min(maximum, Math.max(minimum, value));
@@ -331,7 +331,7 @@ export function Web({
 
   const frameable = site !== "science-lms";
   return (
-    <div className={clsx(shell.page, styles.web, styles.servicesPage)}>
+    <div className={clsx(frame.page, styles.web, styles.servicesPage)}>
       <section className={styles.webWorkspace} aria-label={t(siteName[site])}>
         {/* The school sites are tabs in the window's top row, as a browser's
             are; the page below takes the whole width. */}

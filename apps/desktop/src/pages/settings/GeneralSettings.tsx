@@ -1,11 +1,11 @@
 import { t } from "../../i18n";
 import type { Workspace } from "../../lib/model";
-import type { resolveCapabilities } from "../../platform/capabilities";
-import { nativeOs } from "../../platform/desktop-bridge";
+import type { resolveCapabilities } from "../../api/capabilities";
+import { nativeOs } from "../../api/desktop-bridge";
 import {
   AppLanguageChoice,
   ContentLanguageChoice,
-} from "../../components/language-choices";
+} from "../../features/guide/language-choices";
 import {
   Choice,
   Row,

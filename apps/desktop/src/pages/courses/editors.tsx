@@ -7,7 +7,7 @@ import {
   type NewEventDraft,
 } from "../../generated/persistence";
 import { t, type MessageKey } from "../../i18n";
-import { scheduleQuery } from "../../platform/core-query";
+import { scheduleQuery } from "../../api/core-query";
 import {
   ActionIcon,
   Button,
@@ -24,7 +24,7 @@ import {
 } from "@mantine/core";
 import { Drawer, Modal } from "../../components/ui";
 import { confirmAction } from "../../components/confirm";
-import { useSubmissionGuard } from "../../components/use-submission-guard";
+import { useSubmissionGuard } from "../../hooks/use-submission-guard";
 import { useState, type FormEvent } from "react";
 import type {
   Course,
@@ -41,7 +41,7 @@ import type {
   CourseTimetableControl,
   TeachingPeriod,
 } from "../../generated/persistence";
-import { dayNames, dayShort } from "../../components/timetable/timetable";
+import { dayNames, dayShort } from "../../features/timetable/timetable";
 import styles from "./courses.module.scss";
 import clsx from "clsx";
 import forms from "../../components/forms.module.scss";

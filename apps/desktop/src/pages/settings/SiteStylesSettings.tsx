@@ -11,8 +11,8 @@ import {
 import { confirmAction } from "../../components/confirm";
 import { Row, SettingsHeader, Toggle } from "../../components/forms";
 import { siteName } from "../../lib/school-sites";
-import { useScheduleQuery } from "../../platform/core-query";
-import { desktopBridge } from "../../platform/native";
+import { useScheduleQuery } from "../../api/core-query";
+import { desktopBridge } from "../../api/native";
 import type {
   Preference,
   SiteStyle,

@@ -1,8 +1,11 @@
-import { workspaceActions } from "../../store/workspace";
-import { notify as appNotify } from "../../components/notifications/notify";
-import { refresh } from "../../platform/sync-intents";
-import { useSync } from "../../store/sync";
-import { datasetStatusText, dataStatusText } from "../../lib/sync-text";
+import { workspaceActions } from "../../stores/workspace";
+import { notify as appNotify } from "../../stores/notifications";
+import { refresh } from "../../api/sync-intents";
+import { useSync } from "../../stores/sync";
+import {
+  datasetStatusText,
+  dataStatusText,
+} from "../../features/sync/sync-text";
 import { t, type MessageKey } from "../../i18n";
 import type { Subscription, Workspace } from "../../lib/model";
 import { Button } from "@mantine/core";
@@ -13,7 +16,7 @@ import {
   Toggle,
 } from "../../components/forms";
 import { REFERENCE_KINDS } from "../../generated/persistence";
-import type { Platform } from "../../platform/capabilities";
+import type { Platform } from "../../api/capabilities";
 import { useSubscriptionViews } from "./subscription-status";
 import { ExternalCue, ExternalLink } from "../../components/ExternalLink";
 import styles from "./settings.module.scss";

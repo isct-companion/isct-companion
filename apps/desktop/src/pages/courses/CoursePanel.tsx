@@ -12,8 +12,8 @@ import {
 import { Button, CloseButton } from "@mantine/core";
 import type { ReactNode } from "react";
 import { useEventListener } from "usehooks-ts";
-import { examWhen } from "../../components/exams/ExamCards";
-import { dayShort } from "../../components/timetable/timetable";
+import { examWhen } from "../../features/exams/ExamCards";
+import { dayShort } from "../../features/timetable/timetable";
 import { t } from "../../i18n";
 import type { Course } from "../../lib/model";
 import { tokyoDate } from "../../lib/civil-date";
@@ -24,14 +24,14 @@ import type {
   CourseTimetableControl,
   FinderClash,
 } from "../../generated/persistence";
-import { notify } from "../../components/notifications/notify";
-import { useScheduleQuery } from "../../platform/core-query";
-import { useClock } from "../../platform/use-clock";
-import { workspaceActions } from "../../store/workspace";
+import { notify } from "../../stores/notifications";
+import { useScheduleQuery } from "../../api/core-query";
+import { useClock } from "../../hooks/use-clock";
+import { workspaceActions } from "../../stores/workspace";
 import { ClassGroupSwitch } from "./ClassGroupPicker";
-import { Syllabus } from "../../components/courses/Syllabus";
-import { PlaceButton } from "../../components/courses/PlaceButton";
-import courseHue from "../../components/courses/course-hue.module.scss";
+import { Syllabus } from "../../features/courses/Syllabus";
+import { PlaceButton } from "../../features/courses/PlaceButton";
+import courseHue from "../../features/courses/course-hue.module.scss";
 import styles from "./courses.module.scss";
 import clsx from "clsx";
 

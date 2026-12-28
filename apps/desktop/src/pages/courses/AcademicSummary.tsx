@@ -2,7 +2,7 @@ import { ChevronDown } from "lucide-react";
 import { Button, Paper, Popover, Text, VisuallyHidden } from "@mantine/core";
 import { useState } from "react";
 import { SyncRing, progressLabel } from "../../components/PullRing";
-import type { PageProgress } from "../../platform/sync";
+import type { PageProgress } from "../../api/sync";
 import i18n, { t, intlLocale, type MessageKey } from "../../i18n";
 import { formatTimestamp } from "../../lib/civil-date";
 import type { GpaSummary } from "../../lib/model";

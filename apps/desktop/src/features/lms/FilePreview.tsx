@@ -9,7 +9,7 @@ import {
   type CourseFile,
   type OpenPage,
 } from "./course-file";
-import { ReaderTools } from "../../components/files/ReaderPane";
+import { ReaderTools } from "../reader/ReaderPane";
 import {
   useEffect,
   useLayoutEffect,
@@ -18,8 +18,8 @@ import {
   type Ref,
 } from "react";
 import { assignRef } from "@mantine/hooks";
-import { notify } from "../../components/notifications/notify";
-import { nativeOs } from "../../platform/desktop-bridge";
+import { notify } from "../../stores/notifications";
+import { nativeOs } from "../../api/desktop-bridge";
 import { ExternalLink } from "../../components/ExternalLink";
 import { t, type MessageKey } from "../../i18n";
 import {
@@ -29,7 +29,7 @@ import {
   previewOf,
   type FileFamily,
 } from "../../lib/file-types";
-import { FileView } from "../../components/files/FileView";
+import { FileView } from "../reader/FileView";
 import { FileTile, LmsIcon, type IconName } from "./LmsIcon";
 import { openExternalUrl } from "../../platform/external-url";
 import {
@@ -43,7 +43,7 @@ import { Button, Popover, Group, UnstyledButton, Paper } from "@mantine/core";
 import { IconButton } from "../../components/ui";
 import styles from "./lms.module.scss";
 import clsx from "clsx";
-import readerStyles from "../../components/files/reader.module.scss";
+import readerStyles from "../reader/reader.module.scss";
 const revealLabel: MessageKey =
   nativeOs() === "macos" ? "web.showInFinder" : "web.showInFolder";
 // Only macOS and Windows have a system Copy and Share for a file (file_share.rs).

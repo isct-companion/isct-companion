@@ -38,7 +38,7 @@ import {
   press,
 } from "@tests/harness";
 import { paths } from "@app/app/routes";
-import { notify } from "@app/components/notifications/notify";
+import { notify } from "@app/stores/notifications";
 import i18n from "@app/i18n";
 import type { Workspace } from "@app/lib/model";
 import type { FinderAction, FinderPage } from "@app/generated/persistence";
@@ -67,15 +67,15 @@ const clashingCourse = courseFor(clashing);
  * them. A static import would run before any test and bind the browser-preview
  * service, which is exactly what `mountApp`'s ordering rule protects against.
  */
-let coreQuery: typeof import("@app/platform/core-query");
-let finderOwner: typeof import("@app/pages/courses/useFinder");
-let storeModule: typeof import("@app/store/workspace");
+let coreQuery: typeof import("@app/api/core-query");
+let finderOwner: typeof import("@app/pages/courses/use-finder");
+let storeModule: typeof import("@app/stores/workspace");
 
 beforeAll(async () => {
   installFakeCore({ workspace: workspaceFixture() });
-  coreQuery = await import("@app/platform/core-query");
-  finderOwner = await import("@app/pages/courses/useFinder");
-  storeModule = await import("@app/store/workspace");
+  coreQuery = await import("@app/api/core-query");
+  finderOwner = await import("@app/pages/courses/use-finder");
+  storeModule = await import("@app/stores/workspace");
   // Warm the shell's module graph too, so the first mounted test does not pay
   // the whole transform cost inside its own timeout.
   await Promise.all([

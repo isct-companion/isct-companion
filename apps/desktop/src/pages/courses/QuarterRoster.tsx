@@ -1,6 +1,6 @@
 import { Button, EmptyState, Badge, UnstyledButton } from "@mantine/core";
 import { CalendarDays } from "lucide-react";
-import { dayShort } from "../../components/timetable/timetable";
+import { dayShort } from "../../features/timetable/timetable";
 import type { CourseConflict } from "../../generated/persistence";
 import { t } from "../../i18n";
 import type { Course } from "../../lib/model";

@@ -5,20 +5,20 @@ import { UnstyledButton, Paper } from "@mantine/core";
 import { ErrorBanner, useReveal } from "../../components/ui";
 import { type PersonalEvent, type Workspace } from "../../lib/model";
 import { formatJst, tokyoDate } from "../../lib/civil-date";
-import { wallNow } from "../../platform/use-clock";
-import { AnnouncementBanners } from "../../components/notifications/AnnouncementBanners";
+import { wallNow } from "../../lib/clock";
+import { AnnouncementBanners } from "../../features/announcements/AnnouncementBanners";
 import type {
   AgendaDayKind,
   AnnouncementView,
 } from "../../generated/persistence";
-import type { ImportantDateView } from "../../platform/core-query";
+import type { ImportantDateView } from "../../api/core-query";
 import { useTodayAgenda } from "./use-today-agenda";
 import { TodayAgenda } from "./TodayAgenda";
 import { TodayAssignments } from "./TodayAssignments";
 import { TodayNotices } from "./TodayNotices";
 import styles from "./today.module.scss";
 import clsx from "clsx";
-import shell from "../../app/shell.module.scss";
+import frame from "../../components/page.module.scss";
 import titleRow from "../../components/title-row.module.scss";
 
 const teachingLabel = {
@@ -85,7 +85,7 @@ export function Today({
     agenda?.calendarNotice || (agenda ? t(teachingLabel[agenda.dayKind]) : "");
 
   return (
-    <div className={clsx(shell.page, styles.todayPage)} ref={page}>
+    <div className={clsx(frame.page, styles.todayPage)} ref={page}>
       <TitleRow nav className={styles.todayHeader}>
         <h1>
           {formatJst(viewDate, data.settings.locale, {

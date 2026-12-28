@@ -16,10 +16,10 @@ import {
   blockHalves,
   type Block,
   type BlockAction,
-} from "../../components/timetable/timetable";
-import { agendaColumns } from "../../components/timetable/workspace";
-import { useScheduleQuery } from "../../platform/core-query";
-import { useClock } from "../../platform/use-clock";
+} from "../../features/timetable/timetable";
+import { agendaColumns } from "../../features/timetable/workspace";
+import { useScheduleQuery } from "../../api/core-query";
+import { useClock } from "../../hooks/use-clock";
 import {
   addCivilDays,
   civilWeekday,
@@ -36,7 +36,7 @@ import { useTodayAgenda } from "./use-today-agenda";
 import { t } from "../../i18n";
 import styles from "./today.module.scss";
 import clsx from "clsx";
-import timetable from "../../components/timetable/timetable.module.scss";
+import timetable from "../../features/timetable/timetable.module.scss";
 
 /** Date navigation is independent of the quarter used for course planning. */
 export function CalendarView({

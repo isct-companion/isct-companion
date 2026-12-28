@@ -760,7 +760,7 @@ describe("a PDF in a retained reader", () => {
       };
     });
     await installComponentHost({ workspace: workspaceFixture() });
-    const { PdfDocument } = await import("@app/components/files/PdfDocument");
+    const { PdfDocument } = await import("@app/features/reader/PdfDocument");
     function RetainedPdf() {
       const [visible, setVisible] = useState(true);
       return (
@@ -847,7 +847,7 @@ describe("course links", () => {
   it("draws a picture, leaves its file card when it cannot load, and tries again after a sign-in", async () => {
     await installComponentHost({ workspace: workspaceFixture() });
     const { RichContent } = await import("@app/features/lms/RichContent");
-    const { schoolSessions } = await import("@app/platform/school-session");
+    const { schoolSessions } = await import("@app/api/school-session");
     let revision = 0;
     const session = (
       state: SchoolProfileSession["state"],

@@ -5,12 +5,12 @@ import { Button } from "@mantine/core";
 import { t } from "../../i18n";
 import { formatDay } from "../../lib/civil-date";
 import type { Workspace } from "../../lib/model";
-import type { resolveCapabilities } from "../../platform/capabilities";
-import { desktopBridge } from "../../platform/native";
-import { workspaceActions } from "../../store/workspace";
+import type { resolveCapabilities } from "../../api/capabilities";
+import { desktopBridge } from "../../api/native";
+import { workspaceActions } from "../../stores/workspace";
 import { providerName } from "./BackupSettings";
 import { RestoreDiff } from "./RestoreDiff";
-import { useCloudSync } from "./useCloudSync";
+import { useCloudSync } from "./use-cloud-sync";
 
 /** Core lists each restorable version once across all clouds, newest first. */
 export function CloudBackups({

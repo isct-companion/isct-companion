@@ -1,12 +1,12 @@
 import { errorText } from "../../lib/error-text";
-import { notify as appNotify } from "../../components/notifications/notify";
+import { notify as appNotify } from "../../stores/notifications";
 import {
   sessionDetails,
   retryWaitText,
   sessionText,
   signInReason,
   signInText,
-} from "../../lib/sync-text";
+} from "../../features/sync/sync-text";
 import { Camera, Eye, EyeOff, ImageUp, Undo2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -24,17 +24,17 @@ import {
   SavedPasswordInput,
   SecretCopyButton,
   useSavedSecret,
-} from "../../components/saved-secret";
-import { OtpSetupInput } from "../../components/OtpSetupInput";
-import { MatrixCamera } from "../../components/MatrixCamera";
+} from "../../features/school-account/saved-secret";
+import { OtpSetupInput } from "../../features/school-account/OtpSetupInput";
+import { MatrixCamera } from "../../features/school-account/MatrixCamera";
 import { useHoldAutomaticDialogs } from "../../components/ui/modal-state";
 import { confirmAction } from "../../components/confirm";
 import i18n, { t, type MessageKey } from "../../i18n";
 
-import { SyncPrompt } from "../../components/guide";
-import { nativeOs } from "../../platform/desktop-bridge";
-import { desktopBridge } from "../../platform/native";
-import { errorCode } from "../../platform/native-error";
+import { SyncPrompt } from "../../features/guide/guide";
+import { nativeOs } from "../../api/desktop-bridge";
+import { desktopBridge } from "../../api/native";
+import { errorCode } from "../../api/native-error";
 import {
   MATRIX_COLUMNS,
   MATRIX_ROWS,
@@ -42,7 +42,7 @@ import {
   normalizeMatrixText,
   parseMatrixText,
   recognizeMatrixImage,
-} from "../../lib/matrix-ocr";
+} from "../../platform/matrix-ocr";
 import type {
   MatrixConfidence,
   SchoolAuthProfile,
@@ -53,10 +53,7 @@ import type {
   SchoolSite,
 } from "../../generated/persistence";
 
-import {
-  schoolSessions,
-  useSchoolSession,
-} from "../../platform/school-session";
+import { schoolSessions, useSchoolSession } from "../../api/school-session";
 import styles from "./settings.module.scss";
 import clsx from "clsx";
 import forms from "../../components/forms.module.scss";

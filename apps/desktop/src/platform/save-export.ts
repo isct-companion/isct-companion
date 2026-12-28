@@ -1,4 +1,4 @@
-import { desktopBridge } from "./native";
+import { desktopBridge } from "../api/native";
 import { t } from "../i18n";
 import { errorText } from "../lib/error-text";
 

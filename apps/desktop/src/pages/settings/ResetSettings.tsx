@@ -1,15 +1,15 @@
 import type { ResetReport, ResetScope } from "../../generated/persistence";
 import { Button, Checkbox, Radio, Stack, Alert } from "@mantine/core";
-import { invoke } from "../../platform/native-error";
+import { invoke } from "../../api/native-error";
 import { useEffect, useState } from "react";
 import { intlLocale, t, type MessageKey } from "../../i18n";
 import { errorText } from "../../lib/error-text";
-import { desktopBridge } from "../../platform/native";
-import type { resolveCapabilities } from "../../platform/capabilities";
-import { workspaceActions } from "../../store/workspace";
+import { desktopBridge } from "../../api/native";
+import type { resolveCapabilities } from "../../api/capabilities";
+import { workspaceActions } from "../../stores/workspace";
 import { Row, SettingsGroup } from "../../components/forms";
 import { confirmAction } from "../../components/confirm";
-import { useCloudSync } from "./useCloudSync";
+import { useCloudSync } from "./use-cloud-sync";
 import styles from "../../components/forms.module.scss";
 
 type Kind = ResetScope["kind"];

@@ -13,8 +13,8 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import type { Section } from "../../lib/route-contract";
-import type { Platform } from "../../platform/capabilities";
-import { nativeOs } from "../../platform/desktop-bridge";
+import type { Platform } from "../../api/capabilities";
+import { nativeOs } from "../../api/desktop-bridge";
 import type { MessageKey } from "../../i18n";
 
 /**
@@ -416,3 +416,35 @@ export const SETTING_ENTRIES: SettingEntry[] = [
     terms: "logs activity debug developer ログ 開発者 日志 开发者",
   },
 ];
+
+const sections = new Set<string>([
+  "general",
+  "accounts",
+  "study",
+  "notifications",
+  "calendar",
+  "class-times",
+  "appearance",
+  "files",
+  "backup",
+  "cloud-backups",
+  "sources",
+  "agent",
+  "extensions",
+  "diagnostics",
+]);
+export function isSection(value: string | undefined): value is Section {
+  return value !== undefined && sections.has(value);
+}
+export function settingsSection(
+  value: string | undefined,
+  context: SectionContext,
+): Section {
+  if (
+    isSection(value) &&
+    sectionSupported(value, context) &&
+    visibleSections(context).some((item) => item.id === sectionParent(value))
+  )
+    return value;
+  return "general";
+}

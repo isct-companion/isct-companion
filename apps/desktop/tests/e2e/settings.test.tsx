@@ -31,7 +31,7 @@ import type {
 } from "@app/generated/persistence";
 import type { StudyEnrollment, Workspace } from "@app/lib/model";
 import { paths } from "@app/app/routes";
-import { schoolSessions } from "@app/platform/school-session";
+import { schoolSessions } from "@app/api/school-session";
 
 /**
  * The settings pages through the real shell: school accounts and the Matrix
@@ -51,7 +51,7 @@ import { schoolSessions } from "@app/platform/school-session";
  * Matrix OCR is not driven here: recognition on real card photos is tool-matrix's
  * (the MATRIX_PHOTO test) and the camera and photo flows are OCR-CAMPUS-CARD.
  *
- * `mountApp` must stay the first thing that imports the shell: `platform/native.ts`
+ * `mountApp` must stay the first thing that imports the shell: `api/native.ts`
  * captures its bridge at first import.
  */
 

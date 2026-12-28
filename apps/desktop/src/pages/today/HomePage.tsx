@@ -1,14 +1,14 @@
 import type { ComponentProps } from "react";
 import { ResizableWorkspace } from "../../components/ResizableWorkspace";
-import { notify } from "../../components/notifications/notify";
+import { notify } from "../../stores/notifications";
 import { Button } from "@mantine/core";
 import type { CourseEntry } from "../../features/lms";
 import { t, type MessageKey } from "../../i18n";
 import type { WorkspaceIntent } from "../../lib/workspace-intents";
 import { tokyoDate } from "../../lib/civil-date";
-import { wallNow } from "../../platform/use-clock";
-import { courseEditors } from "../../store/course-editors";
-import { workspaceActions } from "../../store/workspace";
+import { wallNow } from "../../lib/clock";
+import { courseEditors } from "../../stores/course-editors";
+import { workspaceActions } from "../../stores/workspace";
 import { CalendarView } from "./CalendarView";
 import { Today } from "./TodayPage";
 import { TodayRecent } from "./TodayRecent";

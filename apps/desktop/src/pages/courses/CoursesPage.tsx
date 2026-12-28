@@ -1,5 +1,5 @@
-import { primaryModifierName } from "../../lib/shortcuts";
-import { nativeOs } from "../../platform/desktop-bridge";
+import { primaryModifierName } from "../../platform/shortcuts";
+import { nativeOs } from "../../api/desktop-bridge";
 import { TitleRow } from "../../components/TitleRow";
 import { ResizableWorkspace } from "../../components/ResizableWorkspace";
 import { t } from "../../i18n";
@@ -12,34 +12,31 @@ import {
   useEventCallback,
 } from "usehooks-ts";
 
-import {
-  WeekTimetable,
-  type Block,
-} from "../../components/timetable/timetable";
+import { WeekTimetable, type Block } from "../../features/timetable/timetable";
 
 import type { PersonalEvent, TermId, Workspace } from "../../lib/model";
-import type { EventSlot } from "../../store/course-editors";
+import type { EventSlot } from "../../stores/course-editors";
 
-import { planningColumns } from "../../components/timetable/workspace";
+import { planningColumns } from "../../features/timetable/workspace";
 import { tokyoDate } from "../../lib/civil-date";
 import { YearQuarterPicker } from "./YearQuarterPicker";
 import { RefreshCw } from "lucide-react";
 import { TimetableMenu } from "./TimetableMenu";
 import { SyncRing, progressLabel } from "../../components/PullRing";
-import type { PageProgress } from "../../platform/sync";
+import type { PageProgress } from "../../api/sync";
 import type { WorkspaceIntent } from "../../lib/workspace-intents";
 import {
   useScheduleQueries,
   type PlanningWeek,
   type WorkspaceOverview,
-} from "../../platform/core-query";
-import { useClock } from "../../platform/use-clock";
+} from "../../api/core-query";
+import { useClock } from "../../hooks/use-clock";
 import { confirmAction } from "../../components/confirm";
-import { withRecords } from "../../platform/records";
+import { withRecords } from "../../api/records";
 import styles from "./courses.module.scss";
 import clsx from "clsx";
-import shell from "../../app/shell.module.scss";
-import timetableStyles from "../../components/timetable/timetable.module.scss";
+import frame from "../../components/page.module.scss";
+import timetableStyles from "../../features/timetable/timetable.module.scss";
 
 /**
  * Timetable on the left; on the right the quarter's courses, or a syllabus
@@ -169,7 +166,7 @@ function CoursesBody({
     }
   };
   return (
-    <div className={shell.page}>
+    <div className={frame.page}>
       <TitleRow nav>
         <h1 title={t("courses.planCoursesForThisQuarter")}>
           {t("common.timetable")}
@@ -367,7 +364,7 @@ function CoursesBody({
   );
 }
 
-/** Courses with the records it shows (`platform/records`). */
+/** Courses with the records it shows (`api/records`). */
 export const Courses = withRecords(
   [
     "assignments",
