@@ -89,7 +89,6 @@ const sections = new Set<string>([
   "notifications",
   "calendar",
   "class-times",
-  "automation",
   "appearance",
   "files",
   "backup",

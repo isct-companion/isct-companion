@@ -201,7 +201,6 @@ export type NativeCapabilitySnapshot = {
   schoolWeb: boolean;
   notifications: boolean;
   notificationUnavailableReason?: MessageKey | null;
-  backgroundSchedule: boolean;
   cloudSync: boolean;
 };
 /** The local MCP server: no listener or token while agent access is off. */
@@ -306,7 +305,6 @@ export interface DesktopBridge
   requestNotificationPermission(): Promise<NotificationPermission>;
   getNotificationPermission(): Promise<NotificationPermission>;
   openNotificationSettings(): Promise<void>;
-  runScheduledTask(id: string): Promise<string>;
   onWorkspaceChanged(
     callback: (event: WorkspaceChangedEvent) => void,
   ): Promise<() => void>;
@@ -421,7 +419,6 @@ export function createTauriDesktopBridge(
     },
     openNotificationSettings: () =>
       invokeCommand<void>("open_notification_settings"),
-    runScheduledTask: (id) => invokeCommand("run_scheduled_task", { id }),
     onWorkspaceChanged: async (callback) => {
       const unlisten = await listen<unknown>("workspace-changed", (event) => {
         if (!event || typeof event !== "object") return;

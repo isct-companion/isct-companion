@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import type { Workspace } from "../lib/model";
-import type { CapabilityRuntime } from "../platform/capabilities";
 import type { NativeCapabilitySnapshot } from "../platform/desktop-bridge";
 import { workspaceActions, workspaceStore } from "../store/workspace";
-import { fetchRecords, useRecords } from "../platform/records";
+import { fetchRecords } from "../platform/records";
 import { desktopBridge } from "../platform/native";
 import { notify } from "../components/notifications/notify";
 
@@ -11,8 +10,6 @@ import { notify } from "../components/notifications/notify";
 const FINDER_DELAY_MS = 1500;
 
 export function useWorkspaceRuntime(sourceData: Workspace | undefined) {
-  const [schedulerState, setSchedulerState] =
-    useState<CapabilityRuntime["background"]["scheduler"]>("off");
   const [nativeCapabilities, setNativeCapabilities] =
     useState<NativeCapabilitySnapshot>();
   const [nativeCapabilitiesReady, setNativeCapabilitiesReady] = useState(false);
@@ -62,16 +59,9 @@ export function useWorkspaceRuntime(sourceData: Workspace | undefined) {
     };
   }, [sourceData?.deviceId, nativeCapabilities?.notifications]);
 
-  const tasks = useRecords(
-    ["scheduledTasks"],
-    Boolean(sourceData),
-  )?.scheduledTasks;
   useEffect(() => {
-    setSchedulerState(tasks?.some((task) => task.enabled) ? "active" : "off");
-  }, [tasks]);
-  useEffect(() => {
-    // Preview has no runtime; all task admission and timing belong to Core.
-    if (!sourceData || !desktopBridge?.runScheduledTask) return;
+    // Preview has no runtime.
+    if (!sourceData || !desktopBridge) return;
     let cancelled = false;
     let dispose: (() => void) | undefined;
     void desktopBridge
@@ -108,5 +98,5 @@ export function useWorkspaceRuntime(sourceData: Workspace | undefined) {
       FINDER_DELAY_MS,
     );
   }, [Boolean(sourceData)]);
-  return { schedulerState, nativeCapabilities, nativeCapabilitiesReady };
+  return { nativeCapabilities, nativeCapabilitiesReady };
 }

@@ -6,7 +6,6 @@ import { Fragment, useEffect, useMemo, useState } from "react";
 import { english, t, type MessageKey } from "../../i18n";
 import type {
   AcademicProfile,
-  ScheduledTask,
   StudyEnrollment,
   Workspace,
 } from "../../lib/model";
@@ -24,7 +23,6 @@ import { AcademicCalendarSettings } from "./AcademicCalendarSettings";
 import { AgentSettings } from "./AgentSettings";
 import { AppearanceSettings } from "./AppearanceSettings";
 import { GeneralSettings } from "./GeneralSettings";
-import { AutomationSettings } from "./AutomationSettings";
 import { ClassTimesSettings } from "./ClassTimesSettings";
 import { BackupSettings } from "./BackupSettings";
 import { CloudBackups } from "./CloudBackups";
@@ -96,7 +94,6 @@ function SettingsBody({
   setSection,
   notify,
   showLoginPage,
-  runScheduledTask,
   refreshReferences,
   capabilitiesReady = true,
 }: {
@@ -119,7 +116,6 @@ function SettingsBody({
     site: SchoolSite,
     options?: { unsigned: true } | { otpUsername: string },
   ) => void;
-  runScheduledTask?: (task: ScheduledTask) => Promise<string>;
   /** Whether reference data can be checked now (the desktop app). */
   refreshReferences?: boolean;
   capabilitiesReady?: boolean;
@@ -268,19 +264,12 @@ function SettingsBody({
         notify={notify}
         back={() => open("backup")}
       />
-    ) : current === "sources" || current === "automation" ? (
+    ) : current === "sources" ? (
       <DataUpdatesSettings
         data={data}
         update={update}
         platform={platform}
         refreshReferences={refreshReferences}
-        tasks={
-          <AutomationSettings
-            data={data}
-            mutate={mutate}
-            runScheduledTask={runScheduledTask}
-          />
-        }
       />
     ) : current === "agent" ? (
       <AgentSettings data={data} update={update} notify={notify} />
@@ -376,7 +365,6 @@ export const Settings = withRecords(
   [
     "academicProfile",
     "exceptions",
-    "scheduledTasks",
     "subscriptions",
     "intensiveSchedules",
     "importStatus",

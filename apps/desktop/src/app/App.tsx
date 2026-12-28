@@ -132,7 +132,7 @@ export function WorkspaceApp() {
   } | null>(null);
   const sync = useSync();
   useCoreLifecycle();
-  const { schedulerState, nativeCapabilities, nativeCapabilitiesReady } =
+  const { nativeCapabilities, nativeCapabilitiesReady } =
     useWorkspaceRuntime(sourceData);
   const languageReady = useAppearance(data);
   useEffect(() => {
@@ -200,7 +200,6 @@ export function WorkspaceApp() {
     data.settings.notifications.localPermission,
     {
       native: nativeCapabilities,
-      background: { scheduler: schedulerState },
       noBackendPush: true,
     },
   );
@@ -366,14 +365,6 @@ export function WorkspaceApp() {
         void navigate(paths.settings(next), { replace: true })
       }
       notify={notify.info}
-      runScheduledTask={
-        desktopBridge?.runScheduledTask
-          ? async (task) => {
-              // The run's record arrives as a `scheduler` change.
-              return desktopBridge!.runScheduledTask(task.id);
-            }
-          : undefined
-      }
       refreshReferences={syncAvailable()}
       showLoginPage={(site, options) => {
         sessionStorage.setItem("isct-companion-active-school-site", site);

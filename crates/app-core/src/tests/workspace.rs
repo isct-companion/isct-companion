@@ -1274,25 +1274,18 @@ fn subscription_toggle_is_one_checked_intent() {
     assert!(matches!(error, DataError::InvalidInput(_)));
 }
 
-/// A task of the person's own; a new store has none.
-fn add_export_task(service: &WorkspaceService) {
-    service
-        .store
-        .put_user_record(
-            "scheduled_tasks",
-            json!({"id":"backup","name":"Backup","action":"export",
-                "schedule":"RRULE:FREQ=DAILY;BYHOUR=3;BYMINUTE=0","enabled":true}),
-        )
-        .unwrap();
-}
-
 #[test]
-fn background_ingest_and_bookkeeping_do_not_conflict_with_user_edits() {
+fn a_background_ingest_does_not_conflict_with_a_user_edit() {
     let service = service("ingest-revision");
-    add_export_task(&service);
-    let before = service.read_back().unwrap();
-    // A school ingest and a scheduler run land between the person's
-    // snapshot and their edit.
+    let save = |editing: Option<EditedRow>, title: &str| {
+        service.apply(WorkspaceIntent::SaveEvent {
+            draft: json!({"title":title,"room":"","days":[1],"startTime":"10:00","endTime":"11:00"}),
+            term_id: "2026-3Q".into(),
+            editing,
+        })
+    };
+    let before = save(None, "Opened").unwrap();
+    // A school ingest lands between the person's snapshot and their edit.
     service
         .store
         .catalog_upsert_offerings(&[json!({
@@ -1304,37 +1297,12 @@ fn background_ingest_and_bookkeeping_do_not_conflict_with_user_edits() {
             "syllabusUrl":"https://example.invalid/202600009", "fetchedAt":{}
         })])
         .unwrap();
-    let mut task = service.store.user_rows("scheduled_tasks").unwrap()[0].clone();
-    let rev = task["rev"].as_u64();
-    task["lastRunAt"] = json!("2026-10-14T00:00:00Z");
-    task["lastResult"] = json!("Done");
-    service
-        .store
-        .put_user_record_checked(
-            "scheduled_tasks",
-            task,
-            store::WorkspaceChangeSource::UserIntent,
-            rev,
-        )
-        .unwrap();
     let ingested = service.read_back().unwrap();
     assert!(ingested.seq > before.seq);
 
-    let stale_task = &before.workspace["scheduledTasks"][0];
-    let toggled = service
-        .apply(WorkspaceIntent::SetScheduledTaskEnabled {
-            task_id: stale_task["id"].as_str().unwrap().to_owned(),
-            enabled: !stale_task["enabled"].as_bool().unwrap(),
-        })
-        .unwrap();
-    let saved = toggled.workspace["scheduledTasks"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|task| task["id"] == stale_task["id"])
-        .unwrap();
-    assert_eq!(saved["enabled"], !stale_task["enabled"].as_bool().unwrap());
-    assert_eq!(saved["lastResult"], "Done");
+    let opened = EditedRow::current(&before.workspace["events"][0]).unwrap();
+    let saved = save(Some(opened), "Edited").unwrap();
+    assert_eq!(saved.workspace["events"][0]["title"], "Edited");
 }
 
 #[test]

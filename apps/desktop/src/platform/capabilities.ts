@@ -10,11 +10,7 @@ export type CapabilityState = {
   reason: MessageKey;
 };
 export type CapabilityId =
-  | "local-notifications"
-  | "remote-push"
-  | "cloud-sync"
-  | "background-sync"
-  | "site-customization";
+  "local-notifications" | "remote-push" | "cloud-sync" | "site-customization";
 export type Platform = "native-desktop" | "browser-preview";
 export type CapabilityRuntime = {
   native?: {
@@ -22,10 +18,8 @@ export type CapabilityRuntime = {
     schoolWeb: boolean;
     notifications: boolean;
     notificationUnavailableReason?: MessageKey | null;
-    backgroundSchedule: boolean;
     cloudSync: boolean;
   };
-  background: { scheduler: "active" | "off" | "failed" };
   noBackendPush: true;
 };
 export function detectPlatform(): Platform {
@@ -48,7 +42,6 @@ export function resolveCapabilities(
     : Notification.permission,
   runtime?: CapabilityRuntime,
 ): Record<CapabilityId, CapabilityState> {
-  const scheduler = runtime?.background.scheduler ?? "off";
   const native = runtime?.native;
   const nativeAvailable = (
     key: keyof NonNullable<CapabilityRuntime["native"]>,
@@ -99,31 +92,6 @@ export function resolveCapabilities(
         ? "capabilities.oauthSetupIsPresentSign"
         : "capabilities.addYourOwnGoogleOr",
     },
-    "background-sync":
-      platform === "native-desktop" && nativeAvailable("backgroundSchedule")
-        ? {
-            support: "supported",
-            readiness:
-              scheduler === "active"
-                ? "ready"
-                : scheduler === "failed"
-                  ? "temporarily-unavailable"
-                  : "needs-configuration",
-            reason:
-              scheduler === "active"
-                ? "capabilities.aDesktopScheduleIsActive"
-                : scheduler === "failed"
-                  ? "capabilities.theConfiguredDesktopScheduleIs"
-                  : "capabilities.turnOnATaskIn",
-          }
-        : {
-            support: platform === "native-desktop" ? "unknown" : "unsupported",
-            readiness: "temporarily-unavailable",
-            reason:
-              platform === "native-desktop"
-                ? "capabilities.theNativeSchedulerHasNot"
-                : "capabilities.mobileLaunchAndManualRefresh",
-          },
     "site-customization":
       platform === "native-desktop" && nativeAvailable("schoolWeb")
         ? {

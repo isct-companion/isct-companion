@@ -453,7 +453,6 @@ pub fn run() {
             commands::read_models::prepare_finder,
             commands::read_models::course_syllabus,
             commands::workspace::commit,
-            commands::workspace::run_scheduled_task,
             commands::reset::reset,
             commands::reset::reset_preview,
             commands::backup::export_backup,

@@ -531,10 +531,8 @@ const runtime = (
     schoolImport: true,
     schoolWeb: true,
     notifications: true,
-    backgroundSchedule: true,
     cloudSync: true,
   },
-  background: { scheduler: "off" },
   noBackendPush: true,
   ...overrides,
 });

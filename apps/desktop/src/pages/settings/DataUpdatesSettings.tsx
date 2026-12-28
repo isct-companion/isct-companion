@@ -1,6 +1,5 @@
 import { workspaceActions } from "../../store/workspace";
 import { notify as appNotify } from "../../components/notifications/notify";
-import { type ReactNode } from "react";
 import { refresh } from "../../platform/sync-intents";
 import { useSync } from "../../store/sync";
 import { datasetStatusText, dataStatusText } from "../../lib/sync-text";
@@ -43,11 +42,8 @@ export function DataUpdatesSettings({
   update,
   platform,
   refreshReferences,
-  tasks,
 }: {
   data: Workspace;
-  /** The scheduled tasks, which keep this data and school records fresh. */
-  tasks?: ReactNode;
   /** Device preferences. */
   update: Update;
   platform: Platform;
@@ -88,7 +84,6 @@ export function DataUpdatesSettings({
           )
         }
       />
-      {tasks}
       <SettingsGroup
         title="settings.dataUpdates.officialData"
         description={

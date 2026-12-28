@@ -14,7 +14,6 @@ export type Section =
   | "notifications"
   | "calendar"
   | "class-times"
-  | "automation"
   | "appearance"
   | "files"
   | "backup"

@@ -84,23 +84,6 @@ pub(super) fn save_calendar_exception(
     .map(|_| ())
 }
 
-/// Turns a scheduled task on or off; its definition and run record stay as
-/// stored.
-pub(super) fn set_scheduled_task_enabled(
-    write: &WorkspaceWrite<'_, '_>,
-    current: &Value,
-    task_id: &str,
-    enabled: bool,
-) -> Result<(), DataError> {
-    let task = visible_row(current, "scheduledTasks", task_id)
-        .ok_or_else(|| DataError::conflict("scheduled task no longer exists"))?;
-    let mut updated = task.clone();
-    object_mut(&mut updated, "scheduled task")?.insert("enabled".into(), Value::Bool(enabled));
-    write
-        .put("scheduled_tasks", updated, revision(task))
-        .map(|_| ())
-}
-
 pub(super) fn set_subscription(
     write: &WorkspaceWrite<'_, '_>,
     current: &Value,

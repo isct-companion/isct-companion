@@ -941,7 +941,6 @@ const NOT_TOOLS: &[(&str, &[&str])] = &[
             "commit.add-term",
             "commit.remove-term",
             "commit.set-subscription",
-            "commit.set-scheduled-task-enabled",
             "commit.set-class-group",
             "commit.mark-timetable-reviewed",
             "commit.mark-recent-seen",

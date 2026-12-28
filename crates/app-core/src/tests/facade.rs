@@ -10,12 +10,10 @@ use app_jobs::{
     cloud::{
         self, CloudFuture, CloudProvider, CloudSync, CloudSyncError, CloudTransport, CloudVersion,
     },
-    exports::ScheduledExporter,
     reminders::NotificationSinkError,
     school::Hint,
 };
 use app_local::{
-    backup::BackupError,
     ingest::lms,
     store::{self, sync_state, WorkspaceChangeSource},
 };
@@ -36,13 +34,6 @@ use std::time::Duration;
 struct NoopEvents;
 impl EventSink for NoopEvents {
     fn emit(&self, _event: crate::events::CoreEvent) -> Result<(), EventError> {
-        Ok(())
-    }
-}
-
-struct NoopExporter;
-impl ScheduledExporter for NoopExporter {
-    fn export(&self) -> Result<(), BackupError> {
         Ok(())
     }
 }
@@ -224,7 +215,6 @@ async fn the_wake_directive_names_the_next_deadline_of_the_attached_duties() {
     start_offline(&core);
     let mut directives = core.wake_directives();
     core.attach_ports(crate::facade::PlatformPorts {
-        exporter: Some(Arc::new(NoopExporter)),
         notifications: Some(Arc::new(NoopNotifications)),
         cloud: None,
     });

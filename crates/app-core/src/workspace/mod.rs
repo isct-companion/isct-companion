@@ -249,8 +249,6 @@ pub enum WorkspaceIntent {
     /// loses its mark, a published exam is unlinked from its course.
     /// `MarkSession` or `LinkExam` with the previous value restores it.
     RemoveExam { exam_key: String },
-    /// Turns a scheduled task on or off.
-    SetScheduledTaskEnabled { task_id: String, enabled: bool },
     /// Saves the dates an intensive course meets on.
     SaveIntensiveSchedule {
         course_id: String,
@@ -385,7 +383,6 @@ impl WorkspaceIntent {
                 reads::EVENTS
             }
             Self::SetSubscription { .. } => &[Subscriptions],
-            Self::SetScheduledTaskEnabled { .. } => &[ScheduledTasks],
             Self::SetAssignmentMark { .. } => reads::ASSIGNMENT_MARKS,
             Self::MarkRecentSeen { .. } | Self::MarkAllRecentSeen => {
                 &[Courses, Materials, Assignments]
@@ -818,9 +815,6 @@ fn apply_intent(
             }
             let row = exams::removed_exam_override(current, school, &exam_key)?;
             save_exam_override(write, current, school, &exam_key, row)
-        }
-        WorkspaceIntent::SetScheduledTaskEnabled { task_id, enabled } => {
-            set_scheduled_task_enabled(write, current, &task_id, enabled)
         }
         WorkspaceIntent::SaveIntensiveSchedule {
             course_id,

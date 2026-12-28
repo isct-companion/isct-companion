@@ -19,8 +19,8 @@ import type { MessageKey } from "../../i18n";
 
 /**
  * Settings follow the layered model of mature system settings: everyday
- * pages first, then Advanced (data updates, automation,
- * AI agents, site styles, diagnostics). Search reaches both.
+ * pages first, then Advanced (data updates, AI agents, site
+ * styles, diagnostics). Search reaches both.
  */
 export type SectionTier = "basic" | "advanced";
 
@@ -103,8 +103,6 @@ const NESTED: Partial<Record<Section, { label: MessageKey; parent: Section }>> =
       parent: "study",
     },
     "class-times": { label: "settings.classTimes.title", parent: "study" },
-    // Scheduled tasks share the Data updates page: both keep data fresh.
-    automation: { label: "settings.main.dataUpdates", parent: "sources" },
     "cloud-backups": {
       label: "settings.backup.cloudBackups",
       parent: "backup",
@@ -385,12 +383,6 @@ export const SETTING_ENTRIES: SettingEntry[] = [
     id: "cellular",
     title: "settings.main.updateOnCellularData",
     terms: "mobile data metered wifi モバイル通信",
-  },
-  {
-    section: "automation",
-    id: "tasks",
-    title: "settings.automation.scheduledTasks",
-    terms: "background refresh export cron 自動 定期",
   },
   {
     section: "diagnostics",

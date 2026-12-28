@@ -103,7 +103,6 @@ const CAPABILITIES = {
   schoolImport: true,
   schoolWeb: true,
   notifications: false,
-  backgroundSchedule: false,
   cloudSync: false,
 };
 

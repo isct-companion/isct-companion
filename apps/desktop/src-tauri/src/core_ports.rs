@@ -1,9 +1,8 @@
 //! Desktop adapters. Domain services and their task lifetime belong to Core.
 use app_core::{
     events::CoreEvent,
-    ports::{EventError, EventSink, ScheduledExporter},
+    ports::{EventError, EventSink},
     process::{CoreRuntime, RuntimeTasks},
-    store::BackupError,
     sync::Hint,
 };
 use std::sync::{
@@ -32,20 +31,6 @@ impl EventSink for DesktopEvents {
                 log::error!("[events] {name} was not delivered: {error}");
                 EventError::Delivery(error.to_string())
             })
-    }
-}
-
-struct DesktopExport(AppHandle);
-impl ScheduledExporter for DesktopExport {
-    fn export(&self) -> Result<(), BackupError> {
-        let data = self
-            .0
-            .path()
-            .app_data_dir()
-            .map_err(std::io::Error::other)?;
-        crate::commands::backup::service(&self.0)
-            .write_scheduled(&data.join("scheduled-exports"))
-            .map(|_| ())
     }
 }
 
@@ -89,7 +74,6 @@ impl DesktopRuntime {
         core.sync_hint(lifecycle_hint(focused));
         // Core's duties keep these ports until it shuts down.
         core.attach_ports(app_core::ports::PlatformPorts {
-            exporter: Some(Arc::new(DesktopExport(app.clone()))),
             notifications: Some(Arc::new(
                 crate::commands::notifications::DesktopNotifications(app.clone()),
             )),

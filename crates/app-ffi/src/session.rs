@@ -77,7 +77,6 @@ pub(crate) struct Inner {
     drive: Option<DriveAuth>,
     /// Holds the school-login backup's password (`app_core::cloud::CredentialBackup`).
     pub(crate) credential_vault: crate::ports::Vault,
-    backup_directory: PathBuf,
     capabilities: Capabilities,
     browser_shutdown_error: Option<Arc<Mutex<Option<SdkError>>>>,
     /// The Matrix driver every photo and camera scan goes through.
@@ -694,12 +693,6 @@ pub(crate) fn decode_wake_directive(payload: JsonValue) -> Result<WakeDirective,
 pub(crate) fn unavailable(name: &str) -> SdkError {
     SdkError::new(ErrorCode::Unavailable, format!("{name} is not installed"))
 }
-struct Exporter(BackupService, PathBuf);
-impl app_core::ports::ScheduledExporter for Exporter {
-    fn export(&self) -> Result<(), app_core::store::BackupError> {
-        self.0.write_scheduled(&self.1).map(|_| ())
-    }
-}
 fn ocr_available() -> bool {
     #[cfg(feature = "ocr")]
     {
@@ -737,7 +730,6 @@ async fn initialize(
     } = ports;
     let data = PathBuf::from(&config.data_directory);
     let files = PathBuf::from(&config.files_directory);
-    let backup_directory = data.join("backups");
     // Each target takes the ports its sign-in uses; the others go unused.
     #[cfg(all(not(feature = "demo"), target_os = "ios"))]
     let exam_sign_in = crate::exam_share::sign_in(web_auth.clone(), ios_google_client_id.clone());
@@ -870,7 +862,6 @@ async fn initialize(
         sync_services,
         drive,
         credential_vault,
-        backup_directory,
         capabilities,
         browser_shutdown_error,
         #[cfg(feature = "ocr")]
@@ -892,10 +883,6 @@ async fn initialize(
     }
     // Core's deadline duties use these ports from now on.
     inner.core.attach_ports(app_core::ports::PlatformPorts {
-        exporter: Some(Arc::new(Exporter(
-            inner.backup.clone(),
-            inner.backup_directory.clone(),
-        ))),
         notifications: None,
         cloud: inner
             .capabilities

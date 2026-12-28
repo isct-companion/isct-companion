@@ -492,6 +492,8 @@ contract!(Subscription {
     pub url: String,
     #[cfg_attr(feature = "ts", ts(type = "(typeof REFERENCE_KINDS)[number]"))] pub kind: String, pub enabled: bool,
 });
+// Nothing runs or shows these. The rows stay readable because stores and
+// devices of earlier versions hold them.
 contract!(ScheduledTask {
     #[serde(flatten)] #[cfg_attr(feature = "ts", ts(flatten))] pub meta: SyncMeta,
     pub name: String, #[cfg_attr(feature = "ts", ts(type = "\"school-refresh\" | \"lms-refresh\" | \"reference-refresh\" | \"export\" | \"hook\""))] pub action: String,

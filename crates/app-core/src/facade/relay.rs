@@ -130,9 +130,6 @@ impl CommitObserver for StoreChanges {
             {
                 runtime.request_cloud_capture();
             }
-            if tables.contains("scheduled_tasks") {
-                runtime.scheduled_tasks_changed();
-            }
         }
         if tables.contains("settings") {
             if let Some(app_updates) = self.app_updates.upgrade() {

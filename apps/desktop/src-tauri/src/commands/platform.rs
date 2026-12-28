@@ -12,7 +12,6 @@ pub(crate) struct RuntimeCapabilities {
     school_web: bool,
     notifications: bool,
     notification_unavailable_reason: Option<&'static str>,
-    background_schedule: bool,
     cloud_sync: bool,
 }
 
@@ -56,7 +55,6 @@ pub(crate) fn runtime_capabilities(
         school_web: true,
         notifications: notification_unavailable_reason.is_none(),
         notification_unavailable_reason,
-        background_schedule: true,
         cloud_sync: true,
     })
 }
