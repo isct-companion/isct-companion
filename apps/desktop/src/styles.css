@@ -1602,25 +1602,49 @@ fieldset.sheetCol {
   padding-inline-end: var(--space-3);
 }
 .webTabs {
+  position: relative;
   flex: 1;
   min-width: 0;
   display: flex;
   align-items: center;
   gap: 2px;
-  overflow-x: auto;
-  scrollbar-width: none;
 }
-.webTabGroup {
+.webTabSlot {
+  position: relative;
   flex: 0 0 auto;
   display: flex;
   align-items: center;
-  gap: 2px;
 }
-.webTabDivider {
-  width: 1px;
-  height: 16px;
-  margin-inline: var(--space-3);
-  background: var(--line);
+/* A tab under More (SiteTabs): out of the row, its width still measured. */
+.webTabSlot[data-folded] {
+  position: absolute;
+  left: 0;
+  visibility: hidden;
+}
+.webTabSlot[data-dragging] {
+  opacity: 0.4;
+}
+/* Where a dragged tab lands: a line beside a tab, or the group it joins. */
+.webTabSlot[data-drop] {
+  z-index: 1;
+}
+.webTabSlot[data-drop^="reorder"]::after {
+  content: "";
+  position: absolute;
+  inset-block: var(--space-2);
+  width: 2px;
+  border-radius: 999px;
+  background: var(--accent);
+}
+.webTabSlot[data-drop="reorder-before"]::after {
+  left: -2px;
+}
+.webTabSlot[data-drop="reorder-after"]::after {
+  right: -2px;
+}
+.webTabSlot[data-drop="combine"] > .webTab {
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 .webTab {
   display: flex;
@@ -1642,18 +1666,17 @@ fieldset.sheetCol {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.webTab > i {
-  width: 6px;
-  height: 6px;
+.webTab > svg {
   flex: 0 0 auto;
-  border-radius: 50%;
-  background: currentColor;
+  width: 14px;
+  height: 14px;
 }
-.webTab[data-frequency="high"] > i {
-  background: var(--accent);
+/* An open group names the site it holds as well. */
+.webTab.group.active {
+  max-width: 260px;
 }
-.webTab[data-frequency="low"] {
-  color: color-mix(in srgb, var(--muted) 72%, transparent);
+.webTabName {
+  width: 128px;
 }
 .webTab:hover {
   background: var(--surface-3);

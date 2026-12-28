@@ -797,6 +797,81 @@ describe("store failures", () => {
     expect(tab()?.getAttribute("aria-current")).toBe("page");
   });
 
+  it("groups the site tabs, opens a site from the group and keeps the layout on this device", async () => {
+    // The menus are native; each item's action is the channel the app hands
+    // Tauri, called here as Tauri would.
+    type MenuCall = {
+      options: { text?: string };
+      handler: { onmessage: (message: unknown) => void };
+    };
+    let menu: MenuCall[] = [];
+    let rid = 0;
+    const options = shellOptions({
+      workspace: workspaceFixture(),
+      handle: (command, args, core) => {
+        if (command === "plugin:menu|new") {
+          menu.push(args as MenuCall);
+          return [++rid, `menu-${rid}`];
+        }
+        if (command === "plugin:menu|popup") return null;
+        return baseHandle(command, args, core);
+      },
+    });
+    app = await mountApp(options, { route: paths.web() });
+    const row = () =>
+      [...app!.host.querySelectorAll<HTMLButtonElement>(".webTab")].map(
+        (tab) => tab.textContent,
+      );
+    const tab = (name: string) => () =>
+      app!.host.querySelector<HTMLButtonElement>(`.webTab[title="${name}"]`);
+    const pick = async (text: string) => {
+      const item = () => menu.find((entry) => entry.options.text === text);
+      await until(() => expect(item(), text).toBeDefined());
+      await act(async () => item()!.handler.onmessage(text));
+      menu = [];
+    };
+    const arrange = async (name: string) => {
+      const target = await required(tab(name), name);
+      await act(async () =>
+        target.dispatchEvent(
+          new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+        ),
+      );
+    };
+    const library = i18n.t("web.site.library");
+    const tsubame = i18n.t("web.site.tsubame");
+
+    await arrange(library);
+    await pick(i18n.t("web.tabs.newGroup"));
+    const input = await required(
+      () => app!.host.querySelector<HTMLInputElement>(".webTabName input"),
+      "the group's name field",
+    );
+    await typeInto(input, "Rare");
+    await act(async () => input.blur());
+    await arrange(tsubame);
+    await pick("Rare");
+    expect(row()).not.toContain(tsubame);
+
+    await click(await required(tab("Rare"), "the group"));
+    await pick(tsubame);
+    await until(() =>
+      expect(app!.core.commands("open_school_site").at(-1)?.args.site).toBe(
+        "tsubame",
+      ),
+    );
+    // The row still says where the person is.
+    await required(tab(`Rare · ${tsubame}`), "the open group");
+
+    expect(
+      JSON.parse(localStorage.getItem("isct-companion-school-site-tabs")!),
+    ).toContainEqual({
+      id: expect.any(String),
+      name: "Rare",
+      sites: ["library", "tsubame"],
+    });
+  });
+
   it("leaves the school page for the accounts once an OTP setup is saved, and not while it runs", async () => {
     const page = (stage: string, revision: number) => ({
       site: "science-portal",

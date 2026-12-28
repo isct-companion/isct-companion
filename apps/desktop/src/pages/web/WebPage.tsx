@@ -20,7 +20,7 @@ import { ErrorBanner, Tooltip, UiButton, UiInput } from "../../components/ui";
 import { ExternalCue } from "../../components/ExternalLink";
 import { t } from "../../i18n";
 import type { SchoolWebEntry } from "../../platform/desktop-bridge";
-import { serviceTiers } from "./services";
+import { SiteTabs } from "./SiteTabs";
 import {
   boundsOf,
   followBounds,
@@ -347,27 +347,7 @@ export function Web({
         {/* The school sites are tabs in the window's top row, as a browser's
             are; the page below takes the whole width. */}
         <TitleRow nav className="webTitleRow">
-          <nav className="webTabs" aria-label={t("web.schoolServices")}>
-            {serviceTiers.map((tier, tierIndex) => (
-              <div className="webTabGroup" key={tier.frequency}>
-                {tierIndex > 0 && <span className="webTabDivider" />}
-                {tier.sites.map((key) => (
-                  <UiButton
-                    type="button"
-                    className={site === key ? "webTab active" : "webTab"}
-                    aria-current={site === key ? "page" : undefined}
-                    data-frequency={tier.frequency}
-                    title={t(siteName[key])}
-                    onClick={() => choose(key)}
-                    key={key}
-                  >
-                    <i aria-hidden="true" />
-                    <span>{t(siteName[key])}</span>
-                  </UiButton>
-                ))}
-              </div>
-            ))}
-          </nav>
+          <SiteTabs site={site} choose={choose} />
         </TitleRow>
         {/* The page's own tools, under the tabs. */}
         <form className="webToolbar" onSubmit={(event) => void navigate(event)}>

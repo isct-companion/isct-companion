@@ -6,17 +6,95 @@ import type {
   SchoolSessionSnapshot,
   SchoolSessionState,
 } from "@app/generated/persistence";
+import {
+  defaultTabs,
+  groupTab,
+  placeTab,
+  readTabs,
+  tabsThatFit,
+  takeOut,
+} from "@app/pages/web/site-tabs";
 import { schoolSessions } from "@app/platform/school-session";
 import { schoolWebBounds } from "@app/platform/school-web-bounds";
 import { schoolProfiles } from "@tests/harness";
 
 /**
- * Every school-web contract reachable from the webview: child-webview geometry
- * and the session projection the shell renders. Which pages a view may load,
+ * Every school-web contract reachable from the webview: child-webview geometry,
+ * the site tabs a window has room for and the session projection the shell
+ * renders. Which pages a view may load,
  * open or save from is Core's rule table, tested where it runs
  * (`crates/app-school/src/tests/school__browser*.rs`); how Core reads the school's
  * sign-in pages is tested in `crates/app-school/src/tests/school__pages__login.rs`.
  */
+
+/* ------------------------------------------------------------------ *
+ * Site tabs
+ * ------------------------------------------------------------------ */
+
+describe("site tabs in the title row", () => {
+  const fit = (room: number, current: number) =>
+    tabsThatFit({ room, tabs: [100, 80, 120, 40], more: 60, gap: 2 }, [
+      current,
+    ]);
+
+  it("folds none while the row holds them all, with no room kept for More", () => {
+    expect(fit(346, 0)).toEqual([0, 1, 2, 3]);
+    expect(fit(345, 0)).toEqual([0, 1]);
+  });
+
+  it("keeps the current site's tab, and the order of the rest", () => {
+    expect(fit(290, 3)).toEqual([0, 1, 3]);
+    // The last tab would fit where the third does not; it still waits.
+    expect(fit(290, 0)).toEqual([0, 1]);
+    expect(fit(50, 2)).toEqual([2]);
+  });
+
+  it("gives every site one place, whatever this device had saved", () => {
+    const saved = JSON.stringify([
+      "tsubame",
+      { id: "g", name: "Portals", sites: ["tokyo-portal", "gone", "tsubame"] },
+      { id: "empty", name: "Nothing", sites: ["gone"] },
+      { id: "broken" },
+      null,
+    ]);
+    const rest = defaultTabs.filter(
+      (site) => site !== "tsubame" && site !== "tokyo-portal",
+    );
+    expect(readTabs(saved)).toEqual([
+      "tsubame",
+      { id: "g", name: "Portals", sites: ["tokyo-portal"] },
+      ...rest,
+    ]);
+    expect(readTabs("not JSON")).toEqual(defaultTabs);
+  });
+
+  it("moves a site beside a tab, into a group and out again", () => {
+    const row = groupTab(["kyomu", "library", "tsubame"], "library", {
+      id: "g",
+      name: "Rare",
+    });
+    const group = (...sites: string[]) => ({ id: "g", name: "Rare", sites });
+    expect(placeTab(row, "tsubame", "reorder-before", "kyomu")).toEqual([
+      "tsubame",
+      "kyomu",
+      group("library"),
+    ]);
+    expect(placeTab(row, "g", "reorder-after", "tsubame")).toEqual([
+      "kyomu",
+      "tsubame",
+      group("library"),
+    ]);
+    const joined = placeTab(row, "tsubame", "combine", "g");
+    expect(joined).toEqual(["kyomu", group("library", "tsubame")]);
+    expect(takeOut(joined, "library")).toEqual([
+      "kyomu",
+      group("tsubame"),
+      "library",
+    ]);
+    // The last site out takes the empty group with it.
+    expect(takeOut(row, "library")).toEqual(["kyomu", "library", "tsubame"]);
+  });
+});
 
 /* ------------------------------------------------------------------ *
  * School webview bounds
