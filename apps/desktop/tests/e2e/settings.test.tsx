@@ -1663,7 +1663,9 @@ describe("Page redesign", () => {
     app = mounted;
     const pane = await until(() => settingsPane(mounted));
     const fold = await until(() => {
-      const trigger = pane.querySelector(".siteEditorTrigger");
+      const trigger = pane.querySelector(
+        '[data-setting="sites"] [aria-expanded]',
+      );
       expect(trigger).not.toBeNull();
       return trigger;
     });
@@ -1918,7 +1920,7 @@ describe("Campus VPN", () => {
     });
     app = mounted;
     return {
-      pane: await find(mounted.host, ".page.tools"),
+      pane: await find(mounted.host, ".tools"),
       core: mounted.core,
     };
   }

@@ -1,12 +1,10 @@
 import { errorText } from "../../lib/error-text";
-import { ReaderTools } from "../reader/ReaderPane";
+import { ReaderMessage, ReaderTools } from "../reader/ReaderPane";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { t } from "../../i18n";
 import { readNote, saveNote, moveNote, type CourseFolder } from "./files";
 import styles from "./lms.module.scss";
-import { Button } from "@mantine/core";
-import clsx from "clsx";
-import reader from "../reader/reader.module.scss";
+import { Button, Stack, Text } from "@mantine/core";
 const MarkdownDocument = lazy(() =>
   import("../reader/MarkdownDocument").then((m) => ({
     default: m.MarkdownDocument,
@@ -205,40 +203,51 @@ export function NoteEditor({
     }
   };
   return (
-    <div className={styles.lmsNoteEditor}>
+    <Stack gap={0} flex={1} mih={0} className={styles.lmsNoteEditor}>
       <ReaderTools>
-        <div className={clsx(reader.lmsSourceBar, styles.lmsSourceBar)}>
-          <span>{t("lms.localNoteStoredOnlyOn")}</span>
-          <span role="status">{status}</span>
-          <Button
-            variant="light"
-            disabled={deleting}
-            onClick={() =>
-              text === undefined ? setReload((value) => value + 1) : flush()
-            }
-          >
-            {t(
-              text === undefined
-                ? "common.retry"
-                : failure
-                  ? "lms.retrySave"
-                  : "common.save",
-            )}
-          </Button>
-          {onDeleted && (
-            <Button
-              variant="subtle"
-              color="danger"
-              disabled={deleting || text === undefined}
-              onClick={() => void remove()}
-            >
-              {t(deleting ? "lms.deleting" : "lms.deleteNote")}
-            </Button>
+        <Text component="span" size="sm" c="muted">
+          {t("lms.localNoteStoredOnlyOn")}
+        </Text>
+        <Text
+          component="span"
+          size="sm"
+          c={failure ? "danger" : "muted"}
+          flex={1}
+          miw={100}
+          role="status"
+        >
+          {status}
+        </Text>
+        <Button
+          variant="light"
+          disabled={deleting}
+          onClick={() =>
+            text === undefined ? setReload((value) => value + 1) : flush()
+          }
+        >
+          {t(
+            text === undefined
+              ? "common.retry"
+              : failure
+                ? "lms.retrySave"
+                : "common.save",
           )}
-        </div>
+        </Button>
+        {onDeleted && (
+          <Button
+            variant="subtle"
+            color="danger"
+            disabled={deleting || text === undefined}
+            onClick={() => void remove()}
+          >
+            {t(deleting ? "lms.deleting" : "lms.deleteNote")}
+          </Button>
+        )}
       </ReaderTools>
       {text !== undefined && (
-        <Suspense fallback={<p>{t("lms.loadingEditor")}</p>}>
+        <Suspense
+          fallback={<ReaderMessage>{t("lms.loadingEditor")}</ReaderMessage>}
+        >
           <MarkdownDocument
             value={text}
             onChange={(value) => {
@@ -253,6 +262,6 @@ export function NoteEditor({
           />
         </Suspense>
       )}
-    </div>
+    </Stack>
   );
 }

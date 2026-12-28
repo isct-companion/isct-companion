@@ -68,12 +68,7 @@ export function SchoolOtpCode({ disabled }: { disabled: boolean }) {
   const half = current ? Math.floor(current.otp.length / 2) : 3;
   const otp = current?.otp ?? "······";
   return (
-    <Group
-      gap="space5"
-      wrap="nowrap"
-      className={styles.schoolOtpCode}
-      aria-busy={!current || undefined}
-    >
+    <Group gap="space5" wrap="nowrap" aria-busy={!current || undefined}>
       <UnstyledButton
         className={styles.schoolOtpCodeDigits}
         aria-label={

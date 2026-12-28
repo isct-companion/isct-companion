@@ -1,4 +1,12 @@
-import { Button, Group, NumberInput, Stack, TextInput } from "@mantine/core";
+import {
+  Button,
+  Group,
+  NumberInput,
+  SimpleGrid,
+  Stack,
+  Text,
+  TextInput,
+} from "@mantine/core";
 import { Modal } from "../../components/ui";
 import { useState } from "react";
 import type { IntensiveSchedule } from "../../lib/model";
@@ -8,7 +16,6 @@ import { scheduleQuery } from "../../api/core-query";
 import { useSubmissionGuard } from "../../hooks/use-submission-guard";
 import { t } from "../../i18n";
 import { periodsLabel } from "../../lib/periods";
-import styles from "../../components/forms.module.scss";
 
 export function IntensiveEditor({
   value,
@@ -59,7 +66,7 @@ export function IntensiveEditor({
       size="lg"
     >
       <Stack aria-busy={submission.busy}>
-        <Group grow>
+        <SimpleGrid cols={2} spacing="space6">
           <TextInput
             type="date"
             label={t("courses.from")}
@@ -72,8 +79,8 @@ export function IntensiveEditor({
             value={to}
             onChange={(e) => setTo(e.currentTarget.value)}
           />
-        </Group>
-        <Group grow>
+        </SimpleGrid>
+        <SimpleGrid cols={2} spacing="space6">
           <NumberInput
             label={t("courses.firstPeriod")}
             min={1}
@@ -88,27 +95,22 @@ export function IntensiveEditor({
             value={last}
             onChange={(v) => setLast(Number(v))}
           />
-        </Group>
+        </SimpleGrid>
         <Button variant="light" onClick={() => void quickSet()}>
           {t("courses.setEveryDayInRange")}
         </Button>
-        {error && (
-          <p className={styles.formError} role="alert">
-            {error}
-          </p>
-        )}
-        {submission.error && (
-          <p className={styles.formError} role="alert">
-            {submission.error}
-          </p>
+        {(error || submission.error) && (
+          <Text size="sm" c="danger" role="alert">
+            {error || submission.error}
+          </Text>
         )}
         {days.map((day) => (
           <Group key={day.date} justify="space-between">
-            <span>
+            <Text>
               {[day.date, periodsLabel(day.periods)]
                 .filter(Boolean)
                 .join(" · ")}
-            </span>
+            </Text>
             <Button
               variant="subtle"
               color="danger"
@@ -122,17 +124,23 @@ export function IntensiveEditor({
             </Button>
           </Group>
         ))}
-        <Group justify="flex-end">
-          <Button variant="light" disabled={submission.busy} onClick={close}>
+        <Group justify="flex-end" gap="space4">
+          <Button
+            variant="subtle"
+            color="muted"
+            disabled={submission.busy}
+            onClick={close}
+          >
             {t("common.cancel")}
           </Button>
           <Button
             disabled={submission.busy || !days.length}
-            onClick={() =>
+            onClick={() => {
+              setError("");
               void submission.run(() =>
                 save({ from, to, periods: [first, last], days }, editing),
-              )
-            }
+              );
+            }}
           >
             {t("common.save")}
           </Button>

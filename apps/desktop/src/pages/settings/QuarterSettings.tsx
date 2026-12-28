@@ -1,16 +1,14 @@
-import { useRef, useState, type FormEvent } from "react";
+import { useRef, useState } from "react";
 import { t } from "../../i18n";
 import { confirmAction } from "../../components/confirm";
-import { SettingsGroup } from "../../components/forms";
-import { Button, TextInput, UnstyledButton, Paper } from "@mantine/core";
+import { InlineEditor, SettingsGroup } from "./parts";
+import { Button, Paper, SimpleGrid, Text, TextInput } from "@mantine/core";
 import type { AcademicYearConfig } from "../../generated/persistence";
 import { formatDay } from "../../lib/civil-date";
 import { errorText } from "../../lib/error-text";
 import type { AcademicProfile, Workspace } from "../../lib/model";
 import type { AcademicYearCalendar } from "../../api/core-query";
-import clsx from "clsx";
 import styles from "./settings.module.scss";
-import forms from "../../components/forms.module.scss";
 
 const QUARTERS = ["1Q", "2Q", "3Q", "4Q"] as const;
 type Starts = AcademicYearConfig["quarterStarts"];
@@ -101,58 +99,86 @@ export function QuarterSettings({
 
   return (
     <SettingsGroup title="settings.academicCalendar.quarters">
-      <div className={styles.quarterGrid} data-setting="quarters">
+      {/* By the pane's width: two rows of two in a narrow one. */}
+      <SimpleGrid
+        type="container"
+        cols={{ base: 2, "560px": 4 }}
+        spacing="space4"
+        pt="space3"
+        data-setting="quarters"
+      >
         {quarters.map((quarter) => {
           const content = (
             <>
-              <b>{quarter.quarter}</b>
-              <span>
+              <Text size="sm" fw={600}>
+                {quarter.quarter}
+              </Text>
+              <Text size="sm">
                 {formatDay(quarter.from, locale)} –{" "}
                 {formatDay(quarter.to, locale)}
-              </span>
+              </Text>
               {quarter.origin === "own" && (
-                <small>{t("settings.academicCalendar.setByYou")}</small>
+                <Text size="xs" c="muted">
+                  {t("settings.academicCalendar.setByYou")}
+                </Text>
               )}
             </>
           );
           return readOnly ? (
-            <div key={quarter.quarter}>{content}</div>
+            <Paper key={quarter.quarter} withBorder radius="sm" p="space5">
+              {content}
+            </Paper>
           ) : (
-            <UnstyledButton
+            <Paper
               key={quarter.quarter}
+              component="button"
+              type="button"
+              withBorder
+              radius="sm"
+              p="space5"
+              ta="start"
+              className={styles.quarter}
               aria-expanded={editing !== undefined}
               onClick={() => edit(quarter.quarter)}
             >
               {content}
-            </UnstyledButton>
+            </Paper>
           );
         })}
-      </div>
+      </SimpleGrid>
       {!readOnly && !editing && quarters.length === 0 && (
-        <div className={forms.actions}>
-          <Button variant="subtle" onClick={() => edit("1Q")}>
-            ＋ {t("settings.academicCalendar.setQuarterStarts")}
-          </Button>
-        </div>
+        <Button variant="subtle" onClick={() => edit("1Q")}>
+          ＋ {t("settings.academicCalendar.setQuarterStarts")}
+        </Button>
       )}
       {editing && (
-        <Paper
-          component="form"
-          withBorder
+        <InlineEditor
           ref={form}
-          className={styles.calendarEditor}
-          onSubmit={(event: FormEvent) => {
-            event.preventDefault();
-            void store(editing.starts);
-          }}
+          saving={saving}
+          error={error}
+          onSubmit={() => void store(editing.starts)}
+          onCancel={stop}
+          secondary={
+            own && (
+              <Button
+                variant="subtle"
+                mr="auto"
+                disabled={saving}
+                onClick={() => void takeOfficial()}
+              >
+                {t("settings.academicCalendar.useOfficial")}
+              </Button>
+            )
+          }
         >
-          <p className={clsx(styles.settingsNote, forms.wide)}>
+          <Text size="sm" c="muted">
             {t("settings.academicCalendar.quarterStartsReplaceOfficial")}
-          </p>
-          {QUARTERS.map((quarter) => (
-            <label key={quarter}>
-              {quarter}
+          </Text>
+          <SimpleGrid cols={2} spacing="space6" verticalSpacing="space5">
+            {QUARTERS.map((quarter) => (
               <TextInput
+                key={quarter}
+                label={quarter}
                 required
                 type="date"
                 name={quarter}
@@ -169,31 +195,9 @@ export function QuarterSettings({
                   })
                 }
               />
-            </label>
-          ))}
-          {error && (
-            <p className={clsx(forms.formError, forms.wide)} role="alert">
-              {error}
-            </p>
-          )}
-          <div className={clsx(forms.actions, forms.end, forms.wide)}>
-            {own && (
-              <Button
-                variant="subtle"
-                disabled={saving}
-                onClick={() => void takeOfficial()}
-              >
-                {t("settings.academicCalendar.useOfficial")}
-              </Button>
-            )}
-            <Button variant="light" disabled={saving} onClick={stop}>
-              {t("common.cancel")}
-            </Button>
-            <Button type="submit" disabled={saving}>
-              {t("common.save")}
-            </Button>
-          </div>
-        </Paper>
+            ))}
+          </SimpleGrid>
+        </InlineEditor>
       )}
     </SettingsGroup>
   );

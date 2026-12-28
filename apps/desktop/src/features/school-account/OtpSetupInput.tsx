@@ -1,7 +1,6 @@
 import { Check, KeyRound, Pencil, QrCode } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import {
-  Alert,
   Button,
   FileButton,
   Group,
@@ -57,22 +56,33 @@ function OtpPath({
   return (
     <Paper
       withBorder
+      radius="sm"
       className={styles.otpPath}
       data-selected={value === current || undefined}
     >
-      <Radio.Card
-        value={value}
-        withBorder={false}
-        className={styles.otpPathHead}
-      >
-        <Radio.Indicator />
-        <span>
-          <b>{title}</b>
-          <small>{hint}</small>
-        </span>
+      <Radio.Card value={value} withBorder={false} px="space6" py="space5">
+        <Group gap="space5" align="flex-start" wrap="nowrap">
+          <Radio.Indicator />
+          <div>
+            <Text fw={500}>{title}</Text>
+            <Text size="sm" c="muted">
+              {hint}
+            </Text>
+          </div>
+        </Group>
       </Radio.Card>
+      {/* Under the title, past the radio mark. */}
       {value === current && (
-        <div className={styles.otpPathBody}>{children}</div>
+        <Stack
+          gap="space4"
+          align="flex-start"
+          pt="space1"
+          pe="space6"
+          pb="space6"
+          ps={36}
+        >
+          {children}
+        </Stack>
       )}
     </Paper>
   );
@@ -191,7 +201,6 @@ export function OtpSetupInput({
   const copyButton = (
     <Button
       variant="light"
-      size="xs"
       aria-label={t("settings.otp.copyOTPSetup")}
       disabled={busy || (!value.trim() && !saved) || !desktopBridge}
       leftSection={
@@ -219,10 +228,9 @@ export function OtpSetupInput({
     </Button>
   );
   const exportButtons = (
-    <Group gap="space2" wrap="nowrap">
+    <Group gap="space2" wrap="nowrap" flex="none">
       <Button
         variant="light"
-        size="xs"
         leftSection={<QrCode size={14} aria-hidden />}
         disabled={busy || qr.busy || otpOnly || !canShowCode || !desktopBridge}
         title={otpOnly ? t("otpEnrollment.connectBeforeExport") : undefined}
@@ -235,13 +243,12 @@ export function OtpSetupInput({
   );
   return (
     <Input.Wrapper
-      className={styles.otpSetupField}
       label={t("settings.main.oneTimePassword")}
       id="school-otp-setup"
     >
       {!choosing ? (
-        <div className={styles.otpSaved}>
-          <Check size={16} aria-hidden />
+        <Group gap="space4" mih={34}>
+          <Check size={16} color="var(--ok)" aria-hidden />
           {saved && !read && canShowCode ? (
             <SchoolOtpCode disabled={busy} />
           ) : (
@@ -259,7 +266,6 @@ export function OtpSetupInput({
             {exportButtons}
             <Button
               variant="subtle"
-              size="xs"
               disabled={busy}
               leftSection={<Pencil size={14} aria-hidden />}
               onClick={() => setChanging(true)}
@@ -267,7 +273,7 @@ export function OtpSetupInput({
               {t("settings.credentialImport.change")}
             </Button>
           </Group>
-        </div>
+        </Group>
       ) : (
         <Radio.Group
           aria-label={t("settings.main.oneTimePassword")}
@@ -332,7 +338,6 @@ export function OtpSetupInput({
                   </Text>
                   <Group gap="space4">
                     <Button
-                      size="xs"
                       variant="light"
                       disabled={busy}
                       onClick={() => setCamera(true)}
@@ -348,7 +353,6 @@ export function OtpSetupInput({
                       {(props) => (
                         <Button
                           {...props}
-                          size="xs"
                           variant="light"
                           disabled={busy}
                           loading={reading}
@@ -365,14 +369,12 @@ export function OtpSetupInput({
                   <Text size="xs" c="muted">
                     {t("settings.credentialImport.pasteFromTitechApp")}
                   </Text>
-                  <Group
-                    gap="space4"
-                    wrap="nowrap"
-                    className={styles.otpSetupRow}
-                  >
+                  <Group gap="space4" wrap="nowrap" w="100%">
                     <PasswordInput
                       id="school-otp-setup"
                       size="xs"
+                      flex={1}
+                      miw={0}
                       aria-label={t(
                         "settings.credentialImport.setupLinkOrSecret",
                       )}
@@ -413,20 +415,15 @@ export function OtpSetupInput({
             {/* Opened with Change: fold back to the setup just read, or drop
               a wrong entry and keep the saved one. */}
             {changing && (read || saved) && (
-              <Group gap="space3" className={styles.otpKeep}>
+              <Group gap="space3">
                 {read && (
-                  <Button
-                    variant="subtle"
-                    size="xs"
-                    onClick={() => setChanging(false)}
-                  >
+                  <Button variant="subtle" onClick={() => setChanging(false)}>
                     {t("settings.credentialImport.collapse")}
                   </Button>
                 )}
                 {saved && (
                   <Button
                     variant="subtle"
-                    size="xs"
                     color="muted"
                     onClick={() => {
                       generation.current += 1;
@@ -450,9 +447,9 @@ export function OtpSetupInput({
         </Text>
       )}
       {error && (
-        <Alert color="danger" role="alert" mt="space4">
+        <Text size="sm" c="danger" role="alert" mt="space4">
           {error}
-        </Alert>
+        </Text>
       )}
       {camera && (
         <QrCamera

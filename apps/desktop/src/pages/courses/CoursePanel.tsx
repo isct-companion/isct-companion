@@ -9,7 +9,15 @@ import {
   Plus,
   Trash2,
 } from "lucide-react";
-import { Button, CloseButton } from "@mantine/core";
+import {
+  Button,
+  CloseButton,
+  DataList,
+  Group,
+  Stack,
+  Text,
+} from "@mantine/core";
+import { Notice } from "../../components/ui";
 import type { ReactNode } from "react";
 import { useEventListener } from "usehooks-ts";
 import { examWhen } from "../../features/exams/ExamCards";
@@ -33,9 +41,18 @@ import { Syllabus } from "../../features/courses/Syllabus";
 import { PlaceButton } from "../../features/courses/PlaceButton";
 import courseHue from "../../features/courses/course-hue.module.scss";
 import styles from "./courses.module.scss";
-import clsx from "clsx";
 
-const ICON = { size: 14, strokeWidth: 1.75, "aria-hidden": true } as const;
+const ICON = { size: 14, "aria-hidden": true } as const;
+
+/** One fact that decides a timetable, its lines under each other. */
+const Fact = ({ label, children }: { label: string; children: ReactNode }) => (
+  <DataList.Item>
+    <DataList.ItemLabel>{label}</DataList.ItemLabel>
+    <DataList.ItemValue flex={1} miw={0} fw={500}>
+      <Stack gap="space3">{children}</Stack>
+    </DataList.ItemValue>
+  </DataList.Item>
+);
 
 /**
  * The Timetable's planning panel. A timetable course and a search result open
@@ -76,7 +93,7 @@ function PlanningPanel({
   });
   return (
     <aside
-      className={clsx(styles.listCard, styles.coursePanel)}
+      className={styles.coursePanel}
       style={color ? ({ "--course": color } as React.CSSProperties) : undefined}
     >
       <header className={courseHue.courseHue}>
@@ -90,7 +107,11 @@ function PlanningPanel({
       </header>
       {notice}
       <div className={styles.coursePanelBody}>{children}</div>
-      {foot && <footer className={styles.coursePanelFoot}>{foot}</footer>}
+      {foot && (
+        <Group component="footer" variant="foot">
+          {foot}
+        </Group>
+      )}
     </aside>
   );
 }
@@ -153,24 +174,41 @@ export function CoursePanel({
   ).filter((choice) => choice.courses.some((item) => item.id === course.id));
   const exams = detail?.exams ?? [];
   const notice = conflicts.length > 0 && (
-    <section
-      className={styles.coursePanelConflict}
+    <Notice
+      tone="danger"
+      role="region"
+      mx="space7"
+      mt="space5"
+      data-course-conflict
       aria-label={t("courses.timeConflict")}
+      action={
+        !readOnly &&
+        findOtherTimes && (
+          <Button size="compact-xs" variant="light" onClick={findOtherTimes}>
+            {t("courses.findAnotherClassTime")}
+          </Button>
+        )
+      }
     >
-      <b>{t("courses.timeConflict")}</b>
-      <ul>
+      <Text inherit fw={600}>
+        {t("courses.timeConflict")}
+      </Text>
+      <Stack component="ul" gap="space2">
         {conflicts.map((conflict) => {
           const remove =
             conflict.withCourseId && conflictRemoval?.(conflict.withCourseId);
           return (
-            <li
+            <Group
+              component="li"
+              gap="space3"
+              c="ink"
               key={`${conflict.day}-${conflict.startTime}-${conflict.withCourseId ?? conflict.withTitle}`}
             >
-              <span>
+              <Text inherit>
                 {t(dayShort[conflict.day - 1])} {conflict.startTime}–
                 {conflict.endTime}
-              </span>
-              <span>{conflict.withTitle}</span>
+              </Text>
+              <Text inherit>{conflict.withTitle}</Text>
               {conflict.withCourseId && openCourse && (
                 <Button
                   size="compact-xs"
@@ -190,16 +228,11 @@ export function CoursePanel({
                   {t("common.remove")}
                 </Button>
               )}
-            </li>
+            </Group>
           );
         })}
-      </ul>
-      {!readOnly && findOtherTimes && (
-        <Button size="xs" variant="light" onClick={findOtherTimes}>
-          {t("courses.findAnotherClassTime")}
-        </Button>
-      )}
-    </section>
+      </Stack>
+    </Notice>
   );
   /** A meeting's room, with where it is when that is known. */
   const roomLine = (label: string) =>
@@ -296,9 +329,9 @@ export function CoursePanel({
         )
       }
     >
-      <dl>
-        <dt>{t("common.schedule")}</dt>
-        <dd>
+      {/* As wide as the longest label shown, one em a kanji. */}
+      <DataList labelWidth={groupChoices.length ? "10em" : "5em"}>
+        <Fact label={t("common.schedule")}>
           {detail &&
             (detail.meetings.length ? (
               <MeetingTimes
@@ -318,53 +351,53 @@ export function CoursePanel({
               room.line &&
               !detail.meetings.some(
                 (meeting) => meeting.roomLabel === room.label,
-              ) && <small key={room.label}>{room.line}</small>,
+              ) && (
+                <Text size="sm" c="muted" key={room.label}>
+                  {room.line}
+                </Text>
+              ),
           )}
           {detail?.roomConflicts.map((conflict) => (
-            <small
-              className={styles.roomConflict}
+            <Text
+              size="sm"
+              c="warn"
               key={`${conflict.room}:${conflict.schoolRoom}`}
             >
               {t("courses.roomChangedBySchool", {
                 room: conflict.room,
                 school: conflict.schoolRoom,
               })}
-            </small>
+            </Text>
           ))}
-        </dd>
+        </Fact>
         {groupChoices.length > 0 && (
-          <>
-            <dt>{t("courses.physicsGroup")}</dt>
-            <dd>
-              {groupChoices.map((choice) => (
-                <ClassGroupSwitch
-                  key={choice.semester}
-                  choice={choice}
-                  onChange={(group) =>
-                    void workspaceActions
-                      .setClassGroup(choice.semester, group)
-                      .catch(notify.error)
-                  }
-                />
-              ))}
-            </dd>
-          </>
+          <Fact label={t("courses.physicsGroup")}>
+            {groupChoices.map((choice) => (
+              <ClassGroupSwitch
+                key={choice.semester}
+                choice={choice}
+                onChange={(group) =>
+                  void workspaceActions
+                    .setClassGroup(choice.semester, group)
+                    .catch(notify.error)
+                }
+              />
+            ))}
+          </Fact>
         )}
-        <dt>{t("courses.credits")}</dt>
-        <dd>{creditText(course.creditSplit, t, course.credits)}</dd>
+        <Fact label={t("courses.credits")}>
+          {creditText(course.creditSplit, t, course.credits)}
+        </Fact>
         {exams.length > 0 && (
-          <>
-            {/* One line each: enough to see a clash while planning; the
-                cards and their editor are in Lectures. */}
-            <dt>{t("common.exams")}</dt>
-            <dd>
-              {exams.map((exam) => (
-                <div key={exam.key}>{examWhen(exam)}</div>
-              ))}
-            </dd>
-          </>
+          // One line each: enough to see a clash while planning; the cards
+          // and their editor are in Lectures.
+          <Fact label={t("common.exams")}>
+            {exams.map((exam) => (
+              <div key={exam.key}>{examWhen(exam)}</div>
+            ))}
+          </Fact>
         )}
-      </dl>
+      </DataList>
       {detail && <Syllabus key={detail.syllabusUrl} url={detail.syllabusUrl} />}
     </PlanningPanel>
   );
@@ -393,7 +426,11 @@ function MeetingTimes({ meetings }: { meetings: MeetingTime[] }) {
           {days.join(" / ")} {time}
         </div>
       ))}
-      {room && <small>{room}</small>}
+      {room && (
+        <Text size="sm" c="muted">
+          {room}
+        </Text>
+      )}
     </div>
   ));
 }
@@ -425,9 +462,9 @@ export function OfferingPanel({
         !readOnly && (
           <>
             {!placed && clashes.length > 0 && (
-              <span className={styles.coursePanelNote}>
+              <Text size="sm" c="warn" me="auto">
                 {clashText(clashes)}
-              </span>
+              </Text>
             )}
             <Button
               disabled={placed}
@@ -440,9 +477,8 @@ export function OfferingPanel({
         )
       }
     >
-      <dl>
-        <dt>{t("common.schedule")}</dt>
-        <dd>
+      <DataList labelWidth="5em">
+        <Fact label={t("common.schedule")}>
           {course.schedule.length ? (
             <MeetingTimes
               meetings={course.schedule.map((entry) =>
@@ -461,10 +497,11 @@ export function OfferingPanel({
           ) : (
             "—"
           )}
-        </dd>
-        <dt>{t("courses.credits")}</dt>
-        <dd>{creditText(course.credits, t)}</dd>
-      </dl>
+        </Fact>
+        <Fact label={t("courses.credits")}>
+          {creditText(course.credits, t)}
+        </Fact>
+      </DataList>
       <Syllabus key={course.syllabusUrl} url={course.syllabusUrl} />
     </PlanningPanel>
   );

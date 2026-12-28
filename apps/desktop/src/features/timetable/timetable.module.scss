@@ -211,7 +211,7 @@
     display: block;
     align-self: flex-start;
     max-width: 100%;
-    color: var(--tag);
+    color: var(--warn);
   }
   /* A course only planned for the quarter is intent, not a booked class: an
    outline in the course colour, no fill. */
@@ -276,9 +276,7 @@
   &.dim {
     opacity: 0.28;
   }
-  &.selected {
-    box-shadow: inset 0 0 0 2px var(--accent);
-  }
+
   /* The class on now, or next (Today's calendar): its course's colour as a
    ring, so the eye finds it in the week. */
   &.lead {
@@ -326,15 +324,12 @@
    card edge, radius or shadow; columns meet at hairlines. Cards stay for
    separate items (a course panel, an account). */
 .ttCard {
+  flex: 1;
   display: flex;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  border: 0 !important;
-  border-radius: 0 !important;
-  box-shadow: none !important;
-  background: transparent !important;
 }
 .tt {
   &.hasCalendarNotice .ttGrid {

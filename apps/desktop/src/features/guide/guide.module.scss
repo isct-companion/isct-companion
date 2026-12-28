@@ -1,40 +1,9 @@
-/* One-time notice on data accuracy, in the first-run sheet. */
-.dataNotice {
-  display: grid;
-  gap: var(--space-4);
-  color: var(--muted);
-  font-size: calc(var(--type-note-size) * var(--text));
-  line-height: 1.6;
-  p {
-    margin: 0;
-  }
-}
-.welcomeSheet .welcomeRow {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-8);
-}
-.welcomeLink {
-  display: grid;
+.linkCard {
   gap: var(--space-1);
-  padding: var(--space-5) var(--space-6);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-surface);
   background: var(--surface-2);
-  color: var(--ink);
-  font: inherit;
-  text-align: left;
-  cursor: default;
+  text-align: start;
   &:hover {
     border-color: var(--line-strong);
-  }
-  b {
-    font-size: calc(var(--type-row-size) * var(--text, 1));
-  }
-  span {
-    color: var(--accent);
-    font-size: calc(var(--type-note-size) * var(--text, 1));
   }
 }
 .guideTip {

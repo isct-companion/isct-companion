@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { Button, Switch, Paper, Group } from "@mantine/core";
+import { Button, EmptyState, Group, Paper, Switch, Text } from "@mantine/core";
+import { ScrollText } from "lucide-react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { t, intlLocale } from "../../i18n";
 import { formatTimestamp } from "../../lib/civil-date";
@@ -7,7 +8,7 @@ import type { Workspace } from "../../lib/model";
 import { desktopBridge } from "../../api/native";
 import { applicationLogs } from "../../platform/application-logs";
 import type { ApplicationLog } from "../../api/desktop-bridge";
-import { SettingsGroup, SettingsHeader } from "../../components/forms";
+import { SettingsGroup, SettingsHeader } from "./parts";
 import { DataSources } from "./DataUpdatesSettings";
 import styles from "./settings.module.scss";
 
@@ -70,122 +71,122 @@ export function DiagnosticsSettings({
     <>
       <SettingsHeader title="settings.registry.diagnostics" />
       <SettingsGroup
+        id="logs"
         title="settings.main.applicationLogs"
         description={t("settings.diagnostics.readOnlyLogsFromThis")}
       >
-        <div data-setting="logs">
-          <Group gap="space8" justify="space-between" wrap="nowrap" mb="space6">
-            <span className={styles.muted}>
-              {t("settings.diagnostics.countLogEntries", {
-                count: logs.length,
-              })}
-            </span>
-            <Group gap="space6" justify="flex-end">
-              <Switch
-                label={t("settings.diagnostics.followLatest")}
-                checked={follow}
-                onChange={(event) => setFollow(event.currentTarget.checked)}
-              />
-              {canExport && (
-                <>
-                  <Button
-                    variant="subtle"
-                    onClick={() => applicationLogs.save(notify)}
-                  >
-                    {t("settings.main.saveToFile")}
-                  </Button>
-                  <Button
-                    variant="subtle"
-                    onClick={() => applicationLogs.copy(notify)}
-                  >
-                    {t("settings.schoolAccounts.copy")}
-                  </Button>
-                </>
-              )}
-            </Group>
+        <Group gap="space8" justify="space-between" wrap="nowrap" mb="space6">
+          <Text size="sm" c="muted">
+            {t("settings.diagnostics.countLogEntries", {
+              count: logs.length,
+            })}
+          </Text>
+          <Group gap="space6" justify="flex-end">
+            <Switch
+              label={t("settings.diagnostics.followLatest")}
+              checked={follow}
+              onChange={(event) => setFollow(event.currentTarget.checked)}
+            />
+            {canExport && (
+              <>
+                <Button
+                  variant="subtle"
+                  onClick={() => applicationLogs.save(notify)}
+                >
+                  {t("settings.main.saveToFile")}
+                </Button>
+                <Button
+                  variant="subtle"
+                  onClick={() => applicationLogs.copy(notify)}
+                >
+                  {t("settings.schoolAccounts.copy")}
+                </Button>
+              </>
+            )}
           </Group>
-          {error && (
-            <p role="status" className={styles.danger}>
-              {t("settings.diagnostics.applicationLogsAreUnavailable")}
-            </p>
+        </Group>
+        {error && (
+          <Text size="sm" c="danger" role="status" mb="space4">
+            {t("settings.diagnostics.applicationLogsAreUnavailable")}
+          </Text>
+        )}
+        <Paper
+          withBorder
+          className={styles.diagnosticLogs}
+          ref={viewport}
+          aria-label={t("settings.main.applicationLogs")}
+          tabIndex={0}
+          onScroll={(event) => {
+            const node = event.currentTarget;
+            if (
+              !automaticScroll.current &&
+              node.scrollHeight - node.scrollTop - node.clientHeight > 48
+            )
+              setFollow(false);
+          }}
+          onWheel={(event) => {
+            if (event.deltaY < 0) setFollow(false);
+          }}
+          onKeyDown={(event) => {
+            if (["ArrowUp", "PageUp", "Home"].includes(event.key))
+              setFollow(false);
+          }}
+        >
+          {!logs.length && (
+            <EmptyState
+              size="sm"
+              icon={<ScrollText />}
+              description={t(
+                desktopBridge
+                  ? "settings.diagnostics.noLogEntriesYet"
+                  : "settings.diagnostics.appLogsAreAvailableIn",
+              )}
+            />
           )}
-          <Paper
-            withBorder
-            className={styles.diagnosticLogs}
-            ref={viewport}
-            aria-label={t("settings.main.applicationLogs")}
-            tabIndex={0}
-            onScroll={(event) => {
-              const node = event.currentTarget;
-              if (
-                !automaticScroll.current &&
-                node.scrollHeight - node.scrollTop - node.clientHeight > 48
-              )
-                setFollow(false);
-            }}
-            onWheel={(event) => {
-              if (event.deltaY < 0) setFollow(false);
-            }}
-            onKeyDown={(event) => {
-              if (["ArrowUp", "PageUp", "Home"].includes(event.key))
-                setFollow(false);
+          <div
+            style={{
+              height: rows.getTotalSize(),
+              position: "relative",
+              width: "100%",
             }}
           >
-            {!logs.length && (
-              <p className={styles.muted}>
-                {t(
-                  desktopBridge
-                    ? "settings.diagnostics.noLogEntriesYet"
-                    : "settings.diagnostics.appLogsAreAvailableIn",
-                )}
-              </p>
-            )}
-            <div
-              style={{
-                height: rows.getTotalSize(),
-                position: "relative",
-                width: "100%",
-              }}
-            >
-              {rows.getVirtualItems().map((row) => {
-                const entry = logs[row.index];
-                return (
-                  <div
-                    key={row.key}
-                    ref={rows.measureElement}
-                    data-index={row.index}
-                    className={styles.diagnosticLogRow}
-                    data-level={entry.level}
-                    style={{
-                      position: "absolute",
-                      top: 0,
-                      left: 0,
-                      width: "100%",
-                      transform: `translateY(${row.start}px)`,
-                    }}
-                  >
-                    <span className={styles.diagnosticLogMeta}>
-                      {formatTimestamp(
-                        entry.at,
-                        intlLocale(data.settings.locale),
-                      ) ?? entry.at}{" "}
-                      · {entry.level} · {entry.target}
-                    </span>
-                    <span>{entry.message}</span>
-                  </div>
-                );
-              })}
-            </div>
-          </Paper>
-        </div>
+            {rows.getVirtualItems().map((row) => {
+              const entry = logs[row.index];
+              return (
+                <div
+                  key={row.key}
+                  ref={rows.measureElement}
+                  data-index={row.index}
+                  className={styles.diagnosticLogRow}
+                  data-level={entry.level}
+                  style={{
+                    position: "absolute",
+                    top: 0,
+                    left: 0,
+                    width: "100%",
+                    transform: `translateY(${row.start}px)`,
+                  }}
+                >
+                  <Text size="xs" c="muted">
+                    {formatTimestamp(
+                      entry.at,
+                      intlLocale(data.settings.locale),
+                    ) ?? entry.at}{" "}
+                    · {entry.level} · {entry.target}
+                  </Text>
+                  <span>{entry.message}</span>
+                </div>
+              );
+            })}
+          </div>
+        </Paper>
       </SettingsGroup>
       <SettingsGroup
+        id="data-sources"
         title="settings.diagnostics.dataSourceURLs"
         description={t("settings.diagnostics.everyDatasetReadsThePublic")}
       >
-        <div data-setting="data-sources">
-          <DataSources />
-        </div>
+        <DataSources />
       </SettingsGroup>
     </>
   );

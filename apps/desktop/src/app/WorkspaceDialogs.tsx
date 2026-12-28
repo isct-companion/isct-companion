@@ -7,8 +7,7 @@ import {
   type NoticeDialog,
 } from "../components/confirm";
 import { classGroupDialog } from "../pages/courses/ClassGroupPicker";
-import { notify } from "../stores/notifications";
-import { useUndoAvailable } from "../stores/notifications";
+import { notify, useUndoAvailable } from "../stores/notifications";
 import { useSurfaceBlocked } from "../components/ui/modal-state";
 import { useDesktopUpdates } from "./use-desktop-updates";
 import { useSync } from "../stores/sync";

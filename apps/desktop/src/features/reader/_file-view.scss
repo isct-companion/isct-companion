@@ -1,7 +1,6 @@
-.lmsMediaPreview {
+.video {
   display: block;
   width: 100%;
-  max-width: 100%;
   max-height: calc(100dvh - 220px);
   object-fit: contain;
   border-radius: var(--radius-control);
@@ -9,9 +8,7 @@
   background: black;
   box-shadow: var(--shadow);
 }
-.lmsAudioStage {
-  padding: var(--space-11) var(--space-10);
-  audio {
-    width: 100%;
-  }
+.audio {
+  display: block;
+  width: 100%;
 }

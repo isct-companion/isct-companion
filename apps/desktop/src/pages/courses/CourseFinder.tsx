@@ -2,20 +2,26 @@ import { errorText } from "../../lib/error-text";
 import { Check, ChevronRight, Eye, EyeOff, Plus, SearchX } from "lucide-react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
+  Anchor,
+  Badge,
+  Box,
   Button,
+  Center,
   Checkbox,
   CloseButton,
   Combobox,
   EmptyState,
+  Group,
+  Kbd,
+  NavLink,
   Pill,
   PillsInput,
-  UnstyledButton,
-  useCombobox,
-  Group,
   Stack,
+  Text,
+  useCombobox,
 } from "@mantine/core";
 import { RemovablePill, Skeleton } from "../../components/ui";
-import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import {
   DAYS,
@@ -39,7 +45,7 @@ import { unavailable, useFinderSelection } from "./use-finder-selection";
 import styles from "./courses.module.scss";
 import clsx from "clsx";
 
-const ICON = { size: 14, strokeWidth: 1.75, "aria-hidden": true } as const;
+const ICON = { size: 14, "aria-hidden": true } as const;
 
 /** Core names the official filter groups in English; this table gives each
  * name its catalog key and leaves any other name as Core wrote it. */
@@ -272,6 +278,15 @@ export function CourseFinder({
   }, [conditionsKey]);
   const availableSuggestions = view?.suggestions ?? [];
   const suggestions: Suggestion[] = open ? availableSuggestions : [];
+  // Neighbours of one kind under one heading; each keeps its place in the
+  // whole list, which the arrow keys walk.
+  const groups: { kind: Suggestion["kind"]; items: [Suggestion, number][] }[] =
+    [];
+  suggestions.forEach((s, i) => {
+    const last = groups.at(-1);
+    if (last?.kind === s.kind) last.items.push([s, i]);
+    else groups.push({ kind: s.kind, items: [[s, i]] });
+  });
   // Which entry is chosen stays ours: Enter and Tab mean more here than
   // Mantine's keyboard handling knows, and an IME's must not count.
   const combobox = useCombobox({ opened: open && suggestions.length > 0 });
@@ -372,6 +387,8 @@ export function CourseFinder({
       .catch((reason) => setError(errorText(reason)));
   };
 
+  /** What was typed, marked where a suggestion holds it. */
+  const query = input.replace(/^!/, "").trim();
   const pillLabel = (c: Condition) =>
     c.type === "code" ||
     c.type === "time" ||
@@ -384,11 +401,13 @@ export function CourseFinder({
     : "";
 
   return (
-    <aside className={clsx(styles.listCard, styles.courseFinder)}>
-      <header>
-        <Stack gap="space1" className={styles.finderTitle}>
-          <b>{enabled ? t("courses.findCourses") : term.replace("-", " ")}</b>
-          <span>
+    <aside className={styles.courseFinder}>
+      <Group component="header" variant="bar" wrap="nowrap">
+        <Stack gap={0} flex={1} miw={0}>
+          <Text fw={600}>
+            {enabled ? t("courses.findCourses") : term.replace("-", " ")}
+          </Text>
+          <Text size="xs" c="muted" truncate>
             {!enabled
               ? roster.summary
               : firstDownload
@@ -396,23 +415,16 @@ export function CourseFinder({
                 : view
                   ? t("courses.finder.catalogCount", { count: stored })
                   : t("common.loading")}
-          </span>
+          </Text>
         </Stack>
         {enabled ? (
           <CloseButton aria-label={t("common.close")} onClick={close} />
         ) : (
-          <Group
-            gap="space2"
-            align="stretch"
-            wrap="nowrap"
-            className={styles.courseListTools}
-          >
-            {roster.tools}
-          </Group>
+          roster.tools
         )}
-      </header>
+      </Group>
 
-      <div className={styles.finderOmni}>
+      <Box px="space6" pt="space4" pb="space2">
         <Combobox
           store={combobox}
           onOptionSubmit={(index) => apply(suggestions[Number(index)])}
@@ -511,35 +523,30 @@ export function CourseFinder({
               id="course-finder-suggestions"
               className={styles.finderSuggestions}
             >
-              {suggestions.map((s, i) => {
-                const query = input.replace(/^!/, "").trim();
-                return (
-                  <Fragment
-                    key={`${s.kind}-${s.kind === "course" ? s.row.course.id : s.key}`}
-                  >
-                    {suggestions[i - 1]?.kind !== s.kind && (
-                      <div className={styles.finderHead}>
-                        {
-                          {
-                            category: t("courses.filterCategories"),
-                            condition: input.trim()
-                              ? t("courses.conditions")
-                              : t("courses.common"),
-                            course: t("common.courses"),
-                            text: t("courses.search"),
-                          }[s.kind]
-                        }
-                      </div>
-                    )}
+              {groups.map(({ kind, items }) => (
+                <Combobox.Group
+                  key={items[0][1]}
+                  label={
+                    {
+                      category: t("courses.filterCategories"),
+                      condition: input.trim()
+                        ? t("courses.conditions")
+                        : t("courses.common"),
+                      course: t("common.courses"),
+                      text: t("courses.search"),
+                    }[kind]
+                  }
+                >
+                  {items.map(([s, i]) => (
                     <Combobox.Option
+                      key={s.kind === "course" ? s.row.course.id : s.key}
                       id={`course-finder-s${i}`}
                       value={String(i)}
                       active={i === active}
                       selected={i === active}
                       className={clsx(
-                        s.kind === "course" && s.outside
-                          ? [styles.finderSuggestion, styles.outside]
-                          : styles.finderSuggestion,
+                        styles.finderSuggestion,
+                        s.kind === "course" && s.outside && styles.outside,
                       )}
                       onMouseEnter={() => setActive(i)}
                     >
@@ -618,51 +625,51 @@ export function CourseFinder({
                         </>
                       )}
                     </Combobox.Option>
-                  </Fragment>
-                );
-              })}
+                  ))}
+                </Combobox.Group>
+              ))}
             </Combobox.Options>
             <Combobox.Footer>
-              <div className={styles.finderKeys}>
-                <span>
-                  <kbd>↑↓</kbd> {t("courses.finder.hintChoose")}
-                </span>
-                <span>
-                  <kbd>↵</kbd> {t("courses.finder.hintApply")}
-                </span>
-                <span>
-                  <kbd>Tab</kbd> {t("courses.finder.hintComplete")}
-                </span>
-                <span>
-                  <kbd>!</kbd> {t("courses.finder.hintExclude")}
-                </span>
-              </div>
+              <Group gap="space6" c="muted">
+                {(
+                  [
+                    ["↑↓", "courses.finder.hintChoose"],
+                    ["↵", "courses.finder.hintApply"],
+                    ["Tab", "courses.finder.hintComplete"],
+                    ["!", "courses.finder.hintExclude"],
+                  ] as const
+                ).map(([key, hint]) => (
+                  <Text component="span" size="xs" key={key}>
+                    <Kbd size="xs">{key}</Kbd> {t(hint)}
+                  </Text>
+                ))}
+              </Group>
             </Combobox.Footer>
           </Combobox.Dropdown>
         </Combobox>
-      </div>
+      </Box>
 
       {!enabled ? (
         roster.body
       ) : (
         <>
-          <div className={styles.finderStatus}>
+          <Group gap="space4" px="space6" pb="space3">
             {/* No count until Core has searched: "0 courses" would read as an
             empty catalog. */}
             {view && (
-              <span>
+              <Text size="xs" c="muted">
                 {t("courses.finder.countCourses", { count: total })}{" "}
                 {filteredByText}
                 {duplicates > 0 && ` · ${t("courses.finder.duplicatesMerged")}`}
-              </span>
+              </Text>
             )}
             {(error || finder.error) && (
-              <span className={styles.finderError}>
+              <Text size="sm" c="danger" role="alert">
                 {error || finder.error}
-              </span>
+              </Text>
             )}
             {/* What to do about a course the list does not show. */}
-            <div>
+            <Group gap={0} ms="auto">
               {(showUnavailable || Boolean(view?.ineligible)) && (
                 <Button
                   size="compact-xs"
@@ -688,8 +695,8 @@ export function CourseFinder({
                   {t("courses.addManually")}
                 </Button>
               )}
-            </div>
-          </div>
+            </Group>
+          </Group>
 
           <div
             className={styles.finderResults}
@@ -730,6 +737,7 @@ export function CourseFinder({
                   Boolean(eligibilityNote);
                 const rec = row.recommended;
                 const clashes = isPlaced ? [] : row.clashes;
+                const clash = clashText(clashes);
                 return (
                   <div
                     key={course.id}
@@ -742,11 +750,7 @@ export function CourseFinder({
                       width: "100%",
                       transform: `translateY(${virtualRow.start}px)`,
                     }}
-                    className={clsx(
-                      styles.finderRow,
-                      isPlaced && styles.placed,
-                      activeId === course.id && styles.active,
-                    )}
+                    className={styles.finderRow}
                   >
                     <Checkbox
                       id={`finder-${course.id}`}
@@ -756,70 +760,95 @@ export function CourseFinder({
                       title={blocked ? unavailableLabel(row) : undefined}
                       onChange={() => toggle(row)}
                     />
-                    <UnstyledButton
-                      className={styles.finderMain}
+                    <NavLink
+                      component="button"
+                      type="button"
+                      data-course-details
+                      noWrap={false}
+                      active={activeId === course.id}
+                      opacity={isPlaced ? 0.6 : undefined}
+                      label={<Highlight text={course.title} query={live} />}
+                      description={
+                        <>
+                          <Text component="span" inherit ff="monospace" c="ink">
+                            {course.code}
+                          </Text>{" "}
+                          · {schedule(course)} · {course.quarters.join(" ")}
+                          {` · ${creditText(course.credits, t)}`}
+                          {matched.length > 0 && (
+                            <Text component="span" inherit c="accent">
+                              {" "}
+                              · {matched.join(" / ")}
+                            </Text>
+                          )}
+                          {(rec ||
+                            clashes.length > 0 ||
+                            blocked ||
+                            eligibilityUnknown) && (
+                            <Group gap="space2" mt="space1" data-course-marks>
+                              {rec && (
+                                <Badge color="warn" data-recommended>
+                                  {rec.group}
+                                  {rec.mark === "required"
+                                    ? " ◎"
+                                    : rec.mark
+                                      ? " ○"
+                                      : ` ${t("syncStatus.source.kyomu")}`}
+                                </Badge>
+                              )}
+                              {clashes.length > 0 && (
+                                <Badge
+                                  maw="100%"
+                                  color={
+                                    clashesWithCourse(clashes)
+                                      ? "danger"
+                                      : "warn"
+                                  }
+                                  title={clash}
+                                >
+                                  {clash}
+                                </Badge>
+                              )}
+                              {blocked && (
+                                <Badge
+                                  maw="100%"
+                                  color="danger"
+                                  title={unavailableLabel(row)}
+                                >
+                                  {unavailableLabel(row)}
+                                </Badge>
+                              )}
+                              {eligibilityUnknown && (
+                                <Badge
+                                  maw="100%"
+                                  color="warn"
+                                  title={eligibilityNote}
+                                >
+                                  {eligibilityNote}
+                                </Badge>
+                              )}
+                            </Group>
+                          )}
+                        </>
+                      }
                       onClick={() => openCourse?.(row)}
-                    >
-                      <b>
-                        <Highlight text={course.title} query={live} />
-                      </b>
-                      <small>
-                        <code>{course.code}</code> · {schedule(course)} ·{" "}
-                        {course.quarters.join(" ")}
-                        {` · ${creditText(course.credits, t)}`}
-                        {matched.length > 0 && (
-                          <em> · {matched.join(" / ")}</em>
-                        )}
-                      </small>
-                      <span className={styles.finderBadges}>
-                        {rec && (
-                          <i className={styles.rec}>
-                            {rec.group}
-                            {rec.mark === "required"
-                              ? " ◎"
-                              : rec.mark
-                                ? " ○"
-                                : ` ${t("syncStatus.source.kyomu")}`}
-                          </i>
-                        )}
-                        {clashes.length > 0 && (
-                          <i
-                            className={
-                              clashesWithCourse(clashes)
-                                ? styles.clash
-                                : styles.eventClash
-                            }
-                          >
-                            {clashText(clashes)}
-                          </i>
-                        )}
-                        {blocked && (
-                          <i className={styles.clash}>
-                            {unavailableLabel(row)}
-                          </i>
-                        )}
-                        {eligibilityUnknown && (
-                          <i className={styles.eligibilityUnknown}>
-                            {eligibilityNote}
-                          </i>
-                        )}
-                      </span>
-                    </UnstyledButton>
+                    />
                     {isPlaced ? (
-                      <i
-                        className={clsx(
-                          styles.finderPlaced,
-                          isSaving && styles.saving,
-                        )}
+                      <Text
+                        component="span"
+                        size="xs"
+                        flex="none"
+                        c={isSaving ? "muted" : "ok"}
+                        data-placed
                         aria-busy={isSaving}
                       >
                         {isSaving
                           ? t("courses.addedSaving")
                           : t("courses.added")}
-                      </i>
+                      </Text>
                     ) : (
                       <Button
-                        className={styles.finderAdd}
+                        data-add-course
                         size="compact-sm"
                         variant="outline"
                         disabled={readOnly || mutating || blocked}
@@ -833,41 +862,39 @@ export function CourseFinder({
                 );
               })}
             </div>
-            <Group
-              ref={sentinel}
-              gap={0}
-              align="stretch"
-              justify="center"
-              wrap="nowrap"
-              className={styles.finderLoadMore}
-            >
+            <Center ref={sentinel}>
               {rows.length < total && (
-                <Button variant="subtle" onClick={() => finder.loadMore()}>
+                <Button
+                  variant="subtle"
+                  my="space6"
+                  onClick={() => finder.loadMore()}
+                >
                   {t("courses.loadMoreCourses")}
                 </Button>
               )}
-            </Group>
+            </Center>
           </div>
 
-          <footer className={styles.finderFoot}>
-            {lastAdded ? (
-              <span>
-                {t("courses.addedCount", { count: lastAdded.length })} ·{" "}
-                <Button
-                  variant="subtle"
-                  disabled={mutating}
-                  onClick={() => void undoLast()}
-                >
-                  {t("common.undo")}
-                </Button>
-              </span>
-            ) : (
-              <span>
-                {chosen.length
-                  ? `${chosen.length} ${t("courses.finder.countSelected")} · ${chosenCredits} ${t("common.creditsUnit")}${chosenClashes ? ` · ${chosenClashes} ${t("courses.finder.conflicts")}` : ""}`
-                  : t("courses.nothingSelected")}
-              </span>
-            )}
+          <Group component="footer" variant="foot">
+            <Text size="sm" c="muted" me="auto">
+              {lastAdded ? (
+                <>
+                  {t("courses.addedCount", { count: lastAdded.length })} ·{" "}
+                  <Anchor
+                    component="button"
+                    type="button"
+                    disabled={mutating}
+                    onClick={() => void undoLast()}
+                  >
+                    {t("common.undo")}
+                  </Anchor>
+                </>
+              ) : chosen.length ? (
+                `${chosen.length} ${t("courses.finder.countSelected")} · ${chosenCredits} ${t("common.creditsUnit")}${chosenClashes ? ` · ${chosenClashes} ${t("courses.finder.conflicts")}` : ""}`
+              ) : (
+                t("courses.nothingSelected")
+              )}
+            </Text>
             <Button
               variant="light"
               disabled={!chosen.length || mutating}
@@ -880,7 +907,7 @@ export function CourseFinder({
                 ? t("courses.addCount", { count: chosen.length })
                 : t("common.add")}
             </Button>
-          </footer>
+          </Group>
         </>
       )}
     </aside>

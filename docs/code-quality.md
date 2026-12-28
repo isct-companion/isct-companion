@@ -51,6 +51,19 @@ never the generated outputs.
   partials. Only `src/styles.scss` is global. Another area reaches an element
   through a prop or a `data-` attribute, never through its class, and two
   modules never rely on which of them loads last.
+- The desktop writes a recurring part one way:
+  - layout: `Group`, `Stack` and `SimpleGrid` with the theme's spacing keys; a
+    pane's bar, foot and tool row are `Group`'s `bar`, `foot` and `tools`
+    variants;
+  - text: a hint is `Text size="sm" c="muted"`, a detail beside it `size="xs"`,
+    a heading `Title`. A field's label, hint and error are the control's own
+    `label`, `description` and `error`;
+  - a row that opens something is `NavLink component="button"`; a course's row
+    is `CourseRow`, a headed list `ListSection`, facts `DataList`;
+  - a message in the page is `Notice` or `ErrorBanner`, nothing to show is
+    `EmptyState`, a result or an undo is a toast;
+  - a form's foot ends with the main button, Cancel before it in muted text,
+    and what deletes or resets stands at its start.
 - `yarn lint` checks both halves with Stylelint
   (`apps/desktop/stylelint.config.js`): raw colours, radii, type sizes, spacing
   and durations, and rules that find a control by its tag instead of a class

@@ -106,7 +106,7 @@ function buttonStarting(host: ParentNode, label: string) {
 }
 
 function itemRow(host: HTMLElement, text: string): HTMLElement {
-  const row = [...host.querySelectorAll<HTMLElement>(".lmsItemRow")].find(
+  const row = [...host.querySelectorAll<HTMLElement>("[data-file-row]")].find(
     (item) => item.textContent?.includes(text),
   );
   if (!row) throw new Error(`no row for ${text}`);

@@ -111,6 +111,10 @@
 .lmsFileList > .lmsLinkedFolder {
   grid-column: 1 / -1;
 }
+/* The text's own spacing stays out of that row. */
+.lmsRichContent .lmsLinkedFolder div {
+  margin: 0;
+}
 .lmsRichContent {
   /* Tables: hairline rows; a schedule marks where the course is. */
   th,

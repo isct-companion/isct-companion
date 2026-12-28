@@ -138,6 +138,12 @@
       margin-inline-start: var(--space-4);
     }
   }
+  /* The option the arrows are on, as quiet as a menu's: some hold a muted line
+     or a marked word, which a solid fill would swallow. */
+  .option[data-combobox-selected] {
+    background: var(--surface-3);
+    color: var(--ink);
+  }
   .popover {
     max-width: calc(100vw - 24px);
   }

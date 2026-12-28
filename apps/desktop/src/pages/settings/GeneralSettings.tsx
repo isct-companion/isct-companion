@@ -1,3 +1,4 @@
+import { SegmentedControl, Switch } from "@mantine/core";
 import { t } from "../../i18n";
 import type { Workspace } from "../../lib/model";
 import type { resolveCapabilities } from "../../api/capabilities";
@@ -6,13 +7,7 @@ import {
   AppLanguageChoice,
   ContentLanguageChoice,
 } from "../../features/guide/language-choices";
-import {
-  Choice,
-  Row,
-  SettingsGroup,
-  SettingsHeader,
-  Toggle,
-} from "../../components/forms";
+import { Row, SettingsGroup, SettingsHeader } from "./parts";
 import { ResetSettings } from "./ResetSettings";
 
 type Settings = Workspace["settings"];
@@ -65,9 +60,11 @@ export function GeneralSettings({
           id="bilingual"
           title="settings.appearance.showOneLanguageInBilingual"
         >
-          <Toggle
+          <Switch
             checked={data.settings.lmsBilingualFilter ?? false}
-            onChange={(checked) => set("lmsBilingualFilter", checked)}
+            onChange={(event) =>
+              set("lmsBilingualFilter", event.currentTarget.checked)
+            }
           />
         </Row>
       </SettingsGroup>
@@ -78,9 +75,9 @@ export function GeneralSettings({
             group
             title="settings.appearance.closeWindow.title"
           >
-            <Choice
+            <SegmentedControl
               value={data.settings.closeWindow ?? "ask"}
-              options={[
+              data={[
                 {
                   value: "ask",
                   label: t("settings.appearance.closeWindow.ask"),

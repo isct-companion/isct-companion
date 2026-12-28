@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { FileText } from "lucide-react";
-import { Button, Group } from "@mantine/core";
+import { Box, Button, Group, Stack, Text } from "@mantine/core";
 import { ErrorBanner, FoldToggle, Skeleton } from "../../components/ui";
 import { notify } from "../../stores/notifications";
 import { t } from "../../i18n";
@@ -12,6 +12,7 @@ import type {
 import { RequestDialog } from "./ExamDialogs";
 import {
   Row,
+  Rows,
   loadChoices,
   occasionLabel,
   roleName,
@@ -32,6 +33,12 @@ const roleLabel = (document: ExamDocument) =>
   ]
     .filter(Boolean)
     .join(" ");
+const quiet = (line: string) => (
+  <Text size="sm" c="muted" px="space5" py="space4">
+    {line}
+  </Text>
+);
+
 /** A subject's sittings inside its panel: the person's own class's
  * teachers first, the rest behind one toggle, then a way to share or ask for
  * what is missing. */
@@ -63,7 +70,7 @@ export function SubjectPapers({
     );
   if (state?.subjects)
     return state.subjects.length ? (
-      <ul className={styles.examList}>
+      <Rows>
         {state.subjects.map((subject) => (
           <Row
             key={subject.code}
@@ -72,9 +79,9 @@ export function SubjectPapers({
             onClick={() => choose(subject.code)}
           />
         ))}
-      </ul>
+      </Rows>
     ) : (
-      <p className={styles.examQuiet}>{t("examShare.noSubjects")}</p>
+      quiet(t("examShare.noSubjects"))
     );
   const page = state?.page;
   if (!page) return <Skeleton count={3} />;
@@ -84,7 +91,7 @@ export function SubjectPapers({
   const mine = sets.filter((set) => !grouped || set.mine);
   const others = grouped ? sets.filter((set) => !set.mine) : [];
   const rows = (list: ExamSet[]) => (
-    <ul className={styles.examSets}>
+    <Stack component="ul" gap={0} className={styles.sets}>
       {list.map((set) => (
         <SetRow
           key={set.documents[0]?.id}
@@ -94,21 +101,17 @@ export function SubjectPapers({
           reading={reading}
         />
       ))}
-    </ul>
+    </Stack>
   );
   return (
     <>
       {!sets.length ? (
-        <p className={styles.examQuiet}>{t("examShare.noDocuments")}</p>
+        quiet(t("examShare.noDocuments"))
       ) : (
         <>
           {mine.length > 0
             ? rows(mine)
-            : grouped && (
-                <p className={styles.examQuiet}>
-                  {t("examShare.noOwnTeacher")}
-                </p>
-              )}
+            : grouped && quiet(t("examShare.noOwnTeacher"))}
           {others.length > 0 && (
             <>
               <FoldToggle
@@ -122,7 +125,7 @@ export function SubjectPapers({
           )}
         </>
       )}
-      <Group gap="space1" align="stretch" className={styles.examPanelActions}>
+      <Group gap="space1" pt="space2" pb="space5">
         <Button
           variant="subtle"
           size="compact-sm"
@@ -172,18 +175,30 @@ function SetRow({
 }) {
   const current = set.documents.some((d) => d.id === reading);
   return (
-    <li className={styles.examSet} aria-current={current || undefined}>
-      <div className={styles.examSetMain}>
-        <FileText size={15} aria-hidden />
-        <span className={styles.examSetYear}>{set.academicYear ?? "—"}</span>
-        <span className={styles.examSetText}>
-          <strong>
+    // The sitting keeps at least 12rem; when its documents do not fit beside
+    // it they move to their own row instead of squeezing the title (CJK text
+    // can break between any two glyphs).
+    <Group
+      component="li"
+      gap="space2"
+      className={styles.set}
+      aria-current={current || undefined}
+    >
+      <Group gap="space4" wrap="nowrap" flex="1 1 12rem" miw={0}>
+        <FileText size={16} color="var(--accent)" aria-hidden />
+        <Text>{set.academicYear ?? "—"}</Text>
+        <Box miw={0}>
+          <Text fw={600}>
             {occasionLabel(set, set.documents[0]?.fileName ?? "")}
-          </strong>
-          {set.showTeachers && <small>{teacherLine(set)}</small>}
-        </span>
-      </div>
-      <span className={styles.examSetRoles}>
+          </Text>
+          {set.showTeachers && (
+            <Text size="xs" c="muted" truncate>
+              {teacherLine(set)}
+            </Text>
+          )}
+        </Box>
+      </Group>
+      <Group gap="space2" justify="flex-end" ml="auto">
         {set.documents.map((document) => (
           <Button
             key={document.id}
@@ -199,7 +214,7 @@ function SetRow({
             {roleLabel(document)}
           </Button>
         ))}
-      </span>
-    </li>
+      </Group>
+    </Group>
   );
 }

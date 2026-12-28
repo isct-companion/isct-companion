@@ -1,6 +1,7 @@
 import type { ProjectLink } from "../../generated/persistence";
-import { useEffect, useState, type ReactNode } from "react";
-import { Button } from "@mantine/core";
+import { useEffect, useState } from "react";
+import { Button, DataList, Group, Stack, Text, Title } from "@mantine/core";
+import clsx from "clsx";
 import { Disclosure, Modal } from "../../components/ui";
 import { ExternalCue } from "../../components/ExternalLink";
 import { notify } from "../../stores/notifications";
@@ -59,31 +60,27 @@ export function AboutSheetDialog({
       title={sheet && sheetTitle(sheet)}
       size={sheet === "licenses" ? "lg" : "md"}
     >
-      <div className={styles.aboutSheet} data-sheet={sheet ?? undefined}>
+      <Stack gap="space5" data-sheet={sheet ?? undefined}>
         {sheet === "sources" && <Sources />}
         {sheet === "privacy" && <Privacy />}
         {sheet === "licenses" && <Licenses />}
         {sheet === "details" && <Details />}
-      </div>
+      </Stack>
     </Modal>
   );
 }
 
-const Actions = ({ children }: { children: ReactNode }) => (
-  <div className={styles.aboutSheetActions}>{children}</div>
-);
-
 function Sources() {
   return (
     <>
-      <p>{t("about.sources.school")}</p>
-      <p>{t("about.sources.isctData")}</p>
-      <p className={styles.aboutSheetNote}>
+      <Text>{t("about.sources.school")}</Text>
+      <Text>{t("about.sources.isctData")}</Text>
+      <Text size="sm" c="muted">
         {t("dataNotice.muchOfThisDataIs")}
-      </p>
-      <Actions>
+      </Text>
+      <Group gap="space2">
         <LinkButton link="data" label={t("about.sources.open")} />
-      </Actions>
+      </Group>
     </>
   );
 }
@@ -91,13 +88,13 @@ function Sources() {
 function Privacy() {
   return (
     <>
-      <p>{t("about.privacy.device")}</p>
-      <p>{t("about.privacy.credentials")}</p>
-      <p>{t("about.privacy.backup")}</p>
-      <p>{t("about.privacy.noServer")}</p>
-      <Actions>
+      <Text>{t("about.privacy.device")}</Text>
+      <Text>{t("about.privacy.credentials")}</Text>
+      <Text>{t("about.privacy.backup")}</Text>
+      <Text>{t("about.privacy.noServer")}</Text>
+      <Group gap="space2">
         <LinkButton link="privacy" label={t("settings.main.privacyPolicy")} />
-      </Actions>
+      </Group>
     </>
   );
 }
@@ -139,29 +136,29 @@ function Licenses() {
   }, []);
   return (
     <>
-      <p>{t("about.licenses.app")}</p>
-      <Actions>
+      <Text>{t("about.licenses.app")}</Text>
+      <Group gap="space2">
         <LinkButton link="license" label={t("about.licenses.text")} />
         <LinkButton link="notice" label={t("about.licenses.terms")} />
-      </Actions>
-      <h3 className={styles.aboutSheetHeading}>
+      </Group>
+      <Title order={3} mt="space5">
         {t("about.licenses.thirdParty")}
-      </h3>
+      </Title>
       {notices === null && (
-        <p className={styles.aboutSheetNote}>
+        <Text size="sm" c="muted">
           {t("about.licenses.releaseOnly")}
-        </p>
+        </Text>
       )}
       {notices && (
         <>
-          <p className={styles.aboutSheetNote}>
+          <Text size="sm" c="muted">
             {t("about.licenses.thirdPartyHint")}
-          </p>
-          <ul className={styles.aboutNotices}>
+          </Text>
+          <Stack component="ul" gap={0} className={styles.aboutNotices}>
             {notices.components.map((item, index) => (
-              <Notice key={index} item={item} texts={notices.texts} />
+              <ComponentRow key={index} item={item} texts={notices.texts} />
             ))}
-          </ul>
+          </Stack>
         </>
       )}
     </>
@@ -170,7 +167,7 @@ function Licenses() {
 
 /** One component; its license text is drawn only while it is open, since
  * hundreds of full licenses would make the dialog slow to open. */
-function Notice({
+function ComponentRow({
   item,
   texts,
 }: {
@@ -182,15 +179,14 @@ function Notice({
       <Disclosure
         label={
           <>
-            <span className={styles.aboutNoticeName}>
-              {item.name}
-              {item.version && <small> {item.version}</small>}
-            </span>{" "}
-            <span className={styles.aboutNoticeLicense}>{item.license}</span>
+            {item.name}{" "}
+            <Text component="span" size="sm" c="muted">
+              {item.version} {item.license}
+            </Text>
           </>
         }
       >
-        <pre className={styles.aboutNoticeText}>
+        <pre className={clsx(styles.selectable, styles.aboutNoticeText)}>
           {item.texts.map((index) => texts[index]).join("\n\n")}
         </pre>
       </Disclosure>
@@ -218,28 +214,36 @@ function Details() {
       .catch(() => notify.info(t("settings.otp.copyFailed")));
   return (
     <>
-      <p className={styles.aboutSheetNote}>{t("about.details.hint")}</p>
-      <dl className={styles.aboutFacts}>
-        <dt>{t("settings.about.version")}</dt>
-        <dd>{__APP_VERSION__}</dd>
+      <Text size="sm" c="muted">
+        {t("about.details.hint")}
+      </Text>
+      <DataList
+        size="md"
+        labelWidth={96}
+        classNames={{ itemValue: styles.selectable }}
+      >
+        <DataList.Item>
+          <DataList.ItemLabel>{t("settings.about.version")}</DataList.ItemLabel>
+          <DataList.ItemValue>{__APP_VERSION__}</DataList.ItemValue>
+        </DataList.Item>
         {device && (
-          <>
-            <dt>{t("about.details.system")}</dt>
-            <dd>{device}</dd>
-          </>
+          <DataList.Item>
+            <DataList.ItemLabel>{t("about.details.system")}</DataList.ItemLabel>
+            <DataList.ItemValue>{device}</DataList.ItemValue>
+          </DataList.Item>
         )}
-      </dl>
-      <Actions>
+      </DataList>
+      <Group gap="space2">
         <Button variant="subtle" data-setting="copy-details" onClick={copy}>
           {t("settings.schoolAccounts.copy")}
         </Button>
-      </Actions>
+      </Group>
       {applicationLogs.available() && (
         <>
-          <h3 className={styles.aboutSheetHeading}>
+          <Title order={3} mt="space5">
             {t("settings.main.applicationLogs")}
-          </h3>
-          <Actions>
+          </Title>
+          <Group gap="space2">
             <Button
               variant="subtle"
               onClick={() => applicationLogs.save(notify.info)}
@@ -252,7 +256,7 @@ function Details() {
             >
               {t("settings.schoolAccounts.copy")}
             </Button>
-          </Actions>
+          </Group>
         </>
       )}
     </>

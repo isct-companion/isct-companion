@@ -1,3 +1,4 @@
+/* The bar at its start says how the work stands. */
 .lmsAssignmentCard {
   display: grid;
   grid-template-columns: 3px minmax(0, 1fr);
@@ -27,21 +28,6 @@
   > * {
     grid-column: 2;
   }
-  > header {
-    display: flex;
-    align-items: flex-start;
-    gap: var(--space-5);
-  }
-}
-.lmsAssignmentTitle {
-  flex: 1;
-  min-width: 0;
-  h4 {
-    margin: 0;
-    font-size: calc(var(--type-row-size) * var(--text));
-    font-weight: 600;
-    line-height: 1.45;
-  }
 }
 .lmsAssignmentToggle {
   display: inline-flex;
@@ -56,37 +42,14 @@
   color: var(--muted);
   transition: transform var(--motion-duration-base)
     var(--motion-easing-emphasized);
-}
-.lmsAssignmentTitle {
-  [aria-expanded="true"] .lmsAssignmentChevron {
+  [aria-expanded="true"] > & {
     transform: rotate(90deg);
   }
-  time {
-    display: block;
-    margin-top: var(--space-1);
-    color: var(--muted);
-    font-size: calc(var(--type-note-size) * var(--text));
-    font-variant-numeric: tabular-nums;
-  }
-}
-.lmsAssignmentState {
-  flex: 0 0 auto;
-}
-.lmsAssignmentGrade {
-  margin-left: var(--space-3);
-  font-variant-numeric: tabular-nums;
 }
 .lmsAssignmentBody {
   margin-top: var(--space-4);
-  color: var(--ink);
   font-size: calc(var(--type-row-size) * var(--text));
   line-height: 1.75;
   animation: lmsFadeIn var(--motion-duration-slow)
     var(--motion-easing-emphasized);
-}
-.lmsAssignmentCard > footer {
-  display: flex;
-  align-items: center;
-  gap: var(--space-8);
-  margin-top: var(--space-4);
 }

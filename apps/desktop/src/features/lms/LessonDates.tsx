@@ -4,9 +4,12 @@ import {
   EmptyState,
   Menu,
   Badge,
+  NavLink,
+  Text,
   TextInput,
   UnstyledButton,
   Group,
+  Stack,
 } from "@mantine/core";
 import clsx from "clsx";
 import { IconButton, MenuActions, Modal } from "../../components/ui";
@@ -206,7 +209,9 @@ export function LessonDatesDialog({
   const classes = view?.classes ?? [];
   return (
     <Modal opened={opened} onClose={close} title={t("lessonDates.title")}>
-      <p className={styles.lessonDatesIntro}>{t("lessonDates.intro")}</p>
+      <Text size="sm" c="muted" mb="space6">
+        {t("lessonDates.intro")}
+      </Text>
       {view && classes.length === 0 ? (
         <EmptyState
           icon={<CalendarDays />}
@@ -214,7 +219,7 @@ export function LessonDatesDialog({
           description={t("lessonDates.empty")}
         />
       ) : (
-        <ul className={styles.classDayChips}>
+        <Group component="ul" gap="space3">
           {classes.map((day) => {
             return (
               <Menu
@@ -304,11 +309,13 @@ export function LessonDatesDialog({
               </Menu>
             );
           })}
-        </ul>
+        </Group>
       )}
       {picked.size > 0 && (
-        <div className={styles.lessonDatesPicked} role="toolbar">
-          <span>{t("lessonDates.picked", { count: picked.size })}</span>
+        <Group gap="space3" mt="space5" role="toolbar">
+          <Text component="span" size="sm" c="muted">
+            {t("lessonDates.picked", { count: picked.size })}
+          </Text>
           {DAY_TYPES.map(([mark, label]) => (
             <Button
               key={mark}
@@ -328,14 +335,14 @@ export function LessonDatesDialog({
             label={t("common.clear")}
             onClick={() => setPicked(new Set())}
           >
-            <X size={14} aria-hidden />
+            <X size={16} aria-hidden />
           </IconButton>
-        </div>
+        </Group>
       )}
       {view?.tooMany && (
-        <p className={styles.lessonDatesWarning} role="status">
+        <Text size="sm" c="warn" mt="space5" role="status">
           {t("lessonDates.tooMany", { held: view.held, lessons: view.lessons })}
-        </p>
+        </Text>
       )}
       <Group gap="space4" mt="space7">
         <TextInput
@@ -367,33 +374,34 @@ export function LessonDatesDialog({
           </Button>
         )}
       </Group>
-      <Group gap="space3" wrap="nowrap" mt="space7">
-        <IconButton
-          label={t("common.undo")}
-          disabled={!undo}
-          onClick={() => {
-            if (!undo) return;
-            setRedo(draft);
-            setDraft(undo);
-            setUndo(null);
-          }}
-        >
-          <Undo2 size={16} aria-hidden />
-        </IconButton>
-        <IconButton
-          label={t("lessonDates.redo")}
-          disabled={!redo}
-          onClick={() => {
-            if (!redo) return;
-            setUndo(draft);
-            setDraft(redo);
-            setRedo(null);
-          }}
-        >
-          <Redo2 size={16} aria-hidden />
-        </IconButton>
-        <span className={styles.lessonDatesSpacer} />
-        <Button variant="subtle" onClick={close}>
+      <Group justify="flex-end" gap="space4" mt="space7">
+        <Group gap="space1" mr="auto">
+          <IconButton
+            label={t("common.undo")}
+            disabled={!undo}
+            onClick={() => {
+              if (!undo) return;
+              setRedo(draft);
+              setDraft(undo);
+              setUndo(null);
+            }}
+          >
+            <Undo2 size={16} aria-hidden />
+          </IconButton>
+          <IconButton
+            label={t("lessonDates.redo")}
+            disabled={!redo}
+            onClick={() => {
+              if (!redo) return;
+              setUndo(draft);
+              setDraft(redo);
+              setRedo(null);
+            }}
+          >
+            <Redo2 size={16} aria-hidden />
+          </IconButton>
+        </Group>
+        <Button variant="subtle" color="muted" onClick={close}>
           {t("common.cancel")}
         </Button>
         <Button
@@ -441,33 +449,29 @@ export function ClassDatePicker({
           description={t("lessonDates.empty")}
         />
       ) : (
-        <ol className={clsx(styles.lessonDates, styles.picking)}>
+        <Stack component="ol" gap={0}>
           {held.map((item) => (
-            <li
-              key={item.occurrence}
-              className={clsx(item.held && styles.held)}
-            >
-              <UnstyledButton
-                className={styles.lessonDatesPick}
+            <li key={item.occurrence}>
+              <NavLink
+                component="button"
+                type="button"
+                c={item.held ? "muted" : undefined}
+                label={classDay(item.occurrence, locale)}
+                description={`${item.startTime}–${item.endTime}`}
+                rightSection={
+                  <Text component="span" size="sm" c="muted">
+                    {lessonName(item)}
+                  </Text>
+                }
                 onClick={() => {
                   if (!lesson) return;
                   edits.set(item.occurrence, lesson.id, lesson);
                   onClose();
                 }}
-              >
-                <span className={styles.lessonDatesWhen}>
-                  {classDay(item.occurrence, locale)}
-                  <small>
-                    {item.startTime}–{item.endTime}
-                  </small>
-                </span>
-                <span className={styles.lessonDatesSource}>
-                  {lessonName(item)}
-                </span>
-              </UnstyledButton>
+              />
             </li>
           ))}
-        </ol>
+        </Stack>
       )}
     </Modal>
   );

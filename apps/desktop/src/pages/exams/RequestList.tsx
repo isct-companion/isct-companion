@@ -6,13 +6,18 @@ import {
   SegmentedControl,
   Badge,
   Group,
+  Stack,
+  Text,
+  Title,
 } from "@mantine/core";
+import { TitleRow } from "../../components/TitleRow";
 import { ErrorBanner, Skeleton } from "../../components/ui";
 import { confirmAction } from "../../components/confirm";
 import { lookup, t } from "../../i18n";
 import type { ExamRequest } from "../../generated/persistence";
 import {
   Row,
+  Rows,
   Workspace,
   occasionName,
   roleName,
@@ -22,7 +27,7 @@ import {
   type ViewProps,
 } from "./ExamList";
 import { useExamRequests } from "./exam-queries";
-import clsx from "clsx";
+import frame from "../../components/page.module.scss";
 import styles from "./exams-page.module.scss";
 
 const requestFacts = (item: ExamRequest) =>
@@ -48,8 +53,9 @@ export function RequestList({
   const chosen = items?.find((item) => item.id === selected);
 
   return (
-    <Workspace>
-      <div className={styles.examPane}>
+    <Workspace
+      label={t("examShare.requests")}
+      top={
         <SegmentedControl
           value={mine ? "mine" : "open"}
           onChange={(value) => setMine(value === "mine")}
@@ -58,111 +64,116 @@ export function RequestList({
             { value: "mine", label: t("examShare.myRequests") },
           ]}
         />
-        <div className={styles.scroll}>
-          {failed ? (
-            <ErrorBanner onRetry={reload}>
-              {t("examShare.loadFailed")}
-            </ErrorBanner>
-          ) : !items ? (
-            <Skeleton count={5} />
-          ) : items.length ? (
-            <>
-              <ul className={styles.examList}>
-                {items.map((item) => (
-                  <Row
-                    key={item.id}
-                    title={
-                      <>
-                        {subjectLabel(item.subject)}
-                        {item.status !== "open" && (
-                          <Badge
-                            color={item.status === "fulfilled" ? "ok" : "muted"}
-                          >
-                            {lookup(`examShare.requestStatus.${item.status}`) ??
-                              item.status}
-                          </Badge>
-                        )}
-                      </>
-                    }
-                    meta={
-                      [requestFacts(item), item.description]
-                        .filter(Boolean)
-                        .join(" · ") || item.subject.code
-                    }
-                    current={selected === item.id}
-                    onClick={() => {
-                      setSelected(item.id);
-                      closeReader();
-                    }}
-                  />
-                ))}
-              </ul>
-              {more && (
-                <Button
-                  variant="subtle"
-                  className={styles.examMore}
-                  loading={loadingMore}
-                  onClick={more}
-                >
+      }
+      list={
+        failed ? (
+          <ErrorBanner onRetry={reload}>
+            {t("examShare.loadFailed")}
+          </ErrorBanner>
+        ) : !items ? (
+          <Skeleton count={5} />
+        ) : items.length ? (
+          <>
+            <Rows>
+              {items.map((item) => (
+                <Row
+                  key={item.id}
+                  title={subjectLabel(item.subject)}
+                  tag={
+                    item.status !== "open" && (
+                      <Badge
+                        color={item.status === "fulfilled" ? "ok" : "muted"}
+                      >
+                        {lookup(`examShare.requestStatus.${item.status}`) ??
+                          item.status}
+                      </Badge>
+                    )
+                  }
+                  meta={
+                    [requestFacts(item), item.description]
+                      .filter(Boolean)
+                      .join(" · ") || item.subject.code
+                  }
+                  current={selected === item.id}
+                  onClick={() => {
+                    setSelected(item.id);
+                    closeReader();
+                  }}
+                />
+              ))}
+            </Rows>
+            {more && (
+              <Group justify="center" py="space4">
+                <Button variant="subtle" loading={loadingMore} onClick={more}>
                   {t("examShare.more")}
                 </Button>
-              )}
-            </>
-          ) : (
-            <EmptyState
-              size="sm"
-              description={t(
-                mine ? "examShare.noMyRequests" : "examShare.noOpenRequests",
-              )}
-            />
-          )}
-        </div>
-      </div>
-      <div className={clsx(styles.examPane, styles.examDetail)}>
-        {pane ||
-          (chosen ? (
-            <RequestDetail
-              item={chosen}
-              opening={opening === chosen.answerExamId}
-              reading={!!chosen.answerExamId && reading === chosen.answerExamId}
-              view={() => chosen.answerExamId && open(chosen.answerExamId)}
-              answer={() => openUpload({ kind: "request", request: chosen })}
-              setOpen={async (next) => {
-                const answer = await call({
-                  kind: "setRequestOpen",
-                  id: chosen.id,
-                  open: next,
-                  mine,
-                });
-                if (answer?.kind === "requests") await show(answer.value);
-              }}
-              remove={async () => {
-                if (
-                  !(await confirmAction(
-                    t("examShare.deleteRequest"),
-                    t("common.delete"),
-                  ))
-                )
-                  return;
-                const answer = await call({
-                  kind: "deleteRequest",
-                  id: chosen.id,
-                  mine,
-                });
-                if (answer?.kind === "requests") {
-                  setSelected(undefined);
-                  await show(answer.value);
-                }
-              }}
-            />
-          ) : (
-            <EmptyState
-              icon={<Inbox />}
-              description={t("examShare.pickRequest")}
-            />
-          ))}
-      </div>
-    </Workspace>
+              </Group>
+            )}
+          </>
+        ) : (
+          <EmptyState
+            size="sm"
+            description={t(
+              mine ? "examShare.noMyRequests" : "examShare.noOpenRequests",
+            )}
+          />
+        )
+      }
+      detail={
+        pane || (
+          <>
+            <TitleRow />
+            {chosen ? (
+              <div className={frame.pageBody}>
+                <RequestDetail
+                  item={chosen}
+                  opening={opening === chosen.answerExamId}
+                  reading={
+                    !!chosen.answerExamId && reading === chosen.answerExamId
+                  }
+                  view={() => chosen.answerExamId && open(chosen.answerExamId)}
+                  answer={() =>
+                    openUpload({ kind: "request", request: chosen })
+                  }
+                  setOpen={async (next) => {
+                    const answer = await call({
+                      kind: "setRequestOpen",
+                      id: chosen.id,
+                      open: next,
+                      mine,
+                    });
+                    if (answer?.kind === "requests") await show(answer.value);
+                  }}
+                  remove={async () => {
+                    if (
+                      !(await confirmAction(
+                        t("examShare.deleteRequest"),
+                        t("common.delete"),
+                      ))
+                    )
+                      return;
+                    const answer = await call({
+                      kind: "deleteRequest",
+                      id: chosen.id,
+                      mine,
+                    });
+                    if (answer?.kind === "requests") {
+                      setSelected(undefined);
+                      await show(answer.value);
+                    }
+                  }}
+                />
+              </div>
+            ) : (
+              <EmptyState
+                icon={<Inbox />}
+                description={t("examShare.pickRequest")}
+              />
+            )}
+          </>
+        )
+      }
+    />
   );
 }
 
@@ -187,10 +198,14 @@ function RequestDetail({
 }) {
   const facts = requestFacts(item);
   return (
-    <article className={styles.examRequest}>
-      <header>
-        <small>{item.subject.code}</small>
-        <h2>{subjectLabel(item.subject)}</h2>
+    <Stack component="article" gap="space5" maw={640} px="space11" pb="space10">
+      <Stack component="header" gap="space2" align="flex-start">
+        <Text size="sm" c="muted">
+          {item.subject.code}
+        </Text>
+        <Title order={2} size="h1">
+          {subjectLabel(item.subject)}
+        </Title>
         <Badge
           color={
             item.status === "fulfilled"
@@ -202,25 +217,27 @@ function RequestDetail({
         >
           {lookup(`examShare.requestStatus.${item.status}`) ?? item.status}
         </Badge>
-      </header>
-      {facts && <p className={styles.examRequestFacts}>{facts}</p>}
+      </Stack>
+      {facts && <Text c="muted">{facts}</Text>}
       {item.teachers.length > 0 && (
-        <p className={styles.examRequestFacts}>
+        <Text c="muted">
           {teacherLine({ teachers: item.teachers, allTeachers: false })}
-        </p>
+        </Text>
       )}
       {item.description && (
-        <p className={styles.examRequestText}>{item.description}</p>
+        <Text className={styles.requestText}>{item.description}</Text>
       )}
-      <Group gap="space4" align="stretch" mt="space4">
+      <Group gap="space4" mt="space4">
         {item.answerExamId && (
           <Button onClick={view} loading={opening} disabled={reading}>
             {t("examShare.viewAnswer")}
           </Button>
         )}
         {!item.mine && item.status === "open" && (
-          <Button onClick={answer}>
-            <Upload size={15} aria-hidden />
+          <Button
+            onClick={answer}
+            leftSection={<Upload size={14} aria-hidden />}
+          >
             {t("examShare.upload.answerRequest")}
           </Button>
         )}
@@ -246,6 +263,6 @@ function RequestDetail({
           </>
         )}
       </Group>
-    </article>
+    </Stack>
   );
 }

@@ -6,6 +6,7 @@ import { DueChip } from "../../features/assignments/DueChip";
 import {
   EmptyState,
   SegmentedControl,
+  Stack,
   Tooltip,
   UnstyledButton,
 } from "@mantine/core";
@@ -34,7 +35,6 @@ import { LectureAssignments } from "./LectureAssignments";
 import type { LectureMeeting } from "../../generated/persistence";
 import { CourseRow } from "../../features/courses/CourseRow";
 import clsx from "clsx";
-import frame from "../../components/page.module.scss";
 
 function meetingLabel(
   meeting: LectureMeeting,
@@ -225,7 +225,7 @@ function LectureDeskBody({
 
   return (
     <div
-      className={clsx(frame.page, styles.lectureDesk)}
+      className={styles.lectureDesk}
       data-sidebar-collapsed={collapsed}
       data-sidebar-floating={collapsed && floating}
       onKeyDown={(event) => {
@@ -279,25 +279,22 @@ function LectureDeskBody({
               if (value !== "all") setShownTerm(value as TermId);
             }}
           />
-          <div
-            className={styles.lectureModeGroup}
-            role="group"
+          <SegmentedControl
+            data-lecture-mode
+            fullWidth
+            size="xs"
+            my="space3"
             aria-label={t("lectures.show")}
-          >
-            <SegmentedControl
-              className={styles.lectureMode}
-              size="xs"
-              value={mode}
-              onChange={(item) => {
-                setMode(item as typeof mode);
-                setQuery("");
-              }}
-              data={[
-                { value: "lectures", label: t("common.lectures") },
-                { value: "assignments", label: t("common.assignments") },
-              ]}
-            />
-          </div>
+            value={mode}
+            onChange={(item) => {
+              setMode(item as typeof mode);
+              setQuery("");
+            }}
+            data={[
+              { value: "lectures", label: t("common.lectures") },
+              { value: "assignments", label: t("common.assignments") },
+            ]}
+          />
           <SearchInput
             mb="space4"
             aria-label={t("common.filter")}
@@ -374,47 +371,43 @@ function LectureDeskBody({
             />
           )}
         </nav>
-        <div className={styles.lectureContent}>
-          <div className={styles.lectureCourseContent}>
-            {!entry && <TitleRow>{contentStart}</TitleRow>}
-            {/* The list says when there is nothing to choose. */}
-            {!entry && mode === "lectures" && shown.length > 0 && (
-              <EmptyState
-                icon={<BookOpen />}
-                description={t("common.chooseACourse")}
-              />
-            )}
-            {!entry && mode === "assignments" && hasAssignments && (
-              <EmptyState
-                icon={<ListChecks />}
-                description={t("lectures.chooseAnAssignment")}
-              />
-            )}
-            {retained.map((item) => (
-              <div
-                className={clsx(
-                  styles.lectureSlot,
-                  entering === item.courseId && styles.entering,
-                )}
-                key={item.courseId}
-                hidden={entry?.courseId !== item.courseId}
-                onAnimationEnd={endEntrance}
-              >
-                {/* Its own overlay layer, so a course's popovers hide with it
+        <Stack gap={0} className={styles.lectureContent}>
+          {!entry && <TitleRow>{contentStart}</TitleRow>}
+          {/* The list says when there is nothing to choose. */}
+          {!entry && mode === "lectures" && shown.length > 0 && (
+            <EmptyState
+              icon={<BookOpen />}
+              description={t("common.chooseACourse")}
+            />
+          )}
+          {!entry && mode === "assignments" && hasAssignments && (
+            <EmptyState
+              icon={<ListChecks />}
+              description={t("lectures.chooseAnAssignment")}
+            />
+          )}
+          {retained.map((item) => (
+            <div
+              className={clsx(
+                styles.lectureSlot,
+                entering === item.courseId && styles.entering,
+              )}
+              key={item.courseId}
+              hidden={entry?.courseId !== item.courseId}
+              onAnimationEnd={endEntrance}
+            >
+              {/* Its own overlay layer, so a course's popovers hide with it
                     when another course takes the pane. */}
-                <KeptPage visible={active && entry?.courseId === item.courseId}>
-                  {renderWorkspace(
-                    item,
-                    active && entry?.courseId === item.courseId,
-                    entry?.courseId === item.courseId
-                      ? contentStart
-                      : undefined,
-                  )}
-                </KeptPage>
-              </div>
-            ))}
-          </div>
-        </div>
+              <KeptPage visible={active && entry?.courseId === item.courseId}>
+                {renderWorkspace(
+                  item,
+                  active && entry?.courseId === item.courseId,
+                  entry?.courseId === item.courseId ? contentStart : undefined,
+                )}
+              </KeptPage>
+            </div>
+          ))}
+        </Stack>
       </ResizableWorkspace>
     </div>
   );

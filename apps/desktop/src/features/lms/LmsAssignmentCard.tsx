@@ -1,5 +1,13 @@
 import { DueChip } from "../assignments/DueChip";
-import { Button, Badge, UnstyledButton } from "@mantine/core";
+import {
+  Badge,
+  Box,
+  Button,
+  Group,
+  Text,
+  Title,
+  UnstyledButton,
+} from "@mantine/core";
 import { formatJst } from "../../lib/civil-date";
 import { type OpenedContent } from "./reading-state";
 import { RichContent, type LinkedFolders } from "./RichContent";
@@ -71,9 +79,9 @@ export function LmsAssignmentCard({
       className={clsx(styles.lmsAssignmentCard, state && styles[state])}
       data-assignment={a.id}
     >
-      <header>
-        <div className={styles.lmsAssignmentTitle}>
-          <h4>
+      <Group component="header" gap="space5" align="flex-start" wrap="nowrap">
+        <Box flex={1} miw={0}>
+          <Title order={4} size="h3">
             {hasBody && !query.trim() ? (
               <UnstyledButton
                 className={styles.lmsAssignmentToggle}
@@ -90,18 +98,24 @@ export function LmsAssignmentCard({
             ) : (
               a.title
             )}
-          </h4>
+          </Title>
           {due && (
-            <time dateTime={deadline?.at}>
+            <Text
+              component="time"
+              display="block"
+              size="sm"
+              c="muted"
+              dateTime={deadline?.at}
+            >
               {t("lms.due")}{" "}
               {formatJst(due, locale, {
                 date: true,
                 weekday: "short",
                 time: true,
               })}
-            </time>
+            </Text>
           )}
-        </div>
+        </Box>
         {deadline && !done ? (
           <DueChip due={deadline} locale={locale} />
         ) : (
@@ -114,7 +128,6 @@ export function LmsAssignmentCard({
                     ? "danger"
                     : "muted"
               }
-              className={clsx(styles.lmsAssignmentState, styles[state])}
             >
               {t(
                 state === "graded"
@@ -125,13 +138,11 @@ export function LmsAssignmentCard({
                       ? "lms.notSubmitted"
                       : "common.noDeadline",
               )}
-              {state === "graded" && a.grade && (
-                <span className={styles.lmsAssignmentGrade}>{a.grade}</span>
-              )}
+              {state === "graded" && a.grade && ` ${a.grade}`}
             </Badge>
           )
         )}
-      </header>
+      </Group>
       {showBody && hasBody && (
         <div className={styles.lmsAssignmentBody}>
           {body ? (
@@ -157,17 +168,17 @@ export function LmsAssignmentCard({
           }
         />
       ) : (
-        <footer>
+        <Group component="footer" gap="space8" mt="space4">
           {a.sourceUrl && availability !== "unavailable" && (
             <Button
               variant={done ? "subtle" : "filled"}
-              rightSection={<LmsIcon name="external" size={13} />}
+              rightSection={<LmsIcon name="external" size={14} />}
               onClick={() => submit()}
             >
               {t(done ? "lms.viewInLMS" : "common.submitInLMS")}
             </Button>
           )}
-        </footer>
+        </Group>
       )}
     </article>
   );

@@ -1,77 +1,12 @@
-.otpSetupField {
-  grid-column: 1 / -1;
-  min-width: 0;
-}
-.otpSetupRow {
-  > :first-child {
-    flex: 1;
-    min-width: 0;
-  }
-  > :last-child {
-    flex-shrink: 0;
-  }
-}
-.otpSaved {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-4);
-  min-height: 34px;
-  > svg {
-    flex: none;
-    color: var(--ok);
-  }
-}
-.otpSaved > p {
-  flex: 1;
-  min-width: 0;
-}
+/* One of the two ways in; the chosen one is tinted and shows its controls. */
 .otpPath {
-  border: 1px solid var(--line);
-  border-radius: var(--radius-control);
-  background: var(--surface);
   &[data-selected] {
     border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
     background: color-mix(in srgb, var(--accent-soft) 45%, var(--surface));
   }
-}
-/* The two ways in, as radio cards: a title and what the way does. */
-.otpPathHead {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-5);
-  width: 100%;
-  padding: var(--space-5) var(--space-6);
-  background: none;
-  > span {
-    display: grid;
-    gap: var(--space-1);
-    min-width: 0;
+  &:not([data-selected]):hover {
+    border-color: var(--line-strong);
   }
-  b {
-    font-size: calc(var(--type-row-size) * var(--text, 1));
-    font-weight: 600;
-  }
-  small {
-    color: var(--muted);
-    font-size: calc(var(--type-note-size) * var(--text, 1));
-    line-height: 1.35;
-  }
-}
-.otpPath:not([data-selected]):hover {
-  border-color: var(--line-strong);
-}
-.otpPath[data-selected] .otpPathBody {
-  display: grid;
-  justify-items: start;
-  gap: var(--space-4);
-  padding: var(--space-1) var(--space-6) var(--space-6) 36px;
-  .otpSetupRow {
-    width: 100%;
-  }
-}
-.otpKeep {
-  justify-self: start;
 }
 /* QR codes scan best dark on light, so it keeps its white quiet zone in dark mode too. */
 .otpQr {
@@ -83,26 +18,16 @@
 .schoolOtpCodeDigits {
   display: flex;
   gap: 0.4em;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--ink);
   font-size: calc(var(--type-title-size) * var(--text));
   font-variant-numeric: tabular-nums;
   font-weight: 600;
   letter-spacing: 0.06em;
   line-height: 1;
-  cursor: default;
   &:not(:disabled):hover {
     color: var(--accent);
   }
   &[data-pending] {
     color: var(--line-strong);
-  }
-  &:focus-visible {
-    border-radius: var(--radius-chip);
-    outline: 2px solid var(--accent);
-    outline-offset: 4px;
   }
 }
 .schoolOtpCountdown {
@@ -114,7 +39,7 @@
   width: 26px;
   height: 26px;
   color: var(--muted);
-  font-size: calc(var(--type-tick-size) * var(--text, 1));
+  font-size: calc(var(--type-tick-size) * var(--text));
   font-variant-numeric: tabular-nums;
   font-weight: 600;
   &[data-ending] {

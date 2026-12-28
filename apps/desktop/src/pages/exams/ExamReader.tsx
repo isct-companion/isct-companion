@@ -112,39 +112,37 @@ export function ExamReader({
     </IconButton>
   );
   const toolbar = (
-    <div className={clsx(styles.lmsSourceBar, styles.lmsFileToolbar)}>
-      <Group variant="tools">
-        {file.offline && <Badge>{t("examShare.offline")}</Badge>}
-        {tool(
-          t("common.openInDefaultApp"),
-          <SquareArrowOutUpRight size={15} aria-hidden />,
-          () => void openInApp(),
+    <Group variant="tools">
+      {file.offline && <Badge>{t("examShare.offline")}</Badge>}
+      {tool(
+        t("common.openInDefaultApp"),
+        <SquareArrowOutUpRight size={16} aria-hidden />,
+        () => void openInApp(),
+      )}
+      {tool(
+        t("examShare.download"),
+        <Download size={16} aria-hidden />,
+        () => void download(),
+        { disabled: downloading },
+      )}
+      {file.saved !== null &&
+        tool(
+          t(file.saved ? "examShare.unsave" : "examShare.save"),
+          file.saved ? (
+            <BookmarkCheck size={16} aria-hidden />
+          ) : (
+            <Bookmark size={16} aria-hidden />
+          ),
+          () => void save(),
+          { disabled: file.offline || saving, pressed: file.saved },
         )}
-        {tool(
-          t("examShare.download"),
-          <Download size={15} aria-hidden />,
-          () => void download(),
-          { disabled: downloading },
-        )}
-        {file.saved !== null &&
-          tool(
-            t(file.saved ? "examShare.unsave" : "examShare.save"),
-            file.saved ? (
-              <BookmarkCheck size={15} aria-hidden />
-            ) : (
-              <Bookmark size={15} aria-hidden />
-            ),
-            () => void save(),
-            { disabled: file.offline || saving, pressed: file.saved },
-          )}
-        {tool(
-          t("examShare.report"),
-          <Flag size={15} aria-hidden />,
-          () => void loadChoices(call).then(setReporting),
-          { disabled: file.offline },
-        )}
-      </Group>
-    </div>
+      {tool(
+        t("examShare.report"),
+        <Flag size={16} aria-hidden />,
+        () => void loadChoices(call).then(setReporting),
+        { disabled: file.offline },
+      )}
+    </Group>
   );
   return (
     <ReaderPane title={title} close={close}>

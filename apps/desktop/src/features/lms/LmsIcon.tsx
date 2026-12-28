@@ -16,18 +16,15 @@ import {
   ImageIcon,
   Link,
   MessagesSquare,
-  Minus,
   Music,
   NotebookPen,
   Plus,
   Presentation,
   RefreshCw,
-  Search,
   Share,
   Trash2,
   Upload,
   Video,
-  X,
   type LucideIcon,
 } from "lucide-react";
 import type { ReactNode } from "react";
@@ -39,9 +36,6 @@ const glyphs: Record<
   | FileFamily
   | "chevron"
   | "plus"
-  | "minus"
-  | "close"
-  | "search"
   | "refresh"
   | "back"
   | "download"
@@ -72,9 +66,6 @@ const glyphs: Record<
   note: NotebookPen,
   chevron: ChevronRight,
   plus: Plus,
-  minus: Minus,
-  close: X,
-  search: Search,
   refresh: RefreshCw,
   back: ArrowLeft,
   download: Download,
@@ -108,22 +99,25 @@ export function LmsIcon({
   );
 }
 
-/** Tinted tile for an outline row or an attachment card; `data-family` selects
- * the tint in CSS. `children` lie over the icon. */
+/** Tinted tile of a file's row, or of the card about it (`large`);
+ * `data-family` selects the tint in CSS. `children` lie over the icon. */
 export function FileTile({
   family,
+  large,
   children,
 }: {
   family: FileFamily;
+  large?: boolean;
   children?: ReactNode;
 }) {
   return (
     <span
       className={styles.lmsFileTile}
       data-family={family}
+      data-large={large || undefined}
       aria-hidden="true"
     >
-      <LmsIcon name={family} size={18} />
+      <LmsIcon name={family} size={large ? 20 : 16} />
       {children}
     </span>
   );

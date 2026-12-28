@@ -1,7 +1,16 @@
 import { Pencil } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { t } from "../../i18n";
-import { ActionIcon, Button, Popover, TextInput } from "@mantine/core";
+import {
+  ActionIcon,
+  Button,
+  Group,
+  Popover,
+  Stack,
+  Text,
+  TextInput,
+  Title,
+} from "@mantine/core";
 import { RemovablePill } from "../../components/ui";
 import type { VpnStatus } from "../../api/desktop-bridge";
 import styles from "./tools.module.scss";
@@ -52,61 +61,71 @@ export function VpnPublishers({
     <Popover opened={open} onChange={setOpen} position="bottom-end" width={300}>
       <Popover.Target>
         <ActionIcon
-          className={styles.toolCardEdit}
           size="sm"
           color="accent"
           aria-label={t("tools.campusWifi.vpnEditPublishers")}
         >
-          <Pencil aria-hidden size={13} />
+          <Pencil size={14} aria-hidden />
         </ActionIcon>
       </Popover.Target>
-      <Popover.Dropdown className={styles.vpnPublishers}>
-        <h4>{t("tools.campusWifi.vpnPublishersTitle")}</h4>
-        <p>{t("tools.campusWifi.vpnPublishersHint")}</p>
-        <ul>
-          {publishers.map((host) => (
-            <RemovablePill
-              key={host}
-              component="li"
-              disabled={busy}
-              removeLabel={t("tools.campusWifi.vpnPublisherRemove", { host })}
-              onRemove={() =>
-                void change(publishers.filter((entry) => entry !== host))
-              }
-            >
-              {host}
-            </RemovablePill>
-          ))}
-        </ul>
-        <form onSubmit={(event) => void add(event)}>
-          <TextInput
-            value={draft}
-            placeholder="nature.com"
-            aria-invalid={invalid || undefined}
-            onChange={(event) => {
-              setDraft(event.currentTarget.value);
-              setInvalid(false);
-            }}
-          />
-          <Button variant="light" type="submit" disabled={busy}>
-            {t("tools.campusWifi.vpnPublisherAdd")}
-          </Button>
-        </form>
-        {invalid && (
-          <p className={styles.vpnPublishersError} role="alert">
-            {t("tools.campusWifi.vpnPublisherInvalid")}
-          </p>
-        )}
-        {!isDefault && (
-          <Button
-            className={styles.vpnPublishersReset}
-            variant="subtle"
-            disabled={busy}
-            onClick={() => void change(undefined)}
+      <Popover.Dropdown>
+        <Stack gap="space4">
+          <div>
+            <Title order={4}>{t("tools.campusWifi.vpnPublishersTitle")}</Title>
+            <Text size="sm" c="muted">
+              {t("tools.campusWifi.vpnPublishersHint")}
+            </Text>
+          </div>
+          <Group component="ul" gap="space2" className={styles.publishers}>
+            {publishers.map((host) => (
+              <RemovablePill
+                key={host}
+                component="li"
+                disabled={busy}
+                removeLabel={t("tools.campusWifi.vpnPublisherRemove", { host })}
+                onRemove={() =>
+                  void change(publishers.filter((entry) => entry !== host))
+                }
+              >
+                {host}
+              </RemovablePill>
+            ))}
+          </Group>
+          <Group
+            component="form"
+            gap="space3"
+            align="flex-start"
+            wrap="nowrap"
+            onSubmit={(event) => void add(event)}
           >
-            {t("tools.campusWifi.vpnPublishersReset")}
-          </Button>
-        )}
+            <TextInput
+              size="xs"
+              flex={1}
+              aria-label={t("tools.campusWifi.vpnPublishersTitle")}
+              value={draft}
+              placeholder="nature.com"
+              error={invalid && t("tools.campusWifi.vpnPublisherInvalid")}
+              errorProps={{ role: "alert" }}
+              onChange={(event) => {
+                setDraft(event.currentTarget.value);
+                setInvalid(false);
+              }}
+            />
+            <Button variant="light" type="submit" disabled={busy}>
+              {t("tools.campusWifi.vpnPublisherAdd")}
+            </Button>
+          </Group>
+          {!isDefault && (
+            <Button
+              mr="auto"
+              variant="subtle"
+              disabled={busy}
+              onClick={() => void change(undefined)}
+            >
+              {t("tools.campusWifi.vpnPublishersReset")}
+            </Button>
+          )}
+        </Stack>
       </Popover.Dropdown>
     </Popover>
   );

@@ -302,7 +302,7 @@ async function assignmentModeButton(
   return required(
     () =>
       host.querySelector<HTMLInputElement>(
-        '.lectureMode input[value="assignments"]',
+        '[data-lecture-mode] input[value="assignments"]',
       ),
     "the Assignments mode",
   );
@@ -376,14 +376,14 @@ describe("Today's calendar", () => {
     expect(host.querySelector(".ttBlock.lead")).toBeNull();
     expect(host.querySelector(".ttFoot")).toBeNull();
     // Today stays beside the week: only the lecture list folds away.
-    expect(host.querySelector('.homePage [aria-label="Toggle sidebar"]')).toBe(
-      null,
-    );
+    expect(
+      host.querySelector('[data-home-page] [aria-label="Toggle sidebar"]'),
+    ).toBe(null);
     // Its own week rings it, and only it.
     for (const _ of [0, 1])
       await click(
         host.querySelector<HTMLElement>(
-          `.calendarBar [aria-label="Next week"]`,
+          `[data-week-tools] [aria-label="Next week"]`,
         ),
       );
     const ringed = await required(
@@ -404,12 +404,17 @@ describe("Today's calendar", () => {
     );
     // The way back shows only away from this week; a picked date leads there.
     const back = () =>
-      buttonByText(host.querySelector(".calendarBar")!, "Back to this week");
+      buttonByText(
+        host.querySelector("[data-week-tools]")!,
+        "Back to this week",
+      );
     await click(back());
     await until(() => expect(host.querySelector(".ttBlock.lead")).toBeNull());
     expect(back()).toBeFalsy();
     const range = () =>
-      host.querySelector<HTMLElement>('.calendarBar [aria-haspopup="dialog"]');
+      host.querySelector<HTMLElement>(
+        '[data-week-tools] [aria-haspopup="dialog"]',
+      );
     const month = () => document.querySelector<HTMLElement>(".monthCalendar");
     // The date opens the month, and pressed again closes it.
     await click(range());
@@ -732,7 +737,7 @@ describe("exams", () => {
     return app;
   };
   const page = (host: ParentNode) =>
-    host.querySelector<HTMLElement>(".pastExams[data-active]")!;
+    host.querySelector<HTMLElement>("[data-exams][data-active]")!;
 
   it("lists an exam's past papers under it, reads one beside the list, and leads on to its course and back", async () => {
     const { host, core } = await mountExams(
@@ -751,7 +756,7 @@ describe("exams", () => {
     );
     // Its papers stand under it with their number, already open.
     const toggle = await required(
-      () => page(host).querySelector<HTMLElement>(".examPapersToggle span"),
+      () => page(host).querySelector<HTMLElement>("[data-papers-count]"),
       "the number of past papers",
     );
     expect(toggle.textContent).toBe("1");
@@ -791,7 +796,7 @@ describe("exams", () => {
     // Lectures lists lectures and assignments; exams are the other page's.
     await readyLectureRows(host);
     expect(
-      [...host.querySelectorAll(".lectureMode label")].map(
+      [...host.querySelectorAll("[data-lecture-mode] label")].map(
         (mode) => mode.textContent,
       ),
     ).toEqual(["Lectures", "Assignments"]);
@@ -811,7 +816,7 @@ describe("exams", () => {
     const panel = await required(
       () =>
         page(host)?.querySelector<HTMLElement>(
-          '.examPanel:has([aria-expanded="true"])',
+          '[data-subject]:has([aria-expanded="true"])',
         ),
       "the course's papers",
     );
@@ -826,7 +831,7 @@ describe("exams", () => {
   it("shows the exams without an account, with the way to connect below", async () => {
     const { host, core } = await mountExams("disconnected", paths.pastExams());
     await until(() =>
-      expect(page(host)?.querySelector(".examFooter")?.textContent).toContain(
+      expect(page(host)?.querySelector("footer")?.textContent).toContain(
         "Connect ScienceTokyoExam",
       ),
     );
@@ -834,7 +839,7 @@ describe("exams", () => {
     expect(
       page(host).querySelector("[data-course-row][data-selected]")?.textContent,
     ).toContain("Final of later");
-    expect(page(host).querySelector(".examPapersToggle")).toBeNull();
+    expect(page(host).querySelector("[data-papers-toggle]")).toBeNull();
     expect(
       core
         .commands("exam_share")

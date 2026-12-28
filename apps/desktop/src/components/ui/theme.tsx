@@ -227,6 +227,8 @@ export const theme = createTheme({
       defaultProps: { type: "oval", size: 11, "aria-hidden": true },
       classNames: { root: styles.loader },
     },
+    // It may hold blocks. This wins over the `span` prop: inside a line of text
+    // write `component="span"`.
     Text: { defaultProps: { component: "div" } },
     Input: {
       defaultProps: { size: "sm" },
@@ -279,7 +281,10 @@ export const theme = createTheme({
         radius: "md",
         shadow: "md",
       },
+      classNames: { option: styles.option },
     },
+    // A named set of fields, with no box of its own.
+    Fieldset: { defaultProps: { variant: "unstyled" } },
     // The mark on the accent fill, dark where the accent is light.
     Checkbox: { defaultProps: { iconColor: "var(--accent-ink)" } },
     Radio: { defaultProps: { iconColor: "var(--accent-ink)" } },

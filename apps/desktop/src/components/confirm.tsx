@@ -136,7 +136,7 @@ export function ConfirmDialogs({
         ) : (
           shown.message
         )}
-        <Group justify="flex-end">
+        <Group justify="flex-end" gap="space4">
           {shown.choices.map((choice, index) => (
             <Button
               key={choice.id}

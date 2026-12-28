@@ -8,18 +8,12 @@ import {
 } from "../../features/sync/sync-text";
 import { t, type MessageKey } from "../../i18n";
 import type { Subscription, Workspace } from "../../lib/model";
-import { Button } from "@mantine/core";
-import {
-  Row,
-  SettingsGroup,
-  SettingsHeader,
-  Toggle,
-} from "../../components/forms";
+import { Button, Switch, Text } from "@mantine/core";
+import { Row, SettingsGroup, SettingsHeader } from "./parts";
 import { REFERENCE_KINDS } from "../../generated/persistence";
 import type { Platform } from "../../api/capabilities";
 import { useSubscriptionViews } from "./subscription-status";
 import { ExternalCue, ExternalLink } from "../../components/ExternalLink";
-import styles from "./settings.module.scss";
 
 type Update = (f: (d: Workspace) => Workspace) => void;
 
@@ -123,10 +117,10 @@ export function DataUpdatesSettings({
               .join(" · ");
           return (
             <Row key={kind} id={kind} title={definition.title} hint={hint}>
-              <Toggle
+              <Switch
                 disabled={!editable || !view}
                 checked={view?.enabled ?? true}
-                onChange={(enabled) =>
+                onChange={({ currentTarget: { checked: enabled } }) =>
                   void workspaceActions
                     .mutate({
                       kind: "setSubscription",
@@ -143,9 +137,9 @@ export function DataUpdatesSettings({
       {metered && (
         <SettingsGroup>
           <Row id="cellular" title="settings.main.updateOnCellularData">
-            <Toggle
+            <Switch
               checked={data.settings.subscriptionRefresh.allowCellular}
-              onChange={(enabled) =>
+              onChange={({ currentTarget: { checked: enabled } }) =>
                 update((draft) => {
                   draft.settings.subscriptionRefresh.allowCellular = enabled;
                   return draft;
@@ -156,11 +150,11 @@ export function DataUpdatesSettings({
         </SettingsGroup>
       )}
       {!editable && (
-        <p className={styles.settingsNote}>
+        <Text size="sm" c="muted">
           {refreshReferences
             ? t("settings.dataUpdates.turnIndividualUpdatesOnOr")
             : t("settings.dataUpdates.dataUpdatesRunInThe")}
-        </p>
+        </Text>
       )}
     </>
   );

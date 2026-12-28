@@ -1,3 +1,4 @@
+import { SimpleGrid } from "@mantine/core";
 import type { ComponentType } from "react";
 import { TitleRow } from "../../components/TitleRow";
 import { t } from "../../i18n";
@@ -32,15 +33,17 @@ export function Tools({
   notify: (message: string) => void;
 }) {
   return (
-    <div className={clsx(frame.page, styles.tools)}>
+    <div className={frame.page}>
       <TitleRow nav>
         <h1>{t("common.tools")}</h1>
       </TitleRow>
-      <div className={clsx(styles.toolCards, frame.pageBody)}>
-        {availableTools(platform).map((tool) => {
-          const Card = cards[tool];
-          return <Card key={tool} notify={notify} />;
-        })}
+      <div className={clsx(frame.pageBody, styles.tools)}>
+        <SimpleGrid minColWidth={260} spacing="space6" maw={960}>
+          {availableTools(platform).map((tool) => {
+            const Card = cards[tool];
+            return <Card key={tool} notify={notify} />;
+          })}
+        </SimpleGrid>
       </div>
     </div>
   );

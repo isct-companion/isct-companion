@@ -4,7 +4,7 @@ import { TitleRow } from "../../components/TitleRow";
 import { ResizableWorkspace } from "../../components/ResizableWorkspace";
 import { t } from "../../i18n";
 import { useRef, useLayoutEffect, type ReactNode } from "react";
-import { Button, Paper, Badge, Group } from "@mantine/core";
+import { Badge, Button, Group, Text } from "@mantine/core";
 import { IconButton } from "../../components/ui";
 import {
   useLocalStorage,
@@ -17,6 +17,7 @@ import { WeekTimetable, type Block } from "../../features/timetable/timetable";
 import type { PersonalEvent, TermId, Workspace } from "../../lib/model";
 import type { EventSlot } from "../../stores/course-editors";
 
+import { CourseMark } from "../../features/courses/CourseRow";
 import { planningColumns } from "../../features/timetable/workspace";
 import { tokyoDate } from "../../lib/civil-date";
 import { YearQuarterPicker } from "./YearQuarterPicker";
@@ -34,7 +35,6 @@ import { useClock } from "../../hooks/use-clock";
 import { confirmAction } from "../../components/confirm";
 import { withRecords } from "../../api/records";
 import styles from "./courses.module.scss";
-import clsx from "clsx";
 import frame from "../../components/page.module.scss";
 import timetableStyles from "../../features/timetable/timetable.module.scss";
 
@@ -166,7 +166,7 @@ function CoursesBody({
     }
   };
   return (
-    <div className={frame.page}>
+    <div className={frame.page} data-quarter-page>
       <TitleRow nav>
         <h1 title={t("courses.planCoursesForThisQuarter")}>
           {t("common.timetable")}
@@ -174,7 +174,7 @@ function CoursesBody({
       </TitleRow>
       {/* The quarter shown, and what is done to it now and then. What is in
           it, its credits and its registration are beside the grid. */}
-      <div className={styles.timetableBar}>
+      <Group variant="bar" wrap="nowrap" data-timetable-bar>
         <YearQuarterPicker
           terms={terms}
           selected={term}
@@ -192,7 +192,7 @@ function CoursesBody({
             <Badge
               component="button"
               color="danger"
-              className={styles.conflictBadge}
+              data-conflicts
               title={t("courses.showTheFirstConflict")}
               onClick={() => {
                 const first = planning?.conflicts?.[0];
@@ -225,7 +225,6 @@ function CoursesBody({
           )}
           {canEdit && copyEvents && planning?.carryOver && (
             <Button
-              size="xs"
               variant="subtle"
               onClick={() =>
                 void copyEvents(planning.carryOver!.termId as TermId, term)
@@ -264,102 +263,96 @@ function CoursesBody({
             />
           </Group>
         </Group>
-      </div>
-      <div className={styles.coursesBody}>
-        <ResizableWorkspace
-          id="planner"
-          enabled
-          secondSize="44%"
-          firstMin="40%"
-          secondMin={280}
-          secondMax="55%"
-        >
-          <div className={styles.coursesLeft}>
-            <Paper
-              component="section"
-              className={clsx(timetableStyles.ttCard, styles.ttCard)}
-            >
-              {
-                <div className={styles.intensiveLane}>
-                  {canEdit && onIntensive ? (
-                    <Button
-                      variant={intensiveActive ? "light" : "default"}
-                      size="compact-xs"
-                      aria-pressed={Boolean(intensiveActive)}
-                      title={`${t("courses.findIntensiveCourses")} · ${t(
-                        "timetable.slotAppendHint",
-                        { modifier: primaryModifierName(nativeOs()) },
-                      )}`}
-                      onClick={(event) =>
-                        onIntensive(event.metaKey || event.ctrlKey)
-                      }
-                    >
-                      {t("timetable.intensiveUnscheduled")}
-                    </Button>
-                  ) : (
-                    <b>{t("timetable.intensiveUnscheduled")}</b>
-                  )}
-                  <div>
-                    {unscheduled.map((course) => (
-                      <Button
-                        size="compact-sm"
-                        variant="light"
-                        color="ink"
-                        leftSection={<i className={styles.courseDot} />}
-                        key={course.id}
-                        style={
-                          { "--course": course.color } as React.CSSProperties
-                        }
-                        onClick={() => open(course.id)}
-                      >
-                        {course.title}
-                      </Button>
-                    ))}
-                    {!unscheduled.length && <small>{t("courses.none")}</small>}
-                  </div>
+      </Group>
+      <ResizableWorkspace
+        id="planner"
+        enabled
+        secondSize="44%"
+        firstMin="40%"
+        secondMin={280}
+        secondMax="55%"
+      >
+        <div className={styles.coursesLeft}>
+          <section className={timetableStyles.ttCard}>
+            <Group variant="bar" wrap="nowrap">
+              {canEdit && onIntensive ? (
+                <Button
+                  variant={intensiveActive ? "light" : "default"}
+                  size="compact-xs"
+                  aria-pressed={Boolean(intensiveActive)}
+                  title={`${t("courses.findIntensiveCourses")} · ${t(
+                    "timetable.slotAppendHint",
+                    { modifier: primaryModifierName(nativeOs()) },
+                  )}`}
+                  onClick={(event) =>
+                    onIntensive(event.metaKey || event.ctrlKey)
+                  }
+                >
+                  {t("timetable.intensiveUnscheduled")}
+                </Button>
+              ) : (
+                <Text size="sm" fw={600} c="muted" flex="none">
+                  {t("timetable.intensiveUnscheduled")}
+                </Text>
+              )}
+              <div className={styles.intensiveCourses}>
+                {unscheduled.map((course) => (
                   <Button
-                    variant="default"
-                    size="compact-xs"
-                    className={styles.weekLength}
-                    aria-pressed={weekLength === "7"}
-                    title={t("courses.showTheWeekend")}
-                    onClick={() =>
-                      setWeekLength(weekLength === "7" ? "5" : "7")
-                    }
+                    size="compact-sm"
+                    variant="light"
+                    color="ink"
+                    leftSection={<CourseMark />}
+                    key={course.id}
+                    style={{ "--course": course.color } as React.CSSProperties}
+                    onClick={() => open(course.id)}
                   >
-                    {weekLength === "7"
-                      ? t("courses.sevenDays")
-                      : t("courses.fiveDays")}
+                    {course.title}
                   </Button>
-                </div>
+                ))}
+                {!unscheduled.length && (
+                  <Text size="xs" c="muted">
+                    {t("courses.none")}
+                  </Text>
+                )}
+              </div>
+              <Button
+                variant="default"
+                size="compact-xs"
+                ms="auto"
+                data-week-length
+                aria-pressed={weekLength === "7"}
+                title={t("courses.showTheWeekend")}
+                onClick={() => setWeekLength(weekLength === "7" ? "5" : "7")}
+              >
+                {weekLength === "7"
+                  ? t("courses.sevenDays")
+                  : t("courses.fiveDays")}
+              </Button>
+            </Group>
+            <WeekTimetable
+              days={columns}
+              axis={planning?.axis}
+              onSelect={select}
+              now={now}
+              onSlot={canEdit ? onSlot : undefined}
+              onAddEvent={
+                canEdit
+                  ? (day, periods) =>
+                      openEvent(undefined, term, { day, periods })
+                  : undefined
               }
-              <WeekTimetable
-                days={columns}
-                axis={planning?.axis}
-                onSelect={select}
-                now={now}
-                onSlot={canEdit ? onSlot : undefined}
-                onAddEvent={
-                  canEdit
-                    ? (day, periods) =>
-                        openEvent(undefined, term, { day, periods })
-                    : undefined
-                }
-                activeSlots={activeSlots}
-              />
-            </Paper>
-            {leftPanel && (
-              <div className={styles.coursesSidePanel}>{leftPanel}</div>
-            )}
-          </div>
-          <div className={styles.coursesSide}>
-            <div className={styles.coursesInspector}>
-              {side}
-              {panel && <div className={styles.coursesSidePanel}>{panel}</div>}
-            </div>
-          </div>
-        </ResizableWorkspace>
-      </div>
+              activeSlots={activeSlots}
+            />
+          </section>
+          {leftPanel && (
+            <div className={styles.coursesSidePanel}>{leftPanel}</div>
+          )}
+        </div>
+        <div className={styles.coursesSide}>
+          {side}
+          {panel && <div className={styles.coursesSidePanel}>{panel}</div>}
+        </div>
+      </ResizableWorkspace>
     </div>
   );
 }

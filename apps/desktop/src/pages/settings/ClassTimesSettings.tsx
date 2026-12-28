@@ -1,16 +1,16 @@
 import { useState } from "react";
 import { t } from "../../i18n";
-import { Button, TextInput } from "@mantine/core";
-import { SettingsHeader } from "../../components/forms";
+import { Button, Fieldset, Group, Stack, Text, TextInput } from "@mantine/core";
+import { SettingsHeader } from "./parts";
 import {
   DEFAULT_TEACHING_PERIODS,
   type TeachingPeriod,
 } from "../../generated/persistence";
 import { errorText } from "../../lib/error-text";
 import type { AcademicProfile } from "../../lib/model";
-import clsx from "clsx";
-import styles from "./settings.module.scss";
-import forms from "../../components/forms.module.scss";
+
+/** The first column, under its heading. */
+const PERIODS_WIDTH = 60;
 
 /** The clock times of periods 1–12, for a program that keeps its own. */
 export function ClassTimesSettings({
@@ -65,67 +65,88 @@ export function ClassTimesSettings({
         title="settings.classTimes.title"
         description="settings.classTimes.setsTheClockTimesFor"
       />
-      <fieldset
-        className={styles.classTimes}
+      <Fieldset
+        variant="unstyled"
         data-setting="teaching-periods"
         disabled={saving}
       >
-        <div className={styles.classTimesHeads} aria-hidden>
-          <span>{t("settings.classTimes.periods")}</span>
-          <span>{t("common.startTime")}</span>
-          <span>{t("common.endTime")}</span>
-        </div>
-        {times.map((slot, index) => {
-          const periods = slot.periods.join("–");
-          return (
-            <div key={periods}>
-              <b>{periods}</b>
-              {(["startTime", "endTime"] as const).map((field) => (
-                <TextInput
-                  key={field}
-                  type="time"
-                  value={slot[field]}
-                  aria-label={t(
-                    field === "startTime"
-                      ? "settings.classTimes.periodsStartTime"
-                      : "settings.classTimes.periodsEndTime",
-                    { periods },
-                  )}
-                  onChange={(event) =>
-                    edit(
-                      times.map((row, at) =>
-                        at === index
-                          ? { ...row, [field]: event.target.value }
-                          : row,
-                      ),
-                    )
-                  }
-                />
-              ))}
-            </div>
-          );
-        })}
-      </fieldset>
+        <Stack gap="space3">
+          <Group gap="space4" wrap="nowrap" aria-hidden>
+            <Text size="sm" c="muted" w={PERIODS_WIDTH}>
+              {t("settings.classTimes.periods")}
+            </Text>
+            <Text size="sm" c="muted" flex={1}>
+              {t("common.startTime")}
+            </Text>
+            <Text size="sm" c="muted" flex={1}>
+              {t("common.endTime")}
+            </Text>
+          </Group>
+          {times.map((slot, index) => {
+            const periods = slot.periods.join("–");
+            return (
+              <Group key={periods} gap="space4" wrap="nowrap">
+                <Text fw={500} w={PERIODS_WIDTH}>
+                  {periods}
+                </Text>
+                {(["startTime", "endTime"] as const).map((field) => (
+                  <TextInput
+                    key={field}
+                    flex={1}
+                    type="time"
+                    value={slot[field]}
+                    aria-label={t(
+                      field === "startTime"
+                        ? "settings.classTimes.periodsStartTime"
+                        : "settings.classTimes.periodsEndTime",
+                      { periods },
+                    )}
+                    onChange={(event) =>
+                      edit(
+                        times.map((row, at) =>
+                          at === index
+                            ? { ...row, [field]: event.target.value }
+                            : row,
+                        ),
+                      )
+                    }
+                  />
+                ))}
+              </Group>
+            );
+          })}
+        </Stack>
+      </Fieldset>
       {error && (
-        <p className={forms.formError} role="alert">
+        <Text size="sm" c="danger" role="alert" mt="space4">
           {error}
-        </p>
+        </Text>
       )}
-      <div className={clsx(forms.actions, forms.end, styles.classTimesActions)}>
+      <Group justify="flex-end" gap="space4" mt="space6">
         {custom && (
-          <Button variant="subtle" disabled={saving} onClick={() => edit(null)}>
+          <Button
+            variant="subtle"
+            mr="auto"
+            disabled={saving}
+            onClick={() => edit(null)}
+          >
             {t("settings.classTimes.useOfficialTimes")}
           </Button>
         )}
         {editing && (
-          <Button variant="light" disabled={saving} onClick={stop}>
+          <Button
+            variant="subtle"
+            color="muted"
+            disabled={saving}
+            onClick={stop}
+          >
             {t("common.cancel")}
           </Button>
         )}
         <Button disabled={saving || !editing} onClick={() => void commit()}>
           {t("common.save")}
         </Button>
-      </div>
+      </Group>
     </>
   );
 }

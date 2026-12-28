@@ -4,16 +4,17 @@ import type {
   RestorePreview,
   RestoreText,
 } from "../../generated/persistence";
+import { Group, Stack, Text, Title } from "@mantine/core";
 import { Fragment, type ReactNode } from "react";
+import type { BadgeColor } from "../../components/ui";
 import { t, type MessageKey } from "../../i18n";
 import { formatDay } from "../../lib/civil-date";
-import styles from "./settings.module.scss";
 
 /** The sign before an item, as a diff marks its lines. */
-const SIGNS: Record<RestoreEffect, string> = {
-  returned: "+",
-  changed: "~",
-  removed: "−",
+const SIGNS: Record<RestoreEffect, { sign: string; color: BadgeColor }> = {
+  returned: { sign: "+", color: "ok" },
+  changed: { sign: "~", color: "accent" },
+  removed: { sign: "−", color: "danger" },
 };
 
 /** What restoring a version changes, as a diff: what comes back, what reads
@@ -55,39 +56,62 @@ export function RestoreDiff({
         {values && (
           <>
             {name && " "}
-            <del>{side(before)}</del>
+            <Text component="del" inherit c="muted" td="line-through">
+              {side(before)}
+            </Text>
             {" → "}
-            <ins>{side(after)}</ins>
+            <Text component="ins" inherit>
+              {side(after)}
+            </Text>
           </>
         )}
       </div>
     );
   };
   return (
-    <div className={styles.restoreDiff}>
-      <div className={styles.restoreDiffItems}>
+    <Stack gap="space4" fz="xs">
+      <Stack gap="space4" mah="50vh" style={{ overflow: "auto" }}>
         {preview.changes.sections.map(({ effect, title, items }) => (
-          <section key={effect} className={styles[effect]}>
-            <h3>{show(title)}</h3>
-            <ul>
+          <section key={effect}>
+            <Title order={3} size="h4" c="muted" mb="space2">
+              {show(title)}
+            </Title>
+            <Stack component="ul" gap="space3">
               {items.map((item, index) => (
-                <li key={index} data-sign={SIGNS[effect]}>
-                  <b>{show(item.name)}</b>
-                  <small>
-                    {show(item.category)}
-                    {item.detail && <> · {show(item.detail)}</>}
-                  </small>
-                  {item.fields.map(field)}
-                </li>
+                <Group
+                  component="li"
+                  key={index}
+                  gap="space2"
+                  align="flex-start"
+                  wrap="nowrap"
+                >
+                  <Text inherit fw={600} c={SIGNS[effect].color} aria-hidden>
+                    {SIGNS[effect].sign}
+                  </Text>
+                  <div>
+                    <Text component="span" inherit fw={600} me="space3">
+                      {show(item.name)}
+                    </Text>
+                    <Text component="span" inherit c="muted">
+                      {show(item.category)}
+                      {item.detail && <> · {show(item.detail)}</>}
+                    </Text>
+                    {item.fields.map(field)}
+                  </div>
+                </Group>
               ))}
-            </ul>
+            </Stack>
           </section>
         ))}
-      </div>
-      <p className={styles.muted}>{t("restorePreview.everyDevice")}</p>
+      </Stack>
+      <Text size="sm" c="muted">
+        {t("restorePreview.everyDevice")}
+      </Text>
       {preview.unsaved && (
-        <p className={styles.danger}>{t("settings.backup.restoreIsFinal")}</p>
+        <Text size="sm" c="danger">
+          {t("settings.backup.restoreIsFinal")}
+        </Text>
       )}
-    </div>
+    </Stack>
   );
 }

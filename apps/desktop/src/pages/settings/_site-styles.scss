@@ -1,52 +1,10 @@
-.siteEditorSource {
-  width: 100%;
-  background: var(--surface-2);
-  color: var(--ink);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-control);
-  padding: var(--space-5);
-  font-family: var(--mantine-font-family-monospace);
-  font-size: calc(var(--type-note-size) * var(--text));
-  line-height: 1.5;
-  resize: vertical;
-  min-height: 240px;
-}
 /* A kind of school page: its name folds the editors, its switch beside it. */
 .siteEditor {
   border-bottom: 1px solid var(--line);
-  > h3 {
-    display: flex;
-    align-items: center;
-    gap: var(--space-5);
-    margin: 0;
-  }
 }
-.siteEditorTrigger {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
-  padding: var(--space-5) 0;
-  border: 0;
-  background: none;
-  color: var(--ink);
-  font-size: calc(var(--type-row-size) * var(--text));
-  font-weight: 600;
-  text-align: start;
-  cursor: default;
-  > svg {
-    color: var(--muted);
-    transition: transform var(--motion-duration-base)
-      var(--motion-easing-standard);
-  }
-  &[aria-expanded="true"] > svg {
-    transform: rotate(90deg);
-  }
-}
-.siteEditorOwn {
-  p {
-    margin: 0 auto 0 0;
-    color: var(--muted);
-    font-size: calc(var(--type-note-size) * var(--text));
-  }
+.siteEditorSource {
+  min-height: 240px;
+  background: var(--surface-2);
+  font-family: var(--mantine-font-family-monospace);
+  line-height: 1.5;
 }

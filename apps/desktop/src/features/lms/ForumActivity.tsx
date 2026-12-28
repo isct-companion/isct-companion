@@ -3,14 +3,12 @@ import { t } from "../../i18n";
 import { formatTimestamp } from "../../lib/civil-date";
 import type { Material } from "../../lib/model";
 import { safeUrl } from "./content";
-import { LmsIcon } from "./LmsIcon";
 import type { OpenedContent } from "./reading-state";
 import { RichContent } from "./RichContent";
 import type { ComponentProps } from "react";
 import styles from "./lms.module.scss";
-import { Button, UnstyledButton } from "@mantine/core";
+import { Anchor, Text, Title, UnstyledButton } from "@mantine/core";
 import clsx from "clsx";
-import reader from "../reader/reader.module.scss";
 
 function postId(item: LessonItem, post: CoursePost) {
   return `announcement:${item.materialId}:${post.id}`;
@@ -49,7 +47,12 @@ export function ForumActivity({
 }: Props) {
   return (
     <article className={styles.lmsInlineActivity}>
-      <h4>{material.title}</h4>
+      {/* Its posts say what a forum is; one without any needs its name. */}
+      {!item.posts?.length && (
+        <Title order={4} size="h2">
+          {material.title}
+        </Title>
+      )}
       {item.bodyHtml && <RichContent html={item.bodyHtml} {...rich} />}
       {item.posts?.map((post) => {
         const id = postId(item, post);
@@ -65,23 +68,25 @@ export function ForumActivity({
               open({ id, title, kind: "announcement", url: post.sourceUrl })
             }
           >
-            <span className={styles.lmsCardType}>
+            <Text component="span" size="xs" c="muted">
               {formatTimestamp(post.postedAt, locale)}
-            </span>
-            <strong>{title}</strong>
-            <span className={styles.lmsCardExcerpt}>
+            </Text>
+            <Text component="span" size="md" fw={600}>
+              {title}
+            </Text>
+            <Text component="span" size="md" c="muted" lineClamp={2}>
               {searchText(post.id).slice(0, 140)}
-            </span>
-            <LmsIcon name="chevron" className={styles.lmsCardArrow} />
+            </Text>
           </UnstyledButton>
         );
       })}
       {!item.posts?.length && !item.bodyHtml && (
-        <p className={clsx(reader.lmsQuiet, styles.lmsQuiet)}>
+        <Text size="sm" c="muted">
           {t("lms.noAnnouncementsYet")}{" "}
           {safeUrl(material.url) && (
-            <Button
-              variant="subtle"
+            <Anchor
+              component="button"
+              type="button"
               onClick={() =>
                 open({
                   id: `official:${material.url}`,
@@ -92,9 +97,9 @@ export function ForumActivity({
               }
             >
               {t("common.openInLMS")}
-            </Button>
+            </Anchor>
           )}
-        </p>
+        </Text>
       )}
     </article>
   );

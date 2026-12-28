@@ -1,27 +1,26 @@
+/* A web page keeps its address in view, as a browser's address bar. */
+.lmsWebAddress {
+  display: flex;
+  flex: 1 1 160px;
+  align-items: baseline;
+  min-width: 0;
+  padding: var(--space-2) var(--space-5);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  overflow: hidden;
+  white-space: nowrap;
+  font-size: calc(var(--type-note-size) * var(--text));
+  > small {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: var(--muted);
+    font-size: inherit;
+  }
+}
 .lmsOfficialHost {
   position: relative;
   flex: 1;
   min-height: 300px;
-}
-.lmsSyllabus {
-  &:has([data-syllabus-frame]),
-  > [data-syllabus]:has(> [data-syllabus-frame]) {
-    display: flex;
-    flex-direction: column;
-    height: 100%;
-  }
-  /* The reader's title already names the syllabus; only the switch stays. */
-  > [data-syllabus] > header {
-    justify-content: flex-end;
-    > h3 {
-      display: none;
-    }
-  }
-  [data-syllabus-frame] {
-    flex: 1;
-    iframe {
-      flex: 1;
-      height: auto;
-    }
-  }
 }

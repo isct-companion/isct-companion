@@ -109,7 +109,7 @@ export function CampusPrinter({
           : undefined;
   return (
     <ToolCard
-      icon={<Printer aria-hidden />}
+      icon={Printer}
       title="tools.campusPrinter.campusPrinter"
       info={
         <InfoTip label={t("tools.campusPrinter.printerRulesLabel")}>
@@ -122,7 +122,7 @@ export function CampusPrinter({
       }
       status={line}
       tone={tone}
-      note="tools.campusPrinter.printerHint"
+      note={t("tools.campusPrinter.printerHint")}
       actions={
         <>
           {/* The page checks when shown; this is for a change made since. */}

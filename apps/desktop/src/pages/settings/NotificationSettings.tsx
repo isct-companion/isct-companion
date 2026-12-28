@@ -1,17 +1,12 @@
 import { errorText } from "../../lib/error-text";
-import { Button, MultiSelect, Select } from "@mantine/core";
+import { Button, MultiSelect, Select, Switch } from "@mantine/core";
+import { Notice } from "../../components/ui";
 import { t } from "../../i18n";
 import type { Workspace } from "../../lib/model";
 import { desktopBridge } from "../../api/native";
 import { resolveCapabilities } from "../../api/capabilities";
 import type { ShellRecords } from "../../api/records";
-import {
-  Row,
-  SettingsGroup,
-  SettingsHeader,
-  Status,
-  Toggle,
-} from "../../components/forms";
+import { Row, SettingsGroup, SettingsHeader } from "./parts";
 import styles from "./settings.module.scss";
 
 export function NotificationSettings({
@@ -82,16 +77,21 @@ export function NotificationSettings({
     <>
       <SettingsHeader title="common.notifications" />
       {!canAsk ? (
-        <Status id="permission" tone="warn">
+        <Notice data-setting="permission" tone="warn" role="status" mb="space6">
           {t(capability.reason)}
-        </Status>
+        </Notice>
       ) : (
         !allowed && (
-          <Status
-            id="permission"
-            tone={settings.localPermission === "denied" ? "error" : "warn"}
+          <Notice
+            data-setting="permission"
+            tone={settings.localPermission === "denied" ? "danger" : "warn"}
+            role="status"
+            mb="space6"
             action={
-              <Button onClick={() => void requestPermission()}>
+              <Button
+                size="compact-xs"
+                onClick={() => void requestPermission()}
+              >
                 {t(
                   settings.localPermission === "denied"
                     ? "settings.notification.openNotificationSettings"
@@ -105,14 +105,16 @@ export function NotificationSettings({
                 ? "settings.notification.notificationsAreBlockedInSystem"
                 : "settings.notification.notificationsAreOff",
             )}
-          </Status>
+          </Notice>
         )
       )}
       <SettingsGroup>
         <Row id="classes" title="settings.notification.classReminders">
-          <Toggle
+          <Switch
             checked={settings.classes}
-            onChange={(value) => set((n) => (n.classes = value))}
+            onChange={({ currentTarget: { checked } }) =>
+              set((n) => (n.classes = checked))
+            }
           />
         </Row>
         {settings.classes && (
@@ -137,9 +139,11 @@ export function NotificationSettings({
           </div>
         )}
         <Row id="exams" title="settings.notification.examReminders">
-          <Toggle
+          <Switch
             checked={settings.exams}
-            onChange={(value) => set((n) => (n.exams = value))}
+            onChange={({ currentTarget: { checked } }) =>
+              set((n) => (n.exams = checked))
+            }
           />
         </Row>
         {settings.exams && (
@@ -163,9 +167,11 @@ export function NotificationSettings({
           </div>
         )}
         <Row id="assignments" title="settings.notification.assignmentReminders">
-          <Toggle
+          <Switch
             checked={settings.assignments}
-            onChange={(value) => set((n) => (n.assignments = value))}
+            onChange={({ currentTarget: { checked } }) =>
+              set((n) => (n.assignments = checked))
+            }
           />
         </Row>
         {settings.assignments && (
@@ -176,7 +182,6 @@ export function NotificationSettings({
           >
             <Row id="assignment-lead" title="settings.main.remindMe" group>
               <MultiSelect
-                className={styles.assignmentTimes}
                 aria-label={t("settings.notification.assignmentReminderTimes")}
                 value={settings.assignmentLeadMinutes.map(String)}
                 data={assignmentLeads.presets.map((minutes) => ({

@@ -1,14 +1,16 @@
 import { t, type MessageKey } from "../../i18n";
 import type { Workspace } from "../../lib/model";
-import { Radio, TextInput, Tooltip, Group } from "@mantine/core";
-import { themePreviews } from "../../generated/design/theme-previews";
 import {
-  Choice,
-  MoreOptions,
-  Row,
-  SettingsGroup,
-  SettingsHeader,
-} from "../../components/forms";
+  Group,
+  Radio,
+  SegmentedControl,
+  Text,
+  TextInput,
+  Tooltip,
+} from "@mantine/core";
+import { Disclosure } from "../../components/ui";
+import { themePreviews } from "../../generated/design/theme-previews";
+import { Row, SettingsGroup, SettingsHeader } from "./parts";
 import styles from "./settings.module.scss";
 
 type Settings = Workspace["settings"];
@@ -36,16 +38,11 @@ function ThemeSwatches({
       value={value}
       onChange={(next) => onChange(next as ThemeId)}
     >
-      <Group
-        gap="space5"
-        justify="flex-end"
-        wrap="nowrap"
-        className={styles.themeSwatches}
-      >
+      <Group gap="space5" wrap="nowrap">
         {/* The five differ only slightly, so the chosen one is also named. */}
-        <span aria-hidden>
+        <Text size="sm" c="muted" me="space2" aria-hidden>
           {t(themes.find((theme) => theme.id === value)!.title)}
-        </span>
+        </Text>
         {themes.map((theme) => (
           <Tooltip key={theme.id} label={t(theme.title)}>
             <Radio.Card
@@ -91,9 +88,9 @@ export function AppearanceSettings({
           group
           title="settings.appearance.lightAndDark"
         >
-          <Choice
+          <SegmentedControl
             value={data.settings.appearance}
-            options={[
+            data={[
               { value: "system", label: t("common.automatic") },
               { value: "light", label: t("settings.appearance.light") },
               { value: "dark", label: t("settings.appearance.dark") },
@@ -108,9 +105,9 @@ export function AppearanceSettings({
           />
         </Row>
         <Row id="text-size" group title="common.textSize">
-          <Choice
+          <SegmentedControl
             value={data.settings.textSize ?? "medium"}
-            options={[
+            data={[
               { value: "small", label: t("settings.appearance.small") },
               { value: "medium", label: t("settings.appearance.medium") },
               { value: "large", label: t("settings.appearance.large") },
@@ -119,11 +116,16 @@ export function AppearanceSettings({
           />
         </Row>
       </SettingsGroup>
-      <MoreOptions>
+      {/* Settings search opens it to reach a row inside. */}
+      <Disclosure
+        className={styles.moreOptions}
+        label={t("forms.moreOptions")}
+        keepMounted
+      >
         <Row id="density" group title="settings.appearance.density">
-          <Choice
+          <SegmentedControl
             value={data.settings.density}
-            options={[
+            data={[
               {
                 value: "comfortable",
                 label: t("settings.appearance.comfortable"),
@@ -146,7 +148,7 @@ export function AppearanceSettings({
             }
           />
         </Row>
-      </MoreOptions>
+      </Disclosure>
     </>
   );
 }

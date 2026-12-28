@@ -624,9 +624,11 @@ describe("the course planner", () => {
         expect(side.textContent).toContain("Graph Algorithms"),
       );
       // The mark Core found in the study guide: ◎ required, ○ recommended.
-      expect(side.querySelector(".finderBadges .rec")?.textContent).toBe("B ○");
+      expect(side.querySelector("[data-recommended]")?.textContent).toBe("B ○");
       if (status === "eligible")
-        expect(side.querySelector(".finderBadges")?.textContent).toBe("B ○");
+        expect(side.querySelector("[data-course-marks]")?.textContent).toBe(
+          "B ○",
+        );
       expect(host.querySelector(".coursesLeft .ttCard")).not.toBeNull();
       // The panel is the whole search: no separate search field or add button.
       expect(side.querySelector('input[type="search"]')).toBeNull();
@@ -634,9 +636,9 @@ describe("the course planner", () => {
 
       const add = await required(
         () =>
-          [...host.querySelectorAll<HTMLButtonElement>(".finderAdd")].find(
-            (button) => button.textContent === "Add",
-          ),
+          [
+            ...host.querySelectorAll<HTMLButtonElement>("[data-add-course]"),
+          ].find((button) => button.textContent === "Add"),
         "the row Add action",
       );
 
@@ -653,7 +655,7 @@ describe("the course planner", () => {
         offeringIds: [eligible.id],
       });
       const placed = () =>
-        host.querySelector(".finderRow .finderPlaced")?.textContent;
+        host.querySelector(".finderRow [data-placed]")?.textContent;
       expect(placed()).toBe("Added · saving");
       await act(async () => {
         gate.resolve();
@@ -683,7 +685,7 @@ describe("the course planner", () => {
     // Weekdays only until the weekend is asked for, and Sunday never has a
     // pickable slot because classes run Monday to Saturday.
     expect(host.querySelectorAll(".ttCol")).toHaveLength(5);
-    await click(await find(host, ".weekLength"));
+    await click(await find(host, "[data-week-length]"));
     const columns = host.querySelectorAll(".ttCol");
     expect(columns).toHaveLength(7);
     expect(columns[6].querySelector(".ttSlot")).toBeNull();
@@ -723,7 +725,7 @@ describe("the course planner", () => {
     const input = await enablePlanning(app);
     await typeInto(input, "graph");
 
-    const row = await find<HTMLButtonElement>(host, ".finderMain");
+    const row = await find<HTMLButtonElement>(host, "[data-course-details]");
     await click(row);
 
     const panel = await find(
@@ -738,7 +740,7 @@ describe("the course planner", () => {
       ).not.toBeNull(),
     );
     // One the school has not written says so instead; its page is a switch away.
-    await click(host.querySelectorAll(".finderMain")[1]);
+    await click(host.querySelectorAll("[data-course-details]")[1]);
     await settled(() =>
       expect(host.querySelector(".coursePanel")?.textContent).toContain(
         "has not written this syllabus yet",
@@ -801,7 +803,8 @@ describe("the course planner", () => {
       ),
     });
     const { host } = app;
-    const row = () => host.querySelector<HTMLButtonElement>(".rosterRow");
+    const row = () =>
+      host.querySelector<HTMLButtonElement>("[data-roster-row]");
     const details = () =>
       host.querySelector(".coursesSide .coursesSidePanel .coursePanel");
     // A course with no enrolment is marked, not passed off as taken.
@@ -892,7 +895,9 @@ describe("the course planner", () => {
 
 /** The finder's last button: it adds every chosen course. */
 const finderAddSelected = (host: HTMLElement) =>
-  host.querySelector<HTMLButtonElement>(".finderFoot > button:last-of-type");
+  host.querySelector<HTMLButtonElement>(
+    ".courseFinder > footer > button:last-of-type",
+  );
 
 describe("course eligibility", () => {
   it("keeps the chosen course selected and withholds Undo when the add fails", async () => {
@@ -922,16 +927,16 @@ describe("course eligibility", () => {
     await click(addSelected);
 
     await settled(() =>
-      expect(host.querySelector(".finderError")?.textContent).toContain(
-        "write failed",
-      ),
+      expect(
+        host.querySelector('.courseFinder [role="alert"]')?.textContent,
+      ).toContain("write failed"),
     );
     // The row is offered again and the choice survives, so it can be retried.
-    expect(host.querySelector(".finderRow .finderAdd")?.textContent).toBe(
-      "Add",
-    );
+    expect(
+      host.querySelector(".finderRow [data-add-course]")?.textContent,
+    ).toBe("Add");
     expect(selected.checked).toBe(true);
-    expect(host.querySelector(".finderFoot")?.textContent).toContain(
+    expect(host.querySelector(".courseFinder > footer")?.textContent).toContain(
       "1 selected",
     );
     // Nothing was committed, so there is nothing to undo.
@@ -961,7 +966,7 @@ describe("course eligibility", () => {
       host,
       `#finder-${eligible.id}`,
     );
-    const add = await find<HTMLButtonElement>(host, ".finderAdd");
+    const add = await find<HTMLButtonElement>(host, "[data-add-course]");
     expect(checkbox.disabled).toBe(true);
     expect(add.disabled).toBe(true);
     expect(host.textContent).toContain(
@@ -1021,14 +1026,14 @@ describe("a clashing course", () => {
     });
     const { host, core } = app;
     const panel = () => host.querySelector(".coursesSide .coursePanel");
-    const notice = () => panel()?.querySelector(".coursePanelConflict");
+    const notice = () => panel()?.querySelector("[data-course-conflict]");
     const button = (label: string) =>
       [...(notice()?.querySelectorAll("button") ?? [])].find(
         (node) => node.textContent?.trim() === label,
       );
 
     // The header count is a way in, not just a number.
-    await click(await find<HTMLButtonElement>(host, ".conflictBadge"));
+    await click(await find<HTMLButtonElement>(host, "[data-conflicts]"));
     await settled(() =>
       expect(panel()?.querySelector("header b")?.textContent).toBe(
         "Graph Algorithms",
@@ -1121,7 +1126,7 @@ async function openEditorFor(course: Course): Promise<MountedApp> {
   });
   await click(await find<HTMLButtonElement>(mounted.host, ".ttBlock.course"));
   const panelEdit = await findButton(
-    await find(mounted.host, ".coursePanelFoot"),
+    await find(mounted.host, ".coursePanel > footer"),
     "Edit",
   );
   // Activated from the keyboard: jsdom has no layout, so a synthetic
@@ -1135,14 +1140,16 @@ async function openEditorFor(course: Course): Promise<MountedApp> {
 /** Renames the course and saves, returning the intent the host recorded. */
 async function saveEditor(core: FakeCore, selectValue?: string) {
   const title = document.querySelector<HTMLInputElement>(
-    ".courseEditBody input[required]",
+    '[role="dialog"] input[required]',
   );
   if (!title) throw new Error("the title field is not ready");
   await typeInto(title, "Renamed course");
   if (selectValue) {
     await chooseOption(periodField()!, selectValue);
   }
-  await click(await findButton(await find(document, ".sheetActions"), "Save"));
+  await click(
+    await findButton(await find(document, '[role="dialog"] footer'), "Save"),
+  );
   return settled(() => {
     const intent = core.intentsOf("saveCourse")[0] as {
       draft: {
@@ -1189,7 +1196,7 @@ describe("the course editor", () => {
     );
     const edit = [
       ...app.host.querySelectorAll<HTMLButtonElement>(
-        ".coursePanelFoot button",
+        ".coursePanel > footer button",
       ),
     ].find((button) => (button.textContent ?? "").trim() === "Edit")!;
     const drawer = document.querySelector<HTMLElement>('[role="dialog"]')!;

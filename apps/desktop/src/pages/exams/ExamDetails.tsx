@@ -3,10 +3,11 @@ import { PlaceButton } from "../../features/courses/PlaceButton";
 import { examKindLabel } from "../../features/exams/ExamCards";
 import { ExamEditor } from "../../features/exams/ExamEditor";
 import { TitleRow } from "../../components/TitleRow";
-import { EmptyState, Space } from "@mantine/core";
+import { Box, EmptyState, Space, Text } from "@mantine/core";
 import { t } from "../../i18n";
 import type { ExamView } from "../../generated/persistence";
 import clsx from "clsx";
+import frame from "../../components/page.module.scss";
 import styles from "./exams-page.module.scss";
 
 /** The chosen exam's schedule and course link, beside the list. It stays
@@ -37,14 +38,14 @@ export function ExamDetails({
         if (event.target === event.currentTarget) onEntered();
       }}
     >
-      <TitleRow className={styles.myExamHeader}>
+      <TitleRow>
         {exam && (
           <>
             <h1>{exam.title || exam.code}</h1>
-            <small>
+            <Text size="sm" c="muted" truncate>
               {exam.code} · {exam.term.replace("-", " ")} ·{" "}
               {examKindLabel(exam)}
-            </small>
+            </Text>
             <Space flex={1} />
             {courseId && (
               <PlaceButton
@@ -58,7 +59,11 @@ export function ExamDetails({
         )}
       </TitleRow>
       {exam ? (
-        <ExamEditor key={exam.key} exam={exam} onRemoved={onRemoved} />
+        <div className={frame.pageBody}>
+          <Box mx="space10" my="spaceCard" maw={560}>
+            <ExamEditor key={exam.key} exam={exam} onRemoved={onRemoved} />
+          </Box>
+        </div>
       ) : (
         <EmptyState
           icon={<CalendarClock />}

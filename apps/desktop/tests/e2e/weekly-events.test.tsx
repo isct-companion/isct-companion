@@ -185,7 +185,7 @@ describe("The weekly event editor", () => {
       if (!node) throw new Error("Today's calendar does not show the event.");
       return node;
     });
-    expect(app.host.querySelector(".quarterPage")).toBeNull();
+    expect(app.host.querySelector("[data-quarter-page]")).toBeNull();
     await click(row);
     await click(await enabledSave());
 

@@ -1,12 +1,4 @@
 .lmsNoteEditor {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-height: 0;
-  > div:not(.lmsSourceBar) {
-    flex: 1;
-    min-height: 0;
-  }
   [data-markdown] :global(.milkdown) > :global(.ProseMirror) {
     max-width: 760px;
     margin: 0 auto;

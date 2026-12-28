@@ -14,7 +14,6 @@ import { confirmAction } from "../../components/confirm";
 import { ToolCard } from "./ToolCard";
 import { errorText } from "../../lib/error-text";
 import { useToolStatus } from "../../hooks/use-tool-status";
-import styles from "./tools.module.scss";
 
 const OUTCOME_TEXT: Record<
   Exclude<CampusWifiOutcome, "science-tokyo-x">,
@@ -96,7 +95,7 @@ export function CampusWifi({ notify }: { notify: (message: string) => void }) {
     <>
       {step ? t(STEP_TEXT[step]) : t("tools.campusWifi.connecting")}
       <Progress
-        className={styles.toolProgress}
+        mt="space4"
         value={progress}
         size="sm"
         animated
@@ -129,7 +128,7 @@ export function CampusWifi({ notify }: { notify: (message: string) => void }) {
           : undefined;
   return (
     <ToolCard
-      icon={<Wifi aria-hidden />}
+      icon={Wifi}
       title="tools.campusWifi.campusWiFi"
       info={
         <InfoTip label={t("tools.campusWifi.wifiRulesLabel")}>
@@ -138,7 +137,7 @@ export function CampusWifi({ notify }: { notify: (message: string) => void }) {
       }
       status={hint}
       tone={tone}
-      note="tools.campusWifi.wifiHint"
+      note={t("tools.campusWifi.wifiHint")}
       actions={
         <>
           {!connecting && (

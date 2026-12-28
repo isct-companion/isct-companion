@@ -1,7 +1,16 @@
 import type { CloudProvider } from "../../generated/persistence";
 import { failureText } from "../../api/native-error";
 import { useEffect, useState } from "react";
-import { Button, FileButton, PasswordInput, Alert } from "@mantine/core";
+import {
+  Button,
+  FileButton,
+  Group,
+  PasswordInput,
+  Stack,
+  Switch,
+  Text,
+} from "@mantine/core";
+import { Notice } from "../../components/ui";
 import {
   SavedPasswordInput,
   useSavedSecret,
@@ -14,21 +23,13 @@ import { saveExportFile } from "../../platform/save-export";
 import { workspaceActions } from "../../stores/workspace";
 import { resolveCapabilities } from "../../api/capabilities";
 import { confirmAction } from "../../components/confirm";
-import {
-  LinkRow,
-  Row,
-  SettingsGroup,
-  SettingsHeader,
-  Toggle,
-} from "../../components/forms";
+import { LinkRow, Row, SettingsGroup, SettingsHeader } from "./parts";
 import {
   CREDENTIAL_PASSWORD_LENGTH,
   type CredentialBackupState,
 } from "../../generated/persistence";
 import { formatDay } from "../../lib/civil-date";
 import { useCloudSync } from "./use-cloud-sync";
-import styles from "./settings.module.scss";
-import forms from "../../components/forms.module.scss";
 
 export const providerName: Record<CloudProvider, string> = {
   icloud: "iCloud",
@@ -122,9 +123,7 @@ export function BackupSettings({
             group
             title="settings.backup.cloudSync"
             hint={syncError ?? t(caps["cloud-sync"].reason)}
-          >
-            <span />
-          </Row>
+          />
         )}
         {syncAvailable && (
           <Row
@@ -136,10 +135,12 @@ export function BackupSettings({
                 : t("settings.backup.uploadAndPullByHand")
             }
           >
-            <Toggle
+            <Switch
               checked={sync?.automatic ?? false}
               disabled={busy || !sync}
-              onChange={(value) => void setAutomatic(value)}
+              onChange={(event) =>
+                void setAutomatic(event.currentTarget.checked)
+              }
             />
           </Row>
         )}
@@ -150,23 +151,21 @@ export function BackupSettings({
             titleText={providerName[item.provider]}
             hint={
               item.failure ? (
-                <span>
-                  <span className={styles.danger}>
+                <>
+                  <Text inherit c="danger">
                     {t("settings.backup.couldNotUpdateThisCloud")}
-                  </span>
-                  <br />
+                  </Text>
                   {/* The provider's own reason (signed out, another workspace,
                       offline): without it every failure looks the same. */}
                   {failureText(item.failure)}
                   {item.lastSyncedAt && (
-                    <>
-                      <br />
+                    <Text inherit>
                       {t("settings.backup.lastSyncedDate", {
                         date: when(item.lastSyncedAt),
                       })}
-                    </>
+                    </Text>
                   )}
-                </span>
+                </>
               ) : !item.enabled ? undefined : item.lastSyncedAt ? (
                 t("settings.backup.syncedDate", {
                   date: when(item.lastSyncedAt),
@@ -180,10 +179,12 @@ export function BackupSettings({
               )
             }
           >
-            <Toggle
+            <Switch
               checked={item.enabled}
               disabled={busy}
-              onChange={(value) => void setProvider(item.provider, value)}
+              onChange={(event) =>
+                void setProvider(item.provider, event.currentTarget.checked)
+              }
             />
           </Row>
         ))}
@@ -208,7 +209,7 @@ export function BackupSettings({
                 : undefined
             }
           >
-            <div className={forms.actions}>
+            <Group gap="space4" wrap="nowrap">
               <Button
                 variant="subtle"
                 disabled={busy || sync?.syncing}
@@ -223,7 +224,7 @@ export function BackupSettings({
               >
                 {t("settings.backup.pull")}
               </Button>
-            </div>
+            </Group>
           </Row>
         )}
       </SettingsGroup>
@@ -246,18 +247,15 @@ export function BackupSettings({
               id="credential-keychain"
               group
               title="settings.backup.icloudKeychain"
-            >
-              <small className={styles.muted}>
-                {t("settings.backup.schoolLoginsSyncWithICloud")}
-              </small>
-            </Row>
+              hint={t("settings.backup.schoolLoginsSyncWithICloud")}
+            />
           )}
           {drive && <DriveCredentialSync notify={notify} />}
         </SettingsGroup>
       )}
       <SettingsGroup>
         <Row id="file" group title="settings.backup.backupFile">
-          <div className={forms.actions}>
+          <Group gap="space4" wrap="nowrap">
             <Button variant="light" onClick={() => void exportWorkspace()}>
               {t("settings.backup.export")}
             </Button>
@@ -273,7 +271,7 @@ export function BackupSettings({
                 </Button>
               )}
             </FileButton>
-          </div>
+          </Group>
         </Row>
       </SettingsGroup>
     </>
@@ -399,7 +397,13 @@ function DriveCredentialSync({
       matches &&
       (!changing || Boolean(current));
   const deleteButton = (
-    <Button variant="subtle" disabled={busy} onClick={() => void remove()}>
+    <Button
+      variant="subtle"
+      color="danger"
+      mr={restoring ? "auto" : undefined}
+      disabled={busy}
+      onClick={() => void remove()}
+    >
       {t("common.delete")}
     </Button>
   );
@@ -417,8 +421,10 @@ function DriveCredentialSync({
         hint={t(hint, CREDENTIAL_PASSWORD_LENGTH)}
       >
         {/* A form, so Enter in a password field saves. */}
-        <form
-          className={forms.actions}
+        <Stack
+          component="form"
+          gap="space4"
+          w={showFields ? 280 : undefined}
           onSubmit={(event) => {
             event.preventDefault();
             if (!busy && valid) void save();
@@ -466,24 +472,30 @@ function DriveCredentialSync({
                   }
                 />
               )}
-              {/* The way out left, the primary action right. A forgotten
-                  password is a reason to delete. */}
-              {restoring ? (
-                deleteButton
-              ) : (
-                <Button variant="subtle" disabled={busy} onClick={reset}>
-                  {t("common.cancel")}
-                </Button>
-              )}
-              <Button type="submit" disabled={busy || !valid}>
-                {t(
-                  restoring
-                    ? "common.restore"
-                    : changing
-                      ? "common.save"
-                      : "settings.backup.turnOn",
+              <Group justify="flex-end" gap="space4">
+                {/* A forgotten password is a reason to delete. */}
+                {restoring ? (
+                  deleteButton
+                ) : (
+                  <Button
+                    variant="subtle"
+                    color="muted"
+                    disabled={busy}
+                    onClick={reset}
+                  >
+                    {t("common.cancel")}
+                  </Button>
                 )}
-              </Button>
+                <Button type="submit" disabled={busy || !valid}>
+                  {t(
+                    restoring
+                      ? "common.restore"
+                      : changing
+                        ? "common.save"
+                        : "settings.backup.turnOn",
+                  )}
+                </Button>
+              </Group>
             </>
           )}
           {!showFields && state === "off" && (
@@ -496,7 +508,7 @@ function DriveCredentialSync({
             </Button>
           )}
           {!showFields && state === "on" && (
-            <>
+            <Group justify="flex-end" gap="space4">
               <Button
                 variant="subtle"
                 disabled={busy}
@@ -512,9 +524,9 @@ function DriveCredentialSync({
                 {t("settings.backup.turnOff")}
               </Button>
               {deleteButton}
-            </>
+            </Group>
           )}
-        </form>
+        </Stack>
       </Row>
       {!showFields && state === "on" && (
         <Row
@@ -533,14 +545,14 @@ function DriveCredentialSync({
         </Row>
       )}
       {showFields && !restoring && confirmPassword && !matches && (
-        <Alert color="warn" mt="space5" role="alert">
+        <Notice tone="warn" mt="space5">
           {t("settings.backup.theTwoPasswordsDoNot")}
-        </Alert>
+        </Notice>
       )}
       {showFields && (
-        <Alert color="warn" mt="space5" role="note">
+        <Notice tone="warn" mt="space5" role="note">
           {t("settings.backup.encryptedWithThisPasswordBefore")}
-        </Alert>
+        </Notice>
       )}
     </>
   );

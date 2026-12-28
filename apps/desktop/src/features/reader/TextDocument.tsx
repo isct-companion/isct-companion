@@ -1,4 +1,6 @@
 import { Search } from "lucide-react";
+import { Group, Text } from "@mantine/core";
+import { createPortal } from "react-dom";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { EditorState } from "@codemirror/state";
 import {
@@ -6,7 +8,6 @@ import {
   lineNumbers,
   highlightActiveLineGutter,
   keymap,
-  type Panel,
 } from "@codemirror/view";
 import {
   closeSearchPanel,
@@ -16,7 +17,6 @@ import {
   openSearchPanel,
   search,
   searchKeymap,
-  searchPanelOpen,
   SearchQuery,
   setSearchQuery,
 } from "@codemirror/search";
@@ -32,6 +32,8 @@ import { python } from "@codemirror/lang-python";
 import { r } from "@codemirror/legacy-modes/mode/r";
 import { t } from "../../i18n";
 import { IconButton } from "../../components/ui";
+import { FindBar } from "./FindBar";
+import { ReaderTools } from "./ReaderPane";
 import styles from "./reader.module.scss";
 
 /** CodeMirror's default tag groups, coloured with the role tokens instead of
@@ -61,89 +63,19 @@ const tokenHighlightStyle = HighlightStyle.define(
   ),
 );
 
-/** Matches counted for the panel; past this the count reads as "999+". */
+/** Matches counted for the find bar; past this the count reads as "999+". */
 const COUNT_LIMIT = 999;
 
-function matchCount(view: EditorView) {
-  const query = getSearchQuery(view.state);
+function matchCount(state: EditorState) {
+  const query = getSearchQuery(state);
   if (!query.valid) return 0;
   let count = 0;
   for (
-    const cursor = query.getCursor(view.state);
+    const cursor = query.getCursor(state);
     count <= COUNT_LIMIT && !cursor.next().done;
   )
     count++;
   return count;
-}
-
-/**
- * CodeMirror's search behind a small box floating at the code's top right:
- * the editor keeps its find commands, ⌘F and match highlighting.
- */
-function searchPanel(view: EditorView): Panel {
-  const dom = document.createElement("div");
-  dom.className = styles.lmsCodeSearch!;
-  dom.setAttribute("role", "search");
-  const input = document.createElement("input");
-  input.className = styles.lmsCodeSearchInput!;
-  input.setAttribute("main-field", "true");
-  input.setAttribute("aria-label", t("lms.findInDocument"));
-  input.placeholder = t("lms.findInDocument");
-  input.value = getSearchQuery(view.state).search;
-  const count = document.createElement("span");
-  count.setAttribute("role", "status");
-  const button = (label: string, icon: string, run: () => void) => {
-    const element = document.createElement("button");
-    element.className = styles.lmsCodeSearchButton!;
-    element.type = "button";
-    element.title = label;
-    element.setAttribute("aria-label", label);
-    element.innerHTML = icon;
-    element.addEventListener("click", run);
-    return element;
-  };
-  const arrow = (flip: boolean) =>
-    `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"${flip ? ' style="transform:scaleY(-1)"' : ""}><path d="m6 15 6-6 6 6"/></svg>`;
-  const showCount = () => {
-    const total = input.value ? matchCount(view) : 0;
-    count.textContent = !input.value
-      ? ""
-      : total === 0
-        ? t("lms.noMatches")
-        : total > COUNT_LIMIT
-          ? `${COUNT_LIMIT}+`
-          : String(total);
-  };
-  input.addEventListener("input", () => {
-    view.dispatch({
-      effects: setSearchQuery.of(new SearchQuery({ search: input.value })),
-    });
-    showCount();
-  });
-  input.addEventListener("keydown", (event) => {
-    if (event.key === "Enter") {
-      event.preventDefault();
-      (event.shiftKey ? findPrevious : findNext)(view);
-    } else if (event.key === "Escape") {
-      event.preventDefault();
-      closeSearchPanel(view);
-    }
-  });
-  dom.append(
-    input,
-    count,
-    button(t("lms.findPrevious"), arrow(false), () => findPrevious(view)),
-    button(t("lms.findNext"), arrow(true), () => findNext(view)),
-    button(t("lms.closeSearch"), "×", () => closeSearchPanel(view)),
-  );
-  return {
-    dom,
-    top: true,
-    mount: () => {
-      input.select();
-      showCount();
-    },
-  };
 }
 
 /** The highlighting for a file's name (a path inside a ZIP, an upload's
@@ -161,7 +93,11 @@ export function textLanguage(name: string) {
 export function TextDocument({ value, name }: { value: string; name: string }) {
   const host = useRef<HTMLDivElement>(null);
   const editor = useRef<EditorView | null>(null);
-  const [searching, setSearching] = useState(false);
+  /** Where CodeMirror keeps its search panel while that is open: the find bar
+   * is drawn there, and the editor keeps its find commands, Ctrl+F and match
+   * highlighting. */
+  const [panel, setPanel] = useState<HTMLElement | null>(null);
+  const [found, setFound] = useState({ term: "", count: 0 });
   const language = useMemo(() => textLanguage(name), [name]);
   const position = useRef({ top: 0, left: 0 });
   // In a layout effect: by the time an ordinary effect is cleaned up, a page
@@ -187,11 +123,30 @@ export function TextDocument({ value, name }: { value: string; name: string }) {
           EditorView.editable.of(false),
           lineNumbers(),
           highlightActiveLineGutter(),
-          search({ top: true, createPanel: searchPanel }),
+          search({
+            top: true,
+            createPanel: () => {
+              const dom = document.createElement("div");
+              return {
+                dom,
+                top: true,
+                mount: () => setPanel(dom),
+                destroy: () => setPanel(null),
+              };
+            },
+          }),
           keymap.of(searchKeymap),
-          EditorView.updateListener.of((update) =>
-            setSearching(searchPanelOpen(update.state)),
-          ),
+          EditorView.updateListener.of(({ state, transactions }) => {
+            if (
+              transactions.some(({ effects }) =>
+                effects.some((effect) => effect.is(setSearchQuery)),
+              )
+            )
+              setFound({
+                term: getSearchQuery(state).search,
+                count: matchCount(state),
+              });
+          }),
           language.extension,
           syntaxHighlighting(tokenHighlightStyle),
           EditorView.contentAttributes.of({
@@ -202,13 +157,11 @@ export function TextDocument({ value, name }: { value: string; name: string }) {
             "&": {
               backgroundColor: "transparent",
               color: "var(--ink)",
-              fontSize: "13px",
-              padding: "var(--space-8) 0",
+              fontSize: "calc(var(--type-row-size) * var(--text))",
             },
             ".cm-content": {
-              fontFamily:
-                '"SFMono-Regular", Consolas, "Liberation Mono", monospace',
-              padding: "var(--space-2) 0",
+              fontFamily: "var(--mantine-font-family-monospace)",
+              padding: "var(--space-9) 0",
             },
             ".cm-line": { padding: "0 var(--space-10) 0 var(--space-8)" },
             ".cm-gutters": {
@@ -220,8 +173,7 @@ export function TextDocument({ value, name }: { value: string; name: string }) {
             ".cm-activeLineGutter": { backgroundColor: "transparent" },
             ".cm-scroller": {
               overflow: "auto",
-              fontFamily:
-                '"SFMono-Regular", Consolas, "Liberation Mono", monospace',
+              fontFamily: "var(--mantine-font-family-monospace)",
               lineHeight: "1.85",
             },
             ".cm-selectionBackground, &.cm-focused .cm-selectionBackground": {
@@ -236,31 +188,58 @@ export function TextDocument({ value, name }: { value: string; name: string }) {
     editor.current = view;
     return () => {
       editor.current = null;
-      setSearching(false);
+      setPanel(null);
       view.destroy();
     };
   }, [value, language]);
+  const run = (command: (view: EditorView) => boolean) => {
+    if (editor.current) command(editor.current);
+  };
   return (
     <div className={styles.lmsTextDocument}>
-      <div className={styles.lmsTextMeta}>
-        <span>{language.name}</span>
-        <span>
+      <ReaderTools>
+        <IconButton
+          variant="round"
+          label={t("lms.findInDocument")}
+          aria-expanded={!!panel}
+          onClick={() => run(panel ? closeSearchPanel : openSearchPanel)}
+        >
+          <Search aria-hidden />
+        </IconButton>
+      </ReaderTools>
+      <Group variant="bar" justify="space-between">
+        <Text size="xs" fw={600}>
+          {language.name}
+        </Text>
+        <Text size="xs" c="muted">
           {t("lms.countLines", { count: value.split("\n").length })} · UTF-8
-        </span>
-      </div>
-      <div className={styles.lmsTextCode}>
-        {!searching && (
-          <IconButton
-            className={styles.lmsCodeSearchOpen}
-            variant="default"
-            label={t("lms.findInDocument")}
-            onClick={() => editor.current && openSearchPanel(editor.current)}
-          >
-            <Search size={14} aria-hidden />
-          </IconButton>
+        </Text>
+      </Group>
+      <div ref={host} />
+      {panel &&
+        createPortal(
+          <FindBar
+            term={found.term}
+            status={
+              !found.term
+                ? ""
+                : found.count === 0
+                  ? t("lms.noMatches")
+                  : found.count > COUNT_LIMIT
+                    ? `${COUNT_LIMIT}+`
+                    : String(found.count)
+            }
+            disabled={!found.term}
+            onTerm={(search) =>
+              editor.current?.dispatch({
+                effects: setSearchQuery.of(new SearchQuery({ search })),
+              })
+            }
+            onFind={(step) => run(step > 0 ? findNext : findPrevious)}
+            onClose={() => run(closeSearchPanel)}
+          />,
+          panel,
         )}
-        <div ref={host} />
-      </div>
     </div>
   );
 }

@@ -9,7 +9,18 @@ import { TitleRow } from "../../components/TitleRow";
 import { ChevronLeft, Globe, Inbox, Library } from "lucide-react";
 import { KeptPage } from "../../components/KeptPage";
 import { PlaceButton } from "../../features/courses/PlaceButton";
-import { Button, Loader, Menu, Space } from "@mantine/core";
+import {
+  ActionIcon,
+  Box,
+  Button,
+  EmptyState,
+  Group,
+  Loader,
+  Menu,
+  Space,
+  Text,
+  Tooltip,
+} from "@mantine/core";
 import { useEntrance } from "../../hooks/use-entrance";
 import { confirmAction } from "../../components/confirm";
 import { ExternalLink } from "../../components/ExternalLink";
@@ -38,7 +49,6 @@ import {
   refreshLibrary,
   useExamLibrary,
 } from "./exam-queries";
-import styles from "./exams-page.module.scss";
 import { AccountGate, type GateAction } from "./AccountGate";
 import { ExamIndex, type ExamCourseEntry, type ExamEntry } from "./ExamIndex";
 import { LibraryList } from "./LibraryList";
@@ -51,7 +61,6 @@ import {
   subjectLabel,
   type Call,
 } from "./ExamList";
-import clsx from "clsx";
 import frame from "../../components/page.module.scss";
 
 /** What the list column shows: the exams with their past papers, or one of
@@ -300,10 +309,14 @@ export function Exams({
   // stays while its own tools act on it.
   const readerPane =
     opening && opening !== reader?.document.id ? (
-      <div className={styles.examOpening} role="status">
-        <Loader size={20} />
-        {t("examShare.opening")}
-      </div>
+      <>
+        <TitleRow />
+        <EmptyState
+          role="status"
+          icon={<Loader size={20} />}
+          description={t("examShare.opening")}
+        />
+      </>
     ) : (
       reader && (
         <ExamReader
@@ -337,23 +350,22 @@ export function Exams({
   };
 
   const partner = (
-    <span className={styles.examPartner}>{t("examShare.partner")}</span>
+    <Text size="sm" c="muted" mr="auto">
+      {t("examShare.partner")}
+    </Text>
   );
+  const openOnWeb = t("examShare.openOnWeb");
   const siteLink = webUrl && (
-    <ExternalLink
-      className={styles.examSiteLink}
-      href={webUrl}
-      aria-label={t("examShare.openOnWeb")}
-      title={t("examShare.openOnWeb")}
-    >
-      <Globe size={14} aria-hidden />
-      <span>{t("examShare.openOnWeb")}</span>
-    </ExternalLink>
+    <Tooltip label={openOnWeb}>
+      <ActionIcon component={ExternalLink} href={webUrl} aria-label={openOnWeb}>
+        <Globe size={16} aria-hidden />
+      </ActionIcon>
+    </Tooltip>
   );
   const chrome = {
     head: (
       <>
-        <TitleRow nav className={styles.examTitleRow}>
+        <TitleRow nav>
           <h1>
             {t(place === "exams" ? "examShare.title" : `examShare.${place}`)}
           </h1>
@@ -363,22 +375,28 @@ export function Exams({
         {place !== "exams" && (
           <Button
             variant="subtle"
-            className={styles.examBack}
+            mt="space3"
+            ml="space4"
+            mr="auto"
+            leftSection={<ChevronLeft size={14} aria-hidden />}
             onClick={() => go("exams")}
           >
-            <ChevronLeft size={14} aria-hidden />
             {t("examShare.title")}
           </Button>
         )}
         {connected &&
           !upload &&
           (uploadRunning ? (
-            <UploadProgress status={account.upload} cancel={cancelUpload} />
+            <Box px="space5" pt="space3">
+              <UploadProgress status={account.upload} cancel={cancelUpload} />
+            </Box>
           ) : (
             account.upload.phase === "pending" && (
-              <UploadRecovery
-                recover={() => void submitUpload({ kind: "recoverUpload" })}
-              />
+              <Box px="space5" pt="space3">
+                <UploadRecovery
+                  recover={() => void submitUpload({ kind: "recoverUpload" })}
+                />
+              </Box>
             )
           ))}
       </>
@@ -386,23 +404,25 @@ export function Exams({
     // Before connecting, the way to the past papers stands where the account
     // will be; until Core answers for the account there is nothing to say.
     foot: !account ? null : !connected ? (
-      <footer className={styles.examFooter}>
-        <AccountGate
-          account={account}
-          site={site}
-          pending={
-            pending === "disconnect" || pending === "deleteAccount"
-              ? undefined
-              : pending
-          }
-          run={(action) => void accountAction(action)}
-        />
+      <Group component="footer" variant="foot">
+        <Box w="100%">
+          <AccountGate
+            account={account}
+            site={site}
+            pending={
+              pending === "disconnect" || pending === "deleteAccount"
+                ? undefined
+                : pending
+            }
+            run={(action) => void accountAction(action)}
+          />
+        </Box>
         {partner}
-      </footer>
+      </Group>
     ) : (
-      <footer className={styles.examFooter}>
+      <Group component="footer" variant="foot">
         {place === "exams" && (
-          <div className={styles.examPlaces}>
+          <Group gap="space2" w="100%">
             <PlaceButton
               icon={Inbox}
               label={t("examShare.requests")}
@@ -413,16 +433,12 @@ export function Exams({
               label={t("examShare.library")}
               open={() => go("library")}
             />
-          </div>
+          </Group>
         )}
         {partner}
         <Menu position="top-start">
           <Menu.Target>
-            <Button
-              variant="subtle"
-              color="muted"
-              className={styles.examAccount}
-            >
+            <Button variant="subtle" color="muted" maw={260}>
               {account.email ?? t("examShare.account")}
             </Button>
           </Menu.Target>
@@ -460,12 +476,13 @@ export function Exams({
             </Menu.Item>
           </Menu.Dropdown>
         </Menu>
-      </footer>
+      </Group>
     ),
   };
   return (
     <section
-      className={clsx(frame.page, styles.pastExams)}
+      className={frame.page}
+      data-exams
       data-active={active || undefined}
     >
       <ExamChrome.Provider value={chrome}>

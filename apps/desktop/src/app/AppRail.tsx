@@ -56,63 +56,40 @@ export function AppRail({
   setLecturesHovered: (hovered: boolean) => void;
   children: ReactNode;
 }) {
+  const link = (p: Page) => {
+    const hint = shortcutHint(p, nativeOs());
+    const hovered = p === "lectures" ? setLecturesHovered : undefined;
+    return (
+      <Tooltip
+        key={p}
+        position="right"
+        label={hint ? `${navigation[p]} (${hint})` : navigation[p]}
+      >
+        <NavLink
+          component="button"
+          className={styles.railLink}
+          color="accent"
+          noWrap={false}
+          active={page === p}
+          aria-current={page === p ? "page" : undefined}
+          label={navigation[p]}
+          leftSection={icons[p]}
+          onClick={() => open(p)}
+          onPointerEnter={() => hovered?.(true)}
+          onPointerLeave={() => hovered?.(false)}
+          onFocus={() => hovered?.(true)}
+          onBlur={() => hovered?.(false)}
+        />
+      </Tooltip>
+    );
+  };
   return (
     <aside className={styles.rail}>
-      <nav aria-label={t("app.pages")}>
-        {railPagesFor(platform).map((p) => (
-          <Tooltip
-            key={p}
-            position="right"
-            label={`${navigation[p]} (${shortcutHint(p, nativeOs())})`}
-          >
-            <NavLink
-              component="button"
-              className={styles.railLink}
-              color="accent"
-              active={page === p}
-              aria-current={page === p ? "page" : undefined}
-              label={navigation[p]}
-              leftSection={icons[p]}
-              onClick={() => open(p)}
-              onPointerEnter={
-                p === "lectures" ? () => setLecturesHovered(true) : undefined
-              }
-              onPointerLeave={
-                p === "lectures" ? () => setLecturesHovered(false) : undefined
-              }
-              onFocus={
-                p === "lectures" ? () => setLecturesHovered(true) : undefined
-              }
-              onBlur={
-                p === "lectures" ? () => setLecturesHovered(false) : undefined
-              }
-            />
-          </Tooltip>
-        ))}
-      </nav>
+      <Stack component="nav" gap="space2" w="100%" aria-label={t("app.pages")}>
+        {railPagesFor(platform).map(link)}
+      </Stack>
       <Stack gap="space2" mt="auto" w="100%">
-        {(["settings", "about"] as const).map((p) => (
-          <Tooltip
-            key={p}
-            position="right"
-            label={
-              shortcutHint(p, nativeOs())
-                ? `${navigation[p]} (${shortcutHint(p, nativeOs())})`
-                : navigation[p]
-            }
-          >
-            <NavLink
-              component="button"
-              className={styles.railLink}
-              color="accent"
-              active={page === p}
-              aria-current={page === p ? "page" : undefined}
-              label={navigation[p]}
-              leftSection={icons[p]}
-              onClick={() => open(p)}
-            />
-          </Tooltip>
-        ))}
+        {(["settings", "about"] as const).map(link)}
         {children}
       </Stack>
     </aside>

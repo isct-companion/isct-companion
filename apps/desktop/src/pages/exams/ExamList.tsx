@@ -10,8 +10,8 @@ import type {
   ExamTeacher,
   ExamUploadStart,
 } from "../../generated/persistence";
-import { UnstyledButton } from "@mantine/core";
-import clsx from "clsx";
+import { Group, NavLink, Stack } from "@mantine/core";
+import frame from "../../components/page.module.scss";
 import styles from "./exams-page.module.scss";
 
 /** `quiet` keeps a failure from the toast: the caller shows it in place. */
@@ -94,7 +94,19 @@ export const ExamChrome = createContext<{
 /** The list on the left and what it opens on the right; one layout for all
  * lists. Each column runs up to the window's top row: the list's with
  * the page title, the reader's with its own tools (ReaderPane). */
-export function Workspace({ children }: { children: [ReactNode, ReactNode] }) {
+export function Workspace({
+  label,
+  top,
+  list,
+  detail,
+}: {
+  label: string;
+  /** Stays put over the scrolling list. */
+  top?: ReactNode;
+  list: ReactNode;
+  /** Brings its own title row. */
+  detail: ReactNode;
+}) {
   const chrome = useContext(ExamChrome);
   return (
     <ResizableWorkspace
@@ -105,48 +117,66 @@ export function Workspace({ children }: { children: [ReactNode, ReactNode] }) {
       firstMax="45%"
       secondMin="40%"
     >
-      <div className={styles.examColumn}>
+      <div className={styles.column}>
         {chrome?.head}
-        {children[0]}
+        <nav className={styles.list} aria-label={label}>
+          {top}
+          <div className={frame.pageBody}>{list}</div>
+        </nav>
         {chrome?.foot}
       </div>
-      <div className={clsx(styles.examColumn, styles.examReaderColumn)}>
-        {children[1]}
-      </div>
+      <div className={styles.column}>{detail}</div>
     </ResizableWorkspace>
   );
 }
 
-/** One list row: a title, a muted line under it, and optional trailing UI. */
+/** Rows of one list. */
+export const Rows = ({ children }: { children: ReactNode }) => (
+  <Stack component="ul" gap={0}>
+    {children}
+  </Stack>
+);
+
+/** One list row: a title, a muted line under it, a tag at its end, and a
+ * tool of its own beside it (`rowTool`). */
 export function Row({
   title,
   meta,
+  tag,
   current,
   pending,
   disabled,
   onClick,
-  trailing,
+  tool,
 }: {
   title: ReactNode;
   meta?: ReactNode;
+  tag?: ReactNode;
   current?: boolean;
   pending?: boolean;
   disabled?: boolean;
-  onClick?: () => void;
-  trailing?: ReactNode;
+  onClick: () => void;
+  tool?: ReactNode;
 }) {
   return (
-    <li className={styles.examRow} aria-current={current || undefined}>
-      <UnstyledButton
-        className={styles.examRowMain}
-        disabled={disabled}
+    <Group component="li" gap="space2" wrap="nowrap" className={styles.row}>
+      <NavLink
+        component="button"
+        type="button"
+        flex={1}
+        miw={0}
+        label={title}
+        description={meta}
+        rightSection={tag}
+        active={current}
+        aria-current={current || undefined}
         aria-busy={pending || undefined}
-        onClick={onClick}
-      >
-        <strong>{title}</strong>
-        {meta && <small>{meta}</small>}
-      </UnstyledButton>
-      {trailing}
-    </li>
+        // Mantine only dims a disabled row; the keyboard would still press it.
+        disabled={disabled}
+        aria-disabled={disabled || undefined}
+        onClick={disabled ? undefined : onClick}
+      />
+      {tool}
+    </Group>
   );
 }

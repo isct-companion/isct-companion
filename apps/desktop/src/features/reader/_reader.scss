@@ -1,207 +1,5 @@
-/* The pane and tool bar that embedded web pages and the document reader
-   share. The reader's own header and tools are features/reader/_reader.scss. */
-.workspacePane {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-  overflow: hidden;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-panel);
-  background: var(--surface-2);
-  container-type: inline-size;
-  container-name: workspace;
-}
-.workspaceToolPanel {
-  display: flex;
-  align-items: flex-start;
-  flex: 0 0 auto;
-  gap: var(--space-4);
-  min-width: 0;
-  min-height: var(--workspace-bar-height);
-  padding: var(--space-3) var(--space-4);
-  border-bottom: 1px solid var(--line);
-  background: var(--surface-3);
-}
-.lmsWebAddress {
-  display: flex;
-  flex: 1 1 auto;
-  align-items: baseline;
-  min-width: 0;
-  padding: var(--space-2) var(--space-5);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-control);
-  background: var(--surface);
-  overflow: hidden;
-  white-space: nowrap;
-  font-size: calc(var(--type-note-size) * var(--text));
-  > span {
-    flex: 0 0 auto;
-    color: var(--ink);
-  }
-  > small {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    color: var(--muted);
-    font-size: calc(var(--type-note-size) * var(--text));
-  }
-}
-.lmsMarkdownTool {
-  min-width: 30px;
-  height: 28px;
-  border-radius: var(--radius-control);
-  text-align: center;
-  &:hover {
-    background: var(--accent-soft);
-  }
-}
-/* One toolbar for every pane (the reader's tools, the calendar's weeks):
-   centred groups on soft pills under a hairline, as the web page's are. */
-.paneToolbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: safe center;
-  gap: var(--space-3);
-  min-width: 0;
-  min-height: 44px;
-  padding: var(--space-2) var(--space-4);
-  border-bottom: 1px solid var(--line);
-}
-/* A group of related controls: one rounded pill, icon buttons inside. */
-.paneToolbar :is(.lmsPdfPagination, .lmsImageZoom) {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  height: 30px;
-  padding: 0 var(--space-1);
-  border: 0;
-  border-radius: 999px;
-  background: var(--surface-3);
-  color: var(--muted);
-  white-space: nowrap;
-}
-.paneToolbar {
-  .lmsPdfPagination {
-    padding: 0 var(--space-3);
-    font-variant-numeric: tabular-nums;
-  }
-  .lmsPdfControls,
-  .lmsPdfHeader,
-  .lmsFileToolbar {
-    flex-wrap: nowrap;
-    justify-content: safe center;
-    gap: var(--space-3);
-  }
-  .lmsSourceBar {
-    flex-wrap: nowrap;
-    white-space: nowrap;
-    border: 0 !important;
-    border-radius: 0;
-    background: none;
-  }
-}
-
-/* A reader's tool panel serving as its column's title row: one line; the
-   title gives way before the tools do. */
-.workspaceToolPanel[data-title-row] {
-  flex-wrap: nowrap;
-  align-items: center;
-  min-height: var(--titlebar);
-  /* Not the end: under the window buttons the title row leaves them room. */
-  padding-block: 0;
-  padding-inline-start: var(--space-3);
-  border-bottom: 0;
-  background: transparent;
-}
-.workspacePane.lmsViewer {
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-}
-.lmsReaderBar {
-  &:has(.lmsReaderToolSlot:empty) {
-    display: none;
-  }
-  .lmsReaderToolSlot {
-    flex: 0 1 auto;
-    /* Whole groups move to a second line, never single buttons. */
-    flex-wrap: wrap;
-    justify-content: center;
-  }
-}
-[data-title-row] .lmsReaderTitle {
-  flex: 1;
-}
-/* The document reader shared by course files and past exams: its header
-   and tool slot, the pane body, the toolbar bar, the PDF reader and the
-   zooming image viewer. The pane and tool bar it sits in are
-   features/reader/_reader.scss. Each module that renders these classes
-   imports this file, so the reader is styled whichever page opens it first.
-   The header rules come first, as when they loaded before the rest. */
-/* Reader header: title on the left, the document's tools on one row to the
-   right, close last. Tools wrap below the title only in a narrow pane. */
-.lmsReaderTools {
-  flex-wrap: wrap;
-  align-items: center;
-  row-gap: var(--space-2);
-}
-.lmsReaderTitle {
-  flex: 1 1 120px;
-  min-width: 0;
-  padding: var(--space-3) var(--space-2);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: calc(var(--type-note-size) * var(--text));
-  font-weight: 600;
-}
-.lmsReaderToolSlot {
-  display: flex;
-  flex: 0 1 auto;
-  justify-content: flex-end;
-  min-width: 0;
-  &:empty {
-    display: none;
-  }
-  .lmsPdfHeader,
-  .lmsSourceBar {
-    position: static;
-    min-width: 0;
-    padding: 0;
-    border: 0;
-    background: none;
-  }
-  .lmsPdfHeader,
-  .lmsFileToolbar {
-    flex-wrap: nowrap;
-    gap: var(--space-2);
-  }
-  /* The panel already names the document; icons carry the actions. */
-  .lmsFileAddress {
-    display: none;
-  }
-}
-.lmsReaderTools .lmsReaderToolSlot .lmsFileToolbar {
-  flex: 0 0 auto;
-}
-.lmsReaderToolSlot {
-  /* Back or Forward that Core says would do nothing. */
-  /* A web page keeps its address in view, as a browser's address bar. */
-  .lmsWebToolbar {
-    flex: 1 1 auto;
-    min-width: 0;
-  }
-  &:has(.lmsWebToolbar) {
-    flex: 2 1 240px;
-  }
-  .lmsPdfControls + .lmsFileToolbar {
-    margin-inline-start: var(--space-2);
-    padding-inline-start: var(--space-4);
-    border-inline-start: 1px solid var(--line);
-  }
-}
+/* The document reader shared by course files and past exams: the pane and its
+   bar of tools, the PDF reader and the zooming image viewer. */
 .lmsViewer {
   position: relative;
   display: flex;
@@ -212,6 +10,10 @@
   animation: global(paneEnter) var(--motion-duration-slow)
     var(--motion-easing-emphasized);
 }
+/* A document without tools leaves no bar. */
+.readerTools:empty {
+  display: none;
+}
 .lmsViewerBody {
   display: flex;
   flex-direction: column;
@@ -219,54 +21,14 @@
   min-height: 0;
   overflow: auto;
 }
-.lmsSourceBar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--space-4);
-  padding: var(--space-5) var(--workspace-gutter);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-control);
-  background: var(--surface);
-  color: var(--muted);
-  font-size: calc(var(--type-block-size) * var(--text));
-  > [role="status"] {
-    flex: 1;
-    min-width: 100px;
-    overflow-wrap: anywhere;
-  }
-}
-.lmsViewer .lmsSourceBar {
-  border: 0;
-  border-bottom: 1px solid var(--line);
-  border-radius: 0;
-}
-.lmsFileToolbar {
+/* Stays over the pages it searches. */
+.findBar {
   position: sticky;
   top: 0;
-  z-index: 4;
-  > small {
-    color: var(--muted);
-    white-space: nowrap;
-  }
-}
-.lmsFileAddress {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  min-width: 100px;
-  > span {
-    flex: 1;
-    overflow: hidden;
-    color: var(--ink);
-    font-size: calc(var(--type-note-size) * var(--text));
-    font-weight: 500;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  small {
-    display: none;
+  z-index: 3;
+  background: var(--surface);
+  &:focus-within {
+    box-shadow: inset 0 -2px 0 var(--accent);
   }
 }
 .lmsImageViewer {
@@ -303,70 +65,12 @@
   box-shadow: var(--shadow);
   cursor: inherit;
 }
-.lmsImageZoom {
-  position: absolute;
-  right: 16px;
-  bottom: 16px;
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
-  padding: var(--space-1);
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: var(--surface);
-  box-shadow: var(--shadow);
-}
-.lmsReaderToolSlot .lmsImageZoom {
-  position: static;
-  padding: var(--space-1);
-  border: 0;
-  background: var(--surface-3);
-  box-shadow: none;
-}
 .lmsPdfReader {
   background: var(--surface-2);
 }
-.lmsPdfHeader {
-  position: sticky;
-  top: 0;
-  z-index: 4;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2) var(--workspace-gutter);
-  padding: var(--space-3) var(--workspace-gutter);
-  border-bottom: 1px solid var(--line);
-  background: var(--surface);
-  > .lmsFileToolbar {
-    position: static;
-    flex: 1 1 240px;
-    flex-wrap: wrap;
-    gap: var(--space-2);
-    min-width: 0;
-    padding: 0;
-    border: 0;
-  }
-  .lmsFileAddress {
-    min-width: 60px;
-    padding: var(--space-2) 0;
-  }
-}
-.lmsPdfControls {
-  display: flex;
-  flex: 0 1 auto;
-  align-items: center;
-  gap: var(--space-5);
-  color: var(--muted);
-  font-size: calc(var(--type-note-size) * var(--text));
+.lmsPdfPagination {
+  padding-inline: var(--space-3);
   font-variant-numeric: tabular-nums;
-}
-.lmsPdfPagination {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
-}
-.lmsPdfPagination {
-  gap: var(--space-2);
 }
 .lmsPdfPageInput {
   width: 32px;
@@ -375,29 +79,6 @@
   min-height: 0;
   padding: 0;
   text-align: center;
-}
-.lmsPdfSearch {
-  position: sticky;
-  top: 0;
-  z-index: 3;
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
-  padding: var(--space-4) var(--workspace-gutter);
-  border-bottom: 1px solid var(--line);
-  background: var(--surface);
-  font-size: calc(var(--type-block-size) * var(--text));
-  .lmsPdfSearchInput {
-    flex: 1;
-    min-width: 90px;
-  }
-  &:focus-within {
-    box-shadow: inset 0 -2px 0 var(--accent);
-  }
-  span {
-    color: var(--muted);
-    white-space: nowrap;
-  }
 }
 .lmsPdfDocument {
   width: 100%;
@@ -413,13 +94,6 @@
 .lmsPdfPassword {
   width: min(100%, 320px);
   margin: var(--space-card) auto;
-  > p {
-    margin: 0;
-    color: var(--muted);
-    &[role="alert"] {
-      color: var(--danger);
-    }
-  }
 }
 /* position: relative bounds the absolutely positioned text layer to its page.
    The page is paper, so it stays white in dark mode. Pages sit one document
@@ -537,55 +211,18 @@
     }
   }
 }
-@container workspace (max-width: 520px) {
-  .lmsPdfHeader > .lmsFileToolbar {
-    flex-wrap: wrap;
-  }
-  .lmsPdfControls {
-    gap: var(--space-2);
-  }
-}
-.lmsQuiet {
-  padding: var(--space-4) 0;
-  color: var(--muted);
-  font-size: calc(var(--type-note-size) * var(--text));
-  line-height: 1.7;
-}
 .lmsDocument {
   min-height: 100%;
   padding: var(--space-9) clamp(var(--space-9), 4vw, 48px) var(--space-11);
-}
-.lmsDocument > [data-rich-content] {
-  max-width: 78ch;
-  font-size: calc(var(--type-row-size) * var(--text));
-  line-height: 1.85;
-}
-.lmsDocumentHeading {
-  margin-bottom: var(--space-9);
-  padding-bottom: var(--space-8);
-  border-bottom: 1px solid var(--line);
-  small {
-    display: block;
-    color: var(--muted);
-    font-size: calc(var(--type-block-size) * var(--text));
-  }
-  h2 {
-    margin: var(--space-3) 0 0;
-    font-size: clamp(
-      calc(var(--type-title-size) * var(--text)),
-      2vw,
-      calc(var(--type-document-size) * var(--text))
-    );
-    font-weight: var(--type-document-weight);
-    line-height: 1.4;
-    letter-spacing: -0.02em;
+  > [data-rich-content] {
+    max-width: 78ch;
+    font-size: calc(var(--type-row-size) * var(--text));
+    line-height: 1.85;
   }
 }
+/* A file fills the pane; only the text above it keeps a margin. */
 .lmsFileDocument {
   padding: 0;
-  > .lmsDocumentHeading {
-    display: none;
-  }
   > [data-rich-content] {
     margin: var(--space-9);
   }
@@ -606,8 +243,4 @@
 .lmsAttachmentPreview:has(> .lmsImageViewer) {
   flex: 1;
   min-height: 50%;
-}
-.lmsLoading {
-  padding: 40px var(--space-9);
-  text-align: center;
 }

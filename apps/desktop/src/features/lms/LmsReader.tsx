@@ -1,6 +1,6 @@
-import { Stack } from "@mantine/core";
+import { Divider, Stack, Text, Title } from "@mantine/core";
 import { downloadLimit } from "../../lib/course-file-policy";
-import { ReaderPane } from "../reader/ReaderPane";
+import { ReaderMessage, ReaderPane } from "../reader/ReaderPane";
 import { type OpenedContent } from "./reading-state";
 import { RichContent, type LinkedFolders } from "./RichContent";
 import { lazy, Suspense, type ReactNode } from "react";
@@ -11,7 +11,6 @@ import { formatTimestamp } from "../../lib/civil-date";
 import { OfficialLmsView } from "./OfficialLmsView";
 import { Syllabus } from "../courses/Syllabus";
 import type { useLmsReader } from "./use-lms-reader";
-import styles from "./lms.module.scss";
 import clsx from "clsx";
 import readerStyles from "../reader/reader.module.scss";
 
@@ -37,7 +36,7 @@ export function LmsReader({
   schoolWebAvailable,
   openAccounts,
   refreshNotes,
-  setDeletedNote,
+  noteDeleted,
   reader,
 }: {
   opened: OpenedContent;
@@ -54,11 +53,7 @@ export function LmsReader({
   schoolWebAvailable: boolean;
   openAccounts?: () => void;
   refreshNotes: () => void;
-  setDeletedNote: (note: {
-    id: string;
-    section: string;
-    title: string;
-  }) => void;
+  noteDeleted: (note: OpenedContent) => void;
   reader: ReturnType<typeof useLmsReader>;
 }) {
   const {
@@ -79,10 +74,13 @@ export function LmsReader({
       {!viewerActive && opened.kind !== "official" ? null : opened.kind ===
         "announcement" ? (
         <div className={readerStyles.lmsDocument}>
-          <div className={readerStyles.lmsDocumentHeading}>
-            <small>{formatTimestamp(announcement?.postedAt, locale)}</small>
-            <h2>{opened.title}</h2>
-          </div>
+          <Text size="xs" c="muted">
+            {formatTimestamp(announcement?.postedAt, locale)}
+          </Text>
+          <Title order={2} size="h1">
+            {opened.title}
+          </Title>
+          <Divider my="space8" />
           {announcement && (
             <RichContent
               html={announcement.html}
@@ -93,36 +91,31 @@ export function LmsReader({
           )}
         </div>
       ) : opened.kind === "syllabus" ? (
-        <div className={clsx(readerStyles.lmsDocument, styles.lmsSyllabus)}>
-          <Syllabus key={shown.url} url={shown.url} />
-        </div>
+        <Stack gap={0} className={readerStyles.lmsDocument}>
+          <Syllabus key={shown.url} url={shown.url} embedded />
+        </Stack>
       ) : opened.kind === "note" ? (
-        <Suspense fallback={<p>{t("lms.loadingEditor")}</p>}>
+        <Suspense
+          fallback={<ReaderMessage>{t("lms.loadingEditor")}</ReaderMessage>}
+        >
           <NoteEditor
             key={opened.id}
             id={opened.id}
             context={{ courseId: course.id, section: opened.section! }}
             onSaved={refreshNotes}
             onDeleted={() => {
-              setDeletedNote({
-                id: opened.id,
-                section: opened.section!,
-                title: opened.title,
-              });
               closeContent();
-              refreshNotes();
+              noteDeleted(opened);
             }}
           />
         </Suspense>
       ) : opened.kind === "official" ? (
-        <>
-          <OfficialLmsView
-            url={opened.url!}
-            active={viewerActive}
-            available={schoolWebAvailable}
-            openAccounts={openAccounts}
-          />
-        </>
+        <OfficialLmsView
+          url={opened.url!}
+          active={viewerActive}
+          available={schoolWebAvailable}
+          openAccounts={openAccounts}
+        />
       ) : (
         <Stack
           gap={0}
@@ -131,10 +124,6 @@ export function LmsReader({
             readerStyles.lmsFileDocument,
           )}
         >
-          <div className={readerStyles.lmsDocumentHeading}>
-            <small>{material?.sectionTitle || course.code}</small>
-            <h2>{opened.title}</h2>
-          </div>
           {materialBody && (
             <RichContent
               html={materialBody}
@@ -153,12 +142,14 @@ export function LmsReader({
             );
             if (!url)
               return material && !materialBody ? (
-                <p className={readerStyles.lmsQuiet}>
-                  {t("lms.noContentInThisSection")}
-                </p>
+                <ReaderMessage>{t("lms.noContentInThisSection")}</ReaderMessage>
               ) : null;
             return (
-              <Suspense fallback={<p>{t("lms.loadingPreview")}</p>}>
+              <Suspense
+                fallback={
+                  <ReaderMessage>{t("lms.loadingPreview")}</ReaderMessage>
+                }
+              >
                 <FilePreview
                   key={url}
                   url={url}

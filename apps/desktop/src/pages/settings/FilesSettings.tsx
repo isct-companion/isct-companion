@@ -1,14 +1,13 @@
 import { errorText } from "../../lib/error-text";
 import { useState } from "react";
-import { Button, TextInput } from "@mantine/core";
+import { Button, Group, NumberInput, Text } from "@mantine/core";
 import { confirmAction } from "../../components/confirm";
 import { COURSE_FILE_POLICY } from "../../lib/course-file-policy";
 import type { Workspace } from "../../lib/model";
-import { Row, SettingsGroup, SettingsHeader } from "../../components/forms";
+import { Row, SettingsGroup, SettingsHeader } from "./parts";
 import { CourseStorage } from "./CourseStorage";
 import { t } from "../../i18n";
 import { cleanWorkspaces } from "../../api/course-storage";
-import styles from "./settings.module.scss";
 
 export function FilesSettings({
   data,
@@ -34,7 +33,7 @@ export function FilesSettings({
             }
             min={COURSE_FILE_POLICY.autoDownloadLimitMb.min}
             max={COURSE_FILE_POLICY.autoDownloadLimitMb.max}
-            unit="MB"
+            suffix=" MB"
             onChange={(value) =>
               update((d) => {
                 d.settings.autoDownloadLimitMb = value;
@@ -61,8 +60,12 @@ function CleanWorkspaces() {
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState("");
   return (
-    <span className={styles.cleanWorkspaces}>
-      {result && <small role="status">{result}</small>}
+    <Group gap="space5" wrap="nowrap">
+      {result && (
+        <Text size="sm" c="muted" role="status">
+          {result}
+        </Text>
+      )}
       <Button
         variant="light"
         disabled={busy}
@@ -90,52 +93,52 @@ function CleanWorkspaces() {
       >
         {t("settings.files.removeMonthOldWorkspaces")}
       </Button>
-    </span>
+    </Group>
   );
 }
 
-/** Whole-number setting; out-of-range input is clamped on blur. */
+/** Whole-number setting, saved once the field is left or Enter is pressed;
+ * out-of-range input is clamped then. */
 function NumberSetting({
   value,
   min,
   max,
-  unit,
+  suffix,
   onChange,
 }: {
   value: number;
   min: number;
   max: number;
-  unit: string;
+  suffix: string;
   onChange: (value: number) => void;
 }) {
-  const [draft, setDraft] = useState(String(value));
+  const [draft, setDraft] = useState<string | number>(value);
   // A value changed elsewhere (another device, a reset) replaces the draft,
   // adjusted while rendering as React recommends for state derived from props.
   const [shown, setShown] = useState(value);
   if (value !== shown) {
     setShown(value);
-    setDraft(String(value));
+    setDraft(value);
   }
   const commit = () => {
     const next = Math.min(max, Math.max(min, Math.round(Number(draft)) || min));
-    setDraft(String(next));
+    setDraft(next);
     if (next !== value) onChange(next);
   };
   return (
-    <span className={styles.numberSetting}>
-      <TextInput
-        classNames={{ input: styles.numberInput }}
-        type="number"
-        min={min}
-        max={max}
-        value={draft}
-        onChange={(event) => setDraft(event.target.value)}
-        onBlur={commit}
-        onKeyDown={(event) => {
-          if (event.key === "Enter") commit();
-        }}
-      />
-      <span>{unit}</span>
-    </span>
+    <NumberInput
+      w={96}
+      hideControls
+      allowDecimal={false}
+      min={min}
+      max={max}
+      suffix={suffix}
+      value={draft}
+      onChange={setDraft}
+      onBlur={commit}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") commit();
+      }}
+    />
   );
 }

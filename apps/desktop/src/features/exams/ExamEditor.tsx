@@ -1,10 +1,12 @@
 import {
-  Button,
-  Select,
-  TextInput,
-  Text,
   Alert,
+  Button,
+  Group,
+  Select,
   SimpleGrid,
+  Stack,
+  Text,
+  TextInput,
 } from "@mantine/core";
 import { useEffect, useState } from "react";
 import { useSubmissionGuard } from "../../hooks/use-submission-guard";
@@ -14,7 +16,6 @@ import { workspaceActions } from "../../stores/workspace";
 import { notify } from "../../stores/notifications";
 import { t } from "../../i18n";
 import { shownDate } from "../../lib/civil-date";
-import styles from "./exams.module.scss";
 
 const timeRange = (start: string | null, end: string | null) =>
   start && end ? `${start}–${end}` : t("exam.timeNotAnnounced");
@@ -158,11 +159,10 @@ export function ExamEditor({
       .filter(Boolean)
       .join(" · ");
   return (
-    <div className={styles.examEditor} data-exam-editor>
+    <Stack>
       {exam.conflict && (
         <Alert
           color="warn"
-          className={styles.examConflict}
           role="status"
           title={t(
             exam.conflict.removed
@@ -170,20 +170,20 @@ export function ExamEditor({
               : "exam.thePublishedTimetableChangedAfter",
           )}
         >
-          <Text component="p" size="md" c="muted">
+          <Text size="sm">
             {t("exam.yourEditValue", { value: facts(exam) })}
           </Text>
           {!exam.conflict.removed && (
             <>
-              <Text component="p" size="md" c="muted">
+              <Text size="sm">
                 {t("exam.publishedNowValue", { value: facts(source) })}
               </Text>
-              <Text component="p" size="md" c="muted">
+              <Text size="sm">
                 {t("exam.whenYouEditedValue", {
                   value: facts(exam.conflict.base),
                 })}
               </Text>
-              <div className={styles.examEditorActions}>
+              <Group gap="space4" mt="space3">
                 <Button
                   variant="light"
                   disabled={saving}
@@ -198,55 +198,51 @@ export function ExamEditor({
                 >
                   {t("exam.keepMine")}
                 </Button>
-              </div>
+              </Group>
             </>
           )}
         </Alert>
       )}
       {!published && (
-        <Text component="p" size="md" c="muted">
+        <Text size="sm" c="muted">
           {t("exam.markedOnTheCalendar")}
         </Text>
       )}
       {published && (
-        <Select
-          label={t("exam.linkedCourse")}
-          value={courseId}
-          onChange={(value) => {
-            setSaved(false);
-            setPendingCourse(value ?? undefined);
-          }}
-          description={
-            exam.autoLinked ? t("exam.matchedByCourseCode") : undefined
-          }
-          data={[
-            { value: "", label: t("common.notLinked") },
-            ...(association.value?.courses ?? []).map((course) => ({
-              value: course.id,
-              label: `${course.title} · ${course.code}`,
-            })),
-          ]}
-          searchable
-          allowDeselect={false}
-          disabled={saving || !association.value}
-        />
-      )}
-      {conflicts.length > 0 && (
-        <Text
-          component="p"
-          size="sm"
-          c="muted"
-          className={styles.examEditorNote}
-        >
-          {t("exam.thisCourseAlsoHasExams", {
-            exams: conflicts
-              .map(
-                (other) =>
-                  `${other.title || other.code} · ${shownDate(other.date)}`,
-              )
-              .join(", "),
-          })}
-        </Text>
+        <Stack gap="space2">
+          <Select
+            label={t("exam.linkedCourse")}
+            value={courseId}
+            onChange={(value) => {
+              setSaved(false);
+              setPendingCourse(value ?? undefined);
+            }}
+            description={
+              exam.autoLinked ? t("exam.matchedByCourseCode") : undefined
+            }
+            data={[
+              { value: "", label: t("common.notLinked") },
+              ...(association.value?.courses ?? []).map((course) => ({
+                value: course.id,
+                label: `${course.title} · ${course.code}`,
+              })),
+            ]}
+            searchable
+            disabled={saving || !association.value}
+          />
+          {conflicts.length > 0 && (
+            <Text size="sm" c="muted">
+              {t("exam.thisCourseAlsoHasExams", {
+                exams: conflicts
+                  .map(
+                    (other) =>
+                      `${other.title || other.code} · ${shownDate(other.date)}`,
+                  )
+                  .join(", "),
+              })}
+            </Text>
+          )}
+        </Stack>
       )}
       <form
         key={[
@@ -262,87 +258,93 @@ export function ExamEditor({
           if (!saving) save(new FormData(event.currentTarget));
         }}
       >
-        <Text component="p" size="md" c="muted">
-          {t("exam.fieldsYouChangeStayYours")}
-        </Text>
-        {exam.notes && (
-          <Text component="p" size="md" c="muted">
-            {exam.notes}
+        <Stack>
+          <Text size="sm" c="muted">
+            {t("exam.fieldsYouChangeStayYours")}
           </Text>
-        )}
-        <TextInput
-          name="date"
-          type="date"
-          label={t("common.date")}
-          required
-          defaultValue={exam.date}
-          description={sourceHint(exam.date !== source.date, source.date)}
-        />
-        <SimpleGrid cols={2} spacing="space6">
-          <TextInput
-            name="startTime"
-            type="time"
-            label={t("common.startTime")}
-            defaultValue={exam.startTime ?? ""}
-          />
-          <TextInput
-            name="endTime"
-            type="time"
-            label={t("common.endTime")}
-            defaultValue={exam.endTime ?? ""}
-          />
-        </SimpleGrid>
-        {(exam.startTime !== source.startTime ||
-          exam.endTime !== source.endTime) && (
-          <Text
-            component="p"
-            size="sm"
-            c="muted"
-            className={styles.examEditorNote}
-          >
-            {sourceHint(true, timeRange(source.startTime, source.endTime))}
-          </Text>
-        )}
-        <TextInput
-          name="room"
-          label={t("common.room")}
-          defaultValue={exam.room}
-          description={
-            sourceHint(exam.room !== source.room, source.room) ?? exam.roomPlace
-          }
-        />
-        <div className={styles.examEditorActions}>
-          {(!published || exam.courseId) && (
-            <Button
-              variant="subtle"
-              color="danger"
-              disabled={saving}
-              onClick={remove}
-            >
-              {t("common.delete")}
-            </Button>
+          {exam.notes && (
+            <Text size="sm" c="muted">
+              {exam.notes}
+            </Text>
           )}
-          {exam.edited && (
-            <Button variant="subtle" disabled={saving} onClick={() => edit()}>
-              {t("exam.resetToSource")}
+          <TextInput
+            name="date"
+            type="date"
+            label={t("common.date")}
+            required
+            defaultValue={exam.date}
+            description={sourceHint(exam.date !== source.date, source.date)}
+          />
+          <Stack gap="space2">
+            <SimpleGrid cols={2} spacing="space6">
+              <TextInput
+                name="startTime"
+                type="time"
+                label={t("common.startTime")}
+                defaultValue={exam.startTime ?? ""}
+              />
+              <TextInput
+                name="endTime"
+                type="time"
+                label={t("common.endTime")}
+                defaultValue={exam.endTime ?? ""}
+              />
+            </SimpleGrid>
+            {(exam.startTime !== source.startTime ||
+              exam.endTime !== source.endTime) && (
+              <Text size="sm" c="muted">
+                {sourceHint(true, timeRange(source.startTime, source.endTime))}
+              </Text>
+            )}
+          </Stack>
+          <TextInput
+            name="room"
+            label={t("common.room")}
+            defaultValue={exam.room}
+            description={
+              sourceHint(exam.room !== source.room, source.room) ??
+              exam.roomPlace
+            }
+          />
+          <Group justify="flex-end" gap="space4">
+            <Group gap="space4" mr="auto">
+              {(!published || exam.courseId) && (
+                <Button
+                  variant="subtle"
+                  color="danger"
+                  disabled={saving}
+                  onClick={remove}
+                >
+                  {t("common.delete")}
+                </Button>
+              )}
+              {exam.edited && (
+                <Button
+                  variant="subtle"
+                  disabled={saving}
+                  onClick={() => edit()}
+                >
+                  {t("exam.resetToSource")}
+                </Button>
+              )}
+            </Group>
+            <Button type="submit" loading={saving}>
+              {t("common.save")}
             </Button>
+          </Group>
+          {/* Under the buttons, so a retried Save stays where it was. */}
+          {(error || association.error) && (
+            <Text size="sm" c="danger" role="alert">
+              {error || association.error}
+            </Text>
           )}
-          <Button type="submit" loading={saving}>
-            {t("common.save")}
-          </Button>
-        </div>
-        {/* Under the buttons, so a retried Save stays where it was. */}
-        {(error || association.error) && (
-          <Text component="p" size="md" c="muted" role="alert">
-            {error || association.error}
-          </Text>
-        )}
-        {saved && (
-          <Text component="p" size="md" c="muted" role="status">
-            {t("exam.examSaved")}
-          </Text>
-        )}
+          {saved && (
+            <Text size="sm" c="muted" role="status">
+              {t("exam.examSaved")}
+            </Text>
+          )}
+        </Stack>
       </form>
-    </div>
+    </Stack>
   );
 }

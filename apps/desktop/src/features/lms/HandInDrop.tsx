@@ -13,7 +13,7 @@ import {
   readHandInLimits,
 } from "./assignment-workspace";
 import styles from "./lms.module.scss";
-import { Button, Group } from "@mantine/core";
+import { Button, Group, Text } from "@mantine/core";
 
 function formatLimits(limits: HandInLimits): string {
   const parts: string[] = [];
@@ -71,10 +71,16 @@ export function HandInDrop({
       onFocus={requestLimits}
     >
       <Group gap="space4">
-        <LmsIcon name="upload" size={16} />
+        <LmsIcon name="upload" />
         <div className={styles.lmsHandInText}>
-          <span>{t("handIn.dropFiles")}</span>
-          {limitLine && <p className={styles.lmsHandInLimits}>{limitLine}</p>}
+          <Text size="sm" lh={1.35}>
+            {t("handIn.dropFiles")}
+          </Text>
+          {limitLine && (
+            <Text size="xs" lh={1.35} c="muted">
+              {limitLine}
+            </Text>
+          )}
         </div>
         <Button
           variant="default"

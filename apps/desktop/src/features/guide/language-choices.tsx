@@ -1,6 +1,6 @@
 import { t } from "../../i18n";
 import type { Workspace } from "../../lib/model";
-import { Choice } from "../../components/forms";
+import { SegmentedControl } from "@mantine/core";
 
 type Settings = Workspace["settings"];
 
@@ -18,9 +18,9 @@ export function AppLanguageChoice({
   onChange: (value: Settings["locale"]) => void;
 }) {
   return (
-    <Choice
+    <SegmentedControl
       value={value}
-      options={[english, japanese, chinese]}
+      data={[english, japanese, chinese]}
       onChange={onChange}
     />
   );
@@ -38,9 +38,9 @@ export function ContentLanguageChoice({
   onChange: (value: ContentLanguage) => void;
 }) {
   return (
-    <Choice<ContentLanguage>
+    <SegmentedControl<ContentLanguage>
       value={value ?? "auto"}
-      options={[
+      data={[
         { value: "auto", label: t("common.automatic") },
         english,
         japanese,

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { chooseAction, confirmAction } from "../../components/confirm";
-import { Row, SettingsGroup, SettingsHeader } from "../../components/forms";
+import { Row, SettingsGroup, SettingsHeader } from "./parts";
 import { Button } from "@mantine/core";
 import { t } from "../../i18n";
 import { formatDay } from "../../lib/civil-date";

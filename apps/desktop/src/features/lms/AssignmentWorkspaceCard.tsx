@@ -10,12 +10,14 @@ import type {
 import { confirmAction } from "../../components/confirm";
 import { useSubmissionGuard } from "../../hooks/use-submission-guard";
 import {
+  Box,
   Button,
-  SegmentedControl,
-  TextInput,
-  Tooltip,
   Card,
   Group,
+  SegmentedControl,
+  Stack,
+  Text,
+  TextInput,
 } from "@mantine/core";
 import { IconButton } from "../../components/ui";
 import { wallNow } from "../../lib/clock";
@@ -31,7 +33,6 @@ import {
   workspaceMissing,
 } from "./assignment-workspace";
 import type { HandInAvailability } from "../../generated/persistence";
-import styles from "./lms.module.scss";
 
 /**
  * Desktop assignment footer: the assignment workspace and a handoff to the official draft upload area.
@@ -140,22 +141,26 @@ export function AssignmentWorkspaceFooter({
       {workspace && (
         <Card
           component="section"
-          className={styles.lmsWorkspaceCard}
+          maw={520}
+          mt="space5"
+          p="space6"
           aria-label={t("lms.workspace")}
         >
-          <header>
-            <FileTile family="folder" />
-            <div>
-              <b>{workspace.name}</b>
-              <small>
-                {workspace.submitFiles.length
-                  ? t("lms.submitCountFiles", {
-                      count: workspace.submitFiles.length,
-                    })
-                  : t("lms.submitIsEmpty")}
-              </small>
-            </div>
-            <Tooltip label={t("lms.deleteWorkspace")}>
+          <Stack gap="space5">
+            <Group component="header" gap="space5" wrap="nowrap">
+              <FileTile family="folder" />
+              <Box flex={1} miw={0}>
+                <Text size="md" fw={600} truncate title={workspace.name}>
+                  {workspace.name}
+                </Text>
+                <Text size="xs" c="muted">
+                  {workspace.submitFiles.length
+                    ? t("lms.submitCountFiles", {
+                        count: workspace.submitFiles.length,
+                      })
+                    : t("lms.submitIsEmpty")}
+                </Text>
+              </Box>
               <IconButton
                 color="danger"
 
@@ -178,76 +183,76 @@ export function AssignmentWorkspaceFooter({
                   });
                 }}
               >
-                <LmsIcon name="trash" size={15} />
+                <LmsIcon name="trash" />
               </IconButton>
-            </Tooltip>
-          </header>
-          <Group gap="space4">
-            <Button
-              variant="default"
-              onClick={() =>
-                void act(() => openWorkspace(workspace.path, "vscode"))
-              }
-            >
-              <LmsIcon name="code" size={14} />
-              {t("lms.openInVSCode")}
-            </Button>
-            <Button
-              variant="default"
-              onClick={() =>
-                void act(() => openWorkspace(workspace.path, "finder"))
-              }
-            >
-              <LmsIcon name="folder" size={14} />
-              {t("lms.openFolder")}
-            </Button>
-          </Group>
-          <Group gap="space4">
-            <SegmentedControl
-              aria-label={t("lms.handInAs")}
-              size="xs"
-              value={workspace.zip ? "zip" : "files"}
-              onChange={(next) => saveSubmission(next === "zip")}
-              data={[
-                { value: "files", label: t("lms.files") },
-                { value: "zip", label: t("lms.zip") },
-              ]}
-            />
-            {workspace.zip && (
-              <TextInput
-                w={200}
-                aria-label={t("lms.zipFileName")}
-                value={zipName}
-                spellCheck={false}
-                onChange={(event) => setZipName(event.target.value)}
-                onBlur={() =>
-                  zipName !== workspace.zipName && saveSubmission(true)
+            </Group>
+            <Group gap="space4">
+              <Button
+                variant="default"
+                onClick={() =>
+                  void act(() => openWorkspace(workspace.path, "vscode"))
                 }
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") event.currentTarget.blur();
-                }}
+                leftSection={<LmsIcon name="code" size={14} />}
+              >
+                {t("lms.openInVSCode")}
+              </Button>
+              <Button
+                variant="default"
+                onClick={() =>
+                  void act(() => openWorkspace(workspace.path, "finder"))
+                }
+                leftSection={<LmsIcon name="folder" size={14} />}
+              >
+                {t("lms.openFolder")}
+              </Button>
+            </Group>
+            <Group gap="space4">
+              <SegmentedControl
+                aria-label={t("lms.handInAs")}
+                size="xs"
+                value={workspace.zip ? "zip" : "files"}
+                onChange={(next) => saveSubmission(next === "zip")}
+                data={[
+                  { value: "files", label: t("lms.files") },
+                  { value: "zip", label: t("lms.zip") },
+                ]}
               />
-            )}
-          </Group>
+              {workspace.zip && (
+                <TextInput
+                  w={200}
+                  aria-label={t("lms.zipFileName")}
+                  value={zipName}
+                  spellCheck={false}
+                  onChange={(event) => setZipName(event.target.value)}
+                  onBlur={() =>
+                    zipName !== workspace.zipName && saveSubmission(true)
+                  }
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") event.currentTarget.blur();
+                  }}
+                />
+              )}
+            </Group>
+          </Stack>
         </Card>
       )}
       {submit && availability === "prepareDraft" && (
         <HandInDrop assignmentId={assignment.id} busy={busy} add={create} />
       )}
       {draft && (
-        <p className={styles.lmsWorkspaceHint}>
+        <Text size="sm" c="muted" mt="space4">
           {t("lms.filesUploadToTheLMS")}
-        </p>
+        </Text>
       )}
       {lost && !workspace && (
-        <p className={styles.lmsWorkspaceHint} role="status">
+        <Text size="sm" c="muted" mt="space4" role="status">
           {t("lms.theWorkspaceFolderNameIs", { name: lost })}
-        </p>
+        </Text>
       )}
-      <footer>
+      <Group component="footer" gap="space2" mt="space4">
         {submit && draft && (
           <Button
-            rightSection={<LmsIcon name="external" size={13} />}
+            rightSection={<LmsIcon name="external" size={14} />}
             disabled={busy}
             onClick={() => void prepare()}
           >
@@ -257,7 +262,7 @@ export function AssignmentWorkspaceFooter({
         {submit && (
           <Button
             variant="subtle"
-            rightSection={<LmsIcon name="external" size={13} />}
+            rightSection={<LmsIcon name="external" size={14} />}
             onClick={() => submit()}
           >
             {t("lms.viewInLMS")}
@@ -272,16 +277,16 @@ export function AssignmentWorkspaceFooter({
             {t(busy ? "lms.creatingWorkspace" : "lms.createWorkspace")}
           </Button>
         )}
-      </footer>
+      </Group>
       {missing.length > 0 && (
-        <p className={styles.lmsWorkspaceError} role="status">
+        <Text size="sm" c="danger" mt="space3" role="status">
           {t("lms.attachmentsNotDownloaded", { names: missing.join(", ") })}
-        </p>
+        </Text>
       )}
       {error && (
-        <p className={styles.lmsWorkspaceError} role="alert">
+        <Text size="sm" c="danger" mt="space3" role="alert">
           {error}
-        </p>
+        </Text>
       )}
     </>
   );

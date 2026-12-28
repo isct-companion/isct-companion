@@ -1,4 +1,3 @@
-import clsx from "clsx";
 import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
 import {
   CircleAlert,
@@ -8,10 +7,10 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
-import { DownloadNotice, WebNotice } from "../../components/DownloadNotice";
+import { DownloadNotice } from "../../components/DownloadNotice";
 import { chooseAction } from "../../components/confirm";
-import { Button, Group } from "@mantine/core";
-import { CoverPanel, IconButton } from "../../components/ui";
+import { Button, Group, Text } from "@mantine/core";
+import { CoverPanel, IconButton, Notice } from "../../components/ui";
 import i18n, { t, type MessageKey } from "../../i18n";
 import { timedText } from "../sync/sync-text";
 import { desktopBridge } from "../../api/native";
@@ -124,64 +123,86 @@ export function SchoolWebNotices({
         />
       )}
       {page?.byHand && !page.access && page.account && (
-        <WebNotice>
-          <span>
-            {t("web.signIn.byHand", { account: t(accountName[page.account]) })}
-          </span>
-          <Button
-            variant="subtle"
-            onClick={() =>
-              void desktopBridge?.closeSchoolWebPopup?.(site).catch(onError)
-            }
-          >
-            {t("common.cancel")}
-          </Button>
-        </WebNotice>
+        <Notice
+          data-web-notice
+          tone="neutral"
+          action={
+            <Button
+              size="compact-xs"
+              variant="subtle"
+              color="muted"
+              onClick={() =>
+                void desktopBridge?.closeSchoolWebPopup?.(site).catch(onError)
+              }
+            >
+              {t("common.cancel")}
+            </Button>
+          }
+        >
+          {t("web.signIn.byHand", { account: t(accountName[page.account]) })}
+        </Notice>
       )}
       {page && page.popups > 0 && (
-        <WebNotice>
-          <span>{t("web.popupWindow")}</span>
-          <Button
-            variant="subtle"
-            onClick={() =>
-              void desktopBridge?.closeSchoolWebPopup?.(site).catch(onError)
-            }
-          >
-            {t("web.closeWindow")}
-          </Button>
-        </WebNotice>
+        <Notice
+          data-web-notice
+          tone="neutral"
+          action={
+            <Button
+              size="compact-xs"
+              variant="subtle"
+              onClick={() =>
+                void desktopBridge?.closeSchoolWebPopup?.(site).catch(onError)
+              }
+            >
+              {t("web.closeWindow")}
+            </Button>
+          }
+        >
+          {t("web.popupWindow")}
+        </Notice>
       )}
       {failure && (
-        <WebNotice warning>
-          <span>{t(failureText[failure.reason])}</span>
-          {failure.url && failure.reason !== "cleartext" && (
-            <Button
-              variant="subtle"
-              onClick={() =>
-                void desktopBridge
-                  ?.navigateSchoolWeb?.(site, failure.url!)
-                  .catch(onError)
-              }
-            >
-              {t("common.retry")}
-            </Button>
-          )}
-          {failure.url && (
-            <Button
-              variant="subtle"
-              onClick={() =>
-                void desktopBridge?.openExternal(failure.url!).catch(onError)
-              }
-            >
-              {t("common.openInBrowser")}
-            </Button>
-          )}
-        </WebNotice>
+        <Notice
+          data-web-notice
+          tone="danger"
+          action={
+            failure.url && (
+              <>
+                {failure.reason !== "cleartext" && (
+                  <Button
+                    size="compact-xs"
+                    variant="subtle"
+                    onClick={() =>
+                      void desktopBridge
+                        ?.navigateSchoolWeb?.(site, failure.url!)
+                        .catch(onError)
+                    }
+                  >
+                    {t("common.retry")}
+                  </Button>
+                )}
+                <Button
+                  size="compact-xs"
+                  variant="subtle"
+                  onClick={() =>
+                    void desktopBridge
+                      ?.openExternal(failure.url!)
+                      .catch(onError)
+                  }
+                >
+                  {t("common.openInBrowser")}
+                </Button>
+              </>
+            )
+          }
+        >
+          {t(failureText[failure.reason])}
+        </Notice>
       )}
       {notice && (
-        <WebNotice>
-          <span>{t(noticeText[notice])}</span>
-        </WebNotice>
+        <Notice data-web-notice tone="neutral">
+          {t(noticeText[notice])}
+        </Notice>
       )}
       {download && <DownloadNotice download={download} onError={onError} />}
     </>
@@ -280,13 +301,14 @@ export function SchoolWebAccountCard({
   if (closedOn?.site === site && closedOn.url === page.url)
     return (
       <IconButton
-        variant="round"
+        variant="light"
         color="accent"
-        className={styles.webAccountDot}
+        radius="xl"
+        size="var(--workspace-control-height)"
         label={t("web.signIn.oneTap")}
         onClick={() => setClosedOn(undefined)}
       >
-        <UserRound aria-hidden />
+        <UserRound size={16} aria-hidden />
       </IconButton>
     );
   return (
@@ -296,11 +318,13 @@ export function SchoolWebAccountCard({
       role="group"
       aria-label={name}
     >
-      <UserRound aria-hidden size={15} />
-      <span>{name}</span>
+      <UserRound size={16} aria-hidden />
+      <Text size="sm" fw={600} c="ink" truncate>
+        {name}
+      </Text>
       <Button
-        variant="light"
-        className={styles.webAccountSignIn}
+        size="compact-xs"
+        variant="white"
         onClick={() =>
           void desktopBridge?.reloadSchoolWeb?.(site).catch(onError)
         }
@@ -361,25 +385,39 @@ function OtpNotice({
     if (complete) finish();
   }, [complete]);
   return (
-    <WebNotice
-      className={clsx(
-        styles.otpEnrollmentNotice,
-        !active && !complete && styles.warning,
-      )}
-      warning={!active && !complete}
+    // A setup under way changes the school account: it reads as more than a
+    // hint, and interrupts nobody.
+    <Notice
+      data-web-notice
+      data-otp-setup
+      tone={complete ? "ok" : active ? "warn" : "danger"}
+      role={active || complete ? "status" : "alert"}
+      action={
+        <>
+          {otp.stage === "save-failed" && (
+            <Button
+              size="compact-xs"
+              variant="subtle"
+              onClick={() => void send("retry-save")}
+            >
+              {t("otpEnrollment.retrySave")}
+            </Button>
+          )}
+          {otp.stage !== "saving" && (
+            <Button
+              size="compact-xs"
+              variant="subtle"
+              color="muted"
+              onClick={() => void send("stop")}
+            >
+              {t(active ? "common.cancel" : "common.done")}
+            </Button>
+          )}
+        </>
+      }
     >
-      <span>{t(otpMessages[otp.stage], { account: otp.owner ?? "" })}</span>
-      {otp.stage === "save-failed" && (
-        <Button variant="subtle" onClick={() => void send("retry-save")}>
-          {t("otpEnrollment.retrySave")}
-        </Button>
-      )}
-      {otp.stage !== "saving" && (
-        <Button variant="subtle" onClick={() => void send("stop")}>
-          {t(active ? "common.cancel" : "common.done")}
-        </Button>
-      )}
-    </WebNotice>
+      {t(otpMessages[otp.stage], { account: otp.owner ?? "" })}
+    </Notice>
   );
 }
 
@@ -427,7 +465,6 @@ export function SchoolWebNavigation({
         <IconButton
           variant="tool"
           label={t("common.reload")}
-
           onClick={() => run(desktopBridge?.reloadSchoolWeb)}
         >
           {icons.reload}

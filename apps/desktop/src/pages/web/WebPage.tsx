@@ -10,6 +10,7 @@ import {
   ChevronLeft,
   ChevronRight,
   ExternalLink,
+  Globe,
   Lock,
   Minus,
   Plus,
@@ -17,7 +18,14 @@ import {
   WandSparkles,
 } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Button, TextInput, Group, Tooltip } from "@mantine/core";
+import {
+  Button,
+  EmptyState,
+  Group,
+  Text,
+  TextInput,
+  Tooltip,
+} from "@mantine/core";
 import { ErrorBanner, IconButton } from "../../components/ui";
 import { ExternalCue } from "../../components/ExternalLink";
 import { t } from "../../i18n";
@@ -331,19 +339,23 @@ export function Web({
 
   const frameable = site !== "science-lms";
   return (
-    <div className={clsx(frame.page, styles.web, styles.servicesPage)}>
-      <section className={styles.webWorkspace} aria-label={t(siteName[site])}>
-        {/* The school sites are tabs in the window's top row, as a browser's
+    <section
+      className={clsx(frame.page, styles.webPage)}
+      aria-label={t(siteName[site])}
+    >
+      {/* The school sites are tabs in the window's top row, as a browser's
             are; the page below takes the whole width. */}
-        <TitleRow nav>
-          <SiteTabs site={site} choose={choose} />
-        </TitleRow>
-        {/* The page's own tools, under the tabs. */}
-        <form
-          className={styles.webToolbar}
-          onSubmit={(event) => void navigate(event)}
-        >
-          <Group variant="tools" className={styles.webNav}>
+      <TitleRow nav>
+        <SiteTabs site={site} choose={choose} />
+      </TitleRow>
+      {/* The page's own tools, under the tabs. */}
+      <Group
+        component="form"
+        variant="bar"
+        onSubmit={(event) => void navigate(event)}
+      >
+        {(onReturn || embedded) && (
+          <Group variant="tools">
             {onReturn && (
               <IconButton
                 variant="tool"
@@ -366,145 +378,138 @@ export function Web({
               />
             )}
           </Group>
-          <Group variant="tools" className={styles.webAddress}>
-            {/* The lock means an encrypted page, so plain http shows none. */}
-            {targetUrl.startsWith("https:") && (
-              <Lock className={styles.webSecure} aria-hidden="true" />
-            )}
-            <TextInput
-              ref={addressInput}
-              className={styles.webAddressInput}
-              classNames={{ input: styles.webAddressField }}
-              variant="unstyled"
-              aria-label={t("web.currentURL")}
-              spellCheck={false}
-              value={address}
-              onChange={(event) => setAddress(event.currentTarget.value)}
-              onFocus={(event) => {
-                editingAddress.current = true;
-                event.currentTarget.select();
-              }}
-              onBlur={() => {
-                editingAddress.current = false;
-                if (addressInput.current) addressInput.current.scrollLeft = 0;
-              }}
-            />
-            <span className={styles.webStatus} role="status">
+        )}
+        <TextInput
+          ref={addressInput}
+          variant="filled"
+          size="xs"
+          radius="xl"
+          flex={1}
+          miw={0}
+          classNames={{ input: styles.webAddress }}
+          aria-label={t("web.currentURL")}
+          spellCheck={false}
+          value={address}
+          // The lock means an encrypted page, so plain http shows none.
+          leftSection={
+            targetUrl.startsWith("https:") && <Lock size={14} aria-hidden />
+          }
+          rightSection={
+            <Text size="xs" c="muted" truncate role="status">
               {status}
-            </span>
-          </Group>
-          <Group
-            variant="tools"
-            className={styles.webZoom}
-            aria-label={t("web.pageZoom")}
+            </Text>
+          }
+          rightSectionWidth={status ? 180 : undefined}
+          rightSectionPointerEvents="none"
+          onChange={(event) => setAddress(event.currentTarget.value)}
+          onFocus={(event) => {
+            editingAddress.current = true;
+            event.currentTarget.select();
+          }}
+          onBlur={() => {
+            editingAddress.current = false;
+            if (addressInput.current) addressInput.current.scrollLeft = 0;
+          }}
+        />
+        <Group variant="tools" role="group" aria-label={t("web.pageZoom")}>
+          <IconButton
+            variant="tool"
+            label={t("common.zoomOut")}
+            disabled={resolvedZoom <= 0.5}
+            onClick={() => setPageZoom(resolvedZoom - 0.1)}
           >
-            <IconButton
-              variant="tool"
-              label={t("common.zoomOut")}
-              disabled={resolvedZoom <= 0.5}
-              onClick={() => setPageZoom(resolvedZoom - 0.1)}
-            >
-              <Minus />
-            </IconButton>
-            <Tooltip label={t("web.resetZoom")}>
-              <Button
-                variant="tool"
-                color="muted"
-                onClick={() => setPageZoom(1)}
-              >
-                {Math.round(resolvedZoom * 100)}%
-              </Button>
-            </Tooltip>
-            <IconButton
-              variant="tool"
-              label={t("common.zoomIn")}
-              disabled={resolvedZoom >= 2}
-              onClick={() => setPageZoom(resolvedZoom + 0.1)}
-            >
-              <Plus />
-            </IconButton>
-          </Group>
-          {pageStyles !== null && (
-            <IconButton
-              variant="round"
-              label={stylesLabel}
-              aria-pressed={pageStyles}
-
-              onClick={toggleStyles}
-            >
-              <WandSparkles />
-            </IconButton>
-          )}
+            <Minus />
+          </IconButton>
+          <Tooltip label={t("web.resetZoom")}>
+            <Button variant="tool" color="muted" onClick={() => setPageZoom(1)}>
+              {Math.round(resolvedZoom * 100)}%
+            </Button>
+          </Tooltip>
+          <IconButton
+            variant="tool"
+            label={t("common.zoomIn")}
+            disabled={resolvedZoom >= 2}
+            onClick={() => setPageZoom(resolvedZoom + 0.1)}
+          >
+            <Plus />
+          </IconButton>
+        </Group>
+        {pageStyles !== null && (
           <IconButton
             variant="round"
-            label={outsideLabel}
-            onClick={openOutside}
+            label={stylesLabel}
+            aria-pressed={pageStyles}
+            onClick={toggleStyles}
           >
-            {opensSchoolWindow ? <AppWindow /> : <ExternalLink />}
+            <WandSparkles />
           </IconButton>
-          {embedded && (
-            <SchoolWebAccountCard site={site} page={page} onError={failed} />
-          )}
-        </form>
-        {failure && (
-          <ErrorBanner
-            className={styles.webError}
-            title={failure.text}
-            onRetry={
-              failure.retry ? () => setAttempt((count) => count + 1) : undefined
-            }
-          >
-            {failure.text}
-          </ErrorBanner>
         )}
+        <IconButton variant="round" label={outsideLabel} onClick={openOutside}>
+          {opensSchoolWindow ? <AppWindow /> : <ExternalLink />}
+        </IconButton>
         {embedded && (
-          <SchoolWebNotices
+          <SchoolWebAccountCard site={site} page={page} onError={failed} />
+        )}
+      </Group>
+      {failure && (
+        <ErrorBanner
+          data-web-notice
+          title={failure.text}
+          onRetry={
+            failure.retry ? () => setAttempt((count) => count + 1) : undefined
+          }
+        >
+          {failure.text}
+        </ErrorBanner>
+      )}
+      {embedded && (
+        <SchoolWebNotices
+          site={site}
+          page={page}
+          onError={failed}
+          openAccounts={openAccounts}
+        />
+      )}
+      <div className={styles.webHost} ref={host}>
+        {embedded ? (
+          <SchoolWebPanel
             site={site}
             page={page}
             onError={failed}
             openAccounts={openAccounts}
           />
+        ) : platform === "browser-preview" && frameable ? (
+          <iframe
+            key={`${site}:${targetUrl}`}
+            title={t(siteName[site])}
+            src={targetUrl}
+            referrerPolicy="no-referrer"
+            style={{
+              zoom: resolvedZoom,
+              width: `${100 / resolvedZoom}%`,
+              height: `${100 / resolvedZoom}%`,
+            }}
+          />
+        ) : (
+          <EmptyState
+            h="100%"
+            icon={<Globe />}
+            title={t(siteName[site])}
+            description={t(
+              platform === "browser-preview"
+                ? "web.t2scholaDoesNotAllowEmbedding"
+                : desktopBridge
+                  ? "web.thisBuildOpensSchoolPages"
+                  : "web.schoolPagesNeedTheDesktop",
+            )}
+          >
+            <Button onClick={openOutside}>
+              {t("web.openSite", { site: t(siteName[site]) })}
+              {!opensSchoolWindow && <ExternalCue />}
+            </Button>
+          </EmptyState>
         )}
-        <div className={styles.webHost} ref={host}>
-          {embedded ? (
-            <SchoolWebPanel
-              site={site}
-              page={page}
-              onError={failed}
-              openAccounts={openAccounts}
-            />
-          ) : platform === "browser-preview" && frameable ? (
-            <iframe
-              key={`${site}:${targetUrl}`}
-              title={t(siteName[site])}
-              src={targetUrl}
-              referrerPolicy="no-referrer"
-              style={{
-                zoom: resolvedZoom,
-                width: `${100 / resolvedZoom}%`,
-                height: `${100 / resolvedZoom}%`,
-              }}
-            />
-          ) : (
-            <div className={styles.webFallback}>
-              <b>{t(siteName[site])}</b>
-              <p>
-                {t(
-                  platform === "browser-preview"
-                    ? "web.t2scholaDoesNotAllowEmbedding"
-                    : desktopBridge
-                      ? "web.thisBuildOpensSchoolPages"
-                      : "web.schoolPagesNeedTheDesktop",
-                )}
-              </p>
-              <Button onClick={openOutside}>
-                {t("web.openSite", { site: t(siteName[site]) })}
-                {!opensSchoolWindow && <ExternalCue />}
-              </Button>
-            </div>
-          )}
-        </div>
-      </section>
-    </div>
+      </div>
+    </section>
   );
 }

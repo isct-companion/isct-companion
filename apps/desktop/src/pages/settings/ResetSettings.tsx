@@ -1,5 +1,14 @@
 import type { ResetReport, ResetScope } from "../../generated/persistence";
-import { Button, Checkbox, Radio, Stack, Alert } from "@mantine/core";
+import {
+  Button,
+  Checkbox,
+  Group,
+  List,
+  Paper,
+  Radio,
+  Stack,
+  Text,
+} from "@mantine/core";
 import { invoke } from "../../api/native-error";
 import { useEffect, useState } from "react";
 import { intlLocale, t, type MessageKey } from "../../i18n";
@@ -7,10 +16,10 @@ import { errorText } from "../../lib/error-text";
 import { desktopBridge } from "../../api/native";
 import type { resolveCapabilities } from "../../api/capabilities";
 import { workspaceActions } from "../../stores/workspace";
-import { Row, SettingsGroup } from "../../components/forms";
+import { Row, SettingsGroup } from "./parts";
 import { confirmAction } from "../../components/confirm";
 import { useCloudSync } from "./use-cloud-sync";
-import styles from "../../components/forms.module.scss";
+import styles from "./settings.module.scss";
 
 type Kind = ResetScope["kind"];
 type AfterReset = "restore" | "new-device";
@@ -59,12 +68,14 @@ function formatSize(bytes: number, locale: string) {
 function Items({ title, items }: { title: MessageKey; items: ResetItem[] }) {
   return (
     <div>
-      <b>{t(title)}</b>
-      <ul>
+      <Text size="sm" fw={600}>
+        {t(title)}
+      </Text>
+      <List size="sm">
         {items.map((item) => (
-          <li key={item}>{t(ITEM_KEYS[item])}</li>
+          <List.Item key={item}>{t(ITEM_KEYS[item])}</List.Item>
         ))}
-      </ul>
+      </List>
     </div>
   );
 }
@@ -218,22 +229,23 @@ export function ResetSettings({
         ];
 
   const opener = (kind: Kind, label: MessageKey) => (
-    <div className={styles.actions}>
-      <Button
-        variant="light"
-        color={kind === "everything" ? "danger" : undefined}
-        disabled={resetting || open !== undefined}
-        onClick={() => show(kind)}
-      >
-        {t(resetting && open === kind ? "settings.reset.resetting" : label)}
-      </Button>
-    </div>
+    <Button
+      variant="light"
+      color={kind === "everything" ? "danger" : undefined}
+      disabled={resetting || open !== undefined}
+      onClick={() => show(kind)}
+    >
+      {t(resetting && open === kind ? "settings.reset.resetting" : label)}
+    </Button>
   );
 
   const panel = open && (
-    <Alert
-      color="warn"
-      mt="space5"
+    <Paper
+      withBorder
+      className={styles.panel}
+      p="space6"
+      mt="space3"
+      mb="space5"
       role="group"
       aria-label={t(
         open === "everything"
@@ -244,8 +256,10 @@ export function ResetSettings({
       <Stack gap="space5">
         <Items title="settings.reset.deletes" items={deletes} />
         <Items title="settings.reset.keeps" items={keeps} />
-        <div>
-          <b>{t("settings.reset.freed")}</b>{" "}
+        <Text size="sm">
+          <Text component="span" inherit fw={600}>
+            {t("settings.reset.freed")}
+          </Text>{" "}
           <span>
             {preview === undefined
               ? t("settings.reset.estimating")
@@ -253,7 +267,7 @@ export function ResetSettings({
                 ? "–"
                 : formatSize(preview.freedBytes, locale)}
           </span>
-        </div>
+        </Text>
         {open === "school-caches" && (
           <>
             <Checkbox
@@ -308,17 +322,16 @@ export function ResetSettings({
             }
           />
         )}
-        {/* Cancel left, the destructive action right. */}
-        <div className={styles.actions}>
+        <Group justify="flex-end" gap="space4">
           <Button
             variant="subtle"
+            color="muted"
             disabled={resetting}
             onClick={() => setOpen(undefined)}
           >
             {t("settings.reset.cancel")}
           </Button>
           <Button
-            variant="light"
             color="danger"
             disabled={resetting || (open === "everything" && !acknowledged)}
             onClick={() => void confirmReset()}
@@ -331,9 +344,9 @@ export function ResetSettings({
                   : "settings.reset.caches.confirm",
             )}
           </Button>
-        </div>
+        </Group>
       </Stack>
-    </Alert>
+    </Paper>
   );
 
   return (

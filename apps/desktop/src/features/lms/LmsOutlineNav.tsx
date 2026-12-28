@@ -1,5 +1,5 @@
 import type { ComponentProps, RefObject } from "react";
-import { Tooltip, UnstyledButton } from "@mantine/core";
+import { Button, Tooltip, UnstyledButton } from "@mantine/core";
 import { ContextMenu } from "../../components/ui";
 import { t } from "../../i18n";
 import { ACTIVITIES, type Section } from "./use-outline-reading";
@@ -74,34 +74,23 @@ export function SectionTabs({
   current?: number;
   goLesson: (id: number) => void;
 }) {
+  const tab = (id: number, title: string) => (
+    <Button
+      key={id}
+      size="compact-xs"
+      radius="xl"
+      variant="light"
+      color={current === id ? "accent" : "muted"}
+      aria-current={current === id ? "step" : undefined}
+      onClick={() => goLesson(id)}
+    >
+      {title}
+    </Button>
+  );
   return (
     <nav className={styles.lmsSectionTabs} aria-label={t("lms.lessons")}>
-      {sections.map((section) => (
-        <UnstyledButton
-          key={section.id}
-          className={clsx(
-            styles.lmsSectionTab,
-            current === section.id && styles.current,
-          )}
-          aria-current={current === section.id ? "step" : undefined}
-          title={section.title}
-          onClick={() => goLesson(section.id)}
-        >
-          {section.title}
-        </UnstyledButton>
-      ))}
-      {hasActivities && (
-        <UnstyledButton
-          className={clsx(
-            styles.lmsSectionTab,
-            current === ACTIVITIES && styles.current,
-          )}
-          aria-current={current === ACTIVITIES ? "step" : undefined}
-          onClick={() => goLesson(ACTIVITIES)}
-        >
-          {t("lms.activities")}
-        </UnstyledButton>
-      )}
+      {sections.map((section) => tab(section.id, section.title))}
+      {hasActivities && tab(ACTIVITIES, t("lms.activities"))}
     </nav>
   );
 }

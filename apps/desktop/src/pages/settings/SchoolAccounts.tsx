@@ -7,22 +7,23 @@ import {
   signInReason,
   signInText,
 } from "../../features/sync/sync-text";
-import { Camera, Eye, EyeOff, ImageUp, Undo2 } from "lucide-react";
+import { Camera, ImageUp, Undo2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import {
-  ActionIcon,
+  Badge,
   Button,
+  ColorSwatch,
   FileButton,
   Group,
-  Badge,
+  SimpleGrid,
+  Stack,
   Text,
   TextInput,
-  Tooltip,
 } from "@mantine/core";
 import { type BadgeColor, IconButton } from "../../components/ui";
 import {
   SavedPasswordInput,
-  SecretCopyButton,
+  SavedSecretButtons,
   useSavedSecret,
 } from "../../features/school-account/saved-secret";
 import { OtpSetupInput } from "../../features/school-account/OtpSetupInput";
@@ -55,8 +56,6 @@ import type {
 
 import { schoolSessions, useSchoolSession } from "../../api/school-session";
 import styles from "./settings.module.scss";
-import clsx from "clsx";
-import forms from "../../components/forms.module.scss";
 
 const emptyStatus: SchoolCredentialStatus = {
   science: {
@@ -87,6 +86,13 @@ const CONFIDENCE_NOTE = {
   medium: "settings.schoolAccounts.confidenceMedium",
   low: "settings.schoolAccounts.confidenceLow",
 } satisfies Record<MatrixConfidence, MessageKey>;
+
+/** What the colours of a scanned grid mean. */
+const CONFIDENCE_LEGEND: { color: string; label: MessageKey }[] = [
+  { color: "var(--ok)", label: "settings.schoolAccounts.greenHigh" },
+  { color: "var(--warn)", label: "settings.schoolAccounts.yellowReview" },
+  { color: "var(--danger)", label: "settings.schoolAccounts.redLowUnreadable" },
+];
 
 const SESSION_TONE: Record<SchoolSessionState, BadgeColor> = {
   "not-configured": "muted",
@@ -127,6 +133,9 @@ const emptyDraft = (): Draft => ({
   otpSecret: "",
   matrix: Array.from({ length: MATRIX_SIZE }, () => ""),
 });
+
+/** Of the letter grid, whose cells stay near square. */
+const GRID_WIDTH = 520;
 
 function MatrixEditor({
   value,
@@ -233,50 +242,38 @@ function MatrixEditor({
     }
   };
   return (
-    <div className={styles.matrixEditor}>
-      <div className={styles.matrixTools}>
-        <b>{t("settings.schoolAccounts.matrix")}</b>
-        <span>{masked ? 70 : value.filter(Boolean).length}/70</span>
+    <Stack gap="space3">
+      {/* As wide as the grid under it: what the saved card offers beside its
+          name, the ways to enter it again at the end. */}
+      <Group gap="space5" maw={GRID_WIDTH} mih={30}>
+        <Text size="sm" fw={600}>
+          {t("settings.schoolAccounts.matrix")}
+        </Text>
+        <Text size="xs" c="muted">
+          {masked ? 70 : value.filter(Boolean).length}/70
+        </Text>
         {saved && (
-          <Group gap={0} wrap="nowrap">
-            <IconButton
-              size="sm"
-              label={t(saved.value === null ? "common.show" : "common.hide")}
-              aria-pressed={saved.value !== null}
-              disabled={saved.busy || recognizing || disabled || cameraOpen}
-              onClick={() =>
-                saved.value === null ? void saved.show() : saved.hide()
-              }
-            >
-              {saved.value === null ? (
-                <Eye size={16} aria-hidden />
-              ) : (
-                <EyeOff size={16} aria-hidden />
-              )}
-            </IconButton>
-            <SecretCopyButton
-              copied={saved.copied}
-              disabled={saved.busy || recognizing || disabled || cameraOpen}
-              onCopy={() => void saved.copy()}
-            />
-          </Group>
+          <SavedSecretButtons
+            saved={saved}
+            show={t("common.show")}
+            hide={t("common.hide")}
+            disabled={recognizing || disabled || cameraOpen}
+          />
         )}
         {/* Where the saved card's eye was, so starting a new one moves nothing. */}
         {onKeepSaved && (
-          <Tooltip label={t("settings.schoolAccounts.keepSavedMatrix")}>
-            <ActionIcon
-              aria-label={t("settings.schoolAccounts.keepSavedMatrix")}
-              disabled={recognizing || disabled || cameraOpen}
-              onClick={onKeepSaved}
-            >
-              <Undo2 size={16} aria-hidden />
-            </ActionIcon>
-          </Tooltip>
+          <IconButton
+            label={t("settings.schoolAccounts.keepSavedMatrix")}
+            disabled={recognizing || disabled || cameraOpen}
+            onClick={onKeepSaved}
+          >
+            <Undo2 size={16} aria-hidden />
+          </IconButton>
         )}
         {masked && (
           <Button
             variant="subtle"
-            size="xs"
+            color={changing ? "muted" : undefined}
             aria-expanded={changing}
             disabled={recognizing || disabled || cameraOpen}
             onClick={() => setChanging(!changing)}
@@ -285,10 +282,9 @@ function MatrixEditor({
           </Button>
         )}
         {open && (
-          <div className={styles.matrixSources}>
+          <Group gap="space2" wrap="nowrap" ml="auto">
             <Button
               variant="light"
-              size="xs"
               leftSection={<Camera size={14} aria-hidden />}
               disabled={recognizing || disabled || cameraOpen}
               onClick={() => {
@@ -309,7 +305,6 @@ function MatrixEditor({
                 <Button
                   {...props}
                   variant="light"
-                  size="xs"
                   leftSection={<ImageUp size={14} aria-hidden />}
                   aria-busy={recognizing || undefined}
                   disabled={disabled || recognizing}
@@ -322,7 +317,7 @@ function MatrixEditor({
                 </Button>
               )}
             </FileButton>
-          </div>
+          </Group>
         )}
         {cameraOpen && (
           <MatrixCamera
@@ -340,29 +335,31 @@ function MatrixEditor({
             }}
           />
         )}
-      </div>
+      </Group>
       {/* The colours explain a scan; typed or pasted letters have none. */}
       {!masked && confidence.some((level) => level !== undefined) && (
-        <div
-          className={styles.matrixConfidenceLegend}
+        <Group
+          gap="space6"
           aria-label={t("settings.schoolAccounts.recognitionConfidence")}
         >
-          <span data-confidence="high">
-            {t("settings.schoolAccounts.greenHigh")}
-          </span>
-          <span data-confidence="medium">
-            {t("settings.schoolAccounts.yellowReview")}
-          </span>
-          <span data-confidence="low">
-            {t("settings.schoolAccounts.redLowUnreadable")}
-          </span>
-          <span>{t("settings.schoolAccounts.uncoloredManualEntry")}</span>
-        </div>
+          {CONFIDENCE_LEGEND.map(({ color, label }) => (
+            <Group key={label} gap="space2">
+              <ColorSwatch size={7} color={color} withShadow={false} />
+              <Text size="xs" c="muted">
+                {t(label)}
+              </Text>
+            </Group>
+          ))}
+          <Text size="xs" c="muted">
+            {t("settings.schoolAccounts.uncoloredManualEntry")}
+          </Text>
+        </Group>
       )}
       {/* The saved Matrix keeps its 7×10 shape; typing over a cell replaces it. */}
       {open && (
         <div
           className={styles.matrixGrid}
+          style={{ maxWidth: GRID_WIDTH }}
           aria-label={t("settings.schoolAccounts.tokyoTechMatrix")}
         >
           <span />
@@ -377,6 +374,7 @@ function MatrixEditor({
                 return (
                   <TextInput
                     key={column}
+                    size="xs"
                     classNames={{ input: styles.matrixCell }}
                     ref={(element) => {
                       inputs.current[index] = element;
@@ -461,7 +459,7 @@ function MatrixEditor({
           ))}
         </div>
       )}
-    </div>
+    </Stack>
   );
 }
 
@@ -667,12 +665,21 @@ function Account({
       {session &&
         (details.length > 0 ||
           recovery.some((action) => action !== "finish-sign-out")) && (
-          <div
-            className={styles.schoolConnection}
-            data-state={session.state}
-            data-maintenance={session.maintenance ? "" : undefined}
-          >
-            <span>{details.join(" ")}</span>
+          <Group gap="space3" mt="space4">
+            <Text
+              size="xs"
+              flex={1}
+              c={
+                session.state === "refused"
+                  ? "danger"
+                  : session.maintenance ||
+                      SESSION_TONE[session.state] === "warn"
+                    ? "warn"
+                    : "muted"
+              }
+            >
+              {details.join(" ")}
+            </Text>
             {openPageActions(recovery)}
             {retryOffered && !session.signOutPending && (
               <Button
@@ -685,11 +692,13 @@ function Account({
                 {retryWait ?? t("common.retry")}
               </Button>
             )}
-          </div>
+          </Group>
         )}
       {recovery.includes("finish-sign-out") && (
-        <div className={styles.schoolConnection} data-state="sign-out-pending">
-          <span>{t("settings.schoolAccounts.signOutUnfinished")}</span>
+        <Group gap="space3" mt="space4">
+          <Text size="xs" c="warn" flex={1}>
+            {t("settings.schoolAccounts.signOutUnfinished")}
+          </Text>
           <Button
             variant="subtle"
             size="compact-xs"
@@ -699,10 +708,11 @@ function Account({
           >
             {t("settings.schoolAccounts.finishSignOut")}
           </Button>
-        </div>
+        </Group>
       )}
+      {/* Under Retry: why a refused account may only need it once. */}
       {session?.state === "refused" && (
-        <Text size="xs" c="muted" className={styles.schoolRetryHint}>
+        <Text size="xs" c="muted" ta="end" mt="space1">
           {t("schoolSession.retry.otherDevice")}
         </Text>
       )}
@@ -722,14 +732,16 @@ function Account({
         </Text>
       )}
       {/* A form, so Enter in any field connects. */}
-      <form
-        className={styles.schoolAccountForm}
+      <Stack
+        component="form"
+        gap="space7"
+        mt="space6"
         onSubmit={(event) => {
           event.preventDefault();
           if (canConnect) void connect();
         }}
       >
-        <div className={styles.credentialFields}>
+        <SimpleGrid cols={2} spacing="space5">
           <TextInput
             label={t("settings.schoolAccounts.id")}
             value={draft.username}
@@ -748,24 +760,24 @@ function Account({
             autoComplete="current-password"
             onEdit={(next) => edit({ ...draft, password: next })}
           />
-          {profile === "science" && (
-            <OtpSetupInput
-              value={draft.otpSecret}
-              saved={summary.hasOtp}
-              otpOnly={!summary.saved}
-              canShowCode={!session?.signOutPending}
-              disabled={busy}
-              onScanState={setScanning}
-              openSetup={() => {
-                edit({ ...draft, otpSecret: "" });
-                showLoginPage("science-portal", {
-                  otpUsername: draft.username,
-                });
-              }}
-              onChange={(otpSecret) => edit({ ...draft, otpSecret })}
-            />
-          )}
-        </div>
+        </SimpleGrid>
+        {profile === "science" && (
+          <OtpSetupInput
+            value={draft.otpSecret}
+            saved={summary.hasOtp}
+            otpOnly={!summary.saved}
+            canShowCode={!session?.signOutPending}
+            disabled={busy}
+            onScanState={setScanning}
+            openSetup={() => {
+              edit({ ...draft, otpSecret: "" });
+              showLoginPage("science-portal", {
+                otpUsername: draft.username,
+              });
+            }}
+            onChange={(otpSecret) => edit({ ...draft, otpSecret })}
+          />
+        )}
         {profile === "tokyo-tech" && (
           <MatrixEditor
             disabled={busy}
@@ -789,11 +801,13 @@ function Account({
             }
           />
         )}
-        <div className={clsx(forms.actions, styles.schoolAccountActions)}>
+        <Group justify="flex-end" gap="space4">
           {(summary.saved || summary.hasOtp) && !session?.signOutPending && (
             <Button
               variant="subtle"
               color="danger"
+              ml="-space6"
+              mr="auto"
               disabled={busy || scanning}
               onClick={() => void forget()}
             >
@@ -805,8 +819,8 @@ function Account({
               {t("tools.campusWifi.connect")}
             </Button>
           )}
-        </div>
-      </form>
+        </Group>
+      </Stack>
       {outcome && (
         <div>
           <Text size="sm" c={OUTCOME_COLOR[outcome.kind]} role="status">
@@ -874,12 +888,12 @@ export function SchoolAccounts({
   const saved = Boolean(status?.science.saved || status?.tokyoTech.saved);
   if (!desktopBridge)
     return (
-      <p className={styles.settingsNote}>
+      <Text size="sm" c="muted">
         {t("settings.schoolAccounts.schoolSignInNeedsThe")}
-      </p>
+      </Text>
     );
   return (
-    <div className={styles.schoolAccounts}>
+    <Stack gap="space8">
       {/* Before the fields, so nobody types what sync would have brought. */}
       {status && !saved && <SyncPrompt onClick={openSync} />}
       <Account
@@ -903,6 +917,6 @@ export function SchoolAccounts({
         showLoginPage={showLoginPage}
       />
       {saved && unsynced && <SyncPrompt saved onClick={openSync} />}
-    </div>
+    </Stack>
   );
 }

@@ -357,7 +357,7 @@ describe("shell navigation", () => {
 
     await click(
       await required(() => {
-        const page = app!.host.querySelector(".timetableBar");
+        const page = app!.host.querySelector("[data-timetable-bar]");
         return page?.querySelector<HTMLButtonElement>('[aria-label="More"]');
       }, "the timetable's More button"),
     );
@@ -822,7 +822,7 @@ describe("store failures", () => {
       { route: paths.web() },
     );
     const { core, host } = app;
-    const notice = () => host.querySelector(".otpEnrollmentNotice");
+    const notice = () => host.querySelector("[data-otp-setup]");
     await required(notice, "the setup's line");
     expect(window.location.hash).toBe(`#${paths.web()}`);
     expect(core.commands("school_otp_intent")).toHaveLength(0);

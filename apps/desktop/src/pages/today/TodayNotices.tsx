@@ -5,7 +5,7 @@ import {
   AnnouncementClose,
   AnnouncementIcon,
 } from "../../features/announcements/AnnouncementBanners";
-import { UnstyledButton, Stack } from "@mantine/core";
+import { Stack, Text, UnstyledButton } from "@mantine/core";
 import { MoreToggle } from "../../components/ui";
 import type { AnnouncementView } from "../../generated/persistence";
 import { t } from "../../i18n";
@@ -23,7 +23,7 @@ function Notice({ item }: { item: AnnouncementView }) {
   const [reading, setReading] = useState(false);
   // A ref, not an effect: the strip turning into a button remounts the text,
   // and the new node has to be the one measured.
-  const measured = (node: HTMLSpanElement | null) => {
+  const measured = (node: HTMLElement | null) => {
     if (!node) return;
     const measure = () => setClipped(node.scrollHeight > node.clientHeight);
     measure();
@@ -34,15 +34,24 @@ function Notice({ item }: { item: AnnouncementView }) {
   const line = (
     <>
       <AnnouncementIcon severity={item.severity} />
-      <span className={styles.noticeText} ref={reading ? undefined : measured}>
+      <Text
+        component="span"
+        size="sm"
+        lineClamp={2}
+        flex={1}
+        miw={0}
+        ref={reading ? undefined : measured}
+      >
         <b>{item.title}</b>
         {!reading && (
           <>
             {"\u2002"}
-            <span>{item.body}</span>
+            <Text component="span" inherit c="muted">
+              {item.body}
+            </Text>
           </>
         )}
-      </span>
+      </Text>
     </>
   );
   const Chevron = reading ? ChevronDown : ChevronRight;
@@ -92,7 +101,7 @@ export function TodayNotices({
       component="section"
       gap="space2"
       align="flex-start"
-      className={styles.todayNotices}
+      mb="space4"
       aria-label={t("today.notices")}
     >
       <div className={styles.noticeList}>

@@ -1,15 +1,14 @@
 import { errorText } from "../../lib/error-text";
 import { useEffect, useState } from "react";
 import { t } from "../../i18n";
-import { Button } from "@mantine/core";
-import { Row } from "../../components/forms";
+import { Button, Group, Text } from "@mantine/core";
+import { Row } from "./parts";
 import {
   chooseStorage,
   storageInfo,
   type StorageInfo,
 } from "../../api/course-storage";
-import styles from "./settings.module.scss";
-import forms from "../../components/forms.module.scss";
+
 export function CourseStorage() {
   const [info, setInfo] = useState<StorageInfo>();
   const [error, setError] = useState("");
@@ -39,18 +38,20 @@ export function CourseStorage() {
       hint={
         <>
           {info?.root && (
-            <span className={styles.settingsPath}>{info.root}</span>
+            <Text inherit c="ink">
+              {info.root}
+            </Text>
           )}
           {t("settings.courseStorage.changingItOnlyAffectsNew")}
           {error && (
-            <span role="alert" className={styles.danger}>
+            <Text inherit c="danger" role="alert">
               {error}
-            </span>
+            </Text>
           )}
         </>
       }
     >
-      <div className={forms.actions}>
+      <Group gap="space4" justify="flex-end">
         {info?.canChoose && (
           <Button
             variant="light"
@@ -69,7 +70,7 @@ export function CourseStorage() {
             {t("settings.courseStorage.useDocuments")}
           </Button>
         )}
-      </div>
+      </Group>
     </Row>
   );
 }

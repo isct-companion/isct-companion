@@ -2,7 +2,8 @@ import type { ReactNode } from "react";
 import { CalendarDays, Files, FileText, Globe } from "lucide-react";
 import { PlaceButton } from "../courses/PlaceButton";
 import { TitleRow } from "../../components/TitleRow";
-import { Button, Loader, Tooltip, Group } from "@mantine/core";
+import { Button, Group, Loader, Text } from "@mantine/core";
+import { IconButton } from "../../components/ui";
 import { t } from "../../i18n";
 import { shownDate } from "../../lib/civil-date";
 import type { Course, Workspace } from "../../lib/model";
@@ -67,12 +68,12 @@ export function LmsHeader({
         <small>{course.code}</small>
       </div>
       {/* The course's own actions, on the title row's right. */}
-      <Group gap="space1" wrap="nowrap" className={styles.lmsHeaderActions}>
+      <Group gap="space1" wrap="nowrap" flex="none">
         {entry.date && (
-          <span className={styles.lmsEntryTime}>
+          <Text size="sm" c="muted">
             {shownDate(entry.date)}{" "}
             {entry.startTime && `· ${entry.startTime}–${entry.endTime}`}
-          </span>
+          </Text>
         )}
         {lmsPage && (
           <PlaceButton
@@ -121,41 +122,34 @@ export function LmsHeader({
             {t("courses.restoreHiddenLmsQuarters")}
           </Button>
         )}
-        {(progress != null || refresh) && (
-          <div className={styles.lmsPullControls}>
-            {progress != null && (
-              // Local data stays on screen; the whole course switches when
-              // Core commits it.
-              <span className={styles.syncPageStatus} role="status">
-                <Loader />
-                {updatedAt
-                  ? `${t("lms.showingDataFromAge", {
-                      age: ageText(updatedAt, now, locale),
-                    })} · `
-                  : null}
-                {progress.total !== null
-                  ? t("lms.updatingThisCourseDoneTotal", {
-                      done: progress.done,
-                      total: progress.total,
-                    })
-                  : t("lms.updatingThisCourse")}
-              </span>
-            )}
-            {refresh && (
-              <Tooltip label={t("common.refreshNow")}>
-                <Button
-                  variant="subtle"
-                  color="muted"
-                  className={styles.lmsPullRefresh}
-                  aria-label={t("common.refreshNow")}
-                  disabled={progress != null || readingLms}
-                  onClick={refresh}
-                >
-                  <LmsIcon name="refresh" />
-                </Button>
-              </Tooltip>
-            )}
-          </div>
+        {progress != null && (
+          // Local data stays on screen; the whole course switches when
+          // Core commits it.
+          <Group gap="space3" wrap="nowrap" role="status">
+            <Loader />
+            <Text size="xs" c="muted">
+              {updatedAt
+                ? `${t("lms.showingDataFromAge", {
+                    age: ageText(updatedAt, now, locale),
+                  })} · `
+                : null}
+              {progress.total !== null
+                ? t("lms.updatingThisCourseDoneTotal", {
+                    done: progress.done,
+                    total: progress.total,
+                  })
+                : t("lms.updatingThisCourse")}
+            </Text>
+          </Group>
+        )}
+        {refresh && (
+          <IconButton
+            label={t("common.refreshNow")}
+            disabled={progress != null || readingLms}
+            onClick={refresh}
+          >
+            <LmsIcon name="refresh" />
+          </IconButton>
         )}
       </Group>
     </TitleRow>

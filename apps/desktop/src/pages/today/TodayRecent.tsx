@@ -1,8 +1,8 @@
 import type { CSSProperties } from "react";
 import { t } from "../../i18n";
-import { Button, UnstyledButton } from "@mantine/core";
+import { Button, Group, NavLink, Stack, Text, Title } from "@mantine/core";
+import { CourseMark } from "../../features/courses/CourseRow";
 import type { RecentItem, RecentKind } from "../../generated/persistence";
-import clsx from "clsx";
 import styles from "./today.module.scss";
 
 /** The new grades and materials under the week, a row each, all in one list
@@ -27,26 +27,36 @@ export function TodayRecent({
     const id = grade ? item.assignmentId : item.materialId;
     return (
       <li key={`${item.type}:${id}`}>
-        <UnstyledButton
-          className={styles.recentRow}
+        <NavLink
+          component="button"
+          type="button"
+          h="var(--row)"
+          px="space3"
           style={{ "--course": item.color } as CSSProperties}
+          leftSection={<CourseMark />}
+          label={
+            <Group component="span" gap="spaceRowGap" wrap="nowrap" fz="sm">
+              <Text component="span" inherit truncate flex={1}>
+                {grade
+                  ? [item.title, item.grade].filter(Boolean).join(" · ")
+                  : item.title}
+              </Text>
+              <Text component="span" inherit truncate w="32%" c="muted">
+                {item.courseTitle}
+              </Text>
+            </Group>
+          }
+          rightSection={
+            <Text size="xs" w="4.5em" ta="right" c={grade ? "ok" : "muted"}>
+              {t(grade ? "common.graded" : "today.material")}
+            </Text>
+          }
           onClick={() => {
             markSeen?.(item.type, id);
             if (grade) openTask(id);
             else open(item.courseId);
           }}
-        >
-          <i aria-hidden />
-          <b>
-            {grade
-              ? [item.title, item.grade].filter(Boolean).join(" · ")
-              : item.title}
-          </b>
-          <span>{item.courseTitle}</span>
-          <small className={clsx(grade && styles.graded)}>
-            {t(grade ? "common.graded" : "today.material")}
-          </small>
-        </UnstyledButton>
+        />
       </li>
     );
   };
@@ -56,17 +66,26 @@ export function TodayRecent({
       aria-label={t("today.new")}
       style={{ "--items": items.length } as CSSProperties}
     >
-      <header>
-        <h2>
+      <Group
+        component="header"
+        justify="space-between"
+        wrap="nowrap"
+        flex="none"
+        h="var(--head)"
+        px="space6"
+      >
+        <Title order={2} size="h4" c="muted">
           {t("today.new")} · {items.length}
-        </h2>
+        </Title>
         {markAllSeen && (
           <Button variant="subtle" onClick={markAllSeen}>
             {t("today.markAllAsRead")}
           </Button>
         )}
-      </header>
-      <ul className={styles.recentList}>{items.map(row)}</ul>
+      </Group>
+      <Stack component="ul" gap={0} className={styles.recentList}>
+        {items.map(row)}
+      </Stack>
     </section>
   );
 }

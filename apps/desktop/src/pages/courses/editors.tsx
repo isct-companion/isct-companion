@@ -9,18 +9,23 @@ import {
 import { t, type MessageKey } from "../../i18n";
 import { scheduleQuery } from "../../api/core-query";
 import {
-  ActionIcon,
   Button,
   Checkbox,
   Chip,
+  CloseButton,
   ColorInput,
   EmptyState,
+  Fieldset,
   Group,
+  Input,
+  NumberInput,
+  Paper,
   SegmentedControl,
   Select,
+  SimpleGrid,
+  Stack,
   Text,
   TextInput,
-  Paper,
 } from "@mantine/core";
 import { Drawer, Modal } from "../../components/ui";
 import { confirmAction } from "../../components/confirm";
@@ -43,8 +48,6 @@ import type {
 } from "../../generated/persistence";
 import { dayNames, dayShort } from "../../features/timetable/timetable";
 import styles from "./courses.module.scss";
-import clsx from "clsx";
-import forms from "../../components/forms.module.scss";
 
 const palette = COURSE_PALETTE;
 
@@ -107,9 +110,12 @@ const blankRow = (classSlots: readonly ClassSlot[]): MeetingRow => ({
 
 function DayChips({
   value,
+  disabled,
   onChange,
 }: {
   value: number[];
+  /** A fieldset's own `disabled` stops a chip but does not pale it. */
+  disabled?: boolean;
   onChange: (days: number[]) => void;
 }) {
   return (
@@ -120,7 +126,7 @@ function DayChips({
     >
       <Group gap="space2" role="group" aria-label={t("courses.weekdays")}>
         {dayNames.map((name, index) => (
-          <Chip key={name} value={String(index + 1)} size="xs">
+          <Chip key={name} value={String(index + 1)} disabled={disabled}>
             {t(dayShort[index])}
           </Chip>
         ))}
@@ -133,24 +139,34 @@ function EditorDrawer({
   title,
   subtitle,
   width,
-  busy,
+  submission,
+  error,
   onClose,
   onSubmit,
-  narrow = false,
   danger,
   children,
 }: {
   title: string;
   subtitle: string;
   width: number;
-  busy: boolean;
+  submission: ReturnType<typeof useSubmissionGuard>;
+  /** What Core finds wrong with the form; else a failed save says why. */
+  error: string;
   onClose: () => void;
   onSubmit: (event: FormEvent) => void;
-  narrow?: boolean;
-  /** Deleting, kept apart under the form's own actions. */
-  danger?: ReactNode;
+  /** Deleting, at the far end from the form's own actions. */
+  danger?: {
+    label: string;
+    question: string;
+    /** What else goes with it, said before the person confirms. */
+    hint?: string;
+    confirm: string;
+    run: () => Promise<unknown> | void;
+  };
   children: ReactNode;
 }) {
+  const { busy } = submission;
+  const problem = error || submission.error;
   return (
     <Drawer
       opened
@@ -160,39 +176,65 @@ function EditorDrawer({
       position="right"
       size={`min(${width}px, 100%)`}
       title={
-        <div>
+        <>
           <Text fw={700}>{title}</Text>
           <Text c="muted" size="xs">
             {subtitle}
           </Text>
-        </div>
+        </>
       }
       // Cancel stands at the foot; a second × here would lie under the
       // window's own on Windows.
       withCloseButton={false}
-      overlayProps={{ backgroundOpacity: 0.28, blur: 1 }}
-      styles={{ body: { padding: 0 } }}
     >
-      <form
-        className={clsx(
-          narrow ? [styles.sheetInner, styles.narrow] : styles.sheetInner,
-        )}
+      <Stack
+        component="form"
+        h="100%"
+        gap="space6"
         onSubmit={onSubmit}
         aria-busy={busy}
       >
-        {children}
+        <Stack className={styles.editorFields}>{children}</Stack>
+        {problem && (
+          <Text size="sm" c="danger" role="alert">
+            {problem}
+          </Text>
+        )}
         {/* Cancel and Save close the form at its bottom right, as in every
             other dialog; the form scrolls above them. */}
-        <Group className={styles.sheetActions} justify="flex-end" py="space5">
-          <Button variant="light" disabled={busy} onClick={onClose}>
+        <Group component="footer" justify="flex-end" gap="space4">
+          {danger && (
+            <Button
+              variant="light"
+              color="danger"
+              me="auto"
+              disabled={busy}
+              onClick={async () => {
+                const { question, hint } = danger;
+                if (
+                  await confirmAction(hint ?? question, danger.confirm, {
+                    title: hint && question,
+                  })
+                )
+                  void submission.run(danger.run);
+              }}
+            >
+              {danger.label}
+            </Button>
+          )}
+          <Button
+            variant="subtle"
+            color="muted"
+            disabled={busy}
+            onClick={onClose}
+          >
             {t("common.cancel")}
           </Button>
           <Button type="submit" disabled={busy}>
             {t("common.save")}
           </Button>
         </Group>
-        {danger}
-      </form>
+      </Stack>
     </Drawer>
   );
 }
@@ -244,6 +286,7 @@ export function CourseEditor({
     );
   const submit = (event: FormEvent) => {
     event.preventDefault();
+    setError("");
     // A row without weekdays is an unused row of the form, not a meeting.
     const meetings: Meeting[] = rows
       .filter((row) => row.days.length)
@@ -274,195 +317,160 @@ export function CourseEditor({
       title={t(course ? "courses.editCourse" : "courses.newCourse")}
       subtitle={term.replace("-", " ")}
       width={560}
-      busy={submission.busy}
+      submission={submission}
+      error={error}
       onClose={onClose}
       onSubmit={submit}
       danger={
         course &&
-        onDelete && (
-          <footer className={styles.sheetDangerZone}>
-            <div>
-              <b>
-                {t(
-                  deletingPlan
-                    ? "courses.removeCoursePlan"
-                    : "courses.deleteCourse",
-                )}
-              </b>
-              {!deletingPlan && (
-                <span>{t("courses.removeThisLocalCourseAnd")}</span>
-              )}
-            </div>
-            <Button
-              variant="light"
-              color="danger"
-              disabled={submission.busy}
-              onClick={async () => {
-                if (
-                  await confirmAction(
-                    t(
-                      deletingPlan
-                        ? "courses.removeCoursePlanTitle"
-                        : "courses.deleteTitleThisCannotBe",
-                      {
-                        title: course.title,
-                      },
-                    ),
-                    t(deletingPlan ? "common.remove" : "common.delete"),
-                  )
-                )
-                  void submission.run(onDelete);
-              }}
-            >
-              {t(deletingPlan ? "common.remove" : "common.delete")}
-            </Button>
-          </footer>
-        )
+        onDelete &&
+        (deletingPlan
+          ? {
+              label: t("courses.removeCoursePlan"),
+              question: t("courses.removeCoursePlanTitle", {
+                title: course.title,
+              }),
+              confirm: t("common.remove"),
+              run: onDelete,
+            }
+          : {
+              label: t("courses.deleteCourse"),
+              hint: t("courses.removeThisLocalCourseAnd"),
+              question: t("courses.deleteTitleThisCannotBe", {
+                title: course.title,
+              }),
+              confirm: t("common.delete"),
+              run: onDelete,
+            })
       }
     >
-      <div className={clsx(styles.sheetBody, styles.courseEditBody)}>
-        <Paper component="section" withBorder className={styles.sheetCol}>
-          <label className={clsx(styles.field, forms.wide)}>
-            <span>{t("courses.title")}</span>
-            <TextInput
-              data-autofocus
-              required
-              value={values.title}
-              onChange={(e) => setValues({ ...values, title: e.target.value })}
-            />
-          </label>
-          <label className={styles.field}>
-            <span>{t("courses.code")}</span>
-            <TextInput
-              required
-              disabled={!owned}
-              value={values.code}
-              onChange={(e) => setValues({ ...values, code: e.target.value })}
-            />
-          </label>
-          <label className={styles.field}>
-            <span>{t("courses.credits")}</span>
-            <TextInput
-              type="number"
-              min="0"
-              step="0.5"
-              disabled={!owned}
-              value={values.credits}
-              onChange={(e) =>
-                setValues({ ...values, credits: Number(e.target.value) })
-              }
-            />
-          </label>
-          <label className={clsx(styles.field, forms.wide)}>
-            <span>{t("courses.instructor")}</span>
-            <TextInput
-              value={values.instructor}
-              onChange={(e) =>
-                setValues({ ...values, instructor: e.target.value })
-              }
-            />
-          </label>
-          <label className={styles.field}>
-            <span>{t("common.language")}</span>
-            <Select
-              disabled={!owned}
-              value={values.language}
-              onChange={(value) =>
-                setValues({
-                  ...values,
-                  language: value as InstructionLanguage,
-                })
-              }
-              data={[
-                { value: "ja", label: t("courses.japanese") },
-                { value: "en", label: t("courses.english") },
-                { value: "ja-en", label: t("courses.japaneseEnglish") },
-                { value: "other", label: t("courses.other") },
-              ]}
-            />
-          </label>
-          <div className={styles.field}>
-            <span>{t("courses.color")}</span>
-            <ColorInput
-              aria-label={t("courses.customColor")}
-              value={values.color}
-              swatches={[...palette]}
-              onChange={(color) => setValues({ ...values, color })}
-            />
-          </div>
-          {onTimetable !== undefined && (
-            <Checkbox
-              className={forms.wide}
-              checked={onTimetable}
-              label={t(
-                timetable?.kind === "lms"
-                  ? "courses.showLmsTimetable"
-                  : "courses.showOnTheTimetable",
-              )}
-              onChange={({ currentTarget: { checked } }) =>
-                setTimetableChoice(checked)
-              }
-            />
-          )}
-        </Paper>
-        <Paper
-          component="fieldset"
-          withBorder
-          className={styles.sheetCol}
+      <TextInput
+        data-autofocus
+        required
+        label={t("courses.title")}
+        value={values.title}
+        onChange={(e) => setValues({ ...values, title: e.target.value })}
+      />
+      <SimpleGrid cols={2} spacing="space6">
+        <TextInput
+          required
           disabled={!owned}
-        >
-          <div className={styles.sheetColHead}>
-            <b>{t("courses.meetings")}</b>
-            <Button
-              variant="light"
-              onClick={() => setRows([...rows, blankRow(classSlots)])}
-            >
-              {t("courses.add")}
-            </Button>
-          </div>
-          <div className={styles.meetingRows}>
-            {rows.map((row, index) => (
-              <Paper withBorder className={styles.meetingRow} key={index}>
+          label={t("courses.code")}
+          value={values.code}
+          onChange={(e) => setValues({ ...values, code: e.target.value })}
+        />
+        <NumberInput
+          min={0}
+          step={0.5}
+          disabled={!owned}
+          label={t("courses.credits")}
+          value={values.credits}
+          onChange={(credits) =>
+            setValues({ ...values, credits: Number(credits) })
+          }
+        />
+      </SimpleGrid>
+      <TextInput
+        label={t("courses.instructor")}
+        value={values.instructor}
+        onChange={(e) => setValues({ ...values, instructor: e.target.value })}
+      />
+      <SimpleGrid cols={2} spacing="space6">
+        <Select
+          disabled={!owned}
+          label={t("common.language")}
+          value={values.language}
+          onChange={(value) =>
+            setValues({ ...values, language: value as InstructionLanguage })
+          }
+          data={[
+            { value: "ja", label: t("courses.japanese") },
+            { value: "en", label: t("courses.english") },
+            { value: "ja-en", label: t("courses.japaneseEnglish") },
+            { value: "other", label: t("courses.other") },
+          ]}
+        />
+        <ColorInput
+          label={t("courses.color")}
+          aria-label={t("courses.customColor")}
+          value={values.color}
+          swatches={[...palette]}
+          onChange={(color) => setValues({ ...values, color })}
+        />
+      </SimpleGrid>
+      {onTimetable !== undefined && (
+        <Checkbox
+          checked={onTimetable}
+          label={t(
+            timetable?.kind === "lms"
+              ? "courses.showLmsTimetable"
+              : "courses.showOnTheTimetable",
+          )}
+          onChange={({ currentTarget: { checked } }) =>
+            setTimetableChoice(checked)
+          }
+        />
+      )}
+      <Fieldset legend={t("courses.meetings")} disabled={!owned}>
+        <Stack gap="space4">
+          {rows.map((row, index) => (
+            <Paper withBorder p="space5" key={index}>
+              <Stack gap="space4">
                 <DayChips
                   value={row.days}
+                  disabled={!owned}
                   onChange={(days) => setRow(index, { days })}
                 />
-                <Select
-                  aria-label={t("courses.period")}
-                  value={row.slot}
-                  onChange={(value) => {
-                    if (value === null) return;
-                    const slot = classSlots.find((s) => s.label === value);
-                    setRow(index, {
-                      slot: value,
-                      periods: slot
-                        ? [...slot.periods]
-                        : value === "custom"
-                          ? []
-                          : row.periods,
-                      startTime: slot?.start ?? row.startTime,
-                      endTime: slot?.end ?? row.endTime,
-                    });
-                  }}
-                  data={[
-                    ...classSlots.map((slot) => ({
-                      value: slot.label,
-                      label: `${slot.label} · ${slot.start}–${slot.end}`,
-                    })),
-                    ...(row.periods.length > 0 &&
-                    !classSlots.some((slot) => slot.label === row.slot)
-                      ? [
-                          {
-                            value: row.slot,
-                            label: `${row.periods[0]}-${row.periods.at(-1)} · ${row.startTime}–${row.endTime}`,
-                          },
-                        ]
-                      : []),
-                    { value: "custom", label: t("courses.customTime") },
-                  ]}
-                />
+                <Group gap="space4" wrap="nowrap">
+                  <Select
+                    flex={3}
+                    aria-label={t("courses.period")}
+                    value={row.slot}
+                    onChange={(value) => {
+                      if (value === null) return;
+                      const slot = classSlots.find((s) => s.label === value);
+                      setRow(index, {
+                        slot: value,
+                        periods: slot
+                          ? [...slot.periods]
+                          : value === "custom"
+                            ? []
+                            : row.periods,
+                        startTime: slot?.start ?? row.startTime,
+                        endTime: slot?.end ?? row.endTime,
+                      });
+                    }}
+                    data={[
+                      ...classSlots.map((slot) => ({
+                        value: slot.label,
+                        label: `${slot.label} · ${slot.start}–${slot.end}`,
+                      })),
+                      ...(row.periods.length > 0 &&
+                      !classSlots.some((slot) => slot.label === row.slot)
+                        ? [
+                            {
+                              value: row.slot,
+                              label: `${row.periods[0]}-${row.periods.at(-1)} · ${row.startTime}–${row.endTime}`,
+                            },
+                          ]
+                        : []),
+                      { value: "custom", label: t("courses.customTime") },
+                    ]}
+                  />
+                  <TextInput
+                    flex={2}
+                    aria-label={t("common.room")}
+                    placeholder={t("common.room")}
+                    value={row.room}
+                    onChange={(e) => setRow(index, { room: e.target.value })}
+                  />
+                  <CloseButton
+                    aria-label={t("courses.removeMeeting")}
+                    onClick={() => setRows(rows.filter((_, i) => i !== index))}
+                  />
+                </Group>
                 {row.slot === "custom" && (
-                  <div className={styles.timeRange}>
+                  <Group grow gap="space4">
                     <TextInput
                       type="time"
                       aria-label={t("courses.starts")}
@@ -479,42 +487,27 @@ export function CourseEditor({
                         setRow(index, { endTime: e.target.value })
                       }
                     />
-                  </div>
+                  </Group>
                 )}
-                <TextInput
-                  aria-label={t("common.room")}
-                  placeholder={t("common.room")}
-                  value={row.room}
-                  onChange={(e) => setRow(index, { room: e.target.value })}
-                />
-                <ActionIcon
-                  aria-label={t("courses.removeMeeting")}
-                  onClick={() => setRows(rows.filter((_, i) => i !== index))}
-                >
-                  ×
-                </ActionIcon>
-              </Paper>
-            ))}
-            {!rows.length && (
-              <EmptyState
-                size="sm"
-                icon={<CalendarPlus />}
-                description={t("courses.noMeetingsAddOneAbove")}
-              />
-            )}
-          </div>
-          {error && (
-            <p className={forms.formError} role="alert">
-              {error}
-            </p>
+              </Stack>
+            </Paper>
+          ))}
+          {!rows.length && (
+            <EmptyState
+              size="sm"
+              icon={<CalendarPlus />}
+              description={t("courses.noMeetingsAddOneAbove")}
+            />
           )}
-          {submission.error && (
-            <p className={forms.formError} role="alert">
-              {submission.error}
-            </p>
-          )}
-        </Paper>
-      </div>
+          <Button
+            variant="light"
+            w="fit-content"
+            onClick={() => setRows([...rows, blankRow(classSlots)])}
+          >
+            {t("courses.add")}
+          </Button>
+        </Stack>
+      </Fieldset>
     </EditorDrawer>
   );
 }
@@ -566,6 +559,7 @@ export function EventEditor({
   const [error, setError] = useState("");
   const submit = (e: FormEvent) => {
     e.preventDefault();
+    setError("");
     void submission.run(async () => {
       // Core judges the form as saving would (`EventCheck`); saving checks
       // again, so a form Core has not answered for still saves.
@@ -590,101 +584,63 @@ export function EventEditor({
       title={t(event ? "courses.editWeeklyEvent" : "courses.newWeeklyEvent")}
       subtitle={term.replace("-", " ")}
       width={440}
-      busy={submission.busy}
+      submission={submission}
+      error={error}
       onClose={onClose}
       onSubmit={submit}
-      narrow
       danger={
         event &&
-        onDelete && (
-          <footer className={styles.sheetDangerZone}>
-            <div>
-              <b>{t("courses.deleteEvent")}</b>
-              <span>{t("courses.removeThisEventFromYour")}</span>
-            </div>
-            <Button
-              variant="light"
-              color="danger"
-              disabled={submission.busy}
-              onClick={async () => {
-                if (
-                  await confirmAction(
-                    t("courses.deleteTitle", { title: event.title }),
-                    t("common.delete"),
-                  )
-                )
-                  void submission.run(onDelete);
-              }}
-            >
-              {t("common.delete")}
-            </Button>
-          </footer>
-        )
+        onDelete && {
+          label: t("courses.deleteEvent"),
+          hint: t("courses.removeThisEventFromYour"),
+          question: t("courses.deleteTitle", { title: event.title }),
+          confirm: t("common.delete"),
+          run: onDelete,
+        }
       }
     >
-      <div className={clsx(styles.sheetBody, styles.single)}>
-        <label className={clsx(styles.field, forms.wide)}>
-          <span>{t("courses.title")}</span>
-          <TextInput
-            data-autofocus
-            required
-            value={draft.title}
-            onChange={(e) => setDraft({ ...draft, title: e.target.value })}
-          />
-        </label>
-        <label className={clsx(styles.field, forms.wide)}>
-          <span>{t("common.room")}</span>
-          <TextInput
-            value={draft.room}
-            onChange={(e) => setDraft({ ...draft, room: e.target.value })}
-          />
-        </label>
-        <div className={clsx(styles.field, forms.wide)}>
-          <span>{t("courses.everyWeekOn")}</span>
-          <DayChips
-            value={draft.days}
-            onChange={(days) => setDraft({ ...draft, days })}
-          />
-        </div>
-        <div className={clsx(styles.field, forms.wide)}>
-          <span>{t("courses.color")}</span>
-          {/* A new event without a choice gets its colour from Core. */}
-          <ColorInput
-            aria-label={t("courses.customColor")}
-            value={draft.color ?? palette[0]}
-            swatches={[...palette]}
-            onChange={(color) => setDraft({ ...draft, color })}
-          />
-        </div>
-        <label className={styles.field}>
-          <span>{t("courses.starts")}</span>
-          <TextInput
-            type="time"
-            required
-            value={draft.startTime}
-            onChange={(e) => setDraft({ ...draft, startTime: e.target.value })}
-          />
-        </label>
-        <label className={styles.field}>
-          <span>{t("courses.ends")}</span>
-          <TextInput
-            type="time"
-            required
-            value={draft.endTime}
-            onChange={(e) => setDraft({ ...draft, endTime: e.target.value })}
-          />
-        </label>
-        {error && (
-          <p className={clsx(forms.formError, forms.wide)} role="alert">
-            {error}
-          </p>
-        )}
-        {submission.error && (
-          <p className={clsx(forms.formError, forms.wide)} role="alert">
-            {submission.error}
-          </p>
-        )}
-      </div>
+      <TextInput
+        data-autofocus
+        required
+        label={t("courses.title")}
+        value={draft.title}
+        onChange={(e) => setDraft({ ...draft, title: e.target.value })}
+      />
+      <TextInput
+        label={t("common.room")}
+        value={draft.room}
+        onChange={(e) => setDraft({ ...draft, room: e.target.value })}
+      />
+      <Input.Wrapper labelElement="div" label={t("courses.everyWeekOn")}>
+        <DayChips
+          value={draft.days}
+          onChange={(days) => setDraft({ ...draft, days })}
+        />
+      </Input.Wrapper>
+      {/* A new event without a choice gets its colour from Core. */}
+      <ColorInput
+        label={t("courses.color")}
+        aria-label={t("courses.customColor")}
+        value={draft.color ?? palette[0]}
+        swatches={[...palette]}
+        onChange={(color) => setDraft({ ...draft, color })}
+      />
+      <SimpleGrid cols={2} spacing="space6">
+        <TextInput
+          type="time"
+          required
+          label={t("courses.starts")}
+          value={draft.startTime}
+          onChange={(e) => setDraft({ ...draft, startTime: e.target.value })}
+        />
+        <TextInput
+          type="time"
+          required
+          label={t("courses.ends")}
+          value={draft.endTime}
+          onChange={(e) => setDraft({ ...draft, endTime: e.target.value })}
+        />
+      </SimpleGrid>
     </EditorDrawer>
   );
 }
@@ -711,17 +667,17 @@ export function TermDialog({
       title={t("courses.addQuarter")}
       size="sm"
       centered
-      overlayProps={{ backgroundOpacity: 0.28, blur: 1 }}
     >
-      <form
-        className={styles.termForm}
-        onSubmit={(e) => {
+      <Stack
+        component="form"
+        onSubmit={(e: FormEvent) => {
           e.preventDefault();
           if (!taken) onAdd(term);
         }}
       >
-        <div className={styles.modalFields}>
+        <Group gap="space4" wrap="nowrap">
           <Select
+            flex={1}
             aria-label={t("common.academicYear")}
             value={String(year)}
             onChange={(value) => setYear(Number(value))}
@@ -734,17 +690,21 @@ export function TermDialog({
             data={["1Q", "2Q", "3Q", "4Q"]}
             onChange={(value) => setQuarter(value as typeof quarter)}
           />
-        </div>
-        <small>{taken ? t("courses.thisQuarterAlreadyExists") : " "}</small>
-        <div className={styles.sheetActions}>
-          <Button variant="light" onClick={onClose}>
+        </Group>
+        {taken && (
+          <Text size="sm" c="danger" role="alert">
+            {t("courses.thisQuarterAlreadyExists")}
+          </Text>
+        )}
+        <Group justify="flex-end" gap="space4">
+          <Button variant="subtle" color="muted" onClick={onClose}>
             {t("common.cancel")}
           </Button>
           <Button type="submit" disabled={taken}>
             {t("courses.addTerm", { term: term.replace("-", " ") })}
           </Button>
-        </div>
-      </form>
+        </Group>
+      </Stack>
     </Modal>
   );
 }

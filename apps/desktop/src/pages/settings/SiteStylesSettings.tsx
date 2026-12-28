@@ -1,17 +1,18 @@
 import { useEffect, useState } from "react";
-import { ChevronRight } from "lucide-react";
+import { ChevronDown, ChevronRight } from "lucide-react";
 import { t } from "../../i18n";
 import {
   Button,
   Collapse,
-  Switch,
-  Textarea,
-  UnstyledButton,
-  Stack,
   Group,
+  NavLink,
+  Stack,
+  Switch,
+  Text,
+  Textarea,
 } from "@mantine/core";
 import { confirmAction } from "../../components/confirm";
-import { Row, SettingsHeader, Toggle } from "../../components/forms";
+import { Row, SettingsGroup, SettingsHeader } from "./parts";
 import { siteName } from "../../lib/school-sites";
 import { useScheduleQuery } from "../../api/core-query";
 import { desktopBridge } from "../../api/native";
@@ -21,7 +22,6 @@ import type {
   SiteStyleSource,
 } from "../../generated/persistence";
 import styles from "./settings.module.scss";
-import forms from "../../components/forms.module.scss";
 
 /** Whether the change was stored; a failure has been reported. */
 type Change = (change: Preference) => Promise<boolean>;
@@ -40,19 +40,20 @@ export function SiteStylesSettings({ change }: { change: Change }) {
         help="settings.siteStyles.help"
       />
       {siteStyles && (
-        <div className={forms.settingsGroup} data-setting="sites">
+        <SettingsGroup id="sites">
           <Row title="settings.siteStyles.all">
-            <Toggle
+            <Switch
               disabled={!desktopBridge}
               checked={siteStyles.every((style) => style.on)}
-              onChange={(on) => void change({ name: "allSiteStylesOn", on })}
+              onChange={({ currentTarget: { checked: on } }) =>
+                void change({ name: "allSiteStylesOn", on })
+              }
             />
           </Row>
-
           {siteStyles.map((style) => (
             <SiteStyleItem key={style.site} style={style} change={change} />
           ))}
-        </div>
+        </SettingsGroup>
       )}
     </>
   );
@@ -67,19 +68,20 @@ function SiteStyleItem({
 }) {
   const name = t(siteName[site]);
   const [open, setOpen] = useState(false);
+  const Glyph = open ? ChevronDown : ChevronRight;
   // Kept here, so folding the editors loses nothing.
   const [draft, setDraft] = useState<Partial<SiteStyleSource>>({});
   return (
     <div className={styles.siteEditor}>
-      <h3>
-        <UnstyledButton
-          className={styles.siteEditorTrigger}
+      <Group component="h3" gap="space5" wrap="nowrap">
+        <NavLink
+          component="button"
+          className={styles.rowLink}
+          label={name}
+          leftSection={<Glyph size={16} aria-hidden />}
           aria-expanded={open}
           onClick={() => setOpen(!open)}
-        >
-          <ChevronRight size={16} aria-hidden />
-          {name}
-        </UnstyledButton>
+        />
         <Switch
           aria-label={name}
           disabled={!desktopBridge}
@@ -88,7 +90,7 @@ function SiteStyleItem({
             void change({ name: "siteStylesOn", site, on: next })
           }
         />
-      </h3>
+      </Group>
       <Collapse expanded={open}>
         <SiteStyleEditor
           site={site}
@@ -134,12 +136,12 @@ function SiteStyleEditor({
     change({ name: "siteStyles", site, css, js });
   return (
     <Stack gap="space4" pb="space6">
-      <Group gap="space5" wrap="nowrap" className={styles.siteEditorOwn}>
-        <p>
+      <Group gap="space4" wrap="nowrap">
+        <Text size="sm" c="muted" mr="auto">
           {source && source.kept > 0
             ? t("settings.siteStyles.kept", { count: source.kept })
             : t("settings.siteStyles.own")}
-        </p>
+        </Text>
         <Button
           variant="subtle"
           disabled={!edited && !dirty}
@@ -183,6 +185,7 @@ function SiteStyleEditor({
             classNames={{ input: styles.siteEditorSource }}
             label={label}
             aria-label={`${name} ${label}`}
+            resize="vertical"
             spellCheck={false}
             wrap="off"
             disabled={!source}

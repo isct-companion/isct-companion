@@ -1,76 +1,11 @@
-.todayPage {
-  min-width: 0;
-}
-/* The day's title row: the date, the weekday beside it, the day's state. */
-.todayEyebrow {
-  margin-inline-start: var(--space-4);
-  color: var(--muted);
-  font-weight: 500;
-}
-.teachingState {
-  flex: 0 0 auto;
-  color: var(--muted);
-  font-size: calc(var(--type-note-size) * var(--text));
-}
 .todayFlow {
   min-height: 0;
   overflow: auto;
   padding: var(--space-4) var(--space-6) 36px;
 }
 .importantDates {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-4);
-  padding: var(--space-5) var(--space-6);
   border-color: color-mix(in srgb, var(--accent) 24%, var(--line));
   background: color-mix(in srgb, var(--accent) 6%, var(--surface));
-  > span {
-    display: grid;
-    gap: var(--space-1);
-    + span {
-      padding-left: var(--space-5);
-      border-left: 1px solid var(--line);
-    }
-  }
-  b {
-    font-size: calc(var(--type-note-size) * var(--text));
-  }
-  small {
-    color: var(--muted);
-    font-size: calc(var(--type-tick-size) * var(--text));
-  }
-}
-.todaySection {
-  padding: var(--space-8) 0 var(--space-4);
-  + .todaySection {
-    margin-top: var(--space-6);
-    border-top: 1px solid var(--line);
-  }
-  > header {
-    display: flex;
-    flex-wrap: wrap;
-    row-gap: var(--space-4);
-    justify-content: space-between;
-    align-items: center;
-    min-height: 34px;
-    margin-bottom: var(--space-2);
-    h2 {
-      font-size: calc(var(--type-row-size) * var(--text));
-      letter-spacing: -0.01em;
-    }
-    > span {
-      color: var(--muted);
-      font-size: calc(var(--type-block-size) * var(--text));
-    }
-  }
-}
-/* The assignments heading, with its count and link. */
-.dueSection > header {
-  flex-wrap: wrap;
-  gap: var(--space-3);
-  > span {
-    margin-inline-end: auto;
-  }
 }
 /* Today rises in. */
 @keyframes todayRise {
@@ -114,11 +49,9 @@
   align-items: center;
   gap: var(--space-row-gap);
   padding: var(--space-row-y) var(--space-row-x);
-  border: 0;
-  border-radius: var(--radius-surface);
-  box-shadow: inset 0 0 0 0.5px
+  border: 1px solid
     color-mix(in srgb, var(--course) var(--course-tint-fill), transparent);
-  text-align: left;
+  border-radius: var(--radius-surface);
   > svg {
     color: var(--muted);
   }
@@ -131,19 +64,11 @@
   text-transform: uppercase;
 }
 .dayAgendaRow {
-  /* The card draws its hairline as an inset shadow, so its states repeat
-   it under the shared ink layer (ui.scss). */
   &:not(:disabled):hover {
-    box-shadow:
-      inset 0 0 0 0.5px
-        color-mix(in srgb, var(--course) var(--course-tint-fill), transparent),
-      inset 0 0 0 100vmax var(--state-hover);
+    box-shadow: inset 0 0 0 100vmax var(--state-hover);
   }
   &:not(:disabled):active {
-    box-shadow:
-      inset 0 0 0 0.5px
-        color-mix(in srgb, var(--course) var(--course-tint-fill), transparent),
-      inset 0 0 0 100vmax var(--state-press);
+    box-shadow: inset 0 0 0 100vmax var(--state-press);
   }
   time {
     font-size: calc(var(--type-row-size) * var(--text));
@@ -163,16 +88,6 @@
 .dayAgendaRow.conflict .agendaCourse small {
   color: var(--danger);
 }
-/* The square that marks a course, in the card and in both lists. */
-.agendaLine,
-.workRow > small > i,
-.recentRow > i {
-  flex: none;
-  width: 10px;
-  height: 10px;
-  border-radius: var(--radius-course-marker);
-  background: var(--course);
-}
 .agendaCourse {
   min-width: 0;
   display: grid;
@@ -190,21 +105,6 @@
     color: var(--muted);
     font-size: calc(var(--type-block-size) * var(--text));
   }
-}
-.nextExam {
-  width: 100%;
-  padding: var(--space-3) 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  border: 0;
-  background: none;
-  color: var(--muted);
-  font-size: calc(var(--type-note-size) * var(--text));
-  text-align: left;
-}
-.todayNext ~ .todaySection {
-  margin-top: var(--space-4);
 }
 /* The work by the day it is due: the date leads, large as nothing else in
    the column, and the work of that day stands beside it. */
@@ -236,43 +136,6 @@
   }
 }
 .workRow {
-  --course: var(--muted);
-  width: 100%;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: var(--space-1) var(--space-4);
-  padding: var(--space-3) var(--space-4);
-  border: 0;
-  border-radius: var(--radius-control);
-  background: transparent;
-  color: var(--ink);
-  text-align: left;
-  > b {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-size: calc(var(--type-row-size) * var(--text));
-    font-weight: 500;
-  }
-  > small {
-    grid-column: 1 / -1;
-    min-width: 0;
-    display: flex;
-    align-items: center;
-    gap: var(--space-3);
-    color: var(--muted);
-    font-size: calc(var(--type-block-size) * var(--text));
-    > span {
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-    > time {
-      margin-inline-start: auto;
-      font-variant-numeric: tabular-nums;
-    }
-  }
   /* Time left is plain text until it presses. */
   [data-due]:not(
     [data-due="overdue"],
@@ -285,12 +148,6 @@
     color: var(--muted);
   }
 }
-:is(.workRow, .recentRow):hover {
-  background: var(--state-hover);
-}
-.workRow.selected {
-  background: var(--accent-soft);
-}
 /* What is new, under the week: a quiet list that gives way first and
    scrolls, down to three and a half rows, the half saying there is more. */
 .weekFeed {
@@ -301,64 +158,16 @@
   display: flex;
   flex-direction: column;
   border-top: 1px solid var(--line);
-  > header {
-    flex: none;
-    height: var(--head);
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 0 var(--space-6);
-  }
 }
 .recentList {
   min-height: 0;
-  margin: 0;
   padding: 0 var(--space-3) var(--space-3);
   overflow-y: auto;
-  list-style: none;
 }
-.recentRow {
-  --course: var(--muted);
-  width: 100%;
-  height: var(--row);
-  display: grid;
-  grid-template-columns: 10px minmax(0, 1fr) 32% 4.5em;
-  align-items: center;
-  gap: var(--space-row-gap);
-  padding: 0 var(--space-3);
-  border: 0;
-  border-radius: var(--radius-control);
-  background: none;
-  color: var(--muted);
-  font-size: calc(var(--type-note-size) * var(--text));
-  text-align: left;
-  > :is(b, span) {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  > b {
-    color: var(--ink);
-    font-weight: 500;
-  }
-  > small {
-    font-size: calc(var(--type-block-size) * var(--text));
-    text-align: right;
-    &.graded {
-      color: var(--ok);
-    }
-  }
-}
-.weekFeed > header h2 {
-  color: var(--muted);
-  font-size: calc(var(--type-note-size) * var(--text));
-}
-/* The announcements that can wait: thin strips, a step quieter than the
-   class card under them, each with its whole text while that is short. */
-.todayNotices {
-  margin: 0 0 var(--space-4);
-}
-/* However many there are, or however long the one opened, the class and the
+/* The announcements that can wait (TodayNotices): thin strips, a step quieter
+   than the class card under them, each with its whole text while that is
+   short.
+   However many there are, or however long the one opened, the class and the
    work stay on screen: past this height the notices scroll. */
 .noticeList {
   width: 100%;
@@ -423,18 +232,6 @@
 }
 [data-severity="warning"] .noticeLine > :first-child > svg:first-child {
   color: var(--warn);
-}
-.noticeText {
-  flex: 1;
-  min-width: 0;
-  display: -webkit-box;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-height: 1.5;
-  > span {
-    color: var(--muted);
-  }
 }
 /* The text starts under the title, past the icon. */
 .noticeBody {

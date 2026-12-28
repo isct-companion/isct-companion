@@ -1,9 +1,9 @@
 /* Lecture Desk: this quarter's lectures beside the open lecture's workspace. */
-.lectureDesk.lectureDesk {
+.lectureDesk {
   position: relative;
-  flex-direction: row;
-  gap: 0;
+  display: flex;
   width: 100%;
+  min-height: 0;
   height: 100%;
 }
 .lectureList {
@@ -25,33 +25,8 @@
 .lectureList > :not([data-title-row]) {
   margin-inline: var(--space-3);
 }
-.lectureModeGroup {
-  display: flex;
-  align-self: stretch;
-  margin-top: var(--space-3);
-  margin-bottom: var(--space-3);
-}
-.lectureMode {
-  display: flex;
-  flex: 1;
-  min-width: 0;
-  /* The segments shrink to share a narrow sidebar: a label that no longer
-   fits ends in an ellipsis instead of running into its neighbour. */
-  > * {
-    flex: 1 1 auto;
-    min-width: 0;
-    padding-inline: var(--space-2);
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-}
 .lectureRowDue {
-  position: relative;
-  z-index: 1;
   padding: var(--space-3) 0;
-  border: 0;
-  background: none;
-  cursor: default;
   &:hover [data-due] {
     box-shadow: 0 0 0 1px currentColor;
   }
@@ -63,11 +38,9 @@
   overflow: hidden;
   contain: layout paint;
 }
-.lectureCourseContent,
 .lectureSlot {
   height: 100%;
-}
-.lectureSlot {
+  min-height: 0;
   /* A course chosen here, or an exam on its page: only its pane enters (styles.scss paneEnter,
    a plain fade under Reduce Motion); the list and the page stay still. */
   &.entering {
@@ -103,8 +76,4 @@
     visibility: visible;
     pointer-events: auto;
   }
-}
-[data-resizable="true"] .lectureList {
-  padding-right: 0;
-  border-right: 0;
 }

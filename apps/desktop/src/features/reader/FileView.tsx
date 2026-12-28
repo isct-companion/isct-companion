@@ -4,10 +4,10 @@ import { t } from "../../i18n";
 import { previewOf } from "../../lib/file-types";
 import { localFileUrl } from "../../api/course-storage";
 import { ImageView } from "./ImageView";
-import { ReaderTools } from "./ReaderPane";
+import { ReaderMessage, ReaderTools } from "./ReaderPane";
 import { useReleaseSource } from "./use-release-source";
+import { Box } from "@mantine/core";
 import styles from "./reader.module.scss";
-import clsx from "clsx";
 
 const PdfDocument = lazy(() =>
   import("./PdfDocument").then((m) => ({ default: m.PdfDocument })),
@@ -19,11 +19,7 @@ const ReadableMarkdown = lazy(() =>
   import("./ReadableMarkdown").then((m) => ({ default: m.ReadableMarkdown })),
 );
 
-const loading = (
-  <p className={clsx(styles.lmsQuiet, styles.lmsLoading)}>
-    {t("lms.loadingPreview")}
-  </p>
-);
+const loading = <ReaderMessage>{t("lms.loadingPreview")}</ReaderMessage>;
 
 /**
  * A downloaded file in the reader the way Core says (`Viewer`), for every
@@ -66,14 +62,10 @@ export function FileView({
       <ReaderTools>{toolbar}</ReaderTools>
       {viewer === "image" ? (
         <ImageView src={src} title={title} onBroken={onBroken} />
-      ) : viewer === "video" ? (
-        <div className={styles.lmsImageStage}>
-          <MediaView kind="video" src={src} />
-        </div>
-      ) : viewer === "audio" ? (
-        <div className={styles.lmsAudioStage}>
-          <MediaView kind="audio" src={src} />
-        </div>
+      ) : viewer === "video" || viewer === "audio" ? (
+        <Box p="spaceGutter">
+          <MediaView kind={viewer} src={src} />
+        </Box>
       ) : (
         <TextFile src={src} text={text} fallback={fallback}>
           {(value) => (
@@ -129,7 +121,7 @@ function MediaView({ kind, src }: { kind: "video" | "audio"; src: string }) {
   return kind === "video" ? (
     <video
       ref={media as React.RefObject<HTMLVideoElement>}
-      className={styles.lmsMediaPreview}
+      className={styles.video}
       src={src}
       controls
       preload="metadata"
@@ -137,6 +129,7 @@ function MediaView({ kind, src }: { kind: "video" | "audio"; src: string }) {
   ) : (
     <audio
       ref={media as React.RefObject<HTMLAudioElement>}
+      className={styles.audio}
       src={src}
       controls
       preload="metadata"

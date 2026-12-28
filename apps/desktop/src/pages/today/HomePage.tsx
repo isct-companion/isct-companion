@@ -1,7 +1,8 @@
 import type { ComponentProps } from "react";
 import { ResizableWorkspace } from "../../components/ResizableWorkspace";
 import { notify } from "../../stores/notifications";
-import { Button } from "@mantine/core";
+import { Button, Group, Text } from "@mantine/core";
+import frame from "../../components/page.module.scss";
 import type { CourseEntry } from "../../features/lms";
 import { t, type MessageKey } from "../../i18n";
 import type { WorkspaceIntent } from "../../lib/workspace-intents";
@@ -13,8 +14,6 @@ import { CalendarView } from "./CalendarView";
 import { Today } from "./TodayPage";
 import { TodayRecent } from "./TodayRecent";
 import { useTodayAgenda } from "./use-today-agenda";
-import styles from "./today.module.scss";
-import clsx from "clsx";
 
 type MarkSession = NonNullable<ComponentProps<typeof CalendarView>["mark"]>;
 
@@ -90,20 +89,23 @@ export function HomePage({
     if (assignment) openLecture(assignment.courseId, { assignmentId });
   };
   return (
-    <div className={clsx(styles.homePage, needsSetup && styles.needsSetup)}>
+    <div className={frame.page} data-home-page>
       {needsSetup && (
         // One line: the welcome sheet already offered this, so after
         // "Later" the page only keeps the way back to it.
-        <aside
-          className={styles.homeSetup}
+        <Group
+          component="aside"
+          variant="bar"
           aria-label={t("app.schoolAccountSetup")}
           title={t("app.connectTokyoTechForYour")}
         >
-          <span>{t("app.connectYourSchoolAccounts")}</span>
+          <Text size="sm" c="muted">
+            {t("app.connectYourSchoolAccounts")}
+          </Text>
           <Button variant="subtle" onClick={openAccounts}>
             {t("common.connectSchoolAccounts")} ›
           </Button>
-        </aside>
+        </Group>
       )}
       <ResizableWorkspace
         id="home"
@@ -114,72 +116,68 @@ export function HomePage({
         secondMin="45%"
         secondMax="100%"
       >
-        <div className={styles.homeDay}>
-          <Today
-            data={data}
-            active={active}
-            announcements={announcements}
-            open={(courseId, _tab, context) => openLecture(courseId, context)}
-            openExam={openExam}
-            openEvent={
-              readOnly
-                ? undefined
-                : (event) =>
-                    courseEditors.editEvent({ event, term: event.termId })
-            }
-            openTask={openTask}
-            hideAssignment={hideAssignment}
-            openAssignments={openAssignments}
-          />
-        </div>
-        <div className={styles.homeWeek}>
-          <CalendarView
-            data={data}
-            openTask={openTask}
-            mark={readOnly ? undefined : markSession}
-            feed={
-              <TodayRecent
-                items={agenda ? [...agenda.recent, ...agenda.moreRecent] : []}
-                open={(courseId) => openLecture(courseId)}
-                openTask={openTask}
-                markSeen={
-                  readOnly
-                    ? undefined
-                    : (list, id) =>
-                        void academicIntentOrThrow({
-                          kind: "markRecentSeen",
-                          list,
-                          id,
-                        }).catch(notify.error)
-                }
-                markAllSeen={
-                  readOnly
-                    ? undefined
-                    : () =>
-                        void academicIntentOrThrow({
-                          kind: "markAllRecentSeen",
-                        }).catch(notify.error)
-                }
-              />
-            }
-            open={(block) => {
-              if (block.kind === "exam" && block.termId)
-                openExam(block.key, block.termId);
-              else if (block.kind === "course")
-                openLecture(block.id, {
-                  term: block.termId,
-                  date: block.date,
-                  startTime: block.startTime,
-                  endTime: block.endTime,
-                });
-              else {
-                const event = data.events.find((row) => row.id === block.id);
-                if (event && !readOnly)
-                  courseEditors.editEvent({ event, term: event.termId });
+        <Today
+          data={data}
+          active={active}
+          announcements={announcements}
+          open={(courseId, _tab, context) => openLecture(courseId, context)}
+          openExam={openExam}
+          openEvent={
+            readOnly
+              ? undefined
+              : (event) =>
+                  courseEditors.editEvent({ event, term: event.termId })
+          }
+          openTask={openTask}
+          hideAssignment={hideAssignment}
+          openAssignments={openAssignments}
+        />
+        <CalendarView
+          data={data}
+          openTask={openTask}
+          mark={readOnly ? undefined : markSession}
+          feed={
+            <TodayRecent
+              items={agenda ? [...agenda.recent, ...agenda.moreRecent] : []}
+              open={(courseId) => openLecture(courseId)}
+              openTask={openTask}
+              markSeen={
+                readOnly
+                  ? undefined
+                  : (list, id) =>
+                      void academicIntentOrThrow({
+                        kind: "markRecentSeen",
+                        list,
+                        id,
+                      }).catch(notify.error)
               }
-            }}
-          />
-        </div>
+              markAllSeen={
+                readOnly
+                  ? undefined
+                  : () =>
+                      void academicIntentOrThrow({
+                        kind: "markAllRecentSeen",
+                      }).catch(notify.error)
+              }
+            />
+          }
+          open={(block) => {
+            if (block.kind === "exam" && block.termId)
+              openExam(block.key, block.termId);
+            else if (block.kind === "course")
+              openLecture(block.id, {
+                term: block.termId,
+                date: block.date,
+                startTime: block.startTime,
+                endTime: block.endTime,
+              });
+            else {
+              const event = data.events.find((row) => row.id === block.id);
+              if (event && !readOnly)
+                courseEditors.editEvent({ event, term: event.termId });
+            }
+          }}
+        />
       </ResizableWorkspace>
     </div>
   );

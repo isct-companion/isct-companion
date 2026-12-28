@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
-import { ActionIcon, Tooltip, UnstyledButton, Group } from "@mantine/core";
-import { Disclosure } from "../../components/ui";
+import { Group, NavLink, Text, Title, UnstyledButton } from "@mantine/core";
+import { Disclosure, IconButton } from "../../components/ui";
 import { t } from "../../i18n";
 import { extension, fileFamily } from "../../lib/file-types";
 import type { LessonItem, LocalFile } from "../../generated/persistence";
@@ -17,7 +17,6 @@ import { resourceFile, type useLmsReader } from "./use-lms-reader";
 import type { Section } from "./use-outline-reading";
 import styles from "./lms.module.scss";
 import clsx from "clsx";
-import readerStyles from "../reader/reader.module.scss";
 
 type Reader = ReturnType<typeof useLmsReader>;
 
@@ -68,21 +67,22 @@ function MaterialRow({
       />
     );
   return (
-    <UnstyledButton
-      className={clsx(styles.lmsItemRow, selected && styles.selected)}
+    <NavLink
+      component="button"
+      type="button"
+      active={selected}
+      title={m.title}
+      label={m.title}
+      description={ext ? ext.toUpperCase() : (m.module ?? t("lms.file"))}
+      leftSection={
+        picture ? (
+          <PictureTile source={picture} courseId={courseId} />
+        ) : (
+          <FileTile family={family} />
+        )
+      }
       onClick={(event) => openMaterial(m, event.currentTarget)}
-    >
-      {picture ? (
-        <PictureTile source={picture} courseId={courseId} />
-      ) : (
-        <FileTile family={family} />
-      )}
-      <span>
-        <b>{m.title}</b>
-        <small>{ext ? ext.toUpperCase() : (m.module ?? t("lms.file"))}</small>
-      </span>
-      <LmsIcon name="chevron" className={styles.lmsRowAction} />
-    </UnstyledButton>
+    />
   );
 }
 
@@ -95,40 +95,30 @@ function SectionNotes({
   notes: LocalFile[];
   open: Reader["open"];
 }) {
-  const sectionNotes = notes.filter(
-    (note) => note.section === `section-${section.id}`,
-  );
-  const row = (note: LocalFile) => (
-    <UnstyledButton
-      className={styles.lmsItemRow}
-      key={note.id}
-      onClick={() =>
-        open({
-          id: note.id,
-          title: note.name.trim() || `${section.title} · ${t("lms.note")}`,
-          kind: "note",
-          section: note.section,
-        })
-      }
-    >
-      <FileTile family="note" />
-      {/* The name is the note's first line; that it stays on
-          this device is said once, in the note itself. */}
-      <span>
-        <b>{note.name.trim() || `${section.title} · ${t("lms.note")}`}</b>
-      </span>
-      <LmsIcon name="chevron" className={styles.lmsRowAction} />
-    </UnstyledButton>
-  );
+  const row = (note: LocalFile) => {
+    // The name is the note's first line; that it stays on this device is said
+    // once, in the note itself.
+    const title = note.name.trim() || `${section.title} · ${t("lms.note")}`;
+    return (
+      <NavLink
+        key={note.id}
+        component="button"
+        type="button"
+        title={title}
+        label={title}
+        leftSection={<FileTile family="note" />}
+        onClick={() =>
+          open({ id: note.id, title, kind: "note", section: note.section })
+        }
+      />
+    );
+  };
   return (
     <>
-      {sectionNotes[0] && row(sectionNotes[0])}
-      {sectionNotes.length > 1 && (
-        <Disclosure
-          className={styles.lmsPreviousNotes}
-          label={`${t("lms.previousNotes")} · ${sectionNotes.length - 1}`}
-        >
-          {sectionNotes.slice(1).map(row)}
+      {notes[0] && row(notes[0])}
+      {notes.length > 1 && (
+        <Disclosure label={`${t("lms.previousNotes")} · ${notes.length - 1}`}>
+          {notes.slice(1).map(row)}
         </Disclosure>
       )}
     </>
@@ -194,49 +184,57 @@ export function LmsSection({
   const id = `section:${section.id}`;
   const items = section.items;
   const lesson = section.number != null ? section : undefined;
+  const page = paged ? lesson : undefined;
+  const sectionNotes = notes.notes.filter(
+    (note) => note.section === `section-${section.id}`,
+  );
   return (
     <section
       className={clsx(
         styles.lmsSection,
         reading && styles.reading,
-        paged && lesson && styles.lmsLessonPage,
+        page && styles.lmsLessonPage,
       )}
       data-reading-section={id}
       data-lesson={lesson ? section.id : undefined}
       data-page={paged ? section.id : undefined}
     >
-      <Group gap="space3" wrap="nowrap" className={styles.lmsSectionHeading}>
-        <h3>
+      <Group gap="space3" wrap="nowrap">
+        <Title order={3} size="h2" flex={1} miw={0}>
           <UnstyledButton
             className={styles.lmsSectionToggle}
             aria-expanded={isOpen}
             aria-controls={`lms-panel-${section.id}`}
             onClick={() => (paged ? undefined : toggle())}
           >
-            <LmsIcon name="chevron" className={styles.lmsSectionChevron} />
-            {paged && lesson ? (
+            {page ? (
               <span className={styles.lmsLessonHead} title={section.title}>
                 <span className={styles.lmsLessonNo}>
-                  {lesson.label.padStart(2, "0")}
+                  {page.label.padStart(2, "0")}
                 </span>
                 <span>{section.summary || section.title}</span>
               </span>
             ) : (
-              <span>{section.title}</span>
+              <>
+                <LmsIcon name="chevron" className={styles.lmsSectionChevron} />
+                <span>{section.title}</span>
+                {items.length > 0 && (
+                  <Text component="span" size="xs" c="muted">
+                    {items.length}
+                  </Text>
+                )}
+              </>
             )}
-            {items.length > 0 && <small>{items.length}</small>}
           </UnstyledButton>
-        </h3>
-        <Tooltip label={t("lms.newNote")}>
-          <ActionIcon
-            className={styles.lmsAddNote}
-            disabled={notes.creatingNote}
-            aria-label={`${t("lms.newNote")} · ${section.title}`}
-            onClick={() => void notes.newNote(section)}
-          >
-            <LmsIcon name="plus" />
-          </ActionIcon>
-        </Tooltip>
+        </Title>
+        <IconButton
+          label={t("lms.newNote")}
+          aria-label={`${t("lms.newNote")} · ${section.title}`}
+          disabled={notes.creatingNote}
+          onClick={() => void notes.newNote(section)}
+        >
+          <LmsIcon name="plus" />
+        </IconButton>
       </Group>
       {isOpen && (
         <div id={`lms-panel-${section.id}`} className={styles.lmsSectionBody}>
@@ -294,7 +292,11 @@ export function LmsSection({
                   key={item.materialId}
                 >
                   {/* Moodle names a label after its own text, so only pages get a heading. */}
-                  {item.kind === "page" && <h4>{item.title}</h4>}
+                  {item.kind === "page" && (
+                    <Title order={4} size="h2">
+                      {item.title}
+                    </Title>
+                  )}
                   <RichContent
                     html={item.bodyHtml}
                     courseId={courseId}
@@ -318,12 +320,15 @@ export function LmsSection({
             ) : null;
           })}
           {children}
-          <SectionNotes section={section} notes={notes.notes} open={open} />
-          {!section.summaryHtml && !items.length && (
-            <p className={clsx(readerStyles.lmsQuiet, styles.lmsQuiet)}>
-              {t("lms.noContentInThisSection")}
-            </p>
-          )}
+          <SectionNotes section={section} notes={sectionNotes} open={open} />
+          {!section.summaryHtml &&
+            !items.length &&
+            !section.assignmentIds.length &&
+            !sectionNotes.length && (
+              <Text size="sm" c="muted" py="space4">
+                {t("lms.noContentInThisSection")}
+              </Text>
+            )}
         </div>
       )}
     </section>

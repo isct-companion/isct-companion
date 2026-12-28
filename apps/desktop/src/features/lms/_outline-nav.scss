@@ -66,7 +66,7 @@
     color: var(--muted);
     &::before {
       transform: scaleX(0.875);
-      background: var(--lms-hover-line, var(--muted));
+      background: var(--lms-hover-line);
     }
   }
   .lmsLessonStop.current {
@@ -86,23 +86,4 @@
   padding: 0 var(--space-6) var(--space-4);
   overflow-x: auto;
   scrollbar-width: none;
-}
-.lmsSectionTab {
-  flex: 0 0 auto;
-  height: 26px;
-  padding: 0 var(--space-5);
-  border: 0;
-  border-radius: 999px;
-  background: var(--surface-3);
-  color: var(--muted);
-  white-space: nowrap;
-  font-size: calc(var(--type-block-size) * var(--text));
-  &:hover {
-    color: var(--ink);
-  }
-  &.current {
-    background: var(--accent-soft);
-    color: var(--accent);
-    font-weight: 600;
-  }
 }

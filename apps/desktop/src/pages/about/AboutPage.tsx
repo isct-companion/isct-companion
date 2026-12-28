@@ -9,7 +9,7 @@ import {
 } from "lucide-react";
 import { useState, type ComponentProps } from "react";
 import { TitleRow } from "../../components/TitleRow";
-import { Button, Switch } from "@mantine/core";
+import { Button, Group, Switch, Text } from "@mantine/core";
 import { ErrorBanner, InfoTip } from "../../components/ui";
 import { ExternalCue } from "../../components/ExternalLink";
 import { openExternalUrl } from "../../platform/external-url";
@@ -28,7 +28,6 @@ import {
   type AboutSheet,
 } from "./AboutSheets";
 import styles from "./about.module.scss";
-import forms from "../../components/forms.module.scss";
 import frame from "../../components/page.module.scss";
 
 /** Opens one of the project's pages (Core keeps the addresses) in the
@@ -42,21 +41,22 @@ function LinkChip({
   label,
   icon: Icon,
   external,
+  tone = "accent",
   ...props
 }: Omit<ComponentProps<"button">, "color"> & {
   id: string;
   label: string;
   icon: LucideIcon;
   external?: boolean;
+  tone?: "accent" | "danger";
 }) {
   return (
     <Button
       {...props}
       variant="default"
       radius="xl"
-      className={styles.aboutLink}
       data-setting={id}
-      leftSection={<Icon size={15} aria-hidden strokeWidth={1.9} />}
+      leftSection={<Icon size={14} color={`var(--${tone})`} aria-hidden />}
       rightSection={external && <ExternalCue />}
     >
       {label}
@@ -108,71 +108,76 @@ export function About({
       <div className={styles.aboutCanvas}>
         <div className={styles.aboutLayout}>
           <section className={styles.aboutIntro}>
-            <p className={styles.aboutEyebrow}>{t("settings.main.about")}</p>
+            <Text fw={600} c="muted">
+              {t("settings.main.about")}
+            </Text>
             <h1 className={styles.aboutName}>
               Isct<span className={styles.aboutMark}>Companion</span>
             </h1>
-            <p className={styles.aboutTagline}>{t("about.tagline")}</p>
-            <p className={styles.aboutUnofficial}>{t("about.unofficial")}</p>
+            <Text size="lg" c="muted" className={styles.aboutTagline}>
+              {t("about.tagline")}
+            </Text>
+            <Text size="sm" c="muted" mt="space2">
+              {t("about.unofficial")}
+            </Text>
 
             {desktopBridge?.checkAppUpdate && (
-              <div
+              <Group
+                wrap="nowrap"
                 className={styles.aboutUpdate}
                 data-setting="updates"
                 role="group"
                 aria-label={t("settings.about.appUpdates")}
               >
-                <div className={styles.aboutUpdateLine}>
-                  {status?.phase === "available" ? (
-                    <Button
-                      onClick={() => {
-                        if (status.signedUpdates && status.version)
-                          void download(status.version);
-                        else
-                          void openExternalUrl(status.releaseUrl).catch(
-                            () => undefined,
-                          );
-                      }}
-                    >
-                      {t(
-                        status.signedUpdates
-                          ? "settings.about.downloadUpdate"
-                          : "settings.about.downloadFromReleases",
-                      )}
-                      {!status.signedUpdates && <ExternalCue />}
-                    </Button>
-                  ) : status?.phase === "ready" ? (
-                    <Button
-                      onClick={async () => {
-                        await workspaceStore.flush();
-                        await desktopBridge?.installAppUpdate?.();
-                      }}
-                    >
-                      {t("settings.about.installAndQuit")}
-                    </Button>
-                  ) : (
-                    <Button
-                      variant="light"
-                      disabled={pending}
-                      onClick={() => void check()}
-                    >
-                      {t("settings.about.checkForUpdates")}
-                    </Button>
-                  )}
-                  <span
-                    className={styles.aboutStatus}
-                    role="status"
-                    data-phase={phase}
+                {status?.phase === "available" ? (
+                  <Button
+                    onClick={() => {
+                      if (status.signedUpdates && status.version)
+                        void download(status.version);
+                      else
+                        void openExternalUrl(status.releaseUrl).catch(
+                          () => undefined,
+                        );
+                    }}
                   >
-                    {phase !== "idle" && t(labels[phase])}
-                    {status?.version ? ` · ${status.version}` : ""}
-                    {progress}
-                    {status?.phase === "error" && status.failure
-                      ? ` · ${failureText(status.failure)}`
-                      : ""}
-                  </span>
-                </div>
-              </div>
+                    {t(
+                      status.signedUpdates
+                        ? "settings.about.downloadUpdate"
+                        : "settings.about.downloadFromReleases",
+                    )}
+                    {!status.signedUpdates && <ExternalCue />}
+                  </Button>
+                ) : status?.phase === "ready" ? (
+                  <Button
+                    onClick={async () => {
+                      await workspaceStore.flush();
+                      await desktopBridge?.installAppUpdate?.();
+                    }}
+                  >
+                    {t("settings.about.installAndQuit")}
+                  </Button>
+                ) : (
+                  <Button
+                    variant="light"
+                    disabled={pending}
+                    onClick={() => void check()}
+                  >
+                    {t("settings.about.checkForUpdates")}
+                  </Button>
+                )}
+                <span
+                  className={styles.aboutStatus}
+                  role="status"
+                  data-phase={phase}
+                >
+                  {phase !== "idle" && t(labels[phase])}
+                  {status?.version ? ` · ${status.version}` : ""}
+                  {progress}
+                  {status?.phase === "error" && status.failure
+                    ? ` · ${failureText(status.failure)}`
+                    : ""}
+                </span>
+              </Group>
             )}
             {status?.lastInstall &&
               status.lastInstall.outcome !== "installed" && (
@@ -184,29 +189,23 @@ export function About({
                   {lastInstallText(status.lastInstall)}
                 </ErrorBanner>
               )}
-            <div className={styles.aboutPrefs}>
+            <Group mt="space7">
               {desktopBridge?.checkAppUpdate && (
-                <span data-setting="update-checks">
-                  <Switch
-                    className={forms.settingSwitch}
-                    label={t("appUpdate.checkAutomatically")}
-                    checked={data.settings.appUpdateChecks ?? true}
-                    onChange={({ currentTarget: { checked: value } }) =>
-                      update((draft) => {
-                        draft.settings.appUpdateChecks = value;
-                        return draft;
-                      })
-                    }
-                  />
-                </span>
+                <Switch
+                  wrapperProps={{ "data-setting": "update-checks" }}
+                  label={t("appUpdate.checkAutomatically")}
+                  checked={data.settings.appUpdateChecks ?? true}
+                  onChange={({ currentTarget: { checked: value } }) =>
+                    update((draft) => {
+                      draft.settings.appUpdateChecks = value;
+                      return draft;
+                    })
+                  }
+                />
               )}
               {desktopBridge?.checkAppUpdate && (
-                <span
-                  className={styles.aboutPref}
-                  data-setting="automatic-updates"
-                >
+                <Group gap="space2" data-setting="automatic-updates">
                   <Switch
-                    className={forms.settingSwitch}
                     label={t("settings.about.automaticUpdates")}
                     checked={data.settings.automaticAppUpdates ?? false}
                     disabled={!status?.signedUpdates}
@@ -228,7 +227,7 @@ export function About({
                   <InfoTip label={t("settings.about.automaticUpdates")}>
                     {t("settings.about.downloadInTheBackgroundAnd")}
                   </InfoTip>
-                </span>
+                </Group>
               )}
               <Button
                 variant="subtle"
@@ -237,22 +236,29 @@ export function About({
               >
                 {t("settings.main.showWelcomeAndTipsAgain")}
               </Button>
-            </div>
+            </Group>
             {status && !status.signedUpdates && (
-              <p className={styles.aboutNote}>
+              <Text size="sm" c="muted" mt="space3">
                 {t("settings.about.automaticInstallationRequiresAnUpdate")}
-              </p>
+              </Text>
             )}
 
-            <p className={styles.aboutMeta}>
+            <Group
+              align="baseline"
+              fz="sm"
+              c="muted"
+              className={styles.aboutMeta}
+            >
               <span>
                 {t("settings.about.version")}{" "}
-                <b>{releaseVersion(__APP_VERSION__)}</b>
+                <Text component="span" inherit c="ink" fw={600}>
+                  {releaseVersion(__APP_VERSION__)}
+                </Text>
               </span>
               <span>{t("about.meta")}</span>
-            </p>
+            </Group>
 
-            <nav className={styles.aboutLinks}>
+            <Group component="nav" gap="space3" className={styles.aboutLinks}>
               <LinkChip
                 id="website"
                 label={t("about.website")}
@@ -279,13 +285,14 @@ export function About({
                 id="sponsor"
                 label={t("about.sponsor")}
                 icon={Heart}
+                tone="danger"
                 external
                 onClick={browse("sponsor")}
               />
-            </nav>
+            </Group>
             {/* The pages a student rarely needs, as quiet text links: the
                 technical details keep build hashes off the page itself. */}
-            <nav className={styles.aboutMore}>
+            <Group component="nav" gap="space2" mt="space4">
               {ABOUT_SHEETS.map((id) => (
                 <Button
                   variant="subtle"
@@ -297,7 +304,7 @@ export function About({
                   {sheetTitle(id)}
                 </Button>
               ))}
-            </nav>
+            </Group>
           </section>
           <IconToy className={styles.aboutToy} />
         </div>

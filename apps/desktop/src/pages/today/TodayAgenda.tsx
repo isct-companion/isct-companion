@@ -6,6 +6,7 @@ import { EmptyState, Badge, UnstyledButton } from "@mantine/core";
 import { Skeleton } from "../../components/ui";
 import { type PersonalEvent, type Workspace } from "../../lib/model";
 import { addCivilDays as addDays, formatJst } from "../../lib/civil-date";
+import { CourseMark } from "../../features/courses/CourseRow";
 import courseHueStyles from "../../features/courses/course-hue.module.scss";
 import styles from "./today.module.scss";
 import type {
@@ -30,8 +31,6 @@ export function TodayAgenda({
   nextClass,
   todayIso,
   scheduleLoading,
-  scheduleReveal,
-  selection,
   open,
   openExam,
   openEvent,
@@ -41,8 +40,7 @@ export function TodayAgenda({
   nextClass?: Occurrence | null;
   todayIso: string;
   scheduleLoading: boolean;
-  scheduleReveal?: string;
-  selection?: { courseId: string; assignmentId?: string };
+
   open: (
     courseId: string,
     tab?: "assignments",
@@ -76,8 +74,7 @@ export function TodayAgenda({
       });
     }
   };
-  const selected = (block: Occurrence) =>
-    selection?.courseId === block.id && !selection.assignmentId;
+
   // The time column holds only the start time (and the day, unless it is
   // today), so an exam's kind and slot go in the detail line under the title.
   const card = (block: Occurrence, state: string, day?: string) => {
@@ -99,21 +96,19 @@ export function TodayAgenda({
         className={clsx(
           styles.dayAgendaRow,
           courseHueStyles.courseHue,
-          styles[block.kind],
           block.conflict && styles.conflict,
         )}
-        aria-current={selected(block) ? "true" : undefined}
+
         style={{ "--course": block.color } as React.CSSProperties}
         disabled={inert}
         onClick={(event) => openBlock(block, event.currentTarget)}
-        key={block.key}
       >
         <span className={styles.agendaState}>{state}</span>
         <time>
           {day && <small>{day}</small>}
           {timeLabel(block.startTime)}
         </time>
-        <span className={styles.agendaLine} aria-hidden="true" />
+        <CourseMark />
         <span className={styles.agendaCourse}>
           <b>{block.title}</b>
           <small>
@@ -136,28 +131,22 @@ export function TodayAgenda({
   const current = rows.find((item) => item.highlighted);
   const lead = current?.occurrence ?? nextClass ?? undefined;
   return (
-    <section
-      className={styles.todayNext}
-      data-today-section="classes"
-      aria-label={t("today.nextClass")}
-    >
+    <section data-today-section="classes" aria-label={t("today.nextClass")}>
       {scheduleLoading ? (
         <Skeleton count={1} />
       ) : lead ? (
-        <div className={scheduleReveal}>
-          {card(
-            lead,
-            t(agendaLabel[current?.status ?? "next"]),
-            lead.date === todayIso
-              ? undefined
-              : lead.date === addDays(todayIso, 1)
-                ? t("common.tomorrow")
-                : formatJst(lead.date, data.settings.locale, {
-                    date: true,
-                    weekday: "short",
-                  }),
-          )}
-        </div>
+        card(
+          lead,
+          t(agendaLabel[current?.status ?? "next"]),
+          lead.date === todayIso
+            ? undefined
+            : lead.date === addDays(todayIso, 1)
+              ? t("common.tomorrow")
+              : formatJst(lead.date, data.settings.locale, {
+                  date: true,
+                  weekday: "short",
+                }),
+        )
       ) : (
         <EmptyState
           size="sm"

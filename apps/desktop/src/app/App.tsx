@@ -1,3 +1,4 @@
+import { Center } from "@mantine/core";
 // First: a page's own rules come after the shell's.
 import styles from "./shell.module.scss";
 import { zoomArmed } from "../features/timetable/course-zoom";
@@ -158,10 +159,7 @@ export function WorkspaceApp() {
     return (
       // Wordless until the workspace and its language are in: the language
       // is a workspace setting, so any text here could be the wrong one.
-      <div
-        className={styles.loading}
-        aria-busy={!storeError && !overview.error}
-      >
+      <Center h="100dvh" aria-busy={!storeError && !overview.error}>
         {(storeError || overview.error) && (
           <ErrorBanner
             onRetry={() =>
@@ -171,7 +169,7 @@ export function WorkspaceApp() {
             {storeError ?? overview.error}
           </ErrorBanner>
         )}
-      </div>
+      </Center>
     );
 
   const update = (edit: (data: Workspace) => Workspace) => {

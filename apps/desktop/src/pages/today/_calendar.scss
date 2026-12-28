@@ -30,20 +30,9 @@
   flex: 1;
   min-width: 0;
   min-height: 0;
-  gap: 0;
 }
-.calendarTitle > .calendarBar {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-}
-/* Text buttons in the pill, each in a part of its own: its direct buttons
-   are round icons. */
-/* The way back joins the control while another week is shown. */
 .calendarWorkspace {
   .ttCard {
-    flex: 1;
-    min-height: 0;
     /* A week sliding in must not show a scrollbar for its way there. */
     overflow: hidden auto;
   }
@@ -67,7 +56,6 @@
   gap: var(--space-2);
   min-width: 0;
   padding: 1px var(--space-2);
-  border: 0;
   border-radius: var(--radius-block);
   background: color-mix(
     in srgb,
@@ -77,7 +65,6 @@
   box-shadow: inset 2px 0 0 var(--course);
   color: var(--ink);
   font-size: calc(var(--type-tick-size) * var(--text));
-  text-align: left;
   > time {
     flex: none;
     color: var(--muted);

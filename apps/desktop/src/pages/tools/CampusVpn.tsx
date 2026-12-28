@@ -5,7 +5,7 @@ import { desktopBridge } from "../../api/native";
 import { wallNow } from "../../lib/clock";
 import { useClock } from "../../hooks/use-clock";
 import type { VpnStatus } from "../../api/desktop-bridge";
-import { Button, Switch } from "@mantine/core";
+import { Button, Group, Switch, Text } from "@mantine/core";
 import { InfoTip } from "../../components/ui";
 import { VpnPublishers } from "./VpnPublishers";
 import { saveVpnOnDemand, saveVpnPublishers } from "../../stores/vpn-settings";
@@ -14,7 +14,6 @@ import { confirmAction } from "../../components/confirm";
 import { ToolCard, type ToolTone } from "./ToolCard";
 import { errorText } from "../../lib/error-text";
 import { jstClock } from "../../lib/civil-date";
-import styles from "./tools.module.scss";
 
 /** Helper states an install fixes: none yet, an older one, one the system
  * does not start or one from another copy of the app, or one that does not
@@ -265,15 +264,14 @@ export function CampusVpn({ notify }: { notify: (message: string) => void }) {
   if (unavailable)
     return (
       <ToolCard
-        icon={<ShieldCheck aria-hidden />}
+        icon={ShieldCheck}
         title="tools.campusWifi.campusVpn"
         status={t("tools.campusWifi.vpnUnavailable")}
-        actions={null}
       />
     );
   return (
     <ToolCard
-      icon={<ShieldCheck aria-hidden />}
+      icon={ShieldCheck}
       title="tools.campusWifi.campusVpn"
       info={
         <InfoTip label={t("tools.campusWifi.vpnRulesLabel")}>
@@ -282,54 +280,49 @@ export function CampusVpn({ notify }: { notify: (message: string) => void }) {
       }
       status={vpn && t(state.key)}
       tone={state.tone}
+      note={detail}
       actions={
         <>
           {vpn && (
             // The person's choice sits apart from the press, on the left.
-            <div className={styles.toolCardOption}>
-              <Switch
-                label={t("tools.campusWifi.vpnOnDemand")}
-                checked={Boolean(vpn.onDemand)}
-                disabled={vpnBusy}
-                onChange={({ currentTarget: { checked: enabled } }) =>
-                  void setOnDemand(enabled)
-                }
-              />
-            </div>
+            <Switch
+              mr="auto"
+              label={t("tools.campusWifi.vpnOnDemand")}
+              checked={Boolean(vpn.onDemand)}
+              disabled={vpnBusy}
+              onChange={({ currentTarget: { checked: enabled } }) =>
+                void setOnDemand(enabled)
+              }
+            />
           )}
           {action}
         </>
       }
     >
       {vpn && (
-        <dl className={styles.toolCardFacts}>
-          <div>
-            <dt>
-              <Route aria-hidden size={14} />
-            </dt>
-            <dd>
+        <>
+          <Group gap="space4" wrap="nowrap" mt="space4">
+            <Route size={14} color="var(--muted)" aria-hidden />
+            <Text size="xs" flex={1}>
               {t("tools.campusWifi.vpnRoutes", {
                 count: vpn.publishers?.length ?? 0,
               })}
-              <VpnPublishers
-                publishers={vpn.publishers ?? []}
-                isDefault={vpn.publishersDefault ?? true}
-                onChange={setPublishers}
-              />
-            </dd>
-          </div>
+            </Text>
+            <VpnPublishers
+              publishers={vpn.publishers ?? []}
+              isDefault={vpn.publishersDefault ?? true}
+              onChange={setPublishers}
+            />
+          </Group>
           {remaining && (
-            <div>
-              <dt>
-                <Clock aria-hidden size={14} />
-              </dt>
-              <dd>
+            <Group gap="space4" wrap="nowrap">
+              <Clock size={14} color="var(--muted)" aria-hidden />
+              <Text size="xs">
                 {t("tools.campusWifi.vpnSessionLeft", { time: remaining })}
-              </dd>
-            </div>
+              </Text>
+            </Group>
           )}
-          {detail && <p className={styles.toolCardDetail}>{detail}</p>}
-        </dl>
+        </>
       )}
     </ToolCard>
   );

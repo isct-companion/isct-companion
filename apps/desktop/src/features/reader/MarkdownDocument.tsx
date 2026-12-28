@@ -31,7 +31,9 @@ import { $prose, replaceAll, callCommand } from "@milkdown/kit/utils";
 import "@milkdown/crepe/theme/common/style.css";
 import "@milkdown/crepe/theme/frame.css";
 import "katex/dist/katex.min.css";
-import { Tooltip, UnstyledButton, Group } from "@mantine/core";
+import { Group, Text } from "@mantine/core";
+import { Bold, Code, Italic, List } from "lucide-react";
+import { IconButton } from "../../components/ui";
 import styles from "./reader.module.scss";
 
 export function MarkdownDocument({
@@ -187,52 +189,48 @@ export function MarkdownDocument({
     }
   }, [value]);
   const tools = [
-    { label: "lms.bold", text: <b>B</b>, command: toggleStrongCommand },
-    { label: "lms.italic", text: <i>I</i>, command: toggleEmphasisCommand },
-    {
-      label: "lms.inlineCode",
-      text: <code>&lt;/&gt;</code>,
-      command: toggleInlineCodeCommand,
-    },
-    { label: "lms.bulletList", text: "• ≡", command: wrapInBulletListCommand },
+    { label: "lms.bold", Icon: Bold, command: toggleStrongCommand },
+    { label: "lms.italic", Icon: Italic, command: toggleEmphasisCommand },
+    { label: "lms.inlineCode", Icon: Code, command: toggleInlineCodeCommand },
+    { label: "lms.bulletList", Icon: List, command: wrapInBulletListCommand },
   ] satisfies ({ label: MessageKey } & Record<string, unknown>)[];
   return (
     <>
       {editable && (
         <ReaderTools>
           <Group
-            gap="space2"
-            align="stretch"
-            wrap="nowrap"
-            flex="none"
+            variant="tools"
             role="toolbar"
             aria-label={t("lms.markdownTools")}
           >
-            {tools.map(({ label, text, command }) => (
-              <Tooltip key={label} label={t(label)}>
-                <UnstyledButton
-                  className={styles.lmsMarkdownTool}
-                  aria-label={t(label)}
-                  disabled={!toolsReady}
-                  onMouseDown={(event) => event.preventDefault()}
-                  onClick={() => {
-                    const instance = current.current;
-                    if (!instance) return;
-                    instance.editor.editor.action(callCommand(command.key));
-                    instance.editor.editor.action((ctx) =>
-                      ctx.get(editorViewCtx).focus(),
-                    );
-                  }}
-                >
-                  {text}
-                </UnstyledButton>
-              </Tooltip>
+            {tools.map(({ label, Icon, command }) => (
+              <IconButton
+                key={label}
+                variant="tool"
+                label={t(label)}
+                disabled={!toolsReady}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => {
+                  const instance = current.current;
+                  if (!instance) return;
+                  instance.editor.editor.action(callCommand(command.key));
+                  instance.editor.editor.action((ctx) =>
+                    ctx.get(editorViewCtx).focus(),
+                  );
+                }}
+              >
+                <Icon aria-hidden />
+              </IconButton>
             ))}
           </Group>
         </ReaderTools>
       )}
       <div className={styles.lmsMarkdownDocument} data-markdown ref={root}>
-        {error && <p role="alert">{error}</p>}
+        {error && (
+          <Text size="sm" c="danger" p="space9" role="alert">
+            {error}
+          </Text>
+        )}
       </div>
     </>
   );

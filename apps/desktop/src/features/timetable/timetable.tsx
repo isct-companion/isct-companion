@@ -1,3 +1,4 @@
+import clsx from "clsx";
 import { MapPin } from "lucide-react";
 import type { ReactNode } from "react";
 import { primaryModifierName } from "../../platform/shortcuts";
@@ -17,6 +18,7 @@ import type {
   SessionMark,
   TimetableAxis,
 } from "../../generated/persistence";
+import styles from "./timetable.module.scss";
 
 export const dayNames: MessageKey[] = [
   "common.weekdayLong.monday",
@@ -120,7 +122,6 @@ export function WeekTimetable({
   days,
   axis,
   onSelect,
-  selectedId,
   leadKeys,
   foot,
   compact,
@@ -134,7 +135,7 @@ export function WeekTimetable({
   days: DayColumn[];
   axis?: TimetableAxis;
   onSelect?: (block: Block) => void;
-  selectedId?: string;
+
   /** The class on now, or next, by its blocks' keys: drawn outlined in its
    * course's colour so the eye finds it in the week. */
   leadKeys?: ReadonlySet<string>;
@@ -182,12 +183,7 @@ export function WeekTimetable({
           styles.hasCalendarNotice,
       )}
       data-compact={compact || undefined}
-      style={
-        {
-          "--days": days.length,
-          "--axis-rows": axis?.length ?? 0,
-        } as React.CSSProperties
-      }
+      style={{ "--days": days.length } as React.CSSProperties}
     >
       <div
         className={styles.ttGrid}
@@ -195,56 +191,46 @@ export function WeekTimetable({
         aria-label={t("timetable.weeklyTimetable")}
       >
         <div className={styles.ttCorner} />
-        {days.map((column) => {
-          const head = (
-            <div
-              className={clsx(
-                styles.ttHead,
-                column.isToday && styles.today,
-                column.noClasses && styles.noClasses,
-              )}
-              key={column.label}
-            >
-              <b>{t(dayShort[dayNames.indexOf(column.label)])}</b>
-              {column.date && (
-                <small title={column.date}>
-                  {Number(column.date.slice(-2))}
-                </small>
-              )}
-              {column.calendarNotice && (
-                <span
-                  className={styles.ttCalendarNotice}
-                  title={column.calendarNotice}
-                >
-                  {column.calendarNotice}
-                </span>
-              )}
-            </div>
-          );
-          return head;
-        })}
-        <div className={styles.ttAxis}>
-          {rows.map((period) => {
-            const position = period;
-            return (
-              <div
-                className={clsx(period.isBreak && styles.lunch)}
-                key={period.label}
-                style={{
-                  top: `${position.topPercent}%`,
-                  height: `${position.heightPercent}%`,
-                }}
+        {days.map((column) => (
+          <div
+            className={clsx(
+              styles.ttHead,
+              column.isToday && styles.today,
+              column.noClasses && styles.noClasses,
+            )}
+            key={column.label}
+          >
+            <b>{t(dayShort[dayNames.indexOf(column.label)])}</b>
+            {column.date && (
+              <small title={column.date}>{Number(column.date.slice(-2))}</small>
+            )}
+            {column.calendarNotice && (
+              <span
+                className={styles.ttCalendarNotice}
+                title={column.calendarNotice}
               >
-                <b>
-                  {period.isBreak ? t("timetable.breakBand") : period.label}
-                </b>
-                {/* Start over end, like a printed timetable: the column is
-                    too narrow for one "08:50–10:30" line. */}
-                <small>{period.start}</small>
-                <small>{period.end}</small>
-              </div>
-            );
-          })}
+                {column.calendarNotice}
+              </span>
+            )}
+          </div>
+        ))}
+        <div className={styles.ttAxis}>
+          {rows.map((period) => (
+            <div
+              className={clsx(period.isBreak && styles.lunch)}
+              key={period.label}
+              style={{
+                top: `${period.topPercent}%`,
+                height: `${period.heightPercent}%`,
+              }}
+            >
+              <b>{period.isBreak ? t("timetable.breakBand") : period.label}</b>
+              {/* Start over end, like a printed timetable: the column is
+                  too narrow for one "08:50–10:30" line. */}
+              <small>{period.start}</small>
+              <small>{period.end}</small>
+            </div>
+          ))}
         </div>
         {days.map((column, dayIndex) => (
           <div
@@ -256,8 +242,6 @@ export function WeekTimetable({
               rows
                 .filter((period) => !period.isBreak)
                 .map((period) => {
-                  // The selection fills the same cell a class there fills.
-                  const position = period;
                   const [from, to] = period.periods as readonly [
                     number,
                     number,
@@ -287,9 +271,10 @@ export function WeekTimetable({
                           "timetable.slotAppendHint",
                           { modifier: primaryModifierName(nativeOs()) },
                         )}`}
+                        // The selection fills the same cell a class there fills.
                         style={{
-                          top: `${position.topPercent}%`,
-                          height: `${position.heightPercent}%`,
+                          top: `${period.topPercent}%`,
+                          height: `${period.heightPercent}%`,
                         }}
                         onClick={(event) =>
                           onSlot(
@@ -303,21 +288,18 @@ export function WeekTimetable({
                     </ContextMenu>
                   );
                 })}
-            {rows.map((period) => {
-              const position = period;
-              return (
-                <i
-                  className={period.isBreak ? styles.ttLunch : styles.ttRule}
-                  key={period.label}
-                  style={{
-                    top: `${position.topPercent}%`,
-                    height: period.isBreak
-                      ? `${position.heightPercent}%`
-                      : undefined,
-                  }}
-                />
-              );
-            })}
+            {rows.map((period) => (
+              <i
+                className={period.isBreak ? styles.ttLunch : styles.ttRule}
+                key={period.label}
+                style={{
+                  top: `${period.topPercent}%`,
+                  height: period.isBreak
+                    ? `${period.heightPercent}%`
+                    : undefined,
+                }}
+              />
+            ))}
             {column.blocks.flatMap(blockHalves).map(({ block, side }) => {
               // A block without readable times is left out rather than breaking the page.
               if (
@@ -372,7 +354,7 @@ export function WeekTimetable({
                     cancelled && styles.cancelled,
                     block.quiz && styles.quiz,
                     compactNotice && styles.ttBlockCompactNotice,
-                    selectedId === block.id && styles.selected,
+
                     leadKeys?.has(block.key) && styles.lead,
                   )}
                   style={
@@ -501,5 +483,3 @@ export function WeekTimetable({
     </div>
   );
 }
-import styles from "./timetable.module.scss";
-import clsx from "clsx";

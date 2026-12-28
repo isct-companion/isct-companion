@@ -51,7 +51,7 @@ export function OtpGuideButton({ guide }: { guide: OtpGuideId }) {
   };
   return (
     <>
-      <Button variant="subtle" size="xs" onClick={() => setIndex(0)}>
+      <Button variant="subtle" onClick={() => setIndex(0)}>
         {t("otpGuide.showSteps")}
       </Button>
       {step && index !== null && (
@@ -108,7 +108,7 @@ export function OtpGuideButton({ guide }: { guide: OtpGuideId }) {
                 </Text>
               ))}
             </div>
-            <Group justify="space-between" style={{ width: "100%" }}>
+            <Group justify="space-between" w="100%">
               <Text size="xs" c="muted">
                 {t("otpGuide.stepOf", {
                   current: String(index + 1),
@@ -121,7 +121,6 @@ export function OtpGuideButton({ guide }: { guide: OtpGuideId }) {
                 <Button
                   miw={72}
                   variant="light"
-                  size="xs"
                   disabled={index === 0}
                   onClick={() => go(index - 1)}
                 >
@@ -130,7 +129,6 @@ export function OtpGuideButton({ guide }: { guide: OtpGuideId }) {
                 <Button
                   miw={72}
                   ref={next}
-                  size="xs"
                   data-autofocus
                   onClick={() => (last ? setIndex(null) : go(index + 1))}
                 >

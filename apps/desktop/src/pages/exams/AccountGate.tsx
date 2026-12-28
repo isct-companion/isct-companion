@@ -1,5 +1,5 @@
 import { BookOpen, FileText } from "lucide-react";
-import { Button, EmptyState, Stack } from "@mantine/core";
+import { Button, EmptyState } from "@mantine/core";
 import { ExternalLink } from "../../components/ExternalLink";
 import { desktopBridge } from "../../api/native";
 import { notify } from "../../stores/notifications";
@@ -36,34 +36,33 @@ export function AccountGate({
         icon={<FileText />}
         description={t("examShare.consentHint")}
       >
-        <Stack gap="space5" align="center">
-          {site && (
-            <span>
-              <ExternalLink href={site.terms}>
-                {t("examShare.terms")}
-              </ExternalLink>
-              {" · "}
-              <ExternalLink href={site.privacy}>
-                {t("examShare.privacy")}
-              </ExternalLink>
-            </span>
-          )}
-          <Button
-            loading={pending === "acceptTerms"}
-            disabled={!!pending}
-            onClick={() => run("acceptTerms")}
-          >
-            {t("examShare.accept")}
-          </Button>
-          <Button
-            variant="subtle"
-            loading={pending === "decline"}
-            disabled={!!pending}
-            onClick={() => run("decline")}
-          >
-            {t("examShare.decline")}
-          </Button>
-        </Stack>
+        {site && (
+          <span>
+            <ExternalLink href={site.terms}>
+              {t("examShare.terms")}
+            </ExternalLink>
+            {" · "}
+            <ExternalLink href={site.privacy}>
+              {t("examShare.privacy")}
+            </ExternalLink>
+          </span>
+        )}
+        <Button
+          loading={pending === "acceptTerms"}
+          disabled={!!pending}
+          onClick={() => run("acceptTerms")}
+        >
+          {t("examShare.accept")}
+        </Button>
+        <Button
+          variant="subtle"
+          color="muted"
+          loading={pending === "decline"}
+          disabled={!!pending}
+          onClick={() => run("decline")}
+        >
+          {t("examShare.decline")}
+        </Button>
       </EmptyState>
     );
   // Only signing in shows here: a refusal that just ended is not one.
@@ -76,23 +75,22 @@ export function AccountGate({
         connecting ? "examShare.connectingHint" : "examShare.connectHint",
       )}
     >
-      <Stack gap="space5" align="center">
-        <Button loading={connecting} onClick={() => run("connect")}>
-          {t("examShare.connect")}
+      <Button loading={connecting} onClick={() => run("connect")}>
+        {t("examShare.connect")}
+      </Button>
+      {connecting && (
+        <Button
+          variant="subtle"
+          color="muted"
+          onClick={() =>
+            void desktopBridge
+              ?.examShare?.({ kind: "cancelConnect" })
+              .catch((failure) => notify.error(failure))
+          }
+        >
+          {t("common.cancel")}
         </Button>
-        {connecting && (
-          <Button
-            variant="subtle"
-            onClick={() =>
-              void desktopBridge
-                ?.examShare?.({ kind: "cancelConnect" })
-                .catch((failure) => notify.error(failure))
-            }
-          >
-            {t("common.cancel")}
-          </Button>
-        )}
-      </Stack>
+      )}
     </EmptyState>
   );
 }

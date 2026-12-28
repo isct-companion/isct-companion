@@ -1,485 +1,97 @@
-.scroll {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-}
-.myExamDetails {
-  height: 100%;
-  overflow: auto;
-  > :not([data-title-row]) {
-    margin: var(--space-card) var(--space-10);
-  }
-}
-.myExamHeader > small {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  color: var(--muted);
-  font-size: calc(var(--type-note-size) * var(--text));
-}
-.myExamDetails [data-exam-editor] {
-  max-width: 560px;
-}
-.myExamDetails.entering {
-  animation: global(paneEnter) var(--motion-duration-slow)
-    var(--motion-easing-emphasized);
-}
 /* Exams: one window-fitted page, a list on the left and the exam or its
-   paper on the right; only the inner `.scroll` areas scroll. */
-.pastExams {
-  min-height: 0;
-}
-.examAccount {
-  max-width: 260px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.examPane {
-  height: 100%;
-  min-width: 0;
-  min-height: 0;
+   paper on the right. Each column runs up to the window's top row and only
+   its body scrolls. */
+.column {
   display: flex;
   flex-direction: column;
-  gap: var(--space-5);
-  padding: var(--space-5);
-  /* The reader fills the pane and scrolls inside; left at its content height
-   it would grow past the pane and nothing could scroll. */
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  /* The reader fills the column and scrolls inside; left at its content
+     height it would grow past it and nothing could scroll. */
   > [data-reader-pane] {
     flex: 1;
     min-height: 0;
   }
 }
-.examList {
-  list-style: none;
-  padding: 0;
-  margin: 0;
-}
-.examRow {
+/* The quarter and the search stay put over the scrolling list. */
+.list {
+  flex: 1;
+  min-height: 0;
   display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  border-radius: var(--radius-control);
-  > .examRowMain {
-    flex: 1;
-    min-width: 0;
-    display: grid;
-    gap: var(--space-1);
-    padding: var(--space-3) var(--space-5);
-    border: 0;
-    border-radius: inherit;
-    background: transparent;
-    color: var(--ink);
-    text-align: start;
-    cursor: default;
-    transition: background var(--motion-duration-fast)
-      var(--motion-easing-standard);
-    &:not(:disabled):hover {
-      background: var(--surface-2);
-    }
-  }
-  &[aria-current] > .examRowMain {
-    background: var(--accent-soft);
-  }
-  > .examRowMain:disabled {
-    color: var(--muted);
-  }
-  > .examRowMain[aria-busy] {
-    opacity: 0.6;
-  }
-  strong {
+  flex-direction: column;
+  gap: var(--space-5);
+  padding: var(--space-5);
+}
+.myExamDetails {
+  height: 100%;
+  /* Hidden under an open paper, not unmounted. */
+  &:not([hidden]) {
     display: flex;
-    align-items: center;
-    gap: var(--space-3);
-    min-width: 0;
-    font-weight: 600;
-    font-size: calc(var(--type-row-size) * var(--text));
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    flex-direction: column;
   }
-  small {
-    color: var(--muted);
-    font-size: calc(var(--type-note-size) * var(--text));
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+  &.entering {
+    animation: global(paneEnter) var(--motion-duration-slow)
+      var(--motion-easing-emphasized);
   }
 }
 /* Row tools appear with the row, so a long list stays quiet. */
-.examRowTool {
+.rowTool {
   opacity: 0;
 }
-.examRow:is(:hover, :focus-within, [aria-current]) .examRowTool {
+.row:is(:hover, :focus-within, :has([aria-current])) .rowTool {
   opacity: 1;
-}
-.examListHeading {
-  margin: var(--space-5) var(--space-5) var(--space-2);
-  color: var(--muted);
-  font-size: calc(var(--type-note-size) * var(--text));
-  font-weight: 600;
-}
-.examList + .examListHeading,
-section + section > .examListHeading {
-  margin-top: var(--space-8);
-}
-.examMore {
-  margin: var(--space-4) auto;
-  display: flex;
 }
 /* Each subject is an expansion panel; its sittings sit inside, indented,
    each a row with a file icon and a button per document. */
-.examPanel h3 {
-  margin: 0;
-}
-.examPanelTrigger {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
-  padding: var(--space-4) var(--space-5);
+.subject {
   border: 0;
+}
+.subjectControl {
   border-radius: var(--radius-control);
-  background: transparent;
-  color: var(--ink);
-  text-align: start;
-  cursor: default;
-  transition: background var(--motion-duration-fast)
-    var(--motion-easing-standard);
-  > span {
-    flex: 1;
-    min-width: 0;
-    display: grid;
-    gap: var(--space-1);
-  }
-  strong {
-    font-weight: 600;
-    font-size: calc(var(--type-row-size) * var(--text));
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  small {
-    color: var(--muted);
-    font-size: calc(var(--type-note-size) * var(--text));
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  > svg {
-    flex: none;
-    color: var(--muted);
-    transition: transform var(--motion-duration-base)
-      var(--motion-easing-standard);
-  }
-  &:not(:disabled):hover {
-    background: var(--surface-2);
-  }
+  &:not(:disabled):hover,
   &[aria-expanded="true"] {
     background: var(--surface-2);
-    > svg {
-      transform: rotate(180deg);
-    }
-  }
-  &:disabled {
-    opacity: 0.55;
   }
 }
-.examPanelContent {
-  > * {
-    margin-inline-start: var(--space-7);
-  }
+.subjectLabel {
+  padding-block: var(--space-4);
 }
-.examPanelActions {
-  margin: var(--space-2) 0 var(--space-5) var(--space-5);
-}
-/* Picked files as removable chips, the picker button after them. */
-.examUploadFile {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-3);
-  max-width: 100%;
-  padding: var(--space-1) var(--space-2) var(--space-1) var(--space-5);
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  font-size: calc(var(--type-note-size) * var(--text));
-  > span {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  small {
-    color: var(--muted);
-    font-variant-numeric: tabular-nums;
-  }
-}
-/* The files are an ordered list: their order is the PDF's page order. */
-ol.examUploadFiles {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-.examUploadFile > small:first-child {
-  font-weight: 600;
-}
-.examUploadSearch {
-  margin-top: var(--space-3);
-}
-.examUploadTeacher {
-  margin-top: var(--space-3);
-  flex-wrap: nowrap;
-  > :global(.mantine-InputWrapper-root) {
-    flex: 1;
-    min-width: 0;
-  }
-}
-.examUploadAdd {
-  align-self: flex-start;
-  margin-top: var(--space-2);
-}
-/* An upload's phase, its bar and a way to stop it; on the page it sits
-   under the header, in the dialog above the buttons. */
-.examUploadStatus {
-  display: flex;
-  align-items: center;
-  gap: var(--space-5);
+.subjectChevron {
+  margin-inline: var(--space-5) var(--space-4);
   color: var(--muted);
-  font-size: calc(var(--type-note-size) * var(--text));
 }
-.examUploadBar {
-  flex: 1;
-  max-width: 320px;
+.subjectPapers {
+  padding: 0 0 0 var(--space-7);
 }
-.examSets {
-  list-style: none;
-  margin: var(--space-2) 0;
-  padding: 0 0 0 var(--space-2);
+.sets {
+  margin-block: var(--space-2);
+  padding-inline-start: var(--space-2);
   border-inline-start: 2px solid var(--line);
 }
-/* The sitting keeps at least 12rem; when its documents do not fit beside it
-   they move to their own row instead of squeezing the title (CJK text can
-   break between any two glyphs). */
-.examSet {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0 var(--space-4);
-  padding-inline-end: var(--space-3);
+.set {
+  padding: var(--space-2) var(--space-4);
   border-radius: var(--radius-control);
-  transition: background var(--motion-duration-fast)
-    var(--motion-easing-standard);
   &[aria-current] {
-    background: var(--accent-soft);
+    background: var(--surface-3);
   }
 }
-.examSetMain {
-  flex: 1 1 12rem;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
-  padding: var(--space-3) var(--space-4);
-  border: 0;
-  background: transparent;
-  color: var(--ink);
-  text-align: start;
-  > svg {
-    flex: none;
-    color: var(--accent);
-  }
-}
-.examSetYear {
-  flex: none;
-  font-size: calc(var(--type-row-size) * var(--text));
+/* A picked file, drawn as the pills of the fields under it: Mantine's own
+   takes no buttons but its remove button, and a page also moves. */
+.uploadFile {
+  max-width: 100%;
+  padding-inline: var(--space-4) var(--space-1);
+  border-radius: var(--radius-chip);
+  background: var(--surface-3);
+  font-size: calc(var(--type-note-size) * var(--text));
   font-variant-numeric: tabular-nums;
 }
-.examSetText {
-  min-width: 0;
-  display: grid;
-  gap: 1px;
-  strong {
-    font-weight: 600;
-    font-size: calc(var(--type-row-size) * var(--text));
-  }
-  small {
-    color: var(--muted);
-    font-size: calc(var(--type-note-size) * var(--text));
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-}
-.examSetRoles {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: var(--space-2);
-  margin-inline-start: auto;
-  padding-block: var(--space-1);
-}
-/* The documents are the buttons: a bordered pill that tints on hover,
-   spins while its file loads and stays outlined while it is open. */
-.examOpening {
-  flex: 1;
-  display: grid;
-  place-content: center;
-  justify-items: center;
-  gap: var(--space-5);
-  color: var(--muted);
-}
-.examQuiet {
-  margin: var(--space-4) var(--space-5);
-  color: var(--muted);
-  font-size: calc(var(--type-note-size) * var(--text));
-}
-/* The header says whose service this is and opens the same page there. */
-.examPartner {
-  color: var(--muted);
-  font-size: calc(var(--type-note-size) * var(--text));
-  white-space: nowrap;
-}
-.examSiteLink {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-2) var(--space-5);
-  border-radius: var(--radius-control);
-  color: var(--accent);
-  font-size: calc(var(--type-note-size) * var(--text));
-  text-decoration: none;
-  white-space: nowrap;
-  &:hover {
-    background: var(--accent-soft);
-  }
-}
-/* The page's name keeps its room: in a narrow column the site link folds
-   to its globe (its name stays as the link's label and tooltip). */
-.examTitleRow {
-  container: examTitle / inline-size;
-  > h1 {
-    flex: 0 0 auto;
-  }
-}
-@container examTitle (max-width: 420px) {
-  .examSiteLink > span {
-    display: none;
-  }
-}
-/* A request in the right pane: what is wanted, then what to do. */
-.examRequest {
-  display: grid;
-  align-content: start;
-  gap: var(--space-5);
-  max-width: 640px;
-  padding: var(--space-10) var(--space-11);
-  > header {
-    display: grid;
-    justify-items: start;
-    gap: var(--space-2);
-    small {
-      color: var(--muted);
-      font-size: calc(var(--type-note-size) * var(--text));
-    }
-  }
-  h2 {
-    margin: 0;
-    font-size: calc(var(--type-title-size) * var(--text));
-    font-weight: 600;
-  }
-}
-.examRequestFacts {
-  margin: 0;
-  color: var(--muted);
-}
-.examRequestText {
-  margin: var(--space-2) 0 0;
+/* What a request asks for, in the person's own words and lines. */
+.requestText {
   padding: var(--space-6) var(--space-7);
   border-radius: var(--radius-control);
-  background: var(--surface);
+  background: var(--surface-2);
   line-height: 1.7;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-}
-/* Each column runs up to the window's top row (ExamList Workspace): the
-   list's carries the page title, then its tabs, the list and, at its foot,
-   the partner's site and the account. */
-.examColumn {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  min-width: 0;
-  min-height: 0;
-  > .examPane {
-    flex: 1;
-    height: auto;
-  }
-}
-/* The quarter and the search stay put over the scrolling list. */
-.examFilters {
-  /* The class twice: over the shared filters' own margins whichever file
-     loads last. */
-  &.examFilters > * {
-    margin: 0;
-  }
-}
-/* Back from a list the foot led to. */
-.examBack {
-  align-self: flex-start;
-  margin: var(--space-3) var(--space-5) 0;
-}
-/* An exam's past papers fold out under its row: how many there are, on the
-   row's last line and above the button that fills the row. */
-.examPapersToggle {
-  position: relative;
-  z-index: 1;
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--accent);
-  font-size: calc(var(--type-block-size) * var(--text));
-  font-variant-numeric: tabular-nums;
-  cursor: default;
-  &[data-empty] {
-    color: var(--muted);
-  }
-  &:hover {
-    text-decoration: underline;
-  }
-  > svg {
-    transition: transform var(--motion-duration-fast)
-      var(--motion-easing-standard);
-  }
-  &[aria-expanded="true"] > svg {
-    transform: rotate(90deg);
-  }
-}
-.examPlaces {
-  flex-basis: 100%;
-  display: flex;
-  gap: var(--space-2);
-}
-.examFooter {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2) var(--space-4);
-  padding: var(--space-3) var(--space-5);
-  border-top: 1px solid var(--line);
-  color: var(--muted);
-  font-size: calc(var(--type-note-size) * var(--text));
-  .examAccount {
-    margin-left: auto;
-  }
-}
-/* The reader brings its own title row; with nothing open the column keeps
-   the row's height clear so the empty state sits on the plane. */
-.examReaderColumn > .examDetail {
-  padding: 0;
-  &:not(:has([data-reader-pane])) {
-    padding-top: var(--titlebar);
-  }
 }

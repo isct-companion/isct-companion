@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { t } from "../../i18n";
 import { trackNativeModals, useSurfaceBlocked } from "../ui/modal-state";
-import { Button, CloseButton } from "@mantine/core";
+import { Button, CloseButton, Group, Paper } from "@mantine/core";
 import {
   closeNotice,
   useNotices,
@@ -45,7 +45,10 @@ function NoticeToast({
   }, [notice, paused, blocked]);
   if (blocked) return null;
   return (
-    <div
+    <Paper
+      withBorder
+      shadow="md"
+      radius="lg"
       className={styles.toast}
       data-tone={notice.tone}
       onPointerEnter={() => setPaused(true)}
@@ -56,24 +59,26 @@ function NoticeToast({
         if (event.key === "Escape") closeNotice(notice);
       }}
     >
-      <span>{notice.message}</span>
-      {notice.action && (
-        <Button
-          size="compact-xs"
-          variant="light"
-          color={notice.tone === "error" ? "danger" : undefined}
-          onClick={() => {
-            if (closeNotice(notice)) notice.action?.run();
-          }}
-        >
-          {notice.action.label}
-        </Button>
-      )}
-      <CloseButton
-        aria-label={t("common.close")}
-        onClick={() => closeNotice(notice)}
-      />
-    </div>
+      <Group justify="space-between" gap="space6" wrap="nowrap">
+        <span>{notice.message}</span>
+        {notice.action && (
+          <Button
+            size="compact-xs"
+            variant="light"
+            color={notice.tone === "error" ? "danger" : undefined}
+            onClick={() => {
+              if (closeNotice(notice)) notice.action?.run();
+            }}
+          >
+            {notice.action.label}
+          </Button>
+        )}
+        <CloseButton
+          aria-label={t("common.close")}
+          onClick={() => closeNotice(notice)}
+        />
+      </Group>
+    </Paper>
   );
 }
 

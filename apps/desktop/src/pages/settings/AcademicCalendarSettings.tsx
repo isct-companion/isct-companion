@@ -11,7 +11,7 @@ import { useSync } from "../../stores/sync";
 import { labelText } from "../../features/sync/sync-text";
 import { notify as appNotify } from "../../stores/notifications";
 import { confirmAction } from "../../components/confirm";
-import { Fragment, useEffect, useRef, useState, type FormEvent } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { t, type MessageKey } from "../../i18n";
 import type {
   AcademicProfile,
@@ -28,19 +28,20 @@ import {
 import type { WorkspaceIntent } from "../../lib/workspace-intents";
 import {
   Button,
+  DataList,
   EmptyState,
+  NavLink,
   Select,
-  TextInput,
-  UnstyledButton,
-  Paper,
+  SimpleGrid,
   Stack,
+  Text,
+  TextInput,
 } from "@mantine/core";
-import { SettingsGroup, SettingsHeader, Status } from "../../components/forms";
+import { Notice } from "../../components/ui";
+import { InlineEditor, SettingsGroup, SettingsHeader } from "./parts";
 import { QuarterSettings } from "./QuarterSettings";
 import { useSubscriptionViews } from "./subscription-status";
-import clsx from "clsx";
 import styles from "./settings.module.scss";
-import forms from "../../components/forms.module.scss";
 
 type Draft = Pick<
   CalendarException,
@@ -138,7 +139,12 @@ export function AcademicCalendarSettings({
   const busy = state.kind === "checking";
   const checkNow = () => refresh({ kind: "references" });
   const checkButton = refreshReferences && year === followedYear && (
-    <Button variant="subtle" disabled={busy} onClick={checkNow}>
+    <Button
+      variant="subtle"
+      size="compact-xs"
+      disabled={busy}
+      onClick={checkNow}
+    >
       {busy
         ? t("settings.academicCalendar.checking")
         : t("settings.academicCalendar.checkNow")}
@@ -148,30 +154,31 @@ export function AcademicCalendarSettings({
   const status =
     year !== followedYear ? (
       !view.published && (
-        <Status tone="idle">
+        <Notice tone="neutral" mb="space6">
           {t("settings.academicCalendar.noOfficialCalendarSavedFor", { year })}
-        </Status>
+        </Notice>
       )
     ) : state.kind === "failed" ? (
-      <Status tone="error" action={checkButton}>
+      <Notice tone="danger" role="status" mb="space6" action={checkButton}>
         {t("settings.academicCalendar.couldNotUpdateTheOfficial")}{" "}
-        <small>{labelText(state.failure.reason)}</small>
-      </Status>
+        <Text component="span" size="xs" c="muted">
+          {labelText(state.failure.reason)}
+        </Text>
+      </Notice>
     ) : (
       !view.published &&
       state.kind !== "off" && (
-        <Status tone="warn" action={checkButton}>
+        <Notice tone="warn" role="status" mb="space6" action={checkButton}>
           {state.kind === "current"
             ? t("settings.academicCalendar.theOfficialCalendarForYear", {
                 year,
               })
             : t("settings.academicCalendar.theOfficialCalendarHasNot")}
-        </Status>
+        </Notice>
       )
     );
 
-  const save = async (event: FormEvent) => {
-    event.preventDefault();
+  const save = async () => {
     if (readOnly || !editing) return;
     const { draft } = editing;
     // The calendar editor has always rejected years below 0100.
@@ -246,44 +253,50 @@ export function AcademicCalendarSettings({
   const editingException = editing?.row
     ? view.days.find((day) => day.exception?.id === editing.row?.id)
     : undefined;
+  const change = (draft: Partial<Draft>) =>
+    editing &&
+    setEditing({ ...editing, draft: { ...editing.draft, ...draft } });
+  const revertsChange = editingException?.origin === "changed";
   const editor = editing && !readOnly && (
-    <Paper
-      component="form"
-      withBorder
-      className={styles.calendarEditor}
-      onSubmit={save}
+    <InlineEditor
+      onSubmit={() => void save()}
+      onCancel={() => setEditing(null)}
+      secondary={
+        editing.row &&
+        editingException && (
+          <Button
+            variant="subtle"
+            color={revertsChange ? undefined : "danger"}
+            mr="auto"
+            onClick={() => void remove(editing.row!, revertsChange)}
+          >
+            {revertsChange
+              ? t("settings.academicCalendar.useOfficial")
+              : t("common.delete")}
+          </Button>
+        )
+      }
     >
-      <label>
-        {t("common.date")}
+      <SimpleGrid cols={2} spacing="space6" verticalSpacing="space5">
         <TextInput
+          label={t("common.date")}
           required
           type="date"
           disabled={editing.fixedDate}
           value={editing.draft.date}
-          onChange={(event) =>
-            setEditing({
-              ...editing,
-              draft: { ...editing.draft, date: event.target.value },
-            })
-          }
+          onChange={(event) => change({ date: event.target.value })}
         />
-      </label>
-      <label>
-        {t("settings.academicCalendar.whatHappens")}
         <Select
+          label={t("settings.academicCalendar.whatHappens")}
           value={editing.draft.type}
           onChange={(value) => {
             const type = value as Draft["type"];
-            setEditing({
-              ...editing,
-              draft: {
-                ...editing.draft,
-                type,
-                replacementDay:
-                  type === "replacement"
-                    ? editing.draft.replacementDay || 1
-                    : undefined,
-              },
+            change({
+              type,
+              replacementDay:
+                type === "replacement"
+                  ? editing.draft.replacementDay || 1
+                  : undefined,
             });
           }}
           data={[
@@ -298,61 +311,26 @@ export function AcademicCalendarSettings({
             { value: "break", label: t("settings.academicCalendar.break") },
           ]}
         />
-      </label>
-      {editing.draft.type === "replacement" && (
-        <label>
-          {t("settings.academicCalendar.useTheTimetableOf")}
+        {editing.draft.type === "replacement" && (
           <Select
+            label={t("settings.academicCalendar.useTheTimetableOf")}
             value={String(editing.draft.replacementDay ?? "")}
-            onChange={(value) =>
-              setEditing({
-                ...editing,
-                draft: {
-                  ...editing.draft,
-                  replacementDay: Number(value),
-                },
-              })
-            }
+            onChange={(value) => change({ replacementDay: Number(value) })}
             data={[1, 2, 3, 4, 5, 6].map((day) => ({
               value: String(day),
               label: weekdayName(day, locale),
             }))}
           />
-        </label>
-      )}
-      <label className={forms.wide}>
-        {t("settings.academicCalendar.name")}
-        <TextInput
-          required
-          value={editing.draft.label}
-          placeholder={t("settings.academicCalendar.exampleName")}
-          onChange={(event) =>
-            setEditing({
-              ...editing,
-              draft: { ...editing.draft, label: event.target.value },
-            })
-          }
-        />
-      </label>
-      <div className={clsx(forms.actions, forms.end, forms.wide)}>
-        {editing.row && editingException && (
-          <Button
-            variant="subtle"
-            onClick={() =>
-              void remove(editing.row!, editingException.origin === "changed")
-            }
-          >
-            {editingException.origin === "changed"
-              ? t("settings.academicCalendar.useOfficial")
-              : t("common.delete")}
-          </Button>
         )}
-        <Button variant="light" onClick={() => setEditing(null)}>
-          {t("common.cancel")}
-        </Button>
-        <Button type="submit">{t("common.save")}</Button>
-      </div>
-    </Paper>
+      </SimpleGrid>
+      <TextInput
+        label={t("settings.academicCalendar.name")}
+        required
+        value={editing.draft.label}
+        placeholder={t("settings.academicCalendar.exampleName")}
+        onChange={(event) => change({ label: event.target.value })}
+      />
+    </InlineEditor>
   );
 
   const today = tokyoDate(new Date(now));
@@ -398,6 +376,7 @@ export function AcademicCalendarSettings({
         locale={locale}
       />
       <SettingsGroup
+        id="days"
         title="settings.academicCalendar.classDays"
         footer={
           readOnly
@@ -406,18 +385,17 @@ export function AcademicCalendarSettings({
         }
       >
         {!readOnly && (
-          <div className={clsx(forms.actions, styles.calendarAdd)}>
-            <Button
-              variant="subtle"
-              disabled={editing !== null && !editing.row && !editing.fixedDate}
-              onClick={() => setEditing({ draft: { ...blank } })}
-            >
-              ＋ {t("settings.academicCalendar.addADay")}
-            </Button>
-          </div>
+          <Button
+            variant="subtle"
+            mb="space2"
+            disabled={editing !== null && !editing.row && !editing.fixedDate}
+            onClick={() => setEditing({ draft: { ...blank } })}
+          >
+            ＋ {t("settings.academicCalendar.addADay")}
+          </Button>
         )}
         {editing !== null && !editing.row && !editing.fixedDate && editor}
-        <Stack data-setting="days" gap={0}>
+        <Stack gap={0}>
           {view.days.length === 0 && (
             <EmptyState
               size="sm"
@@ -428,7 +406,8 @@ export function AcademicCalendarSettings({
           {past.length > 0 && (
             <Button
               variant="subtle"
-              className={styles.calendarPast}
+              mr="auto"
+              mb="space2"
               onClick={() => setShowPast((value) => !value)}
             >
               {showPast
@@ -439,44 +418,36 @@ export function AcademicCalendarSettings({
           {days.map((day) => {
             const open = editingKey(day);
             const note = ORIGIN_NOTE[day.origin];
-            const content = (
-              <>
-                <time dateTime={day.date}>
+            const row = {
+              leftSection: (
+                <time className={styles.calendarDate} dateTime={day.date}>
                   {formatDay(day.date, locale, { weekday: "short" })}
                 </time>
-                <span>
-                  <b>{day.label}</b>
-                  <small>
-                    {[
-                      describe(day, locale),
-                      note && t(note),
-                      day.official &&
-                        t("settings.academicCalendar.officialLabel", {
-                          label: day.official.label,
-                        }),
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </small>
-                </span>
-              </>
-            );
+              ),
+              label: day.label,
+              description: [
+                describe(day, locale),
+                note && t(note),
+                day.official &&
+                  t("settings.academicCalendar.officialLabel", {
+                    label: day.official.label,
+                  }),
+              ]
+                .filter(Boolean)
+                .join(" · "),
+            };
             return (
               <Fragment key={day.date}>
                 {readOnly ? (
-                  <div className={styles.calendarDay}>{content}</div>
+                  <NavLink component="div" {...row} />
                 ) : (
-                  <UnstyledButton
-                    className={clsx(
-                      styles.calendarDay,
-                      styles.calendarDayButton,
-                      open && styles.open,
-                    )}
+                  <NavLink
+                    component="button"
+                    {...row}
+                    active={open}
                     aria-expanded={open}
                     onClick={() => (open ? setEditing(null) : beginEdit(day))}
-                  >
-                    {content}
-                  </UnstyledButton>
+                  />
                 )}
                 {open && editor}
               </Fragment>
@@ -484,31 +455,31 @@ export function AcademicCalendarSettings({
           })}
         </Stack>
       </SettingsGroup>
-      <SettingsGroup title="today.importantDates">
-        <Stack data-setting="important-dates" gap={0}>
-          {view.importantDates.length === 0 ? (
-            <EmptyState
-              size="sm"
-              icon={<CalendarDays />}
-              description={t(
-                "settings.academicCalendar.noImportantDatesForThis",
-              )}
-            />
-          ) : (
-            view.importantDates.map((row) => (
-              <div className={styles.calendarDay} key={row.id}>
-                <time dateTime={row.startDate}>
-                  {formatDay(row.startDate, locale)}
-                  {row.endDate !== row.startDate &&
-                    ` – ${formatDay(row.endDate, locale)}`}
-                </time>
-                <span>
-                  <b>{row.label || row.category}</b>
-                </span>
-              </div>
-            ))
-          )}
-        </Stack>
+      <SettingsGroup id="important-dates" title="today.importantDates">
+        {view.importantDates.length === 0 ? (
+          <EmptyState
+            size="sm"
+            icon={<CalendarDays />}
+            description={t("settings.academicCalendar.noImportantDatesForThis")}
+          />
+        ) : (
+          <DataList>
+            {view.importantDates.map((row) => (
+              <DataList.Item key={row.id}>
+                <DataList.ItemLabel>
+                  <time dateTime={row.startDate}>
+                    {formatDay(row.startDate, locale)}
+                    {row.endDate !== row.startDate &&
+                      ` – ${formatDay(row.endDate, locale)}`}
+                  </time>
+                </DataList.ItemLabel>
+                <DataList.ItemValue>
+                  {row.label || row.category}
+                </DataList.ItemValue>
+              </DataList.Item>
+            ))}
+          </DataList>
+        )}
       </SettingsGroup>
     </>
   );

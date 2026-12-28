@@ -22,7 +22,6 @@ import { useOpenHint } from "../../hooks/use-open-hint";
 import type { useCoursePlanningTerm } from "./use-course-planning-term";
 import { useRecords, type ShellRecords } from "../../api/records";
 import type { SyncView } from "../../generated/persistence";
-import styles from "./courses.module.scss";
 
 const KYOMU_REGISTRATION =
   "https://kyomu0.gakumu.titech.ac.jp/Titech/Student/%E7%A7%91%E7%9B%AE%E7%94%B3%E5%91%8A/PID1_0.aspx";
@@ -233,173 +232,167 @@ export function CoursePlanningPage({
     }
     openWeb(KYOMU_REGISTRATION);
   };
-  const timetablePage = (
-    <div className={styles.quarterPage}>
-      {" "}
-      <Courses
-        side={
-          <CourseFinder
-            key={finderSession}
-            enabled={finderActive}
-            activate={activateFinder}
-            year={Number(courseTerm.slice(0, 4))}
-            term={courseTerm}
-            close={closeFinder}
-            roster={{
-              summary: `${t("courses.finder.countCourses", { count: finderTermCourses.length })} · ${t(
-                // The school counts only what is registered with it, which
-                // the courses listed can exceed.
-                workspaceView.declaredCredits === termCredits
-                  ? "courses.registeredCredits"
-                  : "courses.creditTotal",
-                { count: termCredits },
-              )}`,
-              tools: (
-                <AcademicSummary
-                  summaries={data.gpaSummary}
-                  termCredits={termCredits}
-                  availability={pageAvailability?.["kyomu:gpa"]}
-                  progress={kyomuProgress}
-                  refresh={canSync ? refreshKyomu : undefined}
-                  openOfficial={() => openWeb(KYOMU_GPA)}
-                />
-              ),
-              body: (
-                <QuarterRoster
-                  courses={finderTermCourses}
-                  enrolledIds={workspaceView.enrolledCourseIds}
-                  conflicts={conflicts}
-                  open={openCoursePanel}
-                  register={
-                    desktopBridge?.setKyomuGuide && !readOnly
-                      ? () => void openRegistration(courseTerm)
-                      : undefined
-                  }
-                />
-              ),
-            }}
-            finder={finder}
-            openCourse={(row) => {
-              setPanelCourseId(null);
-              setOfferingPanel(row);
-            }}
-            activeId={offeringPanel?.course.id}
+  return (
+    <Courses
+      side={
+        <CourseFinder
+          key={finderSession}
+          enabled={finderActive}
+          activate={activateFinder}
+          year={Number(courseTerm.slice(0, 4))}
+          term={courseTerm}
+          close={closeFinder}
+          roster={{
+            summary: `${t("courses.finder.countCourses", { count: finderTermCourses.length })} · ${t(
+              // The school counts only what is registered with it, which
+              // the courses listed can exceed.
+              workspaceView.declaredCredits === termCredits
+                ? "courses.registeredCredits"
+                : "courses.creditTotal",
+              { count: termCredits },
+            )}`,
+            tools: (
+              <AcademicSummary
+                summaries={data.gpaSummary}
+                termCredits={termCredits}
+                availability={pageAvailability?.["kyomu:gpa"]}
+                progress={kyomuProgress}
+                refresh={canSync ? refreshKyomu : undefined}
+                openOfficial={() => openWeb(KYOMU_GPA)}
+              />
+            ),
+            body: (
+              <QuarterRoster
+                courses={finderTermCourses}
+                enrolledIds={workspaceView.enrolledCourseIds}
+                conflicts={conflicts}
+                open={openCoursePanel}
+                register={
+                  desktopBridge?.setKyomuGuide && !readOnly
+                    ? () => void openRegistration(courseTerm)
+                    : undefined
+                }
+              />
+            ),
+          }}
+          finder={finder}
+          openCourse={(row) => {
+            setPanelCourseId(null);
+            setOfferingPanel(row);
+          }}
+          activeId={offeringPanel?.course.id}
+          readOnly={readOnly}
+          add={addFinderCourses}
+          undo={(rows) =>
+            academicIntentOrThrow({
+              kind: "undoCatalogCourses",
+              offeringIds: rows.map((row) => row.id),
+            })
+          }
+          manual={
+            readOnly
+              ? undefined
+              : () => courseEditors.editCourse({ term: courseTerm })
+          }
+        />
+      }
+      leftPanel={
+        shownOffering && (
+          <OfferingPanel
+            key={shownOffering.course.id}
+            course={shownOffering.course}
+            placed={finder.placedOfferingIds.has(shownOffering.course.id)}
+            clashes={shownOffering.clashes}
             readOnly={readOnly}
-            add={addFinderCourses}
-            undo={(rows) =>
-              academicIntentOrThrow({
-                kind: "undoCatalogCourses",
-                offeringIds: rows.map((row) => row.id),
+            close={() => setOfferingPanel(null)}
+            add={() => {
+              void addFinderCourses([shownOffering.course]).catch(notify.error);
+            }}
+          />
+        )
+      }
+      panel={
+        panelCourse && (
+          <CoursePanel
+            key={panelCourse.id}
+            course={panelCourse}
+            readOnly={readOnly}
+            close={() => setPanelCourseId(null)}
+            timetable={panelPlacement?.timetable}
+            removePlan={planRemoval(panelCourse.id)}
+            showOnTimetable={(on) => void showOnTimetable(panelCourse, on)}
+            edit={() =>
+              courseEditors.editCourse({
+                course: panelCourse,
+                term: courseTerm,
               })
             }
-            manual={
-              readOnly
-                ? undefined
-                : () => courseEditors.editCourse({ term: courseTerm })
+            editIntensive={() => courseEditors.editIntensive(panelCourse.id)}
+            openWeb={(url) => openWeb(url)}
+            openPastExams={
+              openPastExams && (() => openPastExams(panelCourse.id))
             }
+            openLecture={() =>
+              openLecture(panelCourse.id, { term: panelCourse.termId })
+            }
+            conflicts={conflicts.filter(
+              (conflict) => conflict.courseId === panelCourse.id,
+            )}
+            conflictRemoval={planRemoval}
+            openCourse={(courseId) => setPanelCourseId(courseId)}
+            findOtherTimes={() => {
+              // Class groups share the code without the "-NN" class suffix.
+              const key =
+                panelCourse.code.replace(/-\d+$/, "") || panelCourse.title;
+              setPanelCourseId(null);
+              finder.replace([key]);
+              activateFinder();
+            }}
           />
+        )
+      }
+      currentTerm={currentTerm}
+      term={courseTerm}
+      overview={workspaceView}
+      cachedPlanning={cachedTimetable?.planning}
+      onSelectTerm={(term) => {
+        setPreviewTerm(term);
+        setActiveFinderSession(null);
+      }}
+      readOnly={readOnly}
+      mutate={async (intent) => {
+        if (intent.kind === "selectTerm") setActiveFinderSession(null);
+        try {
+          return await academicIntentOrThrow(intent);
+        } catch (error) {
+          if (intent.kind === "selectTerm")
+            setPreviewTerm((term) => (term === intent.termId ? null : term));
+          notify.error(error);
+          throw error;
         }
-        leftPanel={
-          shownOffering && (
-            <OfferingPanel
-              key={shownOffering.course.id}
-              course={shownOffering.course}
-              placed={finder.placedOfferingIds.has(shownOffering.course.id)}
-              clashes={shownOffering.clashes}
-              readOnly={readOnly}
-              close={() => setOfferingPanel(null)}
-              add={() => {
-                void addFinderCourses([shownOffering.course]).catch(
-                  notify.error,
-                );
-              }}
-            />
-          )
-        }
-        panel={
-          panelCourse && (
-            <CoursePanel
-              key={panelCourse.id}
-              course={panelCourse}
-              readOnly={readOnly}
-              close={() => setPanelCourseId(null)}
-              timetable={panelPlacement?.timetable}
-              removePlan={planRemoval(panelCourse.id)}
-              showOnTimetable={(on) => void showOnTimetable(panelCourse, on)}
-              edit={() =>
-                courseEditors.editCourse({
-                  course: panelCourse,
-                  term: courseTerm,
-                })
-              }
-              editIntensive={() => courseEditors.editIntensive(panelCourse.id)}
-              openWeb={(url) => openWeb(url)}
-              openPastExams={
-                openPastExams && (() => openPastExams(panelCourse.id))
-              }
-              openLecture={() =>
-                openLecture(panelCourse.id, { term: panelCourse.termId })
-              }
-              conflicts={conflicts.filter(
-                (conflict) => conflict.courseId === panelCourse.id,
-              )}
-              conflictRemoval={planRemoval}
-              openCourse={(courseId) => setPanelCourseId(courseId)}
-              findOtherTimes={() => {
-                // Class groups share the code without the "-NN" class suffix.
-                const key =
-                  panelCourse.code.replace(/-\d+$/, "") || panelCourse.title;
-                setPanelCourseId(null);
-                finder.replace([key]);
-                activateFinder();
-              }}
-            />
-          )
-        }
-        currentTerm={currentTerm}
-        term={courseTerm}
-        overview={workspaceView}
-        cachedPlanning={cachedTimetable?.planning}
-        onSelectTerm={(term) => {
-          setPreviewTerm(term);
-          setActiveFinderSession(null);
-        }}
-        readOnly={readOnly}
-        mutate={async (intent) => {
-          if (intent.kind === "selectTerm") setActiveFinderSession(null);
-          try {
-            return await academicIntentOrThrow(intent);
-          } catch (error) {
-            if (intent.kind === "selectTerm")
-              setPreviewTerm((term) => (term === intent.termId ? null : term));
-            notify.error(error);
-            throw error;
-          }
-        }}
-        open={openCoursePanel}
-        openEvent={(event, term, slot) =>
-          !readOnly && courseEditors.editEvent({ event, term, slot })
-        }
-        copyEvents={
-          readOnly
-            ? undefined
-            : (from, term) =>
-                copyEvents(from, term).then(
-                  () => notify.info(t("app.weeklyEventsCopied")),
-                  notify.error,
-                )
-        }
-        onSlot={toggleFinderSlot}
-        activeSlots={finderActive ? finder.slots : undefined}
-        onIntensive={(append) => pickFinderTime("集中", append)}
-        intensiveActive={finderActive && finder.keys.includes("集中")}
-        addTerm={() => courseEditors.addTerm(true)}
-        refreshSchedule={
-          canSync ? () => refresh({ kind: "timetable" }) : undefined
-        }
-        pullProgress={timetableProgress}
-      />
-    </div>
+      }}
+      open={openCoursePanel}
+      openEvent={(event, term, slot) =>
+        !readOnly && courseEditors.editEvent({ event, term, slot })
+      }
+      copyEvents={
+        readOnly
+          ? undefined
+          : (from, term) =>
+              copyEvents(from, term).then(
+                () => notify.info(t("app.weeklyEventsCopied")),
+                notify.error,
+              )
+      }
+      onSlot={toggleFinderSlot}
+      activeSlots={finderActive ? finder.slots : undefined}
+      onIntensive={(append) => pickFinderTime("集中", append)}
+      intensiveActive={finderActive && finder.keys.includes("集中")}
+      addTerm={() => courseEditors.addTerm(true)}
+      refreshSchedule={
+        canSync ? () => refresh({ kind: "timetable" }) : undefined
+      }
+      pullProgress={timetableProgress}
+    />
   );
-  return timetablePage;
 }

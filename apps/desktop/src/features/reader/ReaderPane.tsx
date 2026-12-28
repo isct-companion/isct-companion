@@ -3,8 +3,7 @@ import { createPortal } from "react-dom";
 import { t } from "../../i18n";
 import { TitleRow } from "../../components/TitleRow";
 import styles from "./reader.module.scss";
-import { CloseButton, Tooltip } from "@mantine/core";
-import clsx from "clsx";
+import { CloseButton, Group, Space, Text, Tooltip } from "@mantine/core";
 
 const ToolsHost = createContext<HTMLElement | null>(null);
 
@@ -29,17 +28,14 @@ export function ReaderPane({
   const [host, setHost] = useState<HTMLElement | null>(null);
   return (
     <section
-      className={clsx(styles.workspacePane, styles.lmsViewer)}
+      className={styles.lmsViewer}
       data-reader-pane
       aria-label={t("lms.openedContent")}
     >
-      <TitleRow
-        className={clsx(styles.workspaceToolPanel, styles.lmsReaderTools)}
-      >
+      <TitleRow>
         {titleStart}
-        <span className={styles.lmsReaderTitle} title={title}>
-          {siteName(title)}
-        </span>
+        <h2 title={title}>{siteName(title)}</h2>
+        <Space flex={1} />
         <Tooltip label={t("common.close")}>
           <CloseButton
             aria-label={`${t("common.close")} ${title}`}
@@ -49,9 +45,12 @@ export function ReaderPane({
       </TitleRow>
       {/* The document's own tools sit under the title row, which keeps only
           what the pane is and how to close it (as Codex's panes do). */}
-      <div className={clsx(styles.lmsReaderBar, styles.paneToolbar)}>
-        <div className={styles.lmsReaderToolSlot} ref={setHost} />
-      </div>
+      <Group
+        variant="bar"
+        justify="safe center"
+        className={styles.readerTools}
+        ref={setHost}
+      />
       <ToolsHost.Provider value={host}>
         <div className={styles.lmsViewerBody}>{children}</div>
       </ToolsHost.Provider>
@@ -59,8 +58,22 @@ export function ReaderPane({
   );
 }
 
-/** Standalone previews keep their own tools; embedded readers use the panel slot. */
+/** What a document adds to the pane's bar. Outside a pane it stands in
+ * place. */
 export function ReaderTools({ children }: { children: ReactNode }) {
   const host = useContext(ToolsHost);
   return host ? createPortal(children, host) : children;
 }
+
+/** The one line in a document's place, such as while it loads. */
+export const ReaderMessage = ({
+  role,
+  children,
+}: {
+  role?: "status";
+  children: ReactNode;
+}) => (
+  <Text size="sm" c="muted" ta="center" px="space9" py={40} role={role}>
+    {children}
+  </Text>
+);

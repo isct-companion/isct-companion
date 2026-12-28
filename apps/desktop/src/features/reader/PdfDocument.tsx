@@ -2,16 +2,17 @@ import { errorText } from "../../lib/error-text";
 import { Minus, Plus, Search } from "lucide-react";
 import {
   Button,
-  CloseButton,
+  Divider,
   NumberInput,
   PasswordInput,
   Select,
-  TextInput,
   Group,
   Stack,
+  Text,
 } from "@mantine/core";
 import { IconButton } from "../../components/ui";
-import { ReaderTools } from "./ReaderPane";
+import { FindBar } from "./FindBar";
+import { ReaderMessage, ReaderTools } from "./ReaderPane";
 import {
   useEffect,
   useLayoutEffect,
@@ -161,7 +162,9 @@ function PdfPage({
       data-pdf-page={number}
     >
       {error ? (
-        <p role="alert">{error}</p>
+        <Text size="sm" c="danger" p="space6" role="alert">
+          {error}
+        </Text>
       ) : (
         <>
           <div ref={paper} className={styles.lmsPdfPaper} />
@@ -543,128 +546,91 @@ export function PdfDocument({
   return (
     <div className={styles.lmsPdfReader}>
       <ReaderTools>
-        <div className={styles.lmsPdfHeader}>
-          <div
-            className={styles.lmsPdfControls}
-            role="toolbar"
-            aria-label={t("lms.pdfTools")}
-          >
-            <Group variant="tools" className={styles.lmsPdfPagination}>
-              <NumberInput
-                classNames={{ input: styles.lmsPdfPageInput }}
-                variant="unstyled"
-                hideControls
-                aria-label={t("lms.page")}
-                min={1}
-                max={pdf?.numPages || 1}
-                value={pageInput}
-                onChange={(value) => setPageInput(String(value))}
-                onBlur={goToPage}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") goToPage();
-                }}
-              />
-              <span>/ {pdf?.numPages || "—"}</span>
-            </Group>
-            <Group variant="tools">
-              <IconButton
-                variant="tool"
-                label={t("common.zoomOut")}
-                disabled={zoom <= 0.5}
-                onClick={() => zoomTo(zoom - 0.25)}
-              >
-                <Minus aria-hidden />
-              </IconButton>
-              <Select
-                w={104}
-                variant="unstyled"
-                aria-label={t("lms.zoom")}
-                value={String(zoom)}
-                onChange={(value) => zoomTo(Number(value))}
-                data={[...new Set([0.5, 0.75, 1, 1.25, 1.5, 2, 3, zoom])]
-                  .sort((a, b) => a - b)
-                  .map((value) => ({
-                    value: String(value),
-                    label:
-                      value === 1
-                        ? t("lms.fitWidth")
-                        : `${Math.round(value * 100)}%`,
-                  }))}
-              />
-              <IconButton
-                variant="tool"
-                label={t("common.zoomIn")}
-                disabled={zoom >= 3}
-                onClick={() => zoomTo(zoom + 0.25)}
-              >
-                <Plus aria-hidden />
-              </IconButton>
-            </Group>
+        <Group gap="space4" role="toolbar" aria-label={t("lms.pdfTools")}>
+          <Group variant="tools" className={styles.lmsPdfPagination}>
+            <NumberInput
+              classNames={{ input: styles.lmsPdfPageInput }}
+              variant="unstyled"
+              hideControls
+              aria-label={t("lms.page")}
+              min={1}
+              max={pdf?.numPages || 1}
+              value={pageInput}
+              onChange={(value) => setPageInput(String(value))}
+              onBlur={goToPage}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") goToPage();
+              }}
+            />
+            <Text component="span" size="sm">
+              / {pdf?.numPages || "—"}
+            </Text>
+          </Group>
+          <Group variant="tools">
             <IconButton
-              variant="round"
-              ref={searchToggle}
-              label={t("lms.findInDocument")}
-              aria-expanded={searchOpen}
-              onClick={() => setSearchOpen((value) => !value)}
+              variant="tool"
+              label={t("common.zoomOut")}
+              disabled={zoom <= 0.5}
+              onClick={() => zoomTo(zoom - 0.25)}
             >
-              <Search aria-hidden />
+              <Minus aria-hidden />
             </IconButton>
-          </div>
-          {fileToolbar}
-        </div>
+            <Select
+              w={104}
+              variant="unstyled"
+              aria-label={t("lms.zoom")}
+              value={String(zoom)}
+              onChange={(value) => zoomTo(Number(value))}
+              data={[...new Set([0.5, 0.75, 1, 1.25, 1.5, 2, 3, zoom])]
+                .sort((a, b) => a - b)
+                .map((value) => ({
+                  value: String(value),
+                  label:
+                    value === 1
+                      ? t("lms.fitWidth")
+                      : `${Math.round(value * 100)}%`,
+                }))}
+            />
+            <IconButton
+              variant="tool"
+              label={t("common.zoomIn")}
+              disabled={zoom >= 3}
+              onClick={() => zoomTo(zoom + 0.25)}
+            >
+              <Plus aria-hidden />
+            </IconButton>
+          </Group>
+          <IconButton
+            variant="round"
+            ref={searchToggle}
+            label={t("lms.findInDocument")}
+            aria-expanded={searchOpen}
+            onClick={() => setSearchOpen((value) => !value)}
+          >
+            <Search aria-hidden />
+          </IconButton>
+        </Group>
+        {fileToolbar && (
+          <>
+            <Divider orientation="vertical" />
+            {fileToolbar}
+          </>
+        )}
       </ReaderTools>
       {searchOpen && (
-        <form
-          className={styles.lmsPdfSearch}
-          role="search"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void find(1);
+        <FindBar
+          term={search}
+          status={finding ? t("lms.searching") : searchStatus}
+          disabled={finding || !pdf || !search.trim()}
+          onTerm={(term) => {
+            searchTask.current++;
+            setFinding(false);
+            setSearch(term);
+            setSearchStatus("");
           }}
-        >
-          <TextInput
-            className={styles.lmsPdfSearchInput}
-            variant="unstyled"
-            autoFocus
-            onKeyDown={(event) => {
-              if (event.key === "Escape") {
-                event.preventDefault();
-                closeSearch();
-              } else if (event.key === "Enter" && event.shiftKey) {
-                event.preventDefault();
-                void find(-1);
-              }
-            }}
-            aria-label={t("lms.findInDocument")}
-            placeholder={t("lms.findInDocument")}
-            value={search}
-            onChange={(e) => {
-              searchTask.current++;
-              setFinding(false);
-              setSearch(e.target.value);
-              setSearchStatus("");
-            }}
-          />
-          <span role="status">{searchStatus}</span>
-          <Button
-            variant="subtle"
-            disabled={finding || !pdf || !search.trim()}
-            onClick={() => void find(-1)}
-          >
-            {t("lms.findPrevious")}
-          </Button>
-          <Button
-            type="submit"
-            variant="subtle"
-            disabled={finding || !pdf || !search.trim()}
-          >
-            {t(finding ? "lms.searching" : "lms.findNext")}
-          </Button>
-          <CloseButton
-            aria-label={t("lms.closeSearch")}
-            onClick={closeSearch}
-          />
-        </form>
+          onFind={(step) => void find(step)}
+          onClose={closeSearch}
+        />
       )}
       <div className={styles.lmsPdfDocument} ref={host} aria-label={title}>
         <div
@@ -685,13 +651,17 @@ export function PdfDocument({
                 setPassword("");
               }}
             >
-              <p role={locked.wrong ? "alert" : undefined}>
+              <Text
+                size="sm"
+                c={locked.wrong ? "danger" : "muted"}
+                role={locked.wrong ? "alert" : undefined}
+              >
                 {t(
                   locked.wrong
                     ? "lms.pdfPasswordWrong"
                     : "lms.pdfNeedsPassword",
                 )}
-              </p>
+              </Text>
               <PasswordInput
                 value={password}
                 autoComplete="off"
@@ -705,7 +675,9 @@ export function PdfDocument({
               </Button>
             </Stack>
           ) : error ? (
-            <p role="alert">{error}</p>
+            <Text size="sm" c="danger" role="alert">
+              {error}
+            </Text>
           ) : pdf ? (
             Array.from({ length: pdf.numPages }, (_, i) => (
               <PdfPage
@@ -717,7 +689,7 @@ export function PdfDocument({
               />
             ))
           ) : (
-            <p role="status">{t("lms.loadingPDF")}</p>
+            <ReaderMessage role="status">{t("lms.loadingPDF")}</ReaderMessage>
           )}
         </div>
       </div>

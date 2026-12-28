@@ -4,21 +4,13 @@ import { desktopBridge } from "../../api/native";
 import { t } from "../../i18n";
 import type { StudyEnrollment, Workspace } from "../../lib/model";
 import { tokyoDate } from "../../lib/civil-date";
-import { Button, Select } from "@mantine/core";
-import {
-  LinkRow,
-  Row,
-  SettingsGroup,
-  SettingsHeader,
-  Toggle,
-} from "../../components/forms";
+import { Button, Select, Switch, Text } from "@mantine/core";
+import { LinkRow, Row, SettingsGroup, SettingsHeader } from "./parts";
 import { useScheduleQuery } from "../../api/core-query";
 import { finderQuery } from "../../api/finder-query";
 import { useViewQuery } from "../../api/view-query";
 import type { FinderDepartment } from "../../generated/persistence";
 import { useClock } from "../../hooks/use-clock";
-import clsx from "clsx";
-import styles from "./settings.module.scss";
 
 type DraftEnrollment = Omit<StudyEnrollment, "admittedTerm"> & {
   admittedTerm: StudyEnrollment["admittedTerm"] | "";
@@ -270,12 +262,9 @@ export function StudyProfileSettings({
           />
         </Row>
         {error && (
-          <p
-            className={clsx(styles.settingsNote, styles.studyProfileError)}
-            role="alert"
-          >
+          <Text size="sm" c="danger" role="alert" mt="space4">
             {error}
-          </p>
+          </Text>
         )}
       </SettingsGroup>
       <SettingsGroup>
@@ -286,11 +275,11 @@ export function StudyProfileSettings({
           title="settings.main.countQuizzesAsExams"
           hint={t("settings.main.quizzesAppearInUpcomingExams")}
         >
-          <Toggle
+          <Switch
             checked={data.settings.notifications.quizzes}
-            onChange={(value) =>
+            onChange={({ currentTarget: { checked } }) =>
               update((draft) => {
-                draft.settings.notifications.quizzes = value;
+                draft.settings.notifications.quizzes = checked;
                 return draft;
               })
             }

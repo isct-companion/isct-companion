@@ -4,11 +4,12 @@ import { QuarterSelect } from "../../features/courses/QuarterSelect";
 import { examConflictLabel } from "../../features/exams/ExamCards";
 import { useEntrance } from "../../hooks/use-entrance";
 import {
+  Accordion,
+  Button,
   Collapse,
   EmptyState,
   Stack,
   Text,
-  UnstyledButton,
 } from "@mantine/core";
 import {
   ErrorBanner,
@@ -38,7 +39,6 @@ import {
 } from "./exam-queries";
 // The list's rows and quarter are the ones Lectures draws.
 import { CourseRow } from "../../features/courses/CourseRow";
-import clsx from "clsx";
 import styles from "./exams-page.module.scss";
 
 export type ExamEntry = { key: string; term: TermId; request: number };
@@ -293,20 +293,10 @@ export function ExamIndex({
     if (opens) setLatest(rows.get(row)?.key);
     setManual((all) => ({ ...all, [row]: opens }));
   };
-  const folding = (row: string) => ({
-    "aria-expanded": openRows.includes(row),
-    "aria-controls": `papers-${row}`,
-    onClick: () => toggle(row),
-  });
   const content = (row: string) => {
     const item = rows.get(row);
-    if (!item) return null;
     return (
-      <Collapse
-        id={`papers-${row}`}
-        className={styles.examPanelContent}
-        expanded={openRows.includes(row)}
-      >
+      item && (
         <SubjectPapers
           state={papers(item.key)}
           call={call}
@@ -317,7 +307,7 @@ export function ExamIndex({
           choose={(code) => void chooseSubject(item.key, code)}
           openUpload={openUpload}
         />
-      </Collapse>
+      )
     );
   };
   const examItem = (exam: ExamView) => {
@@ -325,6 +315,8 @@ export function ExamIndex({
     const item = rows.get(row);
     const count = item && papers(item.key)?.page?.sets.length;
     const isSelected = exam.key === selected?.key;
+    const isOpened = openRows.includes(row);
+    const Glyph = isOpened ? ChevronDown : ChevronRight;
     const notes = [
       exam.kind === "quiz" && t("common.quiz"),
       exam.origin === "session"
@@ -361,63 +353,97 @@ export function ExamIndex({
           }
           color={exam.color}
           selected={isSelected}
-          trailing={
+          below={
             item && (
-              <UnstyledButton
-                className={styles.examPapersToggle}
-                {...folding(row)}
-                data-empty={count === 0 || undefined}
+              <Button
+                size="compact-xs"
+                variant="subtle"
+                color={count === 0 ? "muted" : "accent"}
+                leftSection={<Glyph size={14} aria-hidden />}
+                aria-expanded={isOpened}
+                px={0}
+                aria-controls={`papers-${row}`}
+                data-papers-toggle
+                onClick={() => toggle(row)}
               >
-                <ChevronRight size={12} aria-hidden />
                 {t("examShare.title")}
-                {count !== undefined && <span>{count}</span>}
-              </UnstyledButton>
+                {count !== undefined && (
+                  <Text component="span" inherit ml="space2" data-papers-count>
+                    {count}
+                  </Text>
+                )}
+              </Button>
             )
           }
           onOpen={() => choose(exam)}
         />
-        {content(row)}
+        <Collapse id={`papers-${row}`} expanded={isOpened} pl="space7">
+          {content(row)}
+        </Collapse>
       </div>
     );
   };
-  const subjectItem = (row: string, title: string, meta: string) => (
-    <div key={row} className={styles.examPanel}>
-      <h3>
-        <UnstyledButton
-          className={styles.examPanelTrigger}
-          disabled={!rows.has(row)}
-          {...folding(row)}
-        >
-          <span>
-            <strong>{title}</strong>
-            <small>{meta}</small>
-          </span>
-          <ChevronDown size={16} aria-hidden />
-        </UnstyledButton>
-      </h3>
-      {content(row)}
-    </div>
-  );
-  const arrivedItem = () => {
-    if (!connected || !arrived) return null;
+  type SubjectRow = { row: string; title: string; meta: string };
+  const subjectList = (items: SubjectRow[]) =>
+    items.length > 0 && (
+      <Accordion
+        multiple
+        order={3}
+        value={openRows}
+        chevronSize={14}
+        classNames={{
+          item: styles.subject,
+          control: styles.subjectControl,
+          label: styles.subjectLabel,
+          chevron: styles.subjectChevron,
+          content: styles.subjectPapers,
+        }}
+      >
+        {items.map(({ row, title, meta }) => (
+          <Accordion.Item key={row} value={row} data-subject>
+            <Accordion.Control
+              disabled={!rows.has(row)}
+              onClick={() => toggle(row)}
+            >
+              <Text fw={600} truncate>
+                {title}
+              </Text>
+              <Text size="xs" c="muted" truncate>
+                {meta}
+              </Text>
+            </Accordion.Control>
+            <Accordion.Panel>{content(row)}</Accordion.Panel>
+          </Accordion.Item>
+        ))}
+      </Accordion>
+    );
+  const arrivedItems = (): SubjectRow[] => {
+    if (!connected || !arrived) return [];
     const subject = papers(`course:${arrived}`)?.page?.subject;
     const known = taken?.find((item) => item.courseId === arrived);
-    return subjectItem(
-      `course:${arrived}`,
-      known?.title ?? (subject ? subjectLabel(subject) : t("common.loading")),
-      known?.subjectCodes.join(" / ") || (subject?.code ?? ""),
-    );
+    return [
+      {
+        row: `course:${arrived}`,
+        title:
+          known?.title ??
+          (subject ? subjectLabel(subject) : t("common.loading")),
+        meta: known?.subjectCodes.join(" / ") || (subject?.code ?? ""),
+      },
+    ];
   };
-  const otherItems = () =>
-    others.map((item) =>
-      subjectItem(
-        `course:${item.courseId}`,
-        item.title,
-        [item.subjectCodes.join(" / "), item.instructor]
-          .filter(Boolean)
-          .join(" · ") || t("examShare.noSubjectCode"),
-      ),
-    );
+  const otherItems = others.map((item) => ({
+    row: `course:${item.courseId}`,
+    title: item.title,
+    meta:
+      [item.subjectCodes.join(" / "), item.instructor]
+        .filter(Boolean)
+        .join(" · ") || t("examShare.noSubjectCode"),
+  }));
+  const foundItems = (subjects ?? []).map((subject) => ({
+    row: `subject:${subject.code}`,
+    title: subjectLabel(subject),
+    meta: subject.code,
+  }));
 
   const nothing =
     !upcoming.length &&
@@ -427,9 +453,10 @@ export function ExamIndex({
   // A search on ScienceTokyoExam still on its way is not "nothing".
   const searching = Boolean(needle) && connected && !hits;
   return (
-    <Workspace>
-      <nav className={styles.examPane} aria-label={t("examShare.title")}>
-        <Stack gap="space3" className={styles.examFilters}>
+    <Workspace
+      label={t("examShare.title")}
+      top={
+        <Stack gap="space3">
           <QuarterSelect
             value={shownTerm}
             terms={schedule?.allTerms.length ? schedule.allTerms : [term]}
@@ -439,7 +466,6 @@ export function ExamIndex({
             }}
           />
           <SearchInput
-            mb="space4"
             aria-label={t("common.filter")}
             placeholder={t(
               connected ? "examShare.searchAll" : "lectures.filter",
@@ -448,90 +474,83 @@ export function ExamIndex({
             onChange={setQuery}
           />
         </Stack>
-        <div className={styles.scroll}>
-          {list.error && !schedule ? (
-            <ErrorBanner onRetry={list.retry}>{list.error}</ErrorBanner>
-          ) : !schedule ? (
-            <Skeleton count={3} />
-          ) : (
-            <div>
-              {nothing && !searching && (
-                <EmptyState
-                  size="sm"
-                  icon={<CalendarClock />}
-                  description={t(
-                    needle
-                      ? "lectures.noMatchingExams"
-                      : "lectures.noLinkedExamsThisQuarter",
-                  )}
-                />
-              )}
-              {arrivedItem()}
-              {upcoming.map(examItem)}
-              {classes.length > 0 && (
-                <ListSection heading={t("lectures.classesInExamWeek")}>
-                  {classes.map(examItem)}
-                </ListSection>
-              )}
-              {ended.length > 0 && (
-                <ListSection
-                  heading={`${t("lectures.endedExams")} · ${ended.length}`}
-                  open={endedOpen}
-                  onToggle={needle ? undefined : () => setShowEnded(!showEnded)}
-                >
-                  {ended.map(examItem)}
-                </ListSection>
-              )}
-              {!needle && others.length > 0 && (
-                <ListSection
-                  heading={t("examShare.withoutExams", {
-                    count: others.length,
-                  })}
-                  open={othersOpen}
-                  onToggle={() => setShowOthers(!showOthers)}
-                >
-                  {otherItems()}
-                </ListSection>
-              )}
-              {needle && connected && (searching || !nothing) && (
-                <ListSection heading={t("examShare.title")}>
-                  {otherItems()}
-                  {subjects?.map((subject) =>
-                    subjectItem(
-                      `subject:${subject.code}`,
-                      subjectLabel(subject),
-                      subject.code,
-                    ),
-                  )}
-                  {searching ? (
-                    <Skeleton count={2} />
-                  ) : (
-                    !others.length &&
-                    !subjects?.length && (
-                      <p className={styles.examQuiet}>
-                        {t("examShare.noSubjects")}
-                      </p>
-                    )
-                  )}
-                </ListSection>
-              )}
-            </div>
-          )}
-        </div>
-      </nav>
-      <>
-        {pane && (
-          <div className={clsx(styles.examPane, styles.examDetail)}>{pane}</div>
-        )}
-        <ExamDetails
-          exam={selected}
-          hidden={Boolean(pane)}
-          entering={Boolean(selected && entering === selected.key)}
-          onEntered={() => setEntering(undefined)}
-          onRemoved={() => setSelection(undefined)}
-          openLecture={openLecture}
-        />
-      </>
-    </Workspace>
+      }
+      list={
+        list.error && !schedule ? (
+          <ErrorBanner onRetry={list.retry}>{list.error}</ErrorBanner>
+        ) : !schedule ? (
+          <Skeleton count={3} />
+        ) : (
+          <>
+            {nothing && !searching && (
+              <EmptyState
+                size="sm"
+                icon={<CalendarClock />}
+                description={t(
+                  needle
+                    ? "lectures.noMatchingExams"
+                    : "lectures.noLinkedExamsThisQuarter",
+                )}
+              />
+            )}
+            {subjectList(arrivedItems())}
+            {upcoming.map(examItem)}
+            {classes.length > 0 && (
+              <ListSection heading={t("lectures.classesInExamWeek")}>
+                {classes.map(examItem)}
+              </ListSection>
+            )}
+            {ended.length > 0 && (
+              <ListSection
+                heading={`${t("lectures.endedExams")} · ${ended.length}`}
+                open={endedOpen}
+                onToggle={needle ? undefined : () => setShowEnded(!showEnded)}
+              >
+                {ended.map(examItem)}
+              </ListSection>
+            )}
+            {!needle && others.length > 0 && (
+              <ListSection
+                heading={t("examShare.withoutExams", {
+                  count: others.length,
+                })}
+                open={othersOpen}
+                onToggle={() => setShowOthers(!showOthers)}
+              >
+                {subjectList(otherItems)}
+              </ListSection>
+            )}
+            {needle && connected && (searching || !nothing) && (
+              <ListSection heading={t("examShare.title")}>
+                {subjectList([...otherItems, ...foundItems])}
+                {searching ? (
+                  <Skeleton count={2} />
+                ) : (
+                  !others.length &&
+                  !subjects?.length && (
+                    <Text size="sm" c="muted" px="space6" py="space4">
+                      {t("examShare.noSubjects")}
+                    </Text>
+                  )
+                )}
+              </ListSection>
+            )}
+          </>
+        )
+      }
+      detail={
+        <>
+          {pane}
+          <ExamDetails
+            exam={selected}
+            hidden={Boolean(pane)}
+            entering={Boolean(selected && entering === selected.key)}
+            onEntered={() => setEntering(undefined)}
+            onRemoved={() => setSelection(undefined)}
+            openLecture={openLecture}
+          />
+        </>
+      }
+    />
   );
 }

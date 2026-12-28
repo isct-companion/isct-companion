@@ -1,6 +1,3 @@
-:root[data-window-material] .rail {
-  background: transparent;
-}
 /* The window chrome: the rail and the title row share the window's own
    background; the content sits on one plane beside and below them. */
 .rail {
@@ -14,18 +11,12 @@
   align-items: center;
   gap: var(--space-2);
   padding: var(--titlebar) var(--space-4) var(--space-5);
-  background: transparent;
   user-select: none;
 }
 /* Without traffic lights (Windows keeps its caption buttons at the right)
    the rail needs no room above its pages. */
 :root:not([data-os="macos"]) .rail {
   padding-top: var(--space-5);
-}
-.rail nav {
-  display: grid;
-  gap: var(--space-2);
-  width: 100%;
 }
 /* Each entry is a tile: its icon over its name. A name wider than the rail
    (English "Past exams") wraps to a second line. */

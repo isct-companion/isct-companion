@@ -11,16 +11,10 @@ import type {
 } from "../../api/desktop-bridge";
 import { useToolStatus } from "../../hooks/use-tool-status";
 import { errorText } from "../../lib/error-text";
-import { Button, EmptyState, Paper } from "@mantine/core";
-import {
-  MoreOptions,
-  Row,
-  SettingsGroup,
-  SettingsHeader,
-  Toggle,
-} from "../../components/forms";
+import { Button, EmptyState, Switch, Text } from "@mantine/core";
+import { Disclosure } from "../../components/ui";
+import { Row, SettingsGroup, SettingsHeader } from "./parts";
 import styles from "./settings.module.scss";
-import forms from "../../components/forms.module.scss";
 
 /** Local MCP server for AI agents (see docs/agent-access.md). */
 export function AgentSettings({
@@ -71,9 +65,9 @@ export function AgentSettings({
           title="settings.agent.allowLocalAgents"
           hint={t("settings.agent.agentsCanReadSchoolData")}
         >
-          <Toggle
+          <Switch
             checked={access?.enabled === true}
-            onChange={(enabled) =>
+            onChange={({ currentTarget: { checked: enabled } }) =>
               update((draft) => {
                 draft.settings.agentAccess ??= { enabled: false };
                 draft.settings.agentAccess.enabled = enabled;
@@ -89,9 +83,9 @@ export function AgentSettings({
             title="settings.agent.allowLmsWrites"
             hint={t("settings.agent.lmsWritesHint")}
           >
-            <Toggle
+            <Switch
               checked={access.lmsWrites === true}
-              onChange={(lmsWrites) =>
+              onChange={({ currentTarget: { checked: lmsWrites } }) =>
                 update((draft) => {
                   draft.settings.agentAccess ??= { enabled: false };
                   draft.settings.agentAccess.lmsWrites = lmsWrites;
@@ -115,16 +109,19 @@ export function AgentSettings({
           {connection?.state === "listening" ? (
             <>
               <AssistantList notify={notify} />
-              <MoreOptions label="settings.agent.otherAssistants">
-                <p className={forms.groupDescription}>
+              <Disclosure
+                className={styles.moreOptions}
+                label={t("settings.agent.otherAssistants")}
+                keepMounted
+              >
+                <Text size="sm" c="muted" mb="space4">
                   {t("settings.agent.otherAssistantsHint")}
-                </p>
-                <Paper withBorder radius="sm" className={styles.commandLine}>
-                  <code>{connection.url}</code>
+                </Text>
+                <Row group titleText={connection.url}>
                   <Button variant="light" onClick={() => copy(connection.url)}>
                     {t("settings.agent.copyURL")}
                   </Button>
-                </Paper>
+                </Row>
                 <Row title="settings.agent.accessToken">
                   <Button
                     variant="light"
@@ -133,7 +130,7 @@ export function AgentSettings({
                     {t("settings.agent.copyToken")}
                   </Button>
                 </Row>
-              </MoreOptions>
+              </Disclosure>
             </>
           ) : (
             <EmptyState

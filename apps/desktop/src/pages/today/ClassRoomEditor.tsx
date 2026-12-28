@@ -1,9 +1,11 @@
 import { useState } from "react";
 import {
+  Anchor,
   Button,
   Group,
   SegmentedControl,
   Stack,
+  Text,
   TextInput,
 } from "@mantine/core";
 import { Modal } from "../../components/ui";
@@ -14,7 +16,6 @@ import { t } from "../../i18n";
 import { periodsLabel } from "../../lib/periods";
 import { useScheduleQuery } from "../../api/core-query";
 import { workspaceActions } from "../../stores/workspace";
-import styles from "../../components/forms.module.scss";
 
 /** `每周五 第 7–8 节`, or its own times for a class without periods. */
 const slotLabel = (slot: RoomSlot) =>
@@ -77,12 +78,12 @@ export function ClassRoomEditor({
         >
           <Stack aria-busy={busy}>
             {form.conflict && (
-              <p role="status">
+              <Text role="status">
                 {t("courses.roomChangedBySchool", {
                   room: form.conflict.room,
                   school: form.conflict.schoolRoom,
                 })}
-              </p>
+              </Text>
             )}
             {!form.conflict && (
               <>
@@ -93,12 +94,13 @@ export function ClassRoomEditor({
                   description={
                     school && (
                       // The school's room goes into the field.
-                      <Button
-                        variant="subtle"
+                      <Anchor
+                        component="button"
+                        type="button"
                         onClick={() => setEdit({ ...edit, room: school })}
                       >
                         {t("exam.sourceValue", { value: school })}
-                      </Button>
+                      </Anchor>
                     )
                   }
                   onChange={(event) =>
@@ -121,11 +123,11 @@ export function ClassRoomEditor({
               </>
             )}
             {error && (
-              <p className={styles.formError} role="alert">
+              <Text size="sm" c="danger" role="alert">
                 {error}
-              </p>
+              </Text>
             )}
-            <Group justify="flex-end">
+            <Group justify="flex-end" gap="space4">
               {form.conflict ? (
                 <>
                   <Button
@@ -141,7 +143,12 @@ export function ClassRoomEditor({
                 </>
               ) : (
                 <>
-                  <Button variant="light" disabled={busy} onClick={close}>
+                  <Button
+                    variant="subtle"
+                    color="muted"
+                    disabled={busy}
+                    onClick={close}
+                  >
                     {t("common.cancel")}
                   </Button>
                   <Button type="submit" disabled={busy}>

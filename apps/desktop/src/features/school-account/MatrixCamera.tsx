@@ -90,9 +90,8 @@ export function MatrixCamera({
                 : t("matrixCamera.pointTheCameraAtThe")}
             </Text>
           )}
-          {/* Cancel left, the primary action right (the site convention). */}
           <Group justify="flex-end" gap="space4">
-            <Button variant="light" onClick={onClose}>
+            <Button variant="subtle" color="muted" onClick={onClose}>
               {t("common.cancel")}
             </Button>
             {error && (
@@ -117,7 +116,12 @@ export function MatrixCamera({
               {error}
             </ErrorBanner>
           )}
-          <Button variant="light" size="compact-xs" onClick={onClose}>
+          <Button
+            variant="subtle"
+            color="muted"
+            size="compact-xs"
+            onClick={onClose}
+          >
             {t("common.cancel")}
           </Button>
         </Stack>

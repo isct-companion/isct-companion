@@ -1,12 +1,13 @@
 import { nativeOs } from "../../api/desktop-bridge";
 import { desktopBridge } from "../../api/native";
 import {
+  Anchor,
   Button,
+  Card,
   Group,
   Popover,
   Stack,
   Text,
-  UnstyledButton,
 } from "@mantine/core";
 import { type ContextMenu, Modal, useForwarded } from "../../components/ui";
 import { useAppModalOpen } from "../../components/ui/modal-state";
@@ -126,23 +127,30 @@ export function GuideTip({
 export function DataNoticeLine() {
   const [details, setDetails] = useState(false);
   return (
-    <div className={styles.dataNotice}>
-      <p>
+    <Stack gap="space4" fz="sm" lh="sm" c="muted">
+      <Text inherit>
         {t("dataNotice.summary")}{" "}
         {!details && (
-          <Button variant="subtle" onClick={() => setDetails(true)}>
+          <Anchor
+            component="button"
+            type="button"
+            onClick={() => setDetails(true)}
+          >
             {t("dataNotice.viewDetails")}
-          </Button>
+          </Anchor>
         )}
-      </p>
+      </Text>
       {details && (
         <>
-          <p>{t("dataNotice.isctcompanionCollectsCalendarsExamTimetables")}</p>
-          <p>{t("dataNotice.muchOfThisDataIs")}</p>
-          <p>
+          <Text inherit>
+            {t("dataNotice.isctcompanionCollectsCalendarsExamTimetables")}
+          </Text>
+          <Text inherit>{t("dataNotice.muchOfThisDataIs")}</Text>
+          <Text inherit>
             {t("dataNotice.ifSomethingIsWrongRight")}{" "}
-            <Button
-              variant="subtle"
+            <Anchor
+              component="button"
+              type="button"
               onClick={() =>
                 void desktopBridge
                   ?.openFeedbackForm("data", i18n.language)
@@ -151,14 +159,42 @@ export function DataNoticeLine() {
             >
               {t("dataNotice.reportADataProblem")}
               <ExternalCue />
-            </Button>
-          </p>
-          <p>{t("dataNotice.isctcompanionIsNotResponsibleFor")}</p>
+            </Anchor>
+          </Text>
+          <Text inherit>
+            {t("dataNotice.isctcompanionIsNotResponsibleFor")}
+          </Text>
         </>
       )}
-    </div>
+    </Stack>
   );
 }
+
+/** One way on from the welcome: what it is for, and where it leads. */
+const LinkCard = ({
+  title,
+  action,
+  onClick,
+}: {
+  title: string;
+  action: string;
+  onClick: () => void;
+}) => (
+  <Card
+    component="button"
+    type="button"
+    padding="space5"
+    className={styles.linkCard}
+    onClick={onClick}
+  >
+    <Text component="span" fw={600}>
+      {title}
+    </Text>
+    <Text component="span" size="sm" c="accent">
+      {action} ›
+    </Text>
+  </Card>
+);
 
 /**
  * Where saved logins travel between devices: to someone about to type them,
@@ -173,12 +209,11 @@ export function SyncPrompt({
   onClick: () => void;
 }) {
   return (
-    <UnstyledButton className={styles.welcomeLink} onClick={onClick}>
-      <b>{t(saved ? "syncPrompt.useElsewhere" : "syncPrompt.used")}</b>
-      <span>
-        {t(saved ? "syncPrompt.noRetyping" : "syncPrompt.bringOver")} ›
-      </span>
-    </UnstyledButton>
+    <LinkCard
+      title={t(saved ? "syncPrompt.useElsewhere" : "syncPrompt.used")}
+      action={t(saved ? "syncPrompt.noRetyping" : "syncPrompt.bringOver")}
+      onClick={onClick}
+    />
   );
 }
 
@@ -233,14 +268,12 @@ export function WelcomeSheet({
       title={t("common.welcomeToIsctCompanion")}
       // Top-anchored: the language rows rewrap when the language changes,
       // and a centred sheet would slide them under the pointer.
-      size="md"
-      classNames={{ body: styles.welcomeSheet }}
     >
-      <Stack gap="space7">
+      <Stack>
         <Text size="sm" c="muted">
           {t("common.welcomeIntro")}
         </Text>
-        <div className={styles.welcomeRow}>
+        <Group justify="space-between" gap="space8" wrap="nowrap">
           <Text fw={600} size="sm">
             {t("common.appLanguage")}
           </Text>
@@ -248,8 +281,8 @@ export function WelcomeSheet({
             value={settings.locale}
             onChange={(locale) => set("locale", locale)}
           />
-        </div>
-        <div className={styles.welcomeRow}>
+        </Group>
+        <Group justify="space-between" gap="space8" wrap="nowrap">
           <div>
             <Text fw={600} size="sm">
               {t("common.courseAndSyllabusLanguage")}
@@ -262,7 +295,7 @@ export function WelcomeSheet({
             value={settings.contentLanguage}
             onChange={(language) => set("contentLanguage", language)}
           />
-        </div>
+        </Group>
         {nativeOs() === "macos" && (
           <Text size="xs" c="muted">
             {t("widget.addOnMac")}
@@ -276,16 +309,14 @@ export function WelcomeSheet({
             }}
           />
         )}
-        <UnstyledButton
-          className={styles.welcomeLink}
+        <LinkCard
+          title={t("guide.useWithClaudeCodexOr")}
+          action={t("guide.connectAnAIAssistantOver")}
           onClick={() => {
             close();
             openAgents();
           }}
-        >
-          <b>{t("guide.useWithClaudeCodexOr")}</b>
-          <span>{t("guide.connectAnAIAssistantOver")} ›</span>
-        </UnstyledButton>
+        />
         {noticeNeeded && <DataNoticeLine />}
         <Group justify="flex-end" gap="space4">
           {/* Focus starts on the main button, not the close box, so Return

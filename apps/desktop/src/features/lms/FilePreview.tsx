@@ -2,21 +2,15 @@ import type {
   MaterialFailure,
   OpenedMaterial,
 } from "../../generated/persistence";
-import { byName, FileName, fileSize, megabytes } from "./file-row";
+import { byName, FileRow, megabytes } from "./file-row";
 import {
   pageOf,
   useCourseFile,
   type CourseFile,
   type OpenPage,
 } from "./course-file";
-import { ReaderTools } from "../reader/ReaderPane";
-import {
-  useEffect,
-  useLayoutEffect,
-  useState,
-  type ReactNode,
-  type Ref,
-} from "react";
+import { ReaderMessage, ReaderTools } from "../reader/ReaderPane";
+import { useEffect, useLayoutEffect, useState, type Ref } from "react";
 import { assignRef } from "@mantine/hooks";
 import { notify } from "../../stores/notifications";
 import { nativeOs } from "../../api/desktop-bridge";
@@ -41,16 +35,17 @@ import {
 } from "./files";
 import {
   Button,
-  Popover,
+  Card,
+  Center,
+  Divider,
   Group,
-  UnstyledButton,
-  Paper,
+  Popover,
   Stack,
+  Text,
+  Title,
 } from "@mantine/core";
 import { IconButton } from "../../components/ui";
 import styles from "./lms.module.scss";
-import clsx from "clsx";
-import readerStyles from "../reader/reader.module.scss";
 const revealLabel: MessageKey =
   nativeOs() === "macos" ? "web.showInFinder" : "web.showInFolder";
 // Only macOS and Windows have a system Copy and Share for a file (file_share.rs).
@@ -131,44 +126,41 @@ export function FilePreview({
   }, [page?.site, page?.url, web, archive, inline]);
   const ready = view.state === "ready" ? view : undefined;
   const actions = <FileActions course={course} openPage={openPage} />;
-  if (view.state === "loading") {
+  if (view.state === "loading")
     return (
-      <div className={readerStyles.lmsAttachmentPreview}>
-        <Toolbar title={title} url={url}>
-          {actions}
-        </Toolbar>
-        <p className={clsx(readerStyles.lmsQuiet, readerStyles.lmsLoading)}>
-          {t("lms.loadingPreview")}
-        </p>
-      </div>
+      <>
+        <ReaderTools>{actions}</ReaderTools>
+        <ReaderMessage>{t("lms.loadingPreview")}</ReaderMessage>
+      </>
     );
-  }
   if (view.state === "archive" && handedOff) return null;
-  if (view.state === "folder" || view.state === "archive") {
-    const rows = view.files.map((file) => ({
-      key: file.url,
-      name: file.name,
-      detail: "bytes" in file ? fileSize(file.bytes) : undefined,
-      ...(openFile
-        ? { open: () => openFile(file.url, file.name) }
-        : { href: file.url }),
-    }));
-    const list = (
-      <Stack gap="space8" p="space10">
-        <FileRows family={view.state} title={title} rows={rows} />
-      </Stack>
+  if (view.state === "folder" || view.state === "archive")
+    return (
+      <>
+        {view.state === "archive" && <ReaderTools>{actions}</ReaderTools>}
+        <Stack gap={0} p="space10">
+          <CardHead
+            family={view.state}
+            title={title}
+            meta={t("lms.countFiles", { count: view.files.length })}
+          />
+          <Divider my="space6" />
+          {view.files.map((file) => (
+            <FileRow
+              key={file.url}
+              name={file.name}
+              bytes={"bytes" in file ? file.bytes : undefined}
+              onOpen={() => openFile?.(file.url, file.name)}
+            />
+          ))}
+          {!view.files.length && (
+            <Text size="sm" c="muted">
+              {t("lms.thisFolderIsEmpty")}
+            </Text>
+          )}
+        </Stack>
+      </>
     );
-    return view.state === "archive" ? (
-      <div className={readerStyles.lmsAttachmentPreview}>
-        <Toolbar title={title} url={url}>
-          {actions}
-        </Toolbar>
-        {list}
-      </div>
-    ) : (
-      list
-    );
-  }
   if (view.state === "page") {
     return inline ? (
       <Button variant="subtle" onClick={() => openPage(view)}>
@@ -187,25 +179,27 @@ export function FilePreview({
   // once it is, Core's viewer does. A ZIP Core did not list (too many files,
   // too large, unreadable) and text over the limit open with another app.
   const card = (
-    <div className={styles.lmsFileCardStage}>
-      <FileCard
-        course={course}
-        title={title}
-        openPage={openPage}
-        previewable={
-          ready
-            ? ready.viewer !== "tooLarge" && previewOf(ready.viewer) != null
-            : Boolean(expected) && expected !== "archive"
-        }
-        note={
-          ready?.viewer === "tooLarge"
-            ? t("lms.thisTextFileExceedsThe")
-            : ready && expected === "archive"
-              ? t("lms.thisArchiveIsTooLarge")
-              : undefined
-        }
-      />
-    </div>
+    <Center flex={1} mih={320} px="spaceGutter" py="space11">
+      <Card w="100%" maw={460} p="space10">
+        <FileCard
+          course={course}
+          title={title}
+          openPage={openPage}
+          previewable={
+            ready
+              ? ready.viewer !== "tooLarge" && previewOf(ready.viewer) != null
+              : Boolean(expected) && expected !== "archive"
+          }
+          note={
+            ready?.viewer === "tooLarge"
+              ? t("lms.thisTextFileExceedsThe")
+              : ready && expected === "archive"
+                ? t("lms.thisArchiveIsTooLarge")
+                : undefined
+          }
+        />
+      </Card>
+    </Center>
   );
   if (!ready) return card;
   return (
@@ -215,11 +209,7 @@ export function FilePreview({
       name={ready.name}
       title={title}
       text={ready.text}
-      toolbar={
-        <Toolbar title={title} url={url} inline>
-          {actions}
-        </Toolbar>
-      }
+      toolbar={actions}
       fallback={card}
       onBroken={() =>
         course.setView({
@@ -294,20 +284,20 @@ function FileActions({
     ),
   ].filter((entry) => !!entry);
   return menu ? (
-    <div>
+    <Stack gap={0}>
       {actions.map(({ text, icon, run }) => (
         <Button
           key={text}
           variant="subtle"
           color="ink"
           justify="start"
-          leftSection={<LmsIcon name={icon} size={15} />}
+          leftSection={<LmsIcon name={icon} size={14} />}
           onClick={(event) => run(event.currentTarget)}
         >
           {t(text)}
         </Button>
       ))}
-    </div>
+    </Stack>
   ) : (
     <Group variant="tools">
       {actions.map(({ text, icon, run }) => (
@@ -317,25 +307,45 @@ function FileActions({
           label={t(text)}
           onClick={(event) => run(event.currentTarget)}
         >
-          <LmsIcon name={icon} size={15} />
+          <LmsIcon name={icon} />
         </IconButton>
       ))}
     </Group>
   );
 }
 
+/** What a file or page is, at the head of the card about it. */
+const CardHead = ({
+  family,
+  title,
+  meta,
+}: {
+  family: FileFamily;
+  title: string;
+  meta?: string;
+}) => (
+  <Group gap="space6" wrap="nowrap">
+    <FileTile family={family} large />
+    <div className={styles.fileCardText}>
+      <Title order={3} size="h2">
+        {title}
+      </Title>
+      {meta && (
+        <Text size="sm" c="muted">
+          {meta}
+        </Text>
+      )}
+    </div>
+  </Group>
+);
+
 /** A page outside the school sites, for the system browser. */
-function ExternalCard({ title, url }: { title: string; url: string }) {
-  return (
-    <Paper withBorder className={styles.lmsFileCard}>
-      <FileTile family="link" />
-      <div className={styles.lmsFileCardText}>
-        <h3>{title}</h3>
-      </div>
-      <ExternalLink href={url}>{t("common.openInBrowser")}</ExternalLink>
-    </Paper>
-  );
-}
+const ExternalCard = ({ title, url }: { title: string; url: string }) => (
+  <Stack gap="space6">
+    <CardHead family="link" title={title} />
+    <ExternalLink href={url}>{t("common.openInBrowser")}</ExternalLink>
+  </Stack>
+);
 
 /** Name, size, state and one primary action for the file's current state. */
 function FileCard({
@@ -367,14 +377,14 @@ function FileCard({
       <Button onClick={course.retry}>{t("common.retry")}</Button>
     ) : view.state === "tooLarge" ? (
       <Button
-        leftSection={<LmsIcon name="download" size={15} />}
+        leftSection={<LmsIcon name="download" size={14} />}
         onClick={course.fetchNow}
       >
         {previewable ? t("lms.preview") : t("lms.download")} · {size}
       </Button>
     ) : view.state === "ready" ? (
       <Button
-        leftSection={<LmsIcon name="open" size={15} />}
+        leftSection={<LmsIcon name="open" size={14} />}
         onClick={() =>
           void openStoredFile(view.path, false).catch((error) =>
             notify.error(error),
@@ -386,7 +396,7 @@ function FileCard({
     ) : (
       <Button
         disabled={view.state === "loading"}
-        leftSection={<LmsIcon name="download" size={15} />}
+        leftSection={<LmsIcon name="download" size={14} />}
         onClick={course.fetchNow}
       >
         {t(view.state === "loading" ? "common.downloading" : "lms.download")}
@@ -404,78 +414,25 @@ function FileCard({
           ? t("lms.savedInYourCourseFolder")
           : t("lms.thisFileTypeCantBe"));
   return (
-    <Paper withBorder className={styles.lmsFileCard}>
-      <FileTile family={fileFamily(url)} />
-      <div className={styles.lmsFileCardText}>
-        <h3>{title}</h3>
-        <small>{[type.toUpperCase(), size].filter(Boolean).join(" · ")}</small>
-      </div>
-      <p role={view.state === "failed" ? "alert" : undefined}>{note}</p>
-      <div className={styles.lmsFileCardActions}>
+    <Stack gap="space6">
+      <CardHead
+        family={fileFamily(url)}
+        title={title}
+        meta={[type.toUpperCase(), size].filter(Boolean).join(" · ")}
+      />
+      <Text
+        size="md"
+        c={view.state === "failed" ? undefined : "muted"}
+        role={view.state === "failed" ? "alert" : undefined}
+      >
+        {note}
+      </Text>
+      <Divider />
+      <Stack gap="space4">
         {primary}
         <FileActions course={course} openPage={openPage} menu />
-      </div>
-    </Paper>
-  );
-}
-
-/**
- * Files listed under their container, a folder or a ZIP, as rows that open
- * in the reader (`open`) or download (`href`).
- */
-function FileRows({
-  family,
-  title,
-  rows,
-}: {
-  family: FileFamily;
-  title: string;
-  rows: ({ key: string; name: string; detail?: string } & (
-    { open: () => void } | { href: string }
-  ))[];
-}) {
-  return (
-    <>
-      <header className={styles.lmsFolderHeader}>
-        <FileTile family={family} />
-        <div>
-          <h3>{title}</h3>
-          <small>{t("lms.countFiles", { count: rows.length })}</small>
-        </div>
-      </header>
-      <Stack gap="space4" className={styles.lmsFolderList}>
-        {rows.map((row) => {
-          const body = (
-            <>
-              <FileTile family={fileFamily(byName(row.name))} />
-              <FileName name={row.name} detail={row.detail} />
-              <LmsIcon name="chevron" className={styles.lmsRowAction} />
-            </>
-          );
-          return "open" in row ? (
-            <UnstyledButton
-              className={styles.lmsItemRow}
-              key={row.key}
-              onClick={row.open}
-            >
-              {body}
-            </UnstyledButton>
-          ) : (
-            <a
-              className={styles.lmsItemRow}
-              key={row.key}
-              href={row.href}
-              download
-            >
-              {body}
-            </a>
-          );
-        })}
-        {!rows.length && (
-          <p className={readerStyles.lmsQuiet}>{t("lms.thisFolderIsEmpty")}</p>
-        )}
       </Stack>
-    </>
+    </Stack>
   );
 }
 
@@ -531,12 +488,7 @@ export function FilePopover({
       <Popover.Target>
         <Anchor element={anchor} />
       </Popover.Target>
-      <Popover.Dropdown
-        className={styles.lmsFilePopover}
-        p="spaceCard"
-        role="dialog"
-        aria-label={title}
-      >
+      <Popover.Dropdown p="spaceCard" role="dialog" aria-label={title}>
         {view.state === "external" ? (
           <ExternalCard title={title} url={view.url} />
         ) : (
@@ -553,28 +505,4 @@ export function FilePopover({
       </Popover.Dropdown>
     </Popover>
   );
-}
-
-function Toolbar({
-  title,
-  url,
-  children,
-  inline = false,
-}: {
-  title: string;
-  url: string;
-  children: ReactNode;
-  inline?: boolean;
-}) {
-  const tools = (
-    <div
-      className={clsx(readerStyles.lmsSourceBar, readerStyles.lmsFileToolbar)}
-    >
-      <div className={readerStyles.lmsFileAddress} title={url}>
-        <span>{title}</span>
-      </div>
-      {children}
-    </div>
-  );
-  return inline ? tools : <ReaderTools>{tools}</ReaderTools>;
 }

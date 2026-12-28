@@ -1,12 +1,12 @@
-import { Button, Stack, Text, UnstyledButton } from "@mantine/core";
+import { Button, Card, Group, Stack, Text } from "@mantine/core";
 import { Modal } from "../../components/ui";
 import { useState } from "react";
 import type { ExamView } from "../../generated/persistence";
 import { ExamEditor } from "./ExamEditor";
 import { t } from "../../i18n";
 import { shownDate } from "../../lib/civil-date";
+import { CourseMark } from "../courses/CourseRow";
 import styles from "./exams.module.scss";
-import clsx from "clsx";
 
 /** A class the exam timetable lists in the exam period is not an exam. */
 export const examKindLabel = (exam: Pick<ExamView, "kind">) =>
@@ -37,74 +37,59 @@ export const examWhen = (
       : t("exam.timeNotAnnounced")
   }`;
 
-export function ExamCards({
-  exams,
-  open,
-  openExam,
-}: {
-  exams: ExamView[];
-  open?: (courseId: string) => void;
-  openExam?: (key: string, term: string) => void;
-}) {
+export function ExamCards({ exams }: { exams: ExamView[] }) {
   // The key, not a copy: an editor left open shows the exam as it is now.
   const [editingKey, setEditingKey] = useState<string | null>(null);
   const editing = exams.find((exam) => exam.key === editingKey);
   return (
     <Stack gap="space5" miw={0}>
       {exams.map((exam) => (
-        <article
+        <Card
+          component="article"
           key={exam.key}
-          className={clsx(
-            styles.examCard,
-            exam.kind === "class" && styles.examWeekClass,
-          )}
+          padding="space6"
+          className={styles.examCard}
+          data-kind={exam.kind}
           style={{ "--course": exam.color } as React.CSSProperties}
         >
-          <div className={styles.examCardHeading}>
-            <span>
+          <Group gap="space4" wrap="nowrap">
+            <CourseMark />
+            <Text size="xs" c="muted" flex={1}>
               {examKindLabel(exam)}
               {exam.status === "cancelled"
                 ? ` · ${t("exam.status.cancelled")}`
                 : ""}
               {exam.conflict && (
-                <Text span inherit c="warn" fw={700}>
+                <Text component="span" inherit c="warn" fw={700}>
                   {" · "}
                   {examConflictLabel(exam)}
                 </Text>
               )}
-            </span>
-            <Button
-              variant="subtle"
-              onClick={() => {
-                setEditingKey(exam.key);
-              }}
-            >
+            </Text>
+            <Button variant="subtle" onClick={() => setEditingKey(exam.key)}>
               {t("common.edit")}
             </Button>
-          </div>
-          {openExam || (exam.courseId && open) ? (
-            <UnstyledButton
-              className={styles.examCourseLink}
-              onClick={() =>
-                openExam
-                  ? openExam(exam.key, exam.term)
-                  : exam.courseId && open?.(exam.courseId)
-              }
-            >
-              {exam.title || exam.code}
-            </UnstyledButton>
-          ) : (
-            <b>{exam.title || exam.code}</b>
-          )}
-          <small>
+          </Group>
+          <Text fw={600}>{exam.title || exam.code}</Text>
+          <Text size="xs" c="muted">
             {exam.code}
             {!exam.courseId ? ` · ${t("common.notLinked")}` : ""}
             {exam.edited ? ` · ${t("exam.edited")}` : ""}
-          </small>
-          <time dateTime={exam.date}>{examWhen(exam)}</time>
-          {exam.roomLabel && <small>{exam.roomLabel}</small>}
-          {exam.notes && <small>{exam.notes}</small>}
-        </article>
+          </Text>
+          <Text component="time" size="sm" dateTime={exam.date}>
+            {examWhen(exam)}
+          </Text>
+          {exam.roomLabel && (
+            <Text size="xs" c="muted">
+              {exam.roomLabel}
+            </Text>
+          )}
+          {exam.notes && (
+            <Text size="xs" c="muted">
+              {exam.notes}
+            </Text>
+          )}
+        </Card>
       ))}
       <Modal
         opened={Boolean(editing)}

@@ -1,14 +1,7 @@
 import { CalendarDays, ChevronLeft, ChevronRight, MapPin } from "lucide-react";
 import { TitleRow } from "../../components/TitleRow";
 import { useState, type CSSProperties, type ReactNode } from "react";
-import {
-  Paper,
-  Popover,
-  Group,
-  Button,
-  Tooltip,
-  UnstyledButton,
-} from "@mantine/core";
+import { Popover, Group, Button, Tooltip, UnstyledButton } from "@mantine/core";
 import { ErrorBanner, Skeleton, IconButton } from "../../components/ui";
 import {
   CLOCK,
@@ -182,73 +175,71 @@ export function CalendarView({
         } as CSSProperties
       }
     >
-      <TitleRow className={styles.calendarTitle}>
-        <div className={styles.calendarBar}>
-          <Popover
-            opened={picking}
-            onChange={setPicking}
-            position="bottom-start"
-            withRoles={false}
-          >
-            <Popover.Target>
-              <Group variant="tools">
-                <IconButton
+      <TitleRow>
+        <Popover
+          opened={picking}
+          onChange={setPicking}
+          position="bottom-start"
+          withRoles={false}
+        >
+          <Popover.Target>
+            <Group variant="tools" data-week-tools>
+              <IconButton
+                variant="tool"
+                label={t("today.previousWeek")}
+                onClick={() => step(addCivilDays(date, -7), -1)}
+              >
+                <ChevronLeft aria-hidden />
+              </IconButton>
+              {/* The week shown is also where another date is picked. */}
+              <Tooltip label={t("today.goToDate")}>
+                <Button
                   variant="tool"
-                  label={t("today.previousWeek")}
-                  onClick={() => step(addCivilDays(date, -7), -1)}
+                  color="ink"
+                  leftSection={<CalendarDays size={14} aria-hidden />}
+                  aria-haspopup="dialog"
+                  aria-expanded={picking}
+                  onClick={() => setPicking(!picking)}
                 >
-                  <ChevronLeft aria-hidden />
-                </IconButton>
-                {/* The week shown is also where another date is picked. */}
-                <Tooltip label={t("today.goToDate")}>
-                  <Button
-                    variant="tool"
-                    color="ink"
-                    leftSection={<CalendarDays size={14} aria-hidden />}
-                    aria-haspopup="dialog"
-                    aria-expanded={picking}
-                    onClick={() => setPicking(!picking)}
-                  >
-                    {formatDay(visibleFrom, data.settings.locale)} –{" "}
-                    {formatDay(visibleTo, data.settings.locale)}
-                  </Button>
-                </Tooltip>
-                <IconButton
+                  {formatDay(visibleFrom, data.settings.locale)} –{" "}
+                  {formatDay(visibleTo, data.settings.locale)}
+                </Button>
+              </Tooltip>
+              <IconButton
+                variant="tool"
+                label={t("today.nextWeek")}
+                onClick={() => step(addCivilDays(date, 7), 1)}
+              >
+                <ChevronRight aria-hidden />
+              </IconButton>
+              {from !== addCivilDays(today, 1 - civilWeekday(today)) && (
+                <Button
                   variant="tool"
-                  label={t("today.nextWeek")}
-                  onClick={() => step(addCivilDays(date, 7), 1)}
+                  color="accent"
+                  onClick={() =>
+                    step(undefined, Math.sign(today.localeCompare(date)))
+                  }
                 >
-                  <ChevronRight aria-hidden />
-                </IconButton>
-                {from !== addCivilDays(today, 1 - civilWeekday(today)) && (
-                  <Button
-                    variant="tool"
-                    color="accent"
-                    onClick={() =>
-                      step(undefined, Math.sign(today.localeCompare(date)))
-                    }
-                  >
-                    {t("today.backToThisWeek")}
-                  </Button>
-                )}
-              </Group>
-            </Popover.Target>
-            <Popover.Dropdown role="dialog" aria-label={t("today.goToDate")}>
-              <MonthCalendar
-                from={visibleFrom}
-                to={visibleTo}
-                today={today}
-                locale={data.settings.locale}
-                onPick={(next) => {
-                  setPicking(false);
-                  step(next, Math.sign(next.localeCompare(date)));
-                }}
-              />
-            </Popover.Dropdown>
-          </Popover>
-        </div>
+                  {t("today.backToThisWeek")}
+                </Button>
+              )}
+            </Group>
+          </Popover.Target>
+          <Popover.Dropdown role="dialog" aria-label={t("today.goToDate")}>
+            <MonthCalendar
+              from={visibleFrom}
+              to={visibleTo}
+              today={today}
+              locale={data.settings.locale}
+              onPick={(next) => {
+                setPicking(false);
+                step(next, Math.sign(next.localeCompare(date)));
+              }}
+            />
+          </Popover.Dropdown>
+        </Popover>
       </TitleRow>
-      <Paper className={clsx(timetable.ttCard, styles.ttCard)}>
+      <div className={clsx(timetable.ttCard, styles.ttCard)}>
         {view.pending && !view.value ? (
           <Skeleton shape="week" />
         ) : !view.value && view.error ? (
@@ -259,7 +250,7 @@ export function CalendarView({
           <div
             key={from}
             className={clsx(styles.weekPane, slide && styles.weekSlide)}
-            style={{ "--slide": slide } as React.CSSProperties}
+            style={{ "--slide": slide } as CSSProperties}
           >
             <WeekTimetable
               days={columns}
@@ -277,9 +268,8 @@ export function CalendarView({
                           <UnstyledButton
                             key={item.id}
                             className={clsx(
-                              item.late
-                                ? [styles.ttDueItem, styles.late]
-                                : styles.ttDueItem,
+                              styles.ttDueItem,
+                              item.late && styles.late,
                             )}
                             style={{ "--course": item.color } as CSSProperties}
                             title={`${item.time} ${item.title}`}
@@ -300,7 +290,7 @@ export function CalendarView({
             />
           </div>
         )}
-      </Paper>
+      </div>
       {feed}
       {roomOf && (
         <ClassRoomEditor

@@ -19,10 +19,8 @@ import {
   useSchoolWebPage,
 } from "../school-web";
 import { LmsIcon } from "./LmsIcon";
-import { ReaderTools } from "../reader/ReaderPane";
+import { ReaderMessage, ReaderTools } from "../reader/ReaderPane";
 import styles from "./lms.module.scss";
-import clsx from "clsx";
-import readerStyles from "../reader/reader.module.scss";
 
 /** Each mounted reader presents the LMS view as a surface of its own. */
 let readers = 0;
@@ -89,46 +87,38 @@ export function OfficialLmsView({
       {/* The page's address and the browser's own controls, in the reader's
           tool row as a file's tools are. */}
       <ReaderTools>
-        <div
-          className={clsx(
-            readerStyles.lmsSourceBar,
-            readerStyles.lmsFileToolbar,
-            readerStyles.lmsWebToolbar,
-          )}
-        >
-          <div className={readerStyles.lmsWebAddress} title={location}>
-            <span>{shown.hostname}</span>
-            {shown.pathname !== "/" && <small>{shown.pathname}</small>}
-          </div>
-          <Group variant="tools">
-            {available && (
-              <SchoolWebAccountCard
-                site="science-lms"
-                page={page}
-                onError={failed}
-              />
-            )}
-            {available && (
-              <SchoolWebNavigation
-                site="science-lms"
-                page={page}
-                icons={{
-                  back: <LmsIcon name="back" size={15} />,
-                  forward: <LmsIcon name="back" size={15} />,
-                  reload: <LmsIcon name="refresh" size={15} />,
-                }}
-                onError={failed}
-              />
-            )}
-            <IconButton
-              variant="tool"
-              label={t("common.openInBrowser")}
-              onClick={() => void openExternalUrl(location).catch(failed)}
-            >
-              <LmsIcon name="external" size={15} />
-            </IconButton>
-          </Group>
+        <div className={styles.lmsWebAddress} title={location}>
+          <span>{shown.hostname}</span>
+          {shown.pathname !== "/" && <small>{shown.pathname}</small>}
         </div>
+        <Group variant="tools">
+          {available && (
+            <SchoolWebAccountCard
+              site="science-lms"
+              page={page}
+              onError={failed}
+            />
+          )}
+          {available && (
+            <SchoolWebNavigation
+              site="science-lms"
+              page={page}
+              icons={{
+                back: <LmsIcon name="back" />,
+                forward: <LmsIcon name="back" />,
+                reload: <LmsIcon name="refresh" />,
+              }}
+              onError={failed}
+            />
+          )}
+          <IconButton
+            variant="tool"
+            label={t("common.openInBrowser")}
+            onClick={() => void openExternalUrl(location).catch(failed)}
+          >
+            <LmsIcon name="external" />
+          </IconButton>
+        </Group>
       </ReaderTools>
       {available && visible && (
         <SchoolWebNotices
@@ -151,7 +141,7 @@ export function OfficialLmsView({
           </EmptyState>
         ) : (
           <>
-            {status && <p role="status">{status}</p>}
+            {status && <ReaderMessage role="status">{status}</ReaderMessage>}
             {visible && (
               <SchoolWebPanel
                 site="science-lms"

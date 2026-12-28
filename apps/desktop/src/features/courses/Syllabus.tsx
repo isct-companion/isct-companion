@@ -11,6 +11,7 @@ import {
   Badge,
   Stack,
   Group,
+  Title,
 } from "@mantine/core";
 import { MoreToggle, Skeleton } from "../../components/ui";
 import { SyllabusFrame } from "./syllabus-frame";
@@ -25,7 +26,15 @@ const LESSONS_SHOWN = 5;
  * it, with a switch to the school's own page; that page alone while there is
  * no copy or it cannot be read. `key` it by course: a course opens folded.
  */
-export function Syllabus({ url }: { url?: string | null }) {
+export function Syllabus({
+  url,
+  embedded = false,
+}: {
+  url?: string | null;
+  /** In a column whose own title names the syllabus: no heading here, and the
+   * school's page fills the column's height. */
+  embedded?: boolean;
+}) {
   // Kept from course to course: who reads the school's page reads it for all.
   const [view, setView] = useLocalStorage<"app" | "school">(
     "isct-companion-syllabus-view",
@@ -39,17 +48,27 @@ export function Syllabus({ url }: { url?: string | null }) {
   );
   if (pending && value === undefined) return <Skeleton count={4} />;
   if (!url || !value || value.kind === "schoolPage")
-    return <SyllabusFrame url={url} />;
+    return <SyllabusFrame url={url} fill={embedded} />;
   return (
     <Stack
       component="section"
       gap="space6"
-      className={styles.syllabusViews}
+      flex={embedded ? 1 : undefined}
+      miw={0}
       data-syllabus
       aria-label={t("common.syllabus")}
     >
-      <header>
-        <h3>{t("common.syllabus")}</h3>
+      <Group
+        component="header"
+        justify={embedded ? "flex-end" : "space-between"}
+        gap="space4"
+        maw={720}
+      >
+        {!embedded && (
+          <Title order={3} size="h2">
+            {t("common.syllabus")}
+          </Title>
+        )}
         <SegmentedControl
           size="xs"
           aria-label={t("syllabus.view")}
@@ -60,9 +79,9 @@ export function Syllabus({ url }: { url?: string | null }) {
             { value: "school", label: t("syllabus.view.school") },
           ]}
         />
-      </header>
+      </Group>
       {view === "school" ? (
-        <SyllabusFrame url={url} />
+        <SyllabusFrame url={url} fill={embedded} />
       ) : value.kind === "structured" ? (
         <SyllabusBody syllabus={value.syllabus} />
       ) : (
@@ -234,10 +253,12 @@ function Part({
   if (!shown && !unread) return null;
   return (
     <section>
-      <header>
-        <h3>{title}</h3>
+      <Group component="header" align="baseline" gap="space4">
+        <Title order={3} size="h2">
+          {title}
+        </Title>
         {aside}
-      </header>
+      </Group>
       {shown && children}
       {unread && (
         <small className={styles.syllabusCaution}>{t("syllabus.unread")}</small>

@@ -1,11 +1,11 @@
-import { Button, EmptyState, Badge, UnstyledButton } from "@mantine/core";
+import { Badge, Button, EmptyState, Group, NavLink, Text } from "@mantine/core";
 import { CalendarDays } from "lucide-react";
+import { CourseMark } from "../../features/courses/CourseRow";
 import { dayShort } from "../../features/timetable/timetable";
 import type { CourseConflict } from "../../generated/persistence";
 import { t } from "../../i18n";
 import type { Course } from "../../lib/model";
 import styles from "./courses.module.scss";
-import clsx from "clsx";
 
 /** When a course meets, in the timetable's own terms: `Mon · Thu 3-4`. */
 function meets(course: Course) {
@@ -55,46 +55,43 @@ export function QuarterRoster({
           />
         )}
         {listed.map((course) => (
-          <UnstyledButton
+          <NavLink
+            component="button"
+            type="button"
+            data-roster-row
             key={course.id}
-            className={clsx(
-              styles.rosterRow,
-              !enrolled.has(course.id) && styles.planned,
-            )}
             style={{ "--course": course.color } as React.CSSProperties}
+            // Planned only: an outline, as the timetable draws it.
+            leftSection={<CourseMark outlined={!enrolled.has(course.id)} />}
+            label={course.title}
+            description={`${meets(course)} · ${t("courses.creditTotal", { count: course.credits })}`}
+            rightSection={
+              <Group component="span" gap="space2">
+                {clashing.has(course.id) && (
+                  <Badge color="danger">{t("courses.timeConflict")}</Badge>
+                )}
+                {!enrolled.has(course.id) && (
+                  <Badge variant="outline">{t("timetable.planned")}</Badge>
+                )}
+              </Group>
+            }
             onClick={() => open(course.id)}
-          >
-            <i aria-hidden />
-            <b>{course.title}</b>
-            <span>
-              {clashing.has(course.id) && (
-                <Badge color="danger">{t("courses.timeConflict")}</Badge>
-              )}
-              {!enrolled.has(course.id) && (
-                <Badge variant="outline">{t("timetable.planned")}</Badge>
-              )}
-            </span>
-            <small>
-              {meets(course)} ·{" "}
-              {t("courses.creditTotal", { count: course.credits })}
-            </small>
-          </UnstyledButton>
+          />
         ))}
       </div>
       {register && (
-        <footer className={styles.finderFoot}>
-          <span>
+        <Group component="footer" variant="foot">
+          <Text size="sm" c="muted" me="auto">
             {planned > 0 && t("courses.plannedCount", { count: planned })}
-          </span>
+          </Text>
           <Button
-            size="xs"
             variant={planned > 0 ? "filled" : "light"}
             title={t("courses.openWebRegistrationWithThis")}
             onClick={register}
           >
             {t("courses.register")}
           </Button>
-        </footer>
+        </Group>
       )}
     </>
   );

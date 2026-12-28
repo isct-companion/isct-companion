@@ -1,7 +1,8 @@
-import clsx from "clsx";
-import { useState, type HTMLAttributes } from "react";
+import { Button } from "@mantine/core";
+import { useState } from "react";
 import { desktopBridge } from "../api/native";
 import { notify } from "../stores/notifications";
+import { Notice } from "./ui";
 import { t, type MessageKey } from "../i18n";
 import {
   nativeOs,
@@ -9,31 +10,12 @@ import {
   type SavedDownload,
 } from "../api/desktop-bridge";
 
-import styles from "./download-notice.module.scss";
-import { Button, Paper } from "@mantine/core";
-
-/** Shared inline status/warning bar rendered above the native school WebView. */
-export function WebNotice({
-  warning,
-  className,
-  ...props
-}: HTMLAttributes<HTMLDivElement> & { warning?: boolean }) {
-  return (
-    <Paper
-      withBorder
-      data-web-notice
-      role={warning ? "alert" : "status"}
-      {...props}
-      className={clsx(styles.webNotice, warning && styles.warning, className)}
-    />
-  );
-}
-
 const messages: Record<DownloadEvent["state"], MessageKey> = {
   started: "web.downloadingName",
   done: "web.savedNameToDownloads",
   failed: "web.downloadFailedName",
 };
+const tones = { started: "neutral", done: "ok", failed: "danger" } as const;
 const revealLabel: MessageKey =
   nativeOs() === "macos" ? "web.showInFinder" : "web.showInFolder";
 
@@ -80,17 +62,25 @@ export function DownloadNotice({
   const missing = unavailable === download;
   const notice = feedback(download, onError, () => setUnavailable(download));
   return (
-    <WebNotice
-      warning={download.state === "failed"}
+    <Notice
+      data-web-notice
+      tone={missing ? "warn" : tones[download.state]}
       role="status"
       aria-busy={download.state === "started"}
+      action={
+        !missing &&
+        notice.action && (
+          <Button
+            size="compact-xs"
+            variant="subtle"
+            onClick={notice.action.run}
+          >
+            {notice.action.label}
+          </Button>
+        )
+      }
     >
-      <span>{missing ? t("web.thatFileCanNoLonger") : notice.message}</span>
-      {!missing && notice.action && (
-        <Button variant="subtle" onClick={notice.action.run}>
-          {notice.action.label}
-        </Button>
-      )}
-    </WebNotice>
+      {missing ? t("web.thatFileCanNoLonger") : notice.message}
+    </Notice>
   );
 }

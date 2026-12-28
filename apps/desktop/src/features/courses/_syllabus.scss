@@ -1,20 +1,3 @@
-/* The syllabus under its name, with the switch between the app's layout and
-   the school's page. */
-.syllabusViews {
-  min-width: 0;
-  > header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-4);
-    max-width: 720px;
-    > h3 {
-      margin: 0;
-      font-size: calc(var(--type-heading-size) * var(--text));
-      font-weight: var(--type-heading-weight);
-    }
-  }
-}
 /* A course's syllabus in the app's own layout, read in the timetable's
    details panel and in Lectures: names in ink at the row size, what goes
    with them small and muted, and the course's hue on its shares. */
@@ -36,16 +19,6 @@
       padding-top: 0;
       border-top: 0;
     }
-    > header {
-      display: flex;
-      align-items: baseline;
-      gap: var(--space-4);
-    }
-  }
-  h3 {
-    margin: 0;
-    font-size: calc(var(--type-heading-size) * var(--text));
-    font-weight: var(--type-heading-weight);
   }
   p {
     margin: 0;

@@ -2,7 +2,8 @@ import type { LocalFile } from "../../generated/persistence";
 import { errorText } from "../../lib/error-text";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { t } from "../../i18n";
-import { listNotes, saveNote, type CourseFolder } from "./files";
+import { notify } from "../../stores/notifications";
+import { listNotes, moveNote, saveNote, type CourseFolder } from "./files";
 import type { OpenedContent } from "./reading-state";
 
 /** A course section notes are kept under. */
@@ -16,11 +17,6 @@ export function useCourseNotes(
 ) {
   const [notes, setNotes] = useState<LocalFile[]>([]);
   const [noteError, setNoteError] = useState("");
-  const [deletedNote, setDeletedNote] = useState<{
-    id: string;
-    section: string;
-    title: string;
-  } | null>(null);
   const noteCreation = useRef(false);
   const [creatingNote, setCreatingNote] = useState(false);
   const refreshNotes = useCallback(
@@ -42,6 +38,21 @@ export function useCourseNotes(
     return () =>
       window.removeEventListener("course-storage-changed", refreshNotes);
   }, [active, refreshNotes]);
+  /** Says that a note is gone; Undo puts it back and opens it. */
+  const noteDeleted = (note: OpenedContent) => {
+    refreshNotes();
+    notify.undoable(
+      t("lms.noteDeleted"),
+      () =>
+        void moveNote({ courseId, section: note.section! }, note.id, true).then(
+          () => {
+            refreshNotes();
+            open(note);
+          },
+          notify.error,
+        ),
+    );
+  };
   const newNote = async (section: NoteSection) => {
     if (noteCreation.current) return;
     noteCreation.current = true;
@@ -84,9 +95,7 @@ export function useCourseNotes(
   return {
     notes,
     noteError,
-    setNoteError,
-    deletedNote,
-    setDeletedNote,
+    noteDeleted,
     creatingNote,
     refreshNotes,
     newNote,

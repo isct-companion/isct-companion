@@ -1,9 +1,3 @@
-.syllabusStatus {
-  margin: 0 0 var(--space-6);
-  color: var(--muted);
-  font-size: calc(var(--type-row-size) * var(--text));
-  line-height: 1.5;
-}
 /* The school's syllabus page, as the school renders it, with a way out. */
 .syllabusFrame {
   display: flex;
@@ -18,6 +12,13 @@
     border-radius: var(--radius-control);
     /* stylelint-disable-next-line color-no-hex -- a school page assumes a white canvas, in either theme */
     background: #fff;
+  }
+  &[data-fill] {
+    flex: 1;
+    iframe {
+      flex: 1;
+      height: auto;
+    }
   }
 }
 .syllabusOutside {

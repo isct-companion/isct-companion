@@ -5,12 +5,7 @@ import { t } from "../../i18n";
 import { desktopBridge } from "../../api/native";
 import { errorCode } from "../../api/native-error";
 import { notify } from "../../stores/notifications";
-import {
-  ActionIcon,
-  type ActionIconProps,
-  PasswordInput,
-  Tooltip,
-} from "@mantine/core";
+import { Group, PasswordInput, type ActionIconProps } from "@mantine/core";
 import { IconButton } from "../../components/ui";
 import { useBriefFlag } from "../../hooks/use-brief-flag";
 
@@ -110,16 +105,45 @@ export function SecretCopyButton({
   const shown = copied ? t("settings.credentialImport.copied") : label;
   const Glyph = copied ? Check : Copy;
   return (
-    <Tooltip label={shown}>
-      <ActionIcon
-        size={size}
-        aria-label={shown}
-        disabled={disabled}
-        onClick={onCopy}
+    <IconButton size={size} label={shown} disabled={disabled} onClick={onCopy}>
+      <Glyph size={16} aria-hidden />
+    </IconButton>
+  );
+}
+
+/** The eye and the copy button of a saved secret. */
+export function SavedSecretButtons({
+  saved,
+  disabled = false,
+  show = t("common.showPassword"),
+  hide = t("common.hidePassword"),
+}: {
+  saved: ReturnType<typeof useSavedSecret>;
+  disabled?: boolean;
+  /** The eye's name while the secret is hidden, and while it is shown. */
+  show?: string;
+  hide?: string;
+}) {
+  const hidden = saved.value === null;
+  const Glyph = hidden ? Eye : EyeOff;
+  const off = disabled || saved.busy;
+  return (
+    <Group gap={0} wrap="nowrap">
+      <IconButton
+        size="sm"
+        label={hidden ? show : hide}
+        aria-pressed={!hidden}
+        disabled={off}
+        onClick={() => (hidden ? void saved.show() : saved.hide())}
       >
         <Glyph size={16} aria-hidden />
-      </ActionIcon>
-    </Tooltip>
+      </IconButton>
+      <SecretCopyButton
+        copied={saved.copied}
+        disabled={off}
+        onCopy={() => void saved.copy()}
+      />
+    </Group>
   );
 }
 
@@ -155,32 +179,7 @@ export function SavedPasswordInput({
       rightSectionWidth={standing ? 64 : undefined}
       rightSection={
         standing && (
-          <>
-            <IconButton
-              size="sm"
-              label={t(
-                saved.value === null
-                  ? "common.showPassword"
-                  : "common.hidePassword",
-              )}
-              aria-pressed={saved.value !== null}
-              disabled={props.disabled || saved.busy}
-              onClick={() =>
-                saved.value === null ? void saved.show() : saved.hide()
-              }
-            >
-              {saved.value === null ? (
-                <Eye size={16} aria-hidden />
-              ) : (
-                <EyeOff size={16} aria-hidden />
-              )}
-            </IconButton>
-            <SecretCopyButton
-              copied={saved.copied}
-              disabled={saved.busy}
-              onCopy={() => void saved.copy()}
-            />
-          </>
+          <SavedSecretButtons saved={saved} disabled={props.disabled} />
         )
       }
       onChange={(event) => {

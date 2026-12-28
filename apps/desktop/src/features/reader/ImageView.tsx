@@ -26,7 +26,7 @@ const clamp = (value: number) => Math.min(MAX, Math.max(MIN, value));
 /**
  * One image reader for course files and past exams: fits the width, scrolls
  * natively like the PDF reader, zooms with pinch, Ctrl-wheel, double-click
- * or the corner buttons around the pointer, and pans by dragging. Written
+ * or its buttons around the pointer, and pans by dragging. Written
  * here rather than with a pan-zoom library because those turn the wheel into
  * zoom, and a tall phone scan has to scroll like a page.
  */
@@ -178,10 +178,8 @@ export function ImageView({
           onError={onBroken}
         />
       </div>
-      {/* In a reader the zoom joins its tools in the title row; alone it
-          floats over the picture's corner. */}
       <ReaderTools>
-        <Group variant="tools" className={styles.lmsImageZoom}>
+        <Group variant="tools">
           <IconButton
             variant="tool"
             label={t("common.zoomOut")}

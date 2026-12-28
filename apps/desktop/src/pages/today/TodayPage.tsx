@@ -1,7 +1,6 @@
 import { TitleRow } from "../../components/TitleRow";
-import { useEffect, useRef } from "react";
 import { t } from "../../i18n";
-import { Paper, Space, UnstyledButton } from "@mantine/core";
+import { Group, NavLink, Paper, Space, Stack, Text } from "@mantine/core";
 import { ErrorBanner, useReveal } from "../../components/ui";
 import { type PersonalEvent, type Workspace } from "../../lib/model";
 import { formatJst, tokyoDate } from "../../lib/civil-date";
@@ -36,9 +35,7 @@ export function Today({
   openTask,
   openAssignments,
   hideAssignment,
-  focusSection,
-  selection,
-  active = true,
+  active,
 }: {
   data: Workspace;
   announcements?: readonly AnnouncementView[];
@@ -50,17 +47,8 @@ export function Today({
   /** Lecture Desk's full assignment archive. */
   openAssignments?: () => void;
   hideAssignment: (assignmentId: string) => void;
-  active?: boolean;
-  selection?: { courseId: string; assignmentId?: string };
-  focusSection?: { section: "classes" | "assignments"; request: number };
+  active: boolean;
 }) {
-  const page = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (focusSection)
-      page.current
-        ?.querySelector(`[data-today-section="${focusSection.section}"]`)
-        ?.scrollIntoView?.({ block: "start" });
-  }, [focusSection]);
   const dashboard = useTodayAgenda(null, active);
   const todayIso = tokyoDate(new Date(wallNow()));
   const agenda =
@@ -84,20 +72,22 @@ export function Today({
     agenda?.calendarNotice || (agenda ? t(teachingLabel[agenda.dayKind]) : "");
 
   return (
-    <div className={clsx(frame.page, styles.todayPage)} ref={page}>
+    <div className={clsx(frame.page, styles.todayPage)}>
       <TitleRow nav className={styles.todayHeader}>
         <h1>
           {formatJst(viewDate, data.settings.locale, {
             date: true,
           })}
-          <span className={styles.todayEyebrow}>
+          <Text component="span" inherit fw={500} c="muted" ms="space4">
             {formatJst(viewDate, data.settings.locale, {
               weekday: "long",
             })}
-          </span>
+          </Text>
         </h1>
         <Space flex={1} />
-        <span className={styles.teachingState}>{stateLabel}</span>
+        <Text component="span" size="sm" c="muted" flex="none">
+          {stateLabel}
+        </Text>
       </TitleRow>
 
       <div className={styles.todayFlow}>
@@ -111,19 +101,25 @@ export function Today({
           <Paper
             component="aside"
             withBorder
+            px="space6"
+            py="space5"
             className={styles.importantDates}
             aria-label={t("today.importantDates")}
           >
-            {importantDates.map((item) => (
-              <span key={item.id}>
-                <b>{item.label || t("today.importantDate")}</b>
-                {item.startDate !== item.endDate && (
-                  <small>
-                    {item.startDate}–{item.endDate}
-                  </small>
-                )}
-              </span>
-            ))}
+            <Group gap="space8">
+              {importantDates.map((item) => (
+                <Stack gap={0} key={item.id}>
+                  <Text size="sm" fw={600}>
+                    {item.label || t("today.importantDate")}
+                  </Text>
+                  {item.startDate !== item.endDate && (
+                    <Text size="xs" c="muted">
+                      {item.startDate}–{item.endDate}
+                    </Text>
+                  )}
+                </Stack>
+              ))}
+            </Group>
           </Paper>
         )}
         {failed ? (
@@ -138,31 +134,36 @@ export function Today({
               nextClass={agenda?.nextClass}
               todayIso={todayIso}
               scheduleLoading={dashboard.pending && !agenda}
-              selection={selection}
               open={open}
               openExam={openExam}
               openEvent={openEvent}
             />
             {exam && (
-              <UnstyledButton
-                className={styles.nextExam}
+              <NavLink
+                component="button"
+                type="button"
+                c="muted"
+                fz="sm"
+                w="auto"
+                mx="-space6"
+                label={[
+                  t("today.nextExam"),
+                  exam.title || exam.code,
+                  exam.date === todayIso
+                    ? t("common.today")
+                    : formatJst(exam.date, data.settings.locale, {
+                        date: true,
+                        weekday: "short",
+                      }),
+                ].join(" · ")}
                 onClick={() => openExam?.(exam.key, exam.term)}
-              >
-                {t("today.nextExam")} · {exam.title || exam.code} ·{" "}
-                {exam.date === todayIso
-                  ? t("common.today")
-                  : formatJst(exam.date, data.settings.locale, {
-                      date: true,
-                      weekday: "short",
-                    })}
-              </UnstyledButton>
+              />
             )}
             <TodayAssignments
               data={data}
               taskView={tasks}
               tasksLoading={tasksLoading}
               tasksReveal={tasksReveal}
-              selection={selection}
               openTask={openTask}
               hideAssignment={hideAssignment}
               openAssignments={openAssignments}

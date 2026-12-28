@@ -7,12 +7,22 @@ import {
   submissionLabel,
 } from "../../lib/academic";
 import { t } from "../../i18n";
-import { Button, EmptyState, UnstyledButton } from "@mantine/core";
+import {
+  Box,
+  Button,
+  EmptyState,
+  Group,
+  NavLink,
+  Stack,
+  Text,
+  Title,
+} from "@mantine/core";
 import clsx from "clsx";
 import { ContextMenu, MoreToggle, Skeleton } from "../../components/ui";
 import { type Assignment, type Workspace } from "../../lib/model";
 import { formatJst, jstClock, tokyoDate } from "../../lib/civil-date";
 import { type TaskView } from "../../api/core-query";
+import { CourseMark } from "../../features/courses/CourseRow";
 import styles from "./today.module.scss";
 
 /** Pieces of work shown before the rest fold. */
@@ -26,7 +36,6 @@ export function TodayAssignments({
   taskView,
   tasksLoading,
   tasksReveal,
-  selection,
   openTask,
   hideAssignment,
   openAssignments,
@@ -35,7 +44,7 @@ export function TodayAssignments({
   taskView?: TaskView;
   tasksLoading: boolean;
   tasksReveal?: string;
-  selection?: { assignmentId?: string };
+
   openTask: (assignmentId: string) => void;
   hideAssignment: (assignmentId: string) => void;
   openAssignments?: () => void;
@@ -61,8 +70,7 @@ export function TodayAssignments({
     const course = data.courses.find((item) => item.id === assignment.courseId);
     const due = taskView?.deadlines?.[assignment.id];
     const state = taskView?.states?.[assignment.id];
-    const { submitted, tone } = assignmentRowStatus(state, due);
-    const selected = selection?.assignmentId === assignment.id;
+    const { submitted } = assignmentRowStatus(state, due);
     // Open work is what this list is for; only another status is said.
     const status =
       submitted || assignment.submission !== "open"
@@ -79,51 +87,57 @@ export function TodayAssignments({
           },
         ]}
       >
-        <UnstyledButton
-          className={clsx(
-            styles.workRow,
-            tone && styles[tone],
-            selected && styles.selected,
-          )}
+        <NavLink
+          component="button"
+          type="button"
+          className={styles.workRow}
           style={{ "--course": course?.color } as CSSProperties}
-          aria-current={selected ? "true" : undefined}
+          leftSection={<CourseMark />}
+          label={assignment.title}
+          description={[course?.title ?? "LMS", status]
+            .filter(Boolean)
+            .join(" · ")}
+          rightSection={
+            due && (
+              <Stack gap={0} align="flex-end">
+                <DueChip
+                  due={due}
+                  submitted={submitted}
+                  brief
+                  locale={data.settings.locale}
+                />
+                {/* A deadline at 0:00 ends the night before its date. */}
+                <Text component="time" size="xs" c="muted">
+                  {jstClock(new Date(due.at))}
+                </Text>
+              </Stack>
+            )
+          }
           onClick={() => openTask(assignment.id)}
-        >
-          <b>{assignment.title}</b>
-          {due && (
-            <DueChip
-              due={due}
-              submitted={submitted}
-              brief
-              locale={data.settings.locale}
-            />
-          )}
-          <small>
-            <i aria-hidden="true" />
-            <span>
-              {[course?.title ?? "LMS", status].filter(Boolean).join(" · ")}
-            </span>
-            {/* A deadline at 0:00 ends the night before its date. */}
-            {due && <time>{jstClock(new Date(due.at))}</time>}
-          </small>
-        </UnstyledButton>
+        />
       </ContextMenu>
     );
   };
   return (
-    <section
-      className={clsx(styles.todaySection, styles.dueSection)}
+    <Box
+      component="section"
+      pt="space10"
+      pb="space4"
       data-today-section="assignments"
     >
-      <header>
-        <h2>{t("common.assignments")}</h2>
-        <span>{ordered.length || t("today.allClear")}</span>
+      <Group component="header" gap="space3" mb="space2">
+        <Title order={2} size="h3">
+          {t("common.assignments")}
+        </Title>
+        <Text component="span" size="xs" c="muted" me="auto">
+          {ordered.length || t("today.allClear")}
+        </Text>
         {openAssignments && (
           <Button variant="subtle" onClick={openAssignments}>
             {t("common.allAssignments")} ›
           </Button>
         )}
-      </header>
+      </Group>
       {tasksLoading ? (
         <Skeleton count={3} />
       ) : ordered.length === 0 ? (
@@ -156,6 +170,6 @@ export function TodayAssignments({
           )}
         </div>
       )}
-    </section>
+    </Box>
   );
 }

@@ -4,7 +4,7 @@ import type { Preference, SchoolSite } from "../../generated/persistence";
 import { TitleRow } from "../../components/TitleRow";
 import { notify as appNotify } from "../../stores/notifications";
 import { settingsSection } from "./registry";
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { flushSync } from "react-dom";
 import { english, t, type MessageKey } from "../../i18n";
 import type {
@@ -20,9 +20,10 @@ import { performAction } from "../../api/actions";
 import { resolveCapabilities } from "../../api/capabilities";
 import { scheduleQuery } from "../../api/core-query";
 import { workspaceActions } from "../../stores/workspace";
-import { NavLink, Group } from "@mantine/core";
+import { EmptyState, Group, NavLink, Stack, Text } from "@mantine/core";
+import { Search } from "lucide-react";
 import { SearchInput } from "../../components/ui";
-import { SettingsHeader, SettingsTitleHost } from "../../components/forms";
+import { SettingsHeader, SettingsTitleHost } from "./parts";
 import { AcademicCalendarSettings } from "./AcademicCalendarSettings";
 import { AgentSettings } from "./AgentSettings";
 import { AppearanceSettings } from "./AppearanceSettings";
@@ -44,10 +45,9 @@ import {
   sectionSupported,
   visibleSections,
   type SectionContext,
+  type SectionTier,
 } from "./registry";
 import { withRecords, type ShellRecords } from "../../api/records";
-import clsx from "clsx";
-import frame from "../../components/page.module.scss";
 
 type Update = (f: (d: Workspace) => Workspace) => void;
 
@@ -292,18 +292,34 @@ function SettingsBody({
       <DiagnosticsSettings data={data} notify={notify} />
     ) : null;
 
+  const sectionLinks = (tier: SectionTier) =>
+    sections
+      .filter((item) => item.tier === tier)
+      .map((item) => (
+        <NavLink
+          key={item.id}
+          component="button"
+          active={sectionParent(current) === item.id}
+          aria-current={current === item.id ? "page" : undefined}
+          label={t(item.label)}
+          leftSection={<item.icon size={16} aria-hidden />}
+          onClick={() => open(item.id)}
+        />
+      ));
+
   return (
-    <div className={clsx(frame.page, styles.settings)}>
-      <div className={styles.settingsNavColumn}>
+    <Group gap={0} align="stretch" wrap="nowrap" flex={1} miw={0} mih={0}>
+      <Stack gap={0} mih={0} className={styles.settingsNavColumn}>
         <TitleRow nav>
           <h1>{t("common.settings")}</h1>
         </TitleRow>
-        <nav
-          className={clsx(styles.settingsNav, frame.pageBody)}
+        <Stack
+          component="nav"
+          gap="space7"
+          className={styles.settingsNav}
           aria-label={t("settings.main.settingsSections")}
         >
           <SearchInput
-            className={styles.settingsSearch}
             value={query}
             placeholder={t("settings.main.searchSettings")}
             aria-label={t("settings.main.searchSettings")}
@@ -314,11 +330,13 @@ function SettingsBody({
             }}
           />
           {query.trim() ? (
-            <div className={styles.settingsResults} role="list">
+            <Stack gap="space1" className={styles.settingsNavList} role="list">
               {results.length === 0 && (
-                <span className={styles.settingsNoResults}>
-                  {t("settings.main.noMatchingSettings")}
-                </span>
+                <EmptyState
+                  size="sm"
+                  icon={<Search />}
+                  description={t("settings.main.noMatchingSettings")}
+                />
               )}
               {results.map((result) => (
                 <NavLink
@@ -330,51 +348,48 @@ function SettingsBody({
                   onClick={() => open(result.section, result.id)}
                 />
               ))}
-            </div>
+            </Stack>
           ) : (
-            <div className={styles.settingsNavList}>
-              {sections.map((item, index) => (
-                <Fragment key={item.id}>
-                  {item.tier !== "basic" &&
-                    sections[index - 1]?.tier === "basic" && (
-                      <span className={styles.settingsNavGroup}>
-                        {t("settings.main.advanced")}
-                      </span>
-                    )}
-                  <NavLink
-                    component="button"
-                    active={sectionParent(current) === item.id}
-                    aria-current={current === item.id ? "page" : undefined}
-                    label={t(item.label)}
-                    leftSection={<item.icon size={16} aria-hidden />}
-                    onClick={() => open(item.id)}
-                  />
-                </Fragment>
-              ))}
-            </div>
+            <Stack gap="space1" className={styles.settingsNavList}>
+              {sectionLinks("basic")}
+              <Text
+                size="sm"
+                fw={600}
+                c="muted"
+                px="space6"
+                mt="space8"
+                mb="space1"
+              >
+                {t("settings.main.advanced")}
+              </Text>
+              {sectionLinks("advanced")}
+            </Stack>
           )}
-        </nav>
-      </div>
-      <div className={styles.settingsPaneColumn}>
+        </Stack>
+      </Stack>
+      <Stack gap={0} flex={1} miw={0} mih={0}>
         <TitleRow>
+          {/* In line with the page under it. */}
           <Group
             gap="space3"
             wrap="nowrap"
-            className={styles.settingsTitle}
+            flex={1}
+            miw={0}
+            ps="space6"
             ref={setTitleHost}
           />
         </TitleRow>
         <SettingsTitleHost.Provider value={titleHost}>
           <section
-            className={clsx(styles.settingsPane, frame.pageBody)}
+            className={styles.settingsPane}
             data-settings-pane
             key={current}
           >
             {page}
           </section>
         </SettingsTitleHost.Provider>
-      </div>
-    </div>
+      </Stack>
+    </Group>
   );
 }
 

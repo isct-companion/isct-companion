@@ -1,16 +1,13 @@
 /* The school status at the very foot of the rail: a dot alone. Its menu is
    the system's, so it floats over the native school view. */
 .schoolStatusDot {
-  justify-self: center;
+  align-self: center;
   display: grid;
   place-items: center;
   width: 28px;
   height: 28px;
   margin-top: var(--space-2);
-  padding: 0;
-  border: 0;
   border-radius: 50%;
-  background: none;
   &:hover {
     background: var(--surface-3);
   }
