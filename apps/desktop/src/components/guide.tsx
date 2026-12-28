@@ -7,7 +7,7 @@ import { ExternalCue } from "./ExternalLink";
 import i18n, { t, type MessageKey } from "../i18n";
 import type { Workspace } from "../lib/model";
 import { AppLanguageChoice, ContentLanguageChoice } from "./language-choices";
-import "./guide.css";
+import "./guide.scss";
 
 /**
  * First-run guidance: one welcome sheet, then one-time tips anchored to the

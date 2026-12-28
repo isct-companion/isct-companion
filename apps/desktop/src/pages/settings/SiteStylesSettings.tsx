@@ -10,10 +10,10 @@ import { useScheduleQuery } from "../../platform/core-query";
 import { desktopBridge } from "../../platform/native";
 import type {
   Preference,
-  Preferences,
   SiteStyle,
   SiteStyleSource,
 } from "../../generated/persistence";
+import "./site-styles.scss";
 
 /** Whether the change was stored; a failure has been reported. */
 type Change = (change: Preference) => Promise<boolean>;
@@ -23,8 +23,7 @@ const parts = ["css", "js"] as const;
  * The editors hold what the pages take, the app's own source until the person
  * saves a version of theirs (Core's `Preference::SiteStyles`). */
 export function SiteStylesSettings({ change }: { change: Change }) {
-  const styles = useScheduleQuery<Preferences>({ kind: "preferences" }).value
-    ?.siteStyles;
+  const styles = useScheduleQuery({ kind: "preferences" }).value?.siteStyles;
   return (
     <>
       <SettingsHeader
@@ -106,7 +105,7 @@ function SiteStyleEditor({
   setDraft: (draft: Partial<SiteStyleSource>) => void;
   change: Change;
 }) {
-  const source = useScheduleQuery<SiteStyleSource>({
+  const source = useScheduleQuery({
     kind: "siteStyleSource",
     site,
   }).value;

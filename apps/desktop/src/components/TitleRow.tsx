@@ -3,6 +3,7 @@ import { ArrowLeft, ArrowRight } from "lucide-react";
 import { useLocation, useNavigate, useNavigationType } from "react-router";
 import { Tooltip, UiButton } from "./ui";
 import { t } from "../i18n";
+import "./title-row.scss";
 
 /** The history position react-router keeps in `history.state.idx`. */
 const historyIndex = () =>
@@ -23,6 +24,7 @@ function useHistoryEnds() {
     const index = historyIndex();
     furthest = type === "PUSH" ? index : Math.max(furthest, index);
     return { back: index > 0, forward: index < furthest };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [location.key, type]);
 }
 

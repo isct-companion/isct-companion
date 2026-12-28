@@ -1,10 +1,10 @@
+import type { ProjectLink } from "../../generated/persistence";
 import { useEffect, useState, type ReactNode } from "react";
 import { Modal, UiButton } from "../../components/ui";
 import { ExternalCue } from "../../components/ExternalLink";
 import { notify } from "../../components/notifications/notify";
 import { t } from "../../i18n";
 import { applicationLogs } from "../../platform/application-logs";
-import type { ProjectLink } from "../../platform/desktop-bridge";
 import { desktopBridge } from "../../platform/native";
 
 /** The About page's secondary pages, each a dialog over it so the page itself

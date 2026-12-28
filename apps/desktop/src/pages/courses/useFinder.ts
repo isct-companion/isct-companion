@@ -8,8 +8,7 @@ import {
   type FinderPage,
   type FinderRowView,
 } from "../../platform/finder-query";
-import { viewRevision } from "../../platform/view-query";
-import { useWorkspace } from "../../store/useWorkspace";
+import { useReadRevision } from "../../platform/query-client";
 
 const PAGE = 100;
 /** Core's largest page; a refresh keeps at most this many loaded rows. */
@@ -230,9 +229,7 @@ export function useFinder({
   };
   // What the shown page read besides the catalog, as Core names it.
   const reads = s.page?.reads ?? [];
-  const revision = useWorkspace((snapshot) =>
-    viewRevision(snapshot.viewRevisions, reads),
-  );
+  const revision = useReadRevision(reads);
   // The first page names its reads; that is not a change to refresh for.
   const readsKey = reads.join(",");
   const refreshed = useRef({ readsKey, revision });

@@ -1,1 +1,2 @@
-export { LmsWorkspace, type CourseEntry } from "./LmsWorkspace";
+export type { CourseEntry } from "./course-entry";
+export { LmsWorkspace } from "./LmsWorkspace";

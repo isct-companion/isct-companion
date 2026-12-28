@@ -1,6 +1,6 @@
 import { t } from "../i18n";
 import { Stack, Text } from "./ui";
-import "./release-notes.css";
+import "./release-notes.scss";
 
 /** The update prompt's message: what is available, then the changes the
  * release notes list. Without notes it is the message alone. */

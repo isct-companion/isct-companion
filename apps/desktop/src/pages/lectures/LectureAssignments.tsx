@@ -6,6 +6,7 @@ import { t } from "../../i18n";
 import type { CourseEntry } from "../../features/lms";
 import { type TaskView } from "../../platform/core-query";
 import type { LectureSearch } from "../../generated/persistence";
+import "../../components/courses/course-rows.scss";
 
 export function LectureAssignments({
   data,

@@ -2049,6 +2049,245 @@ setup: string, };
 
 export type SavedSecret = "science-password" | "tokyo-tech-password" | "matrix" | "otp-setup" | "otp-link" | "otp-qr" | "backup-password";
 
+export type SchoolLoadFailure = "cancelled" | "offline" | "host-not-found" | "unreachable" | "insecure" | "cleartext" | "other";
+
+export type SchoolWebTarget = { site: SchoolSite, url: string, };
+
+export type SchoolWebProblem = "unreachable" | "rejected" | "storage" | "still-sign-in";
+
+export type SchoolWebAction = "retry" | "update-password";
+
+export type SchoolWebAccess = { "kind": "signing-in" } | { "kind": "problem", 
+/**
+ * What the panel's colour and icon stand for.
+ */
+problem: SchoolWebProblem, 
+/**
+ * The locale key of the panel's title.
+ */
+title: string, 
+/**
+ * Nobody signs the account in before then.
+ */
+time: string | null, action: SchoolWebAction | null, };
+
+export type SchoolWebFailure = { 
+/**
+ * The address it was going to, offered for Retry and Open in browser.
+ */
+url: string | null, reason: SchoolLoadFailure, };
+
+export type SchoolOtpStage = "sign-in" | "checking" | "setting-up" | "saving" | "complete" | "account-mismatch" | "incomplete" | "unknown" | "save-failed";
+
+export type SchoolOtpEnrollment = { id: number, stage: SchoolOtpStage, owner: string | null, };
+
+export type SchoolOtpIntent = "stop" | "retry-save";
+
+export type SchoolWebPage = { site: SchoolSite, 
+/**
+ * Grows with every change; a surface keeps the newest it has seen.
+ */
+revision: number, 
+/**
+ * `None` until the view has a page.
+ */
+url: string | null, 
+/**
+ * Popups open over the view.
+ */
+popups: number, 
+/**
+ * Whether the app's Back does something: step back, or close a popup
+ * at the start of its history. When it does not, Core sends nothing.
+ */
+back: boolean, forward: boolean, 
+/**
+ * The page in front did not load.
+ */
+notice: SchoolWebFailure | null, 
+/**
+ * A web operation runs for the view, or what its last one left to say.
+ */
+access: SchoolWebAccess | null, 
+/**
+ * The page in front is a sign-in page Core could sign in with the saved
+ * credentials and is not signing in now: the account card's one-tap
+ * sign-in (Reload) shows, whether the person signs in by hand there or
+ * the automatic one got stuck (`hhdakh`).
+ */
+signIn: boolean, 
+/**
+ * The person signs the account in by hand in a view of its own, which
+ * stands in for all the account's sites: the surface says so, with a
+ * Cancel (`close_popup`). One an App OTP setup is for is told by `otp`.
+ */
+byHand: boolean, 
+/**
+ * The school account the site signs in with, where "Open Settings"
+ * leads; `None` for a public site.
+ */
+account: SchoolAuthProfile | null, otp: SchoolOtpEnrollment | null, 
+/**
+ * The site's styles (experimental), the app's own look and the person's
+ * CSS and script: whether this device applies them, or `None` when
+ * there are none, so a shell shows the switch only where it does
+ * something.
+ */
+styles: boolean | null, };
+
+export type SchoolWebEntry = { "kind": "resume" } | { "kind": "go", url: string, } | { "kind": "return", url: string, } | { "kind": "unsigned" } | { "kind": "otpSetup", username: string, };
+
+export type SchoolDownloadState = "started" | "done" | "failed";
+
+export type SchoolDownloadEvent = { site: SchoolSite, state: SchoolDownloadState, name: string, path?: string, };
+
+export type CloudProvider = "google-drive" | "icloud";
+
+export type FormatMismatch = { found: number, supported: number, };
+
+export type CloudProviderState = { provider: CloudProvider, enabled: boolean, lastSyncedAt: string | null, failure: CoreFailure | null, syncedVersion: string | null, 
+/**
+ * Set while the provider's copy is in a newer build's backup format: it
+ * neither reads nor uploads until this app is updated, and its next
+ * successful sync clears it.
+ */
+blocked: FormatMismatch | null, };
+
+export type CloudDeliveryStatus = "pending" | "running" | "completed";
+
+export type CloudDelivery = { provider: CloudProvider, status: CloudDeliveryStatus, attempts: number, retryAt: number, failure: CoreFailure | null, };
+
+export type CloudDirection = "upload" | "pull";
+
+export type CloudTask = { id: string, direction: CloudDirection, version: string, createdAt: string, deliveries: Array<CloudDelivery>, };
+
+export type CloudVersion = { id: string, provider: CloudProvider, savedAt: string, device: string, version: string, };
+
+export type CloudHistoryEntry = { 
+/**
+ * Restores this version (from the newest cloud copy that listed it).
+ */
+id: string, savedAt: string, 
+/**
+ * The device that saved it: its name, or its kind (`Mac`, `Windows`,
+ * `iPhone`, `Android`) for a device that gave none.
+ */
+device: string, providers: Array<CloudProvider>, };
+
+export type CloudSyncState = { syncing: boolean, automatic: boolean, localVersion: string, providers: Array<CloudProviderState>, versions: Array<CloudVersion>, 
+/**
+ * The restore list, newest first, deduplicated across clouds.
+ * Each provider applies retention when writing its own history.
+ */
+history: Array<CloudHistoryEntry>, tasks: Array<CloudTask>, 
+/**
+ * A cloud is on, every one that is holds this device's content and no
+ * transfer is unfinished: nothing here is missing from the restore list.
+ * Derived for readers only.
+ */
+uploaded: boolean, };
+
+export type RestoreText = { "kind": "text", text: string, } | { "kind": "label", key: string, } | { "kind": "date", date: string, } | { "kind": "color", color: string, };
+
+export type RestoreField = { 
+/**
+ * None on an item that says it all itself, such as the theme or what a
+ * day's class becomes.
+ */
+name: RestoreText | null, before: Array<RestoreText>, after: Array<RestoreText>, };
+
+export type RestoreItem = { 
+/**
+ * What sort of thing it is: a course, a class day, a setting.
+ */
+category: RestoreText, name: RestoreText, 
+/**
+ * Which one of that name: its quarter, date or course.
+ */
+detail: RestoreText | null, 
+/**
+ * What differs; empty on an item that comes back or goes.
+ */
+fields: Array<RestoreField>, };
+
+export type RestoreEffect = "returned" | "changed" | "removed";
+
+export type RestoreSection = { effect: RestoreEffect, title: RestoreText, items: Array<RestoreItem>, };
+
+export type RestoreChanges = { 
+/**
+ * Those with items, in the order returned, changed, removed.
+ */
+sections: Array<RestoreSection>, };
+
+export type RestorePreview = { changes: RestoreChanges, 
+/**
+ * This device holds edits no cloud backup has, so restoring over them
+ * cannot be undone from the list.
+ */
+unsaved: boolean, };
+
+export type LocalFile = { id: string, name: string, section: string, path: string, bytes: number, cached: boolean, text: string | null, 
+/**
+ * How the shells show it (`file_preview`).
+ */
+viewer: Viewer, };
+
+export type ResolvedFile = { name: string, url: string, };
+
+export type ArchiveFile = { name: string, url: string, bytes: number, };
+
+export type MaterialFailure = "login" | "invalid" | "network" | "timeout" | "cancelled" | "unresolved" | "denied";
+
+export type OpenedMaterial = { "state": "ready", file: LocalFile, page: SchoolWebTarget, } | { "state": "missing", page: SchoolWebTarget, } | { "state": "tooLarge", bytes: number, page: SchoolWebTarget, } | { "state": "folder", files: Array<ResolvedFile>, page: SchoolWebTarget, } | { "state": "archive", file: LocalFile, files: Array<ArchiveFile>, page: SchoolWebTarget, } | { "state": "page", site: SchoolSite, url: string, } | { "state": "external", url: string, } | { "state": "failed", reason: MaterialFailure, page: SchoolWebTarget | null, };
+
+export type AssignmentWorkspace = { path: string, name: string, 
+/**
+ * Names directly inside `submit/`.
+ */
+submitFiles: Array<string>, zip: boolean, zipName: string, };
+
+export type HandInView = { workspace: AssignmentWorkspace | null, handIn: HandInAvailability, };
+
+export type MissingAttachment = { name: string, 
+/**
+ * A stable code only. Diagnostic text can contain local paths.
+ */
+reason: ErrorCode, };
+
+export type CreatedWorkspace = { workspace: AssignmentWorkspace, 
+/**
+ * Listed in `ASSIGNMENT.md` as not downloaded; creating again does not
+ * fetch them, opening them in the app does.
+ */
+missing: Array<MissingAttachment>, };
+
+export type HandInLimits = { 
+/**
+ * 0 when the assignment sets none.
+ */
+maxFiles: number, 
+/**
+ * Per file; 0 when the assignment sets none.
+ */
+maxFileBytes: number, 
+/**
+ * `filetypeslist` entries; empty accepts any.
+ */
+fileTypes: Array<string>, };
+
+export type WorkspaceChangeSource = "user-intent" | "reference-pull" | "school-pull" | "scheduler" | "mcp" | "cloud-sync" | "cloud-restore" | "reset";
+
+export type AppLastInstall = { "outcome": "installed", version: string, } | { "outcome": "incomplete", version: string, } | { "outcome": "failed", version: string, };
+
+export type ResetScope = { "kind": "school-caches", sign_out_web: boolean, delete_downloads: boolean, } | { "kind": "everything" };
+
+export type ResetReport = { removedRows: number, freedBytes: number, };
+
+export type ProjectLink = "website" | "source" | "license" | "notice" | "privacy" | "data" | "sponsor";
+
+export type PrinterAccount = { "kind": "ready", studentId: string, } | { "kind": "not-connected" } | { "kind": "not-student-id" } | { "kind": "needs-attention" } | { "kind": "unverified" };
+
 export const COURSE_FILE_POLICY: CourseFilePolicy = {
   "autoDownloadLimitMb": {
     "default": 20,

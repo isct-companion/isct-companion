@@ -13,6 +13,7 @@ import { CalendarView } from "./CalendarView";
 import { Today } from "./TodayPage";
 import { TodayRecent } from "./TodayRecent";
 import { useTodayAgenda } from "./use-today-agenda";
+import "./home.scss";
 
 type MarkSession = NonNullable<ComponentProps<typeof CalendarView>["mark"]>;
 

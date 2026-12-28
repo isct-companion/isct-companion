@@ -45,6 +45,7 @@ import {
   type TabPlacement,
   type TabRowSizes,
 } from "./site-tabs";
+import "./site-tabs.scss";
 
 /** View state of this device, never synced, like the page's zoom. */
 const LAYOUT = "isct-companion-school-site-tabs";

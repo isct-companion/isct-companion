@@ -1,0 +1,170 @@
+/* The syllabus under its name, with the switch between the app's layout and
+   the school's page. */
+.syllabusViews {
+  display: grid;
+  gap: var(--space-6);
+  min-width: 0;
+  > header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-4);
+    max-width: 720px;
+    > h3 {
+      margin: 0;
+      font-size: calc(var(--type-heading-size) * var(--text));
+      font-weight: var(--type-heading-weight);
+    }
+  }
+}
+/* A course's syllabus in the app's own layout, read in the timetable's
+   details panel and in Lectures: names in ink at the row size, what goes
+   with them small and muted, and the course's hue on its shares. */
+.syllabus {
+  --hue: var(--course, var(--accent));
+  display: grid;
+  gap: var(--space-7);
+  max-width: 720px;
+  color: var(--ink);
+  font-size: calc(var(--type-row-size) * var(--text));
+  line-height: 1.5;
+  > section {
+    display: grid;
+    gap: var(--space-4);
+    min-width: 0;
+    padding-top: var(--space-7);
+    border-top: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
+    &:first-child {
+      padding-top: 0;
+      border-top: 0;
+    }
+    > header {
+      display: flex;
+      align-items: baseline;
+      gap: var(--space-4);
+    }
+  }
+  h3 {
+    margin: 0;
+    font-size: calc(var(--type-heading-size) * var(--text));
+    font-weight: var(--type-heading-weight);
+  }
+  p {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+  small {
+    color: var(--muted);
+    font-size: calc(var(--type-note-size) * var(--text));
+  }
+  .syllabusCaution {
+    color: var(--warn);
+  }
+}
+.syllabusLead {
+  display: grid;
+  gap: var(--space-5);
+  line-height: 1.65;
+}
+.syllabusKeywords {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  > .uiTag {
+    white-space: normal;
+  }
+}
+/* The school's own words keep their lines. */
+.syllabusAsWritten {
+  white-space: pre-line;
+}
+.syllabus {
+  :is(ul, ol) {
+    display: grid;
+    gap: var(--space-4);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  li {
+    display: grid;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    &:not(.syllabusShare, .syllabusRow) > span {
+      font-weight: 500;
+    }
+  }
+  /* The lesson's number leads, as the day does in Today's work. */
+  ol[data-numbered] > li {
+    grid-template-columns: calc(28px * var(--text)) minmax(0, 1fr);
+    > i {
+      color: color-mix(in srgb, var(--hue) var(--course-tint-ink), var(--ink));
+      font-style: normal;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+    }
+    > :not(i) {
+      grid-column: 2;
+    }
+  }
+  /* Folded, a lesson's work is one line; unfolded, all of it. */
+  ol[data-folded] small {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+/* The shares of the grade: a step paler from item to item, on the bar and on
+   the mark of the row that names it. */
+.syllabusShares {
+  display: flex;
+  gap: var(--space-1);
+  height: 8px;
+  overflow: hidden;
+  border-radius: var(--radius-course-marker);
+  > i {
+    flex: 0 0 0;
+  }
+}
+.syllabusShares > i,
+.syllabusShare > i[data-shared] {
+  background: color-mix(
+    in srgb,
+    var(--hue) max(24%, calc(100% - var(--rank) * 24%)),
+    var(--surface)
+  );
+}
+.syllabus .syllabusShare {
+  grid-template-columns: 10px minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: var(--space-4);
+}
+.syllabusShare > i {
+  width: 10px;
+  height: 10px;
+  border-radius: var(--radius-course-marker);
+  &:not([data-shared]) {
+    box-shadow: inset 0 0 0 1.5px var(--hue);
+  }
+}
+.syllabusShare > b {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.syllabus {
+  /* A name with its code at the end of the line. */
+  .syllabusRow {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: baseline;
+    gap: var(--space-4);
+  }
+  /* Its words start where the rows do. */
+  .moreToggle {
+    padding-inline: var(--space-3);
+    margin-inline-start: calc(-1 * var(--space-3));
+  }
+  > footer {
+    padding-top: var(--space-6);
+    border-top: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
+  }
+}

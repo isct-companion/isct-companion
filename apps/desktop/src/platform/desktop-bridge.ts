@@ -9,13 +9,16 @@ import { Channel, Resource } from "@tauri-apps/api/core";
 import { invoke } from "./native-error";
 import { listen as tauriListen } from "@tauri-apps/api/event";
 import type {
+  AppLastInstall,
   CoreFailure,
   CourseSyllabus,
   FinderPage,
+  ProjectLink,
   SchoolPageAvailability,
   SyncHint,
   SyncSnapshot,
   WorkspaceChange,
+  WorkspaceChangeSource,
 } from "../generated/persistence";
 import { isSyncSnapshot } from "./sync";
 
@@ -61,31 +64,13 @@ export {
   type CampusWifiStatus,
   type CampusWifiStep,
   type DesktopTool,
-  type PrinterAccount,
   type VpnNotice,
   type VpnStatus,
 } from "./desktop-bridge/campus-tools";
 export type {
-  CloudSyncProvider,
-  CloudSyncHistoryEntry,
-  RestoreEffect,
-  RestoreField,
-  RestorePreview,
-  RestoreText,
-  CloudSyncState,
-  CloudSyncVersion,
-} from "./desktop-bridge/cloud-sync";
-export type {
   DownloadEvent,
-  SchoolDownloadEvent,
-  SchoolLoadFailure,
-  SchoolOtpEnrollment,
-  SchoolOtpIntent,
   SchoolWebBounds,
-  SchoolWebEntry,
   SchoolWebNotice,
-  SchoolWebPage,
-  SchoolWebProblem,
 } from "./desktop-bridge/school-web";
 
 export type DesktopRuntime = "tauri";
@@ -93,24 +78,13 @@ export type NativeTarget = "native-desktop";
 /** Rust's `std::env::consts::OS` for this build, injected at startup. */
 export type NativeOs = "macos" | "windows";
 export type WorkspaceChangedEvent = {
-  source:
-    | "user-intent"
-    | "reference-pull"
-    | "school-pull"
-    | "scheduler"
-    | "mcp"
-    | "cloud-sync"
-    | "cloud-restore"
-    | "reset";
+  source: WorkspaceChangeSource;
   /** What changed; answers that read one of these are fetched again. */
   changes: WorkspaceChange[];
   /** Core's commit sequence once these commits landed; a query answer
    * with an older `seq` is stale. */
   seq: number;
 };
-/** The project's pages (Core's `about::ProjectLink`). */
-export type ProjectLink =
-  "website" | "source" | "license" | "notice" | "privacy" | "data" | "sponsor";
 export const nativeOs = (): NativeOs | undefined =>
   typeof window === "undefined"
     ? undefined
@@ -232,10 +206,6 @@ export interface AppUpdateStatus {
   /** The changes the version's release notes list, for the prompt. */
   notes?: string[];
 }
-export type AppLastInstall =
-  | { outcome: "installed"; version: string }
-  | { outcome: "incomplete"; version: string }
-  | { outcome: "failed"; version: string };
 export type ApplicationLog = {
   id: number;
   at: string;

@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { ChevronRight, FileText, LoaderCircle } from "lucide-react";
-import { Button, ErrorBanner, Skeleton } from "../../components/ui";
+import { ChevronRight, FileText } from "lucide-react";
+import { Button, ErrorBanner, Skeleton, Spinner } from "../../components/ui";
 import { notify } from "../../components/notifications/notify";
 import { t } from "../../i18n";
 import type {
@@ -19,7 +19,7 @@ import {
   type Call,
   type OpenUpload,
 } from "./ExamList";
-import type { SubjectPapersState } from "./useSubjectPapers";
+import type { SubjectPapersState } from "./exam-queries";
 
 /** A document's role on its pill, with the number Core gives it when its
  * sitting holds several of that role. */
@@ -194,14 +194,7 @@ function SetRow({
             title={document.note ?? document.fileName}
             onClick={() => open(document.id)}
           >
-            {document.id === opening && (
-              <LoaderCircle
-                size={12}
-                strokeWidth={2}
-                className="examSpin"
-                aria-hidden
-              />
-            )}
+            {document.id === opening && <Spinner size={12} />}
             {roleLabel(document)}
           </button>
         ))}

@@ -12,6 +12,7 @@ import i18n, { t, intlLocale, type MessageKey } from "../../i18n";
 import { formatTimestamp } from "../../lib/civil-date";
 import type { GpaSummary } from "../../lib/model";
 import type { SchoolPageAvailability } from "../../generated/persistence";
+import "./academic-summary.scss";
 
 const SCOPES: { scope: GpaSummary["scope"]; label: MessageKey }[] = [
   { scope: "all", label: "courses.all" },

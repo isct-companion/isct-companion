@@ -97,11 +97,46 @@ export type AcademicYearCalendar = {
   published: boolean;
 };
 export type { AcademicProfile };
+/** How the last read went is the sync snapshot's `references` status. */
+export type SubscriptionView = {
+  year?: number | null;
+  enabled: boolean;
+  dataUrl?: string | null;
+};
+
+/** The answers whose generated type says less than Core sends: a value Core
+ * passes on as JSON, or a null it leaves out. */
+type RefinedAnswers = {
+  workspaceOverview: WorkspaceOverview;
+  planningWeek: PlanningWeek;
+  timetableWeeks: TimetablePage[];
+  lectureList: LectureList;
+  academicYear: AcademicYearCalendar;
+  academicProfile: AcademicProfile;
+  subscriptionViews: Record<Protocol.Subscription["kind"], SubscriptionView>;
+  records: Record<string, unknown> & {
+    reminderLeadOptions: Protocol.ReminderLeadOptions;
+  };
+};
+type AnswerKind<K> = K extends "validateAcademicProfile"
+  ? "academicProfile"
+  : K;
+/** Core's answer to one query, by its kind. */
+export type ScheduleAnswer<Q extends ScheduleQuery> =
+  AnswerKind<Q["kind"]> extends infer K
+    ? K extends keyof RefinedAnswers
+      ? RefinedAnswers[K]
+      : Extract<Protocol.WorkspaceQueryResult, { kind: K }>["value"]
+    : never;
+/** The answers to a list of queries, in its order. */
+export type ScheduleAnswers<Q extends readonly ScheduleQuery[]> = {
+  -readonly [I in keyof Q]: ScheduleAnswer<Q[I]>;
+};
 
 /** The answers to `queries` from one database snapshot, and what they read. */
-export async function scheduleAnswers<T extends unknown[]>(
-  queries: readonly ScheduleQuery[],
-): Promise<ViewAnswer<T>> {
+export async function scheduleAnswers<const Q extends readonly ScheduleQuery[]>(
+  queries: Q,
+): Promise<ViewAnswer<ScheduleAnswers<Q>>> {
   const bridge = getDesktopBridge();
   if (!bridge) throw new Error(t("coreQuery.scheduleDataRequiresTheNative"));
   const response = await bridge.scheduleQuery(queries);
@@ -121,53 +156,55 @@ export async function scheduleAnswers<T extends unknown[]>(
   )
     throw new Error("Core returned an invalid schedule snapshot.");
   return {
-    value: response.values.map((result) => result.value) as T,
+    value: response.values.map((result) => result.value) as ScheduleAnswers<Q>,
     reads: response.reads,
     seq: response.seq,
     hashes: response.hashes,
   };
 }
 
-export async function scheduleQueries<T extends unknown[]>(
-  queries: readonly ScheduleQuery[],
-): Promise<T> {
-  return (await scheduleAnswers<T>(queries)).value;
+export async function scheduleQueries<const Q extends readonly ScheduleQuery[]>(
+  queries: Q,
+): Promise<ScheduleAnswers<Q>> {
+  return (await scheduleAnswers(queries)).value;
 }
 
-export async function scheduleQuery<T>(query: ScheduleQuery): Promise<T> {
-  return (await scheduleQueries<[T]>([query]))[0];
+export async function scheduleQuery<const Q extends ScheduleQuery>(
+  query: Q,
+): Promise<ScheduleAnswer<Q>> {
+  return (await scheduleQueries([query]))[0];
 }
 
 /** Cache query results, never domain decisions. A new query, or a change
  * Core says they read, owns a new request; late responses cannot replace the
  * currently rendered view. */
-export function useScheduleQueries<T extends unknown[]>(
-  queries: readonly ScheduleQuery[],
+export function useScheduleQueries<const Q extends readonly ScheduleQuery[]>(
+  queries: Q,
   enabled = true,
-): QueryState<T> {
+): QueryState<ScheduleAnswers<Q>> {
   return useViewQuery(
     ["schedule", queries],
-    () => scheduleAnswers<T>(queries),
+    () => scheduleAnswers(queries),
     enabled,
     !queries.some((query) => query.kind === "timetableWeeks"),
   );
 }
 
-export function useScheduleQuery<T>(
-  query: ScheduleQuery,
+export function useScheduleQuery<const Q extends ScheduleQuery>(
+  query: Q,
   enabled = true,
-): QueryState<T> {
-  const state = useScheduleQueries<[T]>([query], enabled);
+): QueryState<ScheduleAnswer<Q>> {
+  const state = useScheduleQueries([query], enabled);
   return { ...state, value: state.value?.[0] };
 }
 
 /** Cache Core's quarter read models together, so navigation never waits for
  * persisting the selected quarter. A revision revalidates in the background. */
 export function useTimetableViews(terms: TermId[], enabled: boolean) {
-  const state = useScheduleQueries<(WorkspaceOverview | PlanningWeek)[]>(
-    terms.flatMap((term): ScheduleQuery[] => [
-      { kind: "workspaceOverview", term },
-      { kind: "planningWeek", term },
+  const state = useScheduleQueries(
+    terms.flatMap((term) => [
+      { kind: "workspaceOverview" as const, term },
+      { kind: "planningWeek" as const, term },
     ]),
     enabled && terms.length > 0,
   );

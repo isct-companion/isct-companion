@@ -1,0 +1,48 @@
+.lmsDocumentHeading {
+  margin-bottom: var(--space-9);
+  padding-bottom: var(--space-8);
+  border-bottom: 1px solid var(--line);
+  small {
+    display: block;
+    color: var(--muted);
+    font-size: calc(var(--type-block-size) * var(--text));
+  }
+  h2 {
+    margin: var(--space-3) 0 0;
+    font-size: clamp(
+      calc(var(--type-title-size) * var(--text)),
+      2vw,
+      calc(var(--type-document-size) * var(--text))
+    );
+    font-weight: var(--type-document-weight);
+    line-height: 1.4;
+    letter-spacing: -0.02em;
+  }
+}
+.lmsOfficialHost {
+  position: relative;
+  flex: 1;
+  min-height: 300px;
+}
+.lmsSyllabus {
+  &:has(.syllabusFrame),
+  > .syllabusViews:has(> .syllabusFrame) {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+  }
+  /* The reader's title already names the syllabus; only the switch stays. */
+  > .syllabusViews > header {
+    justify-content: flex-end;
+    > h3 {
+      display: none;
+    }
+  }
+  .syllabusFrame {
+    flex: 1;
+    iframe {
+      flex: 1;
+      height: auto;
+    }
+  }
+}

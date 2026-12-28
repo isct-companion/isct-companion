@@ -1,0 +1,32 @@
+/* Windows' own geometry: 46px-wide buttons the height of the title row,
+   10px glyphs; above every overlay, as the system's buttons are. */
+.windowControls {
+  position: fixed;
+  z-index: 1000;
+  top: 0;
+  right: 0;
+  display: flex;
+  height: var(--titlebar);
+  button {
+    width: var(--caption-button);
+    height: 100%;
+    display: grid;
+    place-items: center;
+    color: var(--ink);
+    font-family: "Segoe Fluent Icons", "Segoe MDL2 Assets";
+    font-size: 10px;
+    transition: background-color var(--motion-duration-fast);
+    &:hover {
+      background: color-mix(in srgb, var(--ink) 7%, transparent);
+    }
+    &:active {
+      background: color-mix(in srgb, var(--ink) 12%, transparent);
+    }
+  }
+  /* Close turns the danger colour with light ink, as Windows' does. */
+  .windowClose:hover,
+  .windowClose:active {
+    background: var(--danger);
+    color: var(--accent-ink);
+  }
+}

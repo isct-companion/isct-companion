@@ -17,6 +17,8 @@ export function subscribe<T>(
   decode: (payload: T) => T | undefined,
   callback: (payload: T) => void,
   snapshot?: () => Promise<T>,
+  /** The first read failed, and no event has come since. */
+  failed?: (error: unknown) => void,
 ): () => void {
   let disposed = false;
   let received = false;
@@ -37,7 +39,9 @@ export function subscribe<T>(
         if (!disposed && !received) callback(initial);
       }
     })
-    .catch(() => undefined);
+    .catch((error) => {
+      if (!disposed && !received) failed?.(error);
+    });
   return () => {
     disposed = true;
     if (unlisten) quietly(unlisten);

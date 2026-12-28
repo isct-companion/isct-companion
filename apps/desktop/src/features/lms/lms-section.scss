@@ -1,0 +1,182 @@
+.lmsSection {
+  padding: var(--space-2) 0 var(--space-4);
+  border-bottom: 1px solid var(--line);
+}
+.lmsSectionHeading {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  h3 {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    font-size: calc(var(--type-heading-size) * var(--text));
+    font-weight: var(--type-heading-weight);
+    button {
+      display: flex;
+      align-items: center;
+      gap: var(--space-4);
+      width: 100%;
+      padding: var(--space-5) var(--space-4);
+      border: 0;
+      border-radius: var(--radius-control);
+      background: none;
+      text-align: left;
+      transition: background-color var(--motion-duration-base);
+      &:hover {
+        background: var(--surface-2);
+      }
+      > span {
+        flex: 1;
+        min-width: 0;
+      }
+    }
+    small {
+      color: var(--muted);
+      font-size: calc(var(--type-block-size) * var(--text));
+      font-weight: 500;
+      font-variant-numeric: tabular-nums;
+    }
+  }
+}
+.lmsSectionChevron {
+  color: var(--muted);
+  transition:
+    transform var(--motion-duration-slow) var(--motion-easing-emphasized),
+    color var(--motion-duration-base);
+}
+.lmsSectionHeading [aria-expanded="true"] .lmsSectionChevron {
+  transform: rotate(90deg);
+}
+.lmsSection.reading .lmsSectionChevron {
+  color: var(--accent);
+}
+.lmsAddNote {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--muted) !important;
+  opacity: 0.7;
+  transition:
+    background-color var(--motion-duration-base),
+    opacity var(--motion-duration-base);
+}
+.lmsSection:hover .lmsAddNote,
+.lmsAddNote:focus-visible {
+  opacity: 1;
+}
+.lmsAddNote:hover {
+  background: var(--accent-soft);
+  color: var(--accent) !important;
+}
+.lmsSectionBody {
+  padding: var(--space-1) var(--space-4) var(--space-4) var(--space-11);
+  animation: lmsFadeIn var(--motion-duration-slow)
+    var(--motion-easing-emphasized);
+  > .lmsRichContent {
+    margin-bottom: var(--space-6);
+    font-size: calc(var(--type-row-size) * var(--text));
+    line-height: 1.85;
+  }
+}
+.lmsPreviousNotes {
+  margin: var(--space-4) 0 var(--space-6);
+  color: var(--muted);
+  font-size: calc(var(--type-note-size) * var(--text));
+  summary {
+    padding: var(--space-3) var(--space-2);
+    cursor: default;
+  }
+}
+/* Labels of nothing but pictures, side by side where there is room. */
+.lmsPictureRun {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr));
+  gap: var(--space-4);
+  align-items: start;
+  padding: var(--space-8) 0;
+  border-top: 1px solid var(--line);
+  .lmsRichContent > * {
+    margin: 0;
+  }
+}
+/* The course is one continuous outline; each lesson starts a page, and a
+   resting outline settles onto the nearest page edge (see gravityTarget). */
+.lmsLessonPage {
+  padding-bottom: var(--space-8);
+  padding-top: var(--space-11);
+}
+.lmsSectionBody {
+  .lmsItemRow .lmsRowAction {
+    opacity: 0;
+    transition: opacity var(--motion-duration-base);
+  }
+  .lmsItemRow:hover .lmsRowAction,
+  .lmsFolder.open .lmsRowAction {
+    opacity: 1;
+  }
+}
+.lmsSectionBody .lmsAnnouncementCard {
+  margin: var(--space-2) 0;
+  padding: var(--space-2) var(--space-11) var(--space-2) var(--space-7);
+  border: 0;
+  border-left: 2px solid var(--line-strong);
+  border-radius: 0;
+  background: none;
+  &:hover {
+    border-left-color: var(--lms-hover-line);
+    background: none;
+  }
+  &.selected {
+    border-left-color: var(--accent);
+    background: none;
+  }
+  strong {
+    font-size: calc(var(--type-row-size) * var(--text));
+    font-weight: 600;
+  }
+}
+/* The open lesson: its number large, its plan as the title. */
+.lmsLessonHead {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-6);
+  min-width: 0;
+  > span:last-child {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+.lmsLessonNo {
+  flex: 0 0 auto;
+  color: var(--muted);
+  font-size: calc(var(--type-document-size) * var(--text));
+  font-weight: var(--type-document-weight);
+  line-height: 1;
+  letter-spacing: -0.04em;
+  font-variant-numeric: tabular-nums;
+}
+.lmsLessonPage .lmsSectionHeading h3 button {
+  cursor: default;
+  &:hover {
+    background: none;
+  }
+}
+.lmsLessonPage {
+  .lmsSectionHeading .lmsSectionChevron,
+  .lmsSectionHeading h3 small {
+    display: none;
+  }
+  .lmsSectionBody > .lmsRichContent:first-child {
+    color: var(--muted);
+    font-size: calc(var(--type-note-size) * var(--text));
+    line-height: 1.75;
+  }
+}

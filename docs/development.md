@@ -24,6 +24,7 @@ Production checks and builds:
 node crates/app-core/tests/fixtures/fetch-isct-data.mjs  # verify pinned test inputs
 yarn test                              # unit + e2e suites
 yarn test:types                        # typecheck the tests
+yarn lint                              # ESLint: the React hooks rules
 yarn backend:test                      # Rust workspace tests
 TAURI_ENV_TARGET_TRIPLE=aarch64-apple-darwin yarn build  # frontend alone, for one target
 yarn backend:check

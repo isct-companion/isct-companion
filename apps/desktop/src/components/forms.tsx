@@ -3,6 +3,7 @@ import { InfoTip, SegmentedControl, Switch, UiButton } from "./ui";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { createContext, useContext, useId } from "react";
 import { createPortal } from "react-dom";
+import "./forms.scss";
 
 /** Where the page on screen puts its title: its column's row at the top of
  * the window. */

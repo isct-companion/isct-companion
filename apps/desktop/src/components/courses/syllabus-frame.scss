@@ -1,0 +1,26 @@
+.syllabusStatus {
+  margin: 0 0 var(--space-6);
+  color: var(--muted);
+  font-size: calc(var(--type-row-size) * var(--text));
+  line-height: 1.5;
+}
+/* The school's syllabus page, as the school renders it, with a way out. */
+.syllabusFrame {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-height: 0;
+  iframe {
+    width: 100%;
+    height: 70vh;
+    min-height: 360px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-control);
+    /* The school's page assumes the web's white canvas, in either theme. */
+    background: #fff;
+  }
+}
+.syllabusOutside {
+  align-self: flex-end;
+  font-size: calc(var(--type-note-size) * var(--text));
+}

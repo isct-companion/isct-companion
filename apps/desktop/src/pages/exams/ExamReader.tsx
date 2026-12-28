@@ -93,7 +93,7 @@ export function ExamReader({
     }
   };
   // The LMS reader's own toolbar shape, so these sit in one row with the
-  // PDF page and zoom controls (workspace-chrome.css, .lmsReaderToolSlot).
+  // PDF page and zoom controls (reader.scss, .lmsReaderToolSlot).
   const tool = (
     label: string,
     icon: ReactNode,

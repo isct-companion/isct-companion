@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useBlocker, useLocation, useMatch, useParams } from "react-router";
 import { clearZoom, zoomArmed } from "../components/timetable/course-zoom";
 import { notify } from "../components/notifications/notify";
@@ -64,8 +64,10 @@ export function useShellRoutes(
     const timer = setTimeout(clearZoom, 400);
     return () => clearTimeout(timer);
   }, [page]);
-  const pagePath = (next: Page) =>
-    pageLocations.current[next] ?? paths.page(next);
+  const pagePath = useCallback(
+    (next: Page) => pageLocations.current[next] ?? paths.page(next),
+    [],
+  );
   // Hidden Activities keep their last route props so another page's params
   // cannot replace retained subpages. Visible navigation always reads the URL.
   const renderedRoutes = useRef({
@@ -91,6 +93,9 @@ export function useShellRoutes(
           ? retained.request
           : Date.now()),
     };
+    // The context comes with its request; a new object for the same request
+    // (Back, Forward) is not a new entrance.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [params.courseId, params.aid, location.state?.lectureRequest]);
   const examEntry = useMemo(() => {
     if (!params.examKey || !params.examTerm) return null;
@@ -157,6 +162,8 @@ export function useShellRoutes(
   useEffect(() => {
     if (pageRef.current !== "web" && !params.courseId)
       void hideNativeSchoolWeb().catch(notify.error);
+    // Once, for a view left over from before this page loaded.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   return {
     page,

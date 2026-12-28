@@ -57,6 +57,7 @@ import {
   schoolSessions,
   useSchoolSession,
 } from "../../platform/school-session";
+import "./school-accounts.scss";
 
 const emptyStatus: SchoolCredentialStatus = {
   science: {
@@ -870,7 +871,6 @@ export function SchoolAccounts({
     const read = () => void refresh().catch((error) => appNotify.error(error));
     read();
     return schoolSessions.subscribe(read);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const saved = Boolean(status?.science.saved || status?.tokyoTech.saved);
   if (!desktopBridge)

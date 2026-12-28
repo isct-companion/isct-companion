@@ -1,7 +1,7 @@
 import React from "react";
 import { createRoot } from "react-dom/client";
 import { PageErrorBoundary } from "./app/PageErrorBoundary";
-import "./styles.css";
+import "./styles.scss";
 // Opt in with VITE_INTERACTION_TRACE=1 yarn desktop:dev (see app/interaction-trace.ts).
 if (import.meta.env.ISCT_INTERACTION_TRACE)
   void import("./app/interaction-trace").then(({ installInteractionTrace }) =>

@@ -3,6 +3,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { UiButton } from "../components/ui";
 import { t } from "../i18n";
 import { nativeOs } from "../platform/desktop-bridge";
+import "./window-controls.scss";
 
 /**
  * The caption glyphs Windows draws on its own windows, from Segoe Fluent

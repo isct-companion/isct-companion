@@ -1,0 +1,57 @@
+.lmsFolderChevron {
+  transition: transform var(--motion-duration-base)
+    var(--motion-easing-emphasized);
+}
+.lmsFolder.open .lmsFolderChevron {
+  transform: rotate(90deg);
+}
+.lmsFolderFiles {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0 0 var(--space-4) var(--space-10);
+  padding-left: var(--space-6);
+  border-left: 1px solid var(--line);
+  animation: lmsFadeIn var(--motion-duration-slow)
+    var(--motion-easing-emphasized);
+}
+.lmsFolderFile {
+  display: flex;
+  align-items: center;
+  gap: var(--space-5);
+  width: 100%;
+  padding: var(--space-3) var(--space-4);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  text-align: left;
+  &:hover {
+    background: var(--surface-2);
+  }
+  .lmsFileTile {
+    flex-basis: 30px;
+    width: 30px;
+    height: 30px;
+    border-radius: var(--radius-control);
+    svg {
+      width: 15px;
+      height: 15px;
+    }
+  }
+  b {
+    display: block;
+    font-size: calc(var(--type-row-size) * var(--text));
+    font-weight: 500;
+    overflow-wrap: anywhere;
+  }
+  small {
+    color: var(--muted);
+    font-size: calc(var(--type-block-size) * var(--text));
+  }
+}
+/* In line with the files above: their rule's margin and its padding. */
+.lmsFolderNote {
+  margin-left: calc(var(--space-10) + var(--space-6));
+}
+.lmsFolder.open > .lmsItemRow {
+  border-color: transparent;
+}

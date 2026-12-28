@@ -26,7 +26,7 @@ import { OtpGuideButton } from "./OtpGuide";
 import { SchoolOtpCode } from "./SchoolOtpCode";
 import { useSavedSecret, useSecretCopy } from "./saved-secret";
 import { QrCamera } from "./QrCamera";
-import "./otp-setup-input.css";
+import "./otp-setup-input.scss";
 
 /** How the setup reaches the app: the app sets it up at school, or it is
  * imported from where the person already has it. */

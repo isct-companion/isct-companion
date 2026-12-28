@@ -58,7 +58,7 @@ export function WorkspaceDialogs({
     lastKyomu.current = kyomu;
     if (previous === undefined || kyomu === null || kyomu === previous) return;
     let cancelled = false;
-    void scheduleQuery<ClassGroupChoice[]>({
+    void scheduleQuery({
       kind: "classGroups",
       today: tokyoDate(new Date(wallNow())),
     })

@@ -4,7 +4,6 @@ import {
   useQuery,
   type QueryKey,
 } from "@tanstack/react-query";
-import type { WorkspaceChange } from "../generated/persistence";
 import { freshAnswer, queryClient, type CoreAnswer } from "./query-client";
 
 export type QueryState<T> = {
@@ -13,16 +12,6 @@ export type QueryState<T> = {
   pending: boolean;
   retry?: () => void;
 };
-
-/** The revision of the records a view family reads: a reload, or a commit
- * naming any change it reads, makes a new one. */
-export const viewRevision = (
-  revisions: Readonly<Partial<Record<WorkspaceChange | "all", number>>>,
-  reads: readonly WorkspaceChange[],
-) =>
-  [revisions.all ?? 0, ...reads.map((change) => revisions[change] ?? 0)].join(
-    ":",
-  );
 
 /** A view's answer and the changes Core computed it from. */
 export type ViewAnswer<T> = CoreAnswer<T>;

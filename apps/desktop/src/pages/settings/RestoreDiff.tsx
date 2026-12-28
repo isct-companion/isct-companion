@@ -1,12 +1,12 @@
-import { Fragment, type ReactNode } from "react";
-import { t, type MessageKey } from "../../i18n";
-import { formatDay } from "../../lib/civil-date";
 import type {
   RestoreEffect,
   RestoreField,
   RestorePreview,
   RestoreText,
-} from "../../platform/desktop-bridge";
+} from "../../generated/persistence";
+import { Fragment, type ReactNode } from "react";
+import { t, type MessageKey } from "../../i18n";
+import { formatDay } from "../../lib/civil-date";
 
 /** The sign before an item, as a diff marks its lines. */
 const SIGNS: Record<RestoreEffect, string> = {

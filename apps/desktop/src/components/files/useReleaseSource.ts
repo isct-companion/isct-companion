@@ -8,9 +8,9 @@ import { useEffect, useRef } from "react";
  * extra effect pass in development, or a new `src`), so each run puts the
  * source back; otherwise the element would stay empty.
  */
-export function useReleaseSource<
-  T extends HTMLImageElement | HTMLMediaElement,
->(src: string) {
+export function useReleaseSource<T extends HTMLImageElement | HTMLMediaElement>(
+  src: string,
+) {
   const element = useRef<T>(null);
   useEffect(() => {
     const current = element.current;

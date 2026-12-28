@@ -1,3 +1,4 @@
+import type { ResetReport, ResetScope } from "../../generated/persistence";
 import { Checkbox, Radio } from "../../components/ui";
 import { invoke } from "../../platform/native-error";
 import { useEffect, useState } from "react";
@@ -10,12 +11,6 @@ import { UiButton } from "../../components/ui";
 import { Row, SettingsGroup } from "../../components/forms";
 import { confirmAction } from "../../components/confirm";
 import { useCloudSync } from "./useCloudSync";
-
-/** `app_core::plan::ResetScope`; Core decides what each one removes. */
-type ResetScope =
-  | { kind: "school-caches"; sign_out_web: boolean; delete_downloads: boolean }
-  | { kind: "everything" };
-type ResetReport = { removedRows: number; freedBytes: number };
 
 type Kind = ResetScope["kind"];
 type AfterReset = "restore" | "new-device";

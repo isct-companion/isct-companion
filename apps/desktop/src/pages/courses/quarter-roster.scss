@@ -1,0 +1,52 @@
+/* The quarter's courses: the course colour, the name, what is not settled
+   about it, and when it meets under the name. */
+.quarterRoster {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--space-3) var(--space-4);
+  border-top: 1px solid var(--line);
+}
+.rosterRow {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 10px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-1) var(--space-4);
+  padding: var(--space-row-y) var(--space-4);
+  border-radius: var(--radius-control);
+  text-align: left;
+  &:hover {
+    background: var(--state-hover);
+  }
+  > i {
+    width: 10px;
+    height: 10px;
+    border-radius: var(--radius-course-marker);
+    background: var(--course);
+  }
+  /* Planned only: an outline, as the timetable draws it. */
+  &.planned > i {
+    background: none;
+    box-shadow: inset 0 0 0 1.5px var(--course);
+  }
+  > b {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: calc(var(--type-row-size) * var(--text));
+    font-weight: 500;
+  }
+  > span {
+    display: flex;
+    gap: var(--space-2);
+  }
+  > small {
+    grid-column: 2 / -1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--muted);
+    font-size: calc(var(--type-block-size) * var(--text));
+  }
+}

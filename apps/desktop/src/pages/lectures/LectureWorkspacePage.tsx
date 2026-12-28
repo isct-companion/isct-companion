@@ -1,5 +1,4 @@
 import { refresh } from "../../platform/sync-intents";
-import { pageProgress, runsFor } from "../../platform/sync";
 import { notify } from "../../components/notifications/notify";
 import { t } from "../../i18n";
 import type { CourseEntry } from "../../features/lms";
@@ -12,7 +11,6 @@ import type { WorkspaceIntent } from "../../lib/workspace-intents";
 import { useRecords, type ShellRecords } from "../../platform/records";
 import type {
   CoursePlacementActions,
-  SyncSnapshot,
   SyncView,
 } from "../../generated/persistence";
 
@@ -71,7 +69,6 @@ export function LectureWorkspacePage({
   openWeb,
   schoolWebAvailable,
   canSync,
-  sync,
 }: {
   data: ShellRecords;
   placements: Readonly<Record<string, CoursePlacementActions>>;
@@ -92,7 +89,6 @@ export function LectureWorkspacePage({
   openWeb: (url: string) => void;
   schoolWebAvailable: boolean;
   canSync: boolean;
-  sync: SyncSnapshot;
 }) {
   const schoolRecords = data;
   // Read apart from the shell's records: a sync marks a key read every few
@@ -174,17 +170,7 @@ export function LectureWorkspacePage({
                   ? () => refresh({ kind: "course", lmsCourseId: record.lmsId })
                   : undefined
               }
-              progress={
-                record
-                  ? pageProgress(
-                      runsFor(
-                        sync,
-                        ["lms.course", "lms.assign"],
-                        String(record.lmsId),
-                      ),
-                    )
-                  : null
-              }
+              lmsCourseId={record && String(record.lmsId)}
               updatedAt={
                 record
                   ? freshness?.[`lms.course/${record.lmsId}`]?.fetchedAt

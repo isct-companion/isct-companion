@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { Button, Group, Modal, Stack, Text } from "./ui";
 import { t, type MessageKey } from "../i18n";
 import guides from "../../../../resources/otp-guide/otp-guide.json";
-import "./otp-guide.css";
+import "./otp-guide.scss";
 
 /**
  * Step-by-step OTP setup guides (slotledger `approach/school-second-factor-user-managed`): the

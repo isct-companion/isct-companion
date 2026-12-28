@@ -1,12 +1,8 @@
+import type { LocalFile } from "../../generated/persistence";
 import { errorText } from "../../lib/error-text";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { t } from "../../i18n";
-import {
-  listNotes,
-  saveNote,
-  type CourseFolder,
-  type LocalFile,
-} from "./files";
+import { listNotes, saveNote, type CourseFolder } from "./files";
 import type { OpenedContent } from "./reading-state";
 
 /** A course section notes are kept under. */
@@ -27,20 +23,25 @@ export function useCourseNotes(
   } | null>(null);
   const noteCreation = useRef(false);
   const [creatingNote, setCreatingNote] = useState(false);
-  const refreshNotes = () =>
-    void listNotes(
-      courseId,
-      sections.map((s) => `section-${s.id}`),
-    )
-      .then((value) => setNotes(value.sort((a, b) => a.id.localeCompare(b.id))))
-      .catch((error) => setNoteError(errorText(error)));
+  const refreshNotes = useCallback(
+    () =>
+      void listNotes(
+        courseId,
+        sections.map((s) => `section-${s.id}`),
+      )
+        .then((value) =>
+          setNotes(value.sort((a, b) => a.id.localeCompare(b.id))),
+        )
+        .catch((error) => setNoteError(errorText(error))),
+    [courseId, sections],
+  );
   useEffect(() => {
     if (!active) return;
     refreshNotes();
     window.addEventListener("course-storage-changed", refreshNotes);
     return () =>
       window.removeEventListener("course-storage-changed", refreshNotes);
-  }, [active, courseId, sections]);
+  }, [active, refreshNotes]);
   const newNote = async (section: NoteSection) => {
     if (noteCreation.current) return;
     noteCreation.current = true;

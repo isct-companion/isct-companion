@@ -10,6 +10,7 @@ import { formatTimestamp } from "../../lib/civil-date";
 import { OfficialLmsView } from "./OfficialLmsView";
 import { Syllabus } from "../../components/courses/Syllabus";
 import type { useLmsReader } from "./useLmsReader";
+import "./lms-reader.scss";
 
 const FilePreview = lazy(() =>
   import("./FilePreview").then((m) => ({ default: m.FilePreview })),

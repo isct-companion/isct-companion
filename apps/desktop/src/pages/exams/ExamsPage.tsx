@@ -6,10 +6,10 @@ import {
   useState,
 } from "react";
 import { TitleRow } from "../../components/TitleRow";
-import { ChevronLeft, Globe, Inbox, Library, LoaderCircle } from "lucide-react";
+import { ChevronLeft, Globe, Inbox, Library } from "lucide-react";
 import { KeptPage } from "../../app/KeptPage";
 import { PlaceButton } from "../../components/courses/PlaceButton";
-import { Button, Menu, UiButton } from "../../components/ui";
+import { Button, Menu, Spinner, UiButton } from "../../components/ui";
 import { useEntrance } from "../../components/use-entrance";
 import { confirmAction } from "../../components/confirm";
 import { ExternalLink } from "../../components/ExternalLink";
@@ -32,8 +32,13 @@ import type {
 } from "../../generated/persistence";
 import { UploadDialog, UploadProgress, UploadRecovery } from "./ExamDialogs";
 import { ExamReader } from "./ExamReader";
-import { useExamLibrary } from "./useExamLibrary";
-import "./exams-page.css";
+import {
+  forgetExams,
+  readExamsAgain,
+  refreshLibrary,
+  useExamLibrary,
+} from "./exam-queries";
+import "./exams-page.scss";
 import { AccountGate, type GateAction } from "./AccountGate";
 import { ExamIndex, type ExamCourseEntry, type ExamEntry } from "./ExamIndex";
 import { LibraryList } from "./LibraryList";
@@ -44,7 +49,6 @@ import {
   loadChoices,
   roleName,
   subjectLabel,
-  useReload,
   type Call,
 } from "./ExamList";
 
@@ -128,9 +132,6 @@ export function Exams({
   const [reader, setReader] = useState<ExamLocalDocument>();
   /** The document being opened; only its button spins. */
   const [opening, setOpening] = useState<string>();
-  /** Bumped when every view should read Core again: back in the
-   * foreground, or after an upload changed what the site lists. */
-  const [generation, setGeneration] = useState(0);
   /** Core's address for the subject on screen, once it has loaded. */
   const [viewUrl, setViewUrl] = useState<string>();
   const [upload, setUpload] = useState<{
@@ -139,12 +140,10 @@ export function Exams({
   }>();
   const [uploadRunning, setUploadRunning] = useState(false);
   const connected = account?.status === "connected";
-  const {
-    library,
-    failed: libraryFailed,
-    refresh: refreshLibrary,
-    replace: replaceLibrary,
-  } = useExamLibrary(call, active && connected && place === "library");
+  const { library, failed: libraryFailed } = useExamLibrary(
+    call,
+    active && connected && place === "library",
+  );
   // The last document clicked wins: an earlier one still loading is
   // dropped when it arrives, so a slow file cannot replace the new one.
   const openSeq = useRef(0);
@@ -162,10 +161,10 @@ export function Exams({
       openSeq.current += 1;
       setOpening(undefined);
       setReader(undefined);
-      replaceLibrary(undefined);
+      forgetExams();
       closeUpload();
     },
-    [closeUpload, replaceLibrary],
+    [closeUpload],
   );
   const accountAction = useCallback(
     async (kind: "account" | AccountAction) => {
@@ -177,15 +176,13 @@ export function Exams({
     },
     [applyAccount, call],
   );
-  // Every bump of `generation` reads the library again too. The first
-  // activation bumps nothing, so the library's own first read is the only one.
-  useReload(generation, refreshLibrary);
   // Back in the foreground: read the account, then the views again.
   const returnToForeground = useEffectEvent(async () => {
     if (inFlight.current > 0 || document.visibilityState === "hidden") return;
     const was = account?.status;
+    // The first look only learns the account; the lists read for themselves.
     if ((await accountAction("account"))?.status === "connected" && was)
-      setGeneration((value) => value + 1);
+      readExamsAgain();
   });
   useEffect(() => {
     if (!active || !available) return;
@@ -244,7 +241,7 @@ export function Exams({
     const first = shownLanguage.current === undefined;
     shownLanguage.current = language;
     if (first || !connected) return;
-    setGeneration((value) => value + 1);
+    readExamsAgain();
     void rereadDocument();
   }, [language, connected]);
   const closeReader = useCallback(() => {
@@ -282,7 +279,7 @@ export function Exams({
       if (answer?.kind !== "uploaded" && answer?.kind !== "done") return;
       if (answer.kind === "uploaded") closeUpload();
       // The upload changed what every view lists.
-      setGeneration((value) => value + 1);
+      readExamsAgain();
       notify.info(
         t(
           answer.kind === "uploaded"
@@ -302,12 +299,7 @@ export function Exams({
   const readerPane =
     opening && opening !== reader?.document.id ? (
       <div className="examOpening" role="status">
-        <LoaderCircle
-          size={20}
-          strokeWidth={1.75}
-          className="examSpin"
-          aria-hidden
-        />
+        <Spinner size={20} />
         {t("examShare.opening")}
       </div>
     ) : (
@@ -340,7 +332,6 @@ export function Exams({
     opening,
     reading: reader?.document.id,
     pane: readerPane,
-    generation,
   };
 
   const partner = <span className="examPartner">{t("examShare.partner")}</span>;
@@ -496,8 +487,6 @@ export function Exams({
             {...shared}
             library={library}
             failed={libraryFailed}
-            refresh={refreshLibrary}
-            replace={replaceLibrary}
             closeReader={(id) => {
               if (reader?.document.id === id) closeReader();
             }}

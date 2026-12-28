@@ -110,7 +110,7 @@ fn demo_clock() -> &'static str {
 }
 
 /// The system material drawn behind the transparent page, which then keeps
-/// only its content opaque (styles.css `[data-window-material]`).
+/// only its content opaque (styles.scss `[data-window-material]`).
 #[cfg(target_os = "windows")]
 fn window_material() -> Option<&'static str> {
     // Windows 11 is build 22000; earlier builds have no Mica, and a

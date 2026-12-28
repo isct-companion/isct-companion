@@ -23,11 +23,12 @@ import {
   findButton,
 } from "@tests/harness";
 import type {
+  CloudProviderState,
+  CloudSyncState,
   CredentialBackupState,
   SchoolCredentialStatus,
   SchoolProfileSession,
 } from "@app/generated/persistence";
-import type { CloudSyncState } from "@app/platform/desktop-bridge";
 import type { StudyEnrollment, Workspace } from "@app/lib/model";
 import { paths } from "@app/app/routes";
 import { schoolSessions } from "@app/platform/school-session";
@@ -796,16 +797,28 @@ it("virtualizes the application log, pauses following while scrolling back, and 
 
 /* -------------------------------------------------------------------- backup */
 
+const cloudProvider = (
+  provider: CloudProviderState["provider"],
+  enabled: boolean,
+): CloudProviderState => ({
+  provider,
+  enabled,
+  lastSyncedAt: enabled ? "2026-10-12T03:00:00Z" : null,
+  failure: null,
+  syncedVersion: null,
+  blocked: null,
+});
+
 function cloudState(overrides: Partial<CloudSyncState> = {}): CloudSyncState {
   return {
     syncing: false,
+    automatic: false,
+    localVersion: "",
+    tasks: [],
+    uploaded: false,
     providers: [
-      {
-        provider: "icloud",
-        enabled: true,
-        lastSyncedAt: "2026-10-12T03:00:00Z",
-      },
-      { provider: "google-drive", enabled: false },
+      cloudProvider("icloud", true),
+      cloudProvider("google-drive", false),
     ],
     versions: [
       {
@@ -813,6 +826,7 @@ function cloudState(overrides: Partial<CloudSyncState> = {}): CloudSyncState {
         provider: "icloud",
         savedAt: "2026-10-12T02:00:00Z",
         device: "MacBook",
+        version: "",
       },
     ],
     history: [
@@ -897,12 +911,8 @@ describe("Backup", () => {
           const enabled = args.enabled === true;
           return cloudState({
             providers: [
-              {
-                provider: "icloud",
-                enabled: true,
-                lastSyncedAt: "2026-10-12T03:00:00Z",
-              },
-              { provider: "google-drive", enabled },
+              cloudProvider("icloud", true),
+              cloudProvider("google-drive", enabled),
             ],
           });
         }
@@ -1114,12 +1124,14 @@ describe("Backup", () => {
                   status: "pending",
                   attempts: 2,
                   retryAt: 1,
+                  failure: null,
                 },
                 {
                   provider: "google-drive",
                   status: "completed",
                   attempts: 1,
                   retryAt: 0,
+                  failure: null,
                 },
               ],
             },

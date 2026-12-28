@@ -6,7 +6,6 @@ import {
   useScheduleQuery,
   type WorkspaceOverview,
 } from "../../platform/core-query";
-import type { NewEventDraft } from "../../generated/persistence";
 import { tokyoDate } from "../../lib/civil-date";
 import { wallNow } from "../../platform/use-clock";
 import type { ShellRecords } from "../../platform/records";
@@ -46,7 +45,7 @@ export function CourseEditors({
   // A new event starts as Core lays it out: the cell's day and periods when
   // a timetable cell asked for it, else today's weekday at 5–6限.
   const adding = eventEditor && !eventEditor.event ? eventEditor : undefined;
-  const fresh = useScheduleQuery<NewEventDraft>(
+  const fresh = useScheduleQuery(
     {
       kind: "newEventDraft",
       date: tokyoDate(new Date(wallNow())),

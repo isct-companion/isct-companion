@@ -44,6 +44,7 @@ const PROBE_TIMEOUT: Duration = Duration::from_secs(3);
 
 /// Whose jobs the printer would bill, as the setting shows it.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[cfg_attr(feature = "agent", derive(schemars::JsonSchema))]
 #[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum PrinterAccount {

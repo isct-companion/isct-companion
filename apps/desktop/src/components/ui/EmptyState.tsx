@@ -2,6 +2,7 @@ import type { LucideIcon } from "lucide-react";
 import { CircleAlert, Inbox } from "lucide-react";
 import type { ReactNode } from "react";
 import { cx } from "./layout";
+import { Spinner } from "./Spinner";
 import { t } from "../../i18n";
 
 /**
@@ -96,7 +97,7 @@ export function CoverPanel({
       <div className="uiCoverCard" data-tone={tone}>
         <span className="uiCoverBadge">
           {busy ? (
-            <i className="schoolStatusSpinner uiCoverSpinner" aria-hidden />
+            <Spinner className="uiCoverSpinner" />
           ) : (
             <Icon aria-hidden size={22} strokeWidth={1.75} />
           )}

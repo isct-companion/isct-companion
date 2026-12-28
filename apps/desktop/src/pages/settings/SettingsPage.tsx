@@ -1,3 +1,5 @@
+// First: a section's own rules come after the page's.
+import "./settings.scss";
 import type { Preference, SchoolSite } from "../../generated/persistence";
 import { TitleRow } from "../../components/TitleRow";
 import { notify as appNotify } from "../../components/notifications/notify";
@@ -41,7 +43,6 @@ import {
   visibleSections,
   type SectionContext,
 } from "./registry";
-import "./settings.css";
 import { withRecords, type ShellRecords } from "../../platform/records";
 
 type Update = (f: (d: Workspace) => Workspace) => void;
@@ -181,7 +182,7 @@ function SettingsBody({
   const saveProfile = async (shown: AcademicProfile, edited: AcademicProfile) =>
     saveAcademicProfile(
       shown,
-      await scheduleQuery<AcademicProfile>({
+      await scheduleQuery({
         kind: "validateAcademicProfile",
         profile: edited,
       }),

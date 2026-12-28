@@ -13,7 +13,6 @@ import { CalendarDays, Check, Redo2, Undo2, X } from "lucide-react";
 import type {
   ClassDayDraft,
   ClassDayEdit,
-  ClassDaysView,
   ClassLesson,
   CourseContent,
   SessionMark,
@@ -22,6 +21,7 @@ import { scheduleQuery, useScheduleQuery } from "../../platform/core-query";
 import type { WorkspaceIntent } from "../../lib/workspace-intents";
 import { formatJst } from "../../lib/civil-date";
 import { t, type MessageKey } from "../../i18n";
+import "./lesson-dates.scss";
 
 /** Sends a lesson change; the page confirms it with `message` and an Undo
  * that sends `undo`. */
@@ -168,14 +168,14 @@ export function LessonDatesDialog({
   const [menuFor, setMenuFor] = useState<string | null>(null);
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   // Core previews the draft; the last answer stays on screen meanwhile.
-  const view = useScheduleQuery<ClassDaysView | null>(
+  const view = useScheduleQuery(
     { kind: "classDays", courseId, now, draft },
     opened,
   ).value;
   // Core makes each change to the draft (`ClassDayEdit`); the editor keeps
   // the drafts it gets back for Undo and Redo.
   const apply = (edit: ClassDayEdit) =>
-    void scheduleQuery<ClassDaysView | null>({
+    void scheduleQuery({
       kind: "classDays",
       courseId,
       now,

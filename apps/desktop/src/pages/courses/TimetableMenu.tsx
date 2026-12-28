@@ -32,7 +32,7 @@ export function TimetableMenu({
       await saveExportFile(
         `IsctCompanion-${term}${suffix}.ics`,
         () =>
-          scheduleQuery<string>({
+          scheduleQuery({
             kind: "quarterIcs",
             term,
             scope,

@@ -11,10 +11,7 @@ import {
   type BlockAction,
 } from "../../components/timetable/timetable";
 import { agendaColumns } from "../../components/timetable/workspace";
-import {
-  useScheduleQuery,
-  type TimetablePage,
-} from "../../platform/core-query";
+import { useScheduleQuery } from "../../platform/core-query";
 import { useClock } from "../../platform/use-clock";
 import {
   addCivilDays,
@@ -30,6 +27,7 @@ import { MonthCalendar } from "../../components/MonthCalendar";
 import { ClassRoomEditor } from "./ClassRoomEditor";
 import { useTodayAgenda } from "./use-today-agenda";
 import { t } from "../../i18n";
+import "./calendar.scss";
 
 /** Date navigation is independent of the quarter used for course planning. */
 export function CalendarView({
@@ -95,7 +93,7 @@ export function CalendarView({
   };
   const date = anchor ?? today;
   const from = addCivilDays(date, 1 - civilWeekday(date));
-  const view = useScheduleQuery<TimetablePage[]>({
+  const view = useScheduleQuery({
     kind: "timetableWeeks",
     monday: from,
     reach: 0,
@@ -120,7 +118,15 @@ export function CalendarView({
   // each day, where a deadline late in the evening is looked for.
   const dueByDay = new Map<
     string,
-    { id: string; title: string; time: string; color?: string; late: boolean }[]
+    {
+      id: string;
+      title: string;
+      /** The instant it is due, as Core stores it. */
+      at: number;
+      time: string;
+      color?: string;
+      late: boolean;
+    }[]
   >();
   for (const id of attentionOrder(agenda?.tasks.today)) {
     const deadline = agenda?.tasks.deadlines?.[id];
@@ -132,6 +138,7 @@ export function CalendarView({
       {
         id,
         title: assignment.title,
+        at: Date.parse(deadline.at),
         time: jstClock(new Date(deadline.at)).replace(/^0/, ""),
         color: data.courses.find((course) => course.id === assignment.courseId)
           ?.color,
@@ -139,8 +146,7 @@ export function CalendarView({
       },
     ]);
   }
-  for (const items of dueByDay.values())
-    items.sort((a, b) => a.time.localeCompare(b.time));
+  for (const items of dueByDay.values()) items.sort((a, b) => a.at - b.at);
   const columns = agendaColumns(week?.agendas ?? [], today);
   const axis =
     week &&

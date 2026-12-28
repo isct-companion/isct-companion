@@ -39,6 +39,7 @@ pub trait EventSink: Send + Sync {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "lowercase")]
 pub enum SchoolDownloadState {
     Started,
@@ -48,12 +49,14 @@ pub enum SchoolDownloadState {
 
 /// A file a school page handed over: a download, or a save from the PDF viewer.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct SchoolDownloadEvent {
     pub site: SchoolSite,
     pub state: SchoolDownloadState,
     pub name: String,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
     pub path: Option<String>,
 }
 

@@ -28,7 +28,8 @@ export function schoolWebBounds(
 ): SchoolWebBounds {
   if (os !== "macos") {
     const scale =
-      Number.isFinite(viewport.devicePixelRatio) && viewport.devicePixelRatio > 0
+      Number.isFinite(viewport.devicePixelRatio) &&
+      viewport.devicePixelRatio > 0
         ? viewport.devicePixelRatio
         : 1;
     const x = Math.round(rect.left * scale);

@@ -39,6 +39,7 @@ import { heldText } from "../../lib/sync-text";
 import i18n, { t, type MessageKey } from "../../i18n";
 import type { Finder } from "./useFinder";
 import { unavailable, useFinderSelection } from "./useFinderSelection";
+import "./course-finder.scss";
 
 const ICON = { size: 14, strokeWidth: 1.75, "aria-hidden": true } as const;
 

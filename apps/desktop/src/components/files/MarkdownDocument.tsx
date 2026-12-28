@@ -7,7 +7,7 @@ import {
   toggleInlineCodeCommand,
   wrapInBulletListCommand,
 } from "@milkdown/kit/preset/commonmark";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   LanguageDescription,
   LanguageSupport,
@@ -52,6 +52,14 @@ export function MarkdownDocument({
   const [error, setError] = useState<string>();
   const editable = Boolean(onChange);
   const scroll = useRef(0);
+  // In a layout effect: by the time an ordinary effect is cleaned up, a page
+  // being hidden has lost its layout, and the scroll position with it.
+  useLayoutEffect(() => {
+    const host = root.current;
+    return () => {
+      if (host) scroll.current = host.scrollTop;
+    };
+  }, [editable]);
   useEffect(() => {
     // A separate mount prevents a late async destroy from touching a replacement editor.
     const mount = document.createElement("div");
@@ -162,7 +170,6 @@ export function MarkdownDocument({
     return () => {
       disposed = true;
       if (current.current === instance) current.current = null;
-      scroll.current = root.current?.scrollTop ?? scroll.current;
       mount.remove();
       void ready.then(() => editor.destroy()).catch(console.error);
     };

@@ -4,7 +4,7 @@ import { enGB } from "react-day-picker/locale/en-GB";
 import { ja } from "react-day-picker/locale/ja";
 import { zhCN } from "react-day-picker/locale/zh-CN";
 import { intlLocale } from "../i18n/locale";
-import "./month-calendar.css";
+import "./month-calendar.scss";
 
 const LOCALES: Record<string, DayPickerLocale> = { en: enGB, ja, zh: zhCN };
 

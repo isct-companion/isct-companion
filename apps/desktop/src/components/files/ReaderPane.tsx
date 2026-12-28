@@ -3,7 +3,7 @@ import { createContext, useContext, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { t } from "../../i18n";
 import { TitleRow } from "../TitleRow";
-import "./reader.css";
+import "./reader.scss";
 import { Tooltip } from "../ui";
 
 const ToolsHost = createContext<HTMLElement | null>(null);

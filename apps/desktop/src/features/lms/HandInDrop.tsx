@@ -1,3 +1,7 @@
+import type {
+  CreatedWorkspace,
+  HandInLimits,
+} from "../../generated/persistence";
 import { useCallback, useRef, useState } from "react";
 import { t } from "../../i18n";
 import { useFileDrop } from "../../platform/use-file-drop";
@@ -7,9 +11,8 @@ import {
   dropHandInFiles,
   pickHandInFiles,
   readHandInLimits,
-  type CreatedWorkspace,
-  type HandInLimits,
 } from "./assignment-workspace";
+import "./assignment-workspace.scss";
 
 function formatLimits(limits: HandInLimits): string {
   const parts: string[] = [];

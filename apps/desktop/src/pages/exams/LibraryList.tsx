@@ -20,6 +20,7 @@ import {
   teacherLine,
   type ViewProps,
 } from "./ExamList";
+import { refreshLibrary, showLibrary } from "./exam-queries";
 
 export function LibraryList({
   call,
@@ -29,14 +30,10 @@ export function LibraryList({
   pane,
   library,
   failed,
-  refresh,
-  replace,
   closeReader,
-}: Omit<ViewProps, "generation"> & {
+}: ViewProps & {
   library?: ExamLibrary;
   failed: boolean;
-  refresh: () => void;
-  replace: (value: ExamLibrary) => void;
   closeReader: (id: string) => void;
 }) {
   const remove = (kind: "removeDownload" | "deleteSubmission", id: string) => {
@@ -58,7 +55,7 @@ export function LibraryList({
             const answer = await call({ kind, id });
             if (answer?.kind === "library") {
               closeReader(id);
-              replace(answer.value);
+              void showLibrary(answer.value);
             }
           }}
         >
@@ -100,7 +97,7 @@ export function LibraryList({
       <div className="examPane">
         <div className="scroll">
           {failed && !library ? (
-            <ErrorBanner onRetry={refresh}>
+            <ErrorBanner onRetry={refreshLibrary}>
               {t("examShare.loadFailed")}
             </ErrorBanner>
           ) : !library ? (
@@ -108,7 +105,7 @@ export function LibraryList({
           ) : (
             <>
               {library.offline && (
-                <ErrorBanner onRetry={refresh}>
+                <ErrorBanner onRetry={refreshLibrary}>
                   {t("examShare.libraryUnavailable")}
                 </ErrorBanner>
               )}

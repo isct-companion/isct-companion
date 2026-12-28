@@ -560,7 +560,7 @@ SOFTWARE.
 
 ## pdf.js 6.5.438 (ported CSS)
 
-The `.lmsPdfText` rules in `apps/desktop/src/components/files/reader.css` are
+The `.lmsPdfText` rules in `apps/desktop/src/components/files/reader.scss` are
 copied from pdf.js (`pdfjs-dist` 6.5.438, `web/pdf_viewer.css`,
 <https://github.com/mozilla/pdf.js>). They were modified: only the
 `.textLayer` rules for the spans and line breaks that pdf.js's `TextLayer`

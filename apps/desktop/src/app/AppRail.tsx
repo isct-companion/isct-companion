@@ -17,6 +17,7 @@ import { availableTools } from "../platform/available-tools";
 import type { Platform } from "../platform/capabilities";
 import { nativeOs } from "../platform/desktop-bridge";
 import { desktopBridge } from "../platform/native";
+import "./app-rail.scss";
 
 /** The rail pages this build shows. */
 export const railPagesFor = (platform: Platform) =>

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { deferred } from "@tests/harness/core";
+import { onlineManager } from "@tanstack/react-query";
 import { createMemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -16,10 +17,11 @@ import type {
   WorkspaceIntent,
 } from "@app/lib/workspace-intents";
 import type {
-  WorkspaceChange,
   RunView,
+  SchoolDownloadEvent,
   SchoolSessionSnapshot,
   SyncSnapshot,
+  WorkspaceChange,
 } from "@app/generated/persistence";
 import type { SectionContext } from "@app/pages/settings/registry";
 import { can, performAction, type AppAction } from "@app/platform/actions";
@@ -28,16 +30,11 @@ import {
   resolveCapabilities,
   type CapabilityRuntime,
 } from "@app/platform/capabilities";
-import {
-  scheduleQueries,
-  scheduleQuery,
-  type ScheduleQuery,
-} from "@app/platform/core-query";
+import { scheduleQueries, scheduleQuery } from "@app/platform/core-query";
 import {
   createTauriDesktopBridge,
   type InvokeNative,
   type ListenNative,
-  type SchoolDownloadEvent,
   type WorkspaceChangedEvent,
 } from "@app/platform/desktop-bridge";
 import { finderQuery } from "@app/platform/finder-query";
@@ -175,6 +172,10 @@ describe("submitting coarse intents", () => {
     const host = coreHost();
     const store = createWorkspaceStore(host.service);
     await store.initialize();
+    await queryClient.fetchQuery({
+      queryKey: ["settings"],
+      queryFn: async () => ({ value: 1, reads: ["settings"], seq: 0 }),
+    });
     const slow = deferred<void>();
     host.answerMutation(slow.promise);
 
@@ -183,10 +184,12 @@ describe("submitting coarse intents", () => {
     await settle();
     expect(host.intents).toEqual([appearance("dark")]);
     slow.resolve();
-    const [, lastCommit] = await Promise.all([first, second]);
+    await Promise.all([first, second]);
 
     expect(host.intents).toEqual([appearance("dark"), appearance("light")]);
-    expect(store.getState().viewRevisions.settings).toBe(lastCommit.seq);
+    // What showed the settings is read again.
+    expect(queryClient.getQueryState(["settings"])?.isInvalidated).toBe(true);
+    resetQueries();
   });
 });
 
@@ -263,6 +266,21 @@ describe("the query cache", () => {
     expect(fresh.seq).toBe(7);
   });
 
+  it("reads Core while the system reports no network", async () => {
+    onlineManager.setOnline(false);
+    try {
+      const read = queryClient.fetchQuery({
+        queryKey: ["offline"],
+        queryFn: async () => ({ value: 1, reads: [], seq: 1 }),
+      });
+      await settle();
+      expect(queryClient.getQueryState(["offline"])?.fetchStatus).toBe("idle");
+      expect((await read).value).toBe(1);
+    } finally {
+      onlineManager.setOnline(true);
+    }
+  });
+
   it("stops an obsolete read before retrying or caching its answer", async () => {
     changesCommitted(["assignments"], 7);
     const controller = new AbortController();
@@ -279,10 +297,6 @@ describe("the query cache", () => {
 
 describe("schedule query batches", () => {
   it("returns a batch's values in query order and a single query's value", async () => {
-    const queries: ScheduleQuery[] = [
-      { kind: "scheduledCourses", term: "2026-3Q" },
-      { kind: "academicYear", year: 2026 },
-    ];
     installHost({
       workspace: workspaceFixture(),
       queries: {
@@ -291,12 +305,14 @@ describe("schedule query batches", () => {
       },
     });
 
-    const values =
-      await scheduleQueries<[number, { from: string; to: string }]>(queries);
+    const values = await scheduleQueries([
+      { kind: "scheduledCourses", term: "2026-3Q" },
+      { kind: "academicYear", year: 2026 },
+    ]);
 
     expect(values).toEqual([6, { from: "2026-09-28", to: "2026-12-02" }]);
     await expect(
-      scheduleQuery<number>({ kind: "scheduledCourses", term: "2026-3Q" }),
+      scheduleQuery({ kind: "scheduledCourses", term: "2026-3Q" }),
     ).resolves.toBe(6);
   });
 
@@ -684,6 +700,32 @@ describe("Tauri bridge contract", () => {
     seam.deliver(snapshot(4, 6));
     expect(received).toEqual([current]);
     expect(seam.unlistens()).toBe(1);
+  });
+
+  it("reports a first read that failed, unless an event answered it", async () => {
+    const seam = listenerSeam();
+    const bridge = bridgeOver(async () => {
+      throw new Error("cloud state unavailable");
+    }, seam.listen);
+    const states: unknown[] = [];
+    const failures: unknown[] = [];
+    const follow = () =>
+      bridge.onCloudSyncState!(
+        (state) => states.push(state),
+        (error) => failures.push(error),
+      );
+
+    const stopFirst = follow();
+    await settle();
+    expect(failures).toHaveLength(1);
+    stopFirst();
+
+    const state = { syncing: false, providers: [], versions: [] };
+    follow();
+    seam.deliver(state);
+    await settle();
+    expect(states).toEqual([state]);
+    expect(failures).toHaveLength(1);
   });
 
   it("subscribes to school-web pages before resolving and drops malformed ones", async () => {

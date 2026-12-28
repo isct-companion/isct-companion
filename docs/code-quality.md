@@ -55,7 +55,7 @@ compile time (§3). Review for the two smells that break them
   several files, or in desktop and iOS and Android. Move it to one owner,
   usually Core, and let the others call it.
 - **Divergent change — one file, many reasons.** A file edited for unrelated
-  features (a large page, the bridge, `App.tsx`, `styles.css`) is split along
+  features (a large page, the bridge, `App.tsx`, `styles.scss`) is split along
   the reasons it changes, so each part has one owner.
 - **Shells do not decide.** TypeScript, Swift and Kotlin that compute what is
   due, what is valid or what to show next duplicate Core. Move the decision

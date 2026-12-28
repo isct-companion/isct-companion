@@ -27,6 +27,8 @@ export function useToolStatus<T>(read: () => Promise<T | undefined>) {
   useEffect(() => {
     void check();
     return () => {
+      // The newest call's number, not the one this effect started with.
+      // eslint-disable-next-line react-hooks/exhaustive-deps
       latest.current++;
     };
   }, [check]);

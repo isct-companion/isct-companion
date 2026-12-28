@@ -5,8 +5,8 @@ import { periodsLabel } from "../../lib/periods";
 import { UiButton, EmptyState, Skeleton, Tag } from "../../components/ui";
 import { type PersonalEvent, type Workspace } from "../../lib/model";
 import { addCivilDays as addDays, formatJst } from "../../lib/civil-date";
-import "../../components/courses/course-hue.css";
-import "./today.css";
+import "../../components/courses/course-hue.scss";
+import "./today.scss";
 import type {
   AgendaRow,
   AgendaStatus,

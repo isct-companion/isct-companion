@@ -1,8 +1,11 @@
+// First: a part's own rules come after the workspace's.
+import "./lms.scss";
 import { errorText } from "../../lib/error-text";
 import { downloadLimit } from "../../lib/course-file-policy";
 import { formatJst } from "../../lib/civil-date";
 import { ExamCards } from "../../components/exams/ExamCards";
 import { useResizeObserver } from "usehooks-ts";
+import type { CourseEntry } from "./course-entry";
 import { LmsHeader } from "./LmsHeader";
 import { LessonRail, SectionTabs } from "./LmsOutlineNav";
 import { LmsReader } from "./LmsReader";
@@ -15,7 +18,6 @@ import { useCourseNotes } from "./useCourseNotes";
 import type { LinkedFolders } from "./RichContent";
 import { openedPost } from "./ForumActivity";
 import { FolderRow } from "./FolderRow";
-import "./lms.css";
 import {
   lazy,
   Suspense,
@@ -27,7 +29,6 @@ import {
 import type { Assignment, Course, Workspace } from "../../lib/model";
 import { t } from "../../i18n";
 import { detectPlatform } from "../../platform/capabilities";
-import type { PageProgress } from "../../platform/sync";
 import { listsAsFolder } from "../../lib/file-types";
 import { withRecords } from "../../platform/records";
 import { moveNote } from "./files";
@@ -50,17 +51,6 @@ const FilePopover = lazy(() =>
   import("./FilePreview").then((m) => ({ default: m.FilePopover })),
 );
 
-export type CourseEntry = {
-  /** Null opens the all-quarter archive. Omitted uses the course’s own quarter. */
-  term?: string | null;
-  courseId: string;
-  request: number;
-  date?: string;
-  startTime?: string;
-  endTime?: string;
-  assignmentId?: string;
-};
-
 export function LmsWorkspaceBody({
   course,
   data,
@@ -68,7 +58,7 @@ export function LmsWorkspaceBody({
   active,
   schoolWebAvailable,
   refresh,
-  progress,
+  lmsCourseId,
   updatedAt,
   editLessons,
   headerStart,
@@ -90,8 +80,8 @@ export function LmsWorkspaceBody({
   openAccounts?: () => void;
   /** Asks Core to refresh this course now (`Refresh { course }`). */
   refresh?: () => void;
-  /** Core's runs for this course; null while nothing reads it. */
-  progress?: PageProgress;
+  /** The course on LMS, whose reads its title row shows. */
+  lmsCourseId?: string;
   /** When this course's content was last read completely. */
   updatedAt?: string | null;
   /** Sends a change to which lesson each class is, confirmed with Undo. */
@@ -233,7 +223,6 @@ export function LmsWorkspaceBody({
   );
   const reader = useLmsReader({
     data,
-    query,
     outline,
     recordPosition,
     setOpened,
@@ -364,7 +353,7 @@ export function LmsWorkspaceBody({
               alignDates={edits && (() => setAligning(true))}
               openPastExams={openPastExams}
               restoreTimetable={restoreTimetable}
-              progress={progress}
+              lmsCourseId={lmsCourseId}
               refresh={refresh}
               updatedAt={updatedAt}
               now={timelineNow}

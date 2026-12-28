@@ -1,9 +1,9 @@
+import type { CloudSyncState } from "../../generated/persistence";
 import { useEffect, useState } from "react";
 import { t } from "../../i18n";
 import { errorText } from "../../lib/error-text";
 import { desktopBridge } from "../../platform/native";
 import type { resolveCapabilities } from "../../platform/capabilities";
-import type { CloudSyncState } from "../../platform/desktop-bridge";
 
 /** Core's sync state and the one way the sync pages run an action on it. */
 export function useCloudSync(
@@ -16,26 +16,17 @@ export function useCloudSync(
   const bridge = desktopBridge;
   const syncAvailable =
     caps["cloud-sync"].support === "supported" &&
-    Boolean(bridge?.cloudSyncState);
+    Boolean(bridge?.onCloudSyncState);
 
   useEffect(() => {
-    if (!syncAvailable || !bridge?.cloudSyncState) return;
-    let disposed = false;
-    void bridge
-      .cloudSyncState()
-      .then((state) => {
-        if (!disposed) setSync(state);
-      })
-      .catch((error) => {
-        if (!disposed) setSyncError(errorText(error));
-      });
-    const stop = bridge.onCloudSyncState?.((state) => {
-      if (!disposed) setSync(state);
-    });
-    return () => {
-      disposed = true;
-      stop?.();
-    };
+    if (!syncAvailable) return;
+    return bridge?.onCloudSyncState?.(
+      (state) => {
+        setSync(state);
+        setSyncError(undefined);
+      },
+      (error) => setSyncError(errorText(error)),
+    );
   }, [syncAvailable, bridge]);
 
   // A failed action shows as a toast: the button may be a scroll away from the

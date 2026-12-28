@@ -1,0 +1,25 @@
+.lmsAnnouncementCard {
+  position: relative;
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-7) 40px var(--space-7) var(--space-8);
+}
+.lmsCardType {
+  color: var(--muted);
+  font-size: calc(var(--type-block-size) * var(--text));
+}
+.lmsCardExcerpt {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: calc(var(--type-row-size) * var(--text));
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.lmsCardArrow {
+  position: absolute;
+  top: 50%;
+  right: 14px;
+  margin-top: -8px;
+  color: var(--muted);
+}

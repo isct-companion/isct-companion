@@ -86,7 +86,7 @@ export function QuarterSettings({
       setSaving(false);
     }
   };
-  const useOfficial = async () => {
+  const takeOfficial = async () => {
     const confirmed = await confirmAction(
       t("settings.academicCalendar.useOfficialConfirm", {
         date: t("timetable.academicYear", { year }),
@@ -178,7 +178,7 @@ export function QuarterSettings({
                 className="textButton"
                 type="button"
                 disabled={saving}
-                onClick={() => void useOfficial()}
+                onClick={() => void takeOfficial()}
               >
                 {t("settings.academicCalendar.useOfficial")}
               </UiButton>

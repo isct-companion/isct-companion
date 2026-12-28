@@ -72,6 +72,3 @@ export function pageProgress(runs: RunView[]): PageProgress {
     : null;
   return { done: active.reduce((sum, run) => sum + run.done, 0), total };
 }
-
-export const failedRuns = (snapshot: SyncSnapshot) =>
-  snapshot.runs.filter((run) => run.failure);

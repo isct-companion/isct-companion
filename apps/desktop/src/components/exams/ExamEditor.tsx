@@ -1,13 +1,13 @@
 import { Button, Select, TextInput } from "../ui";
 import { useEffect, useState } from "react";
 import { useSubmissionGuard } from "../use-submission-guard";
-import type { ExamAssociation, ExamView } from "../../generated/persistence";
+import type { ExamView } from "../../generated/persistence";
 import { useScheduleQuery } from "../../platform/core-query";
 import { workspaceActions } from "../../store/workspace";
 import { notify } from "../notifications/notify";
 import { t } from "../../i18n";
 import { shownDate } from "../../lib/civil-date";
-import "./exams.css";
+import "./exams.scss";
 
 const timeRange = (start: string | null, end: string | null) =>
   start && end ? `${start}–${end}` : t("exam.timeNotAnnounced");
@@ -37,7 +37,7 @@ export function ExamEditor({
   const published = exam.origin === "published";
   const courseId = pendingCourse ?? exam.courseId ?? "";
   const linkChanged = published && courseId !== (exam.courseId ?? "");
-  const association = useScheduleQuery<ExamAssociation>(
+  const association = useScheduleQuery(
     {
       kind: "examAssociation",
       examKey: exam.key,

@@ -1,9 +1,15 @@
 import { Minus, Plus } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { t } from "../../i18n";
 import { useReleaseSource } from "./useReleaseSource";
 import { ReaderTools } from "./ReaderPane";
-import "./reader.css";
+import "./reader.scss";
 import {
   anchorAt,
   restoreAnchor,
@@ -49,16 +55,19 @@ export function ImageView({
     return () => observer.disconnect();
   }, []);
 
-  const zoomAt = (value: number, x?: number, y?: number) => {
-    const element = stage.current;
-    const picture = image.current;
-    const next = clamp(value);
-    if (!element || !picture || next === zoomRef.current) return;
-    const centre = visibleCentre(element);
-    anchor.current = anchorAt(picture, x ?? centre.x, y ?? centre.y);
-    zoomRef.current = next;
-    setZoom(next);
-  };
+  const zoomAt = useCallback(
+    (value: number, x?: number, y?: number) => {
+      const element = stage.current;
+      const picture = image.current;
+      const next = clamp(value);
+      if (!element || !picture || next === zoomRef.current) return;
+      const centre = visibleCentre(element);
+      anchor.current = anchorAt(picture, x ?? centre.x, y ?? centre.y);
+      zoomRef.current = next;
+      setZoom(next);
+    },
+    [image],
+  );
 
   useLayoutEffect(() => {
     const point = anchor.current;
@@ -102,7 +111,7 @@ export function ImageView({
       element.removeEventListener("gesturestart", start);
       element.removeEventListener("gesturechange", change);
     };
-  }, []);
+  }, [zoomAt]);
 
   // Dragging pans whatever overflows.
   const drag = useRef<

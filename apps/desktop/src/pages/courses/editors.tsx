@@ -2,8 +2,6 @@ import type { ReactNode } from "react";
 import { CalendarPlus } from "lucide-react";
 import {
   COURSE_PALETTE,
-  type CourseCheck,
-  type EventCheck,
   type EventProblem,
   type MeetingProblem,
   type NewEventDraft,
@@ -39,6 +37,7 @@ import {
   SegmentedControl,
   Text,
 } from "../../components/ui";
+import "./course-editors.scss";
 
 const palette = COURSE_PALETTE;
 
@@ -257,7 +256,7 @@ export function CourseEditor({
       // Core judges the meetings as saving would (`CourseCheck`); saving
       // checks again, so a form Core has not answered for still saves.
       const check = owned
-        ? await scheduleQuery<CourseCheck | null>({
+        ? await scheduleQuery({
             kind: "courseCheck",
             meetings,
           })
@@ -575,7 +574,7 @@ export function EventEditor({
     void submission.run(async () => {
       // Core judges the form as saving would (`EventCheck`); saving checks
       // again, so a form Core has not answered for still saves.
-      const check = await scheduleQuery<EventCheck | null>({
+      const check = await scheduleQuery({
         kind: "eventCheck",
         title: draft.title,
         days: draft.days,

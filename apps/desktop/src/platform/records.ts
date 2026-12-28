@@ -8,7 +8,7 @@ import type { SchoolRecords } from "./desktop-bridge";
 import {
   scheduleAnswers,
   useScheduleQuery,
-  type ScheduleQuery,
+  type ScheduleAnswer,
 } from "./core-query";
 import { isCancelledError } from "@tanstack/react-query";
 import { freshAnswer, queryClient } from "./query-client";
@@ -21,13 +21,11 @@ export type ShellRecords = Workspace &
   };
 export type RecordField = keyof ShellRecords;
 
-type RecordsAnswer = Record<string, unknown> &
-  Pick<ShellRecords, "reminderLeadOptions">;
-
-const recordsQuery = (fields: readonly RecordField[]): ScheduleQuery => ({
-  kind: "records",
+const recordsQuery = (fields: readonly RecordField[]) => ({
+  kind: "records" as const,
   fields: [...new Set(fields)].sort(),
 });
+type RecordsAnswer = ScheduleAnswer<ReturnType<typeof recordsQuery>>;
 
 /** Fields a page left out read as empty, never as missing. */
 const complete = (answer: RecordsAnswer): ShellRecords => ({
@@ -49,7 +47,7 @@ export async function fetchRecords(
       const answer = await queryClient.fetchQuery({
         queryKey: ["schedule", [query]],
         queryFn: ({ signal }) =>
-          freshAnswer(() => scheduleAnswers<[RecordsAnswer]>([query]), signal),
+          freshAnswer(() => scheduleAnswers([query]), signal),
       });
       return complete(answer.value[0]);
     } catch (error) {
@@ -71,10 +69,7 @@ export function useRecords(
   fields: readonly RecordField[],
   enabled = true,
 ): ShellRecords | undefined {
-  const answer = useScheduleQuery<RecordsAnswer>(
-    recordsQuery(fields),
-    enabled,
-  ).value;
+  const answer = useScheduleQuery(recordsQuery(fields), enabled).value;
   return useMemo(() => answer && complete(answer), [answer]);
 }
 

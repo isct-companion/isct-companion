@@ -1,0 +1,159 @@
+/* A course's details over the timetable (CoursePanel): its head in the
+   course's hue, the facts that decide a timetable, then its syllabus. */
+.coursePanel {
+  container: coursePanel / inline-size;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  > header {
+    display: grid;
+    justify-content: stretch;
+    gap: var(--space-2);
+    padding: var(--space-4) var(--space-7) var(--space-6);
+    border-bottom: 0;
+    /* The code, then where else the course opens, then Close by itself: only
+   Close leaves the course. */
+    > div {
+      display: flex;
+      align-items: center;
+      gap: var(--space-3);
+      /* The buttons' glyphs, not their boxes, end where the text column does. */
+      margin-inline-end: calc(-1 * var(--space-4));
+      > span {
+        flex: 1;
+        min-width: 0;
+        overflow: hidden;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+      }
+    }
+  }
+}
+.coursePanelPlaces {
+  display: flex;
+  padding-inline-end: var(--space-3);
+  border-inline-end: 1px solid color-mix(in srgb, var(--ink) 14%, transparent);
+  > .uiButton {
+    color: inherit;
+  }
+}
+@container coursePanel (max-width: 400px) {
+  .coursePanelPlaces > .uiButton > span {
+    display: none;
+  }
+}
+.coursePanel {
+  > header b {
+    font-size: calc(var(--type-title-size) * var(--text));
+    font-weight: 600;
+    line-height: 1.3;
+    letter-spacing: -0.01em;
+    overflow-wrap: anywhere;
+  }
+  /* The text on the hue is mixed from it, as on Today's card. */
+  > header span {
+    color: color-mix(in srgb, var(--ink) 68%, var(--course, var(--muted)));
+    font-size: calc(var(--type-note-size) * var(--text));
+  }
+}
+.coursePanelBody {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--space-7);
+  display: grid;
+  align-content: start;
+  gap: var(--space-7);
+  > * {
+    min-width: 0;
+  }
+  > dl {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: baseline;
+    gap: var(--space-4) var(--space-6);
+    margin: 0;
+    > dt {
+      color: var(--muted);
+      font-size: calc(var(--type-note-size) * var(--text));
+    }
+    > dd {
+      display: grid;
+      gap: var(--space-3);
+      margin: 0;
+      font-size: calc(var(--type-row-size) * var(--text));
+      font-weight: 500;
+      font-variant-numeric: tabular-nums;
+      /* The room under its time, and where each room is. */
+      small {
+        display: block;
+        color: var(--muted);
+        font-size: calc(var(--type-note-size) * var(--text));
+        font-weight: 400;
+      }
+    }
+  }
+}
+.coursePanel dd .roomConflict {
+  color: var(--warn);
+}
+.coursePanelFoot {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-4);
+  padding: var(--space-5) var(--space-7);
+  border-top: 1px solid var(--line);
+}
+/* A clash is explained where the click lands, with the way out beside it. */
+.coursePanelConflict {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-3);
+  margin: var(--space-5) var(--space-7) 0;
+  padding: var(--space-5) var(--space-6);
+  border-radius: var(--radius-chip);
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-size: calc(var(--type-note-size) * var(--text));
+  ul {
+    display: grid;
+    gap: var(--space-2);
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  li {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    align-items: baseline;
+    gap: var(--space-4);
+    color: var(--ink);
+    span:nth-child(2) {
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+    }
+  }
+}
+.coursePanelNote {
+  margin-right: auto;
+  align-self: center;
+  color: var(--warn);
+  font-size: calc(var(--type-note-size) * var(--text));
+}
+.coursePanelBody {
+  /* The school's page takes the height the facts leave, so only it scrolls. */
+  &:has(.syllabusFrame) {
+    align-content: stretch;
+    grid-template-rows: auto minmax(360px, 1fr);
+  }
+  > .syllabusViews:has(> .syllabusFrame) {
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .syllabusFrame iframe {
+    flex: 1;
+    height: auto;
+    min-height: 0;
+  }
+}

@@ -7,7 +7,7 @@ import { CampusVpn } from "./CampusVpn";
 import { CampusWifi } from "./CampusWifi";
 import { availableTools } from "../../platform/available-tools";
 import type { DesktopTool } from "../../platform/desktop-bridge";
-import "./tools.css";
+import "./tools.scss";
 
 const cards: Record<
   DesktopTool,

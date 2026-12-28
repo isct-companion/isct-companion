@@ -1,11 +1,4 @@
-import {
-  createContext,
-  useContext,
-  useEffect,
-  useEffectEvent,
-  useRef,
-  type ReactNode,
-} from "react";
+import { createContext, useContext, type ReactNode } from "react";
 import { ResizableWorkspace } from "../../components/ResizableWorkspace";
 import { lookup, t } from "../../i18n";
 import type {
@@ -86,20 +79,7 @@ export type ViewProps = {
   opening?: string;
   reading?: string;
   pane: ReactNode;
-  generation: number;
 };
-
-/** Runs `reload` each time the page asks every view to read Core again,
- * but not for the generation the view mounted at. */
-export function useReload(generation: number, reload: () => void) {
-  const seen = useRef(generation);
-  const run = useEffectEvent(reload);
-  useEffect(() => {
-    if (seen.current === generation) return;
-    seen.current = generation;
-    run();
-  }, [generation]);
-}
 
 /** What the page puts around the list column: its title row at the top, the
  * account and the partner's site at the foot. */

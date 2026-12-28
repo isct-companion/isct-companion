@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import { Inbox, Upload } from "lucide-react";
 import {
   Button,
@@ -10,11 +10,7 @@ import {
 } from "../../components/ui";
 import { confirmAction } from "../../components/confirm";
 import { lookup, t } from "../../i18n";
-import type {
-  ExamRequest,
-  ExamRequestCursor,
-  ExamRequestPage,
-} from "../../generated/persistence";
+import type { ExamRequest } from "../../generated/persistence";
 import {
   Row,
   Workspace,
@@ -22,10 +18,10 @@ import {
   roleName,
   subjectLabel,
   teacherLine,
-  useReload,
   type OpenUpload,
   type ViewProps,
 } from "./ExamList";
+import { useExamRequests } from "./exam-queries";
 
 const requestFacts = (item: ExamRequest) =>
   [item.academicYear, occasionName(item.occasion), roleName(item.wantedRole)]
@@ -38,41 +34,15 @@ export function RequestList({
   opening,
   reading,
   pane,
-  generation,
   closeReader,
   openUpload,
 }: ViewProps & { closeReader: () => void; openUpload: OpenUpload }) {
   const [mine, setMine] = useState(false);
   const [selected, setSelected] = useState<string>();
-  const [page, setPage] = useState<ExamRequestPage & { mine: boolean }>();
-  const [failed, setFailed] = useState(false);
-  const [more, setMore] = useState(false);
-  const show = useCallback(
-    (personal: boolean, value: ExamRequestPage) =>
-      setPage({ ...value, mine: personal }),
-    [],
+  const { items, failed, reload, more, loadingMore, show } = useExamRequests(
+    call,
+    mine,
   );
-  const load = useCallback(
-    async (personal: boolean, cursor: ExamRequestCursor | null = null) => {
-      setFailed(false);
-      const answer = await call({ kind: "requests", mine: personal, cursor });
-      if (answer?.kind !== "requests") return setFailed(!cursor);
-      setPage((previous) => ({
-        ...answer.value,
-        mine: personal,
-        items:
-          cursor && previous?.mine === personal
-            ? [...previous.items, ...answer.value.items]
-            : answer.value.items,
-      }));
-    },
-    [call],
-  );
-  useEffect(() => {
-    void load(mine);
-  }, [mine, load]);
-  useReload(generation, () => void load(mine));
-  const items = page?.mine === mine ? page.items : undefined;
   const chosen = items?.find((item) => item.id === selected);
 
   return (
@@ -88,7 +58,7 @@ export function RequestList({
         />
         <div className="scroll">
           {failed ? (
-            <ErrorBanner onRetry={() => void load(mine)}>
+            <ErrorBanner onRetry={reload}>
               {t("examShare.loadFailed")}
             </ErrorBanner>
           ) : !items ? (
@@ -127,16 +97,12 @@ export function RequestList({
                   />
                 ))}
               </ul>
-              {page?.cursor && (
+              {more && (
                 <Button
                   variant="subtle"
                   className="examMore"
-                  loading={more}
-                  onClick={async () => {
-                    setMore(true);
-                    await load(mine, page.cursor);
-                    setMore(false);
-                  }}
+                  loading={loadingMore}
+                  onClick={more}
                 >
                   {t("examShare.more")}
                 </Button>
@@ -165,7 +131,7 @@ export function RequestList({
                   open: next,
                   mine,
                 });
-                if (answer?.kind === "requests") show(mine, answer.value);
+                if (answer?.kind === "requests") await show(answer.value);
               }}
               remove={async () => {
                 if (
@@ -182,7 +148,7 @@ export function RequestList({
                 });
                 if (answer?.kind === "requests") {
                   setSelected(undefined);
-                  show(mine, answer.value);
+                  await show(answer.value);
                 }
               }}
             />

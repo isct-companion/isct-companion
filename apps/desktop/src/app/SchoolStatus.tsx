@@ -1,7 +1,4 @@
-import type {
-  SchoolProfileSession,
-  SyncSnapshot,
-} from "../generated/persistence";
+import type { SchoolProfileSession } from "../generated/persistence";
 import { notify } from "../components/notifications/notify";
 import { Tooltip, UiButton } from "../components/ui";
 import { t } from "../i18n";
@@ -10,11 +7,13 @@ import { popupNativeMenu } from "../platform/native-menu";
 import { progressLine } from "../platform/sync";
 import { retry } from "../platform/sync-intents";
 import { schoolSessions } from "../platform/school-session";
+import { useSync } from "../store/sync";
 import {
   statusMenu,
   statusOverview,
   type StatusMenuAction,
 } from "../lib/sync-text";
+import "./school-status.scss";
 
 /** The school status at the very foot of the rail: one dot whose colour
  * says whether the school sites are connected, updating, paused or need the
@@ -23,16 +22,15 @@ import {
 export function SchoolStatusDot({
   scienceSession,
   tokyoTechSession,
-  snapshot,
   locale,
   refresh,
 }: {
   scienceSession: SchoolProfileSession | undefined;
   tokyoTechSession: SchoolProfileSession | undefined;
-  snapshot: SyncSnapshot;
   locale: string;
   refresh?: () => void;
 }) {
+  const snapshot = useSync();
   const line = progressLine(snapshot);
   const overview = statusOverview(
     snapshot,

@@ -2,6 +2,7 @@ import { Component, type ReactNode } from "react";
 import { t } from "../i18n";
 import { reportPageCrash } from "./application-errors";
 import { ErrorBanner } from "../components/ui";
+import "./page-error.scss";
 
 /**
  * One page failing to render shows its error here instead of blanking the

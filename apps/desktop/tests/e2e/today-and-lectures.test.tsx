@@ -304,9 +304,22 @@ describe("Today's calendar", () => {
     const today = tokyoDate(new Date());
     const later = addCivilDays(today, 14);
     const next = lectureBlock("c1", later, "10:45", "12:25", "M-124");
+    const workspace = lectureWorkspace();
+    workspace.assignments.push(
+      assignmentRow("a2", "later", "Quiz", `${later}T00:00:00Z`),
+    );
+    const tasks = lectureTasks();
+    tasks.today.dueThisWeekIds = ["a1", "a2"];
+    const dueAt = (time: string) => ({
+      at: `${later}T${time}:00+09:00`,
+      state: "remaining" as const,
+      units: [{ unit: "days" as const, count: 14 }],
+      countdownTone: "normal" as const,
+      nextChangeAt: null,
+    });
     app = await mountApp(
       {
-        workspace: lectureWorkspace(),
+        workspace,
         queries: {
           ...shellQueries,
           taskView: lectureTasks(),
@@ -314,16 +327,8 @@ describe("Today's calendar", () => {
             todayAgendaFor(query, {
               nextClass: next,
               tasks: {
-                ...lectureTasks(),
-                deadlines: {
-                  a1: {
-                    at: `${later}T23:59:00+09:00`,
-                    state: "remaining",
-                    units: [{ unit: "days", count: 14 }],
-                    countdownTone: "normal",
-                    nextChangeAt: null,
-                  },
-                },
+                ...tasks,
+                deadlines: { a1: dueAt("23:59"), a2: dueAt("09:00") },
               },
             }),
           // Each week holds the class on the weekday of the one Core names.
@@ -380,9 +385,11 @@ describe("Today's calendar", () => {
     expect(host.querySelectorAll(".ttBlock.lead")).toHaveLength(1);
     // The work due that day stands under the last period in use, and the
     // evening row nobody has a class in is left out.
-    expect(host.querySelector(".ttFoot .ttDueItem")?.textContent).toBe(
-      "23:59Report",
-    );
+    expect(
+      [...host.querySelectorAll(".ttFoot .ttDueItem")].map(
+        (item) => item.textContent,
+      ),
+    ).toEqual(["9:00Quiz", "23:59Report"]);
     expect(host.querySelector(".ttAxis > :last-child")?.textContent).toContain(
       "9-10",
     );
@@ -717,7 +724,10 @@ describe("exams", () => {
     host.querySelector<HTMLElement>(".pastExams[data-active]")!;
 
   it("lists an exam's past papers under it, reads one beside the list, and leads on to its course and back", async () => {
-    const { host } = await mountExams("connected", paths.exam("e1", TERM));
+    const { host, core } = await mountExams(
+      "connected",
+      paths.exam("e1", TERM),
+    );
     const details = await required(
       () =>
         [...host.querySelectorAll<HTMLElement>(".myExamDetails")].find((pane) =>
@@ -732,6 +742,22 @@ describe("exams", () => {
       "the number of past papers",
     );
     expect(toggle.textContent).toBe("1");
+    // A commit on this device asks the partner's site for nothing.
+    const asked = () =>
+      core
+        .commands("exam_share")
+        .filter(
+          ({ args }) => (args?.action as ExamAction).kind === "courseSubject",
+        ).length;
+    const before = asked();
+    await act(async () =>
+      core.emit("workspace-changed", {
+        seq: core.commit().seq,
+        source: "school-pull",
+        changes: ["courses", "assignments", "settings"],
+      }),
+    );
+    expect(asked()).toBe(before);
 
     // A paper takes the exam's place; an edit in progress outlives it.
     const room = details.querySelector<HTMLInputElement>('[name="room"]')!;

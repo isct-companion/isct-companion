@@ -5,12 +5,19 @@ import {
 } from "../generated/persistence";
 
 export type PreviewKind =
-  | "pdf" | "markdown" | "text" | "image" | "video" | "audio" | "archive";
+  "pdf" | "markdown" | "text" | "image" | "video" | "audio" | "archive";
 /** Visual family of an LMS item; drives the row icon and its tint. */
 export type FileFamily =
   | PreviewKind
-  | "doc" | "slides" | "sheet" | "file"
-  | "link" | "folder" | "forum" | "page" | "note";
+  | "doc"
+  | "slides"
+  | "sheet"
+  | "file"
+  | "link"
+  | "folder"
+  | "forum"
+  | "page"
+  | "note";
 
 // Kinds, extensions and viewers are Core's (`file_preview`). Before a file is
 // downloaded its address is all there is, so its name picks the row's icon
@@ -66,15 +73,16 @@ export function extension(url: string): string {
   let path: string;
   const entry = url.indexOf(ENTRY_MARK);
   try {
-    path = entry >= 0
-      ? url.slice(entry + ENTRY_MARK.length)
-      : new URL(url).pathname;
+    path =
+      entry >= 0 ? url.slice(entry + ENTRY_MARK.length) : new URL(url).pathname;
   } catch {
     path = url;
   }
   try {
     path = decodeURIComponent(path);
-  } catch { /* Keep the raw path when it is not valid percent-encoding. */ }
+  } catch {
+    /* Keep the raw path when it is not valid percent-encoding. */
+  }
   const ext = path.match(/\.([a-z0-9]{1,8})$/i)?.[1].toLowerCase() ?? "";
   return PAGE_SCRIPTS.has(ext) ? "" : ext;
 }

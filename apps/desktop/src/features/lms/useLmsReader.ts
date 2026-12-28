@@ -1,9 +1,9 @@
+import type { SchoolWebTarget } from "../../generated/persistence";
 import { type OpenedContent } from "./reading-state";
 import { useCallback, useState } from "react";
 import type { Assignment, Material, Workspace } from "../../lib/model";
 import { safeUrl } from "./content";
 import { downloadOnly } from "../../lib/file-types";
-import { type SchoolPage } from "./files";
 import type { Dispatch, RefObject, SetStateAction } from "react";
 
 import type { CourseContent } from "../../platform/core-query";
@@ -16,7 +16,6 @@ export const resourceFile = (m?: Material) =>
 
 export function useLmsReader({
   data,
-  query,
   outline,
   recordPosition,
   setOpened,
@@ -32,7 +31,6 @@ export function useLmsReader({
   original,
 }: {
   data: Pick<Workspace, "materials" | "assignments">;
-  query: string;
   outline: RefObject<HTMLDivElement | null>;
   recordPosition: (host: HTMLDivElement) => void;
   setOpened: Dispatch<SetStateAction<OpenedContent | undefined>>;
@@ -43,7 +41,7 @@ export function useLmsReader({
   setOpenFolders: Dispatch<SetStateAction<string[]>>;
   opened?: OpenedContent;
   materials: Map<string, Material>;
-  content?: CourseContent;
+  content?: CourseContent | null;
   sections: Section[];
   original: boolean;
 }) {
@@ -53,7 +51,7 @@ export function useLmsReader({
       setOpened(content);
       setViewing(true);
     },
-    [query],
+    [outline, recordPosition, setOpened, setViewing],
   );
   const [fileMenu, setFileMenu] = useState<{
     url: string;
@@ -86,7 +84,7 @@ export function useLmsReader({
    * syllabus in its frame, any other school site on the Web page (the reader
    * lets the item go, so coming back does not open it there again).
    */
-  const openPage = ({ site, url }: SchoolPage, title: string) => {
+  const openPage = ({ site, url }: SchoolWebTarget, title: string) => {
     if (site === "science-lms")
       open({ id: `official:${url}`, title, kind: "official", url });
     else if (site === "syllabus")
@@ -102,10 +100,13 @@ export function useLmsReader({
    */
   const openWebPage = (url: string, title: string) =>
     open({ id: `official:${url}`, title, kind: "official", url });
-  const openAssignment = useCallback((a: Assignment) => {
-    setViewing(false);
-    requestAnimationFrame(() => revealAssignment(a.id));
-  }, []);
+  const openAssignment = useCallback(
+    (a: Assignment) => {
+      setViewing(false);
+      requestAnimationFrame(() => revealAssignment(a.id));
+    },
+    [setViewing, revealAssignment],
+  );
   /** The course item a link points at, by its page or its file. */
   const materialAt = useCallback(
     (url: string) =>

@@ -6,6 +6,7 @@ import { localFileUrl } from "../../platform/course-storage";
 import { ImageView } from "./ImageView";
 import { ReaderTools } from "./ReaderPane";
 import { useReleaseSource } from "./useReleaseSource";
+import "./file-view.scss";
 
 const PdfDocument = lazy(() =>
   import("./PdfDocument").then((m) => ({ default: m.PdfDocument })),

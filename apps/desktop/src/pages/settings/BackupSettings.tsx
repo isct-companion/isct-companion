@@ -1,3 +1,4 @@
+import type { CloudProvider } from "../../generated/persistence";
 import { failureText } from "../../platform/native-error";
 import { useEffect, useState } from "react";
 import { FileButton, PasswordInput, UiButton } from "../../components/ui";
@@ -12,7 +13,6 @@ import { desktopBridge } from "../../platform/native";
 import { saveExportFile } from "../../platform/save-export";
 import { workspaceActions } from "../../store/workspace";
 import { resolveCapabilities } from "../../platform/capabilities";
-import type { CloudSyncProvider } from "../../platform/desktop-bridge";
 import { confirmAction } from "../../components/confirm";
 import {
   LinkRow,
@@ -28,7 +28,7 @@ import {
 import { formatDay } from "../../lib/civil-date";
 import { useCloudSync } from "./useCloudSync";
 
-export const providerName: Record<CloudSyncProvider, string> = {
+export const providerName: Record<CloudProvider, string> = {
   icloud: "iCloud",
   "google-drive": "Google Drive",
 };
@@ -61,7 +61,7 @@ export function BackupSettings({
   } = useCloudSync(caps, notify);
   const bridge = desktopBridge;
   const when = (iso: string) => formatDay(iso, locale, { time: true });
-  const setProvider = (provider: CloudSyncProvider, enabled: boolean) =>
+  const setProvider = (provider: CloudProvider, enabled: boolean) =>
     run(async () => bridge?.setCloudSyncProvider?.(provider, enabled));
   const setAutomatic = (automatic: boolean) =>
     run(async () => bridge?.setCloudSyncAutomatic?.(automatic));

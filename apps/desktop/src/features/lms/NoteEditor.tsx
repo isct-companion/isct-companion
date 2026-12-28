@@ -3,6 +3,7 @@ import { ReaderTools } from "../../components/files/ReaderPane";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { t } from "../../i18n";
 import { readNote, saveNote, moveNote, type CourseFolder } from "./files";
+import "./note-editor.scss";
 const MarkdownDocument = lazy(() =>
   import("../../components/files/MarkdownDocument").then((m) => ({
     default: m.MarkdownDocument,

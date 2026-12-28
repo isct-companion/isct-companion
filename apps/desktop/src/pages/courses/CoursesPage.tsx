@@ -36,6 +36,7 @@ import {
 import { useClock } from "../../platform/use-clock";
 import { confirmAction } from "../../components/confirm";
 import { withRecords } from "../../platform/records";
+import "./courses-page.scss";
 
 /**
  * Timetable on the left; on the right the quarter's courses, or a syllabus
@@ -125,7 +126,7 @@ function CoursesBody({
   };
   const canEdit = !readOnly;
   const terms = overview?.allTerms ?? [currentTerm];
-  const planningQuery = useScheduleQueries<[PlanningWeek]>(
+  const planningQuery = useScheduleQueries(
     [{ kind: "planningWeek", term }],
     !cachedPlanning,
   );

@@ -8,6 +8,7 @@ import {
   type SavedDownload,
 } from "../platform/desktop-bridge";
 import { UiButton } from "./ui";
+import "./download-notice.scss";
 
 /** Shared inline status/warning bar rendered above the native school WebView. */
 export function WebNotice({

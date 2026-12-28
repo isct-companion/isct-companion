@@ -1,5 +1,6 @@
 import { ExternalCue, ExternalLink } from "../ExternalLink";
 import { t } from "../../i18n";
+import "./syllabus-frame.scss";
 
 /**
  * The school's syllabus page of one offering, inside the app. Core builds

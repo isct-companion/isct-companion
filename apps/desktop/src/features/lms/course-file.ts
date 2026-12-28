@@ -1,11 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 import type { MessageKey } from "../../i18n";
-import type { Viewer } from "../../generated/persistence";
-import { openMaterial, type LmsFileReason, type Material, type SchoolPage } from "./files";
+import type {
+  MaterialFailure,
+  OpenedMaterial,
+  SchoolWebTarget,
+  Viewer,
+} from "../../generated/persistence";
+import { openMaterial } from "./files";
 
 type View =
   | { state: "loading" }
-  | { state: "missing"; page: SchoolPage }
+  | { state: "missing"; page: SchoolWebTarget }
   | {
       state: "ready";
       path: string;
@@ -13,25 +18,25 @@ type View =
       /** How the reader shows it (Core's `file_preview`). */
       viewer: Viewer;
       text?: string;
-      page: SchoolPage;
+      page: SchoolWebTarget;
     }
   | { state: "folder"; files: { name: string; url: string }[] }
-  | Extract<Material, { state: "archive" }>
-  | ({ state: "page" } & SchoolPage)
+  | Extract<OpenedMaterial, { state: "archive" }>
+  | ({ state: "page" } & SchoolWebTarget)
   | { state: "external"; url: string }
-  | { state: "tooLarge"; bytes: number; page: SchoolPage }
+  | { state: "tooLarge"; bytes: number; page: SchoolWebTarget }
   | {
       state: "failed";
-      reason: LmsFileReason;
-      page: SchoolPage | null;
+      reason: MaterialFailure;
+      page: SchoolWebTarget | null;
       note?: MessageKey;
     };
 export type CourseFile = ReturnType<typeof useCourseFile>;
 /** Shows a school page: the LMS in the reader, another site where it lives. */
-export type OpenPage = (page: SchoolPage) => void;
+export type OpenPage = (page: SchoolWebTarget) => void;
 
 /** The LMS page Core named for the item, if any. */
-export const pageOf = (view: View): SchoolPage | null =>
+export const pageOf = (view: View): SchoolWebTarget | null =>
   "page" in view ? view.page : null;
 
 /**
@@ -89,6 +94,8 @@ export function useCourseFile(
     return () => {
       disposed = true;
     };
+    // A changed size limit applies to the next file opened.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [url, courseId, request, download, readText]);
   return {
     url,

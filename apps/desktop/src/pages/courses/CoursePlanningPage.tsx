@@ -1,5 +1,5 @@
 import { refresh } from "../../platform/sync-intents";
-import { pageProgress, runsFor } from "../../platform/sync";
+import { useSyncProgress } from "../../store/sync";
 import {
   scheduleQuery,
   type WorkspaceOverview,
@@ -24,7 +24,8 @@ import { courseEditors } from "../../store/course-editors";
 import { useOpenHint } from "../../app/useOpenHint";
 import type { useCoursePlanningTerm } from "./useCoursePlanningTerm";
 import { useRecords, type ShellRecords } from "../../platform/records";
-import type { SyncSnapshot, SyncView } from "../../generated/persistence";
+import type { SyncView } from "../../generated/persistence";
+import "./courses-page.scss";
 
 const KYOMU_REGISTRATION =
   "https://kyomu0.gakumu.titech.ac.jp/Titech/Student/%E7%A7%91%E7%9B%AE%E7%94%B3%E5%91%8A/PID1_0.aspx";
@@ -40,7 +41,6 @@ export function CoursePlanningPage({
   overview,
   data,
   workspaceView,
-  sync,
   readOnly,
   canSync,
   openWeb,
@@ -54,7 +54,6 @@ export function CoursePlanningPage({
   overview: WorkspaceOverview | undefined;
   data: ShellRecords;
   workspaceView: WorkspaceOverview;
-  sync: SyncSnapshot;
   readOnly: boolean;
   canSync: boolean;
   openWeb: (url: string) => void;
@@ -107,11 +106,9 @@ export function CoursePlanningPage({
   // few seconds, which must not read every course again.
   const pageAvailability = useRecords(["pageAvailability"])?.pageAvailability;
   // Pages only render Core's runs; the planner decides what is read.
-  const kyomuProgress = pageProgress(runsFor(sync, ["kyomu"]));
+  const kyomuProgress = useSyncProgress(["kyomu"]);
   // 教務 pages share one run, so a registrations read shows with the others.
-  const timetableProgress = pageProgress(
-    runsFor(sync, ["lms.enrolment", "kyomu.page"]),
-  );
+  const timetableProgress = useSyncProgress(["lms.enrolment", "kyomu.page"]);
   const currentTerm = workspaceView.currentTerm;
   const courseTerm = courseViewTerm ?? workspaceView.coursesTerm;
   const finderTermCourses = workspaceView.courses;
@@ -211,9 +208,7 @@ export function CoursePlanningPage({
   /** Opens 教務Web registration with this quarter's timetable as a queue. */
   const openRegistration = async (term: TermId) => {
     const quarter = term.slice(5);
-    const items = (
-      await scheduleQuery<Course[]>({ kind: "scheduledCourses", term })
-    )
+    const items = (await scheduleQuery({ kind: "scheduledCourses", term }))
       .filter((course) => course.code)
       .map((course) => {
         const meeting = course.meetings.find(

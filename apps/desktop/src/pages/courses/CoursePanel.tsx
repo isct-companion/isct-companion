@@ -15,7 +15,7 @@ import { useEventListener } from "usehooks-ts";
 import { examWhen } from "../../components/exams/ExamCards";
 import { dayShort } from "../../components/timetable/timetable";
 import { t } from "../../i18n";
-import type { ClassGroupChoice, Course } from "../../lib/model";
+import type { Course } from "../../lib/model";
 import { tokyoDate } from "../../lib/civil-date";
 import { creditText } from "../../lib/academic";
 import { clashText, type FinderCourse } from "../../lib/course-query";
@@ -25,14 +25,14 @@ import type {
   FinderClash,
 } from "../../generated/persistence";
 import { notify } from "../../components/notifications/notify";
-import { useScheduleQuery, type CourseDetail } from "../../platform/core-query";
+import { useScheduleQuery } from "../../platform/core-query";
 import { useClock } from "../../platform/use-clock";
 import { workspaceActions } from "../../store/workspace";
 import { ClassGroupSwitch } from "./ClassGroupPicker";
 import { Syllabus } from "../../components/courses/Syllabus";
 import { PlaceButton } from "../../components/courses/PlaceButton";
-import "../../components/courses/course-hue.css";
-import "./course-panel.css";
+import "../../components/courses/course-hue.scss";
+import "./course-panel.scss";
 
 const ICON = { size: 14, strokeWidth: 1.75, "aria-hidden": true } as const;
 
@@ -142,13 +142,13 @@ export function CoursePanel({
   findOtherTimes?: () => void;
 }) {
   const now = useClock();
-  const detail = useScheduleQuery<CourseDetail>({
+  const detail = useScheduleQuery({
     kind: "courseDetail",
     courseId: course.id,
     now,
   }).value;
   const groupChoices = (
-    useScheduleQuery<ClassGroupChoice[]>({
+    useScheduleQuery({
       kind: "classGroups",
       today: tokyoDate(new Date(now)),
     }).value ?? []

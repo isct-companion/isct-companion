@@ -22,8 +22,6 @@ import { editedRow } from "../../lib/workspace-intents";
 import type { EditedRow } from "../../generated/persistence";
 import {
   useScheduleQuery,
-  type AcademicYearIndex,
-  type AcademicYearCalendar,
   type CalendarDayView,
   type CalendarOrigin,
 } from "../../platform/core-query";
@@ -104,7 +102,7 @@ export function AcademicCalendarSettings({
   }, [subscription?.year]);
   const [editing, setEditing] = useState<Editing | null>(null);
   const [showPast, setShowPast] = useState(false);
-  const view = useScheduleQuery<AcademicYearCalendar>({
+  const view = useScheduleQuery({
     kind: "academicYear",
     year,
   }).value ?? {
@@ -114,7 +112,7 @@ export function AcademicCalendarSettings({
     importantDates: [],
     published: false,
   };
-  const yearIndex = useScheduleQuery<AcademicYearIndex>({
+  const yearIndex = useScheduleQuery({
     kind: "academicYears",
     date: tokyoDate(new Date(now)),
     selectedYear: year,

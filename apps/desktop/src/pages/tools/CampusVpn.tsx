@@ -75,18 +75,7 @@ export function CampusVpn({ notify }: { notify: (message: string) => void }) {
   const vpnConnected = vpn?.state === "connected";
   useClock(vpnConnected && Boolean(vpn?.expiresAt));
 
-  useEffect(() => {
-    let current = true;
-    void desktopBridge
-      ?.vpnStatus?.()
-      .catch(() => undefined)
-      .then((next) => current && setVpn(next));
-    const stop = desktopBridge?.onVpnStatus?.(setVpn);
-    return () => {
-      current = false;
-      stop?.();
-    };
-  }, []);
+  useEffect(() => desktopBridge?.onVpnStatus?.(setVpn), []);
 
   // A helper still waiting for the person to allow it (macOS Login Items)
   // is shown as such and goes no further: a connect would spend a one-time

@@ -1,3 +1,4 @@
+import type { PrinterAccount } from "../../generated/persistence";
 import { Channel } from "@tauri-apps/api/core";
 
 import { subscribe, type BridgeCommands, type ListenNative } from "./helpers";
@@ -42,13 +43,6 @@ export const CAMPUS_WIFI_STEPS = [
   "verifying",
 ] as const;
 export type CampusWifiStep = (typeof CAMPUS_WIFI_STEPS)[number];
-/** Whose jobs the campus printer would bill (Core's `PrinterAccount`). */
-export type PrinterAccount =
-  | { kind: "ready"; studentId: string }
-  | { kind: "not-connected" }
-  | { kind: "not-student-id" }
-  | { kind: "needs-attention" }
-  | { kind: "unverified" };
 export type CampusPrinterStatus = {
   account: PrinterAccount;
   reach: "reachable" | "unreachable";
@@ -74,7 +68,8 @@ export interface CampusToolsBridge {
   vpnOnDemand?(enabled: boolean): Promise<VpnStatus>;
   /** The publisher list, or `null` for the default; the page stores it. */
   vpnPublishers?(list: string[] | null): Promise<VpnStatus>;
-  /** The state after each check while a tunnel is up (every minute). */
+  /** The state now, then after each check while a tunnel is up (every
+   * minute). */
   onVpnStatus?(callback: (status: VpnStatus) => void): () => void;
   /** The session ends in a few minutes, or ended on its own. */
   onVpnNotice?(callback: (notice: VpnNotice) => void): () => void;
@@ -118,6 +113,7 @@ export function campusToolsCommands(
         "vpn-status",
         (payload) => (typeof payload?.state === "string" ? payload : undefined),
         callback,
+        () => invokeCommand("plugin:campus-vpn|status"),
       ),
     onVpnNotice: (callback) =>
       subscribe<VpnNotice>(

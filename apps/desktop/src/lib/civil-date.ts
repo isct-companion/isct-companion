@@ -116,7 +116,7 @@ export function formatJst(
         calendar: "gregory",
       }).format(date)
     : undefined;
-  const label = day && name ? `${day} (${name})` : day ?? name;
+  const label = day && name ? `${day} (${name})` : (day ?? name);
   return [label, time ? jstClock(date) : undefined].filter(Boolean).join(" ");
 }
 

@@ -15,6 +15,7 @@ import { useTodayAgenda } from "./use-today-agenda";
 import { TodayAgenda } from "./TodayAgenda";
 import { TodayAssignments } from "./TodayAssignments";
 import { TodayNotices } from "./TodayNotices";
+import "./today.scss";
 
 const teachingLabel = {
   teachingDay: "today.teachingDay",

@@ -2,17 +2,21 @@ import type { ReactNode } from "react";
 import { CalendarDays, Files, FileText, Globe } from "lucide-react";
 import { PlaceButton } from "../../components/courses/PlaceButton";
 import { TitleRow } from "../../components/TitleRow";
-import { Button, Tooltip } from "../../components/ui";
+import { Button, Spinner, Tooltip } from "../../components/ui";
 import { t } from "../../i18n";
 import { shownDate } from "../../lib/civil-date";
 import type { Course, Workspace } from "../../lib/model";
 import { ageText } from "../../lib/sync-text";
-import type { PageProgress } from "../../platform/sync";
 import { LmsIcon } from "./LmsIcon";
-import type { CourseEntry } from "./LmsWorkspace";
+import { useSyncProgress } from "../../store/sync";
+import type { CourseEntry } from "./course-entry";
 import type { OpenedContent } from "./reading-state";
 import type { CourseView } from "./useCourseView";
 import type { useLmsReader } from "./useLmsReader";
+import "./lms-header.scss";
+
+/** What Core reads for one course page. */
+const COURSE_RUNS = ["lms.course", "lms.assign"];
 
 /** The course's name and its own actions: its pages, class dates, past exams
  * and refreshing it. */
@@ -28,7 +32,7 @@ export function LmsHeader({
   alignDates,
   openPastExams,
   restoreTimetable,
-  progress,
+  lmsCourseId,
   refresh,
   updatedAt,
   now,
@@ -45,12 +49,14 @@ export function LmsHeader({
   alignDates?: () => void;
   openPastExams?: () => void;
   restoreTimetable?: () => void;
-  progress?: PageProgress;
+  lmsCourseId?: string;
   refresh?: () => void;
   updatedAt?: string | null;
   now: CourseView["now"];
   locale: Workspace["settings"]["locale"];
 }) {
+  // A course that is not on LMS has no runs; no run has an empty scope.
+  const progress = useSyncProgress(COURSE_RUNS, lmsCourseId ?? "");
   const selected = opened?.id;
   const readingLms = opened?.kind === "official";
   return (
@@ -125,7 +131,7 @@ export function LmsHeader({
               // Local data stays on screen; the whole course switches when
               // Core commits it.
               <span className="syncPageStatus" role="status">
-                <i className="schoolStatusSpinner" aria-hidden="true" />
+                <Spinner />
                 {updatedAt
                   ? `${t("lms.showingDataFromAge", {
                       age: ageText(updatedAt, now, locale),

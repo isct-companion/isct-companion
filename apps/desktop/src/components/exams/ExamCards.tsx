@@ -4,7 +4,7 @@ import type { ExamView } from "../../generated/persistence";
 import { ExamEditor } from "./ExamEditor";
 import { t } from "../../i18n";
 import { shownDate } from "../../lib/civil-date";
-import "./exams.css";
+import "./exams.scss";
 
 /** A class the exam timetable lists in the exam period is not an exam. */
 export const examKindLabel = (exam: Pick<ExamView, "kind">) =>

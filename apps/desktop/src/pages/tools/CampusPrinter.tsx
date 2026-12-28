@@ -1,3 +1,4 @@
+import type { PrinterAccount } from "../../generated/persistence";
 import { Printer } from "lucide-react";
 import { useState } from "react";
 import { t, type MessageKey } from "../../i18n";
@@ -5,7 +6,6 @@ import { desktopBridge } from "../../platform/native";
 import {
   nativeOs,
   type CampusPrinterStatus,
-  type PrinterAccount,
 } from "../../platform/desktop-bridge";
 import { accountText } from "../../features/campus-print";
 import { InfoTip, UiButton } from "../../components/ui";

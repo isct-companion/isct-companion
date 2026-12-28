@@ -1,11 +1,13 @@
+import type { SchoolWebTarget } from "../../generated/persistence";
 import { notify } from "../../components/notifications/notify";
 import { byName, FileName, fileSize, megabytes } from "./file-row";
 import { fileFamily, listsAsFolder } from "../../lib/file-types";
 import { pageOf, useCourseFile, type OpenPage } from "./course-file";
-import { openStoredFile, type SchoolPage } from "./files";
+import { openStoredFile } from "./files";
 import { useState } from "react";
 import { t } from "../../i18n";
 import { FileTile, LmsIcon } from "./LmsIcon";
+import "./folder-row.scss";
 
 /**
  * A folder in the outline, and a ZIP shown exactly as one: the folder tile,
@@ -32,7 +34,7 @@ export function FolderRow({
   courseId: string;
   limit: number;
   openFile: (url: string, name: string, anchor: Element) => void;
-  openPage: (page: SchoolPage) => void;
+  openPage: (page: SchoolWebTarget) => void;
   open?: boolean;
   onToggle?: () => void;
   compact?: boolean;

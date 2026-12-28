@@ -7,7 +7,7 @@ import { courseSyllabus } from "../../platform/course-syllabus";
 import { useViewQuery } from "../../platform/view-query";
 import { EmptyState, MoreToggle, SegmentedControl, Skeleton, Tag } from "../ui";
 import { SyllabusFrame } from "./syllabus-frame";
-import "./syllabus.css";
+import "./syllabus.scss";
 
 /** Lessons shown before the rest is asked for. */
 const LESSONS_SHOWN = 5;

@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Accordion } from "radix-ui";
 import { CalendarClock, ChevronDown, ChevronRight } from "lucide-react";
-import { useDebounceValue } from "usehooks-ts";
 import { QuarterSelect } from "../../components/courses/QuarterSelect";
 import { examConflictLabel } from "../../components/exams/ExamCards";
 import { useEntrance } from "../../components/use-entrance";
@@ -15,14 +14,9 @@ import {
 import { t } from "../../i18n";
 import { shownDate } from "../../lib/civil-date";
 import type { TermId } from "../../lib/model";
-import { useScheduleQuery, type LectureList } from "../../platform/core-query";
+import { useScheduleQuery } from "../../platform/core-query";
 import { useClock } from "../../platform/use-clock";
-import type {
-  ExamCourseList,
-  ExamSubject,
-  ExamView,
-  LectureSearch,
-} from "../../generated/persistence";
+import type { ExamView } from "../../generated/persistence";
 import { ExamDetails } from "./ExamDetails";
 import {
   subjectLabel,
@@ -35,9 +29,10 @@ import {
   useSubjectPapers,
   type SubjectAction,
   type WantedPapers,
-} from "./useSubjectPapers";
+  useSubjectSearch,
+} from "./exam-queries";
 // The list's rows and quarter are the ones Lectures draws.
-import "../lectures/lectures.css";
+import "../../components/courses/course-rows.scss";
 
 export type ExamEntry = { key: string; term: TermId; request: number };
 export type ExamCourseEntry = { courseId: string; key: string };
@@ -71,7 +66,6 @@ export function ExamIndex({
   opening,
   reading,
   pane,
-  generation,
 }: ViewProps & {
   active: boolean;
   /** Past papers show only with a ScienceTokyoExam account. */
@@ -137,19 +131,19 @@ export function ExamIndex({
   });
 
   const nowIso = useClock(active);
-  const list = useScheduleQuery<LectureList>({
+  const list = useScheduleQuery({
     kind: "lectureList",
     term: shownTerm,
     now: nowIso,
   });
   const schedule = list.value;
   const needle = query.trim();
-  const search = useScheduleQuery<LectureSearch>(
+  const search = useScheduleQuery(
     { kind: "lectureSearch", term: shownTerm, query },
     Boolean(needle),
   ).value;
   // Core lists the subjects of the current quarter only.
-  const taken = useScheduleQuery<ExamCourseList>(
+  const taken = useScheduleQuery(
     { kind: "examCourses" },
     active && connected && shownTerm === term,
   ).value?.courses;
@@ -246,20 +240,18 @@ export function ExamIndex({
     const { key, action } = rows.get(row)!;
     wanted.set(key, { action, open: true });
   }
-  const { papers, load, reload } = useSubjectPapers(
-    call,
-    active,
-    connected,
-    generation,
-    wanted,
-  );
+  const {
+    papers,
+    reload,
+    choose: chooseSubject,
+  } = useSubjectPapers(call, active && connected, wanted);
 
   // A subject whose papers already stand under an exam is not found twice.
   const underExams = new Set(
     [...upcoming, ...classes, ...ended].map(
       (exam) =>
         exam.courseId &&
-        papers[coursePapers(exam.courseId).key]?.page?.subject.code,
+        papers(coursePapers(exam.courseId).key)?.page?.subject.code,
     ),
   );
   const subjects = found?.filter(({ code }) => !underExams.has(code));
@@ -268,7 +260,7 @@ export function ExamIndex({
     latest ??
     arrivedRow ??
     (selected?.courseId ? coursePapers(selected.courseId).key : undefined);
-  const viewUrl = current ? papers[current]?.page?.webUrl : undefined;
+  const viewUrl = current ? papers(current)?.page?.webUrl : undefined;
   useEffect(() => setViewUrl(viewUrl), [viewUrl, setViewUrl]);
 
   const choose = (exam: ExamView) => {
@@ -299,15 +291,13 @@ export function ExamIndex({
     return (
       <Accordion.Content className="examPanelContent uiFoldContent">
         <SubjectPapers
-          state={papers[item.key]}
+          state={papers(item.key)}
           call={call}
           open={open}
           opening={opening}
           reading={reading}
-          retry={() => void reload(item.key, item.action)}
-          choose={(code) =>
-            void load(item.key, { kind: "subject", code, classId: null })
-          }
+          retry={() => reload(item.key)}
+          choose={(code) => void chooseSubject(item.key, code)}
           openUpload={openUpload}
         />
       </Accordion.Content>
@@ -316,7 +306,7 @@ export function ExamIndex({
   const examItem = (exam: ExamView) => {
     const row = examRow(exam.key);
     const item = rows.get(row);
-    const count = item && papers[item.key]?.page?.sets.length;
+    const count = item && papers(item.key)?.page?.sets.length;
     const isSelected = exam.key === selected?.key;
     const notes = [
       exam.kind === "quiz" && t("common.quiz"),
@@ -389,7 +379,7 @@ export function ExamIndex({
   );
   const arrivedItem = () => {
     if (!connected || !arrived) return null;
-    const subject = papers[`course:${arrived}`]?.page?.subject;
+    const subject = papers(`course:${arrived}`)?.page?.subject;
     const known = taken?.find((item) => item.courseId === arrived);
     return subjectItem(
       `course:${arrived}`,
@@ -538,30 +528,6 @@ export function ExamIndex({
       </>
     </Workspace>
   );
-}
-
-/** The subjects ScienceTokyoExam finds; undefined until it has answered for
- * this text. */
-function useSubjectSearch(
-  needle: string,
-  connected: boolean,
-  call: ViewProps["call"],
-) {
-  const [debounced] = useDebounceValue(needle, 300);
-  const [hits, setHits] = useState<{ query: string; items: ExamSubject[] }>();
-  const sequence = useRef(0);
-  useEffect(() => {
-    const asked = ++sequence.current;
-    if (!debounced || !connected) return setHits(undefined);
-    void call({ kind: "search", query: debounced }).then((answer) => {
-      if (asked !== sequence.current) return;
-      setHits({
-        query: debounced,
-        items: answer?.kind === "subjects" ? answer.value : [],
-      });
-    });
-  }, [debounced, connected, call]);
-  return needle && hits?.query === needle ? hits.items : undefined;
 }
 
 /** A named part of the list, foldable when it has a `toggle`. */

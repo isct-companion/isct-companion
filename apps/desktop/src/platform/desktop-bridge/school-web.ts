@@ -1,6 +1,9 @@
 import type {
-  SchoolAuthProfile,
+  SchoolDownloadEvent,
+  SchoolOtpIntent,
   SchoolSite,
+  SchoolWebEntry,
+  SchoolWebPage,
 } from "../../generated/persistence";
 import {
   quietly,
@@ -9,14 +12,8 @@ import {
   type ListenNative,
 } from "./helpers";
 
-/** School-webview download progress stays associated with its own surface. */
-export type SchoolDownloadEvent = DownloadEvent & { site: SchoolSite };
-export type DownloadEvent = {
-  state: "started" | "done" | "failed";
-  name: string;
-  /** Set on `done`: the saved file, accepted by `revealDownload`. */
-  path?: string;
-};
+/** A download outside a school view. */
+export type DownloadEvent = Omit<SchoolDownloadEvent, "site">;
 /** One extractor result from LMS or one 教務Web page. */
 
 type KyomuGuideItem = {
@@ -26,110 +23,12 @@ type KyomuGuideItem = {
   day?: number;
   slot: string;
 };
-/** Why a school page did not load, as Core reports it. */
-export type SchoolLoadFailure =
-  | "offline"
-  | "host-not-found"
-  | "unreachable"
-  | "insecure"
-  | "cleartext"
-  | "other";
-
 /** A one-time note about the page on screen: a reload was sent as GET. */
 export type SchoolWebNotice = {
   site: SchoolSite;
   kind: "reopened";
   url: string;
 };
-
-/** Why Core's sign-in of a school view stopped. */
-export type SchoolWebProblem =
-  /** The school could not be reached; no password was sent. */
-  | "unreachable"
-  /** The school refused the saved password; Settings updates it. */
-  | "rejected"
-  /** The sign-in could not be written into the web view. */
-  | "storage"
-  /** The page still asks for a sign-in. */
-  | "still-sign-in";
-
-/** Core is signing the view in (the view is covered; the person may cancel),
- * or what its last sign-in left to say, until the view shows another page. */
-type SchoolWebAccess =
-  | { kind: "signing-in" }
-  | {
-      kind: "problem";
-      /** What the panel's colour and icon stand for. */
-      problem: SchoolWebProblem;
-      /** The locale key of the panel's title. */
-      title: string;
-      /** RFC 3339: nobody signs the account in before then. */
-      time: string | null;
-      /** The button beside "Sign in manually". */
-      action: "retry" | "update-password" | null;
-    };
-
-/** A load of the page in front that failed; Core clears it. */
-type SchoolWebFailure = {
-  url: string | null;
-  reason: SchoolLoadFailure;
-};
-
-/** The page the person sees of a site, as every surface renders it. */
-export type SchoolWebPage = {
-  site: SchoolSite;
-  /** Grows with every change; keep the highest seen. */
-  revision: number;
-  url: string | null;
-  /** Popups open over the view. */
-  popups: number;
-  /** Whether the app's Back or Forward does something for the page in front. */
-  back: boolean;
-  forward: boolean;
-  notice: SchoolWebFailure | null;
-  access: SchoolWebAccess | null;
-  /** The page in front is a sign-in page Core is not signing in now, and the
-   * saved account could: the account card's one-tap sign-in, through
-   * Reload. */
-  signIn: boolean;
-  /** The person signs the account in by hand, in a view that stands in for
-   * all its sites; `closeSchoolWebPopup` leaves it. */
-  byHand: boolean;
-  /** The school account the site signs in with; null for a public site. */
-  account: SchoolAuthProfile | null;
-  otp: SchoolOtpEnrollment | null;
-  /** The site's styles, the app's look and the person's own:
-   * whether this device applies them, or null when there are none, so the
-   * switch shows only where it does something. */
-  styles: boolean | null;
-};
-
-export type SchoolOtpEnrollment = {
-  id: number;
-  owner: string | null;
-  stage:
-    | "sign-in"
-    | "checking"
-    | "setting-up"
-    | "saving"
-    | "complete"
-    | "account-mismatch"
-    | "incomplete"
-    | "unknown"
-    | "save-failed";
-};
-export type SchoolOtpIntent = "stop" | "retry-save";
-
-/** How a surface brings a site's view on screen. Core resumes, goes to the
- * URL, or (for "return") resumes only when this surface showed it last. */
-export type SchoolWebEntry =
-  | { kind: "resume" }
-  | { kind: "go"; url: string }
-  | { kind: "return"; url: string }
-  /** The site's start page as it is: Core writes no identity and signs in
-   * nowhere, so the person signs in on the page by hand. */
-  | { kind: "unsigned" }
-  | { kind: "otpSetup"; username: string };
 
 export type SchoolWebBounds = {
   x: number;

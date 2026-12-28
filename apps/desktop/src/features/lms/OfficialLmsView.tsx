@@ -18,6 +18,7 @@ import {
 } from "../school-web";
 import { LmsIcon } from "./LmsIcon";
 import { ReaderTools } from "../../components/files/ReaderPane";
+import "./lms-reader.scss";
 
 /** Each mounted reader presents the LMS view as a surface of its own. */
 let readers = 0;

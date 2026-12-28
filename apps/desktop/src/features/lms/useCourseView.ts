@@ -1,13 +1,8 @@
 import { useMemo } from "react";
-import type { CourseSearch } from "../../generated/persistence";
 import type { Course, Workspace } from "../../lib/model";
 import {
   useScheduleQueries,
   useScheduleQuery,
-  type AssignmentDetail,
-  type CourseContent,
-  type CourseDetail,
-  type TaskView,
 } from "../../platform/core-query";
 import { useClock } from "../../platform/use-clock";
 import type { Section } from "./useOutlineReading";
@@ -38,7 +33,7 @@ export function useCourseView(
     [data.materials, course.id],
   );
   const now = useClock(active);
-  const courseDetail = useScheduleQuery<CourseDetail>({
+  const courseDetail = useScheduleQuery({
     kind: "courseDetail",
     courseId: course.id,
     now,
@@ -54,7 +49,7 @@ export function useCourseView(
   const assignmentsIn = (ids: string[]) =>
     ids.flatMap((id) => assignmentsById.get(id) ?? []);
   // The LMS text and files of each assignment, as Core reads them.
-  const detailState = useScheduleQueries<(AssignmentDetail | null)[]>(
+  const detailState = useScheduleQueries(
     assignments.map((a) => ({ kind: "assignmentDetail", assignmentId: a.id })),
     assignments.length > 0,
   );
@@ -67,7 +62,7 @@ export function useCourseView(
       ),
     [detailState.value],
   );
-  const contentQuery = useScheduleQuery<CourseContent>({
+  const contentQuery = useScheduleQuery({
     kind: "courseContent",
     courseId: course.id,
     now,
@@ -103,7 +98,7 @@ export function useCourseView(
       (original ? (text?.original ?? text?.preferred) : text?.preferred) ?? ""
     );
   };
-  const taskView = useScheduleQuery<TaskView>({
+  const taskView = useScheduleQuery({
     kind: "taskView",
     now,
   }).value;
@@ -115,7 +110,7 @@ export function useCourseView(
   // and assignment titles and descriptions. Until its first answer the
   // outline stays whole; a new answer replaces the last one when it lands.
   const searching = query.trim();
-  const found = useScheduleQuery<CourseSearch | null>(
+  const found = useScheduleQuery(
     { kind: "courseSearch", courseId: course.id, query: searching },
     Boolean(searching),
   ).value;

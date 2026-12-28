@@ -1,3 +1,4 @@
+import type { ProjectLink } from "../../generated/persistence";
 import { failureText } from "../../platform/native-error";
 import {
   GitBranch,
@@ -13,7 +14,6 @@ import { ExternalCue } from "../../components/ExternalLink";
 import { openExternalUrl } from "../../platform/external-url";
 import { useResetGuide } from "../../components/guide";
 import { desktopBridge } from "../../platform/native";
-import type { ProjectLink } from "../../platform/desktop-bridge";
 import { lastInstallText } from "../../lib/app-update-text";
 import { useAppUpdate } from "../../store/app-update";
 import { workspaceStore } from "../../store/workspace";
@@ -26,7 +26,7 @@ import {
   sheetTitle,
   type AboutSheet,
 } from "./AboutSheets";
-import "./about.css";
+import "./about.scss";
 
 /** Opens one of the project's pages (Core keeps the addresses) in the
  * system browser. */

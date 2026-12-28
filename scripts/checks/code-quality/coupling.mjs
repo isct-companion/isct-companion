@@ -144,7 +144,7 @@ function desktopDependencies(imports, selected) {
     for (const specifier of specifiers) {
       const target = resolveImport(file, specifier, files);
       if (target) targets.add(target);
-      else if (!/\.(?:css|json|svg|png|woff2?)$/.test(specifier))
+      else if (!/\.(?:s?css|json|svg|png|woff2?)$/.test(specifier))
         unresolved.push({ file, specifier });
     }
     edges.set(file, targets);

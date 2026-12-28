@@ -1,5 +1,5 @@
 import { Search } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { EditorState } from "@codemirror/state";
 import {
   EditorView,
@@ -32,6 +32,7 @@ import { python } from "@codemirror/lang-python";
 import { r } from "@codemirror/legacy-modes/mode/r";
 import { t } from "../../i18n";
 import { Tooltip } from "../ui";
+import "./text-document.scss";
 
 /** CodeMirror's default tag groups, coloured with the role tokens instead of
  * its fixed light-theme hexes, so code follows light and dark mode the way
@@ -159,8 +160,21 @@ export function TextDocument({ value, name }: { value: string; name: string }) {
   const host = useRef<HTMLDivElement>(null);
   const editor = useRef<EditorView | null>(null);
   const [searching, setSearching] = useState(false);
-  const language = textLanguage(name);
+  const language = useMemo(() => textLanguage(name), [name]);
   const position = useRef({ top: 0, left: 0 });
+  // In a layout effect: by the time an ordinary effect is cleaned up, a page
+  // being hidden has lost its layout, and the scroll position with it.
+  useLayoutEffect(
+    () => () => {
+      const scroller = editor.current?.scrollDOM;
+      if (scroller)
+        position.current = {
+          top: scroller.scrollTop,
+          left: scroller.scrollLeft,
+        };
+    },
+    [value, language],
+  );
   useEffect(() => {
     const view = new EditorView({
       parent: host.current!,
@@ -219,15 +233,11 @@ export function TextDocument({ value, name }: { value: string; name: string }) {
     view.scrollDOM.scrollLeft = position.current.left;
     editor.current = view;
     return () => {
-      position.current = {
-        top: view.scrollDOM.scrollTop,
-        left: view.scrollDOM.scrollLeft,
-      };
       editor.current = null;
       setSearching(false);
       view.destroy();
     };
-  }, [value, name]);
+  }, [value, language]);
   return (
     <div className="lmsTextDocument">
       <div className="lmsTextMeta">

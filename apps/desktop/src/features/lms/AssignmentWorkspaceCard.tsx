@@ -1,7 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useEventListener } from "usehooks-ts";
 import { t } from "../../i18n";
-import type { AssignmentState } from "../../generated/persistence";
+import type {
+  AssignmentState,
+  AssignmentWorkspace,
+  CreatedWorkspace,
+  HandInView,
+} from "../../generated/persistence";
 import { confirmAction } from "../../components/confirm";
 import { useSubmissionGuard } from "../../components/use-submission-guard";
 import { SegmentedControl, Tooltip, UiInput } from "../../components/ui";
@@ -16,11 +21,9 @@ import {
   prepareSubmission,
   setWorkspaceSubmission,
   workspaceMissing,
-  type AssignmentWorkspace,
-  type CreatedWorkspace,
-  type HandInView,
 } from "./assignment-workspace";
 import type { HandInAvailability } from "../../generated/persistence";
+import "./assignment-workspace.scss";
 
 /**
  * Desktop assignment footer: the assignment workspace and a handoff to the official draft upload area.
@@ -61,6 +64,8 @@ export function AssignmentWorkspaceFooter({
     else if (shown.current) setLost(shown.current.name);
     shown.current = next.workspace;
     setView(next);
+    // Core answers for the state and dates the assignment has now.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [assignment.id, state, availability]);
   useEffect(() => {
     void load();

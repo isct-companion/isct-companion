@@ -7,6 +7,7 @@ import { LmsIcon } from "./LmsIcon";
 import type { OpenedContent } from "./reading-state";
 import { RichContent } from "./RichContent";
 import type { ComponentProps } from "react";
+import "./forum-activity.scss";
 
 function postId(item: LessonItem, post: CoursePost) {
   return `announcement:${item.materialId}:${post.id}`;

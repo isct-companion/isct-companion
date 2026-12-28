@@ -4,7 +4,14 @@ import {
   type ReadingState,
   type OpenedContent,
 } from "./reading-state";
-import { useLayoutEffect, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useLayoutEffect,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { Assignment } from "../../lib/model";
 import {
   gravityTarget,
@@ -140,31 +147,37 @@ export function useOutlineReading(
   // restoring the reading position) is where the person asked to be, so
   // gravity pulls only an outline the person scrolled. Every programmatic
   // placement of the outline goes through here.
-  const placeOutline = (apply: (host: HTMLDivElement) => void) => {
-    const host = outline.current;
-    if (!host) return;
-    const state = pull.current;
-    state.motion?.cancel();
-    clearTimeout(state.rest);
-    apply(host);
-    state.placed = host.scrollTop;
-  };
+  const placeOutline = useCallback(
+    (apply: (host: HTMLDivElement) => void) => {
+      const host = outline.current;
+      if (!host) return;
+      const state = pull.current;
+      state.motion?.cancel();
+      clearTimeout(state.rest);
+      apply(host);
+      state.placed = host.scrollTop;
+    },
+    [outline],
+  );
   // An assignment already in full view stays where it is, so asking for it
   // again never moves the outline.
-  const revealAssignment = (id: string) =>
-    placeOutline((host) => {
-      const card = host.querySelector<HTMLElement>(
-        `[data-assignment="${CSS.escape(id)}"]`,
-      );
-      if (!card) return;
-      const view = host.getBoundingClientRect();
-      const box = card.getBoundingClientRect();
-      if (box.height > 0 && box.top >= view.top && box.bottom <= view.bottom)
-        return;
-      card.scrollIntoView?.({
-        block: box.height > view.height ? "start" : "center",
-      });
-    });
+  const revealAssignment = useCallback(
+    (id: string) =>
+      placeOutline((host) => {
+        const card = host.querySelector<HTMLElement>(
+          `[data-assignment="${CSS.escape(id)}"]`,
+        );
+        if (!card) return;
+        const view = host.getBoundingClientRect();
+        const box = card.getBoundingClientRect();
+        if (box.height > 0 && box.top >= view.top && box.bottom <= view.bottom)
+          return;
+        card.scrollIntoView?.({
+          block: box.height > view.height ? "start" : "center",
+        });
+      }),
+    [placeOutline],
+  );
   const pageRef = useRef(shownId);
   pageRef.current = shownId;
   const settleInto = (host: HTMLDivElement) => {
@@ -241,41 +254,44 @@ export function useOutlineReading(
     resize?.observe(nav);
     return () => resize?.disconnect();
   }, [shownId, paged, lessons, pinned.length]);
-  const recordPosition = (host: HTMLDivElement) => {
-    current.current.scroll = host.scrollTop;
-    if (query) return;
-    const viewport = host.getBoundingClientRect();
-    if (viewport.height <= 0) return;
-    const center = viewport.top + viewport.height / 2;
-    let closest:
-      { el: HTMLElement; rect: DOMRect; distance: number } | undefined;
-    // Scan once without allocating and sorting a second array on every scroll.
-    for (const el of host.querySelectorAll<HTMLElement>(
-      "[data-reading-section]",
-    )) {
-      const rect = el.getBoundingClientRect();
-      if (rect.height <= 0) continue;
-      const distance =
-        center < rect.top
-          ? rect.top - center
-          : center > rect.bottom
-            ? center - rect.bottom
-            : 0;
-      if (!closest || distance < closest.distance)
-        closest = { el, rect, distance };
-      if (distance === 0) break;
-    }
-    if (!closest || !closest.rect.height) return;
-    const id = closest.el.dataset.readingSection!;
-    current.current.anchor = {
-      id,
-      ratio: Math.max(
-        0,
-        Math.min(1, (center - closest.rect.top) / closest.rect.height),
-      ),
-    };
-    setReadingSection(id);
-  };
+  const recordPosition = useCallback(
+    (host: HTMLDivElement) => {
+      current.current.scroll = host.scrollTop;
+      if (query) return;
+      const viewport = host.getBoundingClientRect();
+      if (viewport.height <= 0) return;
+      const center = viewport.top + viewport.height / 2;
+      let closest:
+        { el: HTMLElement; rect: DOMRect; distance: number } | undefined;
+      // Scan once without allocating and sorting a second array on every scroll.
+      for (const el of host.querySelectorAll<HTMLElement>(
+        "[data-reading-section]",
+      )) {
+        const rect = el.getBoundingClientRect();
+        if (rect.height <= 0) continue;
+        const distance =
+          center < rect.top
+            ? rect.top - center
+            : center > rect.bottom
+              ? center - rect.bottom
+              : 0;
+        if (!closest || distance < closest.distance)
+          closest = { el, rect, distance };
+        if (distance === 0) break;
+      }
+      if (!closest || !closest.rect.height) return;
+      const id = closest.el.dataset.readingSection!;
+      current.current.anchor = {
+        id,
+        ratio: Math.max(
+          0,
+          Math.min(1, (center - closest.rect.top) / closest.rect.height),
+        ),
+      };
+      setReadingSection(id);
+    },
+    [query, setReadingSection],
+  );
 
   return {
     pinned,
@@ -395,6 +411,7 @@ export function useOutlineEntrance({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
+  const beside = Boolean(opened);
   useLayoutEffect(() => {
     const host = outline.current;
     const anchor = current.current.anchor;
@@ -410,5 +427,6 @@ export function useOutlineEntrance({
         host.scrollTop +=
           rect.top - panel.top + rect.height * anchor.ratio - panel.height / 2;
       });
-  }, [Boolean(opened)]);
+    // `beside` narrows the outline: the same spot is put back in view.
+  }, [beside, current, outline, placeOutline]);
 }

@@ -1,0 +1,172 @@
+.sheetInner {
+  height: 100%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  max-width: none;
+  margin: 0;
+  width: 100%;
+  padding: 0 18px var(--space-8);
+  &.narrow {
+    max-width: none;
+  }
+}
+.sheetActions {
+  display: flex;
+  gap: var(--space-4);
+  align-items: center;
+}
+.sheetBody {
+  /* Its fields' hidden inputs scroll with it, not with the drawer. */
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: var(--space-7);
+  overflow: auto;
+  &.single {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-6) var(--space-7);
+    align-content: start;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-surface);
+    padding: var(--space-card);
+    flex: 0 0 auto;
+  }
+}
+.sheetCol {
+  min-height: 0;
+  overflow: visible;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-surface);
+  padding: var(--space-card);
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-6) var(--space-7);
+  align-content: start;
+}
+.sheetDangerZone {
+  margin-top: var(--space-8);
+  padding: var(--space-7) 0 0;
+  border-top: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-6);
+  div {
+    display: grid;
+    gap: 3px;
+  }
+  b {
+    font-size: calc(var(--type-note-size) * var(--text));
+  }
+  span {
+    color: var(--muted);
+    font-size: calc(var(--type-block-size) * var(--text));
+  }
+}
+.sheetColHead {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  b {
+    font-size: calc(var(--type-row-size) * var(--text));
+  }
+}
+.field {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  > span {
+    font-size: calc(var(--type-block-size) * var(--text));
+    font-weight: 600;
+    color: var(--muted);
+    letter-spacing: 0.02em;
+  }
+}
+.swatches {
+  display: flex;
+  gap: var(--space-3);
+  align-items: center;
+  flex-wrap: wrap;
+  button {
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    border: 2px solid transparent;
+    padding: 0;
+    &.on {
+      border-color: var(--ink);
+      box-shadow: inset 0 0 0 2px var(--surface);
+    }
+  }
+  input[type="color"] {
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    border-radius: 50%;
+    border: 1px dashed var(--line-strong);
+    background: none;
+  }
+}
+.meetingRows {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: var(--space-4);
+}
+.meetingRow {
+  display: grid;
+  grid-template-columns: minmax(150px, 1fr) minmax(90px, 0.6fr) auto;
+  gap: var(--space-4);
+  align-items: center;
+  padding: var(--space-5);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-surface);
+  background: var(--surface-2);
+  /* The days keep one line, so the period beside the room reads whole. */
+  > :first-child,
+  .timeRange {
+    grid-column: 1 / -1;
+    display: flex;
+    gap: var(--space-4);
+  }
+}
+.termForm {
+  display: grid;
+  gap: var(--space-6);
+}
+.modalFields {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: var(--space-4);
+  align-items: center;
+}
+.termForm {
+  small {
+    color: var(--danger);
+    min-height: 1em;
+    font-size: calc(var(--type-block-size) * var(--text));
+  }
+  .sheetActions {
+    justify-content: flex-end;
+  }
+}
+/* Course editor: editable fields scroll as one column. */
+.courseEditBody {
+  overflow: auto;
+  align-content: start;
+  grid-auto-rows: max-content;
+  .sheetCol {
+    overflow: visible;
+  }
+}
+/* The browser's own fieldset margin and content width. */
+fieldset.sheetCol {
+  min-width: 0;
+  margin: 0;
+}

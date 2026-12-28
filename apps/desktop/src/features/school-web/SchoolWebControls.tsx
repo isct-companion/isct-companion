@@ -15,17 +15,16 @@ import { timedText } from "../../lib/sync-text";
 import { desktopBridge } from "../../platform/native";
 import type {
   SchoolAuthProfile,
+  SchoolDownloadEvent,
+  SchoolLoadFailure,
+  SchoolOtpEnrollment,
+  SchoolOtpIntent,
   SchoolSite,
+  SchoolWebPage,
+  SchoolWebProblem,
 } from "../../generated/persistence";
-import {
-  type SchoolDownloadEvent,
-  type SchoolLoadFailure,
-  type SchoolOtpEnrollment,
-  type SchoolOtpIntent,
-  type SchoolWebNotice,
-  type SchoolWebPage,
-  type SchoolWebProblem,
-} from "../../platform/desktop-bridge";
+import { type SchoolWebNotice } from "../../platform/desktop-bridge";
+import "./school-web.scss";
 
 /** Core's one-time notes about the page on screen. */
 const noticeText: Record<SchoolWebNotice["kind"], MessageKey> = {
@@ -55,6 +54,8 @@ const failureText: Record<SchoolLoadFailure, MessageKey> = {
   insecure: "web.thisPageCouldNotBeOpenedThe",
   cleartext: "web.thisPageUsesAnUnencrypted",
   other: "web.thisPageCouldNotBeOpened2",
+  // Core drops a cancelled load instead of reporting it.
+  cancelled: "web.thisPageCouldNotBeOpened2",
 };
 
 /**

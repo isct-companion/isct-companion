@@ -1,22 +1,11 @@
-import type { HandInAvailability } from "../../generated/persistence";
+import type {
+  AssignmentWorkspace,
+  CreatedWorkspace,
+  HandInLimits,
+  HandInView,
+} from "../../generated/persistence";
 import { t } from "../../i18n";
 import { errorCode, invoke } from "../../platform/native-error";
-
-/** A per-assignment folder (desktop only); see `apps/desktop/src-tauri/src/workspaces.rs`. */
-export type AssignmentWorkspace = {
-  path: string;
-  name: string;
-  /** Names directly inside `submit/`. */
-  submitFiles: string[];
-  zip: boolean;
-  zipName: string;
-};
-
-/** Core's main action for an assignment: open its LMS page, or upload `submit/` as the draft first. */
-export type HandInView = {
-  workspace: AssignmentWorkspace | null;
-  handIn: HandInAvailability;
-};
 
 export const findWorkspace = (assignment: string) =>
   invoke<HandInView>("assignment_workspace", { assignment });
@@ -24,14 +13,6 @@ export const findWorkspace = (assignment: string) =>
 /** The workspace folder was deleted outside the app. */
 export const workspaceMissing = (error: unknown) =>
   errorCode(error) === "workspace-folder-missing";
-
-/** An attachment Core could not download into a new workspace. */
-export type MissingAttachment = { name: string; reason: string };
-
-export type CreatedWorkspace = {
-  workspace: AssignmentWorkspace;
-  missing: MissingAttachment[];
-};
 
 /**
  * Core downloads the attachments, writes `ASSIGNMENT.md` and creates the
@@ -60,12 +41,6 @@ const submissionMessages = () => ({
   tooManyFiles: t("failure.handInTooManyFiles"),
   fileTooLarge: t("failure.handInFileTooLarge"),
 });
-
-export type HandInLimits = {
-  maxFiles: number;
-  maxFileBytes: number;
-  fileTypes: string[];
-};
 
 export const readHandInLimits = (assignment: string) =>
   invoke<HandInLimits>("hand_in_limits", { assignment });

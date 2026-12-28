@@ -1,6 +1,5 @@
 import { t } from "../i18n";
 import { getDesktopBridge } from "../platform/desktop-bridge";
-import type { WorkspaceChangedEvent } from "../platform/desktop-bridge";
 import type { AcademicProfile, Workspace } from "../lib/model";
 import type { ClassGroup } from "../generated/persistence";
 import { repository } from "../storage/repository";
@@ -8,29 +7,22 @@ import type {
   CoreWorkspaceCommit,
   WorkspaceIntent,
 } from "../lib/workspace-intents";
-import type { WorkspaceChange } from "../generated/persistence";
 import { requireAction } from "../platform/actions";
 import { detectPlatform } from "../platform/capabilities";
 import { createStore } from "zustand/vanilla";
 import { changesCommitted, everythingChanged } from "../platform/query-client";
 import { fetchRecords } from "../platform/records";
 
-/** Workspace records live in the query cache. The store tracks writes and invalidations. */
+/** Workspace records live in the query cache. The store tracks whether
+ * Core's store opened, and keeps writes in order. */
 export type WorkspaceState = {
   readonly status: "idle" | "loading" | "ready" | "error";
-  /** Latest commit sequence per name and number of full reloads. The
-   * finder refreshes its open page by the names its page read. */
-  readonly viewRevisions: ViewRevisions;
   readonly error?: string;
 };
-export type ViewRevisions = Readonly<
-  Partial<Record<WorkspaceChange | "all", number>>
->;
 export type WorkspaceEdit = (draft: Workspace) => Workspace | void;
 type SettingsFields = {
   [Key in keyof Workspace["settings"]]?: Workspace["settings"][Key] extends
-    | unknown[]
-    | undefined
+    unknown[] | undefined
     ? Workspace["settings"][Key] | null
     : Partial<Workspace["settings"][Key]> | null;
 };
@@ -45,27 +37,12 @@ export function createWorkspaceStore(service: WorkspaceService) {
   const state = createStore<WorkspaceState>(() =>
     Object.freeze({
       status: "idle",
-      viewRevisions: {},
     }),
   );
   let loading: Promise<void> | undefined;
   let writes: Promise<unknown> = Promise.resolve();
   const publish = (next: WorkspaceState) => {
     state.setState(Object.freeze(next), true);
-  };
-  const counted = (
-    changes: readonly (WorkspaceChange | "all")[],
-    seq?: number,
-  ) => {
-    const viewRevisions: Partial<Record<WorkspaceChange | "all", number>> = {
-      ...state.getState().viewRevisions,
-    };
-    for (const change of changes)
-      viewRevisions[change] =
-        seq === undefined
-          ? (viewRevisions[change] ?? 0) + 1
-          : Math.max(viewRevisions[change] ?? 0, seq);
-    return viewRevisions;
   };
   /** Refetches every answer: anything may have changed (an import, the
    * person's refresh). */
@@ -75,7 +52,6 @@ export function createWorkspaceStore(service: WorkspaceService) {
       publish({
         ...state.getState(),
         status: "ready",
-        viewRevisions: counted(["all"]),
         error: undefined,
       });
       everythingChanged();
@@ -92,10 +68,6 @@ export function createWorkspaceStore(service: WorkspaceService) {
       try {
         const commit = await service.mutate(intent);
         changesCommitted(commit.changes, commit.seq);
-        publish({
-          ...state.getState(),
-          viewRevisions: counted(commit.changes, commit.seq),
-        });
         return commit;
       } catch (error) {
         // A saved row may have changed since the form read it (another
@@ -107,13 +79,6 @@ export function createWorkspaceStore(service: WorkspaceService) {
     });
     writes = operation.catch(() => undefined);
     return operation;
-  };
-  const handleWorkspaceChanged = async (event: WorkspaceChangedEvent) => {
-    changesCommitted(event.changes, event.seq);
-    publish({
-      ...state.getState(),
-      viewRevisions: counted(event.changes, event.seq),
-    });
   };
   return {
     getState: state.getState,
@@ -145,7 +110,6 @@ export function createWorkspaceStore(service: WorkspaceService) {
       return loading;
     },
     reload,
-    handleWorkspaceChanged,
     mutate,
     async flush() {
       await writes;
@@ -183,7 +147,6 @@ export const workspaceStore = {
   subscribe: internalWorkspaceStore.subscribe,
   initialize: internalWorkspaceStore.initialize,
   reload: internalWorkspaceStore.reload,
-  handleWorkspaceChanged: internalWorkspaceStore.handleWorkspaceChanged,
   flush: internalWorkspaceStore.flush,
 };
 
@@ -243,10 +206,6 @@ export const workspaceActions = {
       semester,
       group,
     });
-  },
-  /** The timetable was compared with LMS; its cache TTL restarts now. */
-  markTimetableReviewed() {
-    return internalWorkspaceStore.mutate({ kind: "markTimetableReviewed" });
   },
   exportData() {
     return repository.export();

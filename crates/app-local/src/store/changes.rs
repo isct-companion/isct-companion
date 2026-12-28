@@ -5,6 +5,7 @@ use std::sync::{Arc, PoisonError, RwLock};
 /// What committed a store write. Shells receive it as the `source` of
 /// `workspace-changed`.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "kebab-case")]
 pub enum WorkspaceChangeSource {
     UserIntent,

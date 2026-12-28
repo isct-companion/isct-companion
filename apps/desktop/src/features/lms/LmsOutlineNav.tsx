@@ -2,6 +2,7 @@ import type { ComponentProps, RefObject } from "react";
 import { ContextMenu, Tooltip } from "../../components/ui";
 import { t } from "../../i18n";
 import { ACTIVITIES, type Section } from "./useOutlineReading";
+import "./outline-nav.scss";
 
 /** The numbered lessons, down the outline's left edge. */
 export function LessonRail({

@@ -12,10 +12,7 @@ import {
   SettingsHeader,
   Toggle,
 } from "../../components/forms";
-import {
-  useScheduleQuery,
-  type AcademicYearIndex,
-} from "../../platform/core-query";
+import { useScheduleQuery } from "../../platform/core-query";
 import { finderQuery } from "../../platform/finder-query";
 import { useViewQuery } from "../../platform/view-query";
 import type { FinderDepartment } from "../../generated/persistence";
@@ -112,8 +109,10 @@ export function StudyProfileSettings({
     // revision is newer external state and must be adopted.
     if (awaitingKey && committedKey === baselineKey) return;
     adopt();
+    // committedKey stands for what adopt copies.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [committedKey, pending, saving, awaitingKey, baselineKey]);
-  const yearIndex = useScheduleQuery<AcademicYearIndex>({
+  const yearIndex = useScheduleQuery({
     kind: "academicYears",
     date: tokyoDate(new Date(now)),
     selectedYear: Number(data.selectedTerm.slice(0, 4)),

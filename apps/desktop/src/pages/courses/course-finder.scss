@@ -1,0 +1,411 @@
+.courseListTools {
+  display: flex;
+  gap: var(--space-2);
+  button {
+    border: 0;
+    border-radius: var(--radius-control);
+    background: transparent;
+    color: var(--muted);
+    padding: 5px 7px;
+    font-size: calc(var(--type-block-size) * var(--text));
+    white-space: nowrap;
+    &:not(:disabled):hover,
+    &.active {
+      background: var(--surface-3);
+      color: var(--ink);
+    }
+  }
+}
+/* Hand-styled outline buttons dim like .uiButton:disabled and do not
+   highlight on hover while they cannot be pressed. */
+.courseListTools button:disabled,
+.finderAdd:disabled {
+  opacity: 0.55;
+}
+.courseFinder {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  position: relative;
+  padding-top: var(--space-6);
+  > header {
+    padding-block: var(--space-4);
+  }
+}
+.finderTitle {
+  display: grid;
+  gap: var(--space-1);
+  flex: 1;
+  min-width: 0;
+  span {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+.courseFinder .courseListTools {
+  flex: none;
+}
+.finderFoot .textButton {
+  border: 0;
+  background: none;
+  padding: 0;
+  color: var(--accent);
+  font: inherit;
+  cursor: default;
+}
+.finderStatus > div {
+  display: flex;
+  margin-inline-start: auto;
+}
+.courseFinder .finderResults {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+.finderOmni {
+  position: relative;
+  padding: var(--space-4) var(--space-6) var(--space-2);
+}
+.finderBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-control);
+  padding: var(--space-2) var(--space-3);
+  background: var(--surface);
+  cursor: text;
+  &:focus-within {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-soft);
+  }
+  input {
+    flex: 1 1 140px;
+    min-width: 120px;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    color: var(--ink);
+    font: inherit;
+    font-size: calc(var(--type-row-size) * var(--text));
+    padding: var(--space-2) var(--space-1);
+  }
+}
+.finderPillGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+.finderOr {
+  color: var(--muted);
+  font-size: calc(var(--type-block-size) * var(--text));
+}
+.finderPill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  border: 0;
+  border-radius: var(--radius-chip);
+  padding: var(--space-1) var(--space-4);
+  cursor: default;
+  font: inherit;
+  font-size: calc(var(--type-block-size) * var(--text));
+  background: var(--accent-soft);
+  color: var(--accent);
+  b {
+    font-weight: 500;
+    font-size: calc(var(--type-block-size) * var(--text));
+    opacity: 0.75;
+  }
+  span {
+    opacity: 0.6;
+  }
+  &:hover span {
+    opacity: 1;
+  }
+  &.mark,
+  &.group {
+    background: var(--warn-soft);
+    color: var(--warn);
+  }
+  &.code {
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  }
+  &.quarter,
+  &.text {
+    background: var(--surface-3);
+    color: var(--ink);
+  }
+  &.exclude {
+    background: var(--danger-soft);
+    color: var(--danger);
+  }
+  /* Committed here, not yet read by Core. */
+  &.pending {
+    cursor: default;
+    background: transparent;
+    box-shadow: inset 0 0 0 1px var(--accent-soft);
+    opacity: 0.7;
+  }
+  &.free,
+  &.format,
+  &.lang,
+  &.kind,
+  &.dept,
+  &.level,
+  &.credits {
+    background: var(--ok-soft);
+    color: var(--ok);
+  }
+}
+.finderLocal {
+  font-style: normal;
+  font-size: calc(var(--type-tick-size) * var(--text));
+  border-radius: var(--radius-chip);
+  padding: 0 3px;
+  background: var(--surface);
+  opacity: 0.8;
+}
+.finderSuggestions {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  top: calc(100% - 2px);
+  z-index: 20;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-surface);
+  box-shadow: var(--shadow);
+  max-height: 340px;
+  overflow-y: auto;
+  padding-block: var(--space-2);
+}
+.finderHead {
+  font-size: calc(var(--type-block-size) * var(--text));
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  padding: var(--space-3) var(--space-6) var(--space-1);
+}
+.finderSuggestion {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-5);
+  padding: 5px var(--space-6);
+  cursor: default;
+  font-size: calc(var(--type-row-size) * var(--text));
+  &[aria-selected="true"] {
+    background: var(--accent-soft);
+  }
+  b {
+    font-weight: 500;
+    font-size: calc(var(--type-block-size) * var(--text));
+    color: var(--muted);
+    margin-right: var(--space-3);
+  }
+  em {
+    font-style: normal;
+    color: var(--muted);
+    font-size: calc(var(--type-block-size) * var(--text));
+    margin-left: var(--space-3);
+  }
+  small {
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    &.zero {
+      color: var(--danger);
+    }
+  }
+  /* A course the chosen filters leave out (Core's `outside`): still offered
+   by name, below the ones that fit and quieter. */
+  &.outside > span {
+    color: var(--muted);
+  }
+}
+.finderSuggestion mark,
+.finderRow mark {
+  background: var(--warn-soft);
+  color: inherit;
+}
+.finderCheck {
+  color: var(--ok);
+  margin-right: 5px;
+  vertical-align: -1px;
+}
+.finderSuggestion > svg {
+  flex: none;
+  color: var(--muted);
+}
+.finderKeys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-6);
+  padding: var(--space-3) var(--space-6) var(--space-1);
+  margin-top: var(--space-2);
+  border-top: 1px solid var(--line);
+  font-size: calc(var(--type-block-size) * var(--text));
+  color: var(--muted);
+  kbd {
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-chip);
+    padding: 0 3px;
+  }
+}
+.finderStatus {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  padding: var(--space-1) var(--space-7) var(--space-3);
+  font-size: calc(var(--type-block-size) * var(--text));
+  color: var(--muted);
+}
+.finderError {
+  color: var(--danger);
+}
+.finderResults {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  border-top: 1px solid var(--line);
+}
+.finderRow {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+  gap: var(--space-row-gap);
+  align-items: center;
+  padding: var(--space-row-y) var(--space-row-x);
+  border-bottom: 1px solid var(--line);
+  &:hover,
+  &.active {
+    background: var(--surface-2);
+  }
+  &.active {
+    box-shadow: inset 3px 0 0 var(--accent);
+  }
+  &.placed .finderMain {
+    opacity: 0.6;
+  }
+}
+.finderMain {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+  border: 0;
+  background: none;
+  padding: 0;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  cursor: default;
+  .finderBadges {
+    display: flex;
+    gap: var(--space-2);
+    justify-items: start;
+    &:empty {
+      display: none;
+    }
+  }
+}
+.finderAdd {
+  font: inherit;
+  font-size: calc(var(--type-note-size) * var(--text));
+  padding: 3px var(--space-5);
+  border-radius: var(--radius-control);
+  border: 1px solid var(--accent);
+  background: transparent;
+  color: var(--accent);
+  cursor: default;
+  white-space: nowrap;
+  &:not(:disabled):hover {
+    background: var(--accent);
+    color: var(--surface);
+  }
+}
+.finderPlaced {
+  font-style: normal;
+  font-size: calc(var(--type-block-size) * var(--text));
+  color: var(--ok);
+  white-space: nowrap;
+  padding-inline: var(--space-2);
+  &.saving {
+    color: var(--muted);
+  }
+}
+.finderMain {
+  b {
+    font-weight: 500;
+    font-size: calc(var(--type-row-size) * var(--text));
+  }
+  small {
+    color: var(--muted);
+    font-size: calc(var(--type-block-size) * var(--text));
+  }
+  code {
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+    color: var(--ink);
+  }
+  em {
+    font-style: normal;
+    color: var(--accent);
+  }
+}
+.finderBadges {
+  display: grid;
+  gap: 3px;
+  justify-items: end;
+  i {
+    font-style: normal;
+    font-size: calc(var(--type-block-size) * var(--text));
+    border-radius: var(--radius-chip);
+    padding: 0 var(--space-3);
+    white-space: nowrap;
+  }
+  .rec {
+    background: var(--warn-soft);
+    color: var(--warn);
+  }
+  .placed {
+    background: var(--ok-soft);
+    color: var(--ok);
+  }
+  .clash {
+    background: var(--danger-soft);
+    color: var(--danger);
+  }
+  .eventClash,
+  .eligibilityUnknown {
+    background: var(--warn-soft);
+    color: var(--warn);
+  }
+}
+.finderFoot {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-4) var(--space-6);
+  border-top: 1px solid var(--line);
+  font-size: calc(var(--type-note-size) * var(--text));
+  font-variant-numeric: tabular-nums;
+  > span {
+    flex: 1;
+    color: var(--muted);
+  }
+}
+.courseFinder input {
+  width: 100%;
+  height: 30px;
+  font-size: calc(var(--type-note-size) * var(--text));
+}
+.finderLoadMore {
+  display: flex;
+  justify-content: center;
+  &:has(button) {
+    padding: var(--space-6);
+  }
+}

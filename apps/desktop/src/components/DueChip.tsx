@@ -32,7 +32,7 @@ export function DueChip({
     let cancelled = false;
     const timer = setTimeout(
       () => {
-        void scheduleQuery<TaskDeadlineView>({
+        void scheduleQuery({
           kind: "deadlineDisplay",
           at: view.at,
           now: new Date(wallNow()).toISOString(),

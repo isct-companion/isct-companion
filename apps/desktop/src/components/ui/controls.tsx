@@ -1,7 +1,6 @@
 import {
   Check as CheckGlyph,
   ChevronDown,
-  ChevronLeft,
   ChevronRight,
   ChevronUp,
   CircleHelp,
@@ -38,6 +37,7 @@ import {
 } from "react";
 import { usePageLayer } from "./page-layer";
 import { t } from "../../i18n";
+import { Spinner } from "./Spinner";
 import { cx } from "./layout";
 
 type ControlSize = "xs" | "sm" | "md" | "lg" | "xl";
@@ -85,9 +85,7 @@ export const Button = Object.assign(
         {leftSection}
         {children}
         {/* Drawn over the hidden label, so a pending button keeps its box. */}
-        {loading && (
-          <i className="schoolStatusSpinner uiButtonSpinner" aria-hidden />
-        )}
+        {loading && <Spinner className="uiButtonSpinner" />}
       </button>
     );
   }),
@@ -1062,56 +1060,5 @@ export function Progress({
         }}
       />
     </ProgressPrimitive.Root>
-  );
-}
-// Radix has no pagination primitive; native buttons retain form/keyboard semantics.
-export function Pagination({
-  value,
-  onChange,
-  total,
-  size,
-  ...props
-}: Omit<React.HTMLAttributes<HTMLElement>, "onChange"> & {
-  value: number;
-  onChange: (value: number) => void;
-  total: number;
-  size?: ControlSize;
-}) {
-  const pages = Array.from({ length: total }, (_, i) => i + 1).filter(
-    (page) => page === 1 || page === total || Math.abs(page - value) <= 1,
-  );
-  return (
-    <nav {...props} className="uiGroup uiPagination">
-      <Button
-        variant="default"
-        disabled={value <= 1}
-        onClick={() => onChange(value - 1)}
-        aria-label={t("common.previousPage")}
-      >
-        <ChevronLeft size={14} strokeWidth={1.75} aria-hidden />
-      </Button>
-      {pages.map((page, index) => (
-        <span key={page}>
-          {index > 0 && page - pages[index - 1] > 1 && (
-            <span className="uiPageGap">…</span>
-          )}
-          <Button
-            variant={page === value ? "filled" : "default"}
-            aria-current={page === value ? "page" : undefined}
-            onClick={() => onChange(page)}
-          >
-            {page}
-          </Button>
-        </span>
-      ))}
-      <Button
-        variant="default"
-        disabled={value >= total}
-        onClick={() => onChange(value + 1)}
-        aria-label={t("common.nextPage")}
-      >
-        <ChevronRight size={14} strokeWidth={1.75} aria-hidden />
-      </Button>
-    </nav>
   );
 }

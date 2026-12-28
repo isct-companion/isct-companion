@@ -2,6 +2,7 @@ import { ChevronRight } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import type { TermId } from "../../lib/model";
 import { t } from "../../i18n";
+import "./year-quarter-picker.scss";
 
 /** One expanded year. Clicking a year opens its quarters (hover does not,
  * so the toolbar never shifts under a passing pointer); opening a year

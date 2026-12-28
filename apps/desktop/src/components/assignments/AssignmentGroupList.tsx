@@ -3,6 +3,7 @@ import { t } from "../../i18n";
 import { EmptyState, FoldToggle, MoreToggle } from "../ui";
 import type { Assignment } from "../../lib/model";
 import type { AssignmentGroups } from "../../generated/persistence";
+import "./assignment-groups.scss";
 
 /**
  * Core's assignment groups in their fixed order. Pages supply the row; older

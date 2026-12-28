@@ -17,7 +17,7 @@ import {
   type PDFDocumentProxy,
 } from "pdfjs-dist/legacy/build/pdf.mjs";
 import workerUrl from "pdfjs-dist/legacy/build/pdf.worker.min.mjs?url";
-import "./reader.css";
+import "./reader.scss";
 import { t } from "../../i18n";
 import {
   anchorAt,

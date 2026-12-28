@@ -8,7 +8,9 @@ import {
   type PanelImperativeHandle,
 } from "react-resizable-panels";
 import { t } from "../i18n";
-import "./resizable-workspace.css";
+// Before its own: the title row sets the toggle's size and colour at rest.
+import "./title-row.scss";
+import "./resizable-workspace.scss";
 import { Tooltip } from "./ui";
 
 /** Layout stays mounted while resizing is off, preserving readers and editors. */

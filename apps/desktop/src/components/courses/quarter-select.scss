@@ -1,0 +1,13 @@
+.lectureTerm {
+  flex: 0 0 auto;
+  margin-top: var(--space-3);
+  .uiInput {
+    height: 30px;
+    min-height: 30px;
+    padding-left: var(--space-5);
+    border-color: transparent;
+    font-size: calc(var(--type-note-size) * var(--text));
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+}

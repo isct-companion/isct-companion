@@ -3,7 +3,7 @@ import { Button, ErrorBanner, Group, Modal, Progress, Stack, Text } from "./ui";
 import type { MatrixScanOutline, MatrixVote } from "../generated/persistence";
 import { openMatrixCamera } from "../platform/matrix-camera";
 import { t } from "../i18n";
-import "./matrix-camera.css";
+import "./matrix-camera.scss";
 import { CameraPreview } from "./CameraPreview";
 
 export function MatrixCamera({

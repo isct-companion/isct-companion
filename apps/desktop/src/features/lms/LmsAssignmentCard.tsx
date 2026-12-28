@@ -8,6 +8,7 @@ import { t } from "../../i18n";
 import { AssignmentWorkspaceFooter } from "./AssignmentWorkspaceCard";
 import { LmsIcon } from "./LmsIcon";
 import { type AssignmentDetail } from "../../platform/core-query";
+import "./assignment-card.scss";
 
 /** Assignment card: state and deadline first, the teacher's text on request. */
 export function LmsAssignmentCard({

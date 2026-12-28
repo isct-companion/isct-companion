@@ -4,6 +4,7 @@ import { dayShort } from "../../components/timetable/timetable";
 import type { CourseConflict } from "../../generated/persistence";
 import { t } from "../../i18n";
 import type { Course } from "../../lib/model";
+import "./quarter-roster.scss";
 
 /** When a course meets, in the timetable's own terms: `Mon · Thu 3-4`. */
 function meets(course: Course) {

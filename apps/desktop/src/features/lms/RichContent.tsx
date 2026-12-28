@@ -18,6 +18,7 @@ import { extension, fileFamily } from "../../lib/file-types";
 import { safeUrl } from "./content";
 import { CoursePicture, PictureTile, useLostPicture } from "./CoursePicture";
 import { FileTile } from "./LmsIcon";
+import "./rich-content.scss";
 
 /**
  * Links that are folders in the outline (a ZIP): `of` names the folder a

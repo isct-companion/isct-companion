@@ -489,3 +489,4 @@ export function WeekTimetable({
   );
 }
 import { UiButton } from "../ui";
+import "./timetable.scss";

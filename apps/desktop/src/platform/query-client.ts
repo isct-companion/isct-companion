@@ -1,4 +1,5 @@
 import { QueryClient } from "@tanstack/react-query";
+import { useSyncExternalStore } from "react";
 import type { WorkspaceChange } from "../generated/persistence";
 
 class SupersededAnswer extends Error {
@@ -25,6 +26,9 @@ export const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
       staleTime: Infinity,
+      // Core answers from this device; TanStack would otherwise pause every
+      // read while the system reports no network.
+      networkMode: "always",
       structuralSharing: (shown, next) => keepUnchanged(shown, next),
       gcTime: 5 * 60_000,
       // TanStack owns the wait and cancellation; a burst must neither spin
@@ -72,7 +76,24 @@ function keepUnchanged(shown: unknown, next: unknown): unknown {
   return { ...after, value: kept ? before.value : value };
 }
 
+/** Core's latest commit sequence per name, and how often everything was read
+ * again. */
 const latest = new Map<WorkspaceChange, number>();
+let reloads = 0;
+const listeners = new Set<() => void>();
+const announce = () => listeners.forEach((listener) => listener());
+
+/** The revision of what Core named as `reads`: a commit naming one of them,
+ * or a reload, makes a new one. For a view that pages through Core's answer
+ * itself and so holds it outside this cache (the course finder). */
+export const useReadRevision = (reads: readonly WorkspaceChange[]) =>
+  useSyncExternalStore(
+    (listener) => {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+    () => [reloads, ...reads.map((name) => latest.get(name) ?? 0)].join(":"),
+  );
 
 /** Only a newer notice for a dependency can invalidate an answer. TanStack
  * keeps the read already in flight; freshAnswer checks what it covered. */
@@ -96,6 +117,7 @@ export function changesCommitted(
       },
       { cancelRefetch: false },
     );
+    announce();
   }
 }
 
@@ -104,6 +126,8 @@ export function changesCommitted(
 export function everythingChanged() {
   void queryClient.cancelQueries();
   void queryClient.invalidateQueries();
+  reloads += 1;
+  announce();
 }
 
 /** Accept only an answer no older than a change it reads. The query

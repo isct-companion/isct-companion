@@ -120,7 +120,7 @@ required-features = ["cli"]
 
 [[example]]
 name = "export-types"
-required-features = ["ts"]
+required-features = ["ts", "desktop-workspaces", "campus-printer"]
 
 [lints]
 workspace = true

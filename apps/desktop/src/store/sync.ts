@@ -1,7 +1,13 @@
 import type { SyncSnapshot } from "../generated/persistence";
 import { useSyncExternalStore } from "react";
+import { useShallow } from "zustand/react/shallow";
 import { desktopBridge } from "../platform/native";
-import { EMPTY_SYNC } from "../platform/sync";
+import {
+  EMPTY_SYNC,
+  pageProgress,
+  runsFor,
+  type PageProgress,
+} from "../platform/sync";
 
 // One subscription for the whole shell: every surface reads the same
 // snapshot, which the bridge seeds with `sync_snapshot` and then replaces on
@@ -25,7 +31,20 @@ function subscribe(listener: () => void) {
   };
 }
 
-/** Core's latest sync snapshot. */
+/** Core's latest sync snapshot. Core sends one for every step of a sync, so
+ * only a small component that shows most of it reads it whole. */
 export function useSync(): SyncSnapshot {
   return useSyncExternalStore(subscribe, () => latest);
+}
+
+/** The progress of one page's runs (`runsFor`): the page renders again only
+ * when its own numbers change, not at every step of any sync. */
+export function useSyncProgress(
+  datasets: readonly string[],
+  scope?: string,
+): PageProgress {
+  const pick = useShallow((snapshot: SyncSnapshot) =>
+    pageProgress(runsFor(snapshot, datasets, scope)),
+  );
+  return useSyncExternalStore(subscribe, () => pick(latest));
 }

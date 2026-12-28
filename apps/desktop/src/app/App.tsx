@@ -1,3 +1,5 @@
+// First: a page's own rules come after the shell's.
+import "./shell.scss";
 import { zoomArmed } from "../components/timetable/course-zoom";
 import { refresh, syncAvailable } from "../platform/sync-intents";
 import { WorkspaceDialogs } from "./WorkspaceDialogs";
@@ -5,18 +7,15 @@ import { AppRail, railPagesFor } from "./AppRail";
 import { useOpenHint } from "./useOpenHint";
 import { useShellRoutes } from "./useShellRoutes";
 import { useWidgetRoutes } from "./useWidgetRoutes";
-import { useSync } from "../store/sync";
 import { usePageNavigate } from "./navigation";
 import { SchoolStatusDot } from "./SchoolStatus";
 import { useCoreLifecycle } from "./useCoreLifecycle";
 import { useWorkspaceRuntime } from "./useWorkspaceRuntime";
 import { useAppearance } from "./useAppearance";
-import {
-  useScheduleQuery,
-  type WorkspaceOverview,
-} from "../platform/core-query";
+import { useScheduleQuery } from "../platform/core-query";
 import { Notifications } from "../components/notifications/notifications";
 import { createHashRouter, RouterProvider } from "react-router";
+import { requestSchoolWeb } from "../platform/school-web-request";
 import { paths, workspaceRoutes } from "./routes";
 import { notify } from "../components/notifications/notify";
 import { ErrorBanner, TooltipProvider } from "../components/ui";
@@ -47,10 +46,7 @@ import { workspaceActions, workspaceStore } from "../store/workspace";
 import { useWorkspace } from "../store/useWorkspace";
 import { detectPlatform, resolveCapabilities } from "../platform/capabilities";
 import { useSchoolSession } from "../platform/school-session";
-import type {
-  AnnouncementsView,
-  SchoolProfileSession,
-} from "../generated/persistence";
+import type { SchoolProfileSession } from "../generated/persistence";
 import { performAction } from "../platform/actions";
 import { listenForApplicationErrors } from "./application-errors";
 import { PageErrorBoundary } from "./PageErrorBoundary";
@@ -91,11 +87,11 @@ export function WorkspaceApp() {
   const storeError = useWorkspace((state) => state.error);
   const data = useRecords(SHELL_RECORDS, storeReady);
   const sourceData = data;
-  const { value: announcements } = useScheduleQuery<AnnouncementsView>(
+  const { value: announcements } = useScheduleQuery(
     { kind: "announcements" },
     Boolean(desktopBridge && sourceData),
   );
-  const overview = useScheduleQuery<WorkspaceOverview>(
+  const overview = useScheduleQuery(
     { kind: "workspaceOverview", term: "" },
     Boolean(sourceData),
   );
@@ -130,15 +126,15 @@ export function WorkspaceApp() {
     url: string;
     request: number;
   } | null>(null);
-  const sync = useSync();
   useCoreLifecycle();
   const { nativeCapabilities, nativeCapabilitiesReady } =
     useWorkspaceRuntime(sourceData);
   const languageReady = useAppearance(data);
+  const loaded = Boolean(sourceData);
   useEffect(() => {
-    if (storeError && sourceData)
+    if (storeError && loaded)
       notify.error(storeError, () => void workspaceStore.reload());
-  }, [storeError, Boolean(sourceData)]);
+  }, [storeError, loaded]);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       const next = shortcutPage(e, nativeOs(), railPagesFor(detectPlatform()));
@@ -148,7 +144,7 @@ export function WorkspaceApp() {
     };
     addEventListener("keydown", key);
     return () => removeEventListener("keydown", key);
-  }, [navigate]);
+  }, [navigate, pagePath]);
   // Each visible view tells Core once; Core's open threshold decides what
   // is read. A page shown again sends its view again.
   useOpenHint(page === "home" ? { kind: "today" } : null);
@@ -270,7 +266,6 @@ export function WorkspaceApp() {
       overview={overview.value}
       data={data}
       workspaceView={workspaceView}
-      sync={sync}
       readOnly={readOnly}
       canSync={canSync}
       openWeb={openWeb}
@@ -297,7 +292,6 @@ export function WorkspaceApp() {
       openWeb={(url) => openWeb(url, "lectures")}
       schoolWebAvailable={nativeCapabilities?.schoolWeb === true}
       canSync={canSync}
-      sync={sync}
     />
   );
   const showSchoolSetup =
@@ -363,20 +357,14 @@ export function WorkspaceApp() {
       notify={notify.info}
       refreshReferences={syncAvailable()}
       showLoginPage={(site, options) => {
-        sessionStorage.setItem("isct-companion-active-school-site", site);
-        // An explicit entry is consumed on the next opening of this site.
-        if (options) {
-          const entry =
-            "otpUsername" in options
+        requestSchoolWeb({
+          site,
+          entry:
+            options &&
+            ("otpUsername" in options
               ? { kind: "otpSetup", username: options.otpUsername }
-              : { kind: "unsigned" };
-          sessionStorage.setItem(
-            "isct-companion-school-entry",
-            JSON.stringify(entry),
-          );
-        } else {
-          sessionStorage.removeItem("isct-companion-school-entry");
-        }
+              : { kind: "unsigned" }),
+        });
         void navigate(paths.web());
       }}
     />
@@ -413,7 +401,6 @@ export function WorkspaceApp() {
         <SchoolStatusDot
           scienceSession={scienceSession}
           tokyoTechSession={tokyoTechSession}
-          snapshot={sync}
           locale={data.settings.locale}
           refresh={canSync ? () => refresh({ kind: "everything" }) : undefined}
         />

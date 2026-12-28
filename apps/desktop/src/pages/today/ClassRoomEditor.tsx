@@ -9,11 +9,7 @@ import {
 } from "../../components/ui";
 import { dayShort, type Block } from "../../components/timetable/timetable";
 import { useSubmissionGuard } from "../../components/use-submission-guard";
-import type {
-  ClassRoom,
-  RoomScope,
-  RoomSlot,
-} from "../../generated/persistence";
+import type { RoomScope, RoomSlot } from "../../generated/persistence";
 import { t } from "../../i18n";
 import { periodsLabel } from "../../lib/periods";
 import { useScheduleQuery } from "../../platform/core-query";
@@ -43,7 +39,7 @@ export function ClassRoomEditor({
   close: () => void;
 }) {
   const { busy, error, run } = useSubmissionGuard();
-  const form = useScheduleQuery<ClassRoom>({
+  const form = useScheduleQuery({
     kind: "classRoom",
     key: block.key,
   }).value;

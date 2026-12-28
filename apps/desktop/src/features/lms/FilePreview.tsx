@@ -1,3 +1,7 @@
+import type {
+  MaterialFailure,
+  OpenedMaterial,
+} from "../../generated/persistence";
 import { byName, FileName, fileSize, megabytes } from "./file-row";
 import {
   pageOf,
@@ -33,10 +37,9 @@ import {
   openStoredFile,
   shareStoredFile,
   previewKind,
-  type LmsFileReason,
-  type Material,
 } from "./files";
 import { Tooltip } from "../../components/ui";
+import "./file-preview.scss";
 const revealLabel: MessageKey =
   nativeOs() === "macos" ? "web.showInFinder" : "web.showInFolder";
 // Only macOS and Windows have a system Copy and Share for a file (file_share.rs).
@@ -47,7 +50,7 @@ const deniedNote: MessageKey =
     : "lms.theSystemBlockedSavingTo";
 
 /** What a failure tells the person, in their language. */
-const failureNote: Record<LmsFileReason, MessageKey> = {
+const failureNote: Record<MaterialFailure, MessageKey> = {
   login: "lmsFile.signInToTheLMS",
   network: "lmsFile.theFileCouldNotBe",
   timeout: "lmsFile.theFileCouldNotBe",
@@ -58,7 +61,7 @@ const failureNote: Record<LmsFileReason, MessageKey> = {
 };
 
 /** The downloaded file an answer names: a file, or a ZIP shown as its files. */
-const storedPath = (material: Material) =>
+const storedPath = (material: OpenedMaterial) =>
   material.state === "ready" || material.state === "archive"
     ? material.file.path
     : undefined;
@@ -436,9 +439,7 @@ function FileCard({
       <FileTile family={fileFamily(url)} />
       <div className="lmsFileCardText">
         <h3>{title}</h3>
-        <small>
-          {[type.toUpperCase(), size].filter(Boolean).join(" · ")}
-        </small>
+        <small>{[type.toUpperCase(), size].filter(Boolean).join(" · ")}</small>
       </div>
       <p role={view.state === "failed" ? "alert" : undefined}>{note}</p>
       <div className="lmsFileCardActions">

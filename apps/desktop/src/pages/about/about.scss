@@ -1,0 +1,414 @@
+/* The About page, on purpose not like the rest of the app (slotledger
+   approach/desktop-about-page): the first screen of isctcomp.app
+   brought home. The name and what you act on sit left, in one column; the
+   icon on the right is a toy you can tip, rock and fill. Colours are the app's
+   own tokens, except the icon and its yellow, which keep the icon's colours
+   like an app icon does. It fits the pane and nothing scrolls: where the data
+   comes from, privacy, licenses and the technical details open as dialogs. */
+.workspaceMain.aboutMain {
+  padding-inline-start: var(--rail);
+}
+.aboutCanvas {
+  /* The icon's own yellow, under the name as on the website; dimmed in dark
+     so light text stays readable on it. */
+  --about-butter: #fbd571;
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  /* clip, not hidden: the toy swings past its box and focus must not scroll it. */
+  overflow: clip;
+  container-type: size;
+}
+:root[data-appearance="dark"] .aboutCanvas {
+  --about-butter: rgb(184 154 82 / 0.55);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-appearance="light"]) .aboutCanvas {
+    --about-butter: rgb(184 154 82 / 0.55);
+  }
+}
+/* ---------- composition ---------- */
+.aboutLayout {
+  height: 100%;
+  box-sizing: border-box;
+  padding: clamp(var(--space-8), 5cqh, 48px) clamp(var(--space-10), 6cqw, 88px);
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  align-items: center;
+  column-gap: clamp(var(--space-10), 5cqw, 72px);
+}
+/* ---------- the name and what you act on ---------- */
+.aboutIntro {
+  min-width: 0;
+  max-width: 560px;
+  animation: aboutSettle 480ms var(--motion-easing-emphasized) both;
+}
+.aboutEyebrow {
+  margin: 0;
+  color: var(--muted);
+  font-size: calc(var(--type-row-size) * var(--text));
+  font-weight: 600;
+}
+.aboutName {
+  margin: clamp(var(--space-3), 1.6cqh, var(--space-7)) 0 0;
+  color: var(--ink);
+  /* "IsctCompanion" is about 6.6em wide: fit it to the column. */
+  font-size: clamp(34px, min(6.4cqw, 10cqh), 76px);
+  font-weight: 750;
+  line-height: 1.1;
+  letter-spacing: -0.035em;
+  white-space: nowrap;
+}
+/* One yellow highlight, drawn like a marker under the word. */
+.aboutMark {
+  padding-inline: 0.04em;
+  background: linear-gradient(
+      transparent 60%,
+      var(--about-butter) 60%,
+      var(--about-butter) 92%,
+      transparent 92%
+    )
+    no-repeat;
+  animation: aboutDraw 700ms 250ms var(--motion-easing-emphasized) both;
+}
+.aboutTagline {
+  margin: clamp(var(--space-4), 2cqh, var(--space-8)) 0 0;
+  color: var(--muted);
+  font-size: calc(16px * var(--text));
+  line-height: 1.5;
+}
+.aboutUnofficial {
+  margin: var(--space-2) 0 0;
+  color: var(--muted);
+  font-size: calc(var(--type-note-size) * var(--text));
+  line-height: 1.4;
+}
+/* ---------- updates ---------- */
+.aboutUpdate {
+  margin-top: clamp(var(--space-8), 4.5cqh, 36px);
+}
+/* The status sits beside the button in a box of fixed height: the column is
+   centred on the page, so a longer status (a native error) must not grow it
+   and slide the button away from a second click. */
+.aboutUpdateLine {
+  display: flex;
+  align-items: center;
+  gap: var(--space-7);
+  /* In the line's (larger) font, so it always holds the status at its tallest. */
+  min-height: 4.2em;
+  > button {
+    flex: none;
+  }
+}
+/* A native error can be long; it stays readable here and the page stays put. */
+.aboutStatus {
+  flex: 1;
+  min-width: 0;
+  max-height: 4.2em;
+  overflow-y: auto;
+  color: var(--muted);
+  font-size: calc(var(--type-note-size) * var(--text));
+  line-height: 1.4;
+  &[data-phase="available"],
+  &[data-phase="ready"] {
+    color: var(--accent);
+  }
+  &[data-phase="error"] {
+    color: var(--danger);
+  }
+  small {
+    display: block;
+    font-size: inherit;
+  }
+}
+.aboutPrefs {
+  margin-top: var(--space-7);
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-4) var(--space-9);
+}
+.aboutPref {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.aboutPrefs {
+  .uiCheckField {
+    align-items: center;
+  }
+  .textButton {
+    font-size: calc(var(--type-row-size) * var(--text));
+  }
+}
+.aboutNote {
+  margin: var(--space-3) 0 0;
+  color: var(--muted);
+  font-size: calc(var(--type-note-size) * var(--text));
+  line-height: 1.4;
+}
+/* ---------- version, then the ways out ---------- */
+.aboutMeta {
+  margin: clamp(var(--space-7), 3.5cqh, 28px) 0 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2) var(--space-7);
+  color: var(--muted);
+  font-size: calc(var(--type-note-size) * var(--text));
+  b {
+    color: var(--ink);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+}
+.aboutLinks {
+  margin-top: var(--space-7);
+  padding-top: var(--space-7);
+  border-top: 1px solid var(--line);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+.aboutLink {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  height: var(--workspace-control-height);
+  padding: 0 11px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: calc(var(--type-row-size) * var(--text));
+  font-weight: 500;
+  transition:
+    translate var(--motion-duration-fast) var(--motion-easing-standard),
+    border-color var(--motion-duration-fast) var(--motion-easing-standard);
+  svg {
+    width: 15px;
+    height: 15px;
+    color: var(--accent);
+  }
+  &[data-setting="sponsor"] svg {
+    color: var(--danger);
+  }
+  &:hover {
+    translate: 0 -1px;
+    border-color: var(--line-strong);
+  }
+  &:active {
+    translate: 0;
+  }
+  &:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+}
+/* The secondary pages: quiet text links under the chips. */
+.aboutMore {
+  margin-top: var(--space-5);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-7);
+  .textButton {
+    font-size: calc(var(--type-note-size) * var(--text));
+  }
+}
+/* ---------- the secondary pages, in a dialog ---------- */
+.aboutSheet {
+  color: var(--ink);
+  font-size: calc(var(--type-row-size) * var(--text));
+  line-height: 1.55;
+  p {
+    margin: 0 0 var(--space-5);
+  }
+  .aboutSheetNote {
+    color: var(--muted);
+    font-size: calc(var(--type-note-size) * var(--text));
+  }
+}
+.aboutSheetHeading {
+  margin: var(--space-8) 0 var(--space-3);
+  font-size: calc(var(--type-row-size) * var(--text));
+  font-weight: 600;
+}
+.aboutSheetActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-7);
+}
+.aboutFacts {
+  margin: 0 0 var(--space-5);
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--space-2) var(--space-7);
+  dt {
+    color: var(--muted);
+  }
+  dd {
+    margin: 0;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+    user-select: text;
+    -webkit-user-select: text;
+  }
+}
+.aboutNotices {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--line);
+  li {
+    border-bottom: 1px solid var(--line);
+  }
+  summary {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-5);
+    padding: var(--space-3) 0;
+    cursor: pointer;
+  }
+}
+.aboutNoticeName {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.aboutNoticeName small,
+.aboutNoticeLicense {
+  color: var(--muted);
+  font-size: calc(var(--type-note-size) * var(--text));
+}
+.aboutNoticeText {
+  margin: 0 0 var(--space-5);
+  max-height: 320px;
+  overflow: auto;
+  padding: var(--space-5);
+  border-radius: var(--radius-control);
+  background: var(--surface-2);
+  font-size: calc(var(--type-note-size) * var(--text));
+  white-space: pre-wrap;
+  user-select: text;
+  -webkit-user-select: text;
+}
+/* ---------- the icon as a toy ---------- */
+.aboutToy {
+  justify-self: center;
+  width: min(100%, 520px, 70cqh);
+  animation: aboutSettle 480ms 90ms var(--motion-easing-emphasized) both;
+}
+.iconToy {
+  --toy-panel: #fcfbf8;
+  --toy-ink: #2d3038;
+  --toy-stand: #2d3038;
+  --toy-cell: #e3e2de;
+  --toy-cell-hover: #d3d2cd;
+  --toy-on: #7496c3;
+  --toy-top: #fbd571;
+  --toy-hint: #b9cbe2;
+  margin: 0;
+  user-select: none;
+  -webkit-user-select: none;
+}
+/* The icon keeps its own colours; the panel and the yellow are dimmed, and the
+   stand and line, drawn straight on the dark page, turn grey. */
+:root[data-appearance="dark"] .iconToy {
+  --toy-panel: #ebe9e3;
+  --toy-cell: #d8d6d0;
+  --toy-cell-hover: #c9c7c0;
+  --toy-top: #b89a52;
+  --toy-stand: #7d8088;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-appearance="light"]) .iconToy {
+    --toy-panel: #ebe9e3;
+    --toy-cell: #d8d6d0;
+    --toy-cell-hover: #c9c7c0;
+    --toy-top: #b89a52;
+    --toy-stand: #7d8088;
+  }
+}
+.iconToy {
+  svg {
+    display: block;
+    width: 100%;
+    height: auto;
+    overflow: visible;
+    cursor: grab;
+  }
+  &.dragging svg {
+    cursor: grabbing;
+  }
+}
+.iconToyStand {
+  stroke: var(--toy-stand);
+}
+.iconToyInk {
+  stroke: var(--toy-ink);
+}
+.iconToyOutline {
+  fill: var(--toy-ink);
+}
+.iconToyPanel {
+  fill: var(--toy-panel);
+}
+.iconToyTop {
+  fill: var(--toy-top);
+}
+.iconToyCell {
+  fill: var(--toy-cell);
+  cursor: pointer;
+  transition: fill var(--motion-duration-fast) var(--motion-easing-standard);
+  &:hover {
+    fill: var(--toy-cell-hover);
+  }
+  &.on {
+    fill: var(--toy-on);
+  }
+}
+/* Until the first touch, one empty cell glows to invite a tap. */
+.iconToy.idle .iconToyCell.hint:not(.on) {
+  animation: aboutGlow 1.8s var(--motion-easing-standard) infinite alternate;
+}
+/* ---------- motion ---------- */
+@keyframes aboutSettle {
+  from {
+    opacity: 0;
+    translate: 0 10px;
+  }
+}
+@keyframes aboutDraw {
+  from {
+    background-size: 0% 100%;
+  }
+}
+@keyframes aboutGlow {
+  to {
+    fill: var(--toy-hint);
+  }
+}
+/* The app's rule (styles.scss) keeps animations at the fast duration and turns
+   movement into fades: here the pieces fade, the marker is simply there, and
+   the hint cell holds its glow instead of pulsing. */
+@media (prefers-reduced-motion: reduce) {
+  .aboutIntro,
+  .aboutToy {
+    animation-name: aboutFade;
+  }
+  .aboutMark {
+    animation: none;
+  }
+  .iconToy.idle .iconToyCell.hint:not(.on) {
+    animation: none;
+    fill: var(--toy-hint);
+  }
+  .aboutLink:hover {
+    translate: none;
+  }
+}
+@keyframes aboutFade {
+  from {
+    opacity: 0;
+  }
+}

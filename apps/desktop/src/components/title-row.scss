@@ -1,0 +1,69 @@
+.titleRow {
+  flex: 0 0 var(--titlebar);
+  height: var(--titlebar);
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding-inline: var(--space-4);
+  overflow: hidden;
+  white-space: nowrap;
+  > h1,
+  h2 {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: calc(var(--type-row-size) * var(--text));
+    font-weight: 650;
+    color: var(--ink);
+  }
+  .titleRowSpacer {
+    flex: 1;
+  }
+  /* Where else the row's course or exam opens (PlaceButton): quiet beside its
+   name, in the accent while what it opens is on screen. */
+  .uiButton.placeButton {
+    flex: 0 0 auto;
+    color: var(--muted);
+    font-size: calc(var(--type-note-size) * var(--text));
+    font-weight: 500;
+    &:hover {
+      color: var(--ink);
+    }
+    &[aria-pressed="true"] {
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+  }
+}
+.titlebarNav {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-inline-end: var(--space-2);
+}
+/* On macOS the first title row starts right after the traffic lights. */
+:root[data-os="macos"] .titlebarNav {
+  margin-inline-start: var(--space-3);
+}
+.titlebarNav {
+  .iconButton,
+  .workspaceSidebarToggle {
+    width: 28px;
+    height: 28px;
+    color: var(--muted);
+  }
+  .iconButton:disabled {
+    opacity: 0.4;
+  }
+  svg {
+    width: 17px;
+    height: 17px;
+  }
+}
+/* Keep Windows caption clearance after the reader's padding shorthand. The
+   crash banner takes the title row's place, so it ends there too. */
+.titleRow[data-under-caption] {
+  padding-inline-end: calc(3 * var(--caption-button) + var(--space-4));
+}

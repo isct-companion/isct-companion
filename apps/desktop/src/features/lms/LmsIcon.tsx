@@ -32,6 +32,7 @@ import {
 } from "lucide-react";
 import type { ReactNode } from "react";
 import type { FileFamily } from "../../lib/file-types";
+import "./lms-icon.scss";
 
 /** LMS glyphs, all from lucide (slotledger approach/press-feedback-native). */
 const glyphs: Record<

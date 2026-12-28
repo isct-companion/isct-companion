@@ -1011,12 +1011,10 @@ describe("Chinese UI", () => {
  * Query-cache guarantees that live inside React hooks.
  * ------------------------------------------------------------------ */
 
-type Overviewish = { term?: string; courses?: { id: string }[] };
-
 async function schedule(term: string) {
   const hook = await mountHook(() => {
     const [current, select] = useState(term);
-    const state = coreQuery.useScheduleQuery<Overviewish>({
+    const state = coreQuery.useScheduleQuery({
       kind: "workspaceOverview",
       term: current,
     });

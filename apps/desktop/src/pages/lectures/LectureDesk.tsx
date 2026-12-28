@@ -10,7 +10,7 @@ import {
   Skeleton,
   Tooltip,
 } from "../../components/ui";
-import "./lectures.css";
+import "./lectures.scss";
 import {
   ResizableWorkspace,
   WorkspaceSidebarToggle,
@@ -31,12 +31,11 @@ import { useClock } from "../../platform/use-clock";
 import {
   useScheduleQueries,
   useScheduleQuery,
-  type LectureList,
-  type TaskView,
 } from "../../platform/core-query";
 import { withRecords } from "../../platform/records";
 import { LectureAssignments } from "./LectureAssignments";
 import type { LectureMeeting } from "../../generated/persistence";
+import "../../components/courses/course-rows.scss";
 
 function meetingLabel(
   meeting: LectureMeeting,
@@ -157,7 +156,7 @@ function LectureDeskBody({
   const nowIso = useClock(active);
   const today = tokyoDate(new Date(nowIso));
   const tomorrow = addDays(today, 1);
-  const snapshotQuery = useScheduleQueries<[LectureList, TaskView]>([
+  const snapshotQuery = useScheduleQueries([
     { kind: "lectureList", term: shownTerm, now: nowIso },
     { kind: "taskView", now: nowIso },
   ]);
@@ -165,9 +164,7 @@ function LectureDeskBody({
   // Nothing read yet: the list draws placeholders, not "no lectures".
   const listLoading = snapshotQuery.pending && !snapshot;
   const schedule = snapshot?.[0];
-  const search = useScheduleQuery<
-    import("../../generated/persistence").LectureSearch
-  >(
+  const search = useScheduleQuery(
     { kind: "lectureSearch", term: allAssignments ? null : shownTerm, query },
     Boolean(query.trim()),
   ).value;

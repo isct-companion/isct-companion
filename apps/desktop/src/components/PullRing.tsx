@@ -1,5 +1,6 @@
 import { Progress } from "radix-ui";
 import { t } from "../i18n";
+import { Spinner } from "./ui";
 import type { PageProgress } from "../platform/sync";
 
 /** A run's progress as a small determinate ring (0–100). */
@@ -68,7 +69,7 @@ export function SyncRing({
       size={size}
     />
   ) : (
-    <i className="schoolStatusSpinner" aria-hidden="true" />
+    <Spinner />
   );
 }
 

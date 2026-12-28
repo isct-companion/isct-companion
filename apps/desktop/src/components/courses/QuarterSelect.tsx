@@ -1,5 +1,6 @@
 import { t } from "../../i18n";
 import { UiSelect } from "../ui";
+import "./quarter-select.scss";
 
 /** A list's quarter, grouped by year; `all` adds every quarter together. */
 export function QuarterSelect({

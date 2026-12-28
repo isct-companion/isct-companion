@@ -8,6 +8,7 @@ import {
 import { schoolSessions } from "../../platform/school-session";
 import { lmsFileUrl } from "./files";
 import { FileTile } from "./LmsIcon";
+import "./rich-content.scss";
 
 const signedIn = () => schoolSessions.get("science")?.state === "normal";
 

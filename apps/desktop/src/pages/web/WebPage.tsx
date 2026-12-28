@@ -1,3 +1,4 @@
+import type { SchoolWebEntry } from "../../generated/persistence";
 import {
   SCHOOL_START_URLS,
   type SchoolSite,
@@ -19,7 +20,6 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ErrorBanner, Tooltip, UiButton, UiInput } from "../../components/ui";
 import { ExternalCue } from "../../components/ExternalLink";
 import { t } from "../../i18n";
-import type { SchoolWebEntry } from "../../platform/desktop-bridge";
 import { SiteTabs } from "./SiteTabs";
 import {
   boundsOf,
@@ -33,10 +33,15 @@ import {
 import { desktopBridge } from "../../platform/native";
 import { siteName } from "../../lib/school-sites";
 import { schoolWebExit } from "../../platform/school-web-exit";
+import {
+  dropSchoolWebRequest,
+  requestedSchoolWeb,
+} from "../../platform/school-web-request";
 import { type Platform } from "../../platform/capabilities";
 import { errorText } from "../../lib/error-text";
 import { useAppModalOpen } from "../../components/ui/modal-state";
 import { TitleRow } from "../../components/TitleRow";
+import "./web-page.scss";
 
 const clamp = (value: number, minimum: number, maximum: number) =>
   Math.min(maximum, Math.max(minimum, value));
@@ -46,15 +51,6 @@ const surface = "web";
 /** View state the page keeps on this device, outside Core like the phones'
  * own (slotledger k3s0kr): the site shown last and the zoom. */
 const ACTIVE_SITE = "isct-companion-active-school-site";
-/** What Settings asked this page to open (`showLoginPage` in App.tsx), in the
- * session's storage: the site and how. It holds for one opening; kept, it
- * would take the person back to that site from every tab they choose. */
-const REQUESTED_SITE = "isct-companion-active-school-site";
-const REQUESTED_ENTRY = "isct-companion-school-entry";
-const dropRequest = () => {
-  sessionStorage.removeItem(REQUESTED_SITE);
-  sessionStorage.removeItem(REQUESTED_ENTRY);
-};
 const ZOOM = "isct-companion-school-web-zoom";
 
 const normalizeAddress = (raw: string) => {
@@ -153,15 +149,11 @@ export function Web({
         ? requestedUrl
         : undefined;
     // Settings asks for a site while this page is kept alive.
-    const requested = sessionStorage.getItem(REQUESTED_SITE);
-    if (!target && requested && requested in siteName && requested !== site) {
-      setSite(requested as SchoolSite);
+    const requested = target ? undefined : requestedSchoolWeb();
+    if (requested && requested.site !== site) {
+      setSite(requested.site);
       return;
     }
-    const pending =
-      !target && requested === site
-        ? sessionStorage.getItem(REQUESTED_ENTRY)
-        : null;
     let cancelled = false;
     let stopFollowing: (() => void) | undefined;
     setStatus(t("web.opening"));
@@ -180,12 +172,10 @@ export function Web({
             setSite(resolved.site);
             return undefined;
           }
-          if (!target && requested === site) dropRequest();
+          if (requested) dropSchoolWebRequest();
           const entry: SchoolWebEntry = resolved.url
             ? { kind: "go", url: resolved.url }
-            : pending !== null
-              ? (JSON.parse(pending) as SchoolWebEntry)
-              : { kind: "resume" };
+            : (requested?.entry ?? { kind: "resume" });
           return desktopBridge!.openSchoolSite(
             resolved.site,
             boundsOf(host.current),
@@ -238,7 +228,7 @@ export function Web({
       goHome();
       return;
     }
-    dropRequest();
+    dropSchoolWebRequest();
     localStorage.setItem(ACTIVE_SITE, next);
     const nextUrl = SCHOOL_START_URLS[next];
     setCurrentUrl(nextUrl);
@@ -342,7 +332,7 @@ export function Web({
       <section className="webWorkspace" aria-label={t(siteName[site])}>
         {/* The school sites are tabs in the window's top row, as a browser's
             are; the page below takes the whole width. */}
-        <TitleRow nav className="webTitleRow">
+        <TitleRow nav>
           <SiteTabs site={site} choose={choose} />
         </TitleRow>
         {/* The page's own tools, under the tabs. */}

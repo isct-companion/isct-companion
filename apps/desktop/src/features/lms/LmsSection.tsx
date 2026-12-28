@@ -2,11 +2,10 @@ import type { ReactNode } from "react";
 import { Tooltip } from "../../components/ui";
 import { t } from "../../i18n";
 import { extension, fileFamily } from "../../lib/file-types";
-import type { LessonItem } from "../../generated/persistence";
+import type { LessonItem, LocalFile } from "../../generated/persistence";
 import type { Material, Workspace } from "../../lib/model";
 import { safeUrl } from "./content";
 import { PictureTile } from "./CoursePicture";
-import type { LocalFile } from "./files";
 import { FolderRow } from "./FolderRow";
 import { ForumActivity } from "./ForumActivity";
 import { FileTile, LmsIcon } from "./LmsIcon";
@@ -15,6 +14,7 @@ import type { useCourseNotes } from "./useCourseNotes";
 import type { CourseView } from "./useCourseView";
 import { resourceFile, type useLmsReader } from "./useLmsReader";
 import type { Section } from "./useOutlineReading";
+import "./lms-section.scss";
 
 type Reader = ReturnType<typeof useLmsReader>;
 

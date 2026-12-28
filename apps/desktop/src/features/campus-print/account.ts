@@ -1,5 +1,5 @@
+import type { PrinterAccount } from "../../generated/persistence";
 import { t, type MessageKey } from "../../i18n";
-import type { PrinterAccount } from "../../platform/desktop-bridge";
 
 const ACCOUNT_TEXT: Record<
   Exclude<PrinterAccount["kind"], "ready">,

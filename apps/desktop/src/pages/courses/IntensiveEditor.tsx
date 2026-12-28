@@ -40,14 +40,12 @@ export function IntensiveEditor({
   const [error, setError] = useState("");
   const quickSet = async () => {
     try {
-      const value = await scheduleQuery<NonNullable<IntensiveSchedule["days"]>>(
-        {
-          kind: "intensiveDays",
-          from,
-          to,
-          periods: [first, last],
-        },
-      );
+      const value = await scheduleQuery({
+        kind: "intensiveDays",
+        from,
+        to,
+        periods: [first, last],
+      });
       setDays(value);
       setError("");
     } catch (cause) {

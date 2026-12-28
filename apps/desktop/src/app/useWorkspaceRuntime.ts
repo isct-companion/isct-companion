@@ -1,3 +1,4 @@
+import { changesCommitted } from "../platform/query-client";
 import { useEffect, useRef, useState } from "react";
 import type { Workspace } from "../lib/model";
 import type { NativeCapabilitySnapshot } from "../platform/desktop-bridge";
@@ -25,9 +26,11 @@ export function useWorkspaceRuntime(sourceData: Workspace | undefined) {
     void workspaceStore.initialize();
   }, []);
 
+  // Set once the first settings answer is in; it does not change after.
+  const deviceId = sourceData?.deviceId;
+  const notifications = nativeCapabilities?.notifications;
   useEffect(() => {
-    if (!sourceData || !nativeCapabilities?.notifications || !desktopBridge)
-      return;
+    if (!deviceId || !notifications || !desktopBridge) return;
     const bridge = desktopBridge;
     let cancelled = false;
     let latest = 0;
@@ -57,17 +60,15 @@ export function useWorkspaceRuntime(sourceData: Workspace | undefined) {
       window.removeEventListener("focus", refreshPermission);
       document.removeEventListener("visibilitychange", refreshPermission);
     };
-  }, [sourceData?.deviceId, nativeCapabilities?.notifications]);
+  }, [deviceId, notifications]);
 
   useEffect(() => {
     // Preview has no runtime.
-    if (!sourceData || !desktopBridge) return;
+    if (!deviceId || !desktopBridge) return;
     let cancelled = false;
     let dispose: (() => void) | undefined;
     void desktopBridge
-      .onWorkspaceChanged((event) => {
-        void workspaceStore.handleWorkspaceChanged(event).catch(notify.error);
-      })
+      .onWorkspaceChanged(({ changes, seq }) => changesCommitted(changes, seq))
       .then((unlisten) => {
         if (cancelled) {
           unlisten();
@@ -83,20 +84,20 @@ export function useWorkspaceRuntime(sourceData: Workspace | undefined) {
       cancelled = true;
       dispose?.();
     };
-  }, [sourceData?.deviceId]);
+  }, [deviceId]);
 
   // Once per launch, a moment after the first page has read what it shows:
   // Core builds the course finder's catalog, which the first search would
   // otherwise wait for. (WKWebView has no requestIdleCallback.)
   const finderPrepared = useRef(false);
   useEffect(() => {
-    if (!sourceData || finderPrepared.current || !desktopBridge) return;
+    if (!deviceId || finderPrepared.current || !desktopBridge) return;
     finderPrepared.current = true;
     const bridge = desktopBridge;
     setTimeout(
       () => void bridge.prepareFinder().catch(() => undefined),
       FINDER_DELAY_MS,
     );
-  }, [Boolean(sourceData)]);
+  }, [deviceId]);
   return { nativeCapabilities, nativeCapabilitiesReady };
 }

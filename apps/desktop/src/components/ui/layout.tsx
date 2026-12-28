@@ -141,7 +141,8 @@ export function Text({
     />
   );
 }
-export type TagRole = "neutral" | "accent" | "ok" | "warn" | "danger" | "course";
+export type TagRole =
+  "neutral" | "accent" | "ok" | "warn" | "danger" | "course";
 /**
  * The one tag: a soft role tint with role-coloured text by default, an
  * outline (a quiz), or solid (an exam, in its course colour). A `course` tag

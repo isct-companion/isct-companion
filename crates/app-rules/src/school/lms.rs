@@ -145,6 +145,7 @@ pub enum ResolvedResource {
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct ResolvedFile {
     pub name: String,
     pub url: String,
