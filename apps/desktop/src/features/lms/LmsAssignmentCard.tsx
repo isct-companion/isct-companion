@@ -1,5 +1,5 @@
 import { DueChip } from "../../components/DueChip";
-import { Tag } from "../../components/ui";
+import { Button, Badge, UnstyledButton } from "@mantine/core";
 import { formatJst } from "../../lib/civil-date";
 import { type OpenedContent } from "./reading-state";
 import { RichContent, type LinkedFolders } from "./RichContent";
@@ -74,18 +74,14 @@ export function LmsAssignmentCard({
         <div className="lmsAssignmentTitle">
           <h4>
             {hasBody && !query.trim() ? (
-              <button
-                type="button"
-                aria-expanded={showBody}
-                onClick={toggleDetails}
-              >
+              <UnstyledButton aria-expanded={showBody} onClick={toggleDetails}>
                 {a.title}
                 <LmsIcon
                   name="chevron"
                   size={12}
                   className="lmsAssignmentChevron"
                 />
-              </button>
+              </UnstyledButton>
             ) : (
               a.title
             )}
@@ -105,13 +101,13 @@ export function LmsAssignmentCard({
           <DueChip due={deadline} locale={locale} />
         ) : (
           state && (
-            <Tag
-              tone={
+            <Badge
+              color={
                 state === "graded" || state === "done"
                   ? "ok"
                   : state === "missed"
                     ? "danger"
-                    : "neutral"
+                    : "muted"
               }
               className={`lmsAssignmentState ${state}`}
             >
@@ -127,7 +123,7 @@ export function LmsAssignmentCard({
               {state === "graded" && a.grade && (
                 <span className="lmsAssignmentGrade">{a.grade}</span>
               )}
-            </Tag>
+            </Badge>
           )
         )}
       </header>
@@ -158,14 +154,13 @@ export function LmsAssignmentCard({
       ) : (
         <footer>
           {a.sourceUrl && availability !== "unavailable" && (
-            <button
-              type="button"
-              className={done ? "lmsTextLink" : "lmsSubmit"}
+            <Button
+              variant={done ? "subtle" : "filled"}
               onClick={() => submit()}
             >
               {t(done ? "lms.viewInLMS" : "common.submitInLMS")}{" "}
               <LmsIcon name="external" size={13} />
-            </button>
+            </Button>
           )}
         </footer>
       )}

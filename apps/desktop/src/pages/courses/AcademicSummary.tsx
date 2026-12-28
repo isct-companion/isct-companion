@@ -1,10 +1,5 @@
-import {
-  Button,
-  DisclosureChevron,
-  Paper,
-  Popover,
-  Text,
-} from "../../components/ui";
+import { ChevronDown } from "lucide-react";
+import { Button, Paper, Popover, Text, VisuallyHidden } from "@mantine/core";
 import { useState } from "react";
 import { SyncRing, progressLabel } from "../../components/PullRing";
 import type { PageProgress } from "../../platform/sync";
@@ -47,24 +42,26 @@ export function AcademicSummary({
   return (
     <Popover
       position="bottom-end"
-      withinPortal
-      shadow="md"
       width={300}
       opened={opened}
       onChange={setOpened}
-      focusOnOpen
+      trapFocus
     >
       <Popover.Target>
         <Button
           size="xs"
           variant="subtle"
+          rightSection={
+            <ChevronDown size={14} strokeWidth={1.75} aria-hidden />
+          }
           onClick={() => setOpened((value) => !value)}
         >
           {t("courses.academicSummary")}
-          <DisclosureChevron />
         </Button>
       </Popover.Target>
-      <Popover.Dropdown style={{ padding: 0 }}>
+      {/* Focus goes to the panel, not its first control, so nothing is
+          pressed by accident. */}
+      <Popover.Dropdown p={0} data-autofocus>
         {opened && (
           <Paper
             component="section"
@@ -80,7 +77,7 @@ export function AcademicSummary({
                 {termCredits} <small>{t("common.creditsUnit")}</small>
               </b>
             </div>
-            <Text size="xs" c="dimmed">
+            <Text size="xs" c="muted">
               {t("courses.creditsForMultiQuarterCourses")}
             </Text>
             <div className="academicGradeDetails">
@@ -96,8 +93,10 @@ export function AcademicSummary({
               )}
               {(!unavailable || all) && (
                 <table>
-                  <caption className="uiVisuallyHidden">
-                    {t("courses.gradesFromWeb")}
+                  <caption>
+                    <VisuallyHidden>
+                      {t("courses.gradesFromWeb")}
+                    </VisuallyHidden>
                   </caption>
                   <thead>
                     <tr>
@@ -150,7 +149,7 @@ export function AcademicSummary({
               {refresh && (
                 <Button
                   size="compact-xs"
-                  variant="default"
+                  variant="light"
                   disabled={progress !== null}
                   leftSection={
                     progress !== null ? (

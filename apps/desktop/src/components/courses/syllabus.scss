@@ -70,7 +70,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
-  > .uiTag {
+  > span {
     white-space: normal;
   }
 }
@@ -159,7 +159,7 @@
     gap: var(--space-4);
   }
   /* Its words start where the rows do. */
-  .moreToggle {
+  .syllabusMore {
     padding-inline: var(--space-3);
     margin-inline-start: calc(-1 * var(--space-3));
   }

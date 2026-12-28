@@ -31,12 +31,6 @@
   flex-direction: column;
   gap: var(--space-5);
   padding: var(--space-5);
-  > .uiSegments {
-    align-self: flex-start;
-  }
-  > .uiEmpty {
-    flex: 1;
-  }
   /* The reader fills the pane and scrolls inside; left at its content height
    it would grow past the pane and nothing could scroll. */
   > .lmsViewer {
@@ -169,7 +163,7 @@ section + section > .examListHeading {
   &:not(:disabled):hover {
     background: var(--surface-2);
   }
-  &[data-state="open"] {
+  &[aria-expanded="true"] {
     background: var(--surface-2);
     > svg {
       transform: rotate(180deg);
@@ -182,10 +176,6 @@ section + section > .examListHeading {
 .examPanelContent {
   > * {
     margin-inline-start: var(--space-7);
-  }
-  > .skeleton,
-  > .uiBanner {
-    margin-block: var(--space-3);
   }
 }
 .examPanelActions {
@@ -250,18 +240,6 @@ ol.examUploadFiles {
 }
 .examUploadSearch {
   margin-top: var(--space-3);
-}
-.examUploadSearchGo {
-  display: inline-grid;
-  place-items: center;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--accent);
-  pointer-events: auto;
-  &:disabled {
-    color: var(--muted);
-  }
 }
 .examUploadTeacher {
   margin-top: var(--space-3);
@@ -357,35 +335,6 @@ ol.examUploadFiles {
 }
 /* The documents are the buttons: a bordered pill that tints on hover,
    spins while its file loads and stays outlined while it is open. */
-.examRole {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-1) var(--space-6);
-  border: 1px solid color-mix(in srgb, currentColor 35%, transparent);
-  border-radius: 999px;
-  background: var(--accent-soft);
-  color: var(--accent);
-  font-size: calc(var(--type-note-size) * var(--text));
-  font-weight: 600;
-  cursor: pointer;
-  transition: background var(--motion-duration-fast)
-    var(--motion-easing-standard);
-  &:hover {
-    background: color-mix(in srgb, var(--accent) 16%, var(--accent-soft));
-  }
-  &[data-role="answer"] {
-    background: var(--ok-soft, var(--accent-soft));
-    color: var(--ok, var(--accent));
-  }
-  &[aria-pressed="true"] {
-    border-color: currentColor;
-    box-shadow: inset 0 0 0 0.5px currentColor;
-  }
-  &[aria-busy] {
-    cursor: progress;
-  }
-}
 .examOpening {
   flex: 1;
   display: grid;
@@ -393,26 +342,6 @@ ol.examUploadFiles {
   justify-items: center;
   gap: var(--space-5);
   color: var(--muted);
-}
-.examOthers {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  margin: var(--space-6) var(--space-5) var(--space-2);
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--muted);
-  font-size: calc(var(--type-note-size) * var(--text));
-  font-weight: 600;
-  cursor: default;
-  svg {
-    transition: transform var(--motion-duration-fast)
-      var(--motion-easing-standard);
-  }
-  &[aria-expanded="true"] svg {
-    transform: rotate(90deg);
-  }
 }
 .examQuiet {
   margin: var(--space-4) var(--space-5);
@@ -424,12 +353,6 @@ ol.examUploadFiles {
   flex-direction: column;
   align-items: center;
   gap: var(--space-5);
-}
-.uiMenuItem.examDanger {
-  color: var(--danger);
-  &[data-highlighted] {
-    background: var(--danger-soft);
-  }
 }
 /* The header says whose service this is and opens the same page there. */
 .examPartner {
@@ -559,20 +482,14 @@ ol.examUploadFiles {
     transition: transform var(--motion-duration-fast)
       var(--motion-easing-standard);
   }
-  &[data-state="open"] > svg {
+  &[aria-expanded="true"] > svg {
     transform: rotate(90deg);
   }
-}
-.examFolds:not([data-unfolding]) .uiFoldContent[data-state="open"] {
-  animation: none;
 }
 .examPlaces {
   flex-basis: 100%;
   display: flex;
   gap: var(--space-2);
-}
-.examFooter > .uiEmpty {
-  flex-basis: 100%;
 }
 .examFooter {
   display: flex;

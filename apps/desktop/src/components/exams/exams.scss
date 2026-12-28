@@ -37,18 +37,6 @@
 }
 /* The published exam moved after the user's edit: both values and the two
    ways out. */
-.examConflict {
-  display: grid;
-  gap: var(--space-3);
-  padding: var(--space-5) var(--space-6);
-  border: 1px solid color-mix(in srgb, var(--warn) 40%, var(--line));
-  border-radius: var(--radius-surface);
-  background: var(--warn-soft);
-  b {
-    color: var(--warn);
-    font-size: calc(var(--type-row-size) * var(--text));
-  }
-}
 .examEditor .examConflict p {
   color: var(--ink);
   font-size: calc(var(--type-note-size) * var(--text));
@@ -100,12 +88,6 @@
 .examEditor {
   .examEditorNote {
     margin-top: calc(-1 * var(--space-4));
-    font-size: calc(var(--type-note-size) * var(--text));
-  }
-  p {
-    margin: 0;
-    color: var(--muted);
-    font-size: calc(var(--type-row-size) * var(--text));
   }
 }
 .examEditorTimes {

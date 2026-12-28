@@ -1,6 +1,8 @@
+import { Skeleton as Block } from "@mantine/core";
+import clsx from "clsx";
 import { useRef } from "react";
 import { t } from "../../i18n";
-import { cx } from "./layout";
+import styles from "./Skeleton.module.scss";
 
 /**
  * Grey placeholders in the shape of what is coming (slotledger
@@ -19,25 +21,33 @@ export function Skeleton({
 }) {
   return (
     <div
-      className={cx("skeleton", className)}
+      className={clsx(styles.skeleton, className)}
       data-shape={shape}
       role="status"
       aria-label={t("common.loading")}
     >
       {shape === "week"
         ? Array.from({ length: 5 }, (_, column) => (
-            <span key={column} className="skeletonColumn">
+            <span key={column} className={styles.column}>
               {Array.from({ length: count }, (_, block) => (
-                <i
+                <Block
                   key={block}
-                  style={
-                    { "--block": (block + column) % 3 } as React.CSSProperties
-                  }
+                  height={56 + ((block + column) % 3) * 22}
+                  radius="var(--radius-block)"
+                  animate={false}
                 />
               ))}
             </span>
           ))
-        : Array.from({ length: count }, (_, row) => <i key={row} />)}
+        : Array.from({ length: count }, (_, row) => (
+            <Block
+              key={row}
+              height={44}
+              width={row % 2 ? "82%" : undefined}
+              radius="md"
+              animate={false}
+            />
+          ))}
     </div>
   );
 }
@@ -49,5 +59,5 @@ export function Skeleton({
 export function useReveal(loading: boolean): string | undefined {
   const shown = useRef(false);
   if (loading) shown.current = true;
-  return !loading && shown.current ? "uiReveal" : undefined;
+  return !loading && shown.current ? styles.reveal : undefined;
 }

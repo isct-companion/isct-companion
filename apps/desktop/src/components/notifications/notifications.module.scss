@@ -1,0 +1,29 @@
+/* Transient results and undo: one line and one action at the bottom of the
+   window, gone after 4 s (notifications.tsx). */
+.region {
+  position: fixed;
+  bottom: var(--space-8);
+  left: 50%;
+  z-index: 500;
+  width: max-content;
+  max-width: min(440px, 100vw - 32px);
+  transform: translateX(-50%);
+  outline: none;
+}
+.toast {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-6);
+  padding: var(--space-4) var(--space-5) var(--space-4) var(--space-8);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  /* An error keeps the one toast shape, marked in the danger role. */
+  &[data-tone="error"] {
+    border-color: var(--danger);
+    background: var(--danger-soft);
+    color: var(--danger);
+  }
+}

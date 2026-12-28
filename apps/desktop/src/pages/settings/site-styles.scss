@@ -41,7 +41,7 @@
     transition: transform var(--motion-duration-base)
       var(--motion-easing-standard);
   }
-  &[data-state="open"] > svg {
+  &[aria-expanded="true"] > svg {
     transform: rotate(90deg);
   }
 }
@@ -59,11 +59,4 @@
     color: var(--muted);
     font-size: calc(var(--type-note-size) * var(--text));
   }
-}
-.siteEditor label {
-  display: grid;
-  gap: var(--space-2);
-  color: var(--muted);
-  font-size: calc(var(--type-block-size) * var(--text));
-  font-weight: 600;
 }

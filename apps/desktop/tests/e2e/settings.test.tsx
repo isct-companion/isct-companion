@@ -308,7 +308,7 @@ describe("School accounts", () => {
     await clickButton(account(mounted, "science"), "Scan QR");
     await until(() => expect(qrVideo).toHaveBeenCalled());
     const close = document.querySelector<HTMLButtonElement>(
-      '.uiDialogContent button[aria-label="Close"]',
+      '[role="dialog"] button[aria-label="Close"]',
     )!;
     await click(close);
     const stop = vi.fn();
@@ -776,15 +776,15 @@ it("virtualizes the application log, pauses following while scrolling back, and 
   // 1500 entries are a scrolled window over the log, not 1500 rows.
   expect(pane.querySelectorAll(".diagnosticLogRow").length).toBeLessThan(40);
   const follow = pane.querySelector<HTMLInputElement>('[role="switch"]')!;
-  expect(follow.getAttribute("aria-checked")).toBe("true");
+  expect(follow.checked).toBe(true);
   await act(async () =>
     pane
       .querySelector(".diagnosticLogs")!
       .dispatchEvent(new WheelEvent("wheel", { deltaY: -100, bubbles: true })),
   );
-  expect(follow.getAttribute("aria-checked")).toBe("false");
+  expect(follow.checked).toBe(false);
   await click(follow);
-  expect(follow.getAttribute("aria-checked")).toBe("true");
+  expect(follow.checked).toBe(true);
 
   await clickButton(pane, "Save to file");
   await until(() => expect(app!.core.commands("save_file")).toHaveLength(1));
@@ -893,10 +893,16 @@ describe("Reset", () => {
     await clickButton(row, "Reset…");
     const pane = settingsPane(mounted);
     await until(() =>
-      expect(pane.querySelectorAll('[role="radio"]').length).toBeGreaterThan(0),
+      expect(
+        pane.querySelectorAll('input[type="radio"]').length,
+      ).toBeGreaterThan(0),
     );
     expect(buttonByText(pane, "Reset this device")?.disabled).toBe(true);
-    await click(pane.querySelector<HTMLElement>('[role="checkbox"]')!);
+    await click(
+      pane.querySelector<HTMLElement>(
+        'input[type="checkbox"]:not([role="switch"])',
+      )!,
+    );
     expect(buttonByText(pane, "Reset this device")?.disabled).toBe(false);
   });
 });
@@ -1781,17 +1787,7 @@ describe("Notification preferences", () => {
     const assignmentTime = pane.querySelector<HTMLInputElement>(
       '[aria-label="Assignment reminder times"]',
     )!;
-    await click(assignmentTime);
-    const option = await until(() => {
-      const option = [
-        ...document.querySelectorAll<HTMLElement>(
-          ".uiMultiOptions [aria-pressed]",
-        ),
-      ].find((item) => item.textContent === "3 hours before");
-      if (!option) throw new Error("Reminder choice not visible");
-      return option;
-    });
-    await click(option);
+    await chooseOption(assignmentTime, "180");
     await until(() =>
       expect(
         app!.core.workspace.settings.notifications.assignmentLeadMinutes,

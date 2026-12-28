@@ -1,7 +1,8 @@
-import { Pencil, X } from "lucide-react";
+import { Pencil } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { t } from "../../i18n";
-import { Popover, UiButton, UiInput } from "../../components/ui";
+import { ActionIcon, Button, Popover, TextInput } from "@mantine/core";
+import { RemovablePill } from "../../components/ui";
 import type { VpnStatus } from "../../platform/desktop-bridge";
 
 /**
@@ -49,36 +50,35 @@ export function VpnPublishers({
   return (
     <Popover opened={open} onChange={setOpen} position="bottom-end" width={300}>
       <Popover.Target>
-        <button
-          type="button"
+        <ActionIcon
           className="toolCardEdit"
+          size="sm"
+          color="accent"
           aria-label={t("tools.campusWifi.vpnEditPublishers")}
         >
           <Pencil aria-hidden size={13} strokeWidth={1.75} />
-        </button>
+        </ActionIcon>
       </Popover.Target>
       <Popover.Dropdown className="vpnPublishers">
         <h4>{t("tools.campusWifi.vpnPublishersTitle")}</h4>
         <p>{t("tools.campusWifi.vpnPublishersHint")}</p>
         <ul>
           {publishers.map((host) => (
-            <li key={host} className="uiTag">
+            <RemovablePill
+              key={host}
+              component="li"
+              disabled={busy}
+              removeLabel={t("tools.campusWifi.vpnPublisherRemove", { host })}
+              onRemove={() =>
+                void change(publishers.filter((entry) => entry !== host))
+              }
+            >
               {host}
-              <button
-                type="button"
-                disabled={busy}
-                aria-label={t("tools.campusWifi.vpnPublisherRemove", { host })}
-                onClick={() =>
-                  void change(publishers.filter((entry) => entry !== host))
-                }
-              >
-                <X aria-hidden size={12} strokeWidth={2} />
-              </button>
-            </li>
+            </RemovablePill>
           ))}
         </ul>
         <form onSubmit={(event) => void add(event)}>
-          <UiInput
+          <TextInput
             value={draft}
             placeholder="nature.com"
             aria-invalid={invalid || undefined}
@@ -87,9 +87,9 @@ export function VpnPublishers({
               setInvalid(false);
             }}
           />
-          <UiButton type="submit" className="button small" disabled={busy}>
+          <Button variant="light" type="submit" disabled={busy}>
             {t("tools.campusWifi.vpnPublisherAdd")}
-          </UiButton>
+          </Button>
         </form>
         {invalid && (
           <p className="vpnPublishersError" role="alert">
@@ -97,14 +97,14 @@ export function VpnPublishers({
           </p>
         )}
         {!isDefault && (
-          <button
-            type="button"
+          <Button
             className="vpnPublishersReset"
+            variant="subtle"
             disabled={busy}
             onClick={() => void change(undefined)}
           >
             {t("tools.campusWifi.vpnPublishersReset")}
-          </button>
+          </Button>
         )}
       </Popover.Dropdown>
     </Popover>

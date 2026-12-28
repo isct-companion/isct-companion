@@ -2,7 +2,7 @@ import { useRef, useState, type FormEvent } from "react";
 import { t } from "../../i18n";
 import { confirmAction } from "../../components/confirm";
 import { SettingsGroup } from "../../components/forms";
-import { UiButton, UiInput } from "../../components/ui";
+import { Button, TextInput, UnstyledButton, Paper } from "@mantine/core";
 import type { AcademicYearConfig } from "../../generated/persistence";
 import { formatDay } from "../../lib/civil-date";
 import { errorText } from "../../lib/error-text";
@@ -115,26 +115,27 @@ export function QuarterSettings({
           return readOnly ? (
             <div key={quarter.quarter}>{content}</div>
           ) : (
-            <button
-              type="button"
+            <UnstyledButton
               key={quarter.quarter}
               aria-expanded={editing !== undefined}
               onClick={() => edit(quarter.quarter)}
             >
               {content}
-            </button>
+            </UnstyledButton>
           );
         })}
       </div>
       {!readOnly && !editing && quarters.length === 0 && (
         <div className="actions">
-          <UiButton className="textButton" onClick={() => edit("1Q")}>
+          <Button variant="subtle" onClick={() => edit("1Q")}>
             ＋ {t("settings.academicCalendar.setQuarterStarts")}
-          </UiButton>
+          </Button>
         </div>
       )}
       {editing && (
-        <form
+        <Paper
+          component="form"
+          withBorder
           ref={form}
           className="calendarEditor"
           onSubmit={(event: FormEvent) => {
@@ -148,7 +149,7 @@ export function QuarterSettings({
           {QUARTERS.map((quarter) => (
             <label key={quarter}>
               {quarter}
-              <UiInput
+              <TextInput
                 required
                 type="date"
                 name={quarter}
@@ -174,32 +175,22 @@ export function QuarterSettings({
           )}
           <div className="actions end wide">
             {own && (
-              <UiButton
-                className="textButton"
-                type="button"
+              <Button
+                variant="subtle"
                 disabled={saving}
                 onClick={() => void takeOfficial()}
               >
                 {t("settings.academicCalendar.useOfficial")}
-              </UiButton>
+              </Button>
             )}
-            <UiButton
-              className="button"
-              type="button"
-              disabled={saving}
-              onClick={stop}
-            >
+            <Button variant="light" disabled={saving} onClick={stop}>
               {t("common.cancel")}
-            </UiButton>
-            <UiButton
-              className="button primary"
-              type="submit"
-              disabled={saving}
-            >
+            </Button>
+            <Button type="submit" disabled={saving}>
               {t("common.save")}
-            </UiButton>
+            </Button>
           </div>
-        </form>
+        </Paper>
       )}
     </SettingsGroup>
   );

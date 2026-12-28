@@ -4,7 +4,7 @@ import { desktopBridge } from "../../platform/native";
 import { t } from "../../i18n";
 import type { StudyEnrollment, Workspace } from "../../lib/model";
 import { tokyoDate } from "../../lib/civil-date";
-import { UiButton, UiSelect } from "../../components/ui";
+import { Button, Select } from "@mantine/core";
 import {
   LinkRow,
   Row,
@@ -193,7 +193,7 @@ export function StudyProfileSettings({
       <SettingsHeader title="settings.academicCalendar.study" />
       <SettingsGroup>
         <Row id="department" title="settings.main.department">
-          <UiSelect
+          <Select
             value={department?.id ?? ""}
             onChange={(value) => {
               const departmentId = value || undefined;
@@ -216,8 +216,8 @@ export function StudyProfileSettings({
           title="settings.main.admissionYear"
           hint={
             offerYear && (
-              <UiButton
-                className="textButton"
+              <Button
+                variant="subtle"
                 onClick={(event) => {
                   // Inside the row's label: the click is the button's alone.
                   event.preventDefault();
@@ -227,13 +227,13 @@ export function StudyProfileSettings({
                 {t("settings.studyProfile.useDetectedYear", {
                   year: offerYear,
                 })}
-              </UiButton>
+              </Button>
             )
           }
         >
-          <UiSelect
+          <Select
             disabled={saving}
-            value={draft.admissionYear ?? ""}
+            value={String(draft.admissionYear ?? "")}
             onChange={(value) => chooseYear(value ? Number(value) : undefined)}
             data={[
               { value: "", label: t("settings.studyProfile.notSet") },
@@ -245,7 +245,7 @@ export function StudyProfileSettings({
           />
         </Row>
         <Row id="study-stages" title="settings.studyProfile.degreeProgramme">
-          <UiSelect
+          <Select
             disabled={saving}
             aria-label={t("settings.studyProfile.degreeProgramme")}
             value={currentEnrollment?.stage ?? "unknown"}

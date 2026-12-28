@@ -9,7 +9,8 @@ import {
 import { desktopBridge } from "../../platform/native";
 import { notify } from "../../components/notifications/notify";
 import { notifyDownload } from "../../components/DownloadNotice";
-import { ErrorBanner, Tag, Tooltip } from "../../components/ui";
+import { Badge, Group } from "@mantine/core";
+import { ErrorBanner, IconButton } from "../../components/ui";
 import { FileView } from "../../components/files/FileView";
 import { ReaderPane, ReaderTools } from "../../components/files/ReaderPane";
 import type {
@@ -92,30 +93,26 @@ export function ExamReader({
       if (answer.value !== file.saved) onLibraryChanged();
     }
   };
-  // The LMS reader's own toolbar shape, so these sit in one row with the
-  // PDF page and zoom controls (reader.scss, .lmsReaderToolSlot).
   const tool = (
     label: string,
     icon: ReactNode,
     onClick: () => void,
     { disabled = false, pressed = undefined as boolean | undefined } = {},
   ) => (
-    <Tooltip label={label}>
-      <button
-        type="button"
-        aria-label={label}
-        aria-pressed={pressed}
-        disabled={disabled}
-        onClick={onClick}
-      >
-        {icon}
-      </button>
-    </Tooltip>
+    <IconButton
+      variant="tool"
+      label={label}
+      aria-pressed={pressed}
+      disabled={disabled}
+      onClick={onClick}
+    >
+      {icon}
+    </IconButton>
   );
   const toolbar = (
     <div className="lmsSourceBar lmsFileToolbar">
-      <div className="lmsFileActions">
-        {file.offline && <Tag>{t("examShare.offline")}</Tag>}
+      <Group variant="tools">
+        {file.offline && <Badge>{t("examShare.offline")}</Badge>}
         {tool(
           t("common.openInDefaultApp"),
           <SquareArrowOutUpRight size={15} strokeWidth={1.75} aria-hidden />,
@@ -144,7 +141,7 @@ export function ExamReader({
           () => void loadChoices(call).then(setReporting),
           { disabled: file.offline },
         )}
-      </div>
+      </Group>
     </div>
   );
   return (

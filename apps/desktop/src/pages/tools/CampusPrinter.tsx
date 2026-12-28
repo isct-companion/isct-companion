@@ -8,7 +8,8 @@ import {
   type CampusPrinterStatus,
 } from "../../platform/desktop-bridge";
 import { accountText } from "../../features/campus-print";
-import { InfoTip, UiButton } from "../../components/ui";
+import { Button } from "@mantine/core";
+import { InfoTip } from "../../components/ui";
 import { ToolCard } from "./ToolCard";
 import { errorText } from "../../lib/error-text";
 import { useToolStatus } from "../../platform/use-tool-status";
@@ -129,8 +130,8 @@ export function CampusPrinter({
         <>
           {/* The page checks when shown; this is for a change made since. */}
           {!adding && (
-            <UiButton
-              className="button small"
+            <Button
+              variant="light"
               disabled={checking}
               onClick={() => {
                 setResult(undefined);
@@ -138,11 +139,10 @@ export function CampusPrinter({
               }}
             >
               {t("tools.checkAgain")}
-            </UiButton>
+            </Button>
           )}
           {ready && (
-            <UiButton
-              className="button small primary"
+            <Button
               disabled={adding || checking}
               aria-busy={adding || undefined}
               onClick={() => void add()}
@@ -152,7 +152,7 @@ export function CampusPrinter({
                   ? "tools.campusPrinter.added"
                   : "tools.campusPrinter.addSystemPrinter",
               )}
-            </UiButton>
+            </Button>
           )}
         </>
       }

@@ -35,7 +35,6 @@
     flex: 0 0 auto;
   }
 }
-.lmsRefresh,
 .lmsOriginal,
 .lmsOutlineTools > button {
   display: inline-flex;
@@ -49,18 +48,8 @@
   font-size: calc(var(--type-note-size) * var(--text)) !important;
   font-weight: 500;
 }
-.lmsRefresh {
-  height: 28px;
-  padding: 0 var(--space-5);
-  border-radius: 999px;
-}
-.lmsRefresh:hover:not(:disabled),
 .lmsOutlineTools > button:hover {
   background: var(--accent-soft);
-}
-.lmsRefresh:disabled {
-  opacity: 0.5;
-  cursor: default;
 }
 .lmsWorkspaceBody {
   display: grid;
@@ -188,37 +177,12 @@
     padding: 0;
   }
 }
-.lmsSubmit {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-3);
-  margin-top: var(--space-6);
-  padding: var(--space-3) var(--space-6);
-  border: 0;
-  border-radius: var(--radius-control);
-  background: var(--accent);
-  color: var(--accent-ink) !important;
-  font-size: calc(var(--type-note-size) * var(--text)) !important;
-  font-weight: 500;
-}
 .lmsNoteUndo {
   display: flex;
   align-items: center;
   justify-content: space-between;
   padding: var(--space-5) var(--space-6);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-surface);
-  background: var(--surface);
   font-size: calc(var(--type-note-size) * var(--text));
-  button {
-    flex: 0 0 auto;
-    padding: var(--space-2) var(--space-5);
-    white-space: nowrap;
-    border: 0;
-    border-radius: var(--radius-chip);
-    background: var(--accent-soft);
-    color: var(--accent) !important;
-  }
 }
 .lmsOutlineBody {
   display: flex;
@@ -231,17 +195,6 @@
   flex: 1;
   min-width: 0;
   min-height: 0;
-}
-.lmsTextLink {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--accent) !important;
-  font-size: calc(var(--type-note-size) * var(--text)) !important;
-  font-weight: 500;
-  &:hover {
-    text-decoration: underline;
-  }
 }
 /* Files are list rows marked by their type's icon and colour; tasks carry a
    state bar, announcements read as quotes, tables are hairline grids. */
@@ -302,9 +255,6 @@
       opacity: 0;
     }
   }
-}
-.lmsRefresh[aria-pressed="true"] {
-  background: var(--accent-soft);
 }
 .lmsWorkspace {
   /* The available course workspace can be narrow even in a wide app window. */

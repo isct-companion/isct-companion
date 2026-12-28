@@ -1,5 +1,7 @@
+import { openExternalUrl } from "../../platform/external-url";
 import { errorText } from "../../lib/error-text";
-import { EmptyState, Tooltip } from "../../components/ui";
+import { EmptyState, Group } from "@mantine/core";
+import { IconButton } from "../../components/ui";
 import { Globe } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { schoolWebExit } from "../../platform/school-web-exit";
@@ -90,7 +92,7 @@ export function OfficialLmsView({
             <span>{shown.hostname}</span>
             {shown.pathname !== "/" && <small>{shown.pathname}</small>}
           </div>
-          <div className="lmsFileActions">
+          <Group variant="tools">
             {available && (
               <SchoolWebAccountCard
                 site="science-lms"
@@ -107,19 +109,17 @@ export function OfficialLmsView({
                   forward: <LmsIcon name="back" size={15} />,
                   reload: <LmsIcon name="refresh" size={15} />,
                 }}
-                className={{ back: "", forward: "lmsWebForward", reload: "" }}
                 onError={failed}
               />
             )}
-            <Tooltip label={t("common.openInBrowser")}>
-              <ExternalLink
-                href={location}
-                aria-label={t("common.openInBrowser")}
-              >
-                <LmsIcon name="external" size={15} />
-              </ExternalLink>
-            </Tooltip>
-          </div>
+            <IconButton
+              variant="tool"
+              label={t("common.openInBrowser")}
+              onClick={() => void openExternalUrl(location).catch(failed)}
+            >
+              <LmsIcon name="external" size={15} />
+            </IconButton>
+          </Group>
         </div>
       </ReaderTools>
       {available && visible && (
@@ -133,15 +133,13 @@ export function OfficialLmsView({
       <div className="lmsOfficialHost" ref={host}>
         {!available ? (
           <EmptyState
-            icon={Globe}
-            action={
-              <ExternalLink href={url}>
-                {t("lms.openLMSInBrowser")}
-                <ExternalCue />
-              </ExternalLink>
-            }
+            icon={<Globe />}
+            description={t("lms.theDesktopAppOpensThe")}
           >
-            {t("lms.theDesktopAppOpensThe")}
+            <ExternalLink href={url}>
+              {t("lms.openLMSInBrowser")}
+              <ExternalCue />
+            </ExternalLink>
           </EmptyState>
         ) : (
           <>

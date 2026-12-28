@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
-import { Tooltip } from "../../components/ui";
+import { ActionIcon, Tooltip, UnstyledButton } from "@mantine/core";
+import { Disclosure } from "../../components/ui";
 import { t } from "../../i18n";
 import { extension, fileFamily } from "../../lib/file-types";
 import type { LessonItem, LocalFile } from "../../generated/persistence";
@@ -65,8 +66,7 @@ function MaterialRow({
       />
     );
   return (
-    <button
-      type="button"
+    <UnstyledButton
       className={`lmsItemRow${selected ? " selected" : ""}`}
       onClick={(event) => openMaterial(m, event.currentTarget)}
     >
@@ -80,7 +80,7 @@ function MaterialRow({
         <small>{ext ? ext.toUpperCase() : (m.module ?? t("lms.file"))}</small>
       </span>
       <LmsIcon name="chevron" className="lmsRowAction" />
-    </button>
+    </UnstyledButton>
   );
 }
 
@@ -97,8 +97,7 @@ function SectionNotes({
     (note) => note.section === `section-${section.id}`,
   );
   const row = (note: LocalFile) => (
-    <button
-      type="button"
+    <UnstyledButton
       className="lmsItemRow"
       key={note.id}
       onClick={() =>
@@ -117,18 +116,18 @@ function SectionNotes({
         <b>{note.name.trim() || `${section.title} · ${t("lms.note")}`}</b>
       </span>
       <LmsIcon name="chevron" className="lmsRowAction" />
-    </button>
+    </UnstyledButton>
   );
   return (
     <>
       {sectionNotes[0] && row(sectionNotes[0])}
       {sectionNotes.length > 1 && (
-        <details className="lmsPreviousNotes">
-          <summary>
-            {t("lms.previousNotes")} · {sectionNotes.length - 1}
-          </summary>
+        <Disclosure
+          className="lmsPreviousNotes"
+          label={`${t("lms.previousNotes")} · ${sectionNotes.length - 1}`}
+        >
           {sectionNotes.slice(1).map(row)}
-        </details>
+        </Disclosure>
       )}
     </>
   );
@@ -202,8 +201,7 @@ export function LmsSection({
     >
       <div className="lmsSectionHeading">
         <h3>
-          <button
-            type="button"
+          <UnstyledButton
             aria-expanded={isOpen}
             aria-controls={`lms-panel-${section.id}`}
             onClick={() => (paged ? undefined : toggle())}
@@ -220,18 +218,17 @@ export function LmsSection({
               <span>{section.title}</span>
             )}
             {items.length > 0 && <small>{items.length}</small>}
-          </button>
+          </UnstyledButton>
         </h3>
         <Tooltip label={t("lms.newNote")}>
-          <button
-            type="button"
+          <ActionIcon
             className="lmsAddNote"
             disabled={notes.creatingNote}
             aria-label={`${t("lms.newNote")} · ${section.title}`}
             onClick={() => void notes.newNote(section)}
           >
             <LmsIcon name="plus" />
-          </button>
+          </ActionIcon>
         </Tooltip>
       </div>
       {isOpen && (

@@ -5,11 +5,11 @@ import { BookOpen, ListChecks } from "lucide-react";
 import { DueChip } from "../../components/DueChip";
 import {
   EmptyState,
-  SearchInput,
   SegmentedControl,
-  Skeleton,
   Tooltip,
-} from "../../components/ui";
+  UnstyledButton,
+} from "@mantine/core";
+import { SearchInput, Skeleton } from "../../components/ui";
 import "./lectures.scss";
 import {
   ResizableWorkspace,
@@ -327,8 +327,7 @@ function LectureDeskBody({
                   className={`lectureRow${entry?.courseId === lecture.id ? " selected" : ""}${meeting?.inClass ? " now" : ""}`}
                   style={{ "--course": lecture.color } as React.CSSProperties}
                 >
-                  <button
-                    type="button"
+                  <UnstyledButton
                     className="lectureRowMain"
                     aria-current={
                       entry?.courseId === lecture.id ? "true" : undefined
@@ -345,7 +344,7 @@ function LectureDeskBody({
                         .filter(Boolean)
                         .join(" · ")}
                     </small>
-                  </button>
+                  </UnstyledButton>
                   {due && workId && (
                     <Tooltip
                       label={
@@ -353,26 +352,27 @@ function LectureDeskBody({
                           ?.title ?? t("common.assignments")
                       }
                     >
-                      <button
-                        type="button"
+                      <UnstyledButton
                         className="lectureRowDue"
                         onClick={() => choose(lecture.id, workId)}
                       >
                         <DueChip due={due} locale={data.settings.locale} />
-                      </button>
+                      </UnstyledButton>
                     </Tooltip>
                   )}
                 </div>
               );
             })}
           {mode === "lectures" && !listLoading && !shown.length && (
-            <EmptyState compact icon={BookOpen}>
-              {t(
+            <EmptyState
+              size="sm"
+              icon={<BookOpen />}
+              description={t(
                 courses.length
                   ? "lectures.noMatchingLectures"
                   : "lectures.noLecturesOnThisQuarters",
               )}
-            </EmptyState>
+            />
           )}
         </nav>
         <div className="lectureContent">
@@ -382,14 +382,16 @@ function LectureDeskBody({
             )}
             {/* The list says when there is nothing to choose. */}
             {!entry && mode === "lectures" && shown.length > 0 && (
-              <EmptyState icon={BookOpen}>
-                {t("common.chooseACourse")}
-              </EmptyState>
+              <EmptyState
+                icon={<BookOpen />}
+                description={t("common.chooseACourse")}
+              />
             )}
             {!entry && mode === "assignments" && hasAssignments && (
-              <EmptyState icon={ListChecks}>
-                {t("lectures.chooseAnAssignment")}
-              </EmptyState>
+              <EmptyState
+                icon={<ListChecks />}
+                description={t("lectures.chooseAnAssignment")}
+              />
             )}
             {retained.map((item) => (
               <div

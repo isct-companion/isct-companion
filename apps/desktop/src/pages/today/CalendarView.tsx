@@ -1,8 +1,15 @@
 import { CalendarDays, ChevronLeft, ChevronRight, MapPin } from "lucide-react";
 import { TitleRow } from "../../components/TitleRow";
 import { useState, type CSSProperties, type ReactNode } from "react";
-import { ErrorBanner, Paper, Popover, Skeleton } from "../../components/ui";
-import { UiButton } from "../../components/ui";
+import {
+  Paper,
+  Popover,
+  Group,
+  Button,
+  Tooltip,
+  UnstyledButton,
+} from "@mantine/core";
+import { ErrorBanner, Skeleton, IconButton } from "../../components/ui";
 import {
   CLOCK,
   WeekTimetable,
@@ -179,49 +186,54 @@ export function CalendarView({
             opened={picking}
             onChange={setPicking}
             position="bottom-start"
+            withRoles={false}
           >
-            <Popover.Anchor>
-              <div className="toolPill">
-                <UiButton
-                  aria-label={t("today.previousWeek")}
+            <Popover.Target>
+              <Group variant="tools">
+                <IconButton
+                  variant="tool"
+                  label={t("today.previousWeek")}
                   onClick={() => step(addCivilDays(date, -7), -1)}
                 >
-                  <ChevronLeft size={14} strokeWidth={1.75} aria-hidden />
-                </UiButton>
+                  <ChevronLeft aria-hidden />
+                </IconButton>
                 {/* The week shown is also where another date is picked. */}
-                <span className="calendarPick">
-                  <Popover.Target>
-                    <UiButton
-                      className="calendarRange"
-                      title={t("today.goToDate")}
-                    >
+                <Tooltip label={t("today.goToDate")}>
+                  <Button
+                    variant="tool"
+                    color="ink"
+                    leftSection={
                       <CalendarDays size={14} strokeWidth={1.75} aria-hidden />
-                      {formatDay(visibleFrom, data.settings.locale)} –{" "}
-                      {formatDay(visibleTo, data.settings.locale)}
-                    </UiButton>
-                  </Popover.Target>
-                </span>
-                <UiButton
-                  aria-label={t("today.nextWeek")}
+                    }
+                    aria-haspopup="dialog"
+                    aria-expanded={picking}
+                    onClick={() => setPicking(!picking)}
+                  >
+                    {formatDay(visibleFrom, data.settings.locale)} –{" "}
+                    {formatDay(visibleTo, data.settings.locale)}
+                  </Button>
+                </Tooltip>
+                <IconButton
+                  variant="tool"
+                  label={t("today.nextWeek")}
                   onClick={() => step(addCivilDays(date, 7), 1)}
                 >
-                  <ChevronRight size={14} strokeWidth={1.75} aria-hidden />
-                </UiButton>
+                  <ChevronRight aria-hidden />
+                </IconButton>
                 {from !== addCivilDays(today, 1 - civilWeekday(today)) && (
-                  <span className="calendarBack">
-                    <UiButton
-                      className="calendarRange"
-                      onClick={() =>
-                        step(undefined, Math.sign(today.localeCompare(date)))
-                      }
-                    >
-                      {t("today.backToThisWeek")}
-                    </UiButton>
-                  </span>
+                  <Button
+                    variant="tool"
+                    color="accent"
+                    onClick={() =>
+                      step(undefined, Math.sign(today.localeCompare(date)))
+                    }
+                  >
+                    {t("today.backToThisWeek")}
+                  </Button>
                 )}
-              </div>
-            </Popover.Anchor>
-            <Popover.Dropdown aria-label={t("today.goToDate")}>
+              </Group>
+            </Popover.Target>
+            <Popover.Dropdown role="dialog" aria-label={t("today.goToDate")}>
               <MonthCalendar
                 from={visibleFrom}
                 to={visibleTo}
@@ -262,7 +274,7 @@ export function CalendarView({
                           ? dueByDay.get(column.date)
                           : undefined
                         )?.map((item) => (
-                          <UiButton
+                          <UnstyledButton
                             key={item.id}
                             className={
                               item.late ? "ttDueItem late" : "ttDueItem"
@@ -273,7 +285,7 @@ export function CalendarView({
                           >
                             <time>{item.time}</time>
                             <span>{item.title}</span>
-                          </UiButton>
+                          </UnstyledButton>
                         )),
                     }
                   : undefined

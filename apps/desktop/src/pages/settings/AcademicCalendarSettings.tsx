@@ -26,7 +26,14 @@ import {
   type CalendarOrigin,
 } from "../../platform/core-query";
 import type { WorkspaceIntent } from "../../lib/workspace-intents";
-import { UiButton, UiInput, UiSelect, EmptyState } from "../../components/ui";
+import {
+  Button,
+  EmptyState,
+  Select,
+  TextInput,
+  UnstyledButton,
+  Paper,
+} from "@mantine/core";
 import { SettingsGroup, SettingsHeader, Status } from "../../components/forms";
 import { QuarterSettings } from "./QuarterSettings";
 import { useSubscriptionViews } from "./subscription-status";
@@ -127,11 +134,11 @@ export function AcademicCalendarSettings({
   const busy = state.kind === "checking";
   const checkNow = () => refresh({ kind: "references" });
   const checkButton = refreshReferences && year === followedYear && (
-    <UiButton className="textButton" disabled={busy} onClick={checkNow}>
+    <Button variant="subtle" disabled={busy} onClick={checkNow}>
       {busy
         ? t("settings.academicCalendar.checking")
         : t("settings.academicCalendar.checkNow")}
-    </UiButton>
+    </Button>
   );
   // Only problems are worth a line; a healthy official calendar says nothing.
   const status =
@@ -236,10 +243,15 @@ export function AcademicCalendarSettings({
     ? view.days.find((day) => day.exception?.id === editing.row?.id)
     : undefined;
   const editor = editing && !readOnly && (
-    <form className="calendarEditor" onSubmit={save}>
+    <Paper
+      component="form"
+      withBorder
+      className="calendarEditor"
+      onSubmit={save}
+    >
       <label>
         {t("common.date")}
-        <UiInput
+        <TextInput
           required
           type="date"
           disabled={editing.fixedDate}
@@ -254,7 +266,7 @@ export function AcademicCalendarSettings({
       </label>
       <label>
         {t("settings.academicCalendar.whatHappens")}
-        <UiSelect
+        <Select
           value={editing.draft.type}
           onChange={(value) => {
             const type = value as Draft["type"];
@@ -286,8 +298,8 @@ export function AcademicCalendarSettings({
       {editing.draft.type === "replacement" && (
         <label>
           {t("settings.academicCalendar.useTheTimetableOf")}
-          <UiSelect
-            value={editing.draft.replacementDay}
+          <Select
+            value={String(editing.draft.replacementDay ?? "")}
             onChange={(value) =>
               setEditing({
                 ...editing,
@@ -306,7 +318,7 @@ export function AcademicCalendarSettings({
       )}
       <label className="wide">
         {t("settings.academicCalendar.name")}
-        <UiInput
+        <TextInput
           required
           value={editing.draft.label}
           placeholder={t("settings.academicCalendar.exampleName")}
@@ -320,9 +332,8 @@ export function AcademicCalendarSettings({
       </label>
       <div className="actions end wide">
         {editing.row && editingException && (
-          <UiButton
-            className="textButton"
-            type="button"
+          <Button
+            variant="subtle"
             onClick={() =>
               void remove(editing.row!, editingException.origin === "changed")
             }
@@ -330,20 +341,14 @@ export function AcademicCalendarSettings({
             {editingException.origin === "changed"
               ? t("settings.academicCalendar.useOfficial")
               : t("common.delete")}
-          </UiButton>
+          </Button>
         )}
-        <UiButton
-          className="button"
-          type="button"
-          onClick={() => setEditing(null)}
-        >
+        <Button variant="light" onClick={() => setEditing(null)}>
           {t("common.cancel")}
-        </UiButton>
-        <UiButton className="button primary" type="submit">
-          {t("common.save")}
-        </UiButton>
+        </Button>
+        <Button type="submit">{t("common.save")}</Button>
       </div>
-    </form>
+    </Paper>
   );
 
   const today = tokyoDate(new Date(now));
@@ -362,9 +367,9 @@ export function AcademicCalendarSettings({
         title="settings.academicCalendar.academicCalendar"
         actions={
           years.length > 1 && (
-            <UiSelect
+            <Select
               aria-label={t("common.academicYear")}
-              value={year}
+              value={String(year)}
               onChange={(value) => {
                 setYear(Number(value));
                 setEditing(null);
@@ -398,31 +403,34 @@ export function AcademicCalendarSettings({
       >
         {!readOnly && (
           <div className="actions calendarAdd">
-            <UiButton
-              className="textButton"
+            <Button
+              variant="subtle"
               disabled={editing !== null && !editing.row && !editing.fixedDate}
               onClick={() => setEditing({ draft: { ...blank } })}
             >
               ＋ {t("settings.academicCalendar.addADay")}
-            </UiButton>
+            </Button>
           </div>
         )}
         {editing !== null && !editing.row && !editing.fixedDate && editor}
         <div data-setting="days" className="calendarDays">
           {view.days.length === 0 && (
-            <EmptyState compact icon={CalendarDays}>
-              {t("settings.academicCalendar.noHolidaysOrMakeUp")}
-            </EmptyState>
+            <EmptyState
+              size="sm"
+              icon={<CalendarDays />}
+              description={t("settings.academicCalendar.noHolidaysOrMakeUp")}
+            />
           )}
           {past.length > 0 && (
-            <UiButton
-              className="textButton calendarPast"
+            <Button
+              variant="subtle"
+              className="calendarPast"
               onClick={() => setShowPast((value) => !value)}
             >
               {showPast
                 ? t("settings.academicCalendar.hidePastDays")
                 : t("settings.academicCalendar.showPastDays")}
-            </UiButton>
+            </Button>
           )}
           {days.map((day) => {
             const open = editingKey(day);
@@ -454,14 +462,13 @@ export function AcademicCalendarSettings({
                 {readOnly ? (
                   <div className="calendarDay">{content}</div>
                 ) : (
-                  <button
-                    type="button"
+                  <UnstyledButton
                     className={`calendarDay${open ? " open" : ""}`}
                     aria-expanded={open}
                     onClick={() => (open ? setEditing(null) : beginEdit(day))}
                   >
                     {content}
-                  </button>
+                  </UnstyledButton>
                 )}
                 {open && editor}
               </Fragment>
@@ -472,9 +479,13 @@ export function AcademicCalendarSettings({
       <SettingsGroup title="today.importantDates">
         <div data-setting="important-dates" className="calendarDays">
           {view.importantDates.length === 0 ? (
-            <EmptyState compact icon={CalendarDays}>
-              {t("settings.academicCalendar.noImportantDatesForThis")}
-            </EmptyState>
+            <EmptyState
+              size="sm"
+              icon={<CalendarDays />}
+              description={t(
+                "settings.academicCalendar.noImportantDatesForThis",
+              )}
+            />
           ) : (
             view.importantDates.map((row) => (
               <div className="calendarDay" key={row.id}>

@@ -7,18 +7,19 @@ import {
   signInReason,
   signInText,
 } from "../../lib/sync-text";
-import { Camera, ImageUp, Undo2 } from "lucide-react";
+import { Camera, Eye, EyeOff, ImageUp, Undo2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import {
-  Badge,
+  ActionIcon,
   Button,
   FileButton,
   Group,
-  RevealButton,
+  Badge,
   Text,
   TextInput,
   Tooltip,
-} from "../../components/ui";
+} from "@mantine/core";
+import { type BadgeColor, IconButton } from "../../components/ui";
 import {
   SavedPasswordInput,
   SecretCopyButton,
@@ -26,7 +27,6 @@ import {
 } from "../../components/saved-secret";
 import { OtpSetupInput } from "../../components/OtpSetupInput";
 import { MatrixCamera } from "../../components/MatrixCamera";
-import { UiInput } from "../../components/ui";
 import { useHoldAutomaticDialogs } from "../../components/ui/modal-state";
 import { confirmAction } from "../../components/confirm";
 import i18n, { t, type MessageKey } from "../../i18n";
@@ -89,13 +89,13 @@ const CONFIDENCE_NOTE = {
   low: "settings.schoolAccounts.confidenceLow",
 } satisfies Record<MatrixConfidence, MessageKey>;
 
-const SESSION_BADGE: Record<SchoolSessionState, string> = {
-  "not-configured": "gray",
-  normal: "green",
-  "signing-in": "campus",
-  refused: "red",
-  "needs-web": "yellow",
-  unavailable: "orange",
+const SESSION_TONE: Record<SchoolSessionState, BadgeColor> = {
+  "not-configured": "muted",
+  normal: "ok",
+  "signing-in": "accent",
+  refused: "danger",
+  "needs-web": "warn",
+  unavailable: "warn",
 };
 
 const portal: Record<SchoolAuthProfile, SchoolSite> = {
@@ -103,13 +103,13 @@ const portal: Record<SchoolAuthProfile, SchoolSite> = {
   "tokyo-tech": "tokyo-portal",
 };
 
-const OUTCOME_COLOR: Record<SchoolConnectOutcome["kind"], string> = {
-  connected: "green",
-  refused: "red",
-  "needs-web": "yellow",
-  unreachable: "orange",
-  "not-saved": "red",
-  stopped: "dimmed",
+const OUTCOME_COLOR: Record<SchoolConnectOutcome["kind"], BadgeColor> = {
+  connected: "ok",
+  refused: "danger",
+  "needs-web": "warn",
+  unreachable: "warn",
+  "not-saved": "danger",
+  stopped: "muted",
 };
 
 /** What the form says about its last Connect. Only `connected` saved the
@@ -169,7 +169,6 @@ function MatrixEditor({
     scanState.current(cameraOpen || recognizing);
     return () => scanState.current(false);
   }, [cameraOpen, recognizing]);
-  const resetScanInput = useRef<(() => void) | null>(null);
   const [scanProgress, setScanProgress] = useState(0);
   const [confidence, setConfidence] = useState<
     Array<MatrixConfidence | undefined>
@@ -230,7 +229,6 @@ function MatrixEditor({
     } catch (error) {
       appNotify.error(error);
     } finally {
-      resetScanInput.current?.();
       setRecognizing(false);
       onScanState(false);
     }
@@ -242,14 +240,21 @@ function MatrixEditor({
         <span>{masked ? 70 : value.filter(Boolean).length}/70</span>
         {saved && (
           <div className="matrixSaved">
-            <RevealButton
-              shown={saved.value !== null}
+            <IconButton
+              size="sm"
               label={t(saved.value === null ? "common.show" : "common.hide")}
+              aria-pressed={saved.value !== null}
               disabled={saved.busy || recognizing || disabled || cameraOpen}
-              onToggle={() =>
+              onClick={() =>
                 saved.value === null ? void saved.show() : saved.hide()
               }
-            />
+            >
+              {saved.value === null ? (
+                <Eye size={16} strokeWidth={1.75} aria-hidden />
+              ) : (
+                <EyeOff size={16} strokeWidth={1.75} aria-hidden />
+              )}
+            </IconButton>
             <SecretCopyButton
               copied={saved.copied}
               disabled={saved.busy || recognizing || disabled || cameraOpen}
@@ -260,16 +265,13 @@ function MatrixEditor({
         {/* Where the saved card's eye was, so starting a new one moves nothing. */}
         {onKeepSaved && (
           <Tooltip label={t("settings.schoolAccounts.keepSavedMatrix")}>
-            <Button
-              variant="subtle"
-              color="gray"
-              className="uiInputAction"
+            <ActionIcon
               aria-label={t("settings.schoolAccounts.keepSavedMatrix")}
               disabled={recognizing || disabled || cameraOpen}
               onClick={onKeepSaved}
             >
               <Undo2 size={16} strokeWidth={1.75} aria-hidden />
-            </Button>
+            </ActionIcon>
           </Tooltip>
         )}
         {masked && (
@@ -286,7 +288,7 @@ function MatrixEditor({
         {open && (
           <div className="matrixSources">
             <Button
-              variant="default"
+              variant="light"
               size="xs"
               leftSection={<Camera size={14} strokeWidth={1.75} aria-hidden />}
               disabled={recognizing || disabled || cameraOpen}
@@ -298,7 +300,6 @@ function MatrixEditor({
               {t("settings.schoolAccounts.scanWithCamera")}
             </Button>
             <FileButton
-              resetRef={resetScanInput}
               disabled={recognizing || disabled || cameraOpen}
               onChange={(file) => void recognize(file ?? undefined)}
               accept="image/png,image/jpeg,image/webp,.heic,.heif"
@@ -308,7 +309,7 @@ function MatrixEditor({
                 // instead of giving way to the Button's pending spinner.
                 <Button
                   {...props}
-                  variant="default"
+                  variant="light"
                   size="xs"
                   leftSection={
                     <ImageUp size={14} strokeWidth={1.75} aria-hidden />
@@ -377,7 +378,7 @@ function MatrixEditor({
               {Array.from({ length: MATRIX_COLUMNS }, (_, column) => {
                 const index = row * MATRIX_COLUMNS + column;
                 return (
-                  <UiInput
+                  <TextInput
                     key={column}
                     ref={(element) => {
                       inputs.current[index] = element;
@@ -657,7 +658,7 @@ function Account({
         {session && (
           <Badge
             color={
-              session.signOutPending ? "orange" : SESSION_BADGE[session.state]
+              session.signOutPending ? "warn" : SESSION_TONE[session.state]
             }
             title={session.problem?.message}
           >
@@ -694,7 +695,7 @@ function Account({
           <Button
             variant="subtle"
             size="compact-xs"
-            color="red"
+            color="danger"
             disabled={busy || scanning}
             onClick={() => void forget(false)}
           >
@@ -703,22 +704,22 @@ function Account({
         </div>
       )}
       {session?.state === "refused" && (
-        <Text size="xs" c="dimmed" className="schoolRetryHint">
+        <Text size="xs" c="muted" className="schoolRetryHint">
           {t("schoolSession.retry.otherDevice")}
         </Text>
       )}
       {error && (
-        <Text c="red" size="sm" role="alert">
+        <Text c="danger" size="sm" role="alert">
           {error}
         </Text>
       )}
       {summary.availability === "missing" && (
-        <Text c="red" size="sm">
+        <Text c="danger" size="sm">
           {t("settings.schoolAccounts.savedCredentialsAreMissingFrom")}
         </Text>
       )}
       {summary.availability === "access-denied" && (
-        <Text c="orange" size="sm">
+        <Text c="warn" size="sm">
           {t("settings.schoolAccounts.theSystemCredentialVaultIs")}
         </Text>
       )}
@@ -794,7 +795,7 @@ function Account({
           {(summary.saved || summary.hasOtp) && !session?.signOutPending && (
             <Button
               variant="subtle"
-              color="red"
+              color="danger"
               disabled={busy || scanning}
               onClick={() => void forget()}
             >

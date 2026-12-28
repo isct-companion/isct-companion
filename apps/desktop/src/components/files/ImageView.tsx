@@ -16,6 +16,8 @@ import {
   visibleCentre,
   type ZoomAnchor,
 } from "./zoom-anchor";
+import { Group, Button, Tooltip } from "@mantine/core";
+import { IconButton } from "../ui";
 
 const MIN = 0.25;
 const MAX = 8;
@@ -179,33 +181,29 @@ export function ImageView({
       {/* In a reader the zoom joins its tools in the title row; alone it
           floats over the picture's corner. */}
       <ReaderTools>
-        <div className="lmsImageZoom">
-          <button
-            type="button"
-            aria-label={t("common.zoomOut")}
-            title={t("common.zoomOut")}
+        <Group variant="tools" className="lmsImageZoom">
+          <IconButton
+            variant="tool"
+            label={t("common.zoomOut")}
             disabled={zoom <= MIN}
             onClick={() => zoomAt(zoomRef.current / 1.25)}
           >
-            <Minus size={14} aria-hidden />
-          </button>
-          <button
-            type="button"
-            title={t("lms.fitWidth")}
-            onClick={() => zoomAt(1)}
-          >
-            {Math.round(zoom * 100)}%
-          </button>
-          <button
-            type="button"
-            aria-label={t("common.zoomIn")}
-            title={t("common.zoomIn")}
+            <Minus aria-hidden />
+          </IconButton>
+          <Tooltip label={t("lms.fitWidth")}>
+            <Button variant="tool" color="muted" onClick={() => zoomAt(1)}>
+              {Math.round(zoom * 100)}%
+            </Button>
+          </Tooltip>
+          <IconButton
+            variant="tool"
+            label={t("common.zoomIn")}
             disabled={zoom >= MAX}
             onClick={() => zoomAt(zoomRef.current * 1.25)}
           >
-            <Plus size={14} aria-hidden />
-          </button>
-        </div>
+            <Plus aria-hidden />
+          </IconButton>
+        </Group>
       </ReaderTools>
     </div>
   );

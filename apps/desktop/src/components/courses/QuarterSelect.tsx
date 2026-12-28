@@ -1,5 +1,5 @@
 import { t } from "../../i18n";
-import { UiSelect } from "../ui";
+import { Select } from "@mantine/core";
 import "./quarter-select.scss";
 
 /** A list's quarter, grouped by year; `all` adds every quarter together. */
@@ -15,11 +15,13 @@ export function QuarterSelect({
   onChange: (value: string) => void;
 }) {
   return (
-    <UiSelect
+    <Select
       className="lectureTerm"
+      variant="unstyled"
+      fw={600}
       aria-label={t("common.quarter")}
       value={value}
-      onChange={onChange}
+      onChange={(value) => value !== null && onChange(value)}
       data={[
         ...(all ? [{ value: "all", label: t("lectures.allQuarters") }] : []),
         ...[...new Set(terms.map((item) => item.slice(0, 4)))].map((year) => ({

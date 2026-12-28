@@ -11,7 +11,7 @@ import type {
 } from "../../platform/desktop-bridge";
 import { useToolStatus } from "../../platform/use-tool-status";
 import { errorText } from "../../lib/error-text";
-import { EmptyState, UiButton } from "../../components/ui";
+import { Button, EmptyState, Paper } from "@mantine/core";
 import {
   MoreOptions,
   Row,
@@ -117,35 +117,33 @@ export function AgentSettings({
                 <p className="groupDescription">
                   {t("settings.agent.otherAssistantsHint")}
                 </p>
-                <div className="commandLine">
+                <Paper withBorder radius="sm" className="commandLine">
                   <code>{connection.url}</code>
-                  <UiButton
-                    className="button small"
-                    onClick={() => copy(connection.url)}
-                  >
+                  <Button variant="light" onClick={() => copy(connection.url)}>
                     {t("settings.agent.copyURL")}
-                  </UiButton>
-                </div>
+                  </Button>
+                </Paper>
                 <Row title="settings.agent.accessToken">
-                  <UiButton
-                    className="button small"
+                  <Button
+                    variant="light"
                     onClick={() => copy(connection.token)}
                   >
                     {t("settings.agent.copyToken")}
-                  </UiButton>
+                  </Button>
                 </Row>
               </MoreOptions>
             </>
           ) : (
             <EmptyState
-              compact
-              icon={connection?.state === "failed" ? ServerOff : Server}
+              size="sm"
+              icon={connection?.state === "failed" ? <ServerOff /> : <Server />}
               role={connection?.state === "failed" ? "alert" : "status"}
-            >
-              {connection?.state === "failed"
-                ? `${t("settings.agent.mcpServerIsUnavailable")} ${failureText(connection.failure)}`
-                : t("common.loading")}
-            </EmptyState>
+              description={
+                connection?.state === "failed"
+                  ? `${t("settings.agent.mcpServerIsUnavailable")} ${failureText(connection.failure)}`
+                  : t("common.loading")
+              }
+            />
           )}
         </SettingsGroup>
       )}
@@ -186,9 +184,14 @@ function AssistantList({ notify }: { notify: (message: string) => void }) {
   };
   if (!status?.length)
     return (
-      <EmptyState compact icon={Server} role="status">
-        {checking ? t("common.loading") : t("settings.agent.noneFound")}
-      </EmptyState>
+      <EmptyState
+        size="sm"
+        icon={<Server />}
+        role="status"
+        description={
+          checking ? t("common.loading") : t("settings.agent.noneFound")
+        }
+      />
     );
   return status.map(({ client, installed, removable }) => {
     const fixed = installed && !removable;
@@ -204,13 +207,13 @@ function AssistantList({ notify }: { notify: (message: string) => void }) {
         }
       >
         {!fixed && (
-          <UiButton
-            className="button small"
+          <Button
+            variant="light"
             disabled={busy}
             onClick={() => void change(client, !installed)}
           >
             {installed ? t("common.remove") : t("settings.agent.install")}
-          </UiButton>
+          </Button>
         )}
       </Row>
     );

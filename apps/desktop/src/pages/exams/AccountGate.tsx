@@ -1,5 +1,5 @@
 import { BookOpen, FileText } from "lucide-react";
-import { Button, EmptyState } from "../../components/ui";
+import { Button, EmptyState } from "@mantine/core";
 import { ExternalLink } from "../../components/ExternalLink";
 import { desktopBridge } from "../../platform/native";
 import { notify } from "../../components/notifications/notify";
@@ -23,76 +23,76 @@ export function AccountGate({
 }) {
   if (account.status === "unsupported")
     return (
-      <EmptyState compact role="alert">
-        {t("error.exam-share-unsupported")}
-      </EmptyState>
+      <EmptyState
+        size="sm"
+        role="alert"
+        description={t("error.exam-share-unsupported")}
+      />
     );
   if (account.status === "needsConsent")
     return (
       <EmptyState
-        compact
-        icon={FileText}
-        action={
-          <div className="examGateActions">
-            {site && (
-              <span>
-                <ExternalLink href={site.terms}>
-                  {t("examShare.terms")}
-                </ExternalLink>
-                {" · "}
-                <ExternalLink href={site.privacy}>
-                  {t("examShare.privacy")}
-                </ExternalLink>
-              </span>
-            )}
-            <Button
-              loading={pending === "acceptTerms"}
-              disabled={!!pending}
-              onClick={() => run("acceptTerms")}
-            >
-              {t("examShare.accept")}
-            </Button>
-            <Button
-              variant="subtle"
-              loading={pending === "decline"}
-              disabled={!!pending}
-              onClick={() => run("decline")}
-            >
-              {t("examShare.decline")}
-            </Button>
-          </div>
-        }
+        size="sm"
+        icon={<FileText />}
+        description={t("examShare.consentHint")}
       >
-        {t("examShare.consentHint")}
+        <div className="examGateActions">
+          {site && (
+            <span>
+              <ExternalLink href={site.terms}>
+                {t("examShare.terms")}
+              </ExternalLink>
+              {" · "}
+              <ExternalLink href={site.privacy}>
+                {t("examShare.privacy")}
+              </ExternalLink>
+            </span>
+          )}
+          <Button
+            loading={pending === "acceptTerms"}
+            disabled={!!pending}
+            onClick={() => run("acceptTerms")}
+          >
+            {t("examShare.accept")}
+          </Button>
+          <Button
+            variant="subtle"
+            loading={pending === "decline"}
+            disabled={!!pending}
+            onClick={() => run("decline")}
+          >
+            {t("examShare.decline")}
+          </Button>
+        </div>
       </EmptyState>
     );
   // Only signing in shows here: a refusal that just ended is not one.
   const connecting = pending === "connect";
   return (
     <EmptyState
-      compact
-      icon={BookOpen}
-      action={
-        <div className="examGateActions">
-          <Button loading={connecting} onClick={() => run("connect")}>
-            {t("examShare.connect")}
-          </Button>
-          {connecting && (
-            <Button
-              variant="subtle"
-              onClick={() =>
-                void desktopBridge
-                  ?.examShare?.({ kind: "cancelConnect" })
-                  .catch((failure) => notify.error(failure))
-              }
-            >
-              {t("common.cancel")}
-            </Button>
-          )}
-        </div>
-      }
+      size="sm"
+      icon={<BookOpen />}
+      description={t(
+        connecting ? "examShare.connectingHint" : "examShare.connectHint",
+      )}
     >
-      {t(connecting ? "examShare.connectingHint" : "examShare.connectHint")}
+      <div className="examGateActions">
+        <Button loading={connecting} onClick={() => run("connect")}>
+          {t("examShare.connect")}
+        </Button>
+        {connecting && (
+          <Button
+            variant="subtle"
+            onClick={() =>
+              void desktopBridge
+                ?.examShare?.({ kind: "cancelConnect" })
+                .catch((failure) => notify.error(failure))
+            }
+          >
+            {t("common.cancel")}
+          </Button>
+        )}
+      </div>
     </EmptyState>
   );
 }

@@ -28,6 +28,7 @@ import {
   SCHEDULE_READS,
   applySettings,
   required,
+  segmentByText,
   shellQueries,
   mountHook,
   syncSnapshot,
@@ -256,24 +257,25 @@ describe("shell navigation", () => {
       { route: paths.settings("appearance") },
     );
     const { host } = app;
-    const disclosure = await find<HTMLDetailsElement>(
-      host,
-      ".settingsPane details",
-    );
-    disclosure.open = true;
+    const more = () =>
+      host.querySelector<HTMLElement>(".settingsPane .moreOptions button");
+    await click(await required(more, "the folded options"));
+    const disclosure = more();
     const pane = await find<HTMLElement>(host, ".settingsPane");
     pane.scrollTop = 164;
     const textSize = await find<HTMLInputElement>(
       host,
-      'button[data-value="large"]',
+      'input[type="radio"][value="large"]',
     );
 
     await app.go(paths.home());
     await app.go(paths.settings("appearance"));
 
-    expect(host.querySelector('button[data-value="large"]')).toBe(textSize);
-    expect(host.querySelector(".settingsPane details")).toBe(disclosure);
-    expect(disclosure.open).toBe(true);
+    expect(host.querySelector('input[type="radio"][value="large"]')).toBe(
+      textSize,
+    );
+    expect(more()).toBe(disclosure);
+    expect(disclosure?.getAttribute("aria-expanded")).toBe("true");
     expect(pane.scrollTop).toBe(164);
   }, 20_000);
 
@@ -343,7 +345,7 @@ describe("shell navigation", () => {
           }),
         );
       });
-    // Radix unmounts a closed dropdown, so only ancestors say
+    // Mantine unmounts a closed dropdown, so only ancestors say
     // whether the page took it away.
     const hiddenWithPage = (node: Element) => {
       for (let el = node.parentElement; el; el = el.parentElement)
@@ -1318,7 +1320,7 @@ describe("First school connection", () => {
         (candidate) => candidate.textContent === label,
       );
     const sheet = await find<HTMLElement>(document, '[role="dialog"]');
-    await click(button(sheet, "日本語"));
+    await click(segmentByText(sheet, "日本語"));
     await until(() => expect(app!.core.workspace.settings.locale).toBe("ja"));
     // The UI language does not decide the school-content language.
     expect(app.core.workspace.settings.contentLanguage ?? "auto").toBe("auto");

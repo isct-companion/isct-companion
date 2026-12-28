@@ -31,7 +31,7 @@ import { $prose, replaceAll, callCommand } from "@milkdown/kit/utils";
 import "@milkdown/crepe/theme/common/style.css";
 import "@milkdown/crepe/theme/frame.css";
 import "katex/dist/katex.min.css";
-import { Tooltip } from "../ui";
+import { Tooltip, UnstyledButton } from "@mantine/core";
 
 export function MarkdownDocument({
   value,
@@ -206,8 +206,7 @@ export function MarkdownDocument({
           >
             {tools.map(({ label, text, command }) => (
               <Tooltip key={label} label={t(label)}>
-                <button
-                  type="button"
+                <UnstyledButton
                   aria-label={t(label)}
                   disabled={!toolsReady}
                   onMouseDown={(event) => event.preventDefault()}
@@ -221,7 +220,7 @@ export function MarkdownDocument({
                   }}
                 >
                   {text}
-                </button>
+                </UnstyledButton>
               </Tooltip>
             ))}
           </div>

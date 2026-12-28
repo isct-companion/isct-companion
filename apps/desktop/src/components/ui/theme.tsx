@@ -1,0 +1,407 @@
+import {
+  createTheme,
+  defaultVariantColorsResolver,
+  type ActionIconProps,
+  type ButtonProps,
+  type CSSVariablesResolver,
+  type EmptyStateProps,
+  type MantineColorsTuple,
+  type MantineTheme,
+} from "@mantine/core";
+import clsx from "clsx";
+import { ChevronDown, Eye, EyeOff, Inbox, X } from "lucide-react";
+import type { MouseEvent } from "react";
+import { t } from "../../i18n";
+import styles from "./theme.module.scss";
+
+/**
+ * Mantine in the app's own look. Every value is one of the design tokens'
+ * CSS variables (design/tokens), which switch themselves for light, dark,
+ * the background theme and the text size. Mantine therefore runs in one
+ * fixed colour scheme (UiProvider) and never decides a colour itself; its
+ * `gray` scale, which its own rules reach for, is our neutrals.
+ */
+
+/** Mantine wants ten shades a colour; a role has one, and its tints come from
+ * `cssVariablesResolver`. */
+const role = (value: string) =>
+  Array(10).fill(value) as unknown as MantineColorsTuple;
+
+const roles = {
+  accent: { ink: "var(--accent)", soft: "var(--accent-soft)" },
+  /** A quiet way out ("Later", an icon): muted text, no tint. */
+  muted: { ink: "var(--muted)", soft: "var(--surface-3)" },
+  /** Plain text that is a control: a menu row, the week shown. */
+  ink: { ink: "var(--ink)", soft: "var(--surface-3)" },
+  ok: { ink: "var(--ok)", soft: "var(--ok-soft)" },
+  warn: { ink: "var(--warn)", soft: "var(--warn-soft)" },
+  danger: { ink: "var(--danger)", soft: "var(--danger-soft)" },
+};
+type Role = keyof typeof roles;
+/** `course` is the colour the element's own `--course` holds. */
+export type BadgeColor = Role | "course";
+
+const type = (name: string) => `calc(var(--type-${name}-size) * var(--text))`;
+
+const spacing = {
+  "space-1": "var(--space-1)",
+  "space-2": "var(--space-2)",
+  "space-3": "var(--space-3)",
+  "space-4": "var(--space-4)",
+  "space-5": "var(--space-5)",
+  "space-6": "var(--space-6)",
+  "space-7": "var(--space-7)",
+  "space-8": "var(--space-8)",
+  "space-9": "var(--space-9)",
+  "space-10": "var(--space-10)",
+  "space-11": "var(--space-11)",
+};
+
+declare module "@mantine/core" {
+  export interface MantineThemeColorsOverride {
+    colors: Record<BadgeColor | "gray", MantineColorsTuple>;
+  }
+}
+
+const RevealGlyph = ({ reveal }: { reveal: boolean }) => {
+  const Glyph = reveal ? EyeOff : Eye;
+  return <Glyph size={16} strokeWidth={1.75} aria-hidden />;
+};
+
+/** Overlays stand above the page and each other in this order. */
+const layers = { modal: 300, popover: 410, tooltip: 420 };
+
+/** Overlays appear at once: a menu or dialog that fades in is late. */
+const still = { duration: 0 };
+
+/** Variants of our own, for the tools over a pane: `tool` sits in a
+ * `<Group variant="tools">`, `round` stands alone. */
+const drawnAs: Record<string, string> = { tool: "subtle", round: "light" };
+const toolSize: Record<string, string> = {
+  tool: "26px",
+  round: "var(--workspace-control-height)",
+};
+
+/** A course's colour is known only on its element, so it cannot be one of the
+ * root's variables; the design tokens say how much of it a tag takes. */
+const courseColors = (variant: string) => {
+  const mix = (share: string, base: string) =>
+    `color-mix(in srgb, var(--course) var(${share}), var(${base}))`;
+  const ink = mix("--course-tint-ink", "--ink");
+  const solid = variant === "filled";
+  const background = solid
+    ? "var(--course)"
+    : variant === "outline"
+      ? "transparent"
+      : mix("--course-tint-fill", "--surface");
+  return {
+    background,
+    hover: background,
+    color: solid ? "var(--course-on-solid)" : ink,
+    border: `1px solid ${variant === "outline" ? ink : "transparent"}`,
+  };
+};
+
+export const theme = createTheme({
+  // Mantine's rem sizes assume 16px; the root here is the row size, 14px,
+  // times the chosen text size (styles.scss).
+  scale: 16 / 14,
+  primaryColor: "accent",
+  colors: {
+    accent: role(roles.accent.ink),
+    muted: role(roles.muted.ink),
+    ink: role(roles.ink.ink),
+    ok: role(roles.ok.ink),
+    warn: role(roles.warn.ink),
+    danger: role(roles.danger.ink),
+    course: role("var(--course)"),
+    gray: [
+      "var(--surface-2)",
+      "var(--surface-3)",
+      "var(--line)",
+      "var(--surface-3)",
+      "var(--line)",
+      "var(--muted)",
+      "var(--muted)",
+      "var(--muted)",
+      "var(--ink)",
+      "var(--ink)",
+    ],
+  },
+  white: "var(--surface)",
+  black: "var(--ink)",
+  fontFamily: "var(--font-sans)",
+  fontSizes: {
+    xs: type("block"),
+    sm: type("note"),
+    md: type("row"),
+    lg: type("heading"),
+    xl: type("title"),
+  },
+  spacing: {
+    ...spacing,
+    xs: spacing["space-5"],
+    sm: spacing["space-6"],
+    md: spacing["space-8"],
+    lg: spacing["space-9"],
+    xl: spacing["space-11"],
+  },
+  radius: {
+    xs: "var(--radius-chip)",
+    sm: "var(--radius-control)",
+    md: "var(--radius-surface)",
+    lg: "var(--radius-panel)",
+    xl: "999px",
+  },
+  lineHeights: { xs: "1.55", sm: "1.55", md: "1.55", lg: "1.55", xl: "1.55" },
+  defaultRadius: "sm",
+  shadows: {
+    xs: "var(--shadow)",
+    sm: "var(--shadow)",
+    md: "var(--shadow)",
+    lg: "var(--shadow)",
+    xl: "var(--shadow)",
+  },
+  variantColorResolver: (input) => {
+    if (input.color === "course") return courseColors(input.variant);
+    const colors = defaultVariantColorsResolver({
+      ...input,
+      variant: drawnAs[input.variant] ?? input.variant,
+    });
+    return input.variant === "filled"
+      ? { ...colors, color: "var(--accent-ink)" }
+      : colors;
+  },
+  components: {
+    /* Three kinds (slotledger approach/button-hierarchy): primary is the
+       accent fill, at most one per page or dialog ("filled"); secondary is
+       the accent tint ("light"); text is accent text only ("subtle"). A
+       destructive button takes `color="danger"`. */
+    Button: {
+      defaultProps: { size: "xs", loaderProps: { size: 11 } },
+      classNames: { root: styles.button },
+      vars: (_theme: MantineTheme, { variant }: ButtonProps) => ({
+        root:
+          variant === "tool"
+            ? {
+                "--button-height": toolSize.tool,
+                "--button-padding-x": "var(--space-4)",
+                "--button-radius": "999px",
+              }
+            : {},
+      }),
+    },
+    ActionIcon: {
+      defaultProps: { variant: "subtle", color: "muted" },
+      classNames: { root: styles.actionIcon },
+      vars: (_theme: MantineTheme, { variant }: ActionIconProps) => ({
+        root:
+          variant && variant in toolSize
+            ? { "--ai-size": toolSize[variant], "--ai-radius": "999px" }
+            : {},
+      }),
+    },
+    CloseButton: {
+      defaultProps: { icon: <X size={16} strokeWidth={1.75} aria-hidden /> },
+    },
+    Loader: {
+      // Whoever shows it says what is loading in words.
+      defaultProps: { type: "oval", size: 11, "aria-hidden": true },
+      classNames: { root: styles.loader },
+    },
+    Text: { defaultProps: { component: "div" } },
+    Input: {
+      defaultProps: { size: "sm" },
+      classNames: { input: styles.input },
+    },
+    InputWrapper: {
+      // A required field says so when it is missing, not with a star.
+      defaultProps: { size: "sm", withAsterisk: false },
+    },
+    PasswordInput: {
+      defaultProps: () => ({
+        spellCheck: false,
+        "data-trace-sensitive": true,
+        visibilityToggleFocusable: true,
+        visibilityToggleIcon: RevealGlyph,
+        visibilityToggleButtonProps: {
+          "aria-label": t("common.showPassword"),
+        },
+      }),
+    },
+    // Emptied before each choice, so choosing the same file again counts.
+    FileButton: {
+      defaultProps: {
+        inputProps: {
+          onClick: (event: MouseEvent<HTMLInputElement>) => {
+            event.currentTarget.value = "";
+          },
+        },
+      },
+    },
+    Select: {
+      defaultProps: {
+        allowDeselect: false,
+        checkIconPosition: "right",
+        rightSection: <ChevronDown size={14} strokeWidth={1.75} aria-hidden />,
+        maxDropdownHeight: 320,
+      },
+    },
+    MultiSelect: {
+      defaultProps: {
+        checkIconPosition: "right",
+        rightSection: <ChevronDown size={14} strokeWidth={1.75} aria-hidden />,
+      },
+    },
+    Combobox: {
+      defaultProps: {
+        offset: 4,
+        zIndex: layers.popover,
+        transitionProps: still,
+        radius: "md",
+        shadow: "md",
+      },
+    },
+    // The mark on the accent fill, dark where the accent is light.
+    Checkbox: { defaultProps: { iconColor: "var(--accent-ink)" } },
+    Radio: { defaultProps: { iconColor: "var(--accent-ink)" } },
+    Switch: { defaultProps: { withThumbIndicator: false } },
+    SegmentedControl: { defaultProps: { withItemsBorders: false } },
+    Chip: { defaultProps: { size: "xs", variant: "light" } },
+    Popover: {
+      defaultProps: {
+        offset: 4,
+        zIndex: layers.popover,
+        transitionProps: still,
+        radius: "lg",
+        shadow: "md",
+      },
+      classNames: { dropdown: styles.popover },
+    },
+    Menu: {
+      defaultProps: {
+        offset: 4,
+        zIndex: layers.popover,
+        transitionProps: still,
+        radius: "md",
+        shadow: "md",
+      },
+    },
+    Tooltip: {
+      defaultProps: {
+        position: "bottom",
+        offset: 6,
+        openDelay: 500,
+        zIndex: layers.tooltip,
+        transitionProps: still,
+        events: { hover: true, focus: true, touch: false },
+      },
+      classNames: { tooltip: styles.tooltip },
+    },
+    Modal: {
+      defaultProps: () => ({
+        closeButtonProps: { "aria-label": t("common.close") },
+        zIndex: layers.modal,
+        transitionProps: still,
+        radius: "lg",
+        keepMountedMode: "display-none",
+        // `useFocusReturn` in overlays.tsx says why.
+        returnFocus: false,
+      }),
+      classNames: { inner: styles.dialogInner },
+    },
+    Drawer: {
+      defaultProps: () => ({
+        closeButtonProps: { "aria-label": t("common.close") },
+        zIndex: layers.modal,
+        transitionProps: still,
+        radius: 0,
+        returnFocus: false,
+      }),
+      classNames: {
+        inner: styles.dialogInner,
+        content: styles.drawer,
+        body: styles.drawerBody,
+      },
+    },
+    /* The one tag (slotledger approach/chip-variants): a soft tint, an outline
+       (a quiz) or filled (an exam, in its course's colour). */
+    Badge: {
+      defaultProps: {
+        component: "span",
+        variant: "light",
+        color: "muted",
+        size: "md",
+        radius: "xs",
+        tt: "none",
+        fw: 600,
+      },
+      classNames: { root: styles.badge },
+    },
+    /* The one empty state (slotledger approach/loading-skeleton): a muted
+       icon, one short line and at most one action. `sm` sits inside a list or
+       a narrow pane. */
+    EmptyState: {
+      defaultProps: { icon: <Inbox /> },
+      classNames: (_theme: MantineTheme, { size }: EmptyStateProps) => ({
+        root: clsx(styles.empty, size === "sm" && styles.emptySmall),
+        indicator: styles.emptyIcon,
+      }),
+    },
+    Pill: { defaultProps: { radius: "xs" } },
+    Card: { defaultProps: { radius: "md", withBorder: true } },
+    NavLink: {
+      defaultProps: { color: "ink", variant: "light" },
+      classNames: { root: styles.navLink, label: styles.navLinkLabel },
+    },
+    Progress: { defaultProps: { radius: "xl" } },
+    Collapse: {
+      defaultProps: {
+        keepMounted: false,
+        keepMountedMode: "display-none",
+        transitionDuration: 0,
+      },
+    },
+    Paper: { defaultProps: { radius: "md" } },
+    Group: {
+      defaultProps: { gap: "space-7" },
+      classNames: { root: styles.group },
+    },
+    Stack: { defaultProps: { gap: "space-7" } },
+  },
+});
+
+/* All under `light`, the one scheme the app gives Mantine: Mantine writes its
+   own shades of every colour there, over anything in `variables`. Our themes
+   change what the tokens below hold. */
+export const cssVariablesResolver: CSSVariablesResolver = () => ({
+  variables: {},
+  light: {
+    ...Object.fromEntries(
+      Object.entries(roles).flatMap(([name, { ink, soft }]) =>
+        Object.entries({
+          text: ink,
+          filled: ink,
+          "filled-hover": `color-mix(in srgb, ${ink} 88%, var(--ink))`,
+          light: soft,
+          "light-hover": `color-mix(in srgb, ${ink} 10%, ${soft})`,
+          "light-color": ink,
+          outline: ink,
+          "outline-hover": soft,
+        }).map(([shade, value]) => [`--mantine-color-${name}-${shade}`, value]),
+      ),
+    ),
+    "--mantine-color-text": "var(--ink)",
+    "--mantine-color-body": "var(--surface)",
+    "--mantine-color-error": "var(--danger)",
+    "--mantine-color-success": "var(--ok)",
+    "--mantine-color-placeholder": "var(--muted)",
+    "--mantine-color-dimmed": "var(--muted)",
+    "--mantine-color-anchor": "var(--accent)",
+    "--mantine-color-disabled": "var(--surface-3)",
+    "--mantine-color-disabled-color":
+      "color-mix(in srgb, var(--muted) 55%, transparent)",
+    "--mantine-color-disabled-border": "var(--line)",
+  },
+  dark: {},
+});

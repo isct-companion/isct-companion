@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { Button, ErrorBanner, Group, Modal, Progress, Stack, Text } from "./ui";
+import { Button, Group, Progress, Stack, Text } from "@mantine/core";
+import { ErrorBanner, Modal } from "./ui";
 import type { MatrixScanOutline, MatrixVote } from "../generated/persistence";
 import { openMatrixCamera } from "../platform/matrix-camera";
 import { t } from "../i18n";
@@ -88,7 +89,7 @@ export function MatrixCamera({
           )}
           {/* Cancel left, the primary action right (the site convention). */}
           <Group justify="flex-end" gap="space-4">
-            <Button variant="default" onClick={onClose}>
+            <Button variant="light" onClick={onClose}>
               {t("common.cancel")}
             </Button>
             {error && (
@@ -113,7 +114,7 @@ export function MatrixCamera({
               {error}
             </ErrorBanner>
           )}
-          <Button variant="default" size="compact-xs" onClick={onClose}>
+          <Button variant="light" size="compact-xs" onClick={onClose}>
             {t("common.cancel")}
           </Button>
         </Stack>

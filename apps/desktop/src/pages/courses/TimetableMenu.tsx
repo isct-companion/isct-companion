@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Ellipsis } from "lucide-react";
-import { Menu, UiButton } from "../../components/ui";
+import { Menu } from "@mantine/core";
+import { IconButton } from "../../components/ui";
 import { notify } from "../../components/notifications/notify";
 import type { CalendarExportScope } from "../../generated/persistence";
 import { t } from "../../i18n";
@@ -48,13 +49,9 @@ export function TimetableMenu({
   return (
     <Menu position="bottom-end">
       <Menu.Target>
-        <UiButton
-          aria-label={t("web.more")}
-          title={t("web.more")}
-          aria-busy={exporting}
-        >
-          <Ellipsis size={16} strokeWidth={1.75} aria-hidden />
-        </UiButton>
+        <IconButton variant="tool" label={t("web.more")} loading={exporting}>
+          <Ellipsis aria-hidden />
+        </IconButton>
       </Menu.Target>
       <Menu.Dropdown>
         {addEvent && (

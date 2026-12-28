@@ -39,36 +39,7 @@
 }
 /* Text buttons in the pill, each in a part of its own: its direct buttons
    are round icons. */
-.calendarPick,
-.calendarBack {
-  display: flex;
-}
-.calendarRange {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  height: 26px;
-  padding: 0 var(--space-4);
-  border-radius: 999px;
-  color: var(--ink);
-  font-size: calc(var(--type-note-size) * var(--text));
-  font-variant-numeric: tabular-nums;
-  &:hover {
-    background: color-mix(in srgb, var(--ink) 8%, transparent);
-  }
-  > svg {
-    color: var(--muted);
-  }
-}
 /* The way back joins the control while another week is shown. */
-.calendarBack {
-  margin-left: 2px;
-  padding-left: 2px;
-  border-left: 1px solid var(--line-strong);
-  > .calendarRange {
-    color: var(--accent);
-  }
-}
 .calendarWorkspace {
   .ttCard {
     flex: 1;

@@ -52,9 +52,6 @@
   }
 }
 /* The type menu is the timetable's right-click menu (.uiMenu), opened by a click. */
-.classDayMenu {
-  padding: var(--space-2);
-}
 .lessonDatesPicked {
   display: flex;
   flex-wrap: wrap;
@@ -123,18 +120,6 @@
   align-items: center;
   gap: var(--space-3);
   margin-top: var(--space-7);
-}
-.lessonDatesStep {
-  display: inline-flex;
-  align-items: center;
-  padding: var(--space-3);
-  border: 0;
-  border-radius: var(--radius-control);
-  background: none;
-  color: var(--ink);
-  &:disabled {
-    color: var(--muted);
-  }
 }
 .lessonDatesSpacer {
   flex: 1;

@@ -8,7 +8,8 @@ import {
   type CampusWifiStatus,
   type CampusWifiStep,
 } from "../../platform/desktop-bridge";
-import { InfoTip, Progress, UiButton } from "../../components/ui";
+import { Button, Progress } from "@mantine/core";
+import { InfoTip } from "../../components/ui";
 import { confirmAction } from "../../components/confirm";
 import { ToolCard } from "./ToolCard";
 import { errorText } from "../../lib/error-text";
@@ -140,8 +141,8 @@ export function CampusWifi({ notify }: { notify: (message: string) => void }) {
       actions={
         <>
           {!connecting && (
-            <UiButton
-              className="button small"
+            <Button
+              variant="light"
               disabled={checking}
               onClick={() => {
                 setResult(undefined);
@@ -149,12 +150,11 @@ export function CampusWifi({ notify }: { notify: (message: string) => void }) {
               }}
             >
               {t("tools.checkAgain")}
-            </UiButton>
+            </Button>
           )}
           {/* Signed in, there is nothing to press until the sign-in expires. */}
           {!connected && (
-            <UiButton
-              className="button small primary"
+            <Button
               disabled={!status || checking || connecting}
               onClick={() => void start()}
             >
@@ -163,7 +163,7 @@ export function CampusWifi({ notify }: { notify: (message: string) => void }) {
                   ? "tools.campusWifi.connecting"
                   : "tools.campusWifi.connect",
               )}
-            </UiButton>
+            </Button>
           )}
         </>
       }

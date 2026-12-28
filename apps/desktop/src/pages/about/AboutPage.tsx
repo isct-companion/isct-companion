@@ -9,7 +9,8 @@ import {
 } from "lucide-react";
 import { useState, type ComponentProps } from "react";
 import { TitleRow } from "../../components/TitleRow";
-import { ErrorBanner, InfoTip, Switch, UiButton } from "../../components/ui";
+import { Button, Switch } from "@mantine/core";
+import { ErrorBanner, InfoTip } from "../../components/ui";
 import { ExternalCue } from "../../components/ExternalLink";
 import { openExternalUrl } from "../../platform/external-url";
 import { useResetGuide } from "../../components/guide";
@@ -40,20 +41,24 @@ function LinkChip({
   icon: Icon,
   external,
   ...props
-}: ComponentProps<typeof UiButton> & {
+}: Omit<ComponentProps<"button">, "color"> & {
   id: string;
   label: string;
   icon: LucideIcon;
   external?: boolean;
 }) {
   return (
-    <UiButton {...props} className="aboutLink" data-setting={id}>
-      <Icon aria-hidden strokeWidth={1.9} />
-      <span>
-        {label}
-        {external && <ExternalCue />}
-      </span>
-    </UiButton>
+    <Button
+      {...props}
+      variant="default"
+      radius="xl"
+      className="aboutLink"
+      data-setting={id}
+      leftSection={<Icon size={15} aria-hidden strokeWidth={1.9} />}
+      rightSection={external && <ExternalCue />}
+    >
+      {label}
+    </Button>
   );
 }
 
@@ -117,8 +122,7 @@ export function About({
               >
                 <div className="aboutUpdateLine">
                   {status?.phase === "available" ? (
-                    <UiButton
-                      className="button primary"
+                    <Button
                       onClick={() => {
                         if (status.signedUpdates && status.version)
                           void download(status.version);
@@ -134,25 +138,24 @@ export function About({
                           : "settings.about.downloadFromReleases",
                       )}
                       {!status.signedUpdates && <ExternalCue />}
-                    </UiButton>
+                    </Button>
                   ) : status?.phase === "ready" ? (
-                    <UiButton
-                      className="button primary"
+                    <Button
                       onClick={async () => {
                         await workspaceStore.flush();
                         await desktopBridge?.installAppUpdate?.();
                       }}
                     >
                       {t("settings.about.installAndQuit")}
-                    </UiButton>
+                    </Button>
                   ) : (
-                    <UiButton
-                      className="button"
+                    <Button
+                      variant="light"
                       disabled={pending}
                       onClick={() => void check()}
                     >
                       {t("settings.about.checkForUpdates")}
-                    </UiButton>
+                    </Button>
                   )}
                   <span
                     className="aboutStatus"
@@ -186,7 +189,7 @@ export function About({
                     className="settingSwitch"
                     label={t("appUpdate.checkAutomatically")}
                     checked={data.settings.appUpdateChecks ?? true}
-                    onCheckedChange={(value) =>
+                    onChange={({ currentTarget: { checked: value } }) =>
                       update((draft) => {
                         draft.settings.appUpdateChecks = value;
                         return draft;
@@ -202,7 +205,7 @@ export function About({
                     label={t("settings.about.automaticUpdates")}
                     checked={data.settings.automaticAppUpdates ?? false}
                     disabled={!status?.signedUpdates}
-                    onCheckedChange={(value) => {
+                    onChange={({ currentTarget: { checked: value } }) => {
                       update((draft) => {
                         draft.settings.automaticAppUpdates = value;
                         return draft;
@@ -222,13 +225,13 @@ export function About({
                   </InfoTip>
                 </span>
               )}
-              <UiButton
-                className="textButton"
+              <Button
+                variant="subtle"
                 data-setting="guide"
                 onClick={resetGuide}
               >
                 {t("settings.main.showWelcomeAndTipsAgain")}
-              </UiButton>
+              </Button>
             </div>
             {status && !status.signedUpdates && (
               <p className="aboutNote">
@@ -279,15 +282,15 @@ export function About({
                 technical details keep build hashes off the page itself. */}
             <nav className="aboutMore">
               {ABOUT_SHEETS.map((id) => (
-                <UiButton
+                <Button
+                  variant="subtle"
                   key={id}
-                  className="textButton"
                   data-setting={id}
                   aria-haspopup="dialog"
                   onClick={() => setSheet(id)}
                 >
                   {sheetTitle(id)}
-                </UiButton>
+                </Button>
               ))}
             </nav>
           </section>

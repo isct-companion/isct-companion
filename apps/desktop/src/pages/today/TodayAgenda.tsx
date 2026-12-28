@@ -2,7 +2,8 @@ import { zoomFrom } from "../../components/timetable/course-zoom";
 import { CalendarCheck, ChevronRight } from "lucide-react";
 import { t } from "../../i18n";
 import { periodsLabel } from "../../lib/periods";
-import { UiButton, EmptyState, Skeleton, Tag } from "../../components/ui";
+import { EmptyState, Badge, UnstyledButton } from "@mantine/core";
+import { Skeleton } from "../../components/ui";
 import { type PersonalEvent, type Workspace } from "../../lib/model";
 import { addCivilDays as addDays, formatJst } from "../../lib/civil-date";
 import "../../components/courses/course-hue.scss";
@@ -93,7 +94,7 @@ export function TodayAgenda({
       .filter(Boolean)
       .join(" · ");
     return (
-      <UiButton
+      <UnstyledButton
         className={`dayAgendaRow courseHue ${block.kind}${selected(block) ? " selected" : ""}${block.conflict ? " conflict" : ""}`}
         aria-current={selected(block) ? "true" : undefined}
         style={{ "--course": block.color } as React.CSSProperties}
@@ -111,15 +112,19 @@ export function TodayAgenda({
           <b>{block.title}</b>
           <small>
             {exam && (
-              <Tag tone="course" variant={block.quiz ? "outline" : "solid"}>
+              <Badge
+                className="agendaTag"
+                color="course"
+                variant={block.quiz ? "outline" : "filled"}
+              >
                 {t(block.quiz ? "common.quiz" : "common.exam")}
-              </Tag>
+              </Badge>
             )}
             {detail || (exam ? "" : "—")}
           </small>
         </span>
         {!inert && <ChevronRight size={16} strokeWidth={1.75} aria-hidden />}
-      </UiButton>
+      </UnstyledButton>
     );
   };
   const current = rows.find((item) => item.highlighted);
@@ -150,9 +155,11 @@ export function TodayAgenda({
           )}
         </div>
       ) : (
-        <EmptyState compact icon={CalendarCheck}>
-          {t("widget.noClasses")}
-        </EmptyState>
+        <EmptyState
+          size="sm"
+          icon={<CalendarCheck />}
+          description={t("widget.noClasses")}
+        />
       )}
     </section>
   );

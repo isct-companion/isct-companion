@@ -1,7 +1,7 @@
 import type { ComponentProps } from "react";
 import { ResizableWorkspace } from "../../components/ResizableWorkspace";
 import { notify } from "../../components/notifications/notify";
-import { UiButton } from "../../components/ui";
+import { Button } from "@mantine/core";
 import type { CourseEntry } from "../../features/lms";
 import { t, type MessageKey } from "../../i18n";
 import type { WorkspaceIntent } from "../../lib/workspace-intents";
@@ -99,9 +99,9 @@ export function HomePage({
           title={t("app.connectTokyoTechForYour")}
         >
           <span>{t("app.connectYourSchoolAccounts")}</span>
-          <UiButton className="textButton" onClick={openAccounts}>
+          <Button variant="subtle" onClick={openAccounts}>
             {t("common.connectSchoolAccounts")} ›
-          </UiButton>
+          </Button>
         </aside>
       )}
       <ResizableWorkspace

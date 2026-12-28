@@ -1,8 +1,13 @@
 import { useEffect, useState } from "react";
 import { ChevronRight } from "lucide-react";
-import { Accordion } from "radix-ui";
 import { t } from "../../i18n";
-import { Switch, UiButton, UiTextarea } from "../../components/ui";
+import {
+  Button,
+  Collapse,
+  Switch,
+  Textarea,
+  UnstyledButton,
+} from "@mantine/core";
 import { confirmAction } from "../../components/confirm";
 import { Row, SettingsHeader, Toggle } from "../../components/forms";
 import { siteName } from "../../lib/school-sites";
@@ -39,11 +44,10 @@ export function SiteStylesSettings({ change }: { change: Change }) {
               onChange={(on) => void change({ name: "allSiteStylesOn", on })}
             />
           </Row>
-          <Accordion.Root type="multiple">
-            {styles.map((style) => (
-              <SiteStyleItem key={style.site} style={style} change={change} />
-            ))}
-          </Accordion.Root>
+
+          {styles.map((style) => (
+            <SiteStyleItem key={style.site} style={style} change={change} />
+          ))}
         </div>
       )}
     </>
@@ -58,25 +62,30 @@ function SiteStyleItem({
   change: Change;
 }) {
   const name = t(siteName[site]);
+  const [open, setOpen] = useState(false);
   // Kept here, so folding the editors loses nothing.
   const [draft, setDraft] = useState<Partial<SiteStyleSource>>({});
   return (
-    <Accordion.Item className="siteEditor" value={site}>
-      <Accordion.Header>
-        <Accordion.Trigger className="siteEditorTrigger">
+    <div className="siteEditor">
+      <h3>
+        <UnstyledButton
+          className="siteEditorTrigger"
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+        >
           <ChevronRight size={16} strokeWidth={1.75} aria-hidden />
           {name}
-        </Accordion.Trigger>
+        </UnstyledButton>
         <Switch
           aria-label={name}
           disabled={!desktopBridge}
           checked={on}
-          onCheckedChange={(next) =>
+          onChange={({ currentTarget: { checked: next } }) =>
             void change({ name: "siteStylesOn", site, on: next })
           }
         />
-      </Accordion.Header>
-      <Accordion.Content className="uiFoldContent">
+      </h3>
+      <Collapse expanded={open}>
         <SiteStyleEditor
           site={site}
           name={name}
@@ -85,8 +94,8 @@ function SiteStyleItem({
           setDraft={setDraft}
           change={change}
         />
-      </Accordion.Content>
-    </Accordion.Item>
+      </Collapse>
+    </div>
   );
 }
 
@@ -127,8 +136,8 @@ function SiteStyleEditor({
             ? t("settings.siteStyles.kept", { count: source.kept })
             : t("settings.siteStyles.own")}
         </p>
-        <UiButton
-          className="textButton"
+        <Button
+          variant="subtle"
           disabled={!edited && !dirty}
           onClick={() =>
             void confirmAction(
@@ -140,9 +149,9 @@ function SiteStyleEditor({
           }
         >
           {t("settings.siteStyles.reset")}
-        </UiButton>
-        <UiButton
-          className="textButton"
+        </Button>
+        <Button
+          variant="subtle"
           disabled={!source || !dirty}
           onClick={async () => {
             if (
@@ -160,24 +169,23 @@ function SiteStyleEditor({
           }}
         >
           {t("common.save")}
-        </UiButton>
+        </Button>
       </div>
       {parts.map((part) => {
         const label = part === "css" ? "CSS" : "JavaScript";
         return (
-          <label key={part}>
-            {label}
-            <UiTextarea
-              aria-label={`${name} ${label}`}
-              spellCheck={false}
-              wrap="off"
-              disabled={!source}
-              value={draft[part] ?? source?.[part] ?? ""}
-              onChange={(event) =>
-                setDraft({ ...draft, [part]: event.target.value })
-              }
-            />
-          </label>
+          <Textarea
+            key={part}
+            label={label}
+            aria-label={`${name} ${label}`}
+            spellCheck={false}
+            wrap="off"
+            disabled={!source}
+            value={draft[part] ?? source?.[part] ?? ""}
+            onChange={(event) =>
+              setDraft({ ...draft, [part]: event.target.value })
+            }
+          />
         );
       })}
     </div>

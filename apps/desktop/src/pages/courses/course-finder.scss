@@ -1,24 +1,8 @@
 .courseListTools {
   display: flex;
   gap: var(--space-2);
-  button {
-    border: 0;
-    border-radius: var(--radius-control);
-    background: transparent;
-    color: var(--muted);
-    padding: 5px 7px;
-    font-size: calc(var(--type-block-size) * var(--text));
-    white-space: nowrap;
-    &:not(:disabled):hover,
-    &.active {
-      background: var(--surface-3);
-      color: var(--ink);
-    }
-  }
 }
-/* Hand-styled outline buttons dim like .uiButton:disabled and do not
-   highlight on hover while they cannot be pressed. */
-.courseListTools button:disabled,
+/* A hand-styled outline button dims while it cannot be pressed. */
 .finderAdd:disabled {
   opacity: 0.55;
 }
@@ -46,14 +30,6 @@
 .courseFinder .courseListTools {
   flex: none;
 }
-.finderFoot .textButton {
-  border: 0;
-  background: none;
-  padding: 0;
-  color: var(--accent);
-  font: inherit;
-  cursor: default;
-}
 .finderStatus > div {
   display: flex;
   margin-inline-start: auto;
@@ -67,32 +43,6 @@
   position: relative;
   padding: var(--space-4) var(--space-6) var(--space-2);
 }
-.finderBar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-control);
-  padding: var(--space-2) var(--space-3);
-  background: var(--surface);
-  cursor: text;
-  &:focus-within {
-    border-color: var(--accent);
-    box-shadow: 0 0 0 3px var(--accent-soft);
-  }
-  input {
-    flex: 1 1 140px;
-    min-width: 120px;
-    border: 0;
-    outline: 0;
-    background: transparent;
-    color: var(--ink);
-    font: inherit;
-    font-size: calc(var(--type-row-size) * var(--text));
-    padding: var(--space-2) var(--space-1);
-  }
-}
 .finderPillGroup {
   display: inline-flex;
   align-items: center;
@@ -103,27 +53,12 @@
   font-size: calc(var(--type-block-size) * var(--text));
 }
 .finderPill {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  border: 0;
-  border-radius: var(--radius-chip);
-  padding: var(--space-1) var(--space-4);
-  cursor: default;
-  font: inherit;
-  font-size: calc(var(--type-block-size) * var(--text));
   background: var(--accent-soft);
   color: var(--accent);
   b {
     font-weight: 500;
     font-size: calc(var(--type-block-size) * var(--text));
     opacity: 0.75;
-  }
-  span {
-    opacity: 0.6;
-  }
-  &:hover span {
-    opacity: 1;
   }
   &.mark,
   &.group {
@@ -169,18 +104,8 @@
   opacity: 0.8;
 }
 .finderSuggestions {
-  position: absolute;
-  left: 12px;
-  right: 12px;
-  top: calc(100% - 2px);
-  z-index: 20;
-  background: var(--surface);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-surface);
-  box-shadow: var(--shadow);
-  max-height: 340px;
+  max-height: 300px;
   overflow-y: auto;
-  padding-block: var(--space-2);
 }
 .finderHead {
   font-size: calc(var(--type-block-size) * var(--text));
@@ -194,12 +119,6 @@
   justify-content: space-between;
   align-items: center;
   gap: var(--space-5);
-  padding: 5px var(--space-6);
-  cursor: default;
-  font-size: calc(var(--type-row-size) * var(--text));
-  &[aria-selected="true"] {
-    background: var(--accent-soft);
-  }
   b {
     font-weight: 500;
     font-size: calc(var(--type-block-size) * var(--text));
@@ -310,21 +229,6 @@
     &:empty {
       display: none;
     }
-  }
-}
-.finderAdd {
-  font: inherit;
-  font-size: calc(var(--type-note-size) * var(--text));
-  padding: 3px var(--space-5);
-  border-radius: var(--radius-control);
-  border: 1px solid var(--accent);
-  background: transparent;
-  color: var(--accent);
-  cursor: default;
-  white-space: nowrap;
-  &:not(:disabled):hover {
-    background: var(--accent);
-    color: var(--surface);
   }
 }
 .finderPlaced {

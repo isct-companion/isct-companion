@@ -41,18 +41,13 @@
   min-width: 0;
   /* The segments shrink to share a narrow sidebar: a label that no longer
    fits ends in an ellipsis instead of running into its neighbour. */
-  > .uiSegment {
+  > * {
     flex: 1 1 auto;
     min-width: 0;
     padding-inline: var(--space-2);
     overflow: hidden;
     text-overflow: ellipsis;
   }
-}
-input.lectureFilter {
-  height: 32px;
-  min-height: 32px;
-  font-size: calc(var(--type-row-size) * var(--text));
 }
 .lectureRowDue {
   position: relative;

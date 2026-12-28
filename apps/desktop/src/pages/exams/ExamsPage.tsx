@@ -9,7 +9,7 @@ import { TitleRow } from "../../components/TitleRow";
 import { ChevronLeft, Globe, Inbox, Library } from "lucide-react";
 import { KeptPage } from "../../app/KeptPage";
 import { PlaceButton } from "../../components/courses/PlaceButton";
-import { Button, Menu, Spinner, UiButton } from "../../components/ui";
+import { Button, Menu, Loader } from "@mantine/core";
 import { useEntrance } from "../../components/use-entrance";
 import { confirmAction } from "../../components/confirm";
 import { ExternalLink } from "../../components/ExternalLink";
@@ -299,7 +299,7 @@ export function Exams({
   const readerPane =
     opening && opening !== reader?.document.id ? (
       <div className="examOpening" role="status">
-        <Spinner size={20} />
+        <Loader size={20} />
         {t("examShare.opening")}
       </div>
     ) : (
@@ -357,14 +357,14 @@ export function Exams({
           {siteLink}
         </TitleRow>
         {place !== "exams" && (
-          <UiButton
-            type="button"
-            className="textButton examBack"
+          <Button
+            variant="subtle"
+            className="examBack"
             onClick={() => go("exams")}
           >
             <ChevronLeft size={14} strokeWidth={1.75} aria-hidden />
             {t("examShare.title")}
-          </UiButton>
+          </Button>
         )}
         {connected &&
           !upload &&
@@ -414,13 +414,13 @@ export function Exams({
         {partner}
         <Menu position="top-start">
           <Menu.Target>
-            <Button variant="subtle" color="gray" className="examAccount">
+            <Button variant="subtle" color="muted" className="examAccount">
               {account.email ?? t("examShare.account")}
             </Button>
           </Menu.Target>
           <Menu.Dropdown>
             <Menu.Item
-              className="examDanger"
+              color="danger"
               onClick={async () => {
                 if (
                   await confirmAction(
@@ -434,7 +434,7 @@ export function Exams({
               {t("examShare.disconnect")}
             </Menu.Item>
             <Menu.Item
-              className="examDanger"
+              color="danger"
               disabled={uploading.includes(account.upload.phase)}
               onClick={async () => {
                 if (

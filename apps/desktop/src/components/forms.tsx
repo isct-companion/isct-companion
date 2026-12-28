@@ -1,5 +1,11 @@
 import { t, type MessageKey } from "../i18n";
-import { InfoTip, SegmentedControl, Switch, UiButton } from "./ui";
+import {
+  Button,
+  SegmentedControl,
+  Switch,
+  UnstyledButton,
+} from "@mantine/core";
+import { Disclosure, InfoTip } from "./ui";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { createContext, useContext, useId } from "react";
 import { createPortal } from "react-dom";
@@ -33,10 +39,14 @@ export function SettingsHeader({
         createPortal(
           <>
             {back && (
-              <UiButton className="textButton settingsBack" onClick={back.open}>
+              <Button
+                variant="subtle"
+                className="settingsBack"
+                onClick={back.open}
+              >
                 <ChevronLeft size={14} strokeWidth={1.75} aria-hidden />
                 {t(back.title)}
-              </UiButton>
+              </Button>
             )}
             <h2>{t(title)}</h2>
             {help && <InfoTip label={t(title)}>{t(help)}</InfoTip>}
@@ -83,11 +93,11 @@ export function MoreOptions({
   label?: MessageKey;
   children: React.ReactNode;
 }) {
+  // Settings search opens it by its class to reach a row inside.
   return (
-    <details className="moreOptions">
-      <summary>{t(label)}</summary>
+    <Disclosure className="moreOptions" label={t(label)} keepMounted>
       {children}
-    </details>
+    </Disclosure>
   );
 }
 
@@ -151,18 +161,13 @@ export function LinkRow({
   open: () => void;
 }) {
   return (
-    <button
-      type="button"
-      className="row rowLink"
-      data-setting={id}
-      onClick={open}
-    >
+    <UnstyledButton className="row rowLink" data-setting={id} onClick={open}>
       <span>
         <b>{t(title)}</b>
         {hint && <small>{hint}</small>}
       </span>
       <ChevronRight size={16} strokeWidth={1.75} aria-hidden />
-    </button>
+    </UnstyledButton>
   );
 }
 
@@ -180,7 +185,7 @@ export function Toggle({
       className="settingSwitch"
       disabled={disabled}
       checked={checked}
-      onCheckedChange={onChange}
+      onChange={(event) => onChange(event.currentTarget.checked)}
     />
   );
 }

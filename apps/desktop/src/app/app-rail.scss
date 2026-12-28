@@ -26,43 +26,30 @@
   gap: var(--space-2);
   width: 100%;
 }
-/* Page and utility buttons share one look. A label wider than the rail
-   (English "Past exams") wraps to a second line, centred under its icon. */
-.rail nav button,
-.railUtility {
-  width: 100%;
-  border: 0;
-  border-radius: var(--radius-control);
-  background: none;
-  color: var(--muted);
-  display: grid;
-  justify-items: center;
+/* Each entry is a tile: its icon over its name. A name wider than the rail
+   (English "Past exams") wraps to a second line. */
+.railLink {
+  flex-direction: column;
   gap: var(--space-2);
   padding: var(--space-4) 0 7px;
+  color: var(--muted);
   font-size: calc(var(--type-block-size) * var(--text));
   font-weight: 600;
   line-height: 1.2;
   text-align: center;
-}
-.rail nav button svg,
-.railUtility svg {
-  width: 20px;
-  height: 20px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.75;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-.rail nav button:hover,
-.railUtility:hover {
-  background: var(--surface-3);
-  color: var(--ink);
-}
-.rail nav button.active,
-.railUtility.active {
-  background: var(--accent-soft);
-  color: var(--accent);
+  &:hover {
+    color: var(--ink);
+  }
+  &[data-active] {
+    color: var(--accent);
+  }
+  > [data-position="left"] {
+    margin: 0;
+  }
+  svg {
+    width: 20px;
+    height: 20px;
+  }
 }
 .railUtilities {
   margin-top: auto;

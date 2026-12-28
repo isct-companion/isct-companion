@@ -1,6 +1,6 @@
 import type { SchoolProfileSession } from "../generated/persistence";
 import { notify } from "../components/notifications/notify";
-import { Tooltip, UiButton } from "../components/ui";
+import { Tooltip, UnstyledButton } from "@mantine/core";
 import { t } from "../i18n";
 import { desktopBridge } from "../platform/native";
 import { popupNativeMenu } from "../platform/native-menu";
@@ -68,9 +68,8 @@ export function SchoolStatusDot({
       ),
     ).catch(notify.error);
   return (
-    <Tooltip label={overview.text} side="right">
-      <UiButton
-        type="button"
+    <Tooltip label={overview.text} position="right">
+      <UnstyledButton
         className="schoolStatusDot"
         data-kind={overview.kind}
         aria-haspopup="menu"
@@ -78,7 +77,7 @@ export function SchoolStatusDot({
         onClick={open}
       >
         <i aria-hidden="true" />
-      </UiButton>
+      </UnstyledButton>
     </Tooltip>
   );
 }

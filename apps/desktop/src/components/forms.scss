@@ -26,10 +26,6 @@
     margin-top: var(--space-1);
     line-height: 1.4;
   }
-  > select,
-  > input {
-    width: 100%;
-  }
   > .settingSwitch,
   > .actions {
     justify-self: end;
@@ -39,14 +35,8 @@
   min-height: 44px;
   padding-block: 5px;
 }
-@media (prefers-reduced-motion: reduce) {
-  .moreOptions > summary::before {
-    transition-property: opacity !important;
-  }
-}
-.row > button:not(.uiSwitch) {
+.row > button {
   justify-self: end;
-  width: auto;
 }
 .settingsBack {
   flex: 0 0 auto;
@@ -80,27 +70,6 @@
 }
 .moreOptions {
   margin: var(--space-2) 0 var(--space-card);
-  > summary {
-    cursor: default;
-    padding: var(--space-4) 0;
-    color: var(--muted);
-    font-size: calc(var(--type-note-size) * var(--text));
-    font-weight: 600;
-    list-style: none;
-    &::-webkit-details-marker {
-      display: none;
-    }
-    &::before {
-      content: "›";
-      display: inline-block;
-      width: 14px;
-      transition: transform var(--motion-duration-fast)
-        var(--motion-easing-standard);
-    }
-  }
-  &[open] > summary::before {
-    transform: rotate(90deg);
-  }
 }
 .settingsStatus {
   display: flex;

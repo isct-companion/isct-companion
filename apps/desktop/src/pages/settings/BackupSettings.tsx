@@ -1,7 +1,7 @@
 import type { CloudProvider } from "../../generated/persistence";
 import { failureText } from "../../platform/native-error";
 import { useEffect, useState } from "react";
-import { FileButton, PasswordInput, UiButton } from "../../components/ui";
+import { Button, FileButton, PasswordInput, Alert } from "@mantine/core";
 import {
   SavedPasswordInput,
   useSavedSecret,
@@ -207,20 +207,20 @@ export function BackupSettings({
             }
           >
             <div className="actions">
-              <UiButton
-                className="textButton"
+              <Button
+                variant="subtle"
                 disabled={busy || sync?.syncing}
                 onClick={() => void syncNow("upload")}
               >
                 {t("settings.backup.upload")}
-              </UiButton>
-              <UiButton
-                className="textButton"
+              </Button>
+              <Button
+                variant="subtle"
                 disabled={busy || sync?.syncing}
                 onClick={() => void syncNow("pull")}
               >
                 {t("settings.backup.pull")}
-              </UiButton>
+              </Button>
             </div>
           </Row>
         )}
@@ -256,12 +256,9 @@ export function BackupSettings({
       <SettingsGroup>
         <Row id="file" group title="settings.backup.backupFile">
           <div className="actions">
-            <UiButton
-              className="button small"
-              onClick={() => void exportWorkspace()}
-            >
+            <Button variant="light" onClick={() => void exportWorkspace()}>
               {t("settings.backup.export")}
-            </UiButton>
+            </Button>
             <FileButton
               accept="application/json,.json"
               onChange={(file) => {
@@ -269,9 +266,9 @@ export function BackupSettings({
               }}
             >
               {(props) => (
-                <UiButton {...props} className="button small">
+                <Button variant="light" {...props}>
                   {t("settings.backup.import")}
-                </UiButton>
+                </Button>
               )}
             </FileButton>
           </div>
@@ -400,13 +397,9 @@ function DriveCredentialSync({
       matches &&
       (!changing || Boolean(current));
   const deleteButton = (
-    <UiButton
-      className="textButton"
-      disabled={busy}
-      onClick={() => void remove()}
-    >
+    <Button variant="subtle" disabled={busy} onClick={() => void remove()}>
       {t("common.delete")}
-    </UiButton>
+    </Button>
   );
 
   return (
@@ -476,19 +469,11 @@ function DriveCredentialSync({
               {restoring ? (
                 deleteButton
               ) : (
-                <UiButton
-                  className="textButton"
-                  disabled={busy}
-                  onClick={reset}
-                >
+                <Button variant="subtle" disabled={busy} onClick={reset}>
                   {t("common.cancel")}
-                </UiButton>
+                </Button>
               )}
-              <UiButton
-                type="submit"
-                className="button small primary"
-                disabled={busy || !valid}
-              >
+              <Button type="submit" disabled={busy || !valid}>
                 {t(
                   restoring
                     ? "common.restore"
@@ -496,34 +481,34 @@ function DriveCredentialSync({
                       ? "common.save"
                       : "settings.backup.turnOn",
                 )}
-              </UiButton>
+              </Button>
             </>
           )}
           {!showFields && state === "off" && (
-            <UiButton
-              className="button small"
+            <Button
+              variant="light"
               disabled={busy}
               onClick={() => setEditing(true)}
             >
               {t("settings.backup.setUp")}
-            </UiButton>
+            </Button>
           )}
           {!showFields && state === "on" && (
             <>
-              <UiButton
-                className="textButton"
+              <Button
+                variant="subtle"
                 disabled={busy}
                 onClick={() => setEditing(true)}
               >
                 {t("settings.backup.changePassword")}
-              </UiButton>
-              <UiButton
-                className="textButton"
+              </Button>
+              <Button
+                variant="subtle"
                 disabled={busy}
                 onClick={() => void turnOff()}
               >
                 {t("settings.backup.turnOff")}
-              </UiButton>
+              </Button>
               {deleteButton}
             </>
           )}
@@ -546,14 +531,14 @@ function DriveCredentialSync({
         </Row>
       )}
       {showFields && !restoring && confirmPassword && !matches && (
-        <div className="alert" role="alert">
+        <Alert color="warn" mt="space-5" role="alert">
           {t("settings.backup.theTwoPasswordsDoNot")}
-        </div>
+        </Alert>
       )}
       {showFields && (
-        <div className="alert" role="note">
+        <Alert color="warn" mt="space-5" role="note">
           {t("settings.backup.encryptedWithThisPasswordBefore")}
-        </div>
+        </Alert>
       )}
     </>
   );

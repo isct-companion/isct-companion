@@ -1,3 +1,4 @@
+import { Button, UnstyledButton } from "@mantine/core";
 import { DueChip } from "../../components/DueChip";
 import type { Assignment, TermId, Workspace } from "../../lib/model";
 import { assignmentRowStatus, submissionLabel } from "../../lib/academic";
@@ -39,8 +40,7 @@ export function LectureAssignments({
     const state = taskView?.states?.[assignment.id];
     const { submitted, tone } = assignmentRowStatus(state, due);
     return (
-      <button
-        type="button"
+      <UnstyledButton
         key={assignment.id}
         className={`lectureRow${tone}${entry?.assignmentId === assignment.id ? " selected" : ""}`}
         aria-current={
@@ -60,7 +60,7 @@ export function LectureAssignments({
             locale={data.settings.locale}
           />
         )}
-      </button>
+      </UnstyledButton>
     );
   };
   const hiddenRow = (assignment: Assignment) => {
@@ -73,13 +73,13 @@ export function LectureAssignments({
       >
         <b>{assignment.title}</b>
         <small>{course?.title ?? "LMS"}</small>
-        <button
-          type="button"
-          className="textButton"
+        <Button
+          variant="subtle"
+          className="lectureUnhide"
           onClick={() => restoreAssignment?.(assignment.id)}
         >
           {t("common.restore")}
-        </button>
+        </Button>
       </div>
     );
   };

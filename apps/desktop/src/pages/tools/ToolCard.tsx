@@ -1,3 +1,4 @@
+import { Card } from "@mantine/core";
 import type { ReactNode } from "react";
 import { t, type MessageKey } from "../../i18n";
 
@@ -28,7 +29,7 @@ export function ToolCard({
   children?: ReactNode;
 }) {
   return (
-    <article className="toolCard">
+    <Card component="article" className="toolCard">
       <header>
         {icon}
         <h3>{t(title)}</h3>
@@ -42,6 +43,6 @@ export function ToolCard({
       {note && <p className="toolCardNote">{t(note)}</p>}
       {children}
       <div className="toolCardActions">{actions}</div>
-    </article>
+    </Card>
   );
 }

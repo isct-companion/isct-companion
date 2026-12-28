@@ -6,7 +6,8 @@ import { formatJst } from "../lib/civil-date";
 import { t } from "../i18n";
 import { scheduleQuery } from "../platform/core-query";
 import { wallNow } from "../platform/use-clock";
-import { Tag, type TagRole } from "./ui";
+import { Badge } from "@mantine/core";
+import { type BadgeColor } from "./ui";
 
 /** Core supplies each display and its next refresh instant. */
 export function DueChip({
@@ -57,10 +58,10 @@ export function DueChip({
       ? "overdue"
       : view.countdownTone;
   return (
-    <Tag
+    <Badge
       ref={ref}
       component="time"
-      tone={dueRole(tone)}
+      color={dueRole(tone)}
       className={`dueChip ${tone}`}
       title={t("course.dueDate", {
         date: formatJst(view.at, locale, {
@@ -70,12 +71,12 @@ export function DueChip({
       })}
     >
       {submitted ? t("common.submitted") : countdownText(view, locale, brief)}
-    </Tag>
+    </Badge>
   );
 }
 
-const dueRole = (tone: string): TagRole => {
+const dueRole = (tone: string): BadgeColor => {
   if (tone === "done") return "ok";
   if (tone === "overdue" || tone === "urgent") return "danger";
-  return tone === "soon" ? "warn" : "neutral";
+  return tone === "soon" ? "warn" : "muted";
 };

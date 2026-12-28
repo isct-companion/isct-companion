@@ -1,10 +1,11 @@
-import { Toast } from "radix-ui";
+import { useHotkeys } from "@mantine/hooks";
 import { useEffect, useRef, useState } from "react";
 import { create } from "zustand";
 import { useTranslation } from "react-i18next";
 import { t } from "../../i18n";
 import { trackNativeModals, useSurfaceBlocked } from "../ui/modal-state";
-import { CloseButton } from "../ui/controls";
+import { Button, CloseButton } from "@mantine/core";
+import styles from "./notifications.module.scss";
 
 type Notice = {
   id: string;
@@ -68,35 +69,41 @@ function NoticeToast({
   }, [notice, paused, blocked]);
   if (blocked) return null;
   return (
-    <Toast.Root
-      className="uiToast"
-      data-color={notice.tone === "error" ? "red" : undefined}
-      duration={Infinity}
-      onPause={() => setPaused(true)}
-      onResume={() => setPaused(false)}
-      onOpenChange={(open) => {
-        if (!open) close(notice);
+    <div
+      className={styles.toast}
+      data-tone={notice.tone}
+      onPointerEnter={() => setPaused(true)}
+      onPointerLeave={() => setPaused(false)}
+      onFocus={() => setPaused(true)}
+      onBlur={() => setPaused(false)}
+      onKeyDown={(event) => {
+        if (event.key === "Escape") close(notice);
       }}
     >
-      <Toast.Description>{notice.message}</Toast.Description>
+      <span>{notice.message}</span>
       {notice.action && (
-        <Toast.Action
-          className="uiToastAction"
-          altText={notice.action.label}
+        <Button
+          size="compact-xs"
+          variant="light"
+          color={notice.tone === "error" ? "danger" : undefined}
           onClick={() => {
             if (close(notice)) notice.action?.run();
           }}
         >
           {notice.action.label}
-        </Toast.Action>
+        </Button>
       )}
-      <Toast.Close asChild>
-        <CloseButton aria-label={t("common.close")} />
-      </Toast.Close>
-    </Toast.Root>
+      <CloseButton
+        aria-label={t("common.close")}
+        onClick={() => close(notice)}
+      />
+    </div>
   );
 }
 
+/** Ours rather than a notification library: one line at a time, Undo first,
+ * its countdown held while a dialog, a school page or another window is in
+ * front. */
 export function Notifications() {
   useTranslation();
   const notice = useNotices(
@@ -105,16 +112,20 @@ export function Notifications() {
   const blocked = useSurfaceBlocked();
   useEffect(trackNativeModals, []);
   useEffect(() => () => useNotices.setState({ items: [] }), []);
+  const region = useRef<HTMLElement>(null);
+  useHotkeys([["F8", () => region.current?.focus()]], []);
   return (
-    <Toast.Provider swipeDirection="right" label={t("common.notifications")}>
+    <section
+      ref={region}
+      className={styles.region}
+      tabIndex={-1}
+      aria-label={t("common.notifications")}
+      aria-keyshortcuts="F8"
+      aria-live={notice?.tone === "error" ? "assertive" : "polite"}
+    >
       {notice && (
         <NoticeToast key={notice.revision} notice={notice} blocked={blocked} />
       )}
-      <Toast.Viewport
-        className="appNotifications"
-        label={`${t("common.notifications")} (F8)`}
-        aria-label={t("common.notifications")}
-      />
-    </Toast.Provider>
+    </section>
   );
 }

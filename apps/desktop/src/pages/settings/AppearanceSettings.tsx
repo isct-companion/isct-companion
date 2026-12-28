@@ -1,6 +1,6 @@
 import { t, type MessageKey } from "../../i18n";
 import type { Workspace } from "../../lib/model";
-import { Tooltip, UiInput } from "../../components/ui";
+import { Radio, TextInput, Tooltip } from "@mantine/core";
 import { themePreviews } from "../../generated/design/theme-previews";
 import {
   Choice,
@@ -30,37 +30,37 @@ function ThemeSwatches({
   onChange: (theme: ThemeId) => void;
 }) {
   return (
-    <div
-      className="themeSwatches"
-      role="radiogroup"
+    <Radio.Group
       aria-label={t("settings.main.theme")}
+      value={value}
+      onChange={(next) => onChange(next as ThemeId)}
     >
-      {/* The five differ only slightly, so the chosen one is also named. */}
-      <span aria-hidden>
-        {t(themes.find((theme) => theme.id === value)!.title)}
-      </span>
-      {themes.map((theme) => (
-        <Tooltip key={theme.id} label={t(theme.title)}>
-          <button
-            type="button"
-            role="radio"
-            aria-checked={value === theme.id}
-            aria-label={t(theme.title)}
-            className="themeSwatch"
-            data-theme-value={theme.id}
-            style={
-              {
-                "--swatch-bg-light": themePreviews[theme.id].light.bg,
-                "--swatch-surface-light": themePreviews[theme.id].light.surface,
-                "--swatch-bg-dark": themePreviews[theme.id].dark.bg,
-                "--swatch-surface-dark": themePreviews[theme.id].dark.surface,
-              } as React.CSSProperties
-            }
-            onClick={() => onChange(theme.id)}
-          />
-        </Tooltip>
-      ))}
-    </div>
+      <div className="themeSwatches">
+        {/* The five differ only slightly, so the chosen one is also named. */}
+        <span aria-hidden>
+          {t(themes.find((theme) => theme.id === value)!.title)}
+        </span>
+        {themes.map((theme) => (
+          <Tooltip key={theme.id} label={t(theme.title)}>
+            <Radio.Card
+              value={theme.id}
+              aria-label={t(theme.title)}
+              className="themeSwatch"
+              data-theme-value={theme.id}
+              style={
+                {
+                  "--swatch-bg-light": themePreviews[theme.id].light.bg,
+                  "--swatch-surface-light":
+                    themePreviews[theme.id].light.surface,
+                  "--swatch-bg-dark": themePreviews[theme.id].dark.bg,
+                  "--swatch-surface-dark": themePreviews[theme.id].dark.surface,
+                } as React.CSSProperties
+              }
+            />
+          </Tooltip>
+        ))}
+      </div>
+    </Radio.Group>
   );
 }
 
@@ -128,7 +128,7 @@ export function AppearanceSettings({
           />
         </Row>
         <Row id="background" title="settings.appearance.backgroundImage">
-          <UiInput
+          <TextInput
             value={data.settings.customization?.background ?? ""}
             placeholder="https://…"
             onChange={(event) =>

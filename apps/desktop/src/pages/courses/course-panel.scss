@@ -33,12 +33,12 @@
   display: flex;
   padding-inline-end: var(--space-3);
   border-inline-end: 1px solid color-mix(in srgb, var(--ink) 14%, transparent);
-  > .uiButton {
+  > button {
     color: inherit;
   }
 }
 @container coursePanel (max-width: 400px) {
-  .coursePanelPlaces > .uiButton > span {
+  .coursePanelPlaces .placeLabel {
     display: none;
   }
 }

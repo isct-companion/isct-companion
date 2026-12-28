@@ -7,14 +7,9 @@ import {
   submissionLabel,
 } from "../../lib/academic";
 import { t } from "../../i18n";
-import {
-  ContextMenu,
-  EmptyState,
-  MoreToggle,
-  Skeleton,
-  UiButton,
-  cx,
-} from "../../components/ui";
+import { Button, EmptyState, UnstyledButton } from "@mantine/core";
+import clsx from "clsx";
+import { ContextMenu, MoreToggle, Skeleton } from "../../components/ui";
 import { type Assignment, type Workspace } from "../../lib/model";
 import { formatJst, jstClock, tokyoDate } from "../../lib/civil-date";
 import { type TaskView } from "../../platform/core-query";
@@ -83,8 +78,8 @@ export function TodayAssignments({
           },
         ]}
       >
-        <UiButton
-          className={cx("workRow", tone.trim(), selected && "selected")}
+        <UnstyledButton
+          className={clsx("workRow", tone.trim(), selected && "selected")}
           style={{ "--course": course?.color } as CSSProperties}
           aria-current={selected ? "true" : undefined}
           onClick={() => openTask(assignment.id)}
@@ -106,7 +101,7 @@ export function TodayAssignments({
             {/* A deadline at 0:00 ends the night before its date. */}
             {due && <time>{jstClock(new Date(due.at))}</time>}
           </small>
-        </UiButton>
+        </UnstyledButton>
       </ContextMenu>
     );
   };
@@ -119,20 +114,20 @@ export function TodayAssignments({
         <h2>{t("common.assignments")}</h2>
         <span>{ordered.length || t("today.allClear")}</span>
         {openAssignments && (
-          <UiButton className="textButton" onClick={openAssignments}>
+          <Button variant="subtle" onClick={openAssignments}>
             {t("common.allAssignments")} ›
-          </UiButton>
+          </Button>
         )}
       </header>
       {tasksLoading ? (
         <Skeleton count={3} />
       ) : ordered.length === 0 ? (
-        <EmptyState compact>{t("today.nothingDueThisWeek")}</EmptyState>
+        <EmptyState size="sm" description={t("today.nothingDueThisWeek")} />
       ) : (
-        <div className={cx("workDays", tasksReveal)}>
+        <div className={clsx("workDays", tasksReveal)}>
           {days.map(({ day, missed, items }) => (
             <div className="workDay" key={`${day}:${items[0].id}`}>
-              <div className={cx("workDate", missed && "missed")}>
+              <div className={clsx("workDate", missed && "missed")}>
                 <b>
                   {day
                     ? `${Number(day.slice(5, 7))}/${Number(day.slice(8))}`

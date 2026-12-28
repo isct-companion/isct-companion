@@ -88,10 +88,6 @@
   margin: var(--space-4) 0 var(--space-6);
   color: var(--muted);
   font-size: calc(var(--type-note-size) * var(--text));
-  summary {
-    padding: var(--space-3) var(--space-2);
-    cursor: default;
-  }
 }
 /* Labels of nothing but pictures, side by side where there is room. */
 .lmsPictureRun {

@@ -1,7 +1,6 @@
 @use "./generated/design/tokens";
 @use "./generated/design/tokens.dark" as tokensDark;
 @use "./generated/design/themes";
-@use "./components/ui/ui";
 @use "./components/workspace-chrome";
 /* Colours, radii, shadow and font come from design/tokens (yarn design:tokens). */
 /* A class not held: grey, striped and struck through; stripes mean nothing
@@ -20,6 +19,9 @@
   /* Windows' caption button width (app/WindowControls.tsx). */
   --caption-button: 46px;
   --text: 1;
+  /* A control's hover and press, over whatever it shows. */
+  --state-hover: color-mix(in srgb, var(--ink) 5%, transparent);
+  --state-press: color-mix(in srgb, var(--ink) 10%, transparent);
   scrollbar-color: var(--line-strong) transparent;
   /* A class not held, wherever one is drawn (also .classDayChip.off). */
   --not-held-fill:
@@ -32,56 +34,99 @@
     --text: 1.08;
   }
 }
-* {
-  box-sizing: border-box;
-  /* One quiet scrollbar for every pane, thin even where Windows always
+/* Element defaults, under every component and page (ui/mantine.css). */
+@layer base {
+  * {
+    box-sizing: border-box;
+    /* One quiet scrollbar for every pane, thin even where Windows always
      shows scrollbars; a strip that hides its own says so locally. */
-  scrollbar-width: thin;
-}
-html,
-body {
-  height: 100%;
-}
-body {
-  margin: 0;
-  color: var(--ink);
-  background: var(--bg);
-  background-size: cover;
-  background-position: center;
-  overflow: hidden;
-}
-/* The window draws a system material (Windows 11 Mica, lib.rs
+    scrollbar-width: thin;
+  }
+  html,
+  body {
+    height: 100%;
+  }
+  body {
+    margin: 0;
+    color: var(--ink);
+    background: var(--bg);
+    background-size: cover;
+    background-position: center;
+    overflow: hidden;
+  }
+  /* The window draws a system material (Windows 11 Mica, lib.rs
    window_material): the window background and the rail let it through, and
    the content above them stays opaque. */
-:root[data-window-material] body {
-  background-color: transparent;
-}
-a {
-  color: var(--accent);
-}
-h1,
-h2,
-h3,
-p {
-  margin: 0;
-}
-:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-/* As in native apps, the frame and its controls are not text to select (and
-   take the arrow cursor, ui.scss): only content and fields are. */
-.rail,
-button,
-label,
-summary,
-[role="button"],
-[role="tab"],
-[role="menuitem"],
-[role="option"],
-[role="switch"] {
-  -webkit-user-select: none;
-  user-select: none;
+  :root[data-window-material] body {
+    background-color: transparent;
+  }
+  a {
+    color: var(--accent);
+  }
+  h1,
+  h2,
+  h3,
+  p {
+    margin: 0;
+  }
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  /* As in native apps, the frame and its controls are not text to select (and
+   take the arrow cursor): only content and fields are. */
+  .rail,
+  button,
+  label,
+  summary,
+  [role="button"],
+  [role="tab"],
+  [role="menuitem"],
+  [role="option"],
+  [role="switch"] {
+    -webkit-user-select: none;
+    user-select: none;
+  }
+  /* Plain controls start bare, so each class adds only its own look. Desktop
+   controls keep the arrow; the hand is for links. */
+  button,
+  input,
+  textarea {
+    font: inherit;
+  }
+  button {
+    border: 0;
+    padding: 0;
+    background: none;
+    color: inherit;
+    cursor: default;
+  }
+  /* Glyphs come from lucide (approach/press-feedback-native); inline ones sit on
+   the text's baseline and never shrink. */
+  button svg.lucide {
+    flex: none;
+    vertical-align: -2px;
+  }
+  /* Interaction states. A control's own hover rule sets its colour; pressing
+   adds one ink layer over whatever it shows (darker in light, lighter in
+   dark), drawn as an inset shadow so it never replaces a background. Text
+   links fade instead, since a layer would box their text. */
+  :where(
+    button:not(:disabled, .examCourseLink),
+    [role="button"]:not([aria-disabled="true"]),
+    [role="tab"],
+    [role="option"]:not([data-combobox-disabled]),
+    [role="menuitem"]:not([data-disabled]),
+    summary
+  ):active {
+    box-shadow: inset 0 0 0 100vmax var(--state-press);
+  }
+  .examCourseLink:not(:disabled):hover {
+    opacity: 0.75;
+  }
+  .examCourseLink:not(:disabled):active {
+    opacity: 0.55;
+  }
 }
 @keyframes pageIn {
   from {

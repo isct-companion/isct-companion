@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { chooseAction, confirmAction } from "../../components/confirm";
 import { Row, SettingsGroup, SettingsHeader } from "../../components/forms";
-import { UiButton } from "../../components/ui";
+import { Button } from "@mantine/core";
 import { t } from "../../i18n";
 import { formatDay } from "../../lib/civil-date";
 import type { Workspace } from "../../lib/model";
@@ -76,8 +76,8 @@ export function CloudBackups({
               version.providers.map((p) => providerName[p]).join(" / "),
             ].join(" · ")}
           >
-            <UiButton
-              className="button small"
+            <Button
+              variant="light"
               disabled={busy || sync?.syncing}
               onClick={() => void restore(version)}
             >
@@ -86,7 +86,7 @@ export function CloudBackups({
                   ? "restorePreview.comparing"
                   : "common.restore",
               )}
-            </UiButton>
+            </Button>
           </Row>
         ))}
       </SettingsGroup>

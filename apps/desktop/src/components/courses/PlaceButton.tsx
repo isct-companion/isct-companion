@@ -1,5 +1,5 @@
 import type { LucideIcon } from "lucide-react";
-import { Button } from "../ui";
+import { Button } from "@mantine/core";
 
 /** One place a course is open at (Lectures, its past exams, LMS …), with the
  * icon that place has elsewhere. Where the row is narrow, its own CSS keeps
@@ -28,7 +28,7 @@ export function PlaceButton({
       title={title}
       onClick={open}
     >
-      <span>{label}</span>
+      <span className="placeLabel">{label}</span>
     </Button>
   );
 }

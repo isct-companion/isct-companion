@@ -1,5 +1,5 @@
 import type { ResetReport, ResetScope } from "../../generated/persistence";
-import { Checkbox, Radio } from "../../components/ui";
+import { Button, Checkbox, Radio, Stack, Alert } from "@mantine/core";
 import { invoke } from "../../platform/native-error";
 import { useEffect, useState } from "react";
 import { intlLocale, t, type MessageKey } from "../../i18n";
@@ -7,7 +7,6 @@ import { errorText } from "../../lib/error-text";
 import { desktopBridge } from "../../platform/native";
 import type { resolveCapabilities } from "../../platform/capabilities";
 import { workspaceActions } from "../../store/workspace";
-import { UiButton } from "../../components/ui";
 import { Row, SettingsGroup } from "../../components/forms";
 import { confirmAction } from "../../components/confirm";
 import { useCloudSync } from "./useCloudSync";
@@ -219,19 +218,21 @@ export function ResetSettings({
 
   const opener = (kind: Kind, label: MessageKey) => (
     <div className="actions">
-      <UiButton
-        className={`button small${kind === "everything" ? " danger" : ""}`}
+      <Button
+        variant="light"
+        color={kind === "everything" ? "danger" : undefined}
         disabled={resetting || open !== undefined}
         onClick={() => show(kind)}
       >
         {t(resetting && open === kind ? "settings.reset.resetting" : label)}
-      </UiButton>
+      </Button>
     </div>
   );
 
   const panel = open && (
-    <div
-      className="alert"
+    <Alert
+      color="warn"
+      mt="space-5"
       role="group"
       aria-label={t(
         open === "everything"
@@ -239,88 +240,99 @@ export function ResetSettings({
           : "settings.reset.caches.title",
       )}
     >
-      <Items title="settings.reset.deletes" items={deletes} />
-      <Items title="settings.reset.keeps" items={keeps} />
-      <div>
-        <b>{t("settings.reset.freed")}</b>{" "}
-        <span>
-          {preview === undefined
-            ? t("settings.reset.estimating")
-            : preview === null
-              ? "–"
-              : formatSize(preview.freedBytes, locale)}
-        </span>
-      </div>
-      {open === "school-caches" && (
-        <>
+      <Stack gap="space-5">
+        <Items title="settings.reset.deletes" items={deletes} />
+        <Items title="settings.reset.keeps" items={keeps} />
+        <div>
+          <b>{t("settings.reset.freed")}</b>{" "}
+          <span>
+            {preview === undefined
+              ? t("settings.reset.estimating")
+              : preview === null
+                ? "–"
+                : formatSize(preview.freedBytes, locale)}
+          </span>
+        </div>
+        {open === "school-caches" && (
+          <>
+            <Checkbox
+              checked={signOutWeb}
+              disabled={resetting}
+              label={t("settings.reset.caches.signOut")}
+              description={t("settings.reset.caches.signOutHint")}
+              onChange={({ currentTarget: { checked } }) =>
+                setSignOutWeb(checked)
+              }
+            />
+            <Checkbox
+              checked={deleteDownloads}
+              disabled={resetting}
+              label={t("settings.reset.caches.downloads")}
+              description={t("settings.reset.caches.downloadsHint")}
+              onChange={({ currentTarget: { checked } }) =>
+                setDeleteDownloads(checked)
+              }
+            />
+          </>
+        )}
+        {open === "everything" && cloudOn && (
+          <Radio.Group
+            label={t("settings.reset.full.cloudQuestion")}
+            value={after}
+            onChange={(value) => setAfter(value as AfterReset)}
+          >
+            <Stack gap="space-5">
+              <Radio
+                value="restore"
+                disabled={resetting}
+                label={t("settings.reset.full.restore")}
+                description={t("settings.reset.full.restoreHint")}
+              />
+              <Radio
+                value="new-device"
+                disabled={resetting}
+                label={t("settings.reset.full.newDevice")}
+                description={t("settings.reset.full.newDeviceHint")}
+              />
+            </Stack>
+          </Radio.Group>
+        )}
+        {open === "everything" && (
           <Checkbox
-            checked={signOutWeb}
+            checked={acknowledged}
             disabled={resetting}
-            label={t("settings.reset.caches.signOut")}
-            description={t("settings.reset.caches.signOutHint")}
-            onCheckedChange={(checked) => setSignOutWeb(checked === true)}
+            label={t("settings.reset.full.acknowledge")}
+            onChange={({ currentTarget: { checked } }) =>
+              setAcknowledged(checked)
+            }
           />
-          <Checkbox
-            checked={deleteDownloads}
+        )}
+        {/* Cancel left, the destructive action right. */}
+        <div className="actions">
+          <Button
+            variant="subtle"
             disabled={resetting}
-            label={t("settings.reset.caches.downloads")}
-            description={t("settings.reset.caches.downloadsHint")}
-            onCheckedChange={(checked) => setDeleteDownloads(checked === true)}
-          />
-        </>
-      )}
-      {open === "everything" && cloudOn && (
-        <Radio.Group
-          label={t("settings.reset.full.cloudQuestion")}
-          value={after}
-          onChange={(value) => setAfter(value as AfterReset)}
-        >
-          <Radio
-            value="restore"
-            disabled={resetting}
-            label={t("settings.reset.full.restore")}
-            description={t("settings.reset.full.restoreHint")}
-          />
-          <Radio
-            value="new-device"
-            disabled={resetting}
-            label={t("settings.reset.full.newDevice")}
-            description={t("settings.reset.full.newDeviceHint")}
-          />
-        </Radio.Group>
-      )}
-      {open === "everything" && (
-        <Checkbox
-          checked={acknowledged}
-          disabled={resetting}
-          label={t("settings.reset.full.acknowledge")}
-          onCheckedChange={(checked) => setAcknowledged(checked === true)}
-        />
-      )}
-      {/* Cancel left, the destructive action right. */}
-      <div className="actions">
-        <UiButton
-          className="textButton"
-          disabled={resetting}
-          onClick={() => setOpen(undefined)}
-        >
-          {t("settings.reset.cancel")}
-        </UiButton>
-        <UiButton
-          className="button small danger"
-          disabled={resetting || (open === "everything" && !acknowledged)}
-          onClick={() => void confirmReset()}
-        >
-          {t(
-            resetting
-              ? "settings.reset.resetting"
-              : open === "everything"
-                ? "settings.reset.full.confirm"
-                : "settings.reset.caches.confirm",
-          )}
-        </UiButton>
-      </div>
-    </div>
+            onClick={() => setOpen(undefined)}
+          >
+            {t("settings.reset.cancel")}
+          </Button>
+          <Button
+            variant="light"
+            color="danger"
+            disabled={resetting || (open === "everything" && !acknowledged)}
+            onClick={() => void confirmReset()}
+          >
+            {t(
+              resetting
+                ? "settings.reset.resetting"
+                : open === "everything"
+                  ? "settings.reset.full.confirm"
+                  : "settings.reset.caches.confirm",
+            )}
+          </Button>
+        </div>
+      </Stack>
+    </Alert>
   );
 
   return (

@@ -20,7 +20,7 @@ import {
 } from "react";
 import { useLocalStorage } from "usehooks-ts";
 import { notify } from "../../components/notifications/notify";
-import { Input, UiButton } from "../../components/ui";
+import { TextInput, UnstyledButton } from "@mantine/core";
 import type { SchoolSite } from "../../generated/persistence";
 import { t } from "../../i18n";
 import { siteName } from "../../lib/school-sites";
@@ -62,8 +62,9 @@ type Drop = { target: string; placement: TabPlacement };
  * its sites down, and the right-click menu groups and names them. What a
  * narrow window has no room for goes under More, less the current site.
  * Every menu is native, because the school page is a native view over any
- * HTML one. Radix has no row that folds its overflow, so the row measures
- * itself; a folded tab stays laid out, unseen, to keep its width known.
+ * HTML one. Mantine's OverflowList folds a plain list, not one that is also
+ * dragged and keeps its current tab, so the row measures itself; a folded tab
+ * stays laid out, unseen, to keep its width known.
  */
 export function SiteTabs({
   site,
@@ -232,8 +233,7 @@ export function SiteTabs({
     if (!isGroup(tab)) {
       const name = t(siteName[tab]);
       return (
-        <UiButton
-          type="button"
+        <UnstyledButton
           className={site === tab ? "webTab active" : "webTab"}
           aria-current={site === tab ? "page" : undefined}
           title={name}
@@ -241,7 +241,7 @@ export function SiteTabs({
           onContextMenu={(event) => arrange(event, tab)}
         >
           <span>{name}</span>
-        </UiButton>
+        </UnstyledButton>
       );
     }
     if (naming === tab.id)
@@ -261,8 +261,7 @@ export function SiteTabs({
       ? `${tab.name} · ${t(siteName[site])}`
       : tab.name;
     return (
-      <UiButton
-        type="button"
+      <UnstyledButton
         className={holdsCurrent ? "webTab group active" : "webTab group"}
         aria-current={holdsCurrent ? "page" : undefined}
         aria-haspopup="menu"
@@ -275,7 +274,7 @@ export function SiteTabs({
         <Folder aria-hidden="true" />
         <span>{label}</span>
         <ChevronDown aria-hidden="true" />
-      </UiButton>
+      </UnstyledButton>
     );
   };
 
@@ -297,15 +296,14 @@ export function SiteTabs({
         );
       })}
       <div className="webTabSlot" data-folded={folded.length ? undefined : ""}>
-        <UiButton
-          type="button"
+        <UnstyledButton
           className="webTab"
           aria-haspopup="menu"
           onClick={openMore}
         >
           <span>{t("web.more")}</span>
           <ChevronDown aria-hidden="true" />
-        </UiButton>
+        </UnstyledButton>
       </div>
     </nav>
   );
@@ -388,7 +386,7 @@ function GroupNameInput({
     input.current?.select();
   }, []);
   return (
-    <Input
+    <TextInput
       ref={input}
       size="xs"
       className="webTabName"

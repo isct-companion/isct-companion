@@ -1,4 +1,4 @@
-import { Button, Select, TextInput } from "../ui";
+import { Button, Select, TextInput, Text, Alert } from "@mantine/core";
 import { useEffect, useState } from "react";
 import { useSubmissionGuard } from "../use-submission-guard";
 import type { ExamView } from "../../generated/persistence";
@@ -153,23 +153,29 @@ export function ExamEditor({
   return (
     <div className="examEditor">
       {exam.conflict && (
-        <section className="examConflict" role="status">
-          <b>
-            {t(
-              exam.conflict.removed
-                ? "exam.noLongerInThePublished"
-                : "exam.thePublishedTimetableChangedAfter",
-            )}
-          </b>
-          <p>{t("exam.yourEditValue", { value: facts(exam) })}</p>
+        <Alert
+          color="warn"
+          className="examConflict"
+          role="status"
+          title={t(
+            exam.conflict.removed
+              ? "exam.noLongerInThePublished"
+              : "exam.thePublishedTimetableChangedAfter",
+          )}
+        >
+          <Text component="p" size="md" c="muted">
+            {t("exam.yourEditValue", { value: facts(exam) })}
+          </Text>
           {!exam.conflict.removed && (
             <>
-              <p>{t("exam.publishedNowValue", { value: facts(source) })}</p>
-              <p>
+              <Text component="p" size="md" c="muted">
+                {t("exam.publishedNowValue", { value: facts(source) })}
+              </Text>
+              <Text component="p" size="md" c="muted">
                 {t("exam.whenYouEditedValue", {
                   value: facts(exam.conflict.base),
                 })}
-              </p>
+              </Text>
               <div className="examEditorActions">
                 <Button
                   variant="light"
@@ -188,16 +194,20 @@ export function ExamEditor({
               </div>
             </>
           )}
-        </section>
+        </Alert>
       )}
-      {!published && <p>{t("exam.markedOnTheCalendar")}</p>}
+      {!published && (
+        <Text component="p" size="md" c="muted">
+          {t("exam.markedOnTheCalendar")}
+        </Text>
+      )}
       {published && (
         <Select
           label={t("exam.linkedCourse")}
           value={courseId}
           onChange={(value) => {
             setSaved(false);
-            setPendingCourse(value);
+            setPendingCourse(value ?? undefined);
           }}
           description={
             exam.autoLinked ? t("exam.matchedByCourseCode") : undefined
@@ -215,7 +225,7 @@ export function ExamEditor({
         />
       )}
       {conflicts.length > 0 && (
-        <p className="examEditorNote">
+        <Text component="p" size="sm" c="muted" className="examEditorNote">
           {t("exam.thisCourseAlsoHasExams", {
             exams: conflicts
               .map(
@@ -224,7 +234,7 @@ export function ExamEditor({
               )
               .join(", "),
           })}
-        </p>
+        </Text>
       )}
       <form
         key={[
@@ -240,8 +250,14 @@ export function ExamEditor({
           if (!saving) save(new FormData(event.currentTarget));
         }}
       >
-        <p>{t("exam.fieldsYouChangeStayYours")}</p>
-        {exam.notes && <p>{exam.notes}</p>}
+        <Text component="p" size="md" c="muted">
+          {t("exam.fieldsYouChangeStayYours")}
+        </Text>
+        {exam.notes && (
+          <Text component="p" size="md" c="muted">
+            {exam.notes}
+          </Text>
+        )}
         <TextInput
           name="date"
           type="date"
@@ -266,9 +282,9 @@ export function ExamEditor({
         </div>
         {(exam.startTime !== source.startTime ||
           exam.endTime !== source.endTime) && (
-          <p className="examEditorNote">
+          <Text component="p" size="sm" c="muted" className="examEditorNote">
             {sourceHint(true, timeRange(source.startTime, source.endTime))}
-          </p>
+          </Text>
         )}
         <TextInput
           name="room"
@@ -282,7 +298,7 @@ export function ExamEditor({
           {(!published || exam.courseId) && (
             <Button
               variant="subtle"
-              color="red"
+              color="danger"
               disabled={saving}
               onClick={remove}
             >
@@ -300,9 +316,15 @@ export function ExamEditor({
         </div>
         {/* Under the buttons, so a retried Save stays where it was. */}
         {(error || association.error) && (
-          <p role="alert">{error || association.error}</p>
+          <Text component="p" size="md" c="muted" role="alert">
+            {error || association.error}
+          </Text>
         )}
-        {saved && <p role="status">{t("exam.examSaved")}</p>}
+        {saved && (
+          <Text component="p" size="md" c="muted" role="status">
+            {t("exam.examSaved")}
+          </Text>
+        )}
       </form>
     </div>
   );

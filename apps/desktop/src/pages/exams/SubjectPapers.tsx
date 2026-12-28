@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { ChevronRight, FileText } from "lucide-react";
-import { Button, ErrorBanner, Skeleton, Spinner } from "../../components/ui";
+import { FileText } from "lucide-react";
+import { Button } from "@mantine/core";
+import { ErrorBanner, FoldToggle, Skeleton } from "../../components/ui";
 import { notify } from "../../components/notifications/notify";
 import { t } from "../../i18n";
 import type {
@@ -107,15 +108,12 @@ export function SubjectPapers({
               )}
           {others.length > 0 && (
             <>
-              <button
-                type="button"
-                className="examOthers"
-                aria-expanded={othersOpen}
-                onClick={() => setOthersOpen(!othersOpen)}
+              <FoldToggle
+                open={othersOpen}
+                onToggle={() => setOthersOpen(!othersOpen)}
               >
-                <ChevronRight size={14} strokeWidth={1.75} aria-hidden />
                 {t("examShare.otherTeachers", { count: others.length })}
-              </button>
+              </FoldToggle>
               {othersOpen && rows(others)}
             </>
           )}
@@ -184,19 +182,19 @@ function SetRow({
       </div>
       <span className="examSetRoles">
         {set.documents.map((document) => (
-          <button
+          <Button
             key={document.id}
-            type="button"
-            className="examRole"
-            data-role={document.role ?? undefined}
+            variant={document.id === reading ? "outline" : "light"}
+            color={document.role === "answer" ? "ok" : "accent"}
+            size="compact-sm"
+            radius="xl"
             aria-pressed={document.id === reading}
-            aria-busy={document.id === opening || undefined}
+            loading={document.id === opening}
             title={document.note ?? document.fileName}
             onClick={() => open(document.id)}
           >
-            {document.id === opening && <Spinner size={12} />}
             {roleLabel(document)}
-          </button>
+          </Button>
         ))}
       </span>
     </li>

@@ -1,0 +1,130 @@
+/* What the app adds to Mantine beyond the values theme.tsx maps: only what a
+   theme value cannot say. Looks we merely had before follow Mantine. */
+@layer ui {
+  /* The window's one control height, whatever row a button sits in. */
+  .button {
+    --button-height-xs: var(--workspace-control-height);
+    --button-padding-x-xs: var(--space-6);
+    flex-shrink: 0;
+  }
+  /* A button with no fill gets none for being off; its ink pales instead. */
+  .button,
+  .actionIcon {
+    &:is([data-variant="subtle"], [data-variant="tool"]):disabled {
+      background: transparent;
+    }
+  }
+  .button[data-variant="tool"] {
+    font-variant-numeric: tabular-nums;
+  }
+  .actionIcon:is([data-variant="tool"], [data-variant="round"]) {
+    &:not(:disabled) {
+      color: var(--muted);
+    }
+    &:hover:not(:disabled) {
+      color: var(--ink);
+    }
+    &[aria-pressed="true"],
+    &[aria-expanded="true"] {
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+    :global(.lucide) {
+      width: 16px;
+      height: 16px;
+    }
+  }
+  /* Related tools over a pane: one soft rounded pill. Not Mantine's Toolbar:
+     its arrow keys reach only its own toggles, and these are actions, fields
+     and a list. */
+  .group[data-variant="tools"] {
+    display: inline-flex;
+    flex: 0 0 auto;
+    flex-wrap: nowrap;
+    gap: var(--space-1);
+    height: var(--workspace-control-height);
+    padding-inline: var(--space-1);
+    border-radius: 999px;
+    background: var(--surface-3);
+    color: var(--muted);
+    white-space: nowrap;
+  }
+  .empty {
+    flex: 1;
+    justify-content: center;
+    padding: 40px var(--space-8);
+  }
+  .emptySmall {
+    flex: none;
+    padding: var(--space-8) var(--space-4);
+  }
+  .emptyIcon {
+    font-size: 28px;
+    stroke-width: 1.75;
+    .emptySmall & {
+      font-size: 18px;
+    }
+    > svg {
+      stroke-width: inherit;
+    }
+  }
+  .input {
+    /* WebKit lays a date field's value at the top of a fixed-height box. */
+    &:is(
+      [type="date"],
+      [type="time"],
+      [type="datetime-local"],
+      [type="month"]
+    ) {
+      display: flex;
+      align-items: center;
+    }
+    &::-webkit-date-and-time-value {
+      text-align: start;
+    }
+    &::-webkit-datetime-edit,
+    &::-webkit-datetime-edit-fields-wrapper {
+      padding: 0;
+    }
+  }
+  .badge {
+    flex-shrink: 0;
+    font-variant-numeric: tabular-nums;
+  }
+  .navLink {
+    border-radius: var(--radius-control);
+    font-size: calc(var(--type-row-size) * var(--text));
+    font-weight: var(--type-row-weight);
+  }
+  .navLinkLabel {
+    font-size: inherit;
+  }
+  .popover {
+    max-width: calc(100vw - 24px);
+  }
+  /* A tip may be a sentence, or lines of their own. */
+  .tooltip {
+    max-width: min(280px, 100vw - 24px);
+    white-space: pre-line;
+  }
+  /* Mantine leaves a dialog where its portal would lay it out, which is past
+     the page's edge in a page's own layer (page-layer.tsx). */
+  .dialogInner {
+    inset: 0;
+  }
+  /* A drawer's body fills it, so its actions sit at the bottom edge. */
+  .drawer {
+    display: flex;
+    flex-direction: column;
+  }
+  .drawerBody {
+    flex: 1;
+    min-height: 0;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    /* A looping ring would flicker at the shortened length: it holds still. */
+    .loader::after {
+      animation: none !important;
+    }
+  }
+}

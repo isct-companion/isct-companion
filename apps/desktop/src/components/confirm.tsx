@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { create } from "zustand";
-import { Button, Group, Modal, Stack, Text } from "./ui";
+import { Button, Group, Stack, Text } from "@mantine/core";
+import { Modal } from "./ui";
 import { t } from "../i18n";
 import { useTranslation } from "react-i18next";
 import { useAutomaticDialogsHeld, useSurfaceBlocked } from "./ui/modal-state";
@@ -12,7 +13,7 @@ export type Choice<T extends string> = {
   id: T;
   label: string;
   danger?: boolean;
-  variant?: "filled" | "default" | "subtle" | "light";
+  variant?: "filled" | "subtle" | "light";
 };
 type Confirmation = {
   message: ReactNode;
@@ -35,7 +36,7 @@ const useConfirmations = create<{ queue: Confirmation[] }>(() => ({
 export const useConfirmationPending = () =>
   useConfirmations((state) => state.queue.length > 0);
 
-/** In-app Radix Dialog: only the confirm button resolves true. Never use
+/** In-app dialog: only the confirm button resolves true. Never use
  * window.confirm: the native shell replaces it with an asynchronous API. */
 export function confirmAction(
   message: ReactNode,
@@ -139,14 +140,12 @@ export function ConfirmDialogs({
           {shown.choices.map((choice, index) => (
             <Button
               key={choice.id}
-              variant={
-                choice.variant ?? (index === last ? undefined : "default")
-              }
+              variant={choice.variant ?? (index === last ? undefined : "light")}
               color={
                 choice.danger
-                  ? "red"
+                  ? "danger"
                   : index < last && choice.variant === "subtle"
-                    ? "gray"
+                    ? "muted"
                     : undefined
               }
               onClick={() => finish(choice.id)}

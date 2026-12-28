@@ -8,6 +8,7 @@ import type { OpenedContent } from "./reading-state";
 import { RichContent } from "./RichContent";
 import type { ComponentProps } from "react";
 import "./forum-activity.scss";
+import { Button, UnstyledButton } from "@mantine/core";
 
 function postId(item: LessonItem, post: CoursePost) {
   return `announcement:${item.materialId}:${post.id}`;
@@ -52,8 +53,7 @@ export function ForumActivity({
         const id = postId(item, post);
         const title = post.title || t("lms.announcement");
         return (
-          <button
-            type="button"
+          <UnstyledButton
             className={`lmsAnnouncementCard${selected === id ? " selected" : ""}`}
             key={id}
             onClick={() =>
@@ -68,16 +68,15 @@ export function ForumActivity({
               {searchText(post.id).slice(0, 140)}
             </span>
             <LmsIcon name="chevron" className="lmsCardArrow" />
-          </button>
+          </UnstyledButton>
         );
       })}
       {!item.posts?.length && !item.bodyHtml && (
         <p className="lmsQuiet">
           {t("lms.noAnnouncementsYet")}{" "}
           {safeUrl(material.url) && (
-            <button
-              type="button"
-              className="lmsTextLink"
+            <Button
+              variant="subtle"
               onClick={() =>
                 open({
                   id: `official:${material.url}`,
@@ -88,7 +87,7 @@ export function ForumActivity({
               }
             >
               {t("common.openInLMS")}
-            </button>
+            </Button>
           )}
         </p>
       )}

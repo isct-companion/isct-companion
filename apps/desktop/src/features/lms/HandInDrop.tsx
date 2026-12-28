@@ -13,6 +13,7 @@ import {
   readHandInLimits,
 } from "./assignment-workspace";
 import "./assignment-workspace.scss";
+import { Button } from "@mantine/core";
 
 function formatLimits(limits: HandInLimits): string {
   const parts: string[] = [];
@@ -75,13 +76,13 @@ export function HandInDrop({
           <span>{t("handIn.dropFiles")}</span>
           {limitLine && <p className="lmsHandInLimits">{limitLine}</p>}
         </div>
-        <button
-          type="button"
+        <Button
+          variant="default"
           disabled={busy}
           onClick={() => add(() => pickHandInFiles(assignmentId))}
         >
           {t("handIn.chooseFiles")}
-        </button>
+        </Button>
       </div>
     </div>
   );

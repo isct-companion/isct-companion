@@ -1,4 +1,4 @@
-import { Button, EmptyState, Tag, UiButton } from "../../components/ui";
+import { Button, EmptyState, Badge, UnstyledButton } from "@mantine/core";
 import { CalendarDays } from "lucide-react";
 import { dayShort } from "../../components/timetable/timetable";
 import type { CourseConflict } from "../../generated/persistence";
@@ -48,12 +48,13 @@ export function QuarterRoster({
     <>
       <div className="quarterRoster">
         {courses.length === 0 && (
-          <EmptyState icon={CalendarDays}>
-            {t("lectures.noCoursesThisTermYet")}
-          </EmptyState>
+          <EmptyState
+            icon={<CalendarDays />}
+            description={t("lectures.noCoursesThisTermYet")}
+          />
         )}
         {listed.map((course) => (
-          <UiButton
+          <UnstyledButton
             key={course.id}
             className={`rosterRow${enrolled.has(course.id) ? "" : " planned"}`}
             style={{ "--course": course.color } as React.CSSProperties}
@@ -63,17 +64,17 @@ export function QuarterRoster({
             <b>{course.title}</b>
             <span>
               {clashing.has(course.id) && (
-                <Tag tone="danger">{t("courses.timeConflict")}</Tag>
+                <Badge color="danger">{t("courses.timeConflict")}</Badge>
               )}
               {!enrolled.has(course.id) && (
-                <Tag variant="outline">{t("timetable.planned")}</Tag>
+                <Badge variant="outline">{t("timetable.planned")}</Badge>
               )}
             </span>
             <small>
               {meets(course)} ·{" "}
               {t("courses.creditTotal", { count: course.credits })}
             </small>
-          </UiButton>
+          </UnstyledButton>
         ))}
       </div>
       {register && (
@@ -83,7 +84,7 @@ export function QuarterRoster({
           </span>
           <Button
             size="xs"
-            variant={planned > 0 ? "filled" : "default"}
+            variant={planned > 0 ? "filled" : "light"}
             title={t("courses.openWebRegistrationWithThis")}
             onClick={register}
           >

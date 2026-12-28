@@ -1,7 +1,7 @@
 import { useMemo, type ReactNode } from "react";
 import { ArrowLeft, ArrowRight } from "lucide-react";
 import { useLocation, useNavigate, useNavigationType } from "react-router";
-import { Tooltip, UiButton } from "./ui";
+import { ActionIcon, Tooltip } from "@mantine/core";
 import { t } from "../i18n";
 import "./title-row.scss";
 
@@ -36,26 +36,22 @@ export function TitlebarNav({ sidebar }: { sidebar?: ReactNode }) {
   return (
     <div className="titlebarNav">
       <Tooltip label={t("common.back")}>
-        <UiButton
-          type="button"
-          className="iconButton"
+        <ActionIcon
           aria-label={t("common.back")}
           disabled={!ends.back}
           onClick={() => void navigate(-1)}
         >
           <ArrowLeft />
-        </UiButton>
+        </ActionIcon>
       </Tooltip>
       <Tooltip label={t("common.forward")}>
-        <UiButton
-          type="button"
-          className="iconButton"
+        <ActionIcon
           aria-label={t("common.forward")}
           disabled={!ends.forward}
           onClick={() => void navigate(1)}
         >
           <ArrowRight />
-        </UiButton>
+        </ActionIcon>
       </Tooltip>
       {sidebar}
     </div>

@@ -4,7 +4,8 @@ import { t, type MessageKey } from "../../i18n";
 import { desktopBridge } from "../../platform/native";
 import { useClock, wallNow } from "../../platform/use-clock";
 import type { VpnStatus } from "../../platform/desktop-bridge";
-import { InfoTip, Switch, UiButton } from "../../components/ui";
+import { Button, Switch } from "@mantine/core";
+import { InfoTip } from "../../components/ui";
 import { VpnPublishers } from "./VpnPublishers";
 import { saveVpnOnDemand, saveVpnPublishers } from "../../store/vpn-settings";
 import { vpnErrorText } from "../../lib/vpn-text";
@@ -235,19 +236,19 @@ export function CampusVpn({ notify }: { notify: (message: string) => void }) {
   // still needs the person's consent to install, in either mode.
   const action =
     vpn?.error === "helper_registration_stuck" ? null : helperNeeded ? (
-      <UiButton
-        className="button small"
+      <Button
+        variant="light"
         disabled={vpnBusy}
         onClick={() => void installHelper()}
       >
         {t(helperActionLabel(vpn?.error))}
-      </UiButton>
+      </Button>
     ) : vpn?.onDemand ? null : (
       // Connect is the card's primary press; Disconnect is a plain secondary
       // one, so the connected state is read from the status line, not from
       // a green button.
-      <UiButton
-        className={`button small${vpnConnected ? "" : " primary"}`}
+      <Button
+        variant={vpnConnected ? "light" : "filled"}
         disabled={vpnBusy}
         onClick={() => void (vpnConnected ? disconnectVpn() : connectVpn())}
       >
@@ -256,7 +257,7 @@ export function CampusVpn({ notify }: { notify: (message: string) => void }) {
             ? "tools.campusWifi.vpnDisconnect"
             : "tools.campusWifi.vpnConnect",
         )}
-      </UiButton>
+      </Button>
     );
 
   if (unavailable)
@@ -288,7 +289,9 @@ export function CampusVpn({ notify }: { notify: (message: string) => void }) {
                 label={t("tools.campusWifi.vpnOnDemand")}
                 checked={Boolean(vpn.onDemand)}
                 disabled={vpnBusy}
-                onCheckedChange={(enabled) => void setOnDemand(enabled)}
+                onChange={({ currentTarget: { checked: enabled } }) =>
+                  void setOnDemand(enabled)
+                }
               />
             </div>
           )}

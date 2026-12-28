@@ -1,25 +1,20 @@
 import { errorText } from "../../lib/error-text";
-import {
-  Check,
-  ChevronRight,
-  Eye,
-  EyeOff,
-  Plus,
-  SearchX,
-  X,
-} from "lucide-react";
+import { Check, ChevronRight, Eye, EyeOff, Plus, SearchX } from "lucide-react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
   Button,
   Checkbox,
   CloseButton,
+  Combobox,
   EmptyState,
-  Paper,
-  Skeleton,
-} from "../../components/ui";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+  Pill,
+  PillsInput,
+  UnstyledButton,
+  useCombobox,
+} from "@mantine/core";
+import { RemovablePill, Skeleton } from "../../components/ui";
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 
-import { UiButton } from "../../components/ui";
 import {
   DAYS,
   LOCAL_TYPES,
@@ -274,6 +269,9 @@ export function CourseFinder({
   }, [conditionsKey]);
   const availableSuggestions = view?.suggestions ?? [];
   const suggestions: Suggestion[] = open ? availableSuggestions : [];
+  // Which entry is chosen stays ours: Enter and Tab mean more here than
+  // Mantine's keyboard handling knows, and an IME's must not count.
+  const combobox = useCombobox({ opened: open && suggestions.length > 0 });
   const commit = (key: string) => {
     finder.commit(key);
     setActive(0);
@@ -383,7 +381,7 @@ export function CourseFinder({
     : "";
 
   return (
-    <Paper component="aside" className="listCard courseFinder">
+    <aside className="listCard courseFinder">
       <header>
         <div className="finderTitle">
           <b>{enabled ? t("courses.findCourses") : term.replace("-", " ")}</b>
@@ -398,224 +396,238 @@ export function CourseFinder({
           </span>
         </div>
         {enabled ? (
-          <CloseButton onClick={close} />
+          <CloseButton aria-label={t("common.close")} onClick={close} />
         ) : (
           <div className="courseListTools">{roster.tools}</div>
         )}
       </header>
 
       <div className="finderOmni">
-        <div className="finderBar" onClick={() => inputRef.current?.focus()}>
-          {factors.map((f) =>
-            f.alts.map((c, i) => (
-              <span key={c.key} className="finderPillGroup">
-                {i > 0 && <span className="finderOr">/</span>}
-                <button
-                  type="button"
-                  className={`finderPill ${c.exclude ? "exclude" : c.type}`}
-                  title={t("common.remove")}
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    finder.replace((current) =>
-                      current.filter((key) => key !== c.key),
-                    );
+        <Combobox
+          store={combobox}
+          onOptionSubmit={(index) => apply(suggestions[Number(index)])}
+        >
+          <Combobox.DropdownTarget>
+            <PillsInput id="course-finder-input">
+              <Pill.Group>
+                {factors.map((f) =>
+                  f.alts.map((c, i) => (
+                    <span key={c.key} className="finderPillGroup">
+                      {i > 0 && <span className="finderOr">/</span>}
+                      <RemovablePill
+                        className={`finderPill ${c.exclude ? "exclude" : c.type}`}
+                        removeLabel={`${t("common.remove")} ${pillLabel(c)}`}
+                        onRemove={() =>
+                          finder.replace((current) =>
+                            current.filter((key) => key !== c.key),
+                          )
+                        }
+                      >
+                        {c.exclude ? (
+                          <b>{t("courses.not")} </b>
+                        ) : TAG[c.type] ? (
+                          <b>{t(TAG[c.type]!)} </b>
+                        ) : null}
+                        {pillLabel(c)}
+                        {LOCAL_TYPES.has(c.type) && !c.exclude && (
+                          <i className="finderLocal">
+                            {t("courses.finder.local")}
+                          </i>
+                        )}
+                      </RemovablePill>
+                    </span>
+                  )),
+                )}
+                {pendingPills.map((key) => (
+                  <Pill key={key} className="finderPill pending" aria-busy>
+                    {key}
+                  </Pill>
+                ))}
+                <PillsInput.Field
+                  ref={inputRef}
+                  value={input}
+                  role="combobox"
+                  aria-expanded={open && suggestions.length > 0}
+                  aria-controls="course-finder-suggestions"
+                  aria-activedescendant={
+                    open && suggestions.length
+                      ? `course-finder-s${active}`
+                      : undefined
+                  }
+                  aria-label={t("courses.findCourses")}
+                  title={t("courses.finder.pasteCodesHint")}
+                  autoComplete="off"
+                  spellCheck={false}
+                  // The pills on screen, not the keys: before the first search
+                  // the default keys have no pills yet and the box would be blank.
+                  placeholder={
+                    factors.length || pendingPills.length
+                      ? ""
+                      : t("courses.finder.searchBy")
+                  }
+                  onChange={(event) =>
+                    onChange(
+                      event.target.value,
+                      (event.nativeEvent as InputEvent).isComposing,
+                    )
+                  }
+                  onCompositionStart={() => {
+                    composing.current = true;
                   }}
-                >
-                  {c.exclude ? (
-                    <b>{t("courses.not")}</b>
-                  ) : TAG[c.type] ? (
-                    <b>{t(TAG[c.type]!)}</b>
-                  ) : null}
-                  {pillLabel(c)}
-                  {LOCAL_TYPES.has(c.type) && !c.exclude && (
-                    <i className="finderLocal">{t("courses.finder.local")}</i>
-                  )}
-                  <X size={12} strokeWidth={1.75} aria-hidden />
-                </button>
-              </span>
-            )),
-          )}
-          {pendingPills.map((key) => (
-            <span key={key} className="finderPillGroup">
-              <span className="finderPill pending" aria-busy="true">
-                {key}
-              </span>
-            </span>
-          ))}
-          <input
-            ref={inputRef}
-            id="course-finder-input"
-            value={input}
-            role="combobox"
-            aria-expanded={open && suggestions.length > 0}
-            aria-controls="course-finder-suggestions"
-            aria-activedescendant={
-              open && suggestions.length
-                ? `course-finder-s${active}`
-                : undefined
-            }
-            aria-label={t("courses.findCourses")}
-            title={t("courses.finder.pasteCodesHint")}
-            autoComplete="off"
-            spellCheck={false}
-            // The pills on screen, not the keys: before the first search
-            // the default keys have no pills yet and the box would be blank.
-            placeholder={
-              factors.length || pendingPills.length
-                ? ""
-                : t("courses.finder.searchBy")
-            }
-            onChange={(event) =>
-              onChange(
-                event.target.value,
-                (event.nativeEvent as InputEvent).isComposing,
-              )
-            }
-            onCompositionStart={() => {
-              composing.current = true;
-            }}
-            onCompositionEnd={(event) => {
-              composing.current = false;
-              onChange(event.currentTarget.value);
-            }}
-            onKeyDown={onKeyDown}
-            onPaste={onPaste}
-            onFocus={() => {
-              activate();
-              setOpen(true);
-            }}
-            onBlur={() => setTimeout(() => setOpen(false), 120)}
-          />
-        </div>
-        {open && suggestions.length > 0 && (
-          <div
-            className="finderSuggestions"
-            id="course-finder-suggestions"
-            role="listbox"
-            onMouseDown={(event) => event.preventDefault()}
-          >
-            {suggestions.map((s, i) => {
-              const head = {
-                category: t("courses.filterCategories"),
-                condition: input.trim()
-                  ? t("courses.conditions")
-                  : t("courses.common"),
-                course: t("common.courses"),
-                text: t("courses.search"),
-              }[s.kind];
-              const prev = suggestions[i - 1];
-              const showHead = !prev || prev.kind !== s.kind;
-              const query = input.replace(/^!/, "").trim();
-              return (
-                <div
-                  key={`${s.kind}-${s.kind === "course" ? s.row.course.id : s.key}`}
-                >
-                  {showHead && <div className="finderHead">{head}</div>}
-                  <div
-                    id={`course-finder-s${i}`}
-                    role="option"
-                    aria-selected={i === active}
-                    className={
-                      s.kind === "course" && s.outside
-                        ? "finderSuggestion outside"
-                        : "finderSuggestion"
-                    }
-                    onMouseEnter={() => setActive(i)}
-                    onClick={() => apply(s)}
+                  onCompositionEnd={(event) => {
+                    composing.current = false;
+                    onChange(event.currentTarget.value);
+                  }}
+                  onKeyDown={onKeyDown}
+                  onPaste={onPaste}
+                  onFocus={() => {
+                    activate();
+                    setOpen(true);
+                  }}
+                  onBlur={() => setTimeout(() => setOpen(false), 120)}
+                />
+              </Pill.Group>
+            </PillsInput>
+          </Combobox.DropdownTarget>
+          <Combobox.Dropdown>
+            <Combobox.Options
+              id="course-finder-suggestions"
+              className="finderSuggestions"
+            >
+              {suggestions.map((s, i) => {
+                const query = input.replace(/^!/, "").trim();
+                return (
+                  <Fragment
+                    key={`${s.kind}-${s.kind === "course" ? s.row.course.id : s.key}`}
                   >
-                    {s.kind === "category" && (
-                      <>
-                        <span>{groupName(s.label)}</span>
-                        <ChevronRight
-                          size={12}
-                          strokeWidth={1.75}
-                          aria-hidden
-                        />
-                      </>
+                    {suggestions[i - 1]?.kind !== s.kind && (
+                      <div className="finderHead">
+                        {
+                          {
+                            category: t("courses.filterCategories"),
+                            condition: input.trim()
+                              ? t("courses.conditions")
+                              : t("courses.common"),
+                            course: t("common.courses"),
+                            text: t("courses.search"),
+                          }[s.kind]
+                        }
+                      </div>
                     )}
-                    {s.kind === "condition" && (
-                      <>
-                        <span>
-                          {s.condition.exclude ? (
-                            <b>{t("courses.not")}</b>
-                          ) : TAG[s.condition.type] ? (
-                            <b>{t(TAG[s.condition.type]!)}</b>
-                          ) : null}
-                          <Highlight
-                            text={pillLabel(s.condition)}
-                            query={query}
+                    <Combobox.Option
+                      id={`course-finder-s${i}`}
+                      value={String(i)}
+                      active={i === active}
+                      selected={i === active}
+                      className={
+                        s.kind === "course" && s.outside
+                          ? "finderSuggestion outside"
+                          : "finderSuggestion"
+                      }
+                      onMouseEnter={() => setActive(i)}
+                    >
+                      {s.kind === "category" && (
+                        <>
+                          <span>{groupName(s.label)}</span>
+                          <ChevronRight
+                            size={12}
+                            strokeWidth={1.75}
+                            aria-hidden
                           />
-                        </span>
-                        {s.count >= 0 && (
-                          <small className={s.count ? "" : "zero"}>
-                            {s.count}
-                          </small>
-                        )}
-                      </>
-                    )}
-                    {s.kind === "course" && (
-                      <>
-                        <span>
-                          {selected.has(s.row.course.id) && (
-                            <Check
-                              className="finderCheck"
-                              size={12}
-                              strokeWidth={1.75}
-                              aria-hidden
+                        </>
+                      )}
+                      {s.kind === "condition" && (
+                        <>
+                          <span>
+                            {s.condition.exclude ? (
+                              <b>{t("courses.not")}</b>
+                            ) : TAG[s.condition.type] ? (
+                              <b>{t(TAG[s.condition.type]!)}</b>
+                            ) : null}
+                            <Highlight
+                              text={pillLabel(s.condition)}
+                              query={query}
                             />
+                          </span>
+                          {s.count >= 0 && (
+                            <small className={s.count ? "" : "zero"}>
+                              {s.count}
+                            </small>
                           )}
-                          <Highlight text={s.row.course.title} query={query} />
-                          <em>
-                            <Highlight text={s.row.course.code} query={query} />{" "}
-                            · {schedule(s.row.course)} ·{" "}
-                            {s.row.course.quarters.join(" ")}
-                          </em>
-                        </span>
-                        <small>
-                          {placed(s.row)
-                            ? t("courses.onTimetable")
-                            : selected.has(s.row.course.id)
-                              ? t("courses.selected")
-                              : s.outside
-                                ? t("courses.finder.outsideFilters")
-                                : t("courses.enterToSelect")}
-                        </small>
-                      </>
-                    )}
-                    {s.kind === "text" && (
-                      <>
-                        <span>
-                          {s.key.startsWith("!")
-                            ? `${t("courses.not")} “${query}”`
-                            : `${t("courses.searchFor")} “${query}”`}
-                        </span>
-                        {s.count >= 0 && (
-                          <small className={s.count ? "" : "zero"}>
-                            {s.count}
+                        </>
+                      )}
+                      {s.kind === "course" && (
+                        <>
+                          <span>
+                            {selected.has(s.row.course.id) && (
+                              <Check
+                                className="finderCheck"
+                                size={12}
+                                strokeWidth={1.75}
+                                aria-hidden
+                              />
+                            )}
+                            <Highlight
+                              text={s.row.course.title}
+                              query={query}
+                            />
+                            <em>
+                              <Highlight
+                                text={s.row.course.code}
+                                query={query}
+                              />{" "}
+                              · {schedule(s.row.course)} ·{" "}
+                              {s.row.course.quarters.join(" ")}
+                            </em>
+                          </span>
+                          <small>
+                            {placed(s.row)
+                              ? t("courses.onTimetable")
+                              : selected.has(s.row.course.id)
+                                ? t("courses.selected")
+                                : s.outside
+                                  ? t("courses.finder.outsideFilters")
+                                  : t("courses.enterToSelect")}
                           </small>
-                        )}
-                      </>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-            <div className="finderKeys">
-              <span>
-                <kbd>↑↓</kbd> {t("courses.finder.hintChoose")}
-              </span>
-              <span>
-                <kbd>↵</kbd> {t("courses.finder.hintApply")}
-              </span>
-              <span>
-                <kbd>Tab</kbd> {t("courses.finder.hintComplete")}
-              </span>
-              <span>
-                <kbd>!</kbd> {t("courses.finder.hintExclude")}
-              </span>
-            </div>
-          </div>
-        )}
+                        </>
+                      )}
+                      {s.kind === "text" && (
+                        <>
+                          <span>
+                            {s.key.startsWith("!")
+                              ? `${t("courses.not")} “${query}”`
+                              : `${t("courses.searchFor")} “${query}”`}
+                          </span>
+                          {s.count >= 0 && (
+                            <small className={s.count ? "" : "zero"}>
+                              {s.count}
+                            </small>
+                          )}
+                        </>
+                      )}
+                    </Combobox.Option>
+                  </Fragment>
+                );
+              })}
+            </Combobox.Options>
+            <Combobox.Footer>
+              <div className="finderKeys">
+                <span>
+                  <kbd>↑↓</kbd> {t("courses.finder.hintChoose")}
+                </span>
+                <span>
+                  <kbd>↵</kbd> {t("courses.finder.hintApply")}
+                </span>
+                <span>
+                  <kbd>Tab</kbd> {t("courses.finder.hintComplete")}
+                </span>
+                <span>
+                  <kbd>!</kbd> {t("courses.finder.hintExclude")}
+                </span>
+              </div>
+            </Combobox.Footer>
+          </Combobox.Dropdown>
+        </Combobox>
       </div>
 
       {!enabled ? (
@@ -673,15 +685,18 @@ export function CourseFinder({
           >
             {!view && !error && <Skeleton count={6} />}
             {view && total === 0 && (
-              <EmptyState icon={SearchX}>
-                {firstDownload
-                  ? t("courses.downloadingTheYearCourseCatalog", { year })
-                  : stored === 0 && held
-                    ? heldText(held, i18n.language)
-                    : stored === 0
-                      ? t("courses.noYearCourseCatalogIs", { year })
-                      : t("courses.finder.noMatchesInQuarter", { quarter })}
-              </EmptyState>
+              <EmptyState
+                icon={<SearchX />}
+                description={
+                  firstDownload
+                    ? t("courses.downloadingTheYearCourseCatalog", { year })
+                    : stored === 0 && held
+                      ? heldText(held, i18n.language)
+                      : stored === 0
+                        ? t("courses.noYearCourseCatalogIs", { year })
+                        : t("courses.finder.noMatchesInQuarter", { quarter })
+                }
+              />
             )}
             <div
               style={{
@@ -721,10 +736,9 @@ export function CourseFinder({
                       checked={selected.has(course.id)}
                       disabled={isPlaced || blocked || readOnly}
                       title={blocked ? unavailableLabel(row) : undefined}
-                      onCheckedChange={() => toggle(row)}
+                      onChange={() => toggle(row)}
                     />
-                    <button
-                      type="button"
+                    <UnstyledButton
                       className="finderMain"
                       onClick={() => openCourse?.(row)}
                     >
@@ -770,7 +784,7 @@ export function CourseFinder({
                           </i>
                         )}
                       </span>
-                    </button>
+                    </UnstyledButton>
                     {isPlaced ? (
                       <i
                         className={`finderPlaced${isSaving ? " saving" : ""}`}
@@ -781,15 +795,16 @@ export function CourseFinder({
                           : t("courses.added")}
                       </i>
                     ) : (
-                      <UiButton
-                        type="button"
+                      <Button
                         className="finderAdd"
+                        size="compact-sm"
+                        variant="outline"
                         disabled={readOnly || mutating || blocked}
                         title={blocked ? unavailableLabel(row) : undefined}
                         onClick={() => void addCourses([course])}
                       >
                         {t("common.add")}
-                      </UiButton>
+                      </Button>
                     )}
                   </div>
                 );
@@ -797,12 +812,9 @@ export function CourseFinder({
             </div>
             <div ref={sentinel} className="finderLoadMore">
               {rows.length < total && (
-                <UiButton
-                  className="textButton"
-                  onClick={() => finder.loadMore()}
-                >
+                <Button variant="subtle" onClick={() => finder.loadMore()}>
                   {t("courses.loadMoreCourses")}
-                </UiButton>
+                </Button>
               )}
             </div>
           </div>
@@ -811,14 +823,13 @@ export function CourseFinder({
             {lastAdded ? (
               <span>
                 {t("courses.addedCount", { count: lastAdded.length })} ·{" "}
-                <button
-                  type="button"
-                  className="textButton"
+                <Button
+                  variant="subtle"
                   disabled={mutating}
                   onClick={() => void undoLast()}
                 >
                   {t("common.undo")}
-                </button>
+                </Button>
               </span>
             ) : (
               <span>
@@ -827,27 +838,21 @@ export function CourseFinder({
                   : t("courses.nothingSelected")}
               </span>
             )}
-            <UiButton
-              type="button"
-              className="button"
+            <Button
+              variant="light"
               disabled={!chosen.length || mutating}
               onClick={clearSelected}
             >
               {t("common.clear")}
-            </UiButton>
-            <UiButton
-              type="button"
-              className="button primary"
-              disabled={!chosen.length || mutating}
-              onClick={addSelected}
-            >
+            </Button>
+            <Button disabled={!chosen.length || mutating} onClick={addSelected}>
               {chosen.length
                 ? t("courses.addCount", { count: chosen.length })
                 : t("common.add")}
-            </UiButton>
+            </Button>
           </footer>
         </>
       )}
-    </Paper>
+    </aside>
   );
 }

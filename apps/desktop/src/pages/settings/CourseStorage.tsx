@@ -1,7 +1,7 @@
 import { errorText } from "../../lib/error-text";
 import { useEffect, useState } from "react";
 import { t } from "../../i18n";
-import { UiButton } from "../../components/ui";
+import { Button } from "@mantine/core";
 import { Row } from "../../components/forms";
 import {
   chooseStorage,
@@ -48,22 +48,22 @@ export function CourseStorage() {
     >
       <div className="actions">
         {info?.canChoose && (
-          <UiButton
-            className="button small"
+          <Button
+            variant="light"
             disabled={busy}
             onClick={() => void choose(false)}
           >
             {t("settings.courseStorage.chooseFolder")}
-          </UiButton>
+          </Button>
         )}
         {info?.custom && (
-          <UiButton
-            className="textButton"
+          <Button
+            variant="subtle"
             disabled={busy}
             onClick={() => void choose(true)}
           >
             {t("settings.courseStorage.useDocuments")}
-          </UiButton>
+          </Button>
         )}
       </div>
     </Row>

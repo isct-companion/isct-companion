@@ -5,6 +5,7 @@ import { TitleRow } from "../../components/TitleRow";
 import { notify as appNotify } from "../../components/notifications/notify";
 import { settingsSection } from "../../app/routes";
 import { Fragment, useEffect, useMemo, useState } from "react";
+import { flushSync } from "react-dom";
 import { english, t, type MessageKey } from "../../i18n";
 import type {
   AcademicProfile,
@@ -19,7 +20,8 @@ import { performAction } from "../../platform/actions";
 import { resolveCapabilities } from "../../platform/capabilities";
 import { scheduleQuery } from "../../platform/core-query";
 import { workspaceActions } from "../../store/workspace";
-import { SearchInput, UiButton } from "../../components/ui";
+import { NavLink } from "@mantine/core";
+import { SearchInput } from "../../components/ui";
 import { SettingsHeader, SettingsTitleHost } from "../../components/forms";
 import { AcademicCalendarSettings } from "./AcademicCalendarSettings";
 import { AgentSettings } from "./AgentSettings";
@@ -158,8 +160,13 @@ function SettingsBody({
         `.settingsPane [data-setting="${focus.id}"]`,
       );
       if (!target) return;
-      const folded = target.closest("details");
-      if (folded) folded.open = true;
+      // Unfolded before the scroll, which needs the row laid out.
+      flushSync(() =>
+        target
+          .closest(".moreOptions")
+          ?.querySelector<HTMLElement>(':scope > [aria-expanded="false"]')
+          ?.click(),
+      );
       target.scrollIntoView({ block: "center", behavior: "smooth" });
       target.classList.add("settingFlash");
       window.setTimeout(() => target.classList.remove("settingFlash"), 1600);
@@ -309,16 +316,14 @@ function SettingsBody({
                 </span>
               )}
               {results.map((result) => (
-                <UiButton
+                <NavLink
                   key={`${result.section}:${result.id ?? ""}`}
+                  component="button"
                   role="listitem"
+                  label={t(result.title)}
+                  description={result.id && t(sectionLabel(result.section))}
                   onClick={() => open(result.section, result.id)}
-                >
-                  <b>{t(result.title)}</b>
-                  {result.id && (
-                    <small>{t(sectionLabel(result.section))}</small>
-                  )}
-                </UiButton>
+                />
               ))}
             </div>
           ) : (
@@ -331,16 +336,16 @@ function SettingsBody({
                         {t("settings.main.advanced")}
                       </span>
                     )}
-                  <UiButton
-                    className={
-                      sectionParent(current) === item.id ? "active" : ""
-                    }
+                  <NavLink
+                    component="button"
+                    active={sectionParent(current) === item.id}
                     aria-current={current === item.id ? "page" : undefined}
+                    label={t(item.label)}
+                    leftSection={
+                      <item.icon size={16} strokeWidth={1.75} aria-hidden />
+                    }
                     onClick={() => open(item.id)}
-                  >
-                    <item.icon size={16} strokeWidth={1.75} aria-hidden />
-                    {t(item.label)}
-                  </UiButton>
+                  />
                 </Fragment>
               ))}
             </div>

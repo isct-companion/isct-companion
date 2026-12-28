@@ -1,4 +1,4 @@
-import { SegmentedControl, Stack, Text } from "../../components/ui";
+import { SegmentedControl, Stack, Text } from "@mantine/core";
 import type { NoticeDialog } from "../../components/confirm";
 import { t } from "../../i18n";
 import { classGroupLabel, semesterLabel } from "../../lib/alternation";
@@ -44,7 +44,7 @@ export function ClassGroupSwitch({
           label: classGroupLabel(group),
         }))}
       />
-      <Text size="xs" c="dimmed">
+      <Text size="xs" c="muted">
         {semesterLabel(choice.terms)}
         {unlisted(choice) ? ` · ${t("courses.thisClasssDatesAreNot")}` : ""}
       </Text>
@@ -70,11 +70,11 @@ export function classGroupDialog(
         </Text>
         {hint && <Text size="sm">{hint}</Text>}
         {unlisted(choice) && (
-          <Text size="xs" c="dimmed">
+          <Text size="xs" c="muted">
             {t("courses.thisClasssDatesAreNot")}
           </Text>
         )}
-        <Text size="xs" c="dimmed">
+        <Text size="xs" c="muted">
           {t("courses.youCanChangeThisLater")}
         </Text>
       </Stack>

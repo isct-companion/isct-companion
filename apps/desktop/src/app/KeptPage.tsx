@@ -1,7 +1,7 @@
-import { Activity, use, useState, type ReactNode } from "react";
+import { Activity, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
-import { PageLayer, TopPageLayer } from "../components/ui/page-layer";
+import { PageLayerProvider, usePageLayer } from "../components/ui/page-layer";
 
 /**
  * One retained page. `<Activity>` hides a page by hiding its own DOM, so a
@@ -24,8 +24,7 @@ export function KeptPage({
   visible: boolean;
   children: ReactNode;
 }) {
-  const parent = use(PageLayer);
-  const top = use(TopPageLayer);
+  const parent = usePageLayer();
   // A node that exists from the first render, so no overlay ever mounts
   // into body first and has to move.
   const [layer] = useState(() => {
@@ -39,9 +38,7 @@ export function KeptPage({
   return (
     <>
       <Activity mode={visible ? "visible" : "hidden"}>
-        <PageLayer value={layer}>
-          <TopPageLayer value={top ?? layer}>{children}</TopPageLayer>
-        </PageLayer>
+        <PageLayerProvider layer={layer}>{children}</PageLayerProvider>
         {!parent && <div className="pageLayerHost" ref={attach} />}
       </Activity>
       {parent &&

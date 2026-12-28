@@ -9,7 +9,8 @@ import {
 } from "lucide-react";
 import { DownloadNotice, WebNotice } from "../../components/DownloadNotice";
 import { chooseAction } from "../../components/confirm";
-import { Button, CoverPanel, Tooltip, UiButton } from "../../components/ui";
+import { Button, Group } from "@mantine/core";
+import { CoverPanel, IconButton } from "../../components/ui";
 import i18n, { t, type MessageKey } from "../../i18n";
 import { timedText } from "../../lib/sync-text";
 import { desktopBridge } from "../../platform/native";
@@ -126,35 +127,35 @@ export function SchoolWebNotices({
           <span>
             {t("web.signIn.byHand", { account: t(accountName[page.account]) })}
           </span>
-          <UiButton
-            type="button"
+          <Button
+            variant="subtle"
             onClick={() =>
               void desktopBridge?.closeSchoolWebPopup?.(site).catch(onError)
             }
           >
             {t("common.cancel")}
-          </UiButton>
+          </Button>
         </WebNotice>
       )}
       {page && page.popups > 0 && (
         <WebNotice>
           <span>{t("web.popupWindow")}</span>
-          <UiButton
-            type="button"
+          <Button
+            variant="subtle"
             onClick={() =>
               void desktopBridge?.closeSchoolWebPopup?.(site).catch(onError)
             }
           >
             {t("web.closeWindow")}
-          </UiButton>
+          </Button>
         </WebNotice>
       )}
       {failure && (
         <WebNotice warning>
           <span>{t(failureText[failure.reason])}</span>
           {failure.url && failure.reason !== "cleartext" && (
-            <UiButton
-              type="button"
+            <Button
+              variant="subtle"
               onClick={() =>
                 void desktopBridge
                   ?.navigateSchoolWeb?.(site, failure.url!)
@@ -162,17 +163,17 @@ export function SchoolWebNotices({
               }
             >
               {t("common.retry")}
-            </UiButton>
+            </Button>
           )}
           {failure.url && (
-            <UiButton
-              type="button"
+            <Button
+              variant="subtle"
               onClick={() =>
                 void desktopBridge?.openExternal(failure.url!).catch(onError)
               }
             >
               {t("common.openInBrowser")}
-            </UiButton>
+            </Button>
           )}
         </WebNotice>
       )}
@@ -277,40 +278,42 @@ export function SchoolWebAccountCard({
   const name = t(accountName[page.account]);
   if (closedOn?.site === site && closedOn.url === page.url)
     return (
-      <Tooltip label={name}>
-        <UiButton
-          type="button"
-          className="iconButton webPill webAccountDot"
-          aria-label={t("web.signIn.oneTap")}
-          onClick={() => setClosedOn(undefined)}
-        >
-          <UserRound aria-hidden size={15} />
-        </UiButton>
-      </Tooltip>
+      <IconButton
+        variant="round"
+        color="accent"
+        className="webAccountDot"
+        label={t("web.signIn.oneTap")}
+        onClick={() => setClosedOn(undefined)}
+      >
+        <UserRound aria-hidden />
+      </IconButton>
     );
   return (
-    <div className="webPill webAccountCard" role="group" aria-label={name}>
+    <Group
+      variant="tools"
+      className="webAccountCard"
+      role="group"
+      aria-label={name}
+    >
       <UserRound aria-hidden size={15} />
       <span>{name}</span>
       <Button
         variant="light"
+        className="webAccountSignIn"
         onClick={() =>
           void desktopBridge?.reloadSchoolWeb?.(site).catch(onError)
         }
       >
         {t("web.signIn.oneTap")}
       </Button>
-      <Tooltip label={t("common.close")}>
-        <UiButton
-          type="button"
-          className="iconButton"
-          aria-label={t("common.close")}
-          onClick={() => setClosedOn({ site, url: page.url })}
-        >
-          <X aria-hidden size={14} />
-        </UiButton>
-      </Tooltip>
-    </div>
+      <IconButton
+        variant="tool"
+        label={t("common.close")}
+        onClick={() => setClosedOn({ site, url: page.url })}
+      >
+        <X aria-hidden />
+      </IconButton>
+    </Group>
   );
 }
 
@@ -360,14 +363,14 @@ function OtpNotice({
     <WebNotice className="otpEnrollmentNotice" warning={!active && !complete}>
       <span>{t(otpMessages[otp.stage], { account: otp.owner ?? "" })}</span>
       {otp.stage === "save-failed" && (
-        <UiButton type="button" onClick={() => void send("retry-save")}>
+        <Button variant="subtle" onClick={() => void send("retry-save")}>
           {t("otpEnrollment.retrySave")}
-        </UiButton>
+        </Button>
       )}
       {otp.stage !== "saving" && (
-        <UiButton type="button" onClick={() => void send("stop")}>
+        <Button variant="subtle" onClick={() => void send("stop")}>
           {t(active ? "common.cancel" : "common.done")}
-        </UiButton>
+        </Button>
       )}
     </WebNotice>
   );
@@ -382,14 +385,11 @@ export function SchoolWebNavigation({
   site,
   page,
   icons,
-  className,
   onError,
 }: {
   site: SchoolSite;
   page: SchoolWebPage | undefined;
   icons: { back: ReactNode; forward: ReactNode; reload: ReactNode };
-  /** The surface's own button look. */
-  className: { back: string; forward: string; reload: string };
   onError: (error: unknown) => void;
 }) {
   const run = (step?: (site: SchoolSite) => Promise<boolean>) =>
@@ -397,42 +397,34 @@ export function SchoolWebNavigation({
   return (
     <>
       {desktopBridge?.schoolWebBack && (
-        <Tooltip label={t("common.previousPage")}>
-          <UiButton
-            type="button"
-            className={className.back}
-            aria-label={t("common.previousPage")}
-            disabled={!page?.back}
-            onClick={() => run(desktopBridge?.schoolWebBack)}
-          >
-            {icons.back}
-          </UiButton>
-        </Tooltip>
+        <IconButton
+          variant="tool"
+          label={t("common.previousPage")}
+          disabled={!page?.back}
+          onClick={() => run(desktopBridge?.schoolWebBack)}
+        >
+          {icons.back}
+        </IconButton>
       )}
       {desktopBridge?.schoolWebForward && (
-        <Tooltip label={t("common.nextPage")}>
-          <UiButton
-            type="button"
-            className={className.forward}
-            aria-label={t("common.nextPage")}
-            disabled={!page?.forward}
-            onClick={() => run(desktopBridge?.schoolWebForward)}
-          >
-            {icons.forward}
-          </UiButton>
-        </Tooltip>
+        <IconButton
+          variant="tool"
+          label={t("common.nextPage")}
+          disabled={!page?.forward}
+          onClick={() => run(desktopBridge?.schoolWebForward)}
+        >
+          {icons.forward}
+        </IconButton>
       )}
       {desktopBridge?.reloadSchoolWeb && (
-        <Tooltip label={t("common.reload")}>
-          <UiButton
-            type="button"
-            className={className.reload}
-            aria-label={t("common.reload")}
-            onClick={() => run(desktopBridge?.reloadSchoolWeb)}
-          >
-            {icons.reload}
-          </UiButton>
-        </Tooltip>
+        <IconButton
+          variant="tool"
+          label={t("common.reload")}
+
+          onClick={() => run(desktopBridge?.reloadSchoolWeb)}
+        >
+          {icons.reload}
+        </IconButton>
       )}
     </>
   );

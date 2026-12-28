@@ -9,7 +9,7 @@ import {
   Plus,
   Trash2,
 } from "lucide-react";
-import { Button, CloseButton, Paper } from "../../components/ui";
+import { Button, CloseButton } from "@mantine/core";
 import type { ReactNode } from "react";
 import { useEventListener } from "usehooks-ts";
 import { examWhen } from "../../components/exams/ExamCards";
@@ -74,18 +74,15 @@ function PlanningPanel({
     close();
   });
   return (
-    <Paper
-      component="aside"
+    <aside
       className="listCard coursePanel"
-      withBorder
-      shadow="xs"
       style={color ? ({ "--course": color } as React.CSSProperties) : undefined}
     >
       <header className="courseHue">
         <div>
           <span>{subtitle}</span>
           {places && <div className="coursePanelPlaces">{places}</div>}
-          <CloseButton onClick={close} />
+          <CloseButton aria-label={t("common.close")} onClick={close} />
         </div>
         <b>{title}</b>
         {instructor && <span>{instructor}</span>}
@@ -93,7 +90,7 @@ function PlanningPanel({
       {notice}
       <div className="coursePanelBody">{children}</div>
       {foot && <footer className="coursePanelFoot">{foot}</footer>}
-    </Paper>
+    </aside>
   );
 }
 
@@ -186,7 +183,7 @@ export function CoursePanel({
                 <Button
                   size="compact-xs"
                   variant="subtle"
-                  color="red"
+                  color="danger"
                   onClick={remove}
                 >
                   {t("common.remove")}
@@ -261,7 +258,7 @@ export function CoursePanel({
             </Button>
             {removePlan && (
               <Button
-                color="red"
+                color="danger"
                 variant="subtle"
                 leftSection={<Trash2 {...ICON} />}
                 onClick={removePlan}
@@ -271,7 +268,7 @@ export function CoursePanel({
             )}
             {timetable?.kind === "manual" && timetable.visible && (
               <Button
-                color="red"
+                color="danger"
                 variant="subtle"
                 leftSection={<Trash2 {...ICON} />}
                 onClick={() => showOnTimetable(false)}

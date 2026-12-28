@@ -1,0 +1,28 @@
+@layer ui {
+  /* Skeleton: placeholders in --surface-2, shaped like the rows or blocks to
+     come; the content that replaces them fades in (useReveal). */
+  .skeleton {
+    display: grid;
+    gap: var(--space-4);
+    padding: var(--space-4) 0;
+    &[data-shape="week"] {
+      flex: 1;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: var(--space-3);
+      min-height: 240px;
+    }
+  }
+  .column {
+    display: grid;
+    align-content: start;
+    gap: var(--space-3);
+  }
+  .reveal {
+    animation: reveal var(--motion-duration-base) var(--motion-easing-standard);
+  }
+  @keyframes reveal {
+    from {
+      opacity: 0;
+    }
+  }
+}

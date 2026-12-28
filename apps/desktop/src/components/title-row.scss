@@ -22,7 +22,7 @@
   }
   /* Where else the row's course or exam opens (PlaceButton): quiet beside its
    name, in the accent while what it opens is on screen. */
-  .uiButton.placeButton {
+  .placeButton {
     flex: 0 0 auto;
     color: var(--muted);
     font-size: calc(var(--type-note-size) * var(--text));
@@ -48,14 +48,10 @@
   margin-inline-start: var(--space-3);
 }
 .titlebarNav {
-  .iconButton,
   .workspaceSidebarToggle {
     width: 28px;
     height: 28px;
     color: var(--muted);
-  }
-  .iconButton:disabled {
-    opacity: 0.4;
   }
   svg {
     width: 17px;

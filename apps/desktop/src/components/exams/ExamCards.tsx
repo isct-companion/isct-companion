@@ -1,4 +1,5 @@
-import { Modal, UiButton } from "../ui";
+import { Button, UnstyledButton } from "@mantine/core";
+import { Modal } from "../ui";
 import { useState } from "react";
 import type { ExamView } from "../../generated/persistence";
 import { ExamEditor } from "./ExamEditor";
@@ -68,18 +69,17 @@ export function ExamCards({
                 </b>
               )}
             </span>
-            <UiButton
-              className="textButton"
+            <Button
+              variant="subtle"
               onClick={() => {
                 setEditingKey(exam.key);
               }}
             >
               {t("common.edit")}
-            </UiButton>
+            </Button>
           </div>
           {openExam || (exam.courseId && open) ? (
-            <button
-              type="button"
+            <UnstyledButton
               className="examCourseLink"
               onClick={() =>
                 openExam
@@ -88,7 +88,7 @@ export function ExamCards({
               }
             >
               {exam.title || exam.code}
-            </button>
+            </UnstyledButton>
           ) : (
             <b>{exam.title || exam.code}</b>
           )}

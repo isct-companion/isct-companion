@@ -31,7 +31,7 @@ import { java } from "@codemirror/lang-java";
 import { python } from "@codemirror/lang-python";
 import { r } from "@codemirror/legacy-modes/mode/r";
 import { t } from "../../i18n";
-import { Tooltip } from "../ui";
+import { IconButton } from "../ui";
 import "./text-document.scss";
 
 /** CodeMirror's default tag groups, coloured with the role tokens instead of
@@ -248,21 +248,14 @@ export function TextDocument({ value, name }: { value: string; name: string }) {
       </div>
       <div className="lmsTextCode">
         {!searching && (
-          <Tooltip label={t("lms.findInDocument")}>
-            <button
-              type="button"
-              className="lmsCodeSearchOpen"
-              aria-label={t("lms.findInDocument")}
-              onClick={() => editor.current && openSearchPanel(editor.current)}
-            >
-              <Search
-                size={14}
-                strokeWidth={1.75}
-                aria-hidden="true"
-                focusable="false"
-              />
-            </button>
-          </Tooltip>
+          <IconButton
+            className="lmsCodeSearchOpen"
+            variant="default"
+            label={t("lms.findInDocument")}
+            onClick={() => editor.current && openSearchPanel(editor.current)}
+          >
+            <Search size={14} strokeWidth={1.75} aria-hidden />
+          </IconButton>
         )}
         <div ref={host} />
       </div>

@@ -1,6 +1,6 @@
 import type { CSSProperties } from "react";
 import { t } from "../../i18n";
-import { UiButton } from "../../components/ui";
+import { Button, UnstyledButton } from "@mantine/core";
 import type { RecentItem, RecentKind } from "../../generated/persistence";
 
 /** The new grades and materials under the week, a row each, all in one list
@@ -25,7 +25,7 @@ export function TodayRecent({
     const id = grade ? item.assignmentId : item.materialId;
     return (
       <li key={`${item.type}:${id}`}>
-        <UiButton
+        <UnstyledButton
           className="recentRow"
           style={{ "--course": item.color } as CSSProperties}
           onClick={() => {
@@ -44,7 +44,7 @@ export function TodayRecent({
           <small className={grade ? "graded" : undefined}>
             {t(grade ? "common.graded" : "today.material")}
           </small>
-        </UiButton>
+        </UnstyledButton>
       </li>
     );
   };
@@ -59,9 +59,9 @@ export function TodayRecent({
           {t("today.new")} · {items.length}
         </h2>
         {markAllSeen && (
-          <UiButton className="textButton" onClick={markAllSeen}>
+          <Button variant="subtle" onClick={markAllSeen}>
             {t("today.markAllAsRead")}
-          </UiButton>
+          </Button>
         )}
       </header>
       <ul className="recentList">{items.map(row)}</ul>

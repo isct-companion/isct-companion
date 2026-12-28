@@ -1,13 +1,7 @@
 import type { ReactNode } from "react";
 import { Library, Trash2 } from "lucide-react";
-import {
-  Button,
-  EmptyState,
-  ErrorBanner,
-  Skeleton,
-  Tag,
-  Tooltip,
-} from "../../components/ui";
+import { Button, EmptyState, Badge, Tooltip } from "@mantine/core";
+import { ErrorBanner, Skeleton } from "../../components/ui";
 import { confirmAction } from "../../components/confirm";
 import { t } from "../../i18n";
 import type { ExamDocument, ExamLibrary } from "../../generated/persistence";
@@ -46,7 +40,7 @@ export function LibraryList({
       <Tooltip label={label}>
         <Button
           variant="subtle"
-          color="gray"
+          color="muted"
           size="compact-sm"
           className="examRowTool"
           aria-label={label}
@@ -110,9 +104,11 @@ export function LibraryList({
                 </ErrorBanner>
               )}
               {empty ? (
-                <EmptyState compact icon={Library}>
-                  {t("examShare.emptyLibrary")}
-                </EmptyState>
+                <EmptyState
+                  size="sm"
+                  icon={<Library />}
+                  description={t("examShare.emptyLibrary")}
+                />
               ) : (
                 <>
                   {section("saved", library.saved)}
@@ -126,7 +122,10 @@ export function LibraryList({
       </div>
       <div className="examPane examDetail">
         {pane || (
-          <EmptyState icon={Library}>{t("examShare.pickDocument")}</EmptyState>
+          <EmptyState
+            icon={<Library />}
+            description={t("examShare.pickDocument")}
+          />
         )}
       </div>
     </Workspace>
@@ -152,9 +151,9 @@ function DocumentRow({
         <>
           {document.subjects.map(subjectLabel).join(" / ")}
           {document.role && (
-            <Tag tone={document.role === "answer" ? "ok" : "neutral"}>
+            <Badge color={document.role === "answer" ? "ok" : "muted"}>
               {roleName(document.role, document.roleText)}
-            </Tag>
+            </Badge>
           )}
         </>
       }

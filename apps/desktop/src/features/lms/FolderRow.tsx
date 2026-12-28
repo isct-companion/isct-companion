@@ -8,6 +8,7 @@ import { useState } from "react";
 import { t } from "../../i18n";
 import { FileTile, LmsIcon } from "./LmsIcon";
 import "./folder-row.scss";
+import { Button, UnstyledButton } from "@mantine/core";
 
 /**
  * A folder in the outline, and a ZIP shown exactly as one: the folder tile,
@@ -43,8 +44,7 @@ export function FolderRow({
   const isOpen = open ?? own;
   return (
     <div className={`lmsFolder${isOpen ? " open" : ""}`}>
-      <button
-        type="button"
+      <UnstyledButton
         className={compact ? "lmsFolderFile" : "lmsItemRow"}
         aria-expanded={isOpen}
         onClick={onToggle ?? (() => setOwn((value) => !value))}
@@ -55,7 +55,7 @@ export function FolderRow({
           <small>{t("lms.folder")}</small>
         </span>
         <LmsIcon name="chevron" className="lmsRowAction lmsFolderChevron" />
-      </button>
+      </UnstyledButton>
       {isOpen && (
         <InlineFolder
           url={url}
@@ -102,18 +102,17 @@ function InlineFolder({
     return (
       <p className="lmsQuiet lmsFolderNote">
         {t("lms.largerThanTheAutomaticDownload", { size: megabytes(limit) })}{" "}
-        <button type="button" className="lmsTextLink" onClick={course.fetchNow}>
+        <Button variant="subtle" onClick={course.fetchNow}>
           {t("lms.download")} · {megabytes(view.bytes)}
-        </button>
+        </Button>
       </p>
     );
   if (view.state === "ready")
     return (
       <p className="lmsQuiet lmsFolderNote">
         {t("lms.thisArchiveIsTooLarge")}{" "}
-        <button
-          type="button"
-          className="lmsTextLink"
+        <Button
+          variant="subtle"
           onClick={() =>
             void openStoredFile(view.path, false).catch((error) =>
               notify.error(error),
@@ -121,7 +120,7 @@ function InlineFolder({
           }
         >
           {t("lms.openWithDefaultApp")}
-        </button>
+        </Button>
       </p>
     );
   if (view.state !== "folder" && view.state !== "archive")
@@ -129,13 +128,9 @@ function InlineFolder({
       <p className="lmsQuiet lmsFolderNote">
         {t("lms.thisFolderCouldNotBe")}{" "}
         {pageOf(view) && (
-          <button
-            type="button"
-            className="lmsTextLink"
-            onClick={() => openPage(pageOf(view)!)}
-          >
+          <Button variant="subtle" onClick={() => openPage(pageOf(view)!)}>
             {t("common.openInLMS")}
-          </button>
+          </Button>
         )}
       </p>
     );
@@ -159,8 +154,7 @@ function InlineFolder({
             compact
           />
         ) : (
-          <button
-            type="button"
+          <UnstyledButton
             className="lmsFolderFile"
             key={file.url}
             onClick={(event) =>
@@ -172,7 +166,7 @@ function InlineFolder({
               name={file.name}
               detail={"bytes" in file ? fileSize(file.bytes) : undefined}
             />
-          </button>
+          </UnstyledButton>
         ),
       )}
     </div>

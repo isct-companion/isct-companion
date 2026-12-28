@@ -1,11 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Accordion } from "radix-ui";
 import { CalendarClock, ChevronDown, ChevronRight } from "lucide-react";
 import { QuarterSelect } from "../../components/courses/QuarterSelect";
 import { examConflictLabel } from "../../components/exams/ExamCards";
 import { useEntrance } from "../../components/use-entrance";
+import { Collapse, EmptyState, UnstyledButton } from "@mantine/core";
 import {
-  EmptyState,
   ErrorBanner,
   FoldToggle,
   SearchInput,
@@ -95,9 +94,6 @@ export function ExamIndex({
   const chosenHere = useRef(false);
   // The person's own fold of a row, which outranks the default.
   const [manual, setManual] = useState<Record<string, boolean>>({});
-  // Showing the kept page again restarts its CSS animations; a row unfolds
-  // with motion only when the person just opened it.
-  const [unfolding, setUnfolding] = useState(false);
   /** The papers opened last, which "Open on web" follows. */
   const [latest, setLatest] = useState<string>();
   const [showEnded, setShowEnded] = useState(false);
@@ -266,7 +262,6 @@ export function ExamIndex({
   const choose = (exam: ExamView) => {
     closeReader();
     setLatest(undefined);
-    setUnfolding(true);
     const row = examRow(exam.key);
     if (exam.key === selected?.key) {
       setManual((all) => ({ ...all, [row]: true }));
@@ -285,11 +280,25 @@ export function ExamIndex({
     openExam(exam.key, exam.term);
   };
 
+  const toggle = (row: string) => {
+    const opens = !openRows.includes(row);
+    if (opens) setLatest(rows.get(row)?.key);
+    setManual((all) => ({ ...all, [row]: opens }));
+  };
+  const folding = (row: string) => ({
+    "aria-expanded": openRows.includes(row),
+    "aria-controls": `papers-${row}`,
+    onClick: () => toggle(row),
+  });
   const content = (row: string) => {
     const item = rows.get(row);
     if (!item) return null;
     return (
-      <Accordion.Content className="examPanelContent uiFoldContent">
+      <Collapse
+        id={`papers-${row}`}
+        className="examPanelContent"
+        expanded={openRows.includes(row)}
+      >
         <SubjectPapers
           state={papers(item.key)}
           call={call}
@@ -300,7 +309,7 @@ export function ExamIndex({
           choose={(code) => void chooseSubject(item.key, code)}
           openUpload={openUpload}
         />
-      </Accordion.Content>
+      </Collapse>
     );
   };
   const examItem = (exam: ExamView) => {
@@ -316,13 +325,12 @@ export function ExamIndex({
       exam.status === "cancelled" && t("exam.status.cancelled"),
     ].filter(Boolean);
     return (
-      <Accordion.Item key={row} value={row}>
+      <div key={row}>
         <div
           className={`lectureRow exam${exam.kind === "class" ? " examWeekClass" : ""}${isSelected ? " selected" : ""}`}
           style={{ "--course": exam.color } as React.CSSProperties}
         >
-          <button
-            type="button"
+          <UnstyledButton
             className="lectureRowMain"
             aria-current={isSelected ? "true" : undefined}
             onClick={() => choose(exam)}
@@ -340,42 +348,40 @@ export function ExamIndex({
                 {examConflictLabel(exam)}
               </small>
             )}
-          </button>
+          </UnstyledButton>
           {item && (
-            <Accordion.Trigger
+            <UnstyledButton
               className="examPapersToggle"
+              {...folding(row)}
               data-empty={count === 0 || undefined}
             >
               <ChevronRight size={12} strokeWidth={2} aria-hidden />
               {t("examShare.title")}
               {count !== undefined && <span>{count}</span>}
-            </Accordion.Trigger>
+            </UnstyledButton>
           )}
         </div>
         {content(row)}
-      </Accordion.Item>
+      </div>
     );
   };
   const subjectItem = (row: string, title: string, meta: string) => (
-    <Accordion.Item
-      key={row}
-      value={row}
-      disabled={!rows.has(row)}
-      className="examPanel"
-    >
-      <Accordion.Header asChild>
-        <h3>
-          <Accordion.Trigger className="examPanelTrigger">
-            <span>
-              <strong>{title}</strong>
-              <small>{meta}</small>
-            </span>
-            <ChevronDown size={16} strokeWidth={1.75} aria-hidden />
-          </Accordion.Trigger>
-        </h3>
-      </Accordion.Header>
+    <div key={row} className="examPanel">
+      <h3>
+        <UnstyledButton
+          className="examPanelTrigger"
+          disabled={!rows.has(row)}
+          {...folding(row)}
+        >
+          <span>
+            <strong>{title}</strong>
+            <small>{meta}</small>
+          </span>
+          <ChevronDown size={16} strokeWidth={1.75} aria-hidden />
+        </UnstyledButton>
+      </h3>
       {content(row)}
-    </Accordion.Item>
+    </div>
   );
   const arrivedItem = () => {
     if (!connected || !arrived) return null;
@@ -433,36 +439,17 @@ export function ExamIndex({
           ) : !schedule ? (
             <Skeleton count={3} />
           ) : (
-            <Accordion.Root
-              type="multiple"
-              className="examFolds"
-              value={openRows}
-              data-unfolding={unfolding || undefined}
-              onAnimationEnd={() => setUnfolding(false)}
-              onValueChange={(next) => {
-                setUnfolding(true);
-                const opened = next.find((row) => !openRows.includes(row));
-                if (opened) setLatest(rows.get(opened)?.key);
-                setManual((all) => ({
-                  ...all,
-                  ...Object.fromEntries(
-                    [...rows.keys()]
-                      .filter(
-                        (row) => next.includes(row) !== openRows.includes(row),
-                      )
-                      .map((row) => [row, next.includes(row)]),
-                  ),
-                }));
-              }}
-            >
+            <div className="examFolds">
               {nothing && !searching && (
-                <EmptyState compact icon={CalendarClock}>
-                  {t(
+                <EmptyState
+                  size="sm"
+                  icon={<CalendarClock />}
+                  description={t(
                     needle
                       ? "lectures.noMatchingExams"
                       : "lectures.noLinkedExamsThisQuarter",
                   )}
-                </EmptyState>
+                />
               )}
               {arrivedItem()}
               {upcoming.map(examItem)}
@@ -511,7 +498,7 @@ export function ExamIndex({
                   )}
                 </ListGroup>
               )}
-            </Accordion.Root>
+            </div>
           )}
         </div>
       </nav>

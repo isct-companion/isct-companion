@@ -1,6 +1,16 @@
 import { nativeOs } from "../platform/desktop-bridge";
 import { desktopBridge } from "../platform/native";
-import { Button, Group, Modal, Popover, Stack, Text, UiButton } from "./ui";
+import {
+  Button,
+  Group,
+  Popover,
+  Stack,
+  Text,
+  UnstyledButton,
+} from "@mantine/core";
+import { type ContextMenu, Modal, useForwarded } from "./ui";
+import { useAppModalOpen } from "./ui/modal-state";
+import { useHotkeys } from "@mantine/hooks";
 import { useLocalStorage } from "usehooks-ts";
 import { useLayoutEffect, useState } from "react";
 import { ExternalCue } from "./ExternalLink";
@@ -12,7 +22,7 @@ import "./guide.scss";
 /**
  * First-run guidance: one welcome sheet, then one-time tips anchored to the
  * control they explain, at most one new tip a day (as TipKit's `.daily` on
- * iOS), so a first session is not a tour. Radix Popover and Dialog are enough for a single
+ * iOS), so a first session is not a tour. A popover is enough for a single
  * anchored hint; a step-by-step tour library would add a mode the app does
  * not want. What has been seen is a per-device convenience, so it stays in
  * this window's storage and never syncs (the phone has its own tips).
@@ -49,8 +59,8 @@ export function useResetGuide() {
  * class block), never the region around it: the tip only fits beside
  * something small, and pointing at the thing is what makes it read. Render
  * the tip only while that control is on screen. The control only anchors
- * the tip; it keeps its own click. Inside another `asChild` (a context menu
- * trigger), what that one hands down passes through to the control.
+ * the tip; it keeps its own click. Inside a context menu, what that one hands
+ * down passes through to the control.
  */
 export function GuideTip({
   id,
@@ -58,11 +68,11 @@ export function GuideTip({
   position = "bottom",
   children,
   ...forwarded
-}: Omit<React.ComponentProps<typeof Popover.Anchor>, "children"> & {
+}: Omit<React.HTMLAttributes<HTMLElement>, "children"> & {
   id: TipId;
   text: MessageKey;
   position?: "top" | "bottom" | "left" | "right";
-  children: React.ReactElement;
+  children: React.ComponentProps<typeof ContextMenu>["children"];
 }) {
   const [guide, setGuide] = useGuide();
   const day = localDay();
@@ -84,20 +94,21 @@ export function GuideTip({
       ...current,
       tips: [...new Set([...(current.tips ?? []), id])],
     }));
+  const covered = useAppModalOpen();
+  useHotkeys(opened && !covered ? [["Escape", dismiss]] : []);
+  const anchor = useForwarded(children, forwarded);
   return (
     <Popover
       opened={opened}
       position={position}
       withArrow
       arrowSize={10}
-      shadow="md"
       width={260}
-      withinPortal
-      trapFocus={false}
+      returnFocus={false}
       closeOnClickOutside={false}
-      onDismiss={dismiss}
+      withRoles={false}
     >
-      <Popover.Anchor {...forwarded}>{children}</Popover.Anchor>
+      <Popover.Target>{anchor}</Popover.Target>
       <Popover.Dropdown className="guideTip" role="note">
         <Text size="sm">{t(text)}</Text>
         <Group justify="flex-end" mt="space-4">
@@ -119,9 +130,9 @@ export function DataNoticeLine() {
       <p>
         {t("dataNotice.summary")}{" "}
         {!details && (
-          <UiButton className="textButton" onClick={() => setDetails(true)}>
+          <Button variant="subtle" onClick={() => setDetails(true)}>
             {t("dataNotice.viewDetails")}
-          </UiButton>
+          </Button>
         )}
       </p>
       {details && (
@@ -130,8 +141,8 @@ export function DataNoticeLine() {
           <p>{t("dataNotice.muchOfThisDataIs")}</p>
           <p>
             {t("dataNotice.ifSomethingIsWrongRight")}{" "}
-            <UiButton
-              className="textButton"
+            <Button
+              variant="subtle"
               onClick={() =>
                 void desktopBridge
                   ?.openFeedbackForm("data", i18n.language)
@@ -140,7 +151,7 @@ export function DataNoticeLine() {
             >
               {t("dataNotice.reportADataProblem")}
               <ExternalCue />
-            </UiButton>
+            </Button>
           </p>
           <p>{t("dataNotice.isctcompanionIsNotResponsibleFor")}</p>
         </>
@@ -162,12 +173,12 @@ export function SyncPrompt({
   onClick: () => void;
 }) {
   return (
-    <button type="button" className="welcomeLink" onClick={onClick}>
+    <UnstyledButton className="welcomeLink" onClick={onClick}>
       <b>{t(saved ? "syncPrompt.useElsewhere" : "syncPrompt.used")}</b>
       <span>
         {t(saved ? "syncPrompt.noRetyping" : "syncPrompt.bringOver")} ›
       </span>
-    </button>
+    </UnstyledButton>
   );
 }
 
@@ -226,7 +237,7 @@ export function WelcomeSheet({
       classNames={{ body: "welcomeSheet" }}
     >
       <Stack gap="space-7">
-        <Text size="sm" c="dimmed">
+        <Text size="sm" c="muted">
           {t("common.welcomeIntro")}
         </Text>
         <div className="welcomeRow">
@@ -243,7 +254,7 @@ export function WelcomeSheet({
             <Text fw={600} size="sm">
               {t("common.courseAndSyllabusLanguage")}
             </Text>
-            <Text size="xs" c="dimmed">
+            <Text size="xs" c="muted">
               {t("guide.canDifferFromTheApp")}
             </Text>
           </div>
@@ -253,7 +264,7 @@ export function WelcomeSheet({
           />
         </div>
         {nativeOs() === "macos" && (
-          <Text size="xs" c="dimmed">
+          <Text size="xs" c="muted">
             {t("widget.addOnMac")}
           </Text>
         )}
@@ -265,8 +276,7 @@ export function WelcomeSheet({
             }}
           />
         )}
-        <button
-          type="button"
+        <UnstyledButton
           className="welcomeLink"
           onClick={() => {
             close();
@@ -275,22 +285,22 @@ export function WelcomeSheet({
         >
           <b>{t("guide.useWithClaudeCodexOr")}</b>
           <span>{t("guide.connectAnAIAssistantOver")} ›</span>
-        </button>
+        </UnstyledButton>
         {noticeNeeded && <DataNoticeLine />}
         <Group justify="flex-end" gap="space-4">
           {/* Focus starts on the main button, not the close box, so Return
               and Space never dismiss the sheet for good by accident. */}
           <Button
             variant="subtle"
-            color="gray"
-            autoFocus={connected}
+            color="muted"
+            data-autofocus={connected || undefined}
             onClick={close}
           >
             {t(connected ? "common.done" : "common.later")}
           </Button>
           {!connected && (
             <Button
-              autoFocus
+              data-autofocus
               onClick={() => {
                 close();
                 openAccounts();

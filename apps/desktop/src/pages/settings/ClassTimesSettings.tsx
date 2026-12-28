@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { t } from "../../i18n";
-import { UiButton, UiInput } from "../../components/ui";
+import { Button, TextInput } from "@mantine/core";
 import { SettingsHeader } from "../../components/forms";
 import {
   DEFAULT_TEACHING_PERIODS,
@@ -78,7 +78,7 @@ export function ClassTimesSettings({
             <div key={periods}>
               <b>{periods}</b>
               {(["startTime", "endTime"] as const).map((field) => (
-                <UiInput
+                <TextInput
                   key={field}
                   type="time"
                   value={slot[field]}
@@ -110,26 +110,18 @@ export function ClassTimesSettings({
       )}
       <div className="actions end classTimesActions">
         {custom && (
-          <UiButton
-            className="textButton"
-            disabled={saving}
-            onClick={() => edit(null)}
-          >
+          <Button variant="subtle" disabled={saving} onClick={() => edit(null)}>
             {t("settings.classTimes.useOfficialTimes")}
-          </UiButton>
+          </Button>
         )}
         {editing && (
-          <UiButton className="button" disabled={saving} onClick={stop}>
+          <Button variant="light" disabled={saving} onClick={stop}>
             {t("common.cancel")}
-          </UiButton>
+          </Button>
         )}
-        <UiButton
-          className="button primary"
-          disabled={saving || !editing}
-          onClick={() => void commit()}
-        >
+        <Button disabled={saving || !editing} onClick={() => void commit()}>
           {t("common.save")}
-        </UiButton>
+        </Button>
       </div>
     </>
   );

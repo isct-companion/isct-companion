@@ -1,8 +1,10 @@
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, Plus } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import type { TermId } from "../../lib/model";
 import { t } from "../../i18n";
 import "./year-quarter-picker.scss";
+import { UnstyledButton } from "@mantine/core";
+import { IconButton } from "../../components/ui";
 
 /** One expanded year. Clicking a year opens its quarters (hover does not,
  * so the toolbar never shifts under a passing pointer); opening a year
@@ -39,9 +41,8 @@ export function YearQuarterPicker({
             key={year}
             className={`yearQuarterGroup${open ? " expanded" : ""}${selectedYear ? " selectedYear" : ""}`}
           >
-            <button
+            <UnstyledButton
               className="yearQuarterYear"
-              type="button"
               aria-expanded={open}
               aria-controls={`${id}-${year}`}
               onClick={() => setExpanded(year)}
@@ -62,7 +63,7 @@ export function YearQuarterPicker({
                   aria-hidden
                 />
               )}
-            </button>
+            </UnstyledButton>
             <div
               className="yearQuarterDrawer"
               id={`${id}-${year}`}
@@ -83,8 +84,7 @@ export function YearQuarterPicker({
                           ·
                         </span>
                       )}
-                      <button
-                        type="button"
+                      <UnstyledButton
                         role="tab"
                         aria-label={term.replace("-", " ")}
                         aria-selected={term === selected}
@@ -95,7 +95,7 @@ export function YearQuarterPicker({
                         {term === current && (
                           <i title={t("courses.currentQuarter")} />
                         )}
-                      </button>
+                      </UnstyledButton>
                     </span>
                   ))}
                 </div>
@@ -105,14 +105,13 @@ export function YearQuarterPicker({
         );
       })}
       {onAdd && (
-        <button
-          type="button"
+        <IconButton
           className="yearQuarterAdd"
-          aria-label={t("courses.addQuarter")}
+          label={t("courses.addQuarter")}
           onClick={onAdd}
         >
-          ＋
-        </button>
+          <Plus size={14} strokeWidth={1.75} aria-hidden />
+        </IconButton>
       )}
     </div>
   );

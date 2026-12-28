@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
-import { Button, Group, Modal, Stack, Text } from "./ui";
+import { Button, Group, Stack, Text } from "@mantine/core";
+import { Modal } from "./ui";
 import { t, type MessageKey } from "../i18n";
 import guides from "../../../../resources/otp-guide/otp-guide.json";
 import "./otp-guide.scss";
@@ -108,7 +109,7 @@ export function OtpGuideButton({ guide }: { guide: OtpGuideId }) {
               ))}
             </div>
             <Group justify="space-between" style={{ width: "100%" }}>
-              <Text size="xs" c="dimmed">
+              <Text size="xs" c="muted">
                 {t("otpGuide.stepOf", {
                   current: String(index + 1),
                   total: String(steps.length),
@@ -116,7 +117,7 @@ export function OtpGuideButton({ guide }: { guide: OtpGuideId }) {
               </Text>
               <Group gap="space-3" className="otpGuideNav">
                 <Button
-                  variant="default"
+                  variant="light"
                   size="xs"
                   disabled={index === 0}
                   onClick={() => go(index - 1)}
@@ -126,7 +127,7 @@ export function OtpGuideButton({ guide }: { guide: OtpGuideId }) {
                 <Button
                   ref={next}
                   size="xs"
-                  autoFocus
+                  data-autofocus
                   onClick={() => (last ? setIndex(null) : go(index + 1))}
                 >
                   {t(last ? "common.done" : "common.next")}

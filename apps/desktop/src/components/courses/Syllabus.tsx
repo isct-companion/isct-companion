@@ -5,7 +5,8 @@ import type { SyllabusBook, SyllabusView } from "../../generated/persistence";
 import { t } from "../../i18n";
 import { courseSyllabus } from "../../platform/course-syllabus";
 import { useViewQuery } from "../../platform/view-query";
-import { EmptyState, MoreToggle, SegmentedControl, Skeleton, Tag } from "../ui";
+import { EmptyState, SegmentedControl, Badge } from "@mantine/core";
+import { MoreToggle, Skeleton } from "../ui";
 import { SyllabusFrame } from "./syllabus-frame";
 import "./syllabus.scss";
 
@@ -53,9 +54,11 @@ export function Syllabus({ url }: { url?: string | null }) {
       ) : value.kind === "structured" ? (
         <SyllabusBody syllabus={value.syllabus} />
       ) : (
-        <EmptyState compact icon={FileText}>
-          {t("syllabus.unwritten")}
-        </EmptyState>
+        <EmptyState
+          size="sm"
+          icon={<FileText />}
+          description={t("syllabus.unwritten")}
+        />
       )}
     </section>
   );
@@ -75,7 +78,7 @@ function SyllabusBody({ syllabus }: { syllabus: SyllabusView }) {
           {syllabus.summary && <p>{syllabus.summary}</p>}
           <div className="syllabusKeywords">
             {syllabus.keywords.map((word, index) => (
-              <Tag key={index}>{word}</Tag>
+              <Badge key={index}>{word}</Badge>
             ))}
           </div>
         </div>
@@ -83,7 +86,9 @@ function SyllabusBody({ syllabus }: { syllabus: SyllabusView }) {
       <Part
         title={t("syllabus.grading")}
         aside={
-          syllabus.passFail && <Tag tone="accent">{t("syllabus.passFail")}</Tag>
+          syllabus.passFail && (
+            <Badge color="accent">{t("syllabus.passFail")}</Badge>
+          )
         }
         shown={grading.length > 0 || syllabus.passFail}
         unread={unread.includes("grading")}
@@ -152,6 +157,7 @@ function SyllabusBody({ syllabus }: { syllabus: SyllabusView }) {
         </ol>
         {hidden > 0 && (
           <MoreToggle
+            className="syllabusMore"
             open={allLessons}
             count={hidden}
             onToggle={() => setAllLessons(!allLessons)}

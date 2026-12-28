@@ -178,7 +178,9 @@ describe("Today's assignments", () => {
     tasks.today = emptyTaskView().today;
     const mounted = await mountToday(workspace, tasks);
     const section = await assignmentsSection(mounted);
-    await find(section, ".uiEmpty");
+    await until(() =>
+      expect(section.textContent).toContain("Nothing due this week"),
+    );
 
     tasks.today.dueThisWeekIds = ["a1"];
     await act(async () => {
@@ -291,10 +293,12 @@ async function readyLectureRows(host: HTMLElement): Promise<HTMLElement[]> {
 
 async function assignmentModeButton(
   host: HTMLElement,
-): Promise<HTMLButtonElement> {
+): Promise<HTMLInputElement> {
   return required(
     () =>
-      [...host.querySelectorAll<HTMLButtonElement>(".lectureMode button")][1],
+      host.querySelector<HTMLInputElement>(
+        '.lectureMode input[value="assignments"]',
+      ),
     "the Assignments mode",
   );
 }
@@ -400,7 +404,7 @@ describe("Today's calendar", () => {
     await until(() => expect(host.querySelector(".ttBlock.lead")).toBeNull());
     expect(back()).toBeFalsy();
     const range = () =>
-      host.querySelector<HTMLElement>('.calendarBar [title="Go to a date"]');
+      host.querySelector<HTMLElement>('.calendarBar [aria-haspopup="dialog"]');
     const month = () => document.querySelector<HTMLElement>(".monthCalendar");
     // The date opens the month, and pressed again closes it.
     await click(range());
@@ -735,7 +739,9 @@ describe("exams", () => {
         ),
       "the exam the address names",
     );
-    expect(host.querySelector(".rail .active")?.textContent).toBe("Past exams");
+    expect(host.querySelector(".rail [aria-current]")?.textContent).toBe(
+      "Past exams",
+    );
     // Its papers stand under it with their number, already open.
     const toggle = await required(
       () => page(host).querySelector<HTMLElement>(".examPapersToggle span"),
@@ -767,7 +773,7 @@ describe("exams", () => {
       expect(page(host).querySelector(".lmsViewer")).not.toBeNull(),
     );
     expect(details.hidden).toBe(true);
-    await click(page(host).querySelector(".lmsViewerClose"));
+    await click(page(host).querySelector('.lmsViewer [aria-label^="Close"]'));
     expect(details.hidden).toBe(false);
     expect(room.value).toBe("M-101");
 
@@ -778,8 +784,8 @@ describe("exams", () => {
     // Lectures lists lectures and assignments; exams are the other page's.
     await readyLectureRows(host);
     expect(
-      [...host.querySelectorAll(".lectureMode button")].map(
-        (button) => button.textContent,
+      [...host.querySelectorAll(".lectureMode label")].map(
+        (mode) => mode.textContent,
       ),
     ).toEqual(["Lectures", "Assignments"]);
     // Back on Past exams the same exam is still open.
@@ -797,7 +803,9 @@ describe("exams", () => {
     const { host } = await mountExams("connected", paths.pastExams("friday"));
     const panel = await required(
       () =>
-        page(host)?.querySelector<HTMLElement>('.examPanel[data-state="open"]'),
+        page(host)?.querySelector<HTMLElement>(
+          '.examPanel:has([aria-expanded="true"])',
+        ),
       "the course's papers",
     );
     expect(panel.textContent).toContain("Course friday");

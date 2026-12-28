@@ -72,8 +72,7 @@
     gap: var(--space-2);
   }
   /* The panel already names the document; icons carry the actions. */
-  .lmsFileAddress,
-  .lmsToolLabel {
+  .lmsFileAddress {
     display: none;
   }
 }
@@ -81,25 +80,7 @@
   flex: 0 0 auto;
 }
 .lmsReaderToolSlot {
-  .lmsFileActions button,
-  .lmsFileActions a {
-    width: 28px;
-    height: 28px;
-    justify-content: center;
-    padding: 0;
-    color: var(--muted) !important;
-  }
-  .lmsFileActions button:hover,
-  .lmsFileActions a:hover {
-    color: var(--accent) !important;
-  }
   /* Back or Forward that Core says would do nothing. */
-  .lmsFileActions button:disabled {
-    background: none;
-    color: var(--muted) !important;
-    opacity: 0.4;
-    cursor: default;
-  }
   /* A web page keeps its address in view, as a browser's address bar. */
   .lmsWebToolbar {
     flex: 1 1 auto;
@@ -114,11 +95,6 @@
     border-inline-start: 1px solid var(--line);
   }
 }
-.lmsFileActions {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
-}
 .lmsViewer {
   position: relative;
   display: flex;
@@ -128,22 +104,6 @@
   overflow: hidden;
   animation: paneEnter var(--motion-duration-slow)
     var(--motion-easing-emphasized);
-}
-.lmsViewerClose {
-  display: grid;
-  place-items: center;
-  flex: 0 0 28px;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-control);
-  background: none;
-  color: var(--muted) !important;
-  &:hover {
-    background: var(--accent-soft);
-    color: var(--ink) !important;
-  }
 }
 .lmsViewerBody {
   display: flex;
@@ -337,8 +297,7 @@
   font-size: calc(var(--type-note-size) * var(--text));
   font-variant-numeric: tabular-nums;
 }
-.lmsPdfPagination,
-.lmsPdfZoom {
+.lmsPdfPagination {
   display: flex;
   align-items: center;
   gap: var(--space-1);
@@ -371,11 +330,7 @@
     appearance: none;
   }
 }
-.lmsPdfControls select {
-  max-width: 92px;
-}
-/* Icon buttons only: the zoom select's trigger is a button too. */
-.lmsPdfControls button:not(.uiSelectTrigger),
+.lmsPdfControls button,
 .lmsPdfSearch button {
   appearance: none;
   border: 0;
@@ -383,7 +338,7 @@
   color: var(--accent);
   cursor: default;
 }
-.lmsPdfControls button:not(.uiSelectTrigger) {
+.lmsPdfControls button {
   display: inline-grid;
   place-items: center;
   width: 26px;
@@ -395,30 +350,13 @@
     color: var(--accent);
   }
 }
-.lmsPdfFindToggle[aria-expanded="true"] {
-  background: var(--accent-soft);
-  color: var(--accent) !important;
-}
-.lmsPdfControls button:not(.uiSelectTrigger):hover:not(:disabled),
+.lmsPdfControls button:hover:not(:disabled),
 .lmsPdfSearch button:hover:not(:disabled) {
   background: var(--accent-soft);
 }
-.lmsPdfControls button:not(.uiSelectTrigger):disabled {
+.lmsPdfControls button:disabled {
   opacity: 0.3;
   cursor: default;
-}
-.lmsPdfZoom {
-  .uiSelect {
-    width: 100px;
-  }
-  .uiSelectTrigger {
-    width: 100%;
-    height: 28px;
-    min-height: 28px;
-    padding: 0 var(--space-4);
-    font-size: calc(var(--type-note-size) * var(--text));
-    white-space: nowrap;
-  }
 }
 .lmsPdfSearch {
   position: sticky;
@@ -612,9 +550,6 @@
   .lmsPdfControls {
     gap: var(--space-2);
   }
-  .lmsPdfZoom .uiSelect {
-    display: none;
-  }
 }
 .lmsQuiet {
   padding: var(--space-4) 0;
@@ -662,34 +597,4 @@
 .lmsLoading {
   padding: 40px var(--space-9);
   text-align: center;
-}
-/* The other actions are a menu list: one row each, icon then label. Rows
-   never shrink or wrap, so long Japanese or Chinese labels stay on one line
-   and every row has the same height. The list bleeds into the card padding
-   by the rows' own inset, so the icons line up with the card's text. */
-.lmsFileActions[data-layout="menu"] {
-  flex-direction: column;
-  align-items: stretch;
-  gap: 0;
-  margin-inline: calc(-1 * var(--space-5));
-  /* .lmsWorkspace button resets the font, so the row size is restated here. */
-  > .uiMenuItem {
-    white-space: nowrap;
-    color: var(--ink) !important;
-    font-size: calc(var(--type-row-size) * var(--text));
-    line-height: 1.4;
-    text-decoration: none;
-    &:hover {
-      color: var(--accent) !important;
-      background: var(--accent-soft);
-    }
-  }
-  .lmsToolLabel {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  svg {
-    flex: 0 0 auto;
-  }
 }

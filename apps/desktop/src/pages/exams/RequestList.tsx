@@ -1,13 +1,7 @@
 import { useState } from "react";
 import { Inbox, Upload } from "lucide-react";
-import {
-  Button,
-  EmptyState,
-  ErrorBanner,
-  SegmentedControl,
-  Skeleton,
-  Tag,
-} from "../../components/ui";
+import { Button, EmptyState, SegmentedControl, Badge } from "@mantine/core";
+import { ErrorBanner, Skeleton } from "../../components/ui";
 import { confirmAction } from "../../components/confirm";
 import { lookup, t } from "../../i18n";
 import type { ExamRequest } from "../../generated/persistence";
@@ -73,14 +67,12 @@ export function RequestList({
                       <>
                         {subjectLabel(item.subject)}
                         {item.status !== "open" && (
-                          <Tag
-                            tone={
-                              item.status === "fulfilled" ? "ok" : "neutral"
-                            }
+                          <Badge
+                            color={item.status === "fulfilled" ? "ok" : "muted"}
                           >
                             {lookup(`examShare.requestStatus.${item.status}`) ??
                               item.status}
-                          </Tag>
+                          </Badge>
                         )}
                       </>
                     }
@@ -109,9 +101,12 @@ export function RequestList({
               )}
             </>
           ) : (
-            <EmptyState compact>
-              {t(mine ? "examShare.noMyRequests" : "examShare.noOpenRequests")}
-            </EmptyState>
+            <EmptyState
+              size="sm"
+              description={t(
+                mine ? "examShare.noMyRequests" : "examShare.noOpenRequests",
+              )}
+            />
           )}
         </div>
       </div>
@@ -153,7 +148,10 @@ export function RequestList({
               }}
             />
           ) : (
-            <EmptyState icon={Inbox}>{t("examShare.pickRequest")}</EmptyState>
+            <EmptyState
+              icon={<Inbox />}
+              description={t("examShare.pickRequest")}
+            />
           ))}
       </div>
     </Workspace>
@@ -185,17 +183,17 @@ function RequestDetail({
       <header>
         <small>{item.subject.code}</small>
         <h2>{subjectLabel(item.subject)}</h2>
-        <Tag
-          tone={
+        <Badge
+          color={
             item.status === "fulfilled"
               ? "ok"
               : item.status === "open"
                 ? "accent"
-                : "neutral"
+                : "muted"
           }
         >
           {lookup(`examShare.requestStatus.${item.status}`) ?? item.status}
-        </Tag>
+        </Badge>
       </header>
       {facts && <p className="examRequestFacts">{facts}</p>}
       {item.teachers.length > 0 && (
@@ -221,7 +219,7 @@ function RequestDetail({
         {item.mine && (
           <>
             <Button
-              variant="default"
+              variant="light"
               onClick={() => void setOpen(item.status !== "open")}
             >
               {t(
@@ -230,7 +228,11 @@ function RequestDetail({
                   : "examShare.reopenRequest",
               )}
             </Button>
-            <Button variant="subtle" color="red" onClick={() => void remove()}>
+            <Button
+              variant="subtle"
+              color="danger"
+              onClick={() => void remove()}
+            >
               {t("common.delete")}
             </Button>
           </>

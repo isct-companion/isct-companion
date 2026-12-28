@@ -40,9 +40,6 @@
 .sheetCol {
   min-height: 0;
   overflow: visible;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-surface);
   padding: var(--space-card);
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -125,8 +122,6 @@
   gap: var(--space-4);
   align-items: center;
   padding: var(--space-5);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-surface);
   background: var(--surface-2);
   /* The days keep one line, so the period beside the room reads whole. */
   > :first-child,

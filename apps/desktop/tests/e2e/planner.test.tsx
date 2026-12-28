@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   buttonByText,
+  segmentByText,
   click,
   chooseOption,
   courseFor,
@@ -432,7 +433,7 @@ describe("the course planner", () => {
       release();
       await gate;
     });
-    await settled(() => expect(pills(host)).toEqual(["Timegraph"]));
+    await settled(() => expect(pills(host)).toEqual(["Time graph"]));
     expect(host.querySelector(".finderPill.pending")).toBeNull();
 
     // An IME composition is shown but not searched until it ends; the input
@@ -699,12 +700,12 @@ describe("the course planner", () => {
       release();
       await held;
     });
-    await settled(() => expect(pills(host)).toEqual(["Time火1-2"]));
+    await settled(() => expect(pills(host)).toEqual(["Time 火1-2"]));
     expect(slot(1)?.getAttribute("aria-pressed")).toBe("true");
 
     await clickSlot(app, 0, true);
     await settled(() =>
-      expect(pills(host)).toEqual(["Time火1-2", "Time月1-2"]),
+      expect(pills(host)).toEqual(["Time 火1-2", "Time 月1-2"]),
     );
   });
 
@@ -745,7 +746,7 @@ describe("the course planner", () => {
     );
     expect(host.querySelector(".coursePanel iframe")).toBeNull();
     await click(
-      buttonByText(host.querySelector(".coursePanel")!, "School page"),
+      segmentByText(host.querySelector(".coursePanel")!, "School page"),
     );
     expect(
       host.querySelector<HTMLAnchorElement>(".coursePanel .syllabusOutside")
@@ -830,19 +831,19 @@ describe("the course planner", () => {
     );
     expect(syllabus.textContent).toMatch(/Textbooks \/ Office hours/);
     // The school's page is one switch away, and the choice outlives the panel.
-    await click(buttonByText(details()!, "School page"));
+    await click(segmentByText(details()!, "School page"));
     expect(details()?.querySelector(".syllabus")).toBeNull();
     expect(
       details()?.querySelector('iframe[title="Official syllabus"]'),
     ).not.toBeNull();
-    await click(details()!.querySelector(".uiClose"));
+    await click(details()!.querySelector('button[aria-label="Close"]'));
     await click(row());
     await settled(() =>
       expect(details()?.querySelector("iframe")).not.toBeNull(),
     );
-    await click(buttonByText(details()!, "Arranged"));
+    await click(segmentByText(details()!, "Arranged"));
     expect(details()?.querySelector(".syllabus")).not.toBeNull();
-    await click(details()!.querySelector(".uiClose"));
+    await click(details()!.querySelector('button[aria-label="Close"]'));
 
     // A search takes the list's place, and closing it gives the list back.
     await enablePlanning(app);
@@ -851,7 +852,9 @@ describe("the course planner", () => {
     );
     expect(row()).toBeNull();
     const side = host.querySelector(".coursesSide .courseFinder")!;
-    await click(side.querySelector(":scope > header .uiClose"));
+    await click(
+      side.querySelector(':scope > header button[aria-label="Close"]'),
+    );
     expect(row()).not.toBeNull();
     expect(host.querySelector(".finderRow, .finderPill")).toBeNull();
     await enablePlanning(app);
@@ -887,6 +890,10 @@ describe("the course planner", () => {
  * Eligibility.
  * ------------------------------------------------------------------ */
 
+/** The finder's last button: it adds every chosen course. */
+const finderAddSelected = (host: HTMLElement) =>
+  host.querySelector<HTMLButtonElement>(".finderFoot > button:last-of-type");
+
 describe("course eligibility", () => {
   it("keeps the chosen course selected and withholds Undo when the add fails", async () => {
     app = await mountPlanner({
@@ -903,14 +910,14 @@ describe("course eligibility", () => {
     const input = await enablePlanning(app);
     await typeInto(input, "graph");
 
-    const selected = await find<HTMLButtonElement>(
+    const selected = await find<HTMLInputElement>(
       host,
       `#finder-${eligible.id}`,
     );
     await click(selected);
-    const addSelected = await find<HTMLButtonElement>(
-      host,
-      ".finderFoot .primary",
+    const addSelected = await required(
+      () => finderAddSelected(host),
+      "the finder's Add button",
     );
     await click(addSelected);
 
@@ -923,15 +930,13 @@ describe("course eligibility", () => {
     expect(host.querySelector(".finderRow .finderAdd")?.textContent).toBe(
       "Add",
     );
-    expect(selected.getAttribute("aria-checked")).toBe("true");
+    expect(selected.checked).toBe(true);
     expect(host.querySelector(".finderFoot")?.textContent).toContain(
       "1 selected",
     );
     // Nothing was committed, so there is nothing to undo.
     expect(buttonByText(host, "Undo")).toBeUndefined();
-    expect(
-      host.querySelector<HTMLButtonElement>(".finderFoot .primary")?.disabled,
-    ).toBe(false);
+    expect(finderAddSelected(host)?.disabled).toBe(false);
   });
 
   it("shows a first-year upper-level course but disables every way of adding it", async () => {
@@ -962,9 +967,7 @@ describe("course eligibility", () => {
     expect(host.textContent).toContain(
       "Not available to regular first-year undergraduate students",
     );
-    expect(
-      host.querySelector<HTMLButtonElement>(".finderFoot .primary")?.disabled,
-    ).toBe(true);
+    expect(finderAddSelected(host)?.disabled).toBe(true);
 
     // Asking for unavailable courses widens the query — a course Core would
     // otherwise leave out appears — but adds nothing to the timetable.
@@ -1067,10 +1070,12 @@ describe("a clashing course", () => {
  * ------------------------------------------------------------------ */
 
 const periodField = () =>
-  document.querySelector<HTMLElement>('[role="combobox"][aria-label="Period"]');
+  document.querySelector<HTMLInputElement>(
+    '[role="combobox"][aria-label="Period"]',
+  );
 
-/** The period shown, without the select's arrow. */
-const periodText = () => periodField()?.textContent?.replace(/⌄$/, "");
+/** The period shown. */
+const periodText = () => periodField()?.value;
 
 /** A course the person made, with one Monday meeting. */
 function meetingCourse(
@@ -1173,8 +1178,8 @@ describe("the course editor", () => {
   );
 
   it("returns focus to Edit when the editor is dismissed", async () => {
-    // The Title field autofocuses as the drawer commits, before Radix's focus
-    // scope records where focus came from, so the drawer records it itself.
+    // The Title field may take focus as the drawer commits, before Mantine
+    // records where focus came from, so the drawer records it itself.
     app = await openEditorFor(
       meetingCourse({
         periods: [1, 2],
@@ -1188,7 +1193,9 @@ describe("the course editor", () => {
       ),
     ].find((button) => (button.textContent ?? "").trim() === "Edit")!;
     const drawer = document.querySelector<HTMLElement>('[role="dialog"]')!;
-    expect(drawer.contains(document.activeElement)).toBe(true);
+    await until(() =>
+      expect(drawer.contains(document.activeElement)).toBe(true),
+    );
 
     await press(drawer, "Escape");
     await until(() =>

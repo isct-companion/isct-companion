@@ -1,10 +1,5 @@
 .lectureFilter {
   margin: 0 0 var(--space-4);
-  input {
-    height: 32px;
-    min-height: 32px;
-    font-size: calc(var(--type-row-size) * var(--text));
-  }
 }
 .lectureRow {
   display: grid;
@@ -112,7 +107,7 @@
   &.hidden b {
     color: var(--muted);
   }
-  &.hidden .textButton {
+  &.hidden .lectureUnhide {
     grid-column: 2;
     grid-row: 1 / span 2;
   }

@@ -6,12 +6,14 @@ import {
   FileButton,
   Group,
   Input,
-  Modal,
+  Paper,
   PasswordInput,
+  Radio,
   SegmentedControl,
   Stack,
   Text,
-} from "./ui";
+} from "@mantine/core";
+import { Modal } from "./ui";
 import { t } from "../i18n";
 import { desktopBridge } from "../platform/native";
 import {
@@ -42,36 +44,31 @@ type OtpSource = "export" | "paste";
 function OtpPath({
   value,
   current,
-  onSelect,
   title,
   hint,
   children,
 }: {
   value: OtpBranch;
   current: OtpBranch;
-  onSelect: (value: OtpBranch) => void;
   title: string;
   hint: string;
   children: React.ReactNode;
 }) {
-  const selected = value === current;
   return (
-    <div className="otpPath" data-selected={selected || undefined}>
-      <button
-        type="button"
-        role="radio"
-        aria-checked={selected}
-        className="otpPathHead"
-        onClick={() => onSelect(value)}
-      >
-        <i aria-hidden="true" />
+    <Paper
+      withBorder
+      className="otpPath"
+      data-selected={value === current || undefined}
+    >
+      <Radio.Card value={value} withBorder={false} className="otpPathHead">
+        <Radio.Indicator />
         <span>
           <b>{title}</b>
           <small>{hint}</small>
         </span>
-      </button>
-      {selected && <div className="otpPathBody">{children}</div>}
-    </div>
+      </Radio.Card>
+      {value === current && <div className="otpPathBody">{children}</div>}
+    </Paper>
   );
 }
 
@@ -187,7 +184,7 @@ export function OtpSetupInput({
   );
   const copyButton = (
     <Button
-      variant="default"
+      variant="light"
       size="xs"
       aria-label={t("settings.otp.copyOTPSetup")}
       disabled={busy || (!value.trim() && !saved) || !desktopBridge}
@@ -218,7 +215,7 @@ export function OtpSetupInput({
   const exportButtons = (
     <Group gap="space-2" wrap="nowrap">
       <Button
-        variant="default"
+        variant="light"
         size="xs"
         leftSection={<QrCode size={14} strokeWidth={1.75} aria-hidden />}
         disabled={busy || qr.busy || otpOnly || !canShowCode || !desktopBridge}
@@ -266,182 +263,184 @@ export function OtpSetupInput({
           </div>
         </div>
       ) : (
-        <div
-          className="otpPaths"
-          role="radiogroup"
+        <Radio.Group
           aria-label={t("settings.main.oneTimePassword")}
+          value={branch}
+          onChange={(next) => setBranch(next as OtpBranch)}
         >
-          <OtpPath
-            value="help"
-            current={branch}
-            onSelect={setBranch}
-            title={t("otpEnrollment.help")}
-            hint={t("otpEnrollment.helpHint")}
-          >
-            {/* Asked once, before the school page opens, whatever the school
-                has: Core then replaces an existing setup without asking again. */}
-            <Button
-              variant="default"
-              disabled={busy}
-              onClick={() =>
-                void confirmAction(
-                  t("otpEnrollment.confirm"),
-                  t("otpEnrollment.start"),
-                  { title: t("otpEnrollment.help"), danger: false },
-                ).then((confirmed) => {
-                  if (!confirmed) return;
-                  // Back here the saved line shows, not this chooser.
-                  setChanging(false);
-                  openSetup();
-                })
-              }
+          <div className="otpPaths">
+            <OtpPath
+              value="help"
+              current={branch}
+              title={t("otpEnrollment.help")}
+              hint={t("otpEnrollment.helpHint")}
             >
-              {t("otpEnrollment.start")}
-            </Button>
-          </OtpPath>
-          <OtpPath
-            value="import"
-            current={branch}
-            onSelect={setBranch}
-            title={t("otpEnrollment.import")}
-            hint={t("otpEnrollment.importHint")}
-          >
-            <SegmentedControl
-              size="xs"
-              value={source}
-              onChange={(next) => setSource(next as OtpSource)}
-              data={[
-                {
-                  value: "export",
-                  label: t("settings.credentialImport.sourceAuthenticator"),
-                },
-                {
-                  value: "paste",
-                  label: t("settings.credentialImport.sourceTitechApp"),
-                },
-              ]}
-            />
-            {source === "export" ? (
-              <>
-                <Text size="xs" c="dimmed">
-                  {t("settings.credentialImport.exportFromGoogleAuthenticator")}
-                </Text>
-                <Group gap="space-4">
+              {/* Asked once, before the school page opens, whatever the school
+                has: Core then replaces an existing setup without asking again. */}
+              <Button
+                variant="light"
+                disabled={busy}
+                onClick={() =>
+                  void confirmAction(
+                    t("otpEnrollment.confirm"),
+                    t("otpEnrollment.start"),
+                    { title: t("otpEnrollment.help"), danger: false },
+                  ).then((confirmed) => {
+                    if (!confirmed) return;
+                    // Back here the saved line shows, not this chooser.
+                    setChanging(false);
+                    openSetup();
+                  })
+                }
+              >
+                {t("otpEnrollment.start")}
+              </Button>
+            </OtpPath>
+            <OtpPath
+              value="import"
+              current={branch}
+              title={t("otpEnrollment.import")}
+              hint={t("otpEnrollment.importHint")}
+            >
+              <SegmentedControl
+                size="xs"
+                value={source}
+                onChange={(next) => setSource(next as OtpSource)}
+                data={[
+                  {
+                    value: "export",
+                    label: t("settings.credentialImport.sourceAuthenticator"),
+                  },
+                  {
+                    value: "paste",
+                    label: t("settings.credentialImport.sourceTitechApp"),
+                  },
+                ]}
+              />
+              {source === "export" ? (
+                <>
+                  <Text size="xs" c="muted">
+                    {t(
+                      "settings.credentialImport.exportFromGoogleAuthenticator",
+                    )}
+                  </Text>
+                  <Group gap="space-4">
+                    <Button
+                      size="xs"
+                      variant="light"
+                      disabled={busy}
+                      onClick={() => setCamera(true)}
+                    >
+                      {t("settings.credentialImport.scanQR")}
+                    </Button>
+                    <FileButton
+                      accept="image/png,image/jpeg,image/webp"
+                      onChange={(file) => {
+                        if (file) void load(file);
+                      }}
+                    >
+                      {(props) => (
+                        <Button
+                          {...props}
+                          size="xs"
+                          variant="light"
+                          disabled={busy}
+                          loading={reading}
+                        >
+                          {t("settings.otp.selectImage")}
+                        </Button>
+                      )}
+                    </FileButton>
+                    <OtpGuideButton guide="google" />
+                  </Group>
+                </>
+              ) : (
+                <>
+                  <Text size="xs" c="muted">
+                    {t("settings.credentialImport.pasteFromTitechApp")}
+                  </Text>
+                  <div className="otpSetupRow">
+                    <PasswordInput
+                      id="school-otp-setup"
+                      size="xs"
+                      aria-label={t(
+                        "settings.credentialImport.setupLinkOrSecret",
+                      )}
+                      value={value}
+                      autoCapitalize="none"
+                      autoComplete="off"
+                      disabled={disabled || reading}
+                      placeholder={t(
+                        "settings.credentialImport.otpauthOrSecretKey",
+                      )}
+                      onChange={(event) => {
+                        onChange(event.target.value);
+                        setLabel(null);
+                        setError("");
+                      }}
+                      // A paste or a finished entry is read at once; Connect is
+                      // only for whether the school accepts it.
+                      onPaste={(event) => {
+                        const text = event.clipboardData.getData("text");
+                        if (!text.trim()) return;
+                        event.preventDefault();
+                        void load(text, true);
+                      }}
+                      onBlur={() => {
+                        if (value.trim() && label === null && !error)
+                          void load(value, true, false);
+                      }}
+                    />
+                    {exportButtons}
+                  </div>
+                  <OtpGuideButton guide="titechApp" />
+                </>
+              )}
+              <Text size="xs" c="muted">
+                {t("settings.credentialImport.readOnThisDevice")}
+              </Text>
+            </OtpPath>
+            {/* Opened with Change: fold back to the setup just read, or drop
+              a wrong entry and keep the saved one. */}
+            {changing && (read || saved) && (
+              <Group gap="space-3" className="otpKeep">
+                {read && (
                   <Button
+                    variant="subtle"
                     size="xs"
-                    variant="default"
-                    disabled={busy}
-                    onClick={() => setCamera(true)}
+                    onClick={() => setChanging(false)}
                   >
-                    {t("settings.credentialImport.scanQR")}
+                    {t("settings.credentialImport.collapse")}
                   </Button>
-                  <FileButton
-                    accept="image/png,image/jpeg,image/webp"
-                    onChange={(file) => {
-                      if (file) void load(file);
-                    }}
-                  >
-                    {(props) => (
-                      <Button
-                        {...props}
-                        size="xs"
-                        variant="default"
-                        disabled={busy}
-                        loading={reading}
-                      >
-                        {t("settings.otp.selectImage")}
-                      </Button>
-                    )}
-                  </FileButton>
-                  <OtpGuideButton guide="google" />
-                </Group>
-              </>
-            ) : (
-              <>
-                <Text size="xs" c="dimmed">
-                  {t("settings.credentialImport.pasteFromTitechApp")}
-                </Text>
-                <div className="otpSetupRow">
-                  <PasswordInput
-                    id="school-otp-setup"
+                )}
+                {saved && (
+                  <Button
+                    variant="subtle"
                     size="xs"
-                    aria-label={t(
-                      "settings.credentialImport.setupLinkOrSecret",
-                    )}
-                    value={value}
-                    autoCapitalize="none"
-                    autoComplete="off"
-                    disabled={disabled || reading}
-                    placeholder={t(
-                      "settings.credentialImport.otpauthOrSecretKey",
-                    )}
-                    onChange={(event) => {
-                      onChange(event.target.value);
+                    color="muted"
+                    onClick={() => {
+                      generation.current += 1;
+                      onChange("");
                       setLabel(null);
                       setError("");
+                      setChanging(false);
                     }}
-                    // A paste or a finished entry is read at once; Connect is
-                    // only for whether the school accepts it.
-                    onPaste={(event) => {
-                      const text = event.clipboardData.getData("text");
-                      if (!text.trim()) return;
-                      event.preventDefault();
-                      void load(text, true);
-                    }}
-                    onBlur={() => {
-                      if (value.trim() && label === null && !error)
-                        void load(value, true, false);
-                    }}
-                  />
-                  {exportButtons}
-                </div>
-                <OtpGuideButton guide="titechApp" />
-              </>
+                  >
+                    {t("settings.credentialImport.keepTheSavedSetup")}
+                  </Button>
+                )}
+              </Group>
             )}
-            <Text size="xs" c="dimmed">
-              {t("settings.credentialImport.readOnThisDevice")}
-            </Text>
-          </OtpPath>
-          {/* Opened with Change: fold back to the setup just read, or drop
-              a wrong entry and keep the saved one. */}
-          {changing && (read || saved) && (
-            <Group gap="space-3" className="otpKeep">
-              {read && (
-                <Button
-                  variant="subtle"
-                  size="xs"
-                  onClick={() => setChanging(false)}
-                >
-                  {t("settings.credentialImport.collapse")}
-                </Button>
-              )}
-              {saved && (
-                <Button
-                  variant="subtle"
-                  size="xs"
-                  color="gray"
-                  onClick={() => {
-                    generation.current += 1;
-                    onChange("");
-                    setLabel(null);
-                    setError("");
-                    setChanging(false);
-                  }}
-                >
-                  {t("settings.credentialImport.keepTheSavedSetup")}
-                </Button>
-              )}
-            </Group>
-          )}
-        </div>
+          </div>
+        </Radio.Group>
       )}
       {choosing && read && (
-        <Text size="xs" c="green">
+        <Text size="xs" c="ok">
           {readText}
         </Text>
       )}
       {error && (
-        <Alert color="red" role="alert" mt="space-4">
+        <Alert color="danger" role="alert" mt="space-4">
           {error}
         </Alert>
       )}
@@ -470,7 +469,7 @@ export function OtpSetupInput({
             <Text size="sm">
               {t("settings.otp.scanThisWithAnyAuthenticator")}
             </Text>
-            <Text size="xs" c="dimmed">
+            <Text size="xs" c="muted">
               {t("settings.otp.anyoneWhoSeesThisQR")}
             </Text>
           </Stack>
@@ -486,7 +485,7 @@ export function OtpSetupInput({
             {accounts.map((account, index) => (
               <Button
                 key={index}
-                variant="default"
+                variant="light"
                 onClick={() => choose(account)}
               >
                 {[account.issuer, account.label].filter(Boolean).join(" · ") ||

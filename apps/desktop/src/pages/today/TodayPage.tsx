@@ -1,7 +1,8 @@
 import { TitleRow } from "../../components/TitleRow";
 import { useEffect, useRef } from "react";
 import { t } from "../../i18n";
-import { ErrorBanner, UiButton, useReveal } from "../../components/ui";
+import { UnstyledButton, Paper } from "@mantine/core";
+import { ErrorBanner, useReveal } from "../../components/ui";
 import { type PersonalEvent, type Workspace } from "../../lib/model";
 import { formatJst, tokyoDate } from "../../lib/civil-date";
 import { wallNow } from "../../platform/use-clock";
@@ -105,7 +106,9 @@ export function Today({
           <TodayNotices items={notices} />
         )}
         {importantDates.length > 0 && (
-          <aside
+          <Paper
+            component="aside"
+            withBorder
             className="importantDates"
             aria-label={t("today.importantDates")}
           >
@@ -119,7 +122,7 @@ export function Today({
                 )}
               </span>
             ))}
-          </aside>
+          </Paper>
         )}
         {failed ? (
           <ErrorBanner onRetry={dashboard.retry} title={failed}>
@@ -139,7 +142,7 @@ export function Today({
               openEvent={openEvent}
             />
             {exam && (
-              <UiButton
+              <UnstyledButton
                 className="nextExam"
                 onClick={() => openExam?.(exam.key, exam.term)}
               >
@@ -150,7 +153,7 @@ export function Today({
                       date: true,
                       weekday: "short",
                     })}
-              </UiButton>
+              </UnstyledButton>
             )}
             <TodayAssignments
               data={data}

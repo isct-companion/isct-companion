@@ -41,7 +41,11 @@ never the generated outputs.
   confirm dialog, form row). Before writing markup and CSS for one, look in
   `apps/desktop/src/components/ui`; extend the existing component rather
   than restyling a copy.
-- Radix and the other existing libraries come first (AGENTS.md §1).
+- Mantine comes first on the desktop (AGENTS.md §1). Pages import its
+  components from `@mantine/core` directly; how they look and their defaults
+  are set once, in `components/ui/theme.tsx`, as theme values and named
+  variants. A wrapper in `components/ui` has to carry behaviour or put several
+  parts together; one that only passes props on is a finding.
 
 ## 3. Where logic lives
 

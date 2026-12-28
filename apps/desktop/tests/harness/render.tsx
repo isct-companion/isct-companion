@@ -2,6 +2,7 @@ import type { FakeCore } from "./core";
 import { useLayoutEffect, act, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { expect, vi } from "vitest";
+import { UiProvider } from "../../src/components/ui";
 
 /**
  * Mounting helpers.
@@ -13,7 +14,8 @@ import { expect, vi } from "vitest";
 
 export type Mounted = {
   host: HTMLElement;
-  root: Root;
+  /** Renders again, in the app's own provider like the first time. */
+  root: Pick<Root, "render">;
   /** Unmounts inside `act` and removes the host element. */
   unmount(): Promise<void>;
 };
@@ -22,10 +24,12 @@ export async function mount(element: ReactElement): Promise<Mounted> {
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
-  await act(async () => root.render(element));
+  const render: Root["render"] = (children) =>
+    root.render(<UiProvider>{children}</UiProvider>);
+  await act(async () => render(element));
   return {
     host,
-    root,
+    root: { render },
     async unmount() {
       await act(async () => root.unmount());
       host.remove();
@@ -77,12 +81,29 @@ export function textOf(host: ParentNode, selector: string): string[] {
   );
 }
 
+/** The button that says `label`, or an icon button of that name. */
 export function buttonByText(
   host: ParentNode,
   label: string,
 ): HTMLButtonElement | undefined {
   return [...host.querySelectorAll("button")].find(
-    (button) => (button.textContent ?? "").trim() === label,
+    (button) =>
+      (button.textContent?.trim() || button.getAttribute("aria-label")) ===
+      label,
+  );
+}
+
+/** The input behind one choice of a segmented control, by its label. */
+export function segmentByText(
+  host: ParentNode,
+  label: string,
+): HTMLInputElement | undefined {
+  return [
+    ...host.querySelectorAll<HTMLInputElement>('input[type="radio"]'),
+  ].find((input) =>
+    [...(input.labels ?? [])].some(
+      (text) => text.textContent?.trim() === label,
+    ),
   );
 }
 
@@ -137,7 +158,7 @@ export async function chooseOption(
     );
     const option = [
       ...(list?.querySelectorAll<HTMLElement>('[role="option"]') ?? []),
-    ].find((item) => item.getAttribute("data-option-value") === value);
+    ].find((item) => item.getAttribute("value") === value);
     if (!option) throw new Error(`Option ${value} is not available.`);
     if (
       option.getAttribute("aria-disabled") === "true" ||

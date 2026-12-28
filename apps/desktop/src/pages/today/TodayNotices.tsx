@@ -5,7 +5,8 @@ import {
   AnnouncementClose,
   AnnouncementIcon,
 } from "../../components/notifications/AnnouncementBanners";
-import { MoreToggle, UiButton } from "../../components/ui";
+import { UnstyledButton } from "@mantine/core";
+import { MoreToggle } from "../../components/ui";
 import type { AnnouncementView } from "../../generated/persistence";
 import { t } from "../../i18n";
 
@@ -47,17 +48,18 @@ function Notice({ item }: { item: AnnouncementView }) {
     <article className="noticeRow" data-severity={item.severity}>
       <div className="noticeLine">
         {clipped || reading || item.action ? (
-          <UiButton
+          <UnstyledButton
+            className="noticeToggle"
             aria-expanded={reading}
             onClick={() => setReading((value) => !value)}
           >
             {line}
             <Chevron size={14} strokeWidth={1.75} aria-hidden />
-          </UiButton>
+          </UnstyledButton>
         ) : (
           <div>{line}</div>
         )}
-        <AnnouncementClose item={item} />
+        <AnnouncementClose item={item} className="noticeClose" />
       </div>
       {reading && (
         <div className="noticeBody">

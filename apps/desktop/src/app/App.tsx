@@ -18,7 +18,7 @@ import { createHashRouter, RouterProvider } from "react-router";
 import { requestSchoolWeb } from "../platform/school-web-request";
 import { paths, workspaceRoutes } from "./routes";
 import { notify } from "../components/notifications/notify";
-import { ErrorBanner, TooltipProvider } from "../components/ui";
+import { ErrorBanner } from "../components/ui";
 import { t } from "../i18n";
 import { useTranslation } from "react-i18next";
 import { desktopBridge } from "../platform/native";
@@ -51,6 +51,7 @@ import { performAction } from "../platform/actions";
 import { listenForApplicationErrors } from "./application-errors";
 import { PageErrorBoundary } from "./PageErrorBoundary";
 import { KeptPage } from "./KeptPage";
+import { useAppModalOpen } from "../components/ui/modal-state";
 import type { AcademicProfile, Workspace } from "../lib/model";
 import { useRecords } from "../platform/records";
 import type { WorkspaceIntent } from "../lib/workspace-intents";
@@ -78,6 +79,7 @@ const SHELL_RECORDS = [
 ] as const;
 
 export function WorkspaceApp() {
+  const dialogOpen = useAppModalOpen();
   useTranslation();
   const scienceSession = useSchoolSession(desktopBridge, "science");
   const tokyoTechSession = useSchoolSession(desktopBridge, "tokyo-tech");
@@ -407,6 +409,7 @@ export function WorkspaceApp() {
       </AppRail>
       <main
         data-page-enters={routes.pageEnters || undefined}
+        data-dialog-open={dialogOpen || undefined}
         className={`workspaceMain${page === "home" ? " homeMain" : page === "timetable" ? " timetableMain" : page === "lectures" ? " lecturesMain" : page === "web" ? " webMain" : page === "settings" ? " settingsMain" : page === "about" ? " aboutMain" : ""}`}
       >
         {keep("lectures", lecturesPage)}
@@ -454,9 +457,9 @@ export default function App({
   // Router construction installs history listeners; reuse it through StrictMode renders.
   const [router] = useState(() => providedRouter ?? getDefaultRouter());
   return (
-    <TooltipProvider>
+    <>
       <Notifications />
       <RouterProvider router={router} />
-    </TooltipProvider>
+    </>
   );
 }

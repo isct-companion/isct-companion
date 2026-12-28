@@ -3,7 +3,7 @@ import { PlaceButton } from "../../components/courses/PlaceButton";
 import { examKindLabel } from "../../components/exams/ExamCards";
 import { ExamEditor } from "../../components/exams/ExamEditor";
 import { TitleRow } from "../../components/TitleRow";
-import { EmptyState } from "../../components/ui";
+import { EmptyState } from "@mantine/core";
 import { t } from "../../i18n";
 import type { ExamView } from "../../generated/persistence";
 
@@ -58,9 +58,10 @@ export function ExamDetails({
       {exam ? (
         <ExamEditor key={exam.key} exam={exam} onRemoved={onRemoved} />
       ) : (
-        <EmptyState icon={CalendarClock}>
-          {t("lectures.selectAnExamToEdit")}
-        </EmptyState>
+        <EmptyState
+          icon={<CalendarClock />}
+          description={t("lectures.selectAnExamToEdit")}
+        />
       )}
     </div>
   );

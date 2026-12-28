@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Switch } from "../../components/ui";
+import { Button, Switch, Paper } from "@mantine/core";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { t, intlLocale } from "../../i18n";
 import { formatTimestamp } from "../../lib/civil-date";
@@ -9,7 +9,6 @@ import { applicationLogs } from "../../platform/application-logs";
 import type { ApplicationLog } from "../../platform/desktop-bridge";
 import { SettingsGroup, SettingsHeader } from "../../components/forms";
 import { DataSources } from "./DataUpdatesSettings";
-import { UiButton } from "../../components/ui";
 
 const LOG_LIMIT = 2000;
 
@@ -84,22 +83,22 @@ export function DiagnosticsSettings({
               <Switch
                 label={t("settings.diagnostics.followLatest")}
                 checked={follow}
-                onCheckedChange={setFollow}
+                onChange={(event) => setFollow(event.currentTarget.checked)}
               />
               {canExport && (
                 <>
-                  <UiButton
-                    className="textButton"
+                  <Button
+                    variant="subtle"
                     onClick={() => applicationLogs.save(notify)}
                   >
                     {t("settings.main.saveToFile")}
-                  </UiButton>
-                  <UiButton
-                    className="textButton"
+                  </Button>
+                  <Button
+                    variant="subtle"
                     onClick={() => applicationLogs.copy(notify)}
                   >
                     {t("settings.schoolAccounts.copy")}
-                  </UiButton>
+                  </Button>
                 </>
               )}
             </div>
@@ -109,7 +108,8 @@ export function DiagnosticsSettings({
               {t("settings.diagnostics.applicationLogsAreUnavailable")}
             </p>
           )}
-          <div
+          <Paper
+            withBorder
             className="diagnosticLogs"
             ref={viewport}
             aria-label={t("settings.main.applicationLogs")}
@@ -175,7 +175,7 @@ export function DiagnosticsSettings({
                 );
               })}
             </div>
-          </div>
+          </Paper>
         </div>
       </SettingsGroup>
       <SettingsGroup

@@ -74,21 +74,6 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-5);
   margin-top: var(--space-6);
-  label {
-    display: grid;
-    gap: 5px;
-    &.wide {
-      grid-column: 1 / -1;
-    }
-    > span {
-      color: var(--muted);
-      font-size: calc(var(--type-block-size) * var(--text));
-      font-weight: 600;
-    }
-  }
-  input {
-    width: 100%;
-  }
 }
 .credentialFields input::placeholder,
 .matrixGrid input::placeholder {
@@ -224,7 +209,7 @@
   min-width: 0;
 }
 @container (max-width: 420px) {
-  .matrixGrid .uiInputWrapper {
+  .matrixRow > * {
     min-width: 0;
   }
   .matrixGrid input {

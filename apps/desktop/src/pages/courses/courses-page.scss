@@ -14,10 +14,6 @@
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  border: 0 !important;
-  border-radius: 0 !important;
-  box-shadow: none !important;
-  background: transparent !important;
   > header {
     min-height: 42px;
     padding: 0 var(--space-7);
@@ -29,18 +25,11 @@
     b {
       font-size: calc(var(--type-row-size) * var(--text));
     }
-    span {
+    > div > span {
       font-size: calc(var(--type-block-size) * var(--text));
       color: var(--muted);
     }
-    .uiClose {
-      color: var(--muted);
-    }
   }
-}
-.intensiveToggle:disabled,
-.weekLength:disabled {
-  opacity: 0.55;
 }
 @media (max-width: 1040px) {
   .coursesBody {
@@ -56,58 +45,17 @@
   flex-shrink: 0;
   min-height: 36px;
 }
-.intensiveLane > b,
-.intensiveToggle {
-  font: inherit;
+.intensiveLane > b {
   font-size: calc(var(--type-note-size) * var(--text));
   font-weight: 600;
   color: var(--muted);
   white-space: nowrap;
-}
-.intensiveToggle {
-  border: 1px dashed var(--line-strong);
-  border-radius: var(--radius-control);
-  background: transparent;
-  padding: var(--space-2) var(--space-4);
-  cursor: default;
-  &:not(:disabled):hover {
-    background: var(--accent-soft);
-    color: var(--accent);
-  }
-  &.active {
-    border-style: solid;
-    border-color: var(--accent);
-    background: var(--accent-soft);
-    color: var(--accent);
-  }
 }
 .intensiveLane > div {
   display: flex;
   gap: var(--space-3);
   overflow-x: auto;
   min-width: 0;
-  button {
-    font: inherit;
-    font-size: calc(var(--type-note-size) * var(--text));
-    white-space: nowrap;
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-3);
-    padding: 3px var(--space-4);
-    border: 0;
-    border-radius: var(--radius-chip);
-    background: var(--surface-2);
-    color: var(--ink);
-    cursor: default;
-    &::before {
-      content: "";
-      flex: none;
-      width: 10px;
-      height: 10px;
-      border-radius: var(--radius-course-marker);
-      background: var(--course, var(--muted));
-    }
-  }
   small {
     color: var(--muted);
     font-size: calc(var(--type-block-size) * var(--text));
@@ -154,17 +102,13 @@
 }
 .weekLength {
   margin-left: auto;
-  flex: none;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-control);
-  padding: var(--space-1) var(--space-4);
-  font-size: calc(var(--type-block-size) * var(--text));
-  color: var(--muted);
-  background: transparent;
-  &:not(:disabled):hover {
-    color: var(--ink);
-    border-color: var(--line-strong);
-  }
+}
+/* The course's colour before its name. */
+.courseDot {
+  width: 10px;
+  height: 10px;
+  border-radius: var(--radius-course-marker);
+  background: var(--course, var(--muted));
 }
 /* Under the timetable's title row: the quarter shown, its credits and what
    to add to it. */

@@ -7513,7 +7513,7 @@ checks:
       - resources/locales/zh.json
       - apps/desktop/src/components/timetable/workspace.ts
       - apps/desktop/src/pages/today/CalendarView.tsx
-      - apps/desktop/src/components/ui/ui.scss
+      - apps/desktop/src/styles.scss
       - apps/desktop/src/pages/courses/CoursesPage.tsx
       - apps/desktop/src/app/useCoreLifecycle.ts
     verified: null
@@ -8662,7 +8662,7 @@ checks:
           current or next class and a settings item, then drag off before
           releasing.
         reason: |
-          Pressing draws one shared ink layer (ui.scss) over each control's own
+          Pressing draws one shared ink layer (styles.scss) over each control's own
           hover colour; a control whose own shadow outranks it, or a dark
           theme where the layer darkens instead of lightens, only shows on
           screen. Dragging off checks that holding never triggers the action.
@@ -8678,7 +8678,7 @@ checks:
       the native webview; jsdom has no pointer, :active or selection rendering
       to assert on.
     covers:
-      - apps/desktop/src/components/ui/ui.scss
+      - apps/desktop/src/styles.scss
     verified: null
 
   - id: DESKTOP-EXAM-MARKS

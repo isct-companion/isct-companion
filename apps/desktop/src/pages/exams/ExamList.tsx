@@ -10,6 +10,7 @@ import type {
   ExamTeacher,
   ExamUploadStart,
 } from "../../generated/persistence";
+import { UnstyledButton } from "@mantine/core";
 
 /** `quiet` keeps a failure from the toast: the caller shows it in place. */
 export type Call = (
@@ -132,8 +133,7 @@ export function Row({
 }) {
   return (
     <li className="examRow" aria-current={current || undefined}>
-      <button
-        type="button"
+      <UnstyledButton
         className="examRowMain"
         disabled={disabled}
         aria-busy={pending || undefined}
@@ -141,7 +141,7 @@ export function Row({
       >
         <strong>{title}</strong>
         {meta && <small>{meta}</small>}
-      </button>
+      </UnstyledButton>
       {trailing}
     </li>
   );

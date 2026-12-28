@@ -9,7 +9,7 @@ import {
   SlidersHorizontal,
   Wrench,
 } from "lucide-react";
-import { Tooltip, UiButton } from "../components/ui";
+import { NavLink, Tooltip } from "@mantine/core";
 import { t } from "../i18n";
 import type { Page } from "../lib/route-contract";
 import { railPageOrder, shortcutHint } from "../lib/shortcuts";
@@ -62,11 +62,17 @@ export function AppRail({
         {railPagesFor(platform).map((p) => (
           <Tooltip
             key={p}
-            side="right"
+            position="right"
             label={`${navigation[p]} (${shortcutHint(p, nativeOs())})`}
           >
-            <UiButton
-              className={page === p ? "active" : ""}
+            <NavLink
+              component="button"
+              className="railLink"
+              color="accent"
+              active={page === p}
+              aria-current={page === p ? "page" : undefined}
+              label={navigation[p]}
+              leftSection={icons[p]}
               onClick={() => open(p)}
               onPointerEnter={
                 p === "lectures" ? () => setLecturesHovered(true) : undefined
@@ -80,10 +86,7 @@ export function AppRail({
               onBlur={
                 p === "lectures" ? () => setLecturesHovered(false) : undefined
               }
-            >
-              {icons[p]}
-              <span>{navigation[p]}</span>
-            </UiButton>
+            />
           </Tooltip>
         ))}
       </nav>
@@ -91,20 +94,23 @@ export function AppRail({
         {(["settings", "about"] as const).map((p) => (
           <Tooltip
             key={p}
-            side="right"
+            position="right"
             label={
               shortcutHint(p, nativeOs())
                 ? `${navigation[p]} (${shortcutHint(p, nativeOs())})`
                 : navigation[p]
             }
           >
-            <UiButton
-              className={`railUtility${page === p ? " active" : ""}`}
+            <NavLink
+              component="button"
+              className="railLink"
+              color="accent"
+              active={page === p}
+              aria-current={page === p ? "page" : undefined}
+              label={navigation[p]}
+              leftSection={icons[p]}
               onClick={() => open(p)}
-            >
-              {icons[p]}
-              <span>{navigation[p]}</span>
-            </UiButton>
+            />
           </Tooltip>
         ))}
         {children}

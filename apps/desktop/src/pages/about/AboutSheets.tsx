@@ -1,6 +1,7 @@
 import type { ProjectLink } from "../../generated/persistence";
 import { useEffect, useState, type ReactNode } from "react";
-import { Modal, UiButton } from "../../components/ui";
+import { Button } from "@mantine/core";
+import { Disclosure, Modal } from "../../components/ui";
 import { ExternalCue } from "../../components/ExternalLink";
 import { notify } from "../../components/notifications/notify";
 import { t } from "../../i18n";
@@ -36,10 +37,10 @@ const openLink = (link: ProjectLink) => () =>
 /** A page of Core's list, opened in the system browser. */
 function LinkButton({ link, label }: { link: ProjectLink; label: string }) {
   return (
-    <UiButton className="textButton" data-link={link} onClick={openLink(link)}>
+    <Button variant="subtle" data-link={link} onClick={openLink(link)}>
       {label}
       <ExternalCue />
-    </UiButton>
+    </Button>
   );
 }
 
@@ -167,23 +168,23 @@ function Notice({
   item: Notices["components"][number];
   texts: string[];
 }) {
-  const [open, setOpen] = useState(false);
   return (
     <li>
-      <details onToggle={(event) => setOpen(event.currentTarget.open)}>
-        <summary>
-          <span className="aboutNoticeName">
-            {item.name}
-            {item.version && <small> {item.version}</small>}
-          </span>
-          <span className="aboutNoticeLicense">{item.license}</span>
-        </summary>
-        {open && (
-          <pre className="aboutNoticeText">
-            {item.texts.map((index) => texts[index]).join("\n\n")}
-          </pre>
-        )}
-      </details>
+      <Disclosure
+        label={
+          <>
+            <span className="aboutNoticeName">
+              {item.name}
+              {item.version && <small> {item.version}</small>}
+            </span>{" "}
+            <span className="aboutNoticeLicense">{item.license}</span>
+          </>
+        }
+      >
+        <pre className="aboutNoticeText">
+          {item.texts.map((index) => texts[index]).join("\n\n")}
+        </pre>
+      </Disclosure>
     </li>
   );
 }
@@ -220,13 +221,9 @@ function Details() {
         )}
       </dl>
       <Actions>
-        <UiButton
-          className="textButton"
-          data-setting="copy-details"
-          onClick={copy}
-        >
+        <Button variant="subtle" data-setting="copy-details" onClick={copy}>
           {t("settings.schoolAccounts.copy")}
-        </UiButton>
+        </Button>
       </Actions>
       {applicationLogs.available() && (
         <>
@@ -234,18 +231,18 @@ function Details() {
             {t("settings.main.applicationLogs")}
           </h3>
           <Actions>
-            <UiButton
-              className="textButton"
+            <Button
+              variant="subtle"
               onClick={() => applicationLogs.save(notify.info)}
             >
               {t("settings.main.saveToFile")}
-            </UiButton>
-            <UiButton
-              className="textButton"
+            </Button>
+            <Button
+              variant="subtle"
               onClick={() => applicationLogs.copy(notify.info)}
             >
               {t("settings.schoolAccounts.copy")}
-            </UiButton>
+            </Button>
           </Actions>
         </>
       )}

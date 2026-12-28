@@ -6,7 +6,8 @@ import { t, type MessageKey } from "../../i18n";
 import { alternationLabel } from "../../lib/alternation";
 import { periodsLabel } from "../../lib/periods";
 import type { Alternation } from "../../lib/model";
-import { ContextMenu, Tag, type ContextAction } from "../ui";
+import { Badge, UnstyledButton } from "@mantine/core";
+import { ContextMenu, type MenuAction } from "../ui";
 import { GuideTip } from "../guide";
 import { zoomFrom } from "./course-zoom";
 import { axisPosition, axisRows, nowPercent } from "../../lib/timetable-layout";
@@ -79,7 +80,7 @@ export type Block = {
 
 /** One entry of a block's right-click menu; `current` when the block
  * already is what the action sets. */
-export type BlockAction = ContextAction;
+export type BlockAction = MenuAction;
 
 export type DayColumn = {
   label: MessageKey;
@@ -269,8 +270,7 @@ export function WeekTimetable({
                           : []
                       }
                     >
-                      <button
-                        type="button"
+                      <UnstyledButton
                         className={`ttSlot${active ? " active" : ""}`}
                         aria-pressed={Boolean(active)}
                         aria-label={`${t(column.label)} ${period.label}`}
@@ -354,8 +354,7 @@ export function WeekTimetable({
                 <span className="ttSourceChanged">!</span>
               );
               const button = (
-                <UiButton
-                  type="button"
+                <UnstyledButton
                   className={[
                     "ttBlock",
                     block.kind,
@@ -434,9 +433,9 @@ export function WeekTimetable({
                     )
                   )}
                   {roomNotice && !compactNotice && (
-                    <Tag tone="warn" className="ttRoom ttRoomElsewhere">
+                    <Badge color="warn" className="ttRoom ttRoomElsewhere">
                       {block.roomLabel}
-                    </Tag>
+                    </Badge>
                   )}
                   {block.alternation && (
                     <small className="ttAlternation">
@@ -446,7 +445,7 @@ export function WeekTimetable({
                   {block.subtitle && !compactNotice && (
                     <span className="ttCode">{block.subtitle}</span>
                   )}
-                </UiButton>
+                </UnstyledButton>
               );
               return (
                 <ContextMenu
@@ -488,5 +487,4 @@ export function WeekTimetable({
     </div>
   );
 }
-import { UiButton } from "../ui";
 import "./timetable.scss";

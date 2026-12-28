@@ -1,5 +1,5 @@
 import { t } from "../i18n";
-import { Stack, Text } from "./ui";
+import { Stack, Text } from "@mantine/core";
 import "./release-notes.scss";
 
 /** The update prompt's message: what is available, then the changes the

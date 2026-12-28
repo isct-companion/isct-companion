@@ -1,11 +1,10 @@
 import { errorText } from "../../lib/error-text";
-import { MultiSelect } from "../../components/ui";
+import { Button, MultiSelect, Select } from "@mantine/core";
 import { t } from "../../i18n";
 import type { Workspace } from "../../lib/model";
 import { desktopBridge } from "../../platform/native";
 import { resolveCapabilities } from "../../platform/capabilities";
 import type { ShellRecords } from "../../platform/records";
-import { UiButton, UiSelect } from "../../components/ui";
 import {
   Row,
   SettingsGroup,
@@ -91,16 +90,13 @@ export function NotificationSettings({
             id="permission"
             tone={settings.localPermission === "denied" ? "error" : "warn"}
             action={
-              <UiButton
-                className="button small primary"
-                onClick={() => void requestPermission()}
-              >
+              <Button onClick={() => void requestPermission()}>
                 {t(
                   settings.localPermission === "denied"
                     ? "settings.notification.openNotificationSettings"
                     : "settings.notification.allowNotifications",
                 )}
-              </UiButton>
+              </Button>
             }
           >
             {t(
@@ -125,8 +121,8 @@ export function NotificationSettings({
             aria-label={t("settings.notification.classReminders")}
           >
             <Row id="class-lead" title="settings.main.remindMe">
-              <UiSelect
-                value={settings.classLeadMinutes}
+              <Select
+                value={String(settings.classLeadMinutes)}
                 onChange={(value) => {
                   const minutes = Number(value);
                   set((n) => (n.classLeadMinutes = minutes));
@@ -152,8 +148,8 @@ export function NotificationSettings({
             aria-label={t("settings.notification.examReminders")}
           >
             <Row id="exam-lead" title="settings.main.remindMe">
-              <UiSelect
-                value={settings.examLeadMinutes}
+              <Select
+                value={String(settings.examLeadMinutes)}
                 onChange={(value) =>
                   set((n) => (n.examLeadMinutes = Number(value)))
                 }
@@ -198,8 +194,8 @@ export function NotificationSettings({
         )}
         {canAsk && (
           <Row id="test-notification" title="settings.main.testNotification">
-            <UiButton
-              className="button small"
+            <Button
+              variant="light"
               onClick={() =>
                 void requestPermission(
                   t("settings.notification.thisIsATestNotification"),
@@ -208,7 +204,7 @@ export function NotificationSettings({
               }
             >
               {t("settings.notification.send")}
-            </UiButton>
+            </Button>
           </Row>
         )}
       </SettingsGroup>

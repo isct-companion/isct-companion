@@ -3,23 +3,26 @@ import { useEffect, useState } from "react";
 import { desktopBridge } from "../../platform/native";
 import { errorText } from "../../lib/error-text";
 import {
+  ActionIcon,
   Button,
   Checkbox,
   Chip,
-  Field,
+  CloseButton,
   Group,
   Input,
-  Modal,
+  Pill,
   Progress,
   Radio,
   SegmentedControl,
   Select,
   Stack,
   Text,
+  Textarea,
   TextInput,
   Tooltip,
-  UiTextarea,
-} from "../../components/ui";
+  UnstyledButton,
+} from "@mantine/core";
+import { IconButton, Modal, RemovablePill } from "../../components/ui";
 import { lookup, t, type MessageKey } from "../../i18n";
 import type {
   ExamAction,
@@ -101,7 +104,7 @@ export function RequestDialog({
             <Select
               label={t("examShare.class")}
               value={classId}
-              onChange={setClassId}
+              onChange={(value) => value !== null && setClassId(value)}
               data={[
                 { value: "", label: t("examShare.allClasses") },
                 ...classes,
@@ -112,7 +115,7 @@ export function RequestDialog({
             <Select
               label={t("examShare.year")}
               value={year}
-              onChange={setYear}
+              onChange={(value) => value !== null && setYear(value)}
               data={[
                 { value: "", label: t("examShare.allYears") },
                 ...years(choices),
@@ -121,7 +124,7 @@ export function RequestDialog({
             <Select
               label={t("examShare.occasion")}
               value={occasion}
-              onChange={setOccasion}
+              onChange={(value) => value !== null && setOccasion(value)}
               data={[
                 { value: "", label: t("examShare.allOccasions") },
                 ...choices.requestOccasions.map((value) => ({
@@ -131,7 +134,7 @@ export function RequestDialog({
               ]}
             />
           </Group>
-          <Field label={t("examShare.fileType")}>
+          <Input.Wrapper label={t("examShare.fileType")}>
             <SegmentedControl
               value={role || "any"}
               onChange={(value) => setRole(value === "any" ? "" : value)}
@@ -143,17 +146,17 @@ export function RequestDialog({
                 })),
               ]}
             />
-          </Field>
-          <Field label={t("examShare.description")}>
-            <UiTextarea
+          </Input.Wrapper>
+          <Input.Wrapper label={t("examShare.description")}>
+            <Textarea
               rows={3}
               maxLength={hint(choices.limits.requestDescription)}
               value={description}
               onChange={(e) => setDescription(e.currentTarget.value)}
             />
-          </Field>
+          </Input.Wrapper>
           <Group justify="flex-end">
-            <Button variant="default" onClick={close}>
+            <Button variant="light" onClick={close}>
               {t("common.cancel")}
             </Button>
             <Button type="submit" loading={sending}>
@@ -195,27 +198,29 @@ export function ReportDialog({
             value={reason ?? ""}
             onChange={(value) => setReason(value as ExamReportReason)}
           >
-            {choices.reportReasons.map((value) => (
-              <Radio
-                key={value}
-                value={value}
-                label={t(`examShare.reason.${value}`)}
-              />
-            ))}
+            <Stack gap="space-5">
+              {choices.reportReasons.map((value) => (
+                <Radio
+                  key={value}
+                  value={value}
+                  label={t(`examShare.reason.${value}`)}
+                />
+              ))}
+            </Stack>
           </Radio.Group>
-          <Field label={t("examShare.description")}>
-            <UiTextarea
+          <Input.Wrapper label={t("examShare.description")}>
+            <Textarea
               rows={3}
               maxLength={hint(choices.limits.reportDetail)}
               value={detail}
               onChange={(e) => setDetail(e.currentTarget.value)}
             />
-          </Field>
+          </Input.Wrapper>
           <Group justify="flex-end">
-            <Button variant="default" onClick={close}>
+            <Button variant="light" onClick={close}>
               {t("common.cancel")}
             </Button>
-            <Button type="submit" color="red" loading={sending}>
+            <Button type="submit" color="danger" loading={sending}>
               {t("examShare.sendReport")}
             </Button>
           </Group>
@@ -384,7 +389,7 @@ export function UploadDialog({
         }}
       >
         <Stack>
-          <Field
+          <Input.Wrapper
             label={t("examShare.uploadFiles")}
             description={t("examShare.upload.fileSelection")}
             error={pickerError || undefined}
@@ -400,45 +405,43 @@ export function UploadDialog({
                   {files.length > 1 && (
                     <>
                       {/* The files run left to right, so earlier/later. */}
-                      <Tooltip label={t("examShare.upload.moveEarlier")}>
-                        <button
-                          type="button"
-                          disabled={disabled || index === 0}
-                          aria-label={`${t("examShare.upload.moveEarlier")} ${file.name}`}
-                          onClick={() => move(index, index - 1)}
-                        >
-                          <ChevronLeft size={12} aria-hidden />
-                        </button>
-                      </Tooltip>
-                      <Tooltip label={t("examShare.upload.moveLater")}>
-                        <button
-                          type="button"
-                          disabled={disabled || index + 1 === files.length}
-                          aria-label={`${t("examShare.upload.moveLater")} ${file.name}`}
-                          onClick={() => move(index, index + 1)}
-                        >
-                          <ChevronRight size={12} aria-hidden />
-                        </button>
-                      </Tooltip>
+                      <IconButton
+                        size="xs"
+                        label={t("examShare.upload.moveEarlier")}
+
+                        disabled={disabled || index === 0}
+                        aria-label={`${t("examShare.upload.moveEarlier")} ${file.name}`}
+                        onClick={() => move(index, index - 1)}
+                      >
+                        <ChevronLeft size={12} aria-hidden />
+                      </IconButton>
+                      <IconButton
+                        size="xs"
+                        label={t("examShare.upload.moveLater")}
+
+                        disabled={disabled || index + 1 === files.length}
+                        aria-label={`${t("examShare.upload.moveLater")} ${file.name}`}
+                        onClick={() => move(index, index + 1)}
+                      >
+                        <ChevronRight size={12} aria-hidden />
+                      </IconButton>
                     </>
                   )}
                   <Tooltip label={t("common.remove")}>
-                    <button
-                      type="button"
+                    <CloseButton
+                      size="xs"
                       disabled={disabled}
                       aria-label={`${t("common.remove")} ${file.name}`}
                       onClick={() =>
                         setFiles(files.filter(({ path }) => path !== file.path))
                       }
-                    >
-                      <X size={12} aria-hidden />
-                    </button>
+                    />
                   </Tooltip>
                 </li>
               ))}
               <li>
                 <Button
-                  variant="default"
+                  variant="light"
                   size="compact-sm"
                   loading={choosing}
                   disabled={disabled}
@@ -448,36 +451,32 @@ export function UploadDialog({
                 </Button>
               </li>
             </ol>
-          </Field>
-          <Field label={t("examShare.upload.subjects")}>
+          </Input.Wrapper>
+          <Input.Wrapper label={t("examShare.upload.subjects")}>
             <div className="examUploadFiles">
-              {form.subjects.map(({ subject, removable }) => (
-                <span key={subject.code} className="examUploadFile">
-                  <span title={subject.code}>{subject.name}</span>
-                  <small>{subject.code}</small>
-                  {removable && (
-                    <Tooltip label={t("common.remove")}>
-                      <button
-                        type="button"
-                        disabled={disabled}
-                        aria-label={`${t("common.remove")} ${subject.name}`}
-                        onClick={() =>
-                          void edit({
-                            kind: "removeSubject",
-                            code: subject.code,
-                          })
-                        }
-                      >
-                        <X size={12} aria-hidden />
-                      </button>
-                    </Tooltip>
-                  )}
-                </span>
-              ))}
+              {form.subjects.map(({ subject, removable }) =>
+                removable ? (
+                  <RemovablePill
+                    key={subject.code}
+                    title={subject.code}
+                    disabled={disabled}
+                    removeLabel={`${t("common.remove")} ${subject.name}`}
+                    onRemove={() =>
+                      void edit({ kind: "removeSubject", code: subject.code })
+                    }
+                  >
+                    {subject.name} <small>{subject.code}</small>
+                  </RemovablePill>
+                ) : (
+                  <Pill key={subject.code} title={subject.code}>
+                    {subject.name} <small>{subject.code}</small>
+                  </Pill>
+                ),
+              )}
             </div>
             {(limits.subjects === null ||
               form.subjects.length < limits.subjects) && (
-              <Input
+              <TextInput
                 type="search"
                 className="examUploadSearch"
                 maxLength={hint(limits.searchQuery)}
@@ -496,15 +495,15 @@ export function UploadDialog({
                   }
                 }}
                 rightSection={
-                  <button
-                    type="button"
-                    className="examUploadSearchGo"
+                  <ActionIcon
+                    size="sm"
+                    color="accent"
                     disabled={disabled || !query.trim()}
                     aria-label={t("examShare.search")}
                     onClick={() => void searchSubjects()}
                   >
                     <Search size={14} strokeWidth={1.75} aria-hidden />
-                  </button>
+                  </ActionIcon>
                 }
               />
             )}
@@ -513,8 +512,7 @@ export function UploadDialog({
                 <ul className="examList">
                   {matches.map((match) => (
                     <li key={match.code} className="examRow">
-                      <button
-                        type="button"
+                      <UnstyledButton
                         className="examRowMain"
                         disabled={disabled}
                         onClick={async () => {
@@ -528,14 +526,14 @@ export function UploadDialog({
                       >
                         <strong>{match.name}</strong>
                         <small>{match.code}</small>
-                      </button>
+                      </UnstyledButton>
                     </li>
                   ))}
                 </ul>
               ) : (
                 <p className="examQuiet">{t("examShare.noSubjects")}</p>
               ))}
-          </Field>
+          </Input.Wrapper>
           <Select
             label={t("examShare.upload.role")}
             value={draft.role}
@@ -613,14 +611,14 @@ export function UploadDialog({
               onChange={(e) => update({ occasionText: e.currentTarget.value })}
             />
           )}
-          <Field label={t("examShare.teacher")}>
+          <Input.Wrapper label={t("examShare.teacher")}>
             <Checkbox
               label={t("examShare.allTeachers")}
               checked={draft.allTeachers}
               disabled={disabled}
-              onCheckedChange={(checked) =>
+              onChange={({ currentTarget: { checked } }) =>
                 update(
-                  checked === true
+                  checked
                     ? { allTeachers: true, teacherIds: [], newTeachers: [] }
                     : { allTeachers: false },
                 )
@@ -630,17 +628,22 @@ export function UploadDialog({
               <Chip.Group
                 multiple
                 value={draft.teacherIds}
-                disabled={teachersDisabled}
                 onChange={(ids) => {
                   if (limits.teachers === null || ids.length <= limits.teachers)
                     update({ teacherIds: ids });
                 }}
               >
-                {form.teachers.map((teacher) => (
-                  <Chip key={teacher.id} value={teacher.id}>
-                    {teacher.name}
-                  </Chip>
-                ))}
+                <Group gap="space-3">
+                  {form.teachers.map((teacher) => (
+                    <Chip
+                      key={teacher.id}
+                      value={teacher.id}
+                      disabled={teachersDisabled}
+                    >
+                      {teacher.name}
+                    </Chip>
+                  ))}
+                </Group>
               </Chip.Group>
             )}
             {draft.newTeachers.map((teacher, index) => (
@@ -668,7 +671,7 @@ export function UploadDialog({
                 <Tooltip label={t("common.remove")}>
                   <Button
                     variant="subtle"
-                    color="gray"
+                    color="muted"
                     size="compact-sm"
                     disabled={teachersDisabled}
                     aria-label={t("common.remove")}
@@ -705,8 +708,8 @@ export function UploadDialog({
             >
               {t("examShare.upload.newTeacher")}
             </Button>
-          </Field>
-          <Field label={t("examShare.upload.provenance")}>
+          </Input.Wrapper>
+          <Input.Wrapper label={t("examShare.upload.provenance")}>
             <SegmentedControl
               value={draft.provenance}
               disabled={disabled}
@@ -718,9 +721,9 @@ export function UploadDialog({
                 label: t(`examShare.upload.${value}` as MessageKey),
               }))}
             />
-          </Field>
+          </Input.Wrapper>
           {answerSources.length > 0 && (
-            <Field label={t("examShare.upload.answerSource")}>
+            <Input.Wrapper label={t("examShare.upload.answerSource")}>
               <SegmentedControl
                 value={draft.answerSource ?? ""}
                 disabled={disabled}
@@ -732,7 +735,7 @@ export function UploadDialog({
                   label: t(`examShare.upload.${value}` as MessageKey),
                 }))}
               />
-            </Field>
+            </Input.Wrapper>
           )}
           <Group grow>
             <TextInput
@@ -760,7 +763,7 @@ export function UploadDialog({
             ) &&
             !pending &&
             !running && (
-              <Text size="sm" c="red" role="status">
+              <Text size="sm" c="danger" role="status">
                 {lookup(readiness.reasonKey)}
               </Text>
             )}
@@ -771,7 +774,7 @@ export function UploadDialog({
             />
           )}
           <Group justify="flex-end">
-            <Button variant="default" disabled={waiting} onClick={close}>
+            <Button variant="light" disabled={waiting} onClick={close}>
               {t("common.cancel")}
             </Button>
             <Button type="submit" loading={running} disabled={!canSubmit}>

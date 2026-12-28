@@ -46,7 +46,8 @@ export function installWindowGlobals(window: Window & typeof globalThis): void {
   window.document.hasFocus = () => true;
   // jsdom leaves scrollIntoView undefined; several views call it on reveal.
   if (window.HTMLElement) {
-    // jsdom has no pointer-capture implementation; Radix uses it on selects.
+    // jsdom has no pointer-capture implementation; the image
+    // view captures the pointer it drags with.
     window.HTMLElement.prototype.hasPointerCapture ??= () => false;
     window.HTMLElement.prototype.setPointerCapture ??= () => {};
     window.HTMLElement.prototype.releasePointerCapture ??= () => {};

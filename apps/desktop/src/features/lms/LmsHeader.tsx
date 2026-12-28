@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { CalendarDays, Files, FileText, Globe } from "lucide-react";
 import { PlaceButton } from "../../components/courses/PlaceButton";
 import { TitleRow } from "../../components/TitleRow";
-import { Button, Spinner, Tooltip } from "../../components/ui";
+import { Button, Loader, Tooltip } from "@mantine/core";
 import { t } from "../../i18n";
 import { shownDate } from "../../lib/civil-date";
 import type { Course, Workspace } from "../../lib/model";
@@ -117,13 +117,9 @@ export function LmsHeader({
           />
         )}
         {restoreTimetable && (
-          <button
-            type="button"
-            className="lmsRefresh"
-            onClick={restoreTimetable}
-          >
+          <Button variant="subtle" onClick={restoreTimetable}>
             {t("courses.restoreHiddenLmsQuarters")}
-          </button>
+          </Button>
         )}
         {(progress != null || refresh) && (
           <div className="lmsPullControls">
@@ -131,7 +127,7 @@ export function LmsHeader({
               // Local data stays on screen; the whole course switches when
               // Core commits it.
               <span className="syncPageStatus" role="status">
-                <Spinner />
+                <Loader />
                 {updatedAt
                   ? `${t("lms.showingDataFromAge", {
                       age: ageText(updatedAt, now, locale),

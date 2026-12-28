@@ -13,11 +13,11 @@ import { ReaderTools } from "../../components/files/ReaderPane";
 import {
   useEffect,
   useLayoutEffect,
-  useRef,
   useState,
-  type ReactElement,
   type ReactNode,
+  type Ref,
 } from "react";
+import { assignRef } from "@mantine/hooks";
 import { notify } from "../../components/notifications/notify";
 import { nativeOs } from "../../platform/desktop-bridge";
 import { ExternalLink } from "../../components/ExternalLink";
@@ -30,7 +30,8 @@ import {
   type FileFamily,
 } from "../../lib/file-types";
 import { FileView } from "../../components/files/FileView";
-import { FileTile, LmsIcon } from "./LmsIcon";
+import { FileTile, LmsIcon, type IconName } from "./LmsIcon";
+import { openExternalUrl } from "../../platform/external-url";
 import {
   copyStoredFile,
   openMaterial,
@@ -38,7 +39,8 @@ import {
   shareStoredFile,
   previewKind,
 } from "./files";
-import { Tooltip } from "../../components/ui";
+import { Button, Popover, Group, UnstyledButton, Paper } from "@mantine/core";
+import { IconButton } from "../../components/ui";
 import "./file-preview.scss";
 const revealLabel: MessageKey =
   nativeOs() === "macos" ? "web.showInFinder" : "web.showInFolder";
@@ -158,24 +160,16 @@ export function FilePreview({
   }
   if (view.state === "page") {
     return inline ? (
-      <button
-        type="button"
-        className="lmsRefresh"
-        onClick={() => openPage(view)}
-      >
+      <Button variant="subtle" onClick={() => openPage(view)}>
         {t("common.openInLMS")}
-      </button>
+      </Button>
     ) : null;
   }
   if (view.state === "external") {
     return inline ? (
-      <button
-        type="button"
-        className="lmsRefresh"
-        onClick={() => openWeb(view.url)}
-      >
+      <Button variant="subtle" onClick={() => openWeb(view.url)}>
         {t("lms.openPage")}
-      </button>
+      </Button>
     ) : null;
   }
   // Before the file is on disk its address says whether it will preview;
@@ -266,99 +260,69 @@ function FileActions({
     const { x, y, width, height } = button.getBoundingClientRect();
     return withStored((path) => shareStoredFile(path, { x, y, width, height }));
   };
-  // In the reader panel these collapse to icons; the label stays as tooltip
-  // and name. As menu rows the visible label is both.
-  const label = (text: MessageKey) =>
-    menu ? { className: "uiMenuItem" } : { "aria-label": t(text) };
-  const tip = (text: MessageKey, control: ReactElement) =>
-    menu ? control : <Tooltip label={t(text)}>{control}</Tooltip>;
-  return (
-    <div className="lmsFileActions" data-layout={menu ? "menu" : undefined}>
-      {/* A file card offers it as its primary action instead. */}
-      {local &&
-        !menu &&
-        tip(
-          "lms.openWithDefaultApp",
-          <button
-            type="button"
-            {...label("lms.openWithDefaultApp")}
-            onClick={() => void reveal(true)}
-          >
-            <LmsIcon name="open" size={15} />
-            <span className="lmsToolLabel">{t("lms.openWithDefaultApp")}</span>
-          </button>,
-        )}
-      {local &&
-        tip(
-          revealLabel,
-          <button
-            type="button"
-            {...label(revealLabel)}
-            onClick={() => void reveal()}
-          >
-            <LmsIcon name="folder" size={15} />
-            <span className="lmsToolLabel">{t(revealLabel)}</span>
-          </button>,
-        )}
-      {local && systemShare && (
-        <>
-          {tip(
-            "lms.copyFile",
-            <button
-              type="button"
-              {...label("lms.copyFile")}
-              onClick={() => void copy()}
-            >
-              <LmsIcon name="copy" size={15} />
-              <span className="lmsToolLabel">{t("lms.copyFile")}</span>
-            </button>,
-          )}
-          {tip(
-            "common.share",
-            <button
-              type="button"
-              {...label("common.share")}
-              onClick={(event) => void share(event.currentTarget)}
-            >
-              <LmsIcon name="share" size={15} />
-              <span className="lmsToolLabel">{t("common.share")}</span>
-            </button>,
-          )}
-        </>
-      )}
-      {page &&
-        tip(
-          "common.openInLMS",
-          <button
-            type="button"
-            {...label("common.openInLMS")}
-            onClick={() => openPage(page)}
-          >
-            <LmsIcon name="page" size={15} />
-            <span className="lmsToolLabel">{t("common.openInLMS")}</span>
-          </button>,
-        )}
-      {tip(
-        "common.openInBrowser",
-        <ExternalLink href={url} {...label("common.openInBrowser")}>
-          <LmsIcon name="external" size={15} />
-          <span className="lmsToolLabel">{t("common.openInBrowser")}</span>
-        </ExternalLink>,
-      )}
+  const action = (
+    text: MessageKey,
+    icon: IconName,
+    run: (button: HTMLElement) => void,
+  ) => ({ text, icon, run });
+  const actions = [
+    // A file card offers it as its primary action instead.
+    local &&
+      !menu &&
+      action("lms.openWithDefaultApp", "open", () => void reveal(true)),
+    local && action(revealLabel, "folder", () => void reveal()),
+    local && systemShare && action("lms.copyFile", "copy", () => void copy()),
+    local &&
+      systemShare &&
+      action("common.share", "share", (button) => void share(button)),
+    page && action("common.openInLMS", "page", () => openPage(page)),
+    action(
+      "common.openInBrowser",
+      "external",
+      () => void openExternalUrl(url).catch(notify.error),
+    ),
+  ].filter((entry) => !!entry);
+  return menu ? (
+    <div className="lmsFileMenu">
+      {actions.map(({ text, icon, run }) => (
+        <Button
+          key={text}
+          variant="subtle"
+          color="ink"
+          justify="start"
+          leftSection={<LmsIcon name={icon} size={15} />}
+          onClick={(event) => run(event.currentTarget)}
+        >
+          {t(text)}
+        </Button>
+      ))}
     </div>
+  ) : (
+    <Group variant="tools">
+      {actions.map(({ text, icon, run }) => (
+        <IconButton
+          variant="tool"
+          key={text}
+          label={t(text)}
+          onClick={(event) => run(event.currentTarget)}
+        >
+          <LmsIcon name={icon} size={15} />
+        </IconButton>
+      ))}
+    </Group>
   );
 }
 
 /** A page outside the school sites, for the system browser. */
 function ExternalCard({ title, url }: { title: string; url: string }) {
   return (
-    <div className="lmsFileCard">
+    <Paper withBorder className="lmsFileCard">
       <FileTile family="link" />
       <div className="lmsFileCardText">
         <h3>{title}</h3>
       </div>
       <ExternalLink href={url}>{t("common.openInBrowser")}</ExternalLink>
-    </div>
+    </Paper>
   );
 }
 
@@ -383,45 +347,39 @@ function FileCard({
   const page = pageOf(view);
   const primary =
     view.state === "failed" && view.reason === "login" && page ? (
-      <button type="button" onClick={() => openPage(page)}>
-        {t("lms.signInToLMS")}
-      </button>
+      <Button onClick={() => openPage(page)}>{t("lms.signInToLMS")}</Button>
     ) : view.state === "failed" &&
       ["unresolved", "invalid"].includes(view.reason) &&
       page ? (
-      <button type="button" onClick={() => openPage(page)}>
-        {t("common.openInLMS")}
-      </button>
+      <Button onClick={() => openPage(page)}>{t("common.openInLMS")}</Button>
     ) : view.state === "failed" ? (
-      <button type="button" onClick={course.retry}>
-        {t("common.retry")}
-      </button>
+      <Button onClick={course.retry}>{t("common.retry")}</Button>
     ) : view.state === "tooLarge" ? (
-      <button type="button" onClick={course.fetchNow}>
-        <LmsIcon name="download" size={15} />
+      <Button
+        leftSection={<LmsIcon name="download" size={15} />}
+        onClick={course.fetchNow}
+      >
         {previewable ? t("lms.preview") : t("lms.download")} · {size}
-      </button>
+      </Button>
     ) : view.state === "ready" ? (
-      <button
-        type="button"
+      <Button
+        leftSection={<LmsIcon name="open" size={15} />}
         onClick={() =>
           void openStoredFile(view.path, false).catch((error) =>
             notify.error(error),
           )
         }
       >
-        <LmsIcon name="open" size={15} />
         {t("lms.openWithDefaultApp")}
-      </button>
+      </Button>
     ) : (
-      <button
-        type="button"
+      <Button
         disabled={view.state === "loading"}
+        leftSection={<LmsIcon name="download" size={15} />}
         onClick={course.fetchNow}
       >
-        <LmsIcon name="download" size={15} />
         {t(view.state === "loading" ? "common.downloading" : "lms.download")}
-      </button>
+      </Button>
     );
   const note =
     override ??
@@ -435,7 +393,7 @@ function FileCard({
           ? t("lms.savedInYourCourseFolder")
           : t("lms.thisFileTypeCantBe"));
   return (
-    <div className="lmsFileCard">
+    <Paper withBorder className="lmsFileCard">
       <FileTile family={fileFamily(url)} />
       <div className="lmsFileCardText">
         <h3>{title}</h3>
@@ -443,10 +401,10 @@ function FileCard({
       </div>
       <p role={view.state === "failed" ? "alert" : undefined}>{note}</p>
       <div className="lmsFileCardActions">
-        {primary && <span className="lmsPrimaryAction">{primary}</span>}
+        {primary}
         <FileActions course={course} openPage={openPage} menu />
       </div>
-    </div>
+    </Paper>
   );
 }
 
@@ -484,14 +442,13 @@ function FileRows({
             </>
           );
           return "open" in row ? (
-            <button
-              type="button"
+            <UnstyledButton
               className="lmsItemRow"
               key={row.key}
               onClick={row.open}
             >
               {body}
-            </button>
+            </UnstyledButton>
           ) : (
             <a className="lmsItemRow" key={row.key} href={row.href} download>
               {body}
@@ -506,10 +463,18 @@ function FileRows({
   );
 }
 
+/** Hands the popover an element already on the page as its target. */
+function Anchor({ element, ref }: { element: Element; ref?: Ref<Element> }) {
+  useLayoutEffect(() => {
+    assignRef(ref, element);
+    return () => void assignRef(ref, null);
+  }, [element, ref]);
+  return null;
+}
+
 /**
  * Files the app cannot preview stay in the outline: their card opens as a
- * popover at the clicked item instead of taking over the reading pane. It
- * follows the item while content above it loads or the outline scrolls.
+ * popover at the clicked item instead of taking over the reading pane.
  */
 export function FilePopover({
   url,
@@ -530,7 +495,6 @@ export function FilePopover({
 }) {
   const course = useCourseFile(url, courseId, limit, { download: false });
   const { view } = course;
-  const box = useRef<HTMLDivElement>(null);
   // A school page opens where it belongs, as from the reader.
   useEffect(() => {
     if (view.state !== "page") return;
@@ -539,60 +503,39 @@ export function FilePopover({
     // It runs once per answer.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [view]);
-  useEffect(() => {
-    const outside = (event: MouseEvent) => {
-      if (!box.current?.contains(event.target as Node)) onClose();
-    };
-    const escape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-    };
-    document.addEventListener("mousedown", outside);
-    document.addEventListener("keydown", escape);
-    return () => {
-      document.removeEventListener("mousedown", outside);
-      document.removeEventListener("keydown", escape);
-    };
-  }, [onClose]);
-  useLayoutEffect(() => {
-    const popover = box.current;
-    const pane = popover?.offsetParent as HTMLElement | null;
-    if (!popover || !pane) return;
-    // Below the item, or above it when it sits low in the visible outline.
-    const above =
-      anchor.getBoundingClientRect().bottom - pane.getBoundingClientRect().top >
-      pane.clientHeight * 0.6;
-    let frame = 0;
-    const place = () => {
-      if (!anchor.isConnected) return onClose();
-      const area = pane.getBoundingClientRect();
-      const item = anchor.getBoundingClientRect();
-      const top =
-        (above ? item.top - popover.offsetHeight - 6 : item.bottom + 6) -
-        area.top +
-        pane.scrollTop;
-      popover.style.top = `${top}px`;
-      popover.style.left = `${Math.max(8, Math.min(item.left - area.left, pane.clientWidth - popover.offsetWidth - 8))}px`;
-      frame = requestAnimationFrame(place);
-    };
-    place();
-    return () => cancelAnimationFrame(frame);
-  }, [anchor, onClose]);
   return (
-    <div ref={box} className="lmsFilePopover" role="dialog" aria-label={title}>
-      {view.state === "external" ? (
-        <ExternalCard title={title} url={view.url} />
-      ) : (
-        <FileCard
-          course={course}
-          title={title}
-          openPage={(page) => {
-            onClose();
-            openPage(page);
-          }}
-          previewable={false}
-        />
-      )}
-    </div>
+    <Popover
+      opened
+      onChange={(opened) => !opened && onClose()}
+      width={360}
+      position="bottom-start"
+      withRoles={false}
+      trapFocus
+    >
+      <Popover.Target>
+        <Anchor element={anchor} />
+      </Popover.Target>
+      <Popover.Dropdown
+        className="lmsFilePopover"
+        p="space-card"
+        role="dialog"
+        aria-label={title}
+      >
+        {view.state === "external" ? (
+          <ExternalCard title={title} url={view.url} />
+        ) : (
+          <FileCard
+            course={course}
+            title={title}
+            openPage={(page) => {
+              onClose();
+              openPage(page);
+            }}
+            previewable={false}
+          />
+        )}
+      </Popover.Dropdown>
+    </Popover>
   );
 }
 

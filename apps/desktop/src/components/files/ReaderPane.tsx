@@ -1,10 +1,9 @@
-import { X } from "lucide-react";
 import { createContext, useContext, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { t } from "../../i18n";
 import { TitleRow } from "../TitleRow";
 import "./reader.scss";
-import { Tooltip } from "../ui";
+import { CloseButton, Tooltip } from "@mantine/core";
 
 const ToolsHost = createContext<HTMLElement | null>(null);
 
@@ -38,19 +37,10 @@ export function ReaderPane({
           {siteName(title)}
         </span>
         <Tooltip label={t("common.close")}>
-          <button
-            type="button"
-            className="lmsViewerClose"
+          <CloseButton
             aria-label={`${t("common.close")} ${title}`}
             onClick={close}
-          >
-            <X
-              size={14}
-              strokeWidth={1.75}
-              aria-hidden="true"
-              focusable="false"
-            />
-          </button>
+          />
         </Tooltip>
       </TitleRow>
       {/* The document's own tools sit under the title row, which keeps only

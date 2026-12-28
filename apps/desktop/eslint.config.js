@@ -32,4 +32,24 @@ export default defineConfig(
       "react-hooks/exhaustive-deps": "error",
     },
   },
+  {
+    // Controls come from Mantine itself, in the theme's look. These three
+    // have a version of ours that does more, so the plain one is a mistake.
+    files: ["src/**/*.{ts,tsx}"],
+    ignores: ["src/components/ui/**"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [
+            {
+              name: "@mantine/core",
+              importNames: ["Modal", "Drawer", "Skeleton"],
+              message: "Import it from components/ui.",
+            },
+          ],
+        },
+      ],
+    },
+  },
 );

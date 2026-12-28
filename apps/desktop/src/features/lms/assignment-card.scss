@@ -93,13 +93,6 @@
   align-items: center;
   gap: var(--space-8);
   margin-top: var(--space-4);
-  > .lmsTextLink:first-child {
-    margin-right: auto;
-  }
-}
-.lmsAssignmentCard .lmsSubmit {
-  margin-top: 0;
-  padding: var(--space-2) var(--space-5);
 }
 .lmsAssignmentCard > footer button:disabled {
   opacity: 0.6;

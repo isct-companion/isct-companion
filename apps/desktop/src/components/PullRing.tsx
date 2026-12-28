@@ -1,6 +1,5 @@
-import { Progress } from "radix-ui";
 import { t } from "../i18n";
-import { Spinner } from "./ui";
+import { RingProgress, Loader } from "@mantine/core";
 import type { PageProgress } from "../platform/sync";
 
 /** A run's progress as a small determinate ring (0–100). */
@@ -12,45 +11,19 @@ export function PullRing({
   size?: number;
 }) {
   const clamped = Math.max(0, Math.min(100, Math.round(value)));
-  const thickness = Math.max(2, Math.round(size / 7));
-  const radius = (size - thickness) / 2;
-  const circumference = 2 * Math.PI * radius;
-  // Radix supplies progress semantics; SVG draws the shell's existing ring.
   return (
-    <Progress.Root
-      value={clamped}
-      max={100}
-      aria-label={`${clamped}%`}
+    <RingProgress
       className="pullRing"
-    >
-      <svg
-        width={size}
-        height={size}
-        viewBox={`0 0 ${size} ${size}`}
-        aria-hidden="true"
-      >
-        <circle
-          cx={size / 2}
-          cy={size / 2}
-          r={radius}
-          fill="none"
-          stroke="var(--line)"
-          strokeWidth={thickness}
-        />
-        <circle
-          cx={size / 2}
-          cy={size / 2}
-          r={radius}
-          fill="none"
-          stroke="var(--accent)"
-          strokeWidth={thickness}
-          strokeLinecap="round"
-          strokeDasharray={circumference}
-          strokeDashoffset={circumference * (1 - clamped / 100)}
-          transform={`rotate(-90 ${size / 2} ${size / 2})`}
-        />
-      </svg>
-    </Progress.Root>
+      size={size}
+      thickness={Math.max(2, Math.round(size / 7))}
+      roundCaps
+      sections={[{ value: clamped, color: "accent" }]}
+      role="progressbar"
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={clamped}
+      aria-label={`${clamped}%`}
+    />
   );
 }
 
@@ -69,7 +42,7 @@ export function SyncRing({
       size={size}
     />
   ) : (
-    <Spinner />
+    <Loader />
   );
 }
 

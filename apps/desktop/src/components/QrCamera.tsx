@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { ErrorBanner, Modal, Stack, Text } from "./ui";
+import { Stack, Text } from "@mantine/core";
+import { ErrorBanner, Modal } from "./ui";
 import { CameraPreview } from "./CameraPreview";
 import { t } from "../i18n";
 

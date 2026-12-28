@@ -4,6 +4,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { t } from "../../i18n";
 import { readNote, saveNote, moveNote, type CourseFolder } from "./files";
 import "./note-editor.scss";
+import { Button } from "@mantine/core";
 const MarkdownDocument = lazy(() =>
   import("../../components/files/MarkdownDocument").then((m) => ({
     default: m.MarkdownDocument,
@@ -207,8 +208,8 @@ export function NoteEditor({
         <div className="lmsSourceBar">
           <span>{t("lms.localNoteStoredOnlyOn")}</span>
           <span role="status">{status}</span>
-          <button
-            type="button"
+          <Button
+            variant="light"
             disabled={deleting}
             onClick={() =>
               text === undefined ? setReload((value) => value + 1) : flush()
@@ -221,15 +222,16 @@ export function NoteEditor({
                   ? "lms.retrySave"
                   : "common.save",
             )}
-          </button>
+          </Button>
           {onDeleted && (
-            <button
-              type="button"
+            <Button
+              variant="subtle"
+              color="danger"
               disabled={deleting || text === undefined}
               onClick={() => void remove()}
             >
               {t(deleting ? "lms.deleting" : "lms.deleteNote")}
-            </button>
+            </Button>
           )}
         </div>
       </ReaderTools>

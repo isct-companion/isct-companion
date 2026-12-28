@@ -1,13 +1,9 @@
 /* Assignment workspace (desktop): the folder, how to open it, how to hand in. */
 .lmsWorkspaceCard {
-  display: grid;
   gap: var(--space-5);
   max-width: 520px;
   margin-top: var(--space-5);
   padding: var(--space-6);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-surface);
-  background: var(--surface);
   > header {
     display: flex;
     align-items: center;
@@ -32,44 +28,12 @@
     }
   }
 }
-.lmsIconButton {
-  display: inline-grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-control);
-  background: none;
-  color: var(--muted);
-  &:hover:not(:disabled) {
-    background: var(--surface-3);
-    color: var(--danger);
-  }
-}
 .lmsWorkspaceActions,
 .lmsWorkspaceSubmit {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-4);
-}
-.lmsWorkspaceActions button {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-3);
-  padding: var(--space-3) var(--space-6);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-control);
-  background: var(--surface);
-  color: var(--ink);
-  font-size: calc(var(--type-note-size) * var(--text));
-  font-weight: 500;
-  white-space: nowrap;
-  transition: border-color var(--motion-duration-base);
-  &:hover {
-    border-color: var(--lms-hover-line);
-  }
 }
 .lmsWorkspaceSubmit input {
   width: 200px;
@@ -123,23 +87,6 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-4);
-}
-.lmsHandInDrop button {
-  flex: 0 0 auto;
-  padding: var(--space-2) var(--space-5);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-control);
-  background: var(--surface);
-  color: var(--ink);
-  font-size: calc(var(--type-note-size) * var(--text));
-  font-weight: 500;
-  transition: border-color var(--motion-duration-fast);
-  &:hover:not(:disabled) {
-    border-color: var(--lms-hover-line);
-  }
-  &:disabled {
-    opacity: 0.6;
-  }
 }
 .lmsHandInLimits {
   margin: 0;

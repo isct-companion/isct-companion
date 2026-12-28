@@ -55,12 +55,7 @@
   gap: var(--space-5);
   width: 100%;
   padding: var(--space-5) var(--space-6);
-  border: 0;
   background: none;
-  color: var(--ink);
-  font: inherit;
-  text-align: left;
-  cursor: default;
   > span {
     display: grid;
     gap: var(--space-1);
@@ -79,18 +74,7 @@
 .otpPath:not([data-selected]):hover {
   border-color: var(--line-strong);
 }
-.otpPathHead > i {
-  width: 14px;
-  height: 14px;
-  margin-top: var(--space-1);
-  flex-shrink: 0;
-  border: 1.5px solid var(--line-strong);
-  border-radius: 50%;
-}
-.otpPath[data-selected] .otpPathHead > i {
-  border: 4px solid var(--accent);
-}
-.otpPathBody {
+.otpPath[data-selected] .otpPathBody {
   display: grid;
   justify-items: start;
   gap: var(--space-4);

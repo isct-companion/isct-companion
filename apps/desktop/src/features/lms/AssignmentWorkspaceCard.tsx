@@ -9,7 +9,14 @@ import type {
 } from "../../generated/persistence";
 import { confirmAction } from "../../components/confirm";
 import { useSubmissionGuard } from "../../components/use-submission-guard";
-import { SegmentedControl, Tooltip, UiInput } from "../../components/ui";
+import {
+  Button,
+  SegmentedControl,
+  TextInput,
+  Tooltip,
+  Card,
+} from "@mantine/core";
+import { IconButton } from "../../components/ui";
 import { wallNow } from "../../platform/use-clock";
 import { HandInDrop } from "./HandInDrop";
 import { FileTile, LmsIcon } from "./LmsIcon";
@@ -130,7 +137,11 @@ export function AssignmentWorkspaceFooter({
   return (
     <>
       {workspace && (
-        <section className="lmsWorkspaceCard" aria-label={t("lms.workspace")}>
+        <Card
+          component="section"
+          className="lmsWorkspaceCard"
+          aria-label={t("lms.workspace")}
+        >
           <header>
             <FileTile family="folder" />
             <div>
@@ -144,10 +155,10 @@ export function AssignmentWorkspaceFooter({
               </small>
             </div>
             <Tooltip label={t("lms.deleteWorkspace")}>
-              <button
-                type="button"
-                className="lmsIconButton"
-                aria-label={t("lms.deleteWorkspace")}
+              <IconButton
+                color="danger"
+
+                label={t("lms.deleteWorkspace")}
                 disabled={busy}
                 onClick={async () => {
                   if (
@@ -167,28 +178,28 @@ export function AssignmentWorkspaceFooter({
                 }}
               >
                 <LmsIcon name="trash" size={15} />
-              </button>
+              </IconButton>
             </Tooltip>
           </header>
           <div className="lmsWorkspaceActions">
-            <button
-              type="button"
+            <Button
+              variant="default"
               onClick={() =>
                 void act(() => openWorkspace(workspace.path, "vscode"))
               }
             >
               <LmsIcon name="code" size={14} />
               {t("lms.openInVSCode")}
-            </button>
-            <button
-              type="button"
+            </Button>
+            <Button
+              variant="default"
               onClick={() =>
                 void act(() => openWorkspace(workspace.path, "finder"))
               }
             >
               <LmsIcon name="folder" size={14} />
               {t("lms.openFolder")}
-            </button>
+            </Button>
           </div>
           <div className="lmsWorkspaceSubmit">
             <SegmentedControl
@@ -202,7 +213,7 @@ export function AssignmentWorkspaceFooter({
               ]}
             />
             {workspace.zip && (
-              <UiInput
+              <TextInput
                 aria-label={t("lms.zipFileName")}
                 value={zipName}
                 spellCheck={false}
@@ -216,7 +227,7 @@ export function AssignmentWorkspaceFooter({
               />
             )}
           </div>
-        </section>
+        </Card>
       )}
       {submit && availability === "prepareDraft" && (
         <HandInDrop assignmentId={assignment.id} busy={busy} add={create} />
@@ -231,33 +242,23 @@ export function AssignmentWorkspaceFooter({
       )}
       <footer>
         {submit && draft && (
-          <button
-            type="button"
-            className="lmsSubmit"
-            disabled={busy}
-            onClick={() => void prepare()}
-          >
+          <Button disabled={busy} onClick={() => void prepare()}>
             {t("lms.prepareInLMS")} <LmsIcon name="external" size={13} />
-          </button>
+          </Button>
         )}
         {submit && (
-          <button
-            type="button"
-            className="lmsTextLink"
-            onClick={() => submit()}
-          >
+          <Button variant="subtle" onClick={() => submit()}>
             {t("lms.viewInLMS")} <LmsIcon name="external" size={13} />
-          </button>
+          </Button>
         )}
         {view && !workspace && (
-          <button
-            type="button"
-            className="lmsTextLink"
+          <Button
+            variant="subtle"
             disabled={busy}
             onClick={() => create(() => createWorkspace(assignment.id))}
           >
             {t(busy ? "lms.creatingWorkspace" : "lms.createWorkspace")}
-          </button>
+          </Button>
         )}
       </footer>
       {missing.length > 0 && (

@@ -2,11 +2,11 @@ import { useState } from "react";
 import {
   Button,
   Group,
-  Modal,
   SegmentedControl,
   Stack,
   TextInput,
-} from "../../components/ui";
+} from "@mantine/core";
+import { Modal } from "../../components/ui";
 import { dayShort, type Block } from "../../components/timetable/timetable";
 import { useSubmissionGuard } from "../../components/use-submission-guard";
 import type { RoomScope, RoomSlot } from "../../generated/persistence";
@@ -86,19 +86,18 @@ export function ClassRoomEditor({
             {!form.conflict && (
               <>
                 <TextInput
-                  autoFocus
+                  data-autofocus
                   label={t("common.room")}
                   value={room}
                   description={
                     school && (
                       // The school's room goes into the field.
-                      <button
-                        type="button"
-                        className="textButton"
+                      <Button
+                        variant="subtle"
                         onClick={() => setEdit({ ...edit, room: school })}
                       >
                         {t("exam.sourceValue", { value: school })}
-                      </button>
+                      </Button>
                     )
                   }
                   onChange={(event) =>
@@ -129,7 +128,7 @@ export function ClassRoomEditor({
               {form.conflict ? (
                 <>
                   <Button
-                    variant="default"
+                    variant="light"
                     disabled={busy}
                     onClick={() => save(form.room, "slot")}
                   >
@@ -141,7 +140,7 @@ export function ClassRoomEditor({
                 </>
               ) : (
                 <>
-                  <Button variant="default" disabled={busy} onClick={close}>
+                  <Button variant="light" disabled={busy} onClick={close}>
                     {t("common.cancel")}
                   </Button>
                   <Button type="submit" disabled={busy}>

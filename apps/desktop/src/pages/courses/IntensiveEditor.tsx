@@ -1,11 +1,5 @@
-import {
-  Button,
-  Group,
-  Modal,
-  NumberInput,
-  Stack,
-  TextInput,
-} from "../../components/ui";
+import { Button, Group, NumberInput, Stack, TextInput } from "@mantine/core";
+import { Modal } from "../../components/ui";
 import { useState } from "react";
 import type { IntensiveSchedule } from "../../lib/model";
 import { editedRow } from "../../lib/workspace-intents";
@@ -94,7 +88,7 @@ export function IntensiveEditor({
             onChange={(v) => setLast(Number(v))}
           />
         </Group>
-        <Button variant="default" onClick={() => void quickSet()}>
+        <Button variant="light" onClick={() => void quickSet()}>
           {t("courses.setEveryDayInRange")}
         </Button>
         {error && (
@@ -116,7 +110,7 @@ export function IntensiveEditor({
             </span>
             <Button
               variant="subtle"
-              color="red"
+              color="danger"
               onClick={() =>
                 setDays((current) =>
                   current.filter((item) => item.date !== day.date),
@@ -128,7 +122,7 @@ export function IntensiveEditor({
           </Group>
         ))}
         <Group justify="flex-end">
-          <Button variant="default" disabled={submission.busy} onClick={close}>
+          <Button variant="light" disabled={submission.busy} onClick={close}>
             {t("common.cancel")}
           </Button>
           <Button

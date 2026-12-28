@@ -6,14 +6,15 @@ import type {
 import { t } from "../../i18n";
 import { workspaceActions } from "../../store/workspace";
 import { ExternalLink } from "../ExternalLink";
-import { Alert, CloseButton, Stack, Text } from "../ui";
+import { Alert, CloseButton, Stack, Text } from "@mantine/core";
+import { Disclosure } from "../ui";
 import { notify } from "./notify";
 
 /** Each severity's tint and leading icon. */
 const severities = {
-  info: { tone: "accent", Icon: Info },
-  warning: { tone: "warn", Icon: TriangleAlert },
-  critical: { tone: "danger", Icon: CircleAlert },
+  info: { color: "accent", Icon: Info },
+  warning: { color: "warn", Icon: TriangleAlert },
+  critical: { color: "danger", Icon: CircleAlert },
 } as const satisfies Record<AnnouncementSeverity, object>;
 
 export function AnnouncementIcon({
@@ -39,17 +40,26 @@ export function AnnouncementBody({ item }: { item: AnnouncementView }) {
   );
 }
 
+const dismiss = (item: AnnouncementView) =>
+  void workspaceActions
+    .mutate({ kind: "dismissAnnouncement", id: item.id })
+    .catch(notify.error);
+
 /** Closes an announcement for good on this device; nothing for one that
  * may not be closed, which stays until it ends. */
-export function AnnouncementClose({ item }: { item: AnnouncementView }) {
+export function AnnouncementClose({
+  item,
+  className,
+}: {
+  item: AnnouncementView;
+  className?: string;
+}) {
   if (!item.closable) return null;
   return (
     <CloseButton
-      onClick={() =>
-        void workspaceActions
-          .mutate({ kind: "dismissAnnouncement", id: item.id })
-          .catch(notify.error)
-      }
+      className={className}
+      aria-label={t("common.close")}
+      onClick={() => dismiss(item)}
     />
   );
 }
@@ -58,10 +68,12 @@ function AnnouncementBanner({ item }: { item: AnnouncementView }) {
   return (
     <Alert
       role={item.severity === "critical" ? "alert" : "status"}
-      tone={severities[item.severity].tone}
+      color={severities[item.severity].color}
       icon={<AnnouncementIcon severity={item.severity} />}
       title={item.title}
-      end={<AnnouncementClose item={item} />}
+      withCloseButton={item.closable}
+      closeButtonLabel={t("common.close")}
+      onClose={() => dismiss(item)}
     >
       <AnnouncementBody item={item} />
     </Alert>
@@ -79,14 +91,13 @@ export function AnnouncementBanners({
     <Stack gap="space-3">
       <AnnouncementBanner item={first} />
       {others.length > 0 && (
-        <details>
-          <summary>{t("announcements.more", { count: others.length })}</summary>
+        <Disclosure label={t("announcements.more", { count: others.length })}>
           <Stack gap="space-3" mt="space-3">
             {others.map((item) => (
               <AnnouncementBanner key={item.id} item={item} />
             ))}
           </Stack>
-        </details>
+        </Disclosure>
       )}
     </Stack>
   );

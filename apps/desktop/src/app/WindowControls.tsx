@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { UiButton } from "../components/ui";
+
 import { t } from "../i18n";
 import { nativeOs } from "../platform/desktop-bridge";
 import "./window-controls.scss";
+import { UnstyledButton } from "@mantine/core";
 
 /**
  * The caption glyphs Windows draws on its own windows, from Segoe Fluent
@@ -31,23 +32,23 @@ function CaptionButtons() {
   const resize = maximized ? "app.restoreWindow" : "app.maximizeWindow";
   return (
     <div className="windowControls">
-      <UiButton
+      <UnstyledButton
         tabIndex={-1}
         aria-label={t("app.minimizeWindow")}
         title={t("app.minimizeWindow")}
         onClick={() => void window.minimize()}
       >
         {glyph.minimize}
-      </UiButton>
-      <UiButton
+      </UnstyledButton>
+      <UnstyledButton
         tabIndex={-1}
         aria-label={t(resize)}
         title={t(resize)}
         onClick={() => void window.toggleMaximize()}
       >
         {maximized ? glyph.restore : glyph.maximize}
-      </UiButton>
-      <UiButton
+      </UnstyledButton>
+      <UnstyledButton
         tabIndex={-1}
         className="windowClose"
         aria-label={t("common.close")}
@@ -57,7 +58,7 @@ function CaptionButtons() {
         onClick={() => void window.close()}
       >
         {glyph.close}
-      </UiButton>
+      </UnstyledButton>
     </div>
   );
 }

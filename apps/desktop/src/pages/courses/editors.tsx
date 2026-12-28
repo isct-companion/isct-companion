@@ -8,7 +8,21 @@ import {
 } from "../../generated/persistence";
 import { t, type MessageKey } from "../../i18n";
 import { scheduleQuery } from "../../platform/core-query";
-import { UiButton, UiInput, UiSelect, EmptyState } from "../../components/ui";
+import {
+  ActionIcon,
+  Button,
+  Checkbox,
+  Chip,
+  ColorInput,
+  EmptyState,
+  Group,
+  SegmentedControl,
+  Select,
+  Text,
+  TextInput,
+  Paper,
+} from "@mantine/core";
+import { Drawer, Modal } from "../../components/ui";
 import { confirmAction } from "../../components/confirm";
 import { useSubmissionGuard } from "../../components/use-submission-guard";
 import { useState, type FormEvent } from "react";
@@ -28,15 +42,6 @@ import type {
   TeachingPeriod,
 } from "../../generated/persistence";
 import { dayNames, dayShort } from "../../components/timetable/timetable";
-import {
-  Checkbox,
-  Chip,
-  Drawer,
-  Group,
-  Modal,
-  SegmentedControl,
-  Text,
-} from "../../components/ui";
 import "./course-editors.scss";
 
 const palette = COURSE_PALETTE;
@@ -155,7 +160,7 @@ function EditorDrawer({
       title={
         <div>
           <Text fw={700}>{title}</Text>
-          <Text c="dimmed" size="xs">
+          <Text c="muted" size="xs">
             {subtitle}
           </Text>
         </div>
@@ -175,17 +180,12 @@ function EditorDrawer({
         {/* Cancel and Save close the form at its bottom right, as in every
             other dialog; the form scrolls above them. */}
         <Group className="sheetActions" justify="flex-end" py="space-5">
-          <UiButton
-            type="button"
-            className="button"
-            disabled={busy}
-            onClick={onClose}
-          >
+          <Button variant="light" disabled={busy} onClick={onClose}>
             {t("common.cancel")}
-          </UiButton>
-          <UiButton type="submit" className="button primary" disabled={busy}>
+          </Button>
+          <Button type="submit" disabled={busy}>
             {t("common.save")}
-          </UiButton>
+          </Button>
         </Group>
         {danger}
       </form>
@@ -289,9 +289,9 @@ export function CourseEditor({
                 <span>{t("courses.removeThisLocalCourseAnd")}</span>
               )}
             </div>
-            <UiButton
-              type="button"
-              className="button danger"
+            <Button
+              variant="light"
+              color="danger"
               disabled={submission.busy}
               onClick={async () => {
                 if (
@@ -311,17 +311,17 @@ export function CourseEditor({
               }}
             >
               {t(deletingPlan ? "common.remove" : "common.delete")}
-            </UiButton>
+            </Button>
           </footer>
         )
       }
     >
       <div className="sheetBody courseEditBody">
-        <section className="sheetCol">
+        <Paper component="section" withBorder className="sheetCol">
           <label className="field wide">
             <span>{t("courses.title")}</span>
-            <UiInput
-              autoFocus
+            <TextInput
+              data-autofocus
               required
               value={values.title}
               onChange={(e) => setValues({ ...values, title: e.target.value })}
@@ -329,7 +329,7 @@ export function CourseEditor({
           </label>
           <label className="field">
             <span>{t("courses.code")}</span>
-            <UiInput
+            <TextInput
               required
               disabled={!owned}
               value={values.code}
@@ -338,7 +338,7 @@ export function CourseEditor({
           </label>
           <label className="field">
             <span>{t("courses.credits")}</span>
-            <UiInput
+            <TextInput
               type="number"
               min="0"
               step="0.5"
@@ -351,7 +351,7 @@ export function CourseEditor({
           </label>
           <label className="field wide">
             <span>{t("courses.instructor")}</span>
-            <UiInput
+            <TextInput
               value={values.instructor}
               onChange={(e) =>
                 setValues({ ...values, instructor: e.target.value })
@@ -360,7 +360,7 @@ export function CourseEditor({
           </label>
           <label className="field">
             <span>{t("common.language")}</span>
-            <UiSelect
+            <Select
               disabled={!owned}
               value={values.language}
               onChange={(value) =>
@@ -379,26 +379,12 @@ export function CourseEditor({
           </label>
           <div className="field">
             <span>{t("courses.color")}</span>
-            <div className="swatches">
-              {palette.map((color) => (
-                <UiButton
-                  type="button"
-                  key={color}
-                  className={values.color === color ? "on" : ""}
-                  style={{ background: color }}
-                  aria-label={color}
-                  onClick={() => setValues({ ...values, color })}
-                />
-              ))}
-              <UiInput
-                type="color"
-                value={values.color}
-                aria-label={t("courses.customColor")}
-                onChange={(e) =>
-                  setValues({ ...values, color: e.target.value })
-                }
-              />
-            </div>
+            <ColorInput
+              aria-label={t("courses.customColor")}
+              value={values.color}
+              swatches={[...palette]}
+              onChange={(color) => setValues({ ...values, color })}
+            />
           </div>
           {onTimetable !== undefined && (
             <Checkbox
@@ -409,34 +395,39 @@ export function CourseEditor({
                   ? "courses.showLmsTimetable"
                   : "courses.showOnTheTimetable",
               )}
-              onCheckedChange={(checked) =>
-                setTimetableChoice(checked === true)
+              onChange={({ currentTarget: { checked } }) =>
+                setTimetableChoice(checked)
               }
             />
           )}
-        </section>
-        <fieldset className="sheetCol" disabled={!owned}>
+        </Paper>
+        <Paper
+          component="fieldset"
+          withBorder
+          className="sheetCol"
+          disabled={!owned}
+        >
           <div className="sheetColHead">
             <b>{t("courses.meetings")}</b>
-            <UiButton
-              type="button"
-              className="button small"
+            <Button
+              variant="light"
               onClick={() => setRows([...rows, blankRow(classSlots)])}
             >
               {t("courses.add")}
-            </UiButton>
+            </Button>
           </div>
           <div className="meetingRows">
             {rows.map((row, index) => (
-              <div className="meetingRow" key={index}>
+              <Paper withBorder className="meetingRow" key={index}>
                 <DayChips
                   value={row.days}
                   onChange={(days) => setRow(index, { days })}
                 />
-                <UiSelect
+                <Select
                   aria-label={t("courses.period")}
                   value={row.slot}
                   onChange={(value) => {
+                    if (value === null) return;
                     const slot = classSlots.find((s) => s.label === value);
                     setRow(index, {
                       slot: value,
@@ -468,7 +459,7 @@ export function CourseEditor({
                 />
                 {row.slot === "custom" && (
                   <div className="timeRange">
-                    <UiInput
+                    <TextInput
                       type="time"
                       aria-label={t("courses.starts")}
                       value={row.startTime}
@@ -476,7 +467,7 @@ export function CourseEditor({
                         setRow(index, { startTime: e.target.value })
                       }
                     />
-                    <UiInput
+                    <TextInput
                       type="time"
                       aria-label={t("courses.ends")}
                       value={row.endTime}
@@ -486,26 +477,26 @@ export function CourseEditor({
                     />
                   </div>
                 )}
-                <UiInput
+                <TextInput
                   aria-label={t("common.room")}
                   placeholder={t("common.room")}
                   value={row.room}
                   onChange={(e) => setRow(index, { room: e.target.value })}
                 />
-                <UiButton
-                  type="button"
-                  className="iconButton"
+                <ActionIcon
                   aria-label={t("courses.removeMeeting")}
                   onClick={() => setRows(rows.filter((_, i) => i !== index))}
                 >
                   ×
-                </UiButton>
-              </div>
+                </ActionIcon>
+              </Paper>
             ))}
             {!rows.length && (
-              <EmptyState compact icon={CalendarPlus}>
-                {t("courses.noMeetingsAddOneAbove")}
-              </EmptyState>
+              <EmptyState
+                size="sm"
+                icon={<CalendarPlus />}
+                description={t("courses.noMeetingsAddOneAbove")}
+              />
             )}
           </div>
           {error && (
@@ -518,7 +509,7 @@ export function CourseEditor({
               {submission.error}
             </p>
           )}
-        </fieldset>
+        </Paper>
       </div>
     </EditorDrawer>
   );
@@ -607,9 +598,9 @@ export function EventEditor({
               <b>{t("courses.deleteEvent")}</b>
               <span>{t("courses.removeThisEventFromYour")}</span>
             </div>
-            <UiButton
-              type="button"
-              className="button danger"
+            <Button
+              variant="light"
+              color="danger"
               disabled={submission.busy}
               onClick={async () => {
                 if (
@@ -622,7 +613,7 @@ export function EventEditor({
               }}
             >
               {t("common.delete")}
-            </UiButton>
+            </Button>
           </footer>
         )
       }
@@ -630,8 +621,8 @@ export function EventEditor({
       <div className="sheetBody single">
         <label className="field wide">
           <span>{t("courses.title")}</span>
-          <UiInput
-            autoFocus
+          <TextInput
+            data-autofocus
             required
             value={draft.title}
             onChange={(e) => setDraft({ ...draft, title: e.target.value })}
@@ -639,7 +630,7 @@ export function EventEditor({
         </label>
         <label className="field wide">
           <span>{t("common.room")}</span>
-          <UiInput
+          <TextInput
             value={draft.room}
             onChange={(e) => setDraft({ ...draft, room: e.target.value })}
           />
@@ -654,29 +645,16 @@ export function EventEditor({
         <div className="field wide">
           <span>{t("courses.color")}</span>
           {/* A new event without a choice gets its colour from Core. */}
-          <div className="swatches">
-            {palette.map((color) => (
-              <UiButton
-                type="button"
-                key={color}
-                className={draft.color === color ? "on" : ""}
-                style={{ background: color }}
-                aria-label={color}
-                aria-pressed={draft.color === color}
-                onClick={() => setDraft({ ...draft, color })}
-              />
-            ))}
-            <UiInput
-              type="color"
-              value={draft.color ?? palette[0]}
-              aria-label={t("courses.customColor")}
-              onChange={(e) => setDraft({ ...draft, color: e.target.value })}
-            />
-          </div>
+          <ColorInput
+            aria-label={t("courses.customColor")}
+            value={draft.color ?? palette[0]}
+            swatches={[...palette]}
+            onChange={(color) => setDraft({ ...draft, color })}
+          />
         </div>
         <label className="field">
           <span>{t("courses.starts")}</span>
-          <UiInput
+          <TextInput
             type="time"
             required
             value={draft.startTime}
@@ -685,7 +663,7 @@ export function EventEditor({
         </label>
         <label className="field">
           <span>{t("courses.ends")}</span>
-          <UiInput
+          <TextInput
             type="time"
             required
             value={draft.endTime}
@@ -739,9 +717,9 @@ export function TermDialog({
         }}
       >
         <div className="modalFields">
-          <UiSelect
+          <Select
             aria-label={t("common.academicYear")}
-            value={year}
+            value={String(year)}
             onChange={(value) => setYear(Number(value))}
             data={Array.from({ length: 7 }, (_, i) =>
               String(defaultYear - 3 + i),
@@ -755,12 +733,12 @@ export function TermDialog({
         </div>
         <small>{taken ? t("courses.thisQuarterAlreadyExists") : " "}</small>
         <div className="sheetActions">
-          <UiButton type="button" className="button" onClick={onClose}>
+          <Button variant="light" onClick={onClose}>
             {t("common.cancel")}
-          </UiButton>
-          <UiButton type="submit" className="button primary" disabled={taken}>
+          </Button>
+          <Button type="submit" disabled={taken}>
             {t("courses.addTerm", { term: term.replace("-", " ") })}
-          </UiButton>
+          </Button>
         </div>
       </form>
     </Modal>

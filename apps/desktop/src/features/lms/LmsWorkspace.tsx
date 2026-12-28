@@ -12,6 +12,7 @@ import { LmsReader } from "./LmsReader";
 import { LmsSection } from "./LmsSection";
 import { useCourseView } from "./useCourseView";
 import { ResizableWorkspace } from "../../components/ResizableWorkspace";
+import { Button, Paper } from "@mantine/core";
 import { SearchInput } from "../../components/ui";
 import { type OpenedContent } from "./reading-state";
 import { useCourseNotes } from "./useCourseNotes";
@@ -382,8 +383,8 @@ export function LmsWorkspaceBody({
                     onChange={setQuery}
                   />
                   {lessons.length ? null : (
-                    <button
-                      type="button"
+                    <Button
+                      variant="subtle"
                       onClick={() =>
                         setExpanded(
                           expanded.length
@@ -395,7 +396,7 @@ export function LmsWorkspaceBody({
                       {expanded.length
                         ? t("lms.expandAll")
                         : t("lms.collapseAll")}
-                    </button>
+                    </Button>
                   )}
                 </div>
                 {/* Sections without a number (一般, 連絡先 …) and the
@@ -437,10 +438,10 @@ export function LmsWorkspaceBody({
                   )}
                   {noteError && <p role="alert">{noteError}</p>}
                   {deletedNote && (
-                    <div className="lmsNoteUndo" role="status">
+                    <Paper withBorder className="lmsNoteUndo" role="status">
                       <span>{t("lms.noteDeleted")}</span>
-                      <button
-                        type="button"
+                      <Button
+                        variant="light"
                         onClick={() => {
                           const note = deletedNote;
                           void moveNote(
@@ -457,8 +458,8 @@ export function LmsWorkspaceBody({
                         }}
                       >
                         {t("common.undo")}
-                      </button>
-                    </div>
+                      </Button>
+                    </Paper>
                   )}
                   {courseExams.length > 0 && (
                     <section
@@ -539,15 +540,15 @@ export function LmsWorkspaceBody({
                   </div>
                 </div>
                 {data.settings.lmsBilingualFilter && (
-                  <button
-                    type="button"
+                  <Button
                     className="lmsOriginal"
+                    variant="subtle"
                     onClick={() => setOriginal((value) => !value)}
                   >
                     {original
                       ? t("lms.usePreferredLanguage")
                       : t("lms.showOriginal")}
-                  </button>
+                  </Button>
                 )}
               </div>
             </div>

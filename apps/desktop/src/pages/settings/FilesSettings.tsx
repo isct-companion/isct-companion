@@ -1,6 +1,6 @@
 import { errorText } from "../../lib/error-text";
 import { useState } from "react";
-import { UiButton, UiInput } from "../../components/ui";
+import { Button, TextInput } from "@mantine/core";
 import { confirmAction } from "../../components/confirm";
 import { COURSE_FILE_POLICY } from "../../lib/course-file-policy";
 import type { Workspace } from "../../lib/model";
@@ -62,8 +62,8 @@ function CleanWorkspaces() {
   return (
     <span className="cleanWorkspaces">
       {result && <small role="status">{result}</small>}
-      <UiButton
-        className="button small"
+      <Button
+        variant="light"
         disabled={busy}
         onClick={async () => {
           if (
@@ -88,7 +88,7 @@ function CleanWorkspaces() {
         }}
       >
         {t("settings.files.removeMonthOldWorkspaces")}
-      </UiButton>
+      </Button>
     </span>
   );
 }
@@ -122,7 +122,7 @@ function NumberSetting({
   };
   return (
     <span className="numberSetting">
-      <UiInput
+      <TextInput
         type="number"
         min={min}
         max={max}

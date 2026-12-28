@@ -2,14 +2,14 @@ import { useState } from "react";
 import {
   Button,
   EmptyState,
-  Modal,
-  Popover,
-  Tag,
-  UiButton,
-  UiInput,
-  cx,
-} from "../../components/ui";
-import { CalendarDays, Check, Redo2, Undo2, X } from "lucide-react";
+  Menu,
+  Badge,
+  TextInput,
+  UnstyledButton,
+} from "@mantine/core";
+import clsx from "clsx";
+import { IconButton, MenuActions, Modal } from "../../components/ui";
+import { CalendarDays, Redo2, Undo2, X } from "lucide-react";
 import type {
   ClassDayDraft,
   ClassDayEdit,
@@ -207,34 +207,37 @@ export function LessonDatesDialog({
     <Modal opened={opened} onClose={close} title={t("lessonDates.title")}>
       <p className="lessonDatesIntro">{t("lessonDates.intro")}</p>
       {view && classes.length === 0 ? (
-        <EmptyState icon={CalendarDays} compact>
-          {t("lessonDates.empty")}
-        </EmptyState>
+        <EmptyState
+          icon={<CalendarDays />}
+          size="sm"
+          description={t("lessonDates.empty")}
+        />
       ) : (
         <ul className="classDayChips">
           {classes.map((day) => {
             return (
-              <Popover
+              <Menu
                 key={day.occurrence}
                 opened={menuFor === day.occurrence}
+                // The chip opens its own menu: with a modifier key held, a
+                // click picks the day instead.
                 onChange={(open) => {
                   if (!open) setMenuFor(null);
                 }}
                 position="bottom-start"
               >
-                <Popover.Anchor>
-                  <li
-                    className={cx(
-                      "classDayChip",
-                      !day.meets && "off",
-                      day.status === "exam" && "exam",
-                      day.status === "added" && "added",
-                      day.edited && "edited",
-                      picked.has(day.occurrence) && "picked",
-                    )}
-                  >
-                    <UiButton
-                      type="button"
+                <li
+                  className={clsx(
+                    "classDayChip",
+                    !day.meets && "off",
+                    day.status === "exam" && "exam",
+                    day.status === "added" && "added",
+                    day.edited && "edited",
+                    picked.has(day.occurrence) && "picked",
+                  )}
+                >
+                  <Menu.Target>
+                    <UnstyledButton
                       className="classDayChipMain"
                       aria-pressed={picked.has(day.occurrence)}
                       onClick={(event) => {
@@ -256,14 +259,14 @@ export function LessonDatesDialog({
                         {/* The timetable's tags: an exam solid, a quiz
                           outlined before its lesson. */}
                         {day.status === "exam" ? (
-                          <Tag variant="solid" tone="accent">
+                          <Badge variant="filled" color="accent">
                             {t("common.exam")}
-                          </Tag>
+                          </Badge>
                         ) : day.status === "quiz" ? (
                           <>
-                            <Tag variant="outline" tone="accent">
+                            <Badge variant="outline" color="accent">
                               {t("common.quiz")}
-                            </Tag>
+                            </Badge>
                             {lessonName(day)}
                           </>
                         ) : day.label ? (
@@ -272,46 +275,32 @@ export function LessonDatesDialog({
                           statusText(day)
                         )}
                       </span>
-                    </UiButton>
-                    {day.status === "added" && (
-                      <UiButton
-                        type="button"
-                        className="classDayChipRemove"
-                        aria-label={t("lessonDates.removeDate", {
-                          date: dateDay(day.date, locale),
-                        })}
-                        onClick={() =>
-                          apply({ kind: "remove", occurrence: day.occurrence })
-                        }
-                      >
-                        <X size={12} aria-hidden />
-                      </UiButton>
-                    )}
-                  </li>
-                </Popover.Anchor>
-                <Popover.Dropdown className="uiMenu classDayMenu">
-                  {DAY_TYPES.map(([mark, label]) => (
-                    <UiButton
-                      key={mark}
-                      type="button"
-                      className="uiMenuItem"
-                      onClick={() => {
-                        setMenuFor(null);
-                        setType([day], mark);
-                      }}
+                    </UnstyledButton>
+                  </Menu.Target>
+                  {day.status === "added" && (
+                    <UnstyledButton
+                      className="classDayChipRemove"
+                      aria-label={t("lessonDates.removeDate", {
+                        date: dateDay(day.date, locale),
+                      })}
+                      onClick={() =>
+                        apply({ kind: "remove", occurrence: day.occurrence })
+                      }
                     >
-                      <span>
-                        {day.mark === mark ? (
-                          <Check size={14} strokeWidth={1.75} aria-hidden />
-                        ) : (
-                          <span className="uiMenuGap" />
-                        )}
-                      </span>
-                      {t(label)}
-                    </UiButton>
-                  ))}
-                </Popover.Dropdown>
-              </Popover>
+                      <X size={12} aria-hidden />
+                    </UnstyledButton>
+                  )}
+                </li>
+                <Menu.Dropdown>
+                  <MenuActions
+                    actions={DAY_TYPES.map(([mark, label]) => ({
+                      label: t(label),
+                      current: day.mark === mark,
+                      run: () => setType([day], mark),
+                    }))}
+                  />
+                </Menu.Dropdown>
+              </Menu>
             );
           })}
         </ul>
@@ -334,14 +323,12 @@ export function LessonDatesDialog({
               {t(label)}
             </Button>
           ))}
-          <UiButton
-            type="button"
-            className="lessonDatesStep"
-            aria-label={t("common.clear")}
+          <IconButton
+            label={t("common.clear")}
             onClick={() => setPicked(new Set())}
           >
             <X size={14} aria-hidden />
-          </UiButton>
+          </IconButton>
         </div>
       )}
       {view?.tooMany && (
@@ -350,7 +337,7 @@ export function LessonDatesDialog({
         </p>
       )}
       <div className="lessonDatesAdd">
-        <UiInput
+        <TextInput
           type="date"
           aria-label={t("lessonDates.addDate")}
           min={view?.classFrom ?? undefined}
@@ -380,10 +367,8 @@ export function LessonDatesDialog({
         )}
       </div>
       <div className="lessonDatesActions">
-        <UiButton
-          type="button"
-          className="lessonDatesStep"
-          aria-label={t("common.undo")}
+        <IconButton
+          label={t("common.undo")}
           disabled={!undo}
           onClick={() => {
             if (!undo) return;
@@ -393,11 +378,9 @@ export function LessonDatesDialog({
           }}
         >
           <Undo2 size={16} aria-hidden />
-        </UiButton>
-        <UiButton
-          type="button"
-          className="lessonDatesStep"
-          aria-label={t("lessonDates.redo")}
+        </IconButton>
+        <IconButton
+          label={t("lessonDates.redo")}
           disabled={!redo}
           onClick={() => {
             if (!redo) return;
@@ -407,7 +390,7 @@ export function LessonDatesDialog({
           }}
         >
           <Redo2 size={16} aria-hidden />
-        </UiButton>
+        </IconButton>
         <span className="lessonDatesSpacer" />
         <Button variant="subtle" onClick={close}>
           {t("common.cancel")}
@@ -451,15 +434,16 @@ export function ClassDatePicker({
       }
     >
       {held.length === 0 ? (
-        <EmptyState icon={CalendarDays} compact>
-          {t("lessonDates.empty")}
-        </EmptyState>
+        <EmptyState
+          icon={<CalendarDays />}
+          size="sm"
+          description={t("lessonDates.empty")}
+        />
       ) : (
         <ol className="lessonDates picking">
           {held.map((item) => (
-            <li key={item.occurrence} className={cx(item.held && "held")}>
-              <UiButton
-                type="button"
+            <li key={item.occurrence} className={clsx(item.held && "held")}>
+              <UnstyledButton
                 className="lessonDatesPick"
                 onClick={() => {
                   if (!lesson) return;
@@ -474,7 +458,7 @@ export function ClassDatePicker({
                   </small>
                 </span>
                 <span className="lessonDatesSource">{lessonName(item)}</span>
-              </UiButton>
+              </UnstyledButton>
             </li>
           ))}
         </ol>

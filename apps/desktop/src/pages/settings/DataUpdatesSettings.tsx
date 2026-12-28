@@ -5,7 +5,7 @@ import { useSync } from "../../store/sync";
 import { datasetStatusText, dataStatusText } from "../../lib/sync-text";
 import { t, type MessageKey } from "../../i18n";
 import type { Subscription, Workspace } from "../../lib/model";
-import { UiButton } from "../../components/ui";
+import { Button } from "@mantine/core";
 import {
   Row,
   SettingsGroup,
@@ -72,15 +72,11 @@ export function DataUpdatesSettings({
         title="settings.main.dataUpdates"
         actions={
           refreshReferences && (
-            <UiButton
-              className="button small"
-              disabled={busy}
-              onClick={checkNow}
-            >
+            <Button variant="light" disabled={busy} onClick={checkNow}>
               {busy
                 ? t("settings.academicCalendar.checking")
                 : t("settings.academicCalendar.checkNow")}
-            </UiButton>
+            </Button>
           )
         }
       />

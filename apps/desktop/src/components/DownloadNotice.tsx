@@ -1,3 +1,4 @@
+import clsx from "clsx";
 import { useState, type HTMLAttributes } from "react";
 import { desktopBridge } from "../platform/native";
 import { notify } from "./notifications/notify";
@@ -7,8 +8,9 @@ import {
   type DownloadEvent,
   type SavedDownload,
 } from "../platform/desktop-bridge";
-import { UiButton } from "./ui";
+
 import "./download-notice.scss";
+import { Button, Paper } from "@mantine/core";
 
 /** Shared inline status/warning bar rendered above the native school WebView. */
 export function WebNotice({
@@ -17,10 +19,11 @@ export function WebNotice({
   ...props
 }: HTMLAttributes<HTMLDivElement> & { warning?: boolean }) {
   return (
-    <div
+    <Paper
+      withBorder
       role={warning ? "alert" : "status"}
       {...props}
-      className={`webNotice${warning ? " warning" : ""}${className ? ` ${className}` : ""}`}
+      className={clsx("webNotice", warning && "warning", className)}
     />
   );
 }
@@ -83,9 +86,9 @@ export function DownloadNotice({
     >
       <span>{missing ? t("web.thatFileCanNoLonger") : notice.message}</span>
       {!missing && notice.action && (
-        <UiButton type="button" onClick={notice.action.run}>
+        <Button variant="subtle" onClick={notice.action.run}>
           {notice.action.label}
-        </UiButton>
+        </Button>
       )}
     </WebNotice>
   );

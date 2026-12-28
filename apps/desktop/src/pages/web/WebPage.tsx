@@ -17,7 +17,8 @@ import {
   WandSparkles,
 } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { ErrorBanner, Tooltip, UiButton, UiInput } from "../../components/ui";
+import { Button, TextInput, Group, Tooltip } from "@mantine/core";
+import { ErrorBanner, IconButton } from "../../components/ui";
 import { ExternalCue } from "../../components/ExternalLink";
 import { t } from "../../i18n";
 import { SiteTabs } from "./SiteTabs";
@@ -337,18 +338,15 @@ export function Web({
         </TitleRow>
         {/* The page's own tools, under the tabs. */}
         <form className="webToolbar" onSubmit={(event) => void navigate(event)}>
-          <div className="webPill webNav">
+          <Group variant="tools" className="webNav">
             {onReturn && (
-              <Tooltip label={t("web.backToPage", { page: returnLabel })}>
-                <UiButton
-                  type="button"
-                  className="iconButton"
-                  aria-label={t("web.backToPage", { page: returnLabel })}
-                  onClick={onReturn}
-                >
-                  <ArrowLeft />
-                </UiButton>
-              </Tooltip>
+              <IconButton
+                variant="tool"
+                label={t("web.backToPage", { page: returnLabel })}
+                onClick={onReturn}
+              >
+                <ArrowLeft />
+              </IconButton>
             )}
             {embedded && (
               <SchoolWebNavigation
@@ -359,23 +357,19 @@ export function Web({
                   forward: <ChevronRight />,
                   reload: <RotateCw />,
                 }}
-                className={{
-                  back: "iconButton",
-                  forward: "iconButton",
-                  reload: "iconButton",
-                }}
                 onError={failed}
               />
             )}
-          </div>
-          <div className="webPill webAddress">
+          </Group>
+          <Group variant="tools" className="webAddress">
             {/* The lock means an encrypted page, so plain http shows none. */}
             {targetUrl.startsWith("https:") && (
               <Lock className="webSecure" aria-hidden="true" />
             )}
-            <UiInput
+            <TextInput
               ref={addressInput}
               className="webAddressInput"
+              variant="unstyled"
               aria-label={t("web.currentURL")}
               spellCheck={false}
               value={address}
@@ -392,70 +386,63 @@ export function Web({
             <span className="webStatus" role="status">
               {status}
             </span>
-          </div>
-          <div className="webPill webZoom" aria-label={t("web.pageZoom")}>
-            <Tooltip label={t("common.zoomOut")}>
-              <UiButton
-                type="button"
-                className="iconButton"
-                aria-label={t("common.zoomOut")}
-                disabled={resolvedZoom <= 0.5}
-                onClick={() => setPageZoom(resolvedZoom - 0.1)}
-              >
-                <Minus />
-              </UiButton>
-            </Tooltip>
+          </Group>
+          <Group
+            variant="tools"
+            className="webZoom"
+            aria-label={t("web.pageZoom")}
+          >
+            <IconButton
+              variant="tool"
+              label={t("common.zoomOut")}
+              disabled={resolvedZoom <= 0.5}
+              onClick={() => setPageZoom(resolvedZoom - 0.1)}
+            >
+              <Minus />
+            </IconButton>
             <Tooltip label={t("web.resetZoom")}>
-              <UiButton
-                type="button"
-                className="zoomValue"
+              <Button
+                variant="tool"
+                color="muted"
                 onClick={() => setPageZoom(1)}
               >
                 {Math.round(resolvedZoom * 100)}%
-              </UiButton>
+              </Button>
             </Tooltip>
-            <Tooltip label={t("common.zoomIn")}>
-              <UiButton
-                type="button"
-                className="iconButton"
-                aria-label={t("common.zoomIn")}
-                disabled={resolvedZoom >= 2}
-                onClick={() => setPageZoom(resolvedZoom + 0.1)}
-              >
-                <Plus />
-              </UiButton>
-            </Tooltip>
-          </div>
-          {styles !== null && (
-            <Tooltip label={stylesLabel}>
-              <UiButton
-                type="button"
-                className="iconButton webPill webStyles"
-                aria-label={stylesLabel}
-                aria-pressed={styles}
-                data-state={styles ? "on" : "off"}
-                onClick={toggleStyles}
-              >
-                <WandSparkles />
-              </UiButton>
-            </Tooltip>
-          )}
-          <Tooltip label={outsideLabel}>
-            <UiButton
-              type="button"
-              className="iconButton webPill webOpenOutside"
-              aria-label={outsideLabel}
-              onClick={openOutside}
+            <IconButton
+              variant="tool"
+              label={t("common.zoomIn")}
+              disabled={resolvedZoom >= 2}
+              onClick={() => setPageZoom(resolvedZoom + 0.1)}
             >
-              {opensSchoolWindow ? <AppWindow /> : <ExternalLink />}
-            </UiButton>
-          </Tooltip>
+              <Plus />
+            </IconButton>
+          </Group>
+          {styles !== null && (
+            <IconButton
+              variant="round"
+              label={stylesLabel}
+              aria-pressed={styles}
+
+              onClick={toggleStyles}
+            >
+              <WandSparkles />
+            </IconButton>
+          )}
+          <IconButton
+            variant="round"
+            label={outsideLabel}
+            onClick={openOutside}
+          >
+            {opensSchoolWindow ? <AppWindow /> : <ExternalLink />}
+          </IconButton>
           {embedded && (
             <SchoolWebAccountCard site={site} page={page} onError={failed} />
           )}
         </form>
         {failure && (
           <ErrorBanner
+            className="webError"
             title={failure.text}
             onRetry={
               failure.retry ? () => setAttempt((count) => count + 1) : undefined
@@ -504,10 +491,10 @@ export function Web({
                       : "web.schoolPagesNeedTheDesktop",
                 )}
               </p>
-              <UiButton className="button primary" onClick={openOutside}>
+              <Button onClick={openOutside}>
                 {t("web.openSite", { site: t(siteName[site]) })}
                 {!opensSchoolWindow && <ExternalCue />}
-              </UiButton>
+              </Button>
             </div>
           )}
         </div>

@@ -4,7 +4,8 @@ import { TitleRow } from "../../components/TitleRow";
 import { ResizableWorkspace } from "../../components/ResizableWorkspace";
 import { t } from "../../i18n";
 import { useRef, useLayoutEffect, type ReactNode } from "react";
-import { Badge, Button, Paper, Tag } from "../../components/ui";
+import { Button, Paper, Badge, Group } from "@mantine/core";
+import { IconButton } from "../../components/ui";
 import {
   useLocalStorage,
   useDebounceCallback,
@@ -21,7 +22,6 @@ import type { EventSlot } from "../../store/course-editors";
 
 import { planningColumns } from "../../components/timetable/workspace";
 import { tokyoDate } from "../../lib/civil-date";
-import { UiButton } from "../../components/ui";
 import { YearQuarterPicker } from "./YearQuarterPicker";
 import { RefreshCw } from "lucide-react";
 import { TimetableMenu } from "./TimetableMenu";
@@ -184,18 +184,14 @@ function CoursesBody({
         />
         <div className="timetableBarEnd">
           {readOnly && (
-            <Badge
-              variant="light"
-              color="gray"
-              title={t("courses.editingIsAvailableInThe")}
-            >
+            <Badge title={t("courses.editingIsAvailableInThe")}>
               {t("courses.readOnly")}
             </Badge>
           )}
           {conflictCount > 0 && (
-            <Tag
+            <Badge
               component="button"
-              tone="danger"
+              color="danger"
               className="conflictBadge"
               title={t("courses.showTheFirstConflict")}
               onClick={() => {
@@ -204,12 +200,13 @@ function CoursesBody({
               }}
             >
               {t("courses.conflictsCount", { count: conflictCount })}
-            </Tag>
+            </Badge>
           )}
 
           {removable && canEdit && (
-            <UiButton
-              className="button danger"
+            <Button
+              variant="light"
+              color="danger"
               onClick={async () => {
                 const confirmed = await confirmAction(
                   t("courses.removeEmptyQuarterConfirm", {
@@ -224,7 +221,7 @@ function CoursesBody({
               }}
             >
               {t("courses.removeEmptyQuarter")}
-            </UiButton>
+            </Button>
           )}
           {canEdit && copyEvents && planning?.carryOver && (
             <Button
@@ -240,31 +237,32 @@ function CoursesBody({
               })}
             </Button>
           )}
-          <div className="toolPill">
+          <Group variant="tools">
             {refreshSchedule && (
-              <UiButton
-                disabled={pullProgress !== null}
-                onClick={refreshSchedule}
-                aria-label={t("courses.refreshTimetable")}
-                title={
+              <IconButton
+                variant="tool"
+                label={
                   pullProgress !== null
                     ? progressLabel(pullProgress)
                     : t("courses.refreshTimetable")
                 }
+                aria-label={t("courses.refreshTimetable")}
+                disabled={pullProgress !== null}
+                onClick={refreshSchedule}
               >
                 {pullProgress !== null ? (
                   <SyncRing progress={pullProgress} />
                 ) : (
-                  <RefreshCw size={14} strokeWidth={1.75} aria-hidden />
+                  <RefreshCw aria-hidden />
                 )}
-              </UiButton>
+              </IconButton>
             )}
             <TimetableMenu
               term={term}
               available={overview.term === term && overview.range !== null}
               addEvent={canEdit ? () => openEvent(undefined, term) : undefined}
             />
-          </div>
+          </Group>
         </div>
       </div>
       <div className="coursesBody">
@@ -281,9 +279,9 @@ function CoursesBody({
               {
                 <div className="intensiveLane">
                   {canEdit && onIntensive ? (
-                    <UiButton
-                      type="button"
-                      className={`intensiveToggle${intensiveActive ? " active" : ""}`}
+                    <Button
+                      variant={intensiveActive ? "light" : "default"}
+                      size="compact-xs"
                       aria-pressed={Boolean(intensiveActive)}
                       title={`${t("courses.findIntensiveCourses")} · ${t(
                         "timetable.slotAppendHint",
@@ -294,27 +292,31 @@ function CoursesBody({
                       }
                     >
                       {t("timetable.intensiveUnscheduled")}
-                    </UiButton>
+                    </Button>
                   ) : (
                     <b>{t("timetable.intensiveUnscheduled")}</b>
                   )}
                   <div>
                     {unscheduled.map((course) => (
-                      <UiButton
+                      <Button
+                        size="compact-sm"
+                        variant="light"
+                        color="ink"
+                        leftSection={<i className="courseDot" />}
                         key={course.id}
-                        type="button"
                         style={
                           { "--course": course.color } as React.CSSProperties
                         }
                         onClick={() => open(course.id)}
                       >
                         {course.title}
-                      </UiButton>
+                      </Button>
                     ))}
                     {!unscheduled.length && <small>{t("courses.none")}</small>}
                   </div>
-                  <UiButton
-                    type="button"
+                  <Button
+                    variant="default"
+                    size="compact-xs"
                     className="weekLength"
                     aria-pressed={weekLength === "7"}
                     title={t("courses.showTheWeekend")}
@@ -325,7 +327,7 @@ function CoursesBody({
                     {weekLength === "7"
                       ? t("courses.sevenDays")
                       : t("courses.fiveDays")}
-                  </UiButton>
+                  </Button>
                 </div>
               }
               <WeekTimetable

@@ -3,7 +3,7 @@ import type { SchoolOtpCode as OtpCode } from "../generated/persistence";
 import { t } from "../i18n";
 import { desktopBridge } from "../platform/native";
 import { SecretCopyButton, useSecretCopy } from "./saved-secret";
-import { Text } from "./ui";
+import { Text, UnstyledButton } from "@mantine/core";
 
 /** The current code in the settings row, always in view: the digits and the
  * button both copy it, and the ring counts down to the next one. */
@@ -68,8 +68,7 @@ export function SchoolOtpCode({ disabled }: { disabled: boolean }) {
   const otp = current?.otp ?? "······";
   return (
     <div className="schoolOtpCode" aria-busy={!current || undefined}>
-      <button
-        type="button"
+      <UnstyledButton
         className="schoolOtpCodeDigits"
         aria-label={
           current
@@ -83,7 +82,7 @@ export function SchoolOtpCode({ disabled }: { disabled: boolean }) {
       >
         <span>{otp.slice(0, half)}</span>
         <span>{otp.slice(half)}</span>
-      </button>
+      </UnstyledButton>
       {current ? (
         <OtpCountdown
           key={current.expiresAt}

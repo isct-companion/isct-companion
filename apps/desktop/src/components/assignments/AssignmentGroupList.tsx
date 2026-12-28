@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { t } from "../../i18n";
-import { EmptyState, FoldToggle, MoreToggle } from "../ui";
+import { EmptyState } from "@mantine/core";
+import { FoldToggle, MoreToggle } from "../ui";
 import type { Assignment } from "../../lib/model";
 import type { AssignmentGroups } from "../../generated/persistence";
 import "./assignment-groups.scss";
@@ -102,7 +103,7 @@ export function AssignmentGroupList({
     !earlier.length;
   return (
     <>
-      {nothing && <EmptyState compact>{empty}</EmptyState>}
+      {nothing && <EmptyState size="sm" description={empty} />}
       {group("pinned", t("common.pinned"), pinned)}
       {upcoming.map(({ name, label, items, shown }) =>
         group(

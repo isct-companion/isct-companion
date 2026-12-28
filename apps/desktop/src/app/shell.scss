@@ -20,6 +20,11 @@
   /* The content plane: one sheet under the title row and beside the rail,
    rounded only where it tucks under that chrome. Columns on it are split
    by hairlines, not cards or gaps. */
+  /* A page's dialogs live inside it, so their backdrop covers the rail only
+     when the page does. */
+  &[data-dialog-open] {
+    z-index: 200;
+  }
   &::before {
     content: "";
     position: absolute;

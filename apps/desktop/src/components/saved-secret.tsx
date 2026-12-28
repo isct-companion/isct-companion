@@ -1,11 +1,17 @@
-import { Check, Copy } from "lucide-react";
+import { Check, Copy, Eye, EyeOff } from "lucide-react";
 import { useEffect, useRef, useState, type ComponentProps } from "react";
 import type { SavedSecret } from "../generated/persistence";
 import { t } from "../i18n";
 import { desktopBridge } from "../platform/native";
 import { errorCode } from "../platform/native-error";
 import { notify } from "./notifications/notify";
-import { Button, PasswordInput, Tooltip } from "./ui";
+import {
+  ActionIcon,
+  type ActionIconProps,
+  PasswordInput,
+  Tooltip,
+} from "@mantine/core";
+import { IconButton } from "./ui";
 import { useBriefFlag } from "./use-brief-flag";
 
 const SAVED_SECRET = "••••••••";
@@ -99,23 +105,20 @@ export function SecretCopyButton({
   disabled: boolean;
   onCopy: () => void;
   label?: string;
-  size?: ComponentProps<typeof Button>["size"];
+  size?: ActionIconProps["size"];
 }) {
   const shown = copied ? t("settings.credentialImport.copied") : label;
   const Glyph = copied ? Check : Copy;
   return (
     <Tooltip label={shown}>
-      <Button
+      <ActionIcon
         size={size}
-        variant="subtle"
-        color="gray"
-        className="uiInputAction"
         aria-label={shown}
         disabled={disabled}
         onClick={onCopy}
       >
         <Glyph size={16} strokeWidth={1.75} aria-hidden />
-      </Button>
+      </ActionIcon>
     </Tooltip>
   );
 }
@@ -136,13 +139,7 @@ export function SavedPasswordInput({
   onEdit?: (value: string) => void;
 } & Omit<
   ComponentProps<typeof PasswordInput>,
-  | "value"
-  | "onChange"
-  | "placeholder"
-  | "shown"
-  | "onShownChange"
-  | "revealing"
-  | "trailing"
+  "value" | "onChange" | "placeholder" | "visible" | "onVisibilityChange"
 >) {
   const [typedShown, setTypedShown] = useState(false);
   const standing = kept && !value;
@@ -151,20 +148,39 @@ export function SavedPasswordInput({
       {...props}
       value={value || saved.value || ""}
       placeholder={kept ? SAVED_SECRET : ""}
-      shown={standing ? saved.value !== null : typedShown}
-      onShownChange={(shown) => {
-        if (!standing) setTypedShown(shown);
-        else if (shown) void saved.show();
-        else saved.hide();
-      }}
-      revealing={saved.busy}
-      trailing={
+      visible={standing ? saved.value !== null : typedShown}
+      onVisibilityChange={setTypedShown}
+      // The system must let a saved password out first, which can take a
+      // moment, so its eye is ours; the copy button goes after it.
+      rightSectionWidth={standing ? 64 : undefined}
+      rightSection={
         standing && (
-          <SecretCopyButton
-            copied={saved.copied}
-            disabled={saved.busy}
-            onCopy={() => void saved.copy()}
-          />
+          <>
+            <IconButton
+              size="sm"
+              label={t(
+                saved.value === null
+                  ? "common.showPassword"
+                  : "common.hidePassword",
+              )}
+              aria-pressed={saved.value !== null}
+              disabled={props.disabled || saved.busy}
+              onClick={() =>
+                saved.value === null ? void saved.show() : saved.hide()
+              }
+            >
+              {saved.value === null ? (
+                <Eye size={16} strokeWidth={1.75} aria-hidden />
+              ) : (
+                <EyeOff size={16} strokeWidth={1.75} aria-hidden />
+              )}
+            </IconButton>
+            <SecretCopyButton
+              copied={saved.copied}
+              disabled={saved.busy}
+              onCopy={() => void saved.copy()}
+            />
+          </>
         )
       }
       onChange={(event) => {
