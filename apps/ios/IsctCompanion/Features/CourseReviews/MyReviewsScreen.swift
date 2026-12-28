@@ -12,6 +12,7 @@ struct MyReviewsScreen: View {
     /// Counts the times the app was left: an answer from before one shows nothing.
     @State private var hidings = 0
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         List {
@@ -28,11 +29,7 @@ struct MyReviewsScreen: View {
                             }
                         }
                     }
-                    if mine.needsIdentity {
-                        NeedIdentityNotice()
-                            .listRowInsets(EdgeInsets())
-                            .listRowBackground(Color.clear)
-                    } else if mine.reviews.isEmpty {
+                    if mine.reviews.isEmpty {
                         Text(t("courseReviews.none")).foregroundStyle(Theme.muted)
                     }
                 } else if asked && !page.busy {
@@ -83,10 +80,9 @@ struct MyReviewsScreen: View {
         }
     }
 
-    /// Offline, a suspension and a moderator's warning, in that order.
+    /// A suspension and a moderator's warning, in that order.
     private static func notes(_ mine: MyReviews) -> [(text: String, important: Bool, code: String?)] {
         var notes: [(text: String, important: Bool, code: String?)] = []
-        if mine.offline { notes.append((t("courseReviews.mineOffline"), false, nil)) }
         if let until = mine.suspendedUntil {
             notes.append((t("courseReviews.suspendedUntil", ["until": until]), true, mine.suspensionCode))
         }
@@ -102,7 +98,13 @@ struct MyReviewsScreen: View {
         let before = hidings
         let answer = await page.call(model, .mine)
         guard hidings == before else { return }
-        if case let .mine(value)? = answer { mine = value } else { mine = nil }
+        if case let .mine(value)? = answer {
+            // The identity was deleted: nothing here is left to show.
+            if value.needsIdentity { return dismiss() }
+            mine = value
+        } else {
+            mine = nil
+        }
     }
 
     private func dropAiTag(_ review: MyReview, _ tag: String) async {
@@ -129,10 +131,6 @@ private struct MyReviewRow: View {
             Text(review.title).foregroundStyle(Theme.ink)
             if let state = review.state {
                 Text(ReviewLabels.state(state)).font(.footnote).foregroundStyle(Theme.muted)
-            }
-            if let refused = review.refused {
-                Text(AppModel.describe(CoreFailure(code: refused, params: [:], detail: "")))
-                    .font(.footnote).foregroundStyle(Theme.danger)
             }
             if let reason = review.reason {
                 Text(t("courseReviews.textNotPublic", ["reason": ReviewLabels.reason(reason)]))

@@ -983,12 +983,12 @@ teachersNarrow: boolean,
  */
 termsAccepted: boolean, 
 /**
- * The author already reviewed this subject, sent or not: the form edits
- * it and can delete it.
+ * The author already reviewed this subject: the form edits it and can
+ * delete it.
  */
 existing: boolean, };
 
-export type ReviewState = "unsent" | "refused" | "pending" | "waiting" | "public";
+export type ReviewState = "pending" | "waiting" | "public";
 
 export type MyReview = { draft: ReviewDraft, title: string, 
 /**
@@ -1003,10 +1003,6 @@ removedTags: Array<string>,
  * None when its text was returned and it says nothing else.
  */
 state: ReviewState | null, 
-/**
- * Why the service refused it as it is.
- */
-refused: ErrorCode | null, 
 /**
  * Why its text is not public, as a fixed reason code. It does not
  * hold back the tags and the grade.
@@ -1029,11 +1025,7 @@ suspensionCode: string | null,
 /**
  * A moderator's warning, as a reason code.
  */
-warning: string | null, 
-/**
- * The server could not be reached; what is shown is this device's.
- */
-offline: boolean, };
+warning: string | null, };
 
 export type TakenCourse = { term: string, courseId: string, subject: string | null, title: string, teachers: Array<string>, year: number | null, reviewed: boolean, 
 /**

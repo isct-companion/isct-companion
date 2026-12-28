@@ -39,7 +39,6 @@ import app.isctcompanion.core.MyReview
 import app.isctcompanion.core.MyReviews
 import app.isctcompanion.core.ReviewAction
 import app.isctcompanion.core.ReviewAnswer
-import app.isctcompanion.core.errorCopyKey
 import app.isctcompanion.design.BackButton
 import app.isctcompanion.design.Card
 import app.isctcompanion.design.NoticeBanner
@@ -64,6 +63,8 @@ fun MyReviewsScreen() {
     suspend fun load() {
         // Refused by the device check, what it opened before goes too.
         mine = (calls.call(ReviewAction.Mine) as? ReviewAnswer.Mine)?.mine
+        // The identity was deleted: nothing here is left to show.
+        if (mine?.needsIdentity == true) navigator.back()
     }
     // Leaving the app ends a reading: its answer would show unchecked later.
     var reading by remember { mutableStateOf<Job?>(null) }
@@ -91,7 +92,6 @@ fun MyReviewsScreen() {
                 contentPadding = PaddingValues(Theme.gutter),
                 verticalArrangement = Arrangement.spacedBy(Theme.space4),
             ) {
-                if (shown.offline) item(key = "offline") { NoticeBanner(t("courseReviews.mineOffline"), Theme.colors.surface2) }
                 shown.suspendedUntil?.let { until ->
                     item(key = "suspended") {
                         NoticeBanner(
@@ -110,8 +110,7 @@ fun MyReviewsScreen() {
                 shown.warning?.let { reason ->
                     item(key = "warning") { NoticeBanner(t("courseReviews.warning", "reason" to ReviewLabels.reason(reason)), Theme.colors.warnSoft) }
                 }
-                if (shown.needsIdentity) item(key = "identity") { NeedIdentity() }
-                else if (shown.reviews.isEmpty()) item(key = "empty") { Text(t("courseReviews.none"), color = Theme.colors.muted) }
+                if (shown.reviews.isEmpty()) item(key = "empty") { Text(t("courseReviews.none"), color = Theme.colors.muted) }
                 items(shown.reviews, key = { it.draft.subject }) { review ->
                     MyReviewCard(
                         review, calls.busy,
@@ -143,9 +142,6 @@ private fun MyReviewCard(review: MyReview, busy: Boolean, edit: () -> Unit, dele
         Column(Modifier.padding(horizontal = Theme.rowX, vertical = Theme.rowY), verticalArrangement = Arrangement.spacedBy(Theme.space2)) {
             Text(review.title, color = Theme.colors.ink, fontWeight = FontWeight.SemiBold)
             review.state?.let { Note(t("courseReviews.state.${it.wire}")) }
-            review.refused?.let {
-                Text(t(errorCopyKey(it)), style = MaterialTheme.typography.bodySmall, color = Theme.colors.danger)
-            }
             review.reason?.let { Note(t("courseReviews.textNotPublic", "reason" to ReviewLabels.reason(it))) }
             val added = review.aiTags.filter { it !in review.draft.aiDropped }
             if (added.isNotEmpty()) {

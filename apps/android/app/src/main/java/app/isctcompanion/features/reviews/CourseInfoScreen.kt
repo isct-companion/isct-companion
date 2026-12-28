@@ -150,7 +150,8 @@ private fun ReviewsScreen(switch: @Composable () -> Unit) {
                 contentPadding = PaddingValues(Theme.gutter),
                 verticalArrangement = Arrangement.spacedBy(Theme.space4),
             ) {
-                item(key = "entries") {
+                // Without an identity there is nothing of the person's to open.
+                if (page?.needsIdentity != true) item(key = "entries") {
                     Card {
                         ExamRow(t("courseReviews.reviewTaken"), null, onClick = { navigator.openReviewTaken() })
                         HorizontalDivider(color = Theme.colors.line, modifier = Modifier.padding(start = Theme.rowX))

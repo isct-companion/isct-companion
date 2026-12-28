@@ -19,7 +19,6 @@ import { confirmAction } from "../../components/confirm";
 import { t } from "../../i18n";
 import type { ReviewDraft, ReviewForm } from "../../generated/persistence";
 import { FormQuestions } from "./FormQuestions";
-import { NeedIdentity } from "./NeedIdentity";
 import { RemovableTag } from "./RemovableTag";
 import { reviewCall } from "./reviews";
 
@@ -36,22 +35,15 @@ export type FormTarget = {
  * the earlier review; nothing in it is required but one answer. */
 export function ReviewFormDialog({
   target,
-  ready,
-  openSettings,
   close,
   changed,
 }: {
   target: FormTarget;
-  ready?: boolean;
-  openSettings: () => void;
   close: () => void;
   /** The review was sent or deleted. */
   changed: () => void;
 }) {
   const [form, setForm] = useState<ReviewForm>();
-  /** Sent and refused, it waits in Core: the views behind read it on closing. */
-  const refused = useRef(false);
-  const leave = () => (refused.current ? changed() : close());
   /** Hidden with the window. An earlier review shows again once the device
    * check passed; what was changed in it waits behind. */
   const [hidden, setHidden] = useState(false);
@@ -86,51 +78,39 @@ export function ReviewFormDialog({
       setHidden(false);
   };
   useEffect(() => {
-    if (ready && !form) void load();
+    void load();
     // `close` is the caller's new function on each render; the form is
     // read once per subject.
-  }, [ready, target.subject, target.courseId]);
+  }, [target.subject, target.courseId]);
   return (
     <Modal
       opened
       size="lg"
-      onClose={leave}
+      onClose={close}
       holdsInput
       title={(!locked && form?.title) || t("courseReviews.write")}
     >
-      {ready === false ? (
-        <NeedIdentity openSettings={openSettings} />
-      ) : (
-        <>
-          {locked && (
-            <EmptyState
-              icon={MessageSquareText}
-              action={
-                <Button
-                  variant="default"
-                  onClick={() => void (form ? unlock() : load())}
-                >
-                  {t("common.retry")}
-                </Button>
-              }
+      {locked && (
+        <EmptyState
+          icon={MessageSquareText}
+          action={
+            <Button
+              variant="default"
+              onClick={() => void (form ? unlock() : load())}
             >
-              {t("courseReviews.mineLocked")}
-            </EmptyState>
-          )}
-          {form ? (
-            <div hidden={locked}>
-              <FormBody
-                form={form}
-                shown={shown}
-                close={leave}
-                changed={changed}
-                refused={refused}
-              />
-            </div>
-          ) : (
-            !locked && <Skeleton count={6} />
-          )}
-        </>
+              {t("common.retry")}
+            </Button>
+          }
+        >
+          {t("courseReviews.mineLocked")}
+        </EmptyState>
+      )}
+      {form ? (
+        <div hidden={locked}>
+          <FormBody form={form} shown={shown} close={close} changed={changed} />
+        </div>
+      ) : (
+        !locked && <Skeleton count={6} />
       )}
     </Modal>
   );
@@ -141,14 +121,12 @@ function FormBody({
   shown,
   close,
   changed,
-  refused,
 }: {
   form: ReviewForm;
   /** Aborts when the form is hidden with the window. */
   shown: RefObject<AbortController>;
   close: () => void;
   changed: () => void;
-  refused: RefObject<boolean>;
 }) {
   const [draft, setDraft] = useState(form.check.draft);
   const [check, setCheck] = useState(form.check);
@@ -193,10 +171,7 @@ function FormBody({
       acceptTerms: needTerms,
     });
     setSending(false);
-    if (!answer) {
-      refused.current = true;
-      return;
-    }
+    if (!answer) return;
     notify.info(t("courseReviews.submitted"));
     changed();
   };

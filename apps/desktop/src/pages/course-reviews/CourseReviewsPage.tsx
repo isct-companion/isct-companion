@@ -62,13 +62,17 @@ export function CourseReviews({
 }) {
   const navigate = useNavigate();
   const identity = useIdentityStatus(active);
-  const [pane, setPane] = useState<Pane>();
+  const [chosen, setPane] = useState<Pane>();
   const [form, setForm] = useState<FormTarget>();
   const answers = useQuickAnswers();
   /** Bumped after a review was sent or deleted: every view reads again. */
   const [generation, setGeneration] = useState(0);
   // Unknown until Core has answered: nothing is said about it meanwhile.
   const ready = identity.status && identity.status.kind === "ready";
+  // Without an identity there is nothing of the person's to open.
+  const own = ready !== false;
+  const pane = own || chosen?.kind === "subject" ? chosen : undefined;
+  const identityGone = () => void identity.refresh();
   const openSettings = () => void navigate(paths.settings("identity"));
   const chrome = {
     head: (
@@ -80,7 +84,7 @@ export function CourseReviews({
         {viewSwitch}
       </>
     ),
-    foot: (
+    foot: own && (
       <footer className="examFooter">
         <Button
           variant="subtle"
@@ -99,12 +103,7 @@ export function CourseReviews({
       </footer>
     ),
   };
-  const shared = {
-    ready,
-    openSettings,
-    openForm: setForm,
-    generation,
-  };
+  const shared = { ready, openForm: setForm, generation };
   return (
     <section
       className="page pastExams courseReviews"
@@ -122,11 +121,13 @@ export function CourseReviews({
               <SubjectPane
                 key={`${pane.target.subject}:${pane.target.courseId}`}
                 {...shared}
+                openSettings={openSettings}
                 target={pane.target}
               />
             ) : pane?.kind === "taken" ? (
               <TakenPane
                 {...shared}
+                identityGone={identityGone}
                 answers={answers}
                 openSubject={(target) => setPane({ kind: "subject", target })}
                 sent={() => setGeneration((value) => value + 1)}
@@ -135,8 +136,7 @@ export function CourseReviews({
               <div className="scroll reviewPane">
                 <MyReviews
                   generation={generation}
-                  ready={ready}
-                  openSettings={openSettings}
+                  identityGone={identityGone}
                   changed={() => setGeneration((value) => value + 1)}
                 />
               </div>
@@ -148,11 +148,9 @@ export function CourseReviews({
           </div>
         </Workspace>
       </ExamChrome.Provider>
-      {form && (
+      {form && own && (
         <ReviewFormDialog
           target={form}
-          ready={ready}
-          openSettings={openSettings}
           close={() => setForm(undefined)}
           changed={() => {
             // Closed while it was sent, another form may be open by now.

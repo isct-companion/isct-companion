@@ -65,19 +65,6 @@ impl From<Failure> for ReviewError {
     }
 }
 
-impl ReviewError {
-    /// The service could not be reached or is not taking changes right now:
-    /// what waits stays on the device.
-    pub(super) fn offline(&self) -> bool {
-        matches!(
-            self,
-            Self::Identity(
-                IdentityError::Network | IdentityError::Timeout | IdentityError::Unavailable
-            )
-        )
-    }
-}
-
 impl Coded for ReviewError {
     fn code(&self) -> ErrorCode {
         match self {

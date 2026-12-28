@@ -14,7 +14,7 @@ import {
 import { catalog } from "./catalog.ts";
 import type { Env } from "./env.ts";
 import { BROKEN_NIGHT } from "./nightly.ts";
-import { changePen, isRecord, loadPen } from "./pens.ts";
+import { banned, changePen, isRecord, loadPen } from "./pens.ts";
 import { isReason } from "./reading.ts";
 import { ALARM } from "./registration.ts";
 import type { Service } from "./service.ts";
@@ -50,27 +50,27 @@ async function moderator(request: Request, env: Env): Promise<void> {
 const WARNING_DAYS = 30;
 
 /** Suspends a pen for `days` (0 warns only) for `reason`. No suspension is
- * without end: an account may replace its pen once. */
+ * without end: an account may replace its pen once. One at a time: a pen under
+ * suspension stays as it is, and the answer says until when. */
 async function suspend(
   service: Service,
   pen: string,
   reason: string,
   days: number,
-): Promise<void> {
+): Promise<{ suspendedUntil?: string }> {
+  let suspendedUntil: string | undefined;
   await changePen(service, pen, (record) => {
     if (!record) throw new Refusal(404, "not-found");
-    const until = day(days);
+    suspendedUntil = banned(record) ? record.ban?.until : undefined;
+    if (suspendedUntil) return record;
     return {
       ...record,
       warning: { until: day(Math.max(days, WARNING_DAYS)), reason },
       strikes: record.strikes + (SERIOUS.includes(reason) ? 1 : 0),
-      // A shorter one takes nothing off a suspension under way.
-      ban:
-        days === 0 || (record.ban && record.ban.until > until)
-          ? record.ban
-          : { until, reason },
+      ban: days === 0 ? undefined : { until: day(days), reason },
     };
   });
+  return { suspendedUntil };
 }
 
 /** Takes back a suspension that was wrong, with the warning and the strike
@@ -299,7 +299,7 @@ async function act(service: Service, path: string, bytes: Bytes): Promise<unknow
       );
       const days = suspension(request.suspend);
       if (approve !== true && isReason(reason) && days !== undefined) {
-        await suspend(service, pen, reason, days);
+        return suspend(service, pen, reason, days);
       }
       return {};
     }
@@ -392,6 +392,7 @@ async function act(service: Service, path: string, bytes: Bytes): Promise<unknow
       // Another text of its author has another id.
       if (!row) throw new Refusal(409, "changed");
       const action = request.action;
+      let answer = {};
       if (action === "hide" || action === "show") {
         service.inTime();
         await env.DB.prepare("UPDATE review SET state = ?2 WHERE id = ?1")
@@ -423,7 +424,7 @@ async function act(service: Service, path: string, bytes: Bytes): Promise<unknow
           .bind(String(request.id))
           .run();
         const days = suspension(request.suspend);
-        if (pen && days !== undefined) await suspend(service, pen, reason, days);
+        if (pen && days !== undefined) answer = await suspend(service, pen, reason, days);
       } else {
         throw new Refusal(400, "invalid-request");
       }
@@ -433,7 +434,7 @@ async function act(service: Service, path: string, bytes: Bytes): Promise<unknow
           await env.BUCKET.delete(key);
         }
       }
-      return {};
+      return answer;
     }
     case "/api/lift":
       await lift(service, request.code);

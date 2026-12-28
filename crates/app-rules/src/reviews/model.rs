@@ -1,7 +1,6 @@
 //! Course reviews as shells see and ask for them. Labels come from the
 //! shared catalogs: a tag `t` is `courseReviews.tag.<t>`, a row `r` is
 //! `courseReviews.row.<r>`.
-use crate::error::ErrorCode;
 use serde::{Deserialize, Serialize};
 #[cfg(feature = "ts")]
 use ts_rs::TS;
@@ -405,8 +404,8 @@ pub struct ReviewForm {
     pub teachers_narrow: bool,
     /// The terms must be accepted before a first text is sent.
     pub terms_accepted: bool,
-    /// The author already reviewed this subject, sent or not: the form edits
-    /// it and can delete it.
+    /// The author already reviewed this subject: the form edits it and can
+    /// delete it.
     pub existing: bool,
 }
 
@@ -414,10 +413,6 @@ pub struct ReviewForm {
 #[cfg_attr(feature = "ts", derive(TS))]
 #[serde(rename_all = "camelCase")]
 pub enum ReviewState {
-    /// Still on this device.
-    Unsent,
-    /// The service did not take it; its author changes or deletes it.
-    Refused,
     /// Waiting for a person to look at it.
     Pending,
     /// Public within three days.
@@ -437,8 +432,6 @@ pub struct MyReview {
     pub removed_tags: Vec<String>,
     /// None when its text was returned and it says nothing else.
     pub state: Option<ReviewState>,
-    /// Why the service refused it as it is.
-    pub refused: Option<ErrorCode>,
     /// Why its text is not public, as a fixed reason code. It does not
     /// hold back the tags and the grade.
     pub reason: Option<String>,
@@ -457,8 +450,6 @@ pub struct MyReviews {
     pub suspension_code: Option<String>,
     /// A moderator's warning, as a reason code.
     pub warning: Option<String>,
-    /// The server could not be reached; what is shown is this device's.
-    pub offline: bool,
 }
 
 /// A course the person took, for "review my courses".

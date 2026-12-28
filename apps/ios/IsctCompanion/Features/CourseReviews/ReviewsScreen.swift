@@ -44,12 +44,15 @@ struct ReviewsScreen: View {
                             .listRowInsets(EdgeInsets())
                             .listRowBackground(Color.clear)
                     }
-                    Section {
-                        NavigationLink(value: ReviewTakenRoute()) {
-                            Label(t("courseReviews.reviewTaken"), systemImage: "square.and.pencil")
-                        }
-                        NavigationLink(value: MyReviewsRoute()) {
-                            Label(t("courseReviews.mine"), systemImage: "person.text.rectangle")
+                    // Without an identity there is nothing of the person's to open.
+                    if list?.needsIdentity != true {
+                        Section {
+                            NavigationLink(value: ReviewTakenRoute()) {
+                                Label(t("courseReviews.reviewTaken"), systemImage: "square.and.pencil")
+                            }
+                            NavigationLink(value: MyReviewsRoute()) {
+                                Label(t("courseReviews.mine"), systemImage: "person.text.rectangle")
+                            }
                         }
                     }
                     Section {

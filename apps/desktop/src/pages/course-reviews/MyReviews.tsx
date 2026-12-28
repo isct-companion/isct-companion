@@ -12,33 +12,31 @@ import {
 import { useHiding } from "../../components/saved-secret";
 import { confirmAction } from "../../components/confirm";
 import { notify } from "../../components/notifications/notify";
-import { lookup, t } from "../../i18n";
+import { t } from "../../i18n";
 import type {
   MyReview,
   MyReviews as Mine,
   ReviewState,
 } from "../../generated/persistence";
-import { NeedIdentity } from "./NeedIdentity";
 import { RemovableTag } from "./RemovableTag";
 import { ReviewFormDialog, type FormTarget } from "./ReviewFormDialog";
 import { reasonLabel, reviewCall, tagLabel } from "./reviews";
 import "./course-reviews.css";
 
 const stateTone = (state: ReviewState) =>
-  state === "refused" ? "danger" : state === "public" ? "ok" : "neutral";
+  state === "public" ? "ok" : "neutral";
 
 /** The person's own reviews, after the device's owner check (Core runs it):
  * their state, what was sent back, the tags a model added, edit and delete.
  * Shown in Settings and from the review list. */
 export function MyReviews({
   generation = 0,
-  ready,
-  openSettings,
+  identityGone,
   changed,
 }: {
   generation?: number;
-  ready?: boolean;
-  openSettings: () => void;
+  /** This device has no identity any more: the page closes. */
+  identityGone: () => void;
   /** A review was sent again or deleted. */
   changed?: () => void;
 }) {
@@ -56,6 +54,8 @@ export function MyReviews({
     setAsked(false);
     const answer = await reviewCall({ kind: "mine" });
     if (current !== seq.current) return;
+    if (answer?.kind === "mine" && answer.mine.needsIdentity)
+      return identityGone();
     setAsked(true);
     setMine(answer?.kind === "mine" ? answer.mine : undefined);
   };
@@ -113,8 +113,6 @@ export function MyReviews({
   const editor = form && (
     <ReviewFormDialog
       target={form}
-      ready={ready}
-      openSettings={openSettings}
       close={() => setForm(undefined)}
       changed={() => {
         // Closed while it was sent, another form may be open by now.
@@ -150,9 +148,6 @@ export function MyReviews({
         <header className="reviewHeader">
           <h2>{t("courseReviews.mine")}</h2>
         </header>
-        {mine.offline && (
-          <Alert tone="warn">{t("courseReviews.mineOffline")}</Alert>
-        )}
         {mine.suspendedUntil && (
           <Alert
             tone="danger"
@@ -176,12 +171,8 @@ export function MyReviews({
             {t("courseReviews.warning", { reason: reasonLabel(mine.warning) })}
           </Alert>
         )}
-        {mine.needsIdentity ? (
-          <NeedIdentity openSettings={openSettings} />
-        ) : (
-          !mine.reviews.length && (
-            <Text c="dimmed">{t("courseReviews.none")}</Text>
-          )
+        {!mine.reviews.length && (
+          <Text c="dimmed">{t("courseReviews.none")}</Text>
         )}
         <ul className="reviewMineList">
           {mine.reviews.map((review) => (
@@ -194,11 +185,6 @@ export function MyReviews({
                   </Tag>
                 )}
               </Group>
-              {review.refused && (
-                <Text size="sm" c="red">
-                  {lookup(`error.${review.refused}`) ?? review.refused}
-                </Text>
-              )}
               {review.reason && (
                 <Text size="sm" c="dimmed">
                   {t("courseReviews.textNotPublic", {

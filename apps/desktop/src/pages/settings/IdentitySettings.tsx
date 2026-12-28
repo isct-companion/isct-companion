@@ -157,16 +157,12 @@ export function IdentitySettings({ openMine }: { openMine: () => void }) {
 
 /** Settings → Anonymous identity → My reviews. */
 export function MyReviewsSettings({ back }: { back: () => void }) {
-  const { status } = useIdentityStatus(true);
   return (
     <>
       <UiButton className="textButton settingsBack" onClick={back}>
         ‹ {t("identity.title")}
       </UiButton>
-      <MyReviews
-        ready={status && status.kind === "ready"}
-        openSettings={back}
-      />
+      <MyReviews identityGone={back} />
     </>
   );
 }

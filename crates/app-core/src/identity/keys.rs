@@ -79,11 +79,6 @@ impl IdentitySecret {
     pub(super) fn manager(&self) -> Result<SigningKey, IdentityError> {
         SigningKey::from_seed(&self.derive(b"isctcomp/manage/v1")?)
     }
-
-    /// The key this device's waiting reviews are sealed with.
-    pub(crate) fn local_key(&self) -> Result<[u8; 32], IdentityError> {
-        self.derive(b"isctcomp/local/v1")
-    }
 }
 
 pub(crate) struct SigningKey(Ed25519KeyPair);

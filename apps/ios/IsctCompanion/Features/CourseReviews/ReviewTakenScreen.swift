@@ -16,16 +16,10 @@ struct ReviewTakenScreen: View {
 
     /// The overall question's answers, offered inline.
     @State private var verdicts: [String] = []
-    @State private var needsIdentity = false
 
     var body: some View {
         List {
             Group {
-                if needsIdentity {
-                    NeedIdentityNotice()
-                        .listRowInsets(EdgeInsets())
-                        .listRowBackground(Color.clear)
-                }
                 if let courses, !courses.isEmpty {
                     Section {
                         TermPicker(term: term, terms: courses.map(\.term)) { term = $0 }
@@ -93,7 +87,7 @@ struct ReviewTakenScreen: View {
             if let subject = course.subject {
                 // A review sent before is changed in the full form, which keeps its
                 // other answers.
-                if course.quick && !needsIdentity {
+                if course.quick {
                     let score = Binding {
                         drafts[course.courseId]?.score
                     } set: { score in
@@ -129,7 +123,6 @@ struct ReviewTakenScreen: View {
                     push(ReviewFormRoute(subject: subject, courseId: course.courseId))
                 }
                 .font(.footnote)
-                .disabled(needsIdentity)
             }
         }
         .buttonStyle(.borderless)
@@ -148,13 +141,14 @@ struct ReviewTakenScreen: View {
 
     private func load(keepsProblem: Bool = false) async {
         if case let .taken(first, value, quick, needs)? = await page.call(model, .taken, keepsProblem: keepsProblem) {
+            // The identity was deleted: nothing here is left to do.
+            if needs { return dismiss() }
             courses = value
             // Reviewed meanwhile, a row has nothing to send.
             let open = Set(value.filter(\.quick).map(\.courseId))
             drafts = drafts.filter { open.contains($0.key) }
             term = term ?? first
             verdicts = quick
-            needsIdentity = needs
         }
     }
 

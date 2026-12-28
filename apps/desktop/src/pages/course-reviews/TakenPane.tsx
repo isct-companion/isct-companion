@@ -13,7 +13,6 @@ import { t } from "../../i18n";
 import type { TermId } from "../../lib/model";
 import type { ReviewDraft, TakenCourse } from "../../generated/persistence";
 import type { FormTarget } from "./ReviewFormDialog";
-import { NeedIdentity } from "./NeedIdentity";
 import type { Quick, useQuickAnswers } from "./quick-answers";
 import type { SubjectTarget } from "./SubjectPane";
 import { reviewCall, tagLabel } from "./reviews";
@@ -23,7 +22,7 @@ import { reviewCall, tagLabel } from "./reviews";
  * at once. */
 export function TakenPane({
   ready,
-  openSettings,
+  identityGone,
   openForm,
   openSubject,
   generation,
@@ -31,7 +30,8 @@ export function TakenPane({
   sent,
 }: {
   ready?: boolean;
-  openSettings: () => void;
+  /** This device has no identity any more: the pane closes. */
+  identityGone: () => void;
   openForm: (target: FormTarget) => void;
   openSubject: (target: SubjectTarget) => void;
   generation: number;
@@ -46,6 +46,7 @@ export function TakenPane({
     setFailed(false);
     const answer = await reviewCall({ kind: "taken" });
     if (answer?.kind === "taken") {
+      if (answer.needsIdentity) return identityGone();
       setCourses(answer.courses);
       // Reviewed meanwhile, a row has nothing to send.
       const open = answer.courses.filter((course) => course.quick);
@@ -115,7 +116,6 @@ export function TakenPane({
       <header className="reviewHeader">
         <h2>{t("courseReviews.reviewTaken")}</h2>
       </header>
-      {ready === false && <NeedIdentity openSettings={openSettings} />}
       <YearQuarterPicker
         terms={terms as TermId[]}
         selected={term as TermId}

@@ -1,13 +1,15 @@
 //! Course reviews: tags, a self-reported mark and a short text per subject,
 //! written under the anonymous identity's pen (`identity`). What the pages
-//! and the form say is `app_rules::reviews`; this fetches, sends and keeps.
+//! and the form say is `app_rules::reviews`; this fetches and sends. What is
+//! written goes at once or not at all: a failure is told, and the person tries
+//! again.
 //!
 //! Reading asks for no subject: every member downloads the whole review file
 //! once a day, and the pages are built from it here. Only a subject's texts
 //! are asked for, with a daily pass that does not name the pen.
 mod duty;
 mod error;
-mod outbox;
+mod kept;
 
 pub use app_rules::reviews::*;
 pub use error::ReviewError;
@@ -28,7 +30,7 @@ use app_rules::{
 };
 use chrono::NaiveDate;
 use duty::{file_day, Due};
-use outbox::{Outbox, Waiting};
+use kept::Kept;
 use reqwest::Method;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -46,10 +48,6 @@ const ETAG: &str = "review-file.etag";
 /// Today in Japan, the day the service counts reads and files by.
 fn today() -> String {
     japan_today(app_infra::clock::now()).to_string()
-}
-
-fn subjects_of(drafts: &[ReviewDraft]) -> Vec<String> {
-    drafts.iter().map(|draft| draft.subject.clone()).collect()
 }
 
 struct Pass {
@@ -84,11 +82,10 @@ pub struct CourseReviews {
     state: Mutex<State>,
     /// The course finder's catalogs, which the subject list searches too.
     finder: Arc<FinderCache>,
-    /// Held over each change of the outbox file.
-    outbox: Mutex<()>,
-    /// One download and one sending at a time.
+    /// Held over each change of the kept file.
+    keeping: Mutex<()>,
+    /// One download at a time.
     fetching: tokio::sync::Mutex<()>,
-    sending: tokio::sync::Mutex<()>,
     due: Mutex<Due>,
     /// Tells the plan engine that `due` came forward.
     wake: Box<dyn Fn() + Send + Sync>,
@@ -109,7 +106,6 @@ struct RemoteMine {
 
 #[derive(Deserialize)]
 struct RemoteRefusal {
-    subject: String,
     code: String,
 }
 
@@ -163,9 +159,8 @@ impl CourseReviews {
             folder,
             state: Mutex::new(state),
             finder,
-            outbox: Mutex::default(),
+            keeping: Mutex::default(),
             fetching: Default::default(),
-            sending: Default::default(),
             due: Mutex::new(Due::now()),
             wake: Box::new(wake),
         }
@@ -207,26 +202,18 @@ impl CourseReviews {
                 Ok(ReviewAnswer::Done)
             }
             ReviewAction::SubmitQuick { mut drafts } => {
-                let subjects = subjects_of(&drafts);
                 let reviewed = self.reviewed_subjects();
                 drafts.retain(|draft| !reviewed.contains(&draft.subject));
                 self.submit(drafts, false).await?;
-                // One refused before waits in the outbox and was not sent.
-                self.none_refused(&subjects)?;
                 Ok(ReviewAnswer::Done)
             }
             ReviewAction::Delete { subject } => {
-                self.change_outbox(|outbox| {
-                    outbox.drafts.retain(|item| item.draft.subject != subject);
-                    if !outbox.deletes.contains(&subject) {
-                        outbox.deletes.push(subject.clone());
-                    }
-                })?;
-                self.send_or_wait().await?;
+                let body = json!({ "subject": subject });
+                self.write("/v1/reviews/delete", &body).await?;
                 Ok(ReviewAnswer::Done)
             }
             ReviewAction::DropAiTag { subject, tag } => {
-                let mut draft = self.own_draft(&subject)?.ok_or(ReviewError::NotFound)?;
+                let mut draft = self.own_draft(&subject).ok_or(ReviewError::NotFound)?;
                 draft.ai_dropped.push(tag);
                 // Its text is the one the terms were accepted for.
                 self.submit(vec![draft], true).await?;
@@ -241,9 +228,9 @@ impl CourseReviews {
                 Ok(ReviewAnswer::Done)
             }
             ReviewAction::Hide { id } => {
-                self.change_outbox(|outbox| {
-                    if !outbox.hidden.contains(&id) {
-                        outbox.hidden.push(id.clone());
+                self.keep(|kept| {
+                    if !kept.hidden.contains(&id) {
+                        kept.hidden.push(id.clone());
                     }
                 })?;
                 for texts in self.state.guard().texts.values_mut() {
@@ -257,7 +244,7 @@ impl CourseReviews {
     /// Reads this person's reviews again before a view that says which subjects
     /// they reviewed or edits one: written from what this device last knew, a
     /// new answer would replace a review from before a restart or from another
-    /// device. Out of reach, what was read since the start serves.
+    /// device.
     pub(crate) async fn load_own(&self, action: &ReviewAction) -> Result<(), ReviewError> {
         if !matches!(
             action,
@@ -270,9 +257,9 @@ impl CourseReviews {
         }
         match self.fetch_mine().await {
             Ok(mine) => self.remember(mine),
-            // Without an identity there is nothing to replace.
-            Err(ReviewError::Identity(IdentityError::NotEnrolled)) => {}
-            Err(error) if error.offline() && self.state.guard().mine.is_some() => {}
+            // The page itself says that there is no identity.
+            Err(ReviewError::Identity(IdentityError::NotEnrolled))
+                if matches!(action, ReviewAction::Taken) => {}
             Err(error) => return Err(error),
         }
         Ok(())
@@ -433,8 +420,8 @@ impl CourseReviews {
     }
 
     fn hidden(&self) -> BTreeSet<String> {
-        self.load_outbox()
-            .map(|outbox| outbox.hidden.into_iter().collect())
+        Kept::load(&self.folder)
+            .map(|kept| kept.hidden.into_iter().collect())
             .unwrap_or_default()
     }
 
@@ -639,235 +626,104 @@ impl CourseReviews {
         Ok(())
     }
 
-    fn load_outbox(&self) -> Result<Outbox, ReviewError> {
-        let key = self.identity.held()?.secret.local_key()?;
-        Outbox::load(&self.folder, &key)
+    fn keep(&self, change: impl FnOnce(&mut Kept)) -> Result<(), ReviewError> {
+        let _one = self.keeping.guard();
+        let mut kept = Kept::load(&self.folder)?;
+        change(&mut kept);
+        kept.save(&self.folder)
     }
 
-    fn change_outbox(&self, change: impl FnOnce(&mut Outbox)) -> Result<(), ReviewError> {
-        let key = self.identity.held()?.secret.local_key()?;
-        let _one = self.outbox.guard();
-        let mut outbox = Outbox::load(&self.folder, &key)?;
-        change(&mut outbox);
-        outbox.save(&self.folder, &key)
-    }
-
+    /// The service takes each review by itself; whoever pressed "send" hears of
+    /// one it refused.
     async fn submit(&self, drafts: Vec<ReviewDraft>, accept: bool) -> Result<(), ReviewError> {
         let drafts = drafts
             .into_iter()
             .map(settle)
             .collect::<Result<Vec<_>, _>>()?;
-        let accepted = accept || self.load_outbox()?.terms_accepted;
-        if !accepted && drafts.iter().any(|draft| draft.text.is_some()) {
+        if drafts.is_empty() {
+            return Ok(());
+        }
+        if accept {
+            self.keep(|kept| kept.terms_accepted = true)?;
+        } else if drafts.iter().any(|draft| draft.text.is_some())
+            && !Kept::load(&self.folder)?.terms_accepted
+        {
             return Err(ReviewError::Terms);
         }
-        let subjects = subjects_of(&drafts);
-        self.change_outbox(|outbox| {
-            outbox.terms_accepted = accepted;
-            for draft in drafts {
-                outbox.put(draft);
-            }
-        })?;
-        self.send_or_wait().await?;
-        self.none_refused(&subjects)
+        let refused = self
+            .write("/v1/reviews", &json!({ "reviews": drafts }))
+            .await?;
+        refused
+            .first()
+            .map_or(Ok(()), |refusal| Err(ReviewError::Refused(error::refusal(&refusal.code))))
     }
 
-    /// Whoever pressed "send" hears at once which review was refused.
-    fn none_refused(&self, subjects: &[String]) -> Result<(), ReviewError> {
-        let refused = self.load_outbox()?.drafts.into_iter().find_map(|item| {
-            item.refused
-                .filter(|_| subjects.contains(&item.draft.subject))
-        });
-        refused.map_or(Ok(()), |code| Err(ReviewError::Refused(code)))
-    }
-
-    /// Sends what waits. Offline, it stays and the plan engine tries again.
-    async fn send_or_wait(&self) -> Result<(), ReviewError> {
-        match self.send().await {
-            Err(error) if error.offline() => {
-                self.due.guard().send_later();
-                (self.wake)();
-                Ok(())
-            }
-            other => other,
-        }
-    }
-
-    /// Deletions first: they go through for a suspended author too, and no
-    /// refused draft may hold them back.
-    async fn send(&self) -> Result<(), ReviewError> {
-        let _one = self.sending.lock().await;
-        if self.load_outbox()?.nothing_to_send() {
-            return Ok(());
-        }
+    /// Sends a change of the person's own reviews, which answers with all of
+    /// them.
+    async fn write(&self, path: &str, body: &Value) -> Result<Vec<RemoteRefusal>, ReviewError> {
         let pen = self.registered().await?.secret.pen()?;
-        let outbox = self.load_outbox()?;
-        for subject in &outbox.deletes {
-            let body = json!({ "subject": subject });
-            let answer = self
-                .client
-                .signed(&pen, Method::POST, "/v1/reviews/delete", Some(&body))
-                .await;
-            match answer {
-                Ok(mine) => self.remember(mine),
-                // Never sent, so nothing to take back.
-                Err(Failure::Refused { code, .. }) if code == "not-found" => {}
-                Err(failure) => return Err(failure.into()),
-            }
-            self.change_outbox(|outbox| outbox.deletes.retain(|waiting| waiting != subject))?;
-        }
-        let sent = outbox.sendable();
-        if sent.is_empty() {
-            return Ok(());
-        }
-        let body = json!({ "reviews": sent });
-        let answer = self
+        let mut mine: RemoteMine = self
             .client
-            .signed::<RemoteMine>(&pen, Method::POST, "/v1/reviews", Some(&body))
-            .await;
-        let mut mine = match answer {
-            Ok(mine) => mine,
-            Err(failure) => {
-                let error = ReviewError::from(failure);
-                // Only a request the service cannot read is the drafts' own
-                // fault; after any other failure they still wait.
-                if let ReviewError::Refused(code) = error {
-                    self.settle_sent(&sent, |_| Some(code))?;
-                }
-                return Err(error);
-            }
-        };
+            .signed(&pen, Method::POST, path, Some(body))
+            .await?;
         let refused = std::mem::take(&mut mine.refused);
-        self.settle_sent(&sent, |subject| {
-            let refusal = refused.iter().find(|item| item.subject == subject)?;
-            Some(error::refusal(&refusal.code))
-        })?;
         self.remember(mine);
-        Ok(())
-    }
-
-    /// Takes what was sent out of the outbox, or notes why it was refused. A
-    /// draft its author changed meanwhile still waits.
-    fn settle_sent(
-        &self,
-        sent: &[ReviewDraft],
-        refused: impl Fn(&str) -> Option<app_rules::error::ErrorCode>,
-    ) -> Result<(), ReviewError> {
-        self.change_outbox(|outbox| {
-            let drafts = std::mem::take(&mut outbox.drafts).into_iter();
-            outbox.drafts = drafts
-                .filter_map(|item| {
-                    if !sent.contains(&item.draft) {
-                        return Some(item);
-                    }
-                    let refused = refused(&item.draft.subject)?;
-                    Some(Waiting { refused: Some(refused), ..item })
-                })
-                .collect();
-        })
+        Ok(refused)
     }
 
     fn remember(&self, mine: RemoteMine) {
         self.state.guard().mine = Some(mine.reviews);
     }
 
-    /// What this person last wrote about a subject, sent or not.
-    fn own_draft(&self, subject: &str) -> Result<Option<ReviewDraft>, ReviewError> {
-        let outbox = self.load_outbox()?;
-        if outbox.deletes.iter().any(|deleted| deleted == subject) {
-            return Ok(None);
-        }
-        let waiting = outbox.drafts.into_iter().map(|item| item.draft);
-        let sent = self.state.guard().mine.clone().into_iter().flatten();
-        Ok(waiting
-            .chain(sent.map(|review| review.draft))
-            .find(|draft| draft.subject == subject))
+    /// What this person last wrote about a subject.
+    fn own_draft(&self, subject: &str) -> Option<ReviewDraft> {
+        let state = self.state.guard();
+        let mut own = state.mine.iter().flatten().map(|review| &review.draft);
+        own.find(|draft| draft.subject == subject).cloned()
     }
 
     fn reviewed_subjects(&self) -> Vec<String> {
-        let Ok(outbox) = self.load_outbox() else {
-            return Vec::new();
-        };
-        let sent = self.state.guard().mine.clone().into_iter().flatten();
-        sent.map(|review| review.draft.subject)
-            .filter(|subject| !outbox.deletes.contains(subject))
-            .chain(outbox.drafts.iter().map(|item| item.draft.subject.clone()))
-            .collect()
+        let state = self.state.guard();
+        let own = state.mine.iter().flatten();
+        own.map(|review| review.draft.subject.clone()).collect()
     }
 
     async fn mine(&self) -> Result<MyReviews, ReviewError> {
-        // A refused draft shows as refused below; it hides nothing else.
-        if let Err(error) = self.send_or_wait().await {
-            app_infra::diagnostics::report("course-reviews", &error);
-        }
-        let remote = self.fetch_mine().await;
-        let (mut suspended_until, mut suspension_code, mut warning) = (None, None, None);
-        let offline = match remote {
-            Ok(mut mine) => {
-                suspended_until = mine.suspended_until.take();
-                suspension_code = mine.suspension_code.take();
-                warning = mine.warning.take();
-                self.remember(mine);
-                false
-            }
-            Err(error) if error.offline() => true,
+        let mut mine = match self.fetch_mine().await {
+            Ok(mine) => mine,
             Err(ReviewError::Identity(IdentityError::NotEnrolled)) => {
                 return Ok(MyReviews {
                     needs_identity: true,
                     reviews: Vec::new(),
-                    suspended_until,
-                    suspension_code,
-                    warning,
-                    offline: false,
+                    suspended_until: None,
+                    suspension_code: None,
+                    warning: None,
                 })
             }
             Err(error) => return Err(error),
         };
-        let outbox = self.load_outbox()?;
-        let sent = self.state.guard().mine.clone().unwrap_or_default();
-        let sent = sent.into_iter().filter(|review| {
-            let subject = &review.draft.subject;
-            !outbox.deletes.contains(subject)
-                && !outbox
-                    .drafts
-                    .iter()
-                    .any(|item| item.draft.subject == *subject)
-        });
-        let waiting = outbox.drafts.iter().cloned().map(|item| MyReview {
-            draft: item.draft,
-            title: String::new(),
-            ai_tags: Vec::new(),
-            removed_tags: Vec::new(),
-            state: Some(match item.refused {
-                Some(_) => ReviewState::Refused,
-                None => ReviewState::Unsent,
-            }),
-            refused: item.refused,
-            reason: None,
-        });
+        let suspended_until = mine.suspended_until.take();
+        let suspension_code = mine.suspension_code.take();
+        let warning = mine.warning.take();
         let file = self.file();
-        let mut reviews: Vec<MyReview> = sent
-            .map(|review| MyReview {
+        let reviews = mine.reviews.iter().cloned().map(|review| {
+            Ok(MyReview {
+                title: self.title(&review.draft.subject, None, file.as_deref())?,
                 draft: review.draft,
-                title: String::new(),
                 ai_tags: review.ai_tags,
                 removed_tags: review.removed_tags,
                 state: review.state,
-                refused: None,
                 reason: review.reason,
             })
-            .chain(waiting)
-            .collect();
-        for review in &mut reviews {
-            review.title = self.title(&review.draft.subject, None, file.as_deref())?;
-        }
+        });
+        let reviews = reviews.collect::<Result<_, ReviewError>>()?;
+        self.remember(mine);
         Ok(MyReviews {
             needs_identity: false,
             reviews,
             suspended_until,
             suspension_code,
             warning,
-            offline,
         })
     }
 
@@ -881,7 +737,7 @@ impl CourseReviews {
         let index = self.store.subject_index()?;
         // Opened from the list, the class they took fills it in.
         let course = opened.or_else(|| taken_subject(&workspace, &school, &index, &subject));
-        let earlier = self.own_draft(&subject)?;
+        let earlier = self.own_draft(&subject);
         let class = course
             .as_ref()
             .map(|course| course.teachers.clone())
@@ -905,7 +761,7 @@ impl CourseReviews {
             } else {
                 class
             },
-            terms_accepted: self.load_outbox()?.terms_accepted,
+            terms_accepted: Kept::load(&self.folder)?.terms_accepted,
             subject,
         })
     }
@@ -920,8 +776,7 @@ impl CourseReviews {
         (self.wake)();
     }
 
-    /// The identity left this device: its waiting reviews and the files only
-    /// members have go.
+    /// The identity left this device, and the files only members have go too.
     pub(crate) fn forget_on_device(&self) -> Result<(), ReviewError> {
         let mut state = self.state.guard();
         *state = State {

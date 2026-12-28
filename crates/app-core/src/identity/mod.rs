@@ -319,8 +319,11 @@ impl IdentityService {
             return Ok(());
         }
         let looked = match self.load()? {
-            None => self.adopt().await.map(|_| ()),
-            Some(identity) => self.keep_copy(identity).await,
+            Some(identity) if matches!(identity.proof, Proof::Certified { .. }) => {
+                self.keep_copy(identity).await
+            }
+            // Another device of the person may have finished the sign-in.
+            _ => self.adopt().await.map(drop),
         };
         match looked {
             Ok(()) => *self.looked.guard() = Some(now),
@@ -412,8 +415,8 @@ impl IdentityService {
     /// certificate is asked for: the one there already, or a new one.
     async fn prepare(&self) -> Result<Identity, IdentityError> {
         let mut identity = match self.load()? {
-            Some(identity) => identity,
-            None => match self.adopt().await? {
+            Some(identity) if matches!(identity.proof, Proof::Certified { .. }) => identity,
+            _ => match self.adopt().await? {
                 Some(identity) => identity,
                 None => {
                     let secret = IdentitySecret::generate()?;
@@ -564,10 +567,10 @@ impl IdentityService {
             .await?)
     }
 
-    /// The account's row first, then the pen with all it wrote, then the copy at
+    /// The pen with all it wrote first, then the account's row, then the copy at
     /// the LMS and this device's. Each step may be done again, so after a
-    /// failure the person tries again; a closed pen always has a closed row, and
-    /// whoever finds one only lets go of it.
+    /// failure the person tries again. Whoever finds a closed pen only lets go
+    /// of it.
     async fn delete(&self) -> Result<IdentityAnswer, IdentityError> {
         let identity = self.held()?;
         // A pen the service never met could still come to it from another
@@ -577,6 +580,14 @@ impl IdentityService {
             Err(error) => return Err(error),
         }
         let nothing = json!({});
+        self.reviews
+            .signed::<serde_json::Value>(
+                &identity.secret.pen()?,
+                Method::POST,
+                "/v1/close",
+                Some(&nothing),
+            )
+            .await?;
         let left = self
             .identity
             .signed::<serde_json::Value>(
@@ -591,14 +602,6 @@ impl IdentityService {
             Ok(_) | Err(IdentityError::NotEnrolled) => {}
             Err(error) => return Err(error),
         }
-        self.reviews
-            .signed::<serde_json::Value>(
-                &identity.secret.pen()?,
-                Method::POST,
-                "/v1/close",
-                Some(&nothing),
-            )
-            .await?;
         let copy_left = self.let_go(&identity.secret).await?;
         Ok(IdentityAnswer::Deleted { copy_left })
     }

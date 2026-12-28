@@ -58,6 +58,7 @@ const post = async (path, body) => {
   });
   const result = await answer.json();
   if (!answer.ok) alert(result.error === "changed" ? "It changed meanwhile. Read it again." : `${path}: ${result.error}`);
+  if (result.suspendedUntil) alert(`The pen is already suspended until ${result.suspendedUntil}; that stays as it is.`);
   return result;
 };
 const decision = (node) => {
