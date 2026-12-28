@@ -127,7 +127,16 @@ function DialogSurface({
               if (!closeOnClickOutside) event.preventDefault();
             }}
             onOpenAutoFocus={(event) => {
-              if (!opened) event.preventDefault();
+              // Opened from a menu, whose focus trap is still closing, the
+              // form's autoFocus was taken back; its field is named here.
+              const field =
+                opened &&
+                event.currentTarget instanceof HTMLElement &&
+                event.currentTarget.querySelector<HTMLElement>(
+                  "[data-autofocus]",
+                );
+              if (field) field.focus();
+              if (!opened || field) event.preventDefault();
             }}
             onCloseAutoFocus={(event) => {
               // These controlled dialogs have no Radix Trigger to restore focus to.
@@ -377,6 +386,10 @@ export type ContextAction = {
   /** Actions of one section sit together under its name; a line parts
    * sections, named or not. */
   section?: string;
+  /** Destroys something: set apart from the others, in the danger colour. */
+  danger?: boolean;
+  /** Shown but not run, while what it acts on is still being read. */
+  disabled?: boolean;
   run: () => void;
 };
 /**
@@ -400,8 +413,11 @@ export function ContextMenu({
       <ContextMenuPrimitive.Portal container={layer}>
         <ContextMenuPrimitive.Content className="uiMenu">
           {actions.map((action, index) => {
+            const before = actions[index - 1];
             const opens =
-              index === 0 || actions[index - 1].section !== action.section;
+              !before ||
+              before.section !== action.section ||
+              Boolean(before.danger) !== Boolean(action.danger);
             const Icon = action.current ? Check : action.icon;
             return (
               <Fragment key={action.label}>
@@ -415,6 +431,8 @@ export function ContextMenu({
                 )}
                 <ContextMenuPrimitive.Item
                   className="uiMenuItem"
+                  data-danger={action.danger || undefined}
+                  disabled={action.disabled}
                   onSelect={action.run}
                 >
                   <span>

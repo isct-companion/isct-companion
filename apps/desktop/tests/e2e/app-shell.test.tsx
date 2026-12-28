@@ -115,6 +115,7 @@ const CAPABILITIES = {
 /** The finder page Core returns when nothing is stored, placed or searched. */
 const emptyFinder = (request: Record<string, unknown>): FinderPage => ({
   context: {
+    quarter: 3,
     recommended: {},
     departments: [],
   },
@@ -126,6 +127,8 @@ const emptyFinder = (request: Record<string, unknown>): FinderPage => ({
   total: 0,
   offset: 0,
   rows: [],
+  standings: [],
+  catalogYears: [2026, 2026, 2026, 2026],
   stored: 0,
   ineligible: 0,
   activeSlots: [],
@@ -133,9 +136,10 @@ const emptyFinder = (request: Record<string, unknown>): FinderPage => ({
   commitKey: null,
   pasteHandled: false,
   pasted: [],
+  opened: null,
   missingCodes: [],
-  otherQuarterCodes: [],
   ineligibleCodes: [],
+  levels: "all",
   catalogVersion: 0,
   contentRevision: "",
   reads: FINDER_READS,
@@ -1323,8 +1327,8 @@ describe("workspace column sizing", () => {
       return (
         <ResizableWorkspace
           id="test-columns"
-          firstCollapsible
-          onFirstCollapse={setCollapsed}
+          collapsible="first"
+          onCollapse={setCollapsed}
           enabled={enabled}
           firstSize="40%"
           firstMin="20%"

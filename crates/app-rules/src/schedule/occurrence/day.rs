@@ -1,11 +1,13 @@
 //! A day's agenda: the classes that take place, the published exams among
 //! them and the person's weekly events.
 use super::contracts::{Occurrence, OccurrenceKind};
+use super::courses::course_note;
 use super::events::personal_occurrences;
 use super::sessions::CourseSessions;
 use crate::error::RuleError;
 use crate::rooms::RoomText;
 use crate::schedule::agenda_layout::finalize_agenda;
+use crate::schedule::course_scope::PlanState;
 use crate::schedule::exams::ExamView;
 use crate::workspace::contracts::PersonalEvent;
 use crate::workspace::periods::canonical_clock;
@@ -17,6 +19,9 @@ use serde_json::Value;
 pub(crate) struct AgendaOptions {
     pub include_personal: bool,
     pub(crate) include_cancelled_courses: bool,
+    /// Drafts kept as candidates: the timetable draws them, but they are only
+    /// being weighed, so what is attended (Today, reminders) leaves them out.
+    pub(crate) include_candidates: bool,
 }
 
 #[cfg(test)]
@@ -25,6 +30,7 @@ impl Default for AgendaOptions {
         Self {
             include_personal: true,
             include_cancelled_courses: false,
+            include_candidates: true,
         }
     }
 }
@@ -35,18 +41,32 @@ impl CourseSessions<'_> {
     pub(crate) fn blocks_on(
         &self,
         date: &str,
-        include_cancelled: bool,
+        options: AgendaOptions,
     ) -> Result<Vec<Occurrence>, RuleError> {
         let mut blocks = self.resolved_on(date)?.blocks.clone();
         for block in &mut blocks {
             block.term_id = Some(self.term.clone());
-            block.planned = self.only_planned(block).then_some(true);
+            let state = self.only_planned(block).then(|| {
+                let id = block.course_id.as_deref().unwrap_or_default();
+                self.states.get(id).copied().unwrap_or_default()
+            });
+            // A class attended without registering is held all the same: it
+            // is drawn as one, with its own mark.
+            block.planned = state
+                .is_some_and(|state| state != PlanState::Attending)
+                .then_some(true);
+            block.candidate = (state == Some(PlanState::Candidate)).then_some(true);
+            block.attending = (state == Some(PlanState::Attending)).then_some(true);
+            block.note = self.note_of(block);
             if self.is_published_exam(&block.key) {
                 block.usual_room = self.usual_room_if_elsewhere(block);
             }
         }
-        if !include_cancelled {
+        if !options.include_cancelled_courses {
             blocks.retain(|block| block.cancelled != Some(true));
+        }
+        if !options.include_candidates {
+            blocks.retain(|block| block.candidate != Some(true));
         }
         Ok(blocks)
     }
@@ -62,6 +82,14 @@ impl CourseSessions<'_> {
     fn only_planned(&self, block: &Occurrence) -> bool {
         let course_id = block.course_id.as_deref();
         course_id.is_some_and(|id| !self.enrolled.contains(id))
+    }
+
+    fn note_of(&self, block: &Occurrence) -> Option<String> {
+        let id = block.course_id.as_deref()?;
+        self.courses
+            .iter()
+            .find(|course| course.meta.id == id)
+            .and_then(course_note)
     }
 
     /// The course's usual rooms when a linked exam that takes place meets
@@ -108,7 +136,7 @@ impl CourseSessions<'_> {
         date: &str,
         options: AgendaOptions,
     ) -> Result<Vec<Occurrence>, RuleError> {
-        let mut blocks = self.blocks_on(date, options.include_cancelled_courses)?;
+        let mut blocks = self.blocks_on(date, options)?;
         if options.include_personal {
             let events: Vec<_> = rows::all::<PersonalEvent>(self.workspace)
                 .filter(|event| event.term_id == self.term)
@@ -149,6 +177,7 @@ pub(super) fn published_block(exam: &ExamView) -> Option<Occurrence> {
         room: exam.room.clone(),
         room_label: exam.room_label.clone(),
         room_place: exam.room_place.clone(),
+        note: None,
         periods: exam.periods,
         start_time: start.clone(),
         end_time: end.clone(),
@@ -161,6 +190,8 @@ pub(super) fn published_block(exam: &ExamView) -> Option<Occurrence> {
         overridden: exam.edited.then_some(true),
         alternation: None,
         planned: None,
+        candidate: None,
+        attending: None,
         quiz: (exam.kind == "quiz").then_some(true),
         source_changed: exam.conflict.is_some().then_some(true),
         usual_room: None,

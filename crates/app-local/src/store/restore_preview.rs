@@ -3,6 +3,7 @@
 //! nothing (an assignment neither hidden nor pinned) is none.
 use super::*;
 use app_rules::rooms::Rooms;
+use app_rules::schedule::course_scope::PlanState;
 use app_rules::schedule::exams::recorded_exam;
 use app_rules::schedule::occurrence::{key_date, session_with, OccurrenceKind};
 use app_rules::text::locale::pick;
@@ -698,9 +699,15 @@ fn fields(table: &str, row: &Value) -> Fields {
             "id" | "source" | "sourceKey" | "courseId" | "kind" | "termId" | "offeringId"
             | "evidence" | "names" | "extraClasses" => continue,
             "color" => (Some(field("color")), color(value)),
-            "state" if value == "planned" => (None, Some(label("timetable.planned"))),
-            "state" => (None, Some(label("restorePreview.candidate"))),
-            "title" | "instructor" | "room" | "label" => {
+            "state" => {
+                let state = match PlanState::of(row) {
+                    PlanState::Planned => "timetable.planned",
+                    PlanState::Candidate => "restorePreview.candidate",
+                    PlanState::Attending => "restorePreview.attending",
+                };
+                (None, Some(label(state)))
+            }
+            "title" | "instructor" | "room" | "label" | "note" => {
                 (Some(field(key)), value.as_str().map(text))
             }
             // The person's rooms for a school course's classes, each named

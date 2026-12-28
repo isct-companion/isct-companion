@@ -59,7 +59,7 @@ use configuration::debug_assert_quiet;
 pub(crate) use configuration::{configuration, school_store};
 pub(crate) use dialogs::end_file_panels;
 use dialogs::{Dialog, Reply};
-use view_input::{ask_menu_first, key_equivalent, stay_out_while_hidden};
+use view_input::{ask_menu_first, key_equivalent, set_app_main_view, stay_out_while_hidden};
 
 use crate::school_browser_native::{Request, SiteHost};
 use app_core::{
@@ -1357,6 +1357,24 @@ pub(crate) struct DelegateHandle {
 // SAFETY: see the type's documentation; the shims are never messaged through
 // the handle, only kept alive and eventually released.
 unsafe impl Send for DelegateHandle {}
+
+/// Records the app's own main view and installs the `performKeyEquivalent:`
+/// hook at startup so Cmd+Z and Shift+Cmd+Z reach the page before the Edit
+/// menu.
+///
+/// # Safety
+/// `web_view` must be a live `WKWebView` (tauri's `PlatformWebview::inner()`),
+/// and this must run on the main thread (inside `Webview::with_webview`).
+pub(crate) unsafe fn install_main_view_keys(web_view: *mut c_void) {
+    if MainThreadMarker::new().is_none() {
+        return;
+    }
+    let Some(web_view) = (unsafe { (web_view as *const WKWebView).as_ref() }) else {
+        return;
+    };
+    set_app_main_view(web_view);
+    ask_menu_first(web_view);
+}
 
 /// Wraps a main view's WKWebView delegates in the shims.
 ///

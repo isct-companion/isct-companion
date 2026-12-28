@@ -156,6 +156,7 @@ fn notification_plan_with_tracked(
                     AgendaOptions {
                         include_personal: false,
                         include_cancelled_courses: false,
+                        include_candidates: false,
                     },
                 )? {
                     if block.cancelled == Some(true)

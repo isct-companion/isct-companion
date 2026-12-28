@@ -126,7 +126,7 @@ const core = installFakeCore({
     return undefined;             // fall through to null
   },
   apply: (intent, core) => {      // commit an accepted mutation
-    if (intent.kind === "addCatalogCourses") core.publish(next, "revision:2");
+    if (intent.kind === "editPlan") core.publish(next, "revision:2");
   },
 });
 core.calls                        // every command sent, in order

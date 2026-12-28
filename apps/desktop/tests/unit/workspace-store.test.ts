@@ -142,7 +142,12 @@ function coreHost(): CoreHost {
         const answer = mutationAnswers.shift();
         if (answer instanceof Error) throw answer;
         await answer;
-        return { changes: ["settings"], seq: ++seq };
+        return {
+          changes: ["settings"],
+          seq: ++seq,
+          planHistory: null,
+          planStep: null,
+        };
       },
     },
     intents,

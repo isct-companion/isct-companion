@@ -8,6 +8,7 @@ import {
   type Block,
   type BlockAction,
 } from "../../components/timetable/timetable";
+import { useCourseNote } from "../../components/timetable/CourseNoteEditor";
 import { agendaColumns } from "../../components/timetable/workspace";
 import {
   useScheduleQuery,
@@ -40,6 +41,7 @@ export function CalendarView({
   mark?: (block: Block, as: "exam" | "quiz" | "cancelled" | "class") => void;
 }) {
   const [roomOf, setRoomOf] = useState<Block>();
+  const { noteActions, noteEditor } = useCourseNote();
   // Personal items open their own editor, exactly as a click does; a session
   // Core gives a mark takes one. The marks are exclusive: choosing the checked
   // one again makes the session a plain class, and Core keeps no mark when
@@ -49,7 +51,7 @@ export function CalendarView({
     if (block.kind === "event")
       return [{ label: t("common.edit"), run: () => open(block) }];
     const state = block.mark;
-    if (!state) return [];
+    if (!state) return noteActions(block);
     const marks: BlockAction[] = (
       [
         ["exam", t("common.markAsExam")],
@@ -70,8 +72,9 @@ export function CalendarView({
             icon: MapPin,
             run: () => setRoomOf(block),
           },
+          ...noteActions(block),
         ]
-      : marks;
+      : [...marks, ...noteActions(block)];
   };
   // The today column and the now line come from one clock instant.
   const now = useClock();
@@ -163,6 +166,7 @@ export function CalendarView({
           </div>
         )}
       </Paper>
+      {noteEditor}
       {roomOf && (
         <ClassRoomEditor
           key={roomOf.key}

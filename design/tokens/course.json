@@ -48,6 +48,11 @@
         "$description": "Text on a fill: the course colour mixed into ink, on every platform"
       }
     },
+    "candidate": {
+      "$type": "number",
+      "$value": 0.7,
+      "$description": "Opacity of a planned class kept as a candidate, whose outline is dashed: the chosen plan reads first"
+    },
     "on-solid": {
       "$type": "color",
       "$value": "#ffffff",

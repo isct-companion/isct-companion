@@ -118,6 +118,8 @@ contract!(CourseOverrides {
     #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional))] pub title: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional))] pub instructor: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional))] pub color: Option<String>,
+    /// What the person wrote on the course for its timetable blocks (`SetTimetableNote`).
+    #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional))] pub note: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional))] pub lesson_log: Option<Vec<LessonMark>>,
     /// Class dates the person added (`AddClassDate`), `YYYY-MM-DD`.
     #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional))] pub extra_classes: Option<Vec<String>>,
@@ -224,7 +226,7 @@ contract!(PlanItem {
     #[cfg_attr(feature = "ts", ts(type = "`${number}-${Quarter}`"))] pub term_id: String,
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub offering_id: Option<String>,
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub course_id: Option<String>,
-    #[cfg_attr(feature = "ts", ts(type = "\"candidate\" | \"planned\""))] pub state: String,
+    #[cfg_attr(feature = "ts", ts(type = "\"planned\" | \"candidate\" | \"attending\""))] pub state: String,
 });
 contract!(CalendarException {
     #[serde(flatten)] #[cfg_attr(feature = "ts", ts(flatten))] pub meta: SyncMeta,
@@ -513,6 +515,7 @@ contract!(CourseOverride {
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub title: Option<String>,
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub instructor: Option<String>,
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub color: Option<String>,
+    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub note: Option<String>,
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub lesson_log: Option<Vec<LessonMark>>,
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub extra_classes: Option<Vec<String>>,
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub rooms: Option<Vec<MeetingRoomOverride>>,
@@ -586,6 +589,9 @@ contract!(Settings {
     /// What closing the desktop window does; absent reads as `ask`.
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional, type = "\"ask\" | \"quit\" | \"background\""))] pub close_window: Option<String>,
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub show_grades: Option<bool>,
+    /// The course levels the course finder lists: 100 to 300 (`lower`) or
+    /// 400 and up (`upper`); absent reads as both.
+    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional, type = "\"lower\" | \"upper\""))] pub finder_levels: Option<String>,
     /// Whether this device connects the campus VPN when something uses the
     /// campus network (desktop only); absent reads as off.
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub campus_vpn_on_demand: Option<bool>,

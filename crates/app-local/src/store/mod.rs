@@ -35,11 +35,11 @@ mod views;
 pub mod workspace_changes;
 mod workspace_write;
 #[cfg(any(test, feature = "test-support"))]
-use workspace_write::delete_user_record_in_transaction;
-use workspace_write::put_user_record_in_transaction;
+use workspace_write::delete_user_record_change;
+use workspace_write::put_user_record_change;
 #[cfg(feature = "agent")]
 pub use workspace_write::AgentWriteError;
-pub use workspace_write::WorkspaceWrite;
+pub use workspace_write::{RowChange, WorkspaceWrite};
 
 use app_rules::announcements::{next_boundary, DISMISSED};
 use app_rules::merge::local_edit;
@@ -454,7 +454,8 @@ impl DataStore {
         expected_rev: Option<u64>,
     ) -> Result<Value, DataError> {
         self.write(Some(source), |transaction| {
-            put_user_record_in_transaction(transaction, table, value, source.actor(), expected_rev)
+            put_user_record_change(transaction, table, value, source.actor(), expected_rev)
+                .map(|(stored, _)| stored)
         })
     }
 
@@ -473,7 +474,7 @@ impl DataStore {
     ) -> Result<bool, DataError> {
         let source = WorkspaceChangeSource::UserIntent;
         self.write(Some(source), |transaction| {
-            delete_user_record_in_transaction(transaction, table, id, source.actor(), expected_rev)
+            delete_user_record_change(transaction, table, id, source.actor(), expected_rev)
                 .map(|deleted| deleted.is_some())
         })
     }
@@ -596,11 +597,7 @@ impl DataStore {
     pub fn put_workspace_setting(&self, key: &str, value: Value) -> Result<(), DataError> {
         let source = WorkspaceChangeSource::UserIntent;
         self.write(Some(source), |transaction| {
-            WorkspaceWrite {
-                transaction,
-                actor: source.actor(),
-            }
-            .save_setting(key, &value)
+            WorkspaceWrite::new(transaction, source.actor()).save_setting(key, &value)
         })
     }
 

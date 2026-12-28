@@ -64,6 +64,10 @@ pub struct Occurrence {
     /// of this one block.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub room_place: Option<String>,
+    /// The person's note on the course (`SetTimetableNote`), shown under the
+    /// room; both courses' on a shared 演習・実験 block.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
     pub start_time: String,
     pub end_time: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -91,6 +95,14 @@ pub struct Occurrence {
     /// block's own quarter, so a range across quarters reads each correctly.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub planned: Option<bool>,
+    /// A planned class the person keeps as a candidate: drawn fainter, and
+    /// it makes no clash (`course_scope::PlanState::Candidate`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub candidate: Option<bool>,
+    /// A class the person attends without registering it: a real class, so
+    /// not `planned`, but it earns no credit (`PlanState::Attending`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attending: Option<bool>,
     /// An exam block the user marked as a quiz (小テスト) held in class.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub quiz: Option<bool>,

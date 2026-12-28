@@ -2,7 +2,7 @@
 //! record of the person fills into a fresh one.
 use crate::error::RuleError;
 use crate::school::departments::SyllabusDepartment;
-use crate::workspace::dates::parse_civil_date;
+use crate::workspace::dates::{parse_civil_date, QUARTERS};
 use crate::workspace::periods::{validate_teaching_periods, TeachingPeriod};
 use crate::workspace::records::{array, text_or_empty};
 use crate::workspace::study_profile::{
@@ -11,6 +11,27 @@ use crate::workspace::study_profile::{
 use chrono::{Datelike, NaiveDate};
 use serde_json::{json, Map, Value};
 use std::collections::HashSet;
+
+/// The year the person was admitted (`academicProfile.admissionYear`).
+pub(crate) fn admission_year(workspace: &Value) -> Option<i32> {
+    workspace
+        .pointer("/academicProfile/admissionYear")
+        .and_then(Value::as_i64)
+        .and_then(|year| i32::try_from(year).ok())
+}
+
+/// The four years of a degree from the person's admission.
+pub(crate) fn degree_years(workspace: &Value) -> Option<std::ops::RangeInclusive<i32>> {
+    admission_year(workspace).map(|admitted| admitted..=admitted + 3)
+}
+
+/// The department the person chose (`settings.departmentId`), if any.
+pub(crate) fn department_setting(workspace: &Value) -> Option<&str> {
+    workspace
+        .pointer("/settings/departmentId")
+        .and_then(Value::as_str)
+        .filter(|id| !id.is_empty())
+}
 
 pub(crate) fn validate_academic_profile(profile: &Value) -> Result<Value, RuleError> {
     let input = profile
@@ -93,7 +114,7 @@ pub(crate) fn validate_academic_profile(profile: &Value) -> Result<Value, RuleEr
                     index + 1
                 ))
             })?;
-        let values: Vec<_> = ["1Q", "2Q", "3Q", "4Q"]
+        let values: Vec<_> = QUARTERS
             .iter()
             .map(|q| starts.get(*q).and_then(Value::as_str))
             .collect();

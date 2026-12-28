@@ -7,6 +7,24 @@ import type { Assignment } from "./model";
 import type { MessageKey } from "../i18n";
 export { JST } from "./civil-date";
 
+/** A quarter as people read it: "2026-3Q" is "2026 3Q". */
+export const termLabel = (term: string) => term.replace("-", " ");
+
+/** The academic year of a quarter: 2026 for "2026-3Q". */
+export const termYear = (term: string) => Number(term.slice(0, 4));
+
+/** A quarter within its year: "3Q" for "2026-3Q". */
+export const termQuarter = (term: string) => term.slice(5);
+
+/** A state with the quarters it holds in: "Added · 2027 1Q / 2027 3Q". */
+export const withTerms = (label: string, terms: readonly string[]) =>
+  `${label} · ${terms.map(termLabel).join(" / ")}`;
+
+/** A credit count: whole, or to one place where a course over several
+ * quarters counts in halves or thirds of each. */
+export const creditCount = (value: number) =>
+  Number.isInteger(value) ? String(value) : value.toFixed(1);
+
 /** Credits in words, "2 credits (lecture 2)", instead of the syllabus code
  * "2-0-0 (2)" that reads as nothing to someone who never learned it. */
 export function creditText(

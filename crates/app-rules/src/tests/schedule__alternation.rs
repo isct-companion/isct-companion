@@ -73,6 +73,28 @@ fn published_sessions_show_only_the_chosen_group() {
 }
 
 #[test]
+fn a_course_planned_from_last_years_syllabus_ignores_that_years_dates() {
+    let mut data = workspace();
+    data["memberships"] = json!([]);
+    data["courses"][0]["source"] = json!({"provider":"kyomu"});
+    data["planItems"] = stored_rows(
+        "planItems",
+        json!([{"id":"p","termId":"2027-3Q","courseId":"ex","offeringId":"202600215"}]),
+    );
+    let next = json!([
+        {"id":"start","academicYear":2027,"quarter":"3Q","date":"2027-09-27","type":"quarter-start","teachingRanges":[{"start":"2027-10-01","end":"2027-11-24"}]},
+        {"id":"end","academicYear":2027,"quarter":"3Q","date":"2027-12-02","type":"quarter-end"}
+    ]);
+    let calendar = data["academicCalendar"].as_array_mut().unwrap();
+    calendar.extend(next.as_array().unwrap().iter().cloned());
+    // 2026's sessions leave the class weekly in 2027, not off every week.
+    let friday = &blocks(&data, "2027-3Q", "2027-10-15")[0];
+    assert!(!alternation(friday).scheduled);
+    let choices = class_group_choices(&data, "2026-10-15");
+    assert!(choices.iter().all(|choice| choice.next.is_none()));
+}
+
+#[test]
 fn exercise_and_lab_share_their_slot_without_a_schedule() {
     let mut data = workspace();
     data["classSchedules"] = json!([]);

@@ -188,6 +188,7 @@ pub fn course_classes(
             let options = AgendaOptions {
                 include_personal: false,
                 include_cancelled_courses: true,
+                include_candidates: true,
             };
             let cancelled_by_person = sessions.cancelled_by_person(&date)?;
             for block in sessions.agenda_on(&date, options)? {

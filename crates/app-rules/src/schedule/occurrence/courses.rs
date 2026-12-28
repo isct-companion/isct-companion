@@ -3,7 +3,7 @@
 use super::contracts::{Occurrence, OccurrenceKind};
 use super::times::meeting_clock;
 use crate::rooms::{RoomText, Rooms};
-use crate::schedule::course_scope::placements;
+use crate::schedule::course_scope::{placements, plan_states, PlanState};
 use crate::workspace::contracts::{Course, Meeting};
 use crate::workspace::periods::{teaching_periods, TeachingPeriod};
 use crate::workspace::rows;
@@ -61,6 +61,24 @@ pub fn scheduled_courses(workspace: &Value, term: &str) -> Vec<Course> {
         .collect()
 }
 
+/// The courses of `term`'s timetable that 教務Web registration takes: the
+/// registered ones and the chosen drafts. A draft kept as a candidate is only
+/// being weighed, and a class sat in on is held without registering.
+pub fn registration_courses(workspace: &Value, term: &str) -> Vec<Course> {
+    let states = plan_states(workspace, term);
+    scheduled_courses(workspace, term)
+        .into_iter()
+        .filter(|course| {
+            states
+                .get(course.meta.id.as_str())
+                .is_none_or(|state| *state == PlanState::Planned)
+        })
+        .collect()
+}
+/// The person's note on a course (`overrides.note`).
+pub(super) fn course_note(course: &Course) -> Option<String> {
+    course.overrides.as_ref()?.note.clone()
+}
 /// The block of `course` meeting on `date` as `meeting` says. None when the
 /// meeting's times cannot be read; `schedule_problems` reports that record.
 pub(super) fn meeting_occurrence(
@@ -98,6 +116,7 @@ pub(super) fn course_occurrence(
         room: room.raw,
         room_label: room.label,
         room_place: room.place,
+        note: None,
         start_time: start,
         end_time: end,
         end_date: None,
@@ -110,6 +129,8 @@ pub(super) fn course_occurrence(
         overridden: None,
         alternation: None,
         planned: None,
+        candidate: None,
+        attending: None,
         quiz: None,
         source_changed: None,
         usual_room: None,

@@ -342,14 +342,14 @@ fn concurrent_plan_add_converges_on_one_course_and_plan_item() {
         let barrier = barrier.clone();
         threads.push(std::thread::spawn(move || {
             barrier.wait();
-            service.call("plan_add", json!({"offeringId":"202634954"}))
+            service.call("plan_add", json!({"offeringId":"202634954","term":"2026-3Q"}))
         }));
     }
     let results = threads
         .into_iter()
         .map(|thread| thread.join().unwrap().unwrap())
         .collect::<Vec<_>>();
-    assert_eq!(results[0], results[1]);
+    assert_eq!(results[0]["planItemId"], results[1]["planItemId"]);
     assert_eq!(fixture.store.user_rows("manual_courses").unwrap().len(), 1);
     assert_eq!(fixture.store.user_rows("plan_items").unwrap().len(), 1);
 }
@@ -385,7 +385,7 @@ fn plan_add_places_a_multi_quarter_offering_in_each_of_its_quarters() {
         .unwrap();
     let service = fixture.service();
     let added = service
-        .call("plan_add", json!({"offeringId":"202612346"}))
+        .call("plan_add", json!({"offeringId":"202612346","term":"2026-4Q"}))
         .unwrap();
     assert_eq!(added["terms"], json!(["2026-3Q", "2026-4Q"]));
     let quarter_plan = |term: &str| {
@@ -399,6 +399,7 @@ fn plan_add_places_a_multi_quarter_offering_in_each_of_its_quarters() {
     };
     let other_quarter = quarter_plan("2026-4Q");
     let removed_id = quarter_plan("2026-3Q")["id"].clone();
+    assert_eq!(added["planItemId"], other_quarter["id"]);
     // Older versions could delete the offline description even while another
     // matching plan survived. The draft still has a course in both quarters.
     let description = fixture.store.user_rows("manual_courses").unwrap().remove(0);
@@ -425,11 +426,32 @@ fn plan_add_places_a_multi_quarter_offering_in_each_of_its_quarters() {
         .unwrap();
     assert_eq!(removed["courses"], json!([]));
     let again = service
-        .call("plan_add", json!({"offeringId":"202612346"}))
+        .call("plan_add", json!({"offeringId":"202612346","term":"2026-3Q"}))
         .unwrap();
     assert_eq!(again["courseId"], ids[0]);
-    assert_eq!(quarter_plan("2026-3Q")["id"], removed_id);
+    assert_eq!(again["planItemId"], removed_id);
     assert_eq!(quarter_plan("2026-4Q"), other_quarter);
+    // A year not published yet is planned from this one, as the finder does.
+    // Chosen in 2026, the course is not planned again in 2027; kept there as
+    // a candidate, it is.
+    let mark = |state| {
+        fixture.intent(crate::workspace::WorkspaceIntent::EditPlan {
+            edit: crate::workspace::PlanEdit::Mark {
+                course_id: ids[0].as_str().unwrap().to_owned(),
+                term_id: "2026-3Q".into(),
+                state,
+                sets_aside: None,
+            },
+        })
+    };
+    let next = json!({"offeringId":"202612346","term":"2027-3Q"});
+    mark(app_rules::schedule::course_scope::PlanState::Planned);
+    assert!(service.call("plan_add", next.clone()).is_err());
+    mark(app_rules::schedule::course_scope::PlanState::Candidate);
+    let next = service.call("plan_add", next).unwrap();
+    assert_eq!(next["terms"], json!(["2027-3Q", "2027-4Q"]));
+    let past = json!({"offeringId":"202612346","term":"2025-3Q"});
+    assert!(service.call("plan_add", past).is_err());
     let courses = service
         .call("courses", json!({"year":2026,"quarter":"3Q"}))
         .unwrap();
@@ -512,7 +534,7 @@ fn workspace_tools_create_once_report_submit_files_and_follow_the_root() {
     fixture.seed_offering();
     let service = fixture.service();
     let added = service
-        .call("plan_add", json!({"offeringId":"202634954"}))
+        .call("plan_add", json!({"offeringId":"202634954","term":"2026-3Q"}))
         .unwrap();
     let assignment = json!({
         "id":"lms-assign:1", "kind":"assignment", "rev":1,
@@ -601,7 +623,7 @@ fn seed_personal_schedule(fixture: &Fixture) {
     fixture.seed_calendar();
     let planned = fixture
         .service()
-        .call("plan_add", json!({"offeringId":"202634954"}))
+        .call("plan_add", json!({"offeringId":"202634954","term":"2026-3Q"}))
         .unwrap();
     let course_id = planned["courseId"].as_str().unwrap();
     let key = |date: &str| format!("{course_id}-weekly-0850-1030-{date}");
@@ -769,14 +791,18 @@ const NOT_TOOLS: &[(&str, &[&str])] = &[
             "query.course-detail",
             "query.lecture-list",
             "query.scheduled-courses",
+            // The 教務Web guide's queue: the courses tool names each kind.
+            "query.registration-courses",
             "query.workspace-overview",
             // course_content, search_catalog
             "query.class-days",
             "query.course-search",
             "courses.search",
+            "courses.required",
+            "courses.year-plan",
+            "courses.year-choices",
             // plan_*, weekly_event_*, record_lesson
-            "commit.add-catalog-courses",
-            "commit.remove-catalog-plans",
+            "commit.edit-plan",
             "commit.save-event",
             "commit.delete-event",
             "commit.set-lesson-marks",
@@ -998,7 +1024,7 @@ fn notes_are_written_to_the_lesson_they_were_read_from() {
     fixture.seed_offering();
     let service = fixture.service();
     let course = service
-        .call("plan_add", json!({"offeringId":"202634954"}))
+        .call("plan_add", json!({"offeringId":"202634954","term":"2026-3Q"}))
         .unwrap()["courseId"]
         .clone();
     let runtime = tokio::runtime::Runtime::new().unwrap();
@@ -1057,7 +1083,7 @@ fn a_course_file_opens_from_its_folder_or_says_why_not() {
     fixture.seed_offering();
     let service = fixture.service();
     let course = service
-        .call("plan_add", json!({"offeringId":"202634954"}))
+        .call("plan_add", json!({"offeringId":"202634954","term":"2026-3Q"}))
         .unwrap()["courseId"]
         .as_str()
         .unwrap()

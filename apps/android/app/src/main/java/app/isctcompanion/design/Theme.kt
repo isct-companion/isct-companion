@@ -120,6 +120,7 @@ object Theme {
 
     /** An exam block's deeper fill; it takes no ring (a ring means now). */
     val tintExam = IsctTokens.courseTintExam.toFloat()
+    val candidate = IsctTokens.courseCandidate.toFloat()
 
     /** Text on a fill: the course colour mixed into ink. */
     val tintInk = IsctTokens.courseTintInk.toFloat()

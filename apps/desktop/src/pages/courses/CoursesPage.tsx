@@ -1,10 +1,21 @@
 import { primaryModifierName } from "../../lib/shortcuts";
 import { nativeOs } from "../../platform/desktop-bridge";
 import { TitleRow } from "../../components/TitleRow";
-import { ResizableWorkspace } from "../../components/ResizableWorkspace";
+import {
+  ResizableWorkspace,
+  WorkspaceSidebarToggle,
+} from "../../components/ResizableWorkspace";
+import { usePanelRef } from "react-resizable-panels";
 import { t } from "../../i18n";
-import { useRef, useLayoutEffect, type ReactNode } from "react";
-import { Badge, Button, Paper, Tag } from "../../components/ui";
+import { useLayoutEffect, useState, type ReactNode } from "react";
+import { PlannerSides, useSideKeys } from "./sides";
+import { Badge, Button, Paper, Tag, Tooltip } from "../../components/ui";
+import {
+  CalendarPlus,
+  ClipboardCheck,
+  ListChecks,
+  RefreshCw,
+} from "lucide-react";
 import {
   useLocalStorage,
   useDebounceCallback,
@@ -14,15 +25,19 @@ import {
 import {
   WeekTimetable,
   type Block,
+  type BlockAction,
 } from "../../components/timetable/timetable";
 
 import type { PersonalEvent, TermId, Workspace } from "../../lib/model";
+import type { YearPlan } from "../../generated/persistence";
 import type { EventSlot } from "../../store/course-editors";
 
+import { useCourseNote } from "../../components/timetable/CourseNoteEditor";
 import { planningColumns } from "../../components/timetable/workspace";
 import { tokyoDate } from "../../lib/civil-date";
-import { UiButton } from "../../components/ui";
+import { cx, UiButton } from "../../components/ui";
 import { YearQuarterPicker } from "./YearQuarterPicker";
+import { BarButton, BarLabel } from "./TimetableBar";
 import { TimetableExportButton } from "./TimetableExportButton";
 import { SyncRing, progressLabel } from "../../components/PullRing";
 import type { PageProgress } from "../../platform/sync";
@@ -35,6 +50,10 @@ import {
 import { useClock } from "../../platform/use-clock";
 import { confirmAction } from "../../components/confirm";
 import { withRecords } from "../../platform/records";
+import { termLabel } from "../../lib/academic";
+
+/** How long a quarter stays on screen before it is saved as the selected one. */
+const QUARTER_SAVE_DELAY = 700;
 
 /**
  * Timetable on the left, syllabus search on the right. Clicking a course opens
@@ -53,6 +72,10 @@ function CoursesBody({
   open,
   openEvent,
   addTerm,
+  addRequired,
+  courseActions,
+  history,
+  openClashes,
   side,
   panel,
   leftPanel,
@@ -65,6 +88,8 @@ function CoursesBody({
   register,
   academic,
   copyEvents,
+  trials,
+  notice,
 }: {
   data: Workspace;
   currentTerm: TermId;
@@ -84,6 +109,14 @@ function CoursesBody({
   /** Copies an earlier quarter's weekly events into this one; absent when read-only. */
   copyEvents?: (from: TermId, term: TermId) => Promise<unknown>;
   addTerm: () => void;
+  /** Opens the department's required courses to add. */
+  addRequired: () => void;
+  /** Undo and Redo over the plan's edits, shown while it can be edited. */
+  history?: ReactNode;
+  /** A course's own right-click entries, after its note's. */
+  courseActions?: (block: Block) => BlockAction[];
+  /** Shows the year's clashes over the search panel. */
+  openClashes: () => void;
   /** The syllabus search panel. */
   side?: ReactNode;
   /** Course details covering the search panel while open. */
@@ -104,13 +137,21 @@ function CoursesBody({
   register?: (term: TermId) => void;
   /** GPA / credits summary opened from the top toolbar. */
   academic?: ReactNode;
+  /** The year's trial drafts by course id, as Core checks them: each block
+   * of one is tagged, and marked when it needs changing. */
+  trials?: YearPlan["trials"];
+  /** A notice under the toolbar, about the plan as a whole. */
+  notice?: ReactNode;
 }) {
-  const lastQuarterClick = useRef(-Infinity);
+  // The quarter shows at once from its cached view; saving it as the
+  // selected quarter waits until the person stays on one. The save is a
+  // settings commit, which every view and the search read again, so saving
+  // each quarter passed through would redo that work on every click.
   const commitTerm = useDebounceCallback(
     useEventCallback((termId: TermId) => {
       void mutate({ kind: "selectTerm", termId }).catch(() => undefined);
     }),
-    100,
+    QUARTER_SAVE_DELAY,
   );
   useLayoutEffect(
     () => () => {
@@ -120,14 +161,27 @@ function CoursesBody({
   );
   const selectTerm = (termId: TermId) => {
     onSelectTerm(termId);
-    const now = performance.now();
-    const first = now - lastQuarterClick.current >= 100;
-    lastQuarterClick.current = now;
     commitTerm(termId);
-    // Flush the first click immediately; debounce the remaining burst.
-    if (first) commitTerm.flush();
   };
+  // The search panel folds away to give a narrow window's width to the
+  // grid. Whatever opens something in it (a course, the clashes, a slot's
+  // search) unfolds it first.
+  const finderPanel = usePanelRef();
+  const [finderFolded, setFinderFolded] = useState(false);
+  const unfolding =
+    <A extends unknown[]>(action: (...args: A) => void) =>
+    (...args: A) => {
+      if (finderPanel.current?.isCollapsed()) finderPanel.current.expand();
+      action(...args);
+    };
   const canEdit = !readOnly;
+  const intensiveLabel = (
+    <BarLabel
+      short={t("timetable.intensiveUnscheduledShort")}
+      text={t("timetable.intensiveUnscheduled")}
+    />
+  );
+  const { noteActions, noteEditor } = useCourseNote();
   const terms = overview?.allTerms ?? [currentTerm];
   const planningQuery = useScheduleQueries<[PlanningWeek]>(
     [{ kind: "planningWeek", term }],
@@ -152,7 +206,14 @@ function CoursesBody({
   const allColumns = planningColumns(
     planning,
     term === currentTerm ? tokyoDate(new Date(now)) : undefined,
-  );
+  ).map((day) => ({
+    ...day,
+    blocks: day.blocks.map((block) => {
+      const trial =
+        block.kind === "course" && trials?.[block.courseId ?? block.id];
+      return trial ? { ...block, trial } : block;
+    }),
+  }));
   // Five days still show a weekend day the quarter meets on (Core's
   // `weekLength`).
   const columns =
@@ -160,9 +221,15 @@ function CoursesBody({
       ? allColumns
       : allColumns.slice(0, planning?.weekLength ?? 5);
   const removable =
-    !courseCount && !events.length && (data.terms ?? []).includes(term);
+    !courseCount &&
+    !events.length &&
+    overview.term === term &&
+    overview.ownTerm;
+  // The arrow keys move across the timetable side and the search side.
+  const sides = useSideKeys(finderPanel);
+  const openCourse = unfolding(open);
   const select = (block: Block) => {
-    if (block.kind === "course") open(block.id);
+    if (block.kind === "course") openCourse(block.id);
     else {
       const event = data.events.find((e) => e.id === block.id);
       if (event) openEvent(event, event.termId);
@@ -175,43 +242,77 @@ function CoursesBody({
           {t("common.timetable")}
         </h1>
       </TitleRow>
-      {/* The page's tools: the quarter shown, its credits, refreshing and
-          exporting it, and what to add to it. The title row only names it. */}
+      {/* The page's tools: the quarter shown with its credits and what to
+          look at, then refreshing and exporting it and what to add to it.
+          The title row only names it. */}
       <div className="timetableBar">
-        <YearQuarterPicker
-          terms={terms}
-          selected={term}
-          current={currentTerm}
-          onSelect={selectTerm}
-          onAdd={canEdit ? addTerm : undefined}
-        />
+        <div className="timetableBarRow">
+          <YearQuarterPicker
+            terms={terms}
+            selected={term}
+            current={currentTerm}
+            onSelect={selectTerm}
+            onAdd={canEdit ? addTerm : undefined}
+          />
+          <div className="timetableBarEnd">
+            {conflictCount > 0 && (
+              <Tag
+                component="button"
+                tone="danger"
+                className="conflictBadge"
+                title={t("courses.clashGroups.open")}
+                onClick={unfolding(openClashes)}
+              >
+                {t("courses.conflictsCount", { count: conflictCount })}
+              </Tag>
+            )}
+            {academic}
+          </div>
+        </div>
         <div className="timetableBarEnd">
           {refreshSchedule && (
-            <Button
-              size="xs"
-              variant="default"
-              disabled={pullProgress !== null}
-              leftSection={
-                pullProgress !== null ? (
-                  <SyncRing progress={pullProgress} />
-                ) : undefined
-              }
-              onClick={refreshSchedule}
-              title={t("courses.refreshTimetable")}
-            >
-              {pullProgress !== null
-                ? progressLabel(pullProgress)
-                : t("courses.refreshTimetable")}
-            </Button>
+            <Tooltip label={t("courses.refreshTimetable")}>
+              <Button
+                size="xs"
+                variant="default"
+                className="foldEarly"
+                disabled={pullProgress !== null}
+                aria-label={t("courses.refreshTimetable")}
+                leftSection={
+                  pullProgress !== null ? (
+                    <SyncRing progress={pullProgress} />
+                  ) : undefined
+                }
+                onClick={refreshSchedule}
+              >
+                {pullProgress !== null ? (
+                  <span className="barFull">{progressLabel(pullProgress)}</span>
+                ) : (
+                  <BarLabel
+                    icon={RefreshCw}
+                    text={t("courses.refreshTimetable")}
+                  />
+                )}
+              </Button>
+            </Tooltip>
+          )}
+          {canEdit && history}
+          {canEdit && (
+            <BarButton
+              icon={ListChecks}
+              label={t("courses.required.open")}
+              fold="foldLate"
+              onClick={addRequired}
+            />
           )}
           {register && canEdit && (
-            <UiButton
-              className="button"
+            <BarButton
+              icon={ClipboardCheck}
+              label={t("courses.register")}
+              hint={t("courses.openWebRegistrationWithThis")}
+              fold="foldLate"
               onClick={() => register(term)}
-              title={t("courses.openWebRegistrationWithThis")}
-            >
-              {t("courses.register")}
-            </UiButton>
+            />
           )}
           {readOnly && (
             <Badge
@@ -222,33 +323,17 @@ function CoursesBody({
               {t("courses.readOnly")}
             </Badge>
           )}
-          {conflictCount > 0 && (
-            <Tag
-              component="button"
-              tone="danger"
-              className="conflictBadge"
-              title={t("courses.showTheFirstConflict")}
-              onClick={() => {
-                const first = planning?.conflicts?.[0];
-                if (first) open(first.courseId);
-              }}
-            >
-              {t("courses.conflictsCount", { count: conflictCount })}
-            </Tag>
-          )}
-
           <TimetableExportButton
             term={term}
             available={overview.term === term && overview.range !== null}
           />
-          {academic}
           {removable && canEdit && (
             <UiButton
               className="button danger"
               onClick={async () => {
                 const confirmed = await confirmAction(
                   t("courses.removeEmptyQuarterConfirm", {
-                    term: term.replace("-", " "),
+                    term: termLabel(term),
                   }),
                   t("common.remove"),
                 );
@@ -271,63 +356,78 @@ function CoursesBody({
             >
               {t("courses.copyCountWeeklyEventsFrom", {
                 count: planning.carryOver.count,
-                term: planning.carryOver.termId.replace("-", " "),
+                term: termLabel(planning.carryOver.termId),
               })}
             </Button>
           )}
           {canEdit && (
-            <UiButton
-              className="button"
+            <BarButton
+              icon={CalendarPlus}
+              label={t("courses.weeklyEvent")}
+              fold="foldEarly"
               onClick={() => openEvent(undefined, term)}
-            >
-              {t("courses.weeklyEvent")}
-            </UiButton>
+            />
           )}
+          <WorkspaceSidebarToggle
+            panel={finderPanel}
+            collapsed={finderFolded}
+            controls="planner-finder"
+            side="second"
+            label={t("courses.toggleFinder")}
+          />
         </div>
       </div>
-      <div className="coursesBody">
+      {notice}
+      <div className="coursesBody" data-sidebar-collapsed={finderFolded}>
         <ResizableWorkspace
           id="planner"
           enabled
           secondSize={320}
-          firstMin="40%"
+          firstMin="50%"
           secondMin={240}
-          secondMax="55%"
+          secondMax="50%"
+          collapsible="second"
+          panelRef={finderPanel}
+          onCollapse={setFinderFolded}
         >
-          <div className="coursesLeft">
+          <div className="coursesLeft" {...sides.left}>
             <Paper component="section" className="ttCard">
               {
                 <div className="intensiveLane">
                   {canEdit && onIntensive ? (
                     <UiButton
                       type="button"
-                      className={`intensiveToggle${intensiveActive ? " active" : ""}`}
+                      className={cx(
+                        "intensiveToggle foldLate",
+                        intensiveActive && "active",
+                      )}
                       aria-pressed={Boolean(intensiveActive)}
                       title={`${t("courses.findIntensiveCourses")} · ${t(
                         "timetable.slotAppendHint",
                         { modifier: primaryModifierName(nativeOs()) },
                       )}`}
-                      onClick={(event) =>
-                        onIntensive(event.metaKey || event.ctrlKey)
-                      }
+                      onClick={unfolding((event: React.MouseEvent) =>
+                        onIntensive(event.metaKey || event.ctrlKey),
+                      )}
                     >
-                      {t("timetable.intensiveUnscheduled")}
+                      {intensiveLabel}
                     </UiButton>
                   ) : (
-                    <b>{t("timetable.intensiveUnscheduled")}</b>
+                    <b className="foldLate">{intensiveLabel}</b>
                   )}
                   <div>
                     {unscheduled.map((course) => (
-                      <UiButton
-                        key={course.id}
-                        type="button"
-                        style={
-                          { "--course": course.color } as React.CSSProperties
-                        }
-                        onClick={() => open(course.id)}
-                      >
-                        {course.title}
-                      </UiButton>
+                      <Tooltip key={course.id} label={course.title}>
+                        <UiButton
+                          type="button"
+                          style={
+                            { "--course": course.color } as React.CSSProperties
+                          }
+                          onClick={() => openCourse(course.id)}
+                        >
+                          <span>{course.title}</span>
+                        </UiButton>
+                      </Tooltip>
                     ))}
                     {!unscheduled.length && <small>{t("courses.none")}</small>}
                   </div>
@@ -351,7 +451,7 @@ function CoursesBody({
                 axis={planning?.axis}
                 onSelect={select}
                 now={now}
-                onSlot={canEdit ? onSlot : undefined}
+                onSlot={canEdit && onSlot ? unfolding(onSlot) : undefined}
                 onAddEvent={
                   canEdit
                     ? (day, periods) =>
@@ -359,18 +459,40 @@ function CoursesBody({
                     : undefined
                 }
                 activeSlots={activeSlots}
+                actionsFor={
+                  canEdit
+                    ? (block) => [
+                        ...noteActions(block),
+                        ...(courseActions?.(block) ?? []),
+                      ]
+                    : undefined
+                }
               />
             </Paper>
-            {leftPanel && <div className="coursesSidePanel">{leftPanel}</div>}
+            {leftPanel && (
+              <div className="coursesSidePanel" tabIndex={-1}>
+                {leftPanel}
+              </div>
+            )}
           </div>
-          <div className="coursesSide">
+          <div
+            className="coursesSide"
+            id="planner-finder"
+            inert={finderFolded}
+            {...sides.right}
+          >
             <div className="coursesInspector">
-              {side}
-              {panel && <div className="coursesSidePanel">{panel}</div>}
+              <PlannerSides value={sides.context}>{side}</PlannerSides>
+              {panel && (
+                <div className="coursesSidePanel" tabIndex={-1}>
+                  {panel}
+                </div>
+              )}
             </div>
           </div>
         </ResizableWorkspace>
       </div>
+      {noteEditor}
     </div>
   );
 }

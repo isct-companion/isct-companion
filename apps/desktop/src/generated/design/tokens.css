@@ -36,6 +36,7 @@
   --course-tint-soft: 10%; /** Emphasis on a row: the current or next class */
   --course-tint-exam: 34%; /** An exam block: a deeper fill than a class, never ringed (a ring means the class in progress); its solid tag sits before the title */
   --course-tint-ink: 40%; /** Text on a fill: the course colour mixed into ink, on every platform */
+  --course-candidate: 0.7; /** Opacity of a planned class kept as a candidate, whose outline is dashed: the chosen plan reads first */
   --course-on-solid: #ffffff; /** Text on the solid course colour (an exam tag); the palette is mid-tone in both themes */
   --radius-course-marker: 3px; /** Corner radius of the 10-unit square that marks a course in a list, and of its loading placeholder. */
   --radius-chip: 6px; /** Chips and tags */

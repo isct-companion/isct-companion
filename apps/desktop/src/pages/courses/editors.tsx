@@ -39,6 +39,7 @@ import {
   SegmentedControl,
   Text,
 } from "../../components/ui";
+import { termLabel } from "../../lib/academic";
 
 const palette = COURSE_PALETTE;
 
@@ -51,7 +52,7 @@ type MeetingRow = {
   room: string;
 };
 
-export type CourseDraft = {
+type CourseDraft = {
   title: string;
   code: string;
   instructor: string;
@@ -266,7 +267,7 @@ export function CourseEditor({
   return (
     <EditorDrawer
       title={t(course ? "courses.editCourse" : "courses.newCourse")}
-      subtitle={term.replace("-", " ")}
+      subtitle={termLabel(term)}
       width={560}
       busy={submission.busy}
       onClose={onClose}
@@ -524,7 +525,7 @@ export function CourseEditor({
   );
 }
 
-export type EventDraft = Pick<
+type EventDraft = Pick<
   PersonalEvent,
   "title" | "room" | "days" | "startTime" | "endTime" | "color"
 >;
@@ -593,7 +594,7 @@ export function EventEditor({
   return (
     <EditorDrawer
       title={t(event ? "courses.editWeeklyEvent" : "courses.newWeeklyEvent")}
-      subtitle={term.replace("-", " ")}
+      subtitle={termLabel(term)}
       width={440}
       busy={submission.busy}
       onClose={onClose}
@@ -760,7 +761,7 @@ export function TermDialog({
             {t("common.cancel")}
           </UiButton>
           <UiButton type="submit" className="button primary" disabled={taken}>
-            {t("courses.addTerm", { term: term.replace("-", " ") })}
+            {t("courses.addTerm", { term: termLabel(term) })}
           </UiButton>
         </div>
       </form>

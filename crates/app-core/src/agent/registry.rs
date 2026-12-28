@@ -144,6 +144,10 @@ const CHANGES: &[Change] = &[
         "`key` is an occurrence's in `schedule`; one class or every week of it, as `scope` says.",
     ),
     replace(
+        "set-timetable-note",
+        "`courseId` is a course's `id` in `courses`; every class of it shows the note in `schedule`.",
+    ),
+    replace(
         "edit-exam",
         "`examKey` is an exam's `key` in `exams`. Send every field that should differ from the published one.",
     ),

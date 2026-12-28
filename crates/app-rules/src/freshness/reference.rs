@@ -3,6 +3,7 @@
 //! follows, and from which index.
 use crate::freshness::{Dataset, Key, KeyState};
 use crate::rooms;
+use crate::workspace::academic_profile::admission_year;
 use serde_json::{json, Value};
 
 /// The campus map's file format, and its key's segment.
@@ -205,11 +206,7 @@ pub fn reference_key(kind: &str, scope: FileScope) -> Key {
 /// being viewed for everything else.
 pub(crate) fn subscription_year(workspace: &Value, kind: &str) -> Option<i32> {
     if kind == "departments" {
-        return workspace
-            .pointer("/academicProfile/admissionYear")
-            .and_then(Value::as_i64)
-            .and_then(|year| i32::try_from(year).ok())
-            .filter(|year| *year > 0);
+        return admission_year(workspace).filter(|year| *year > 0);
     }
     academic_year(workspace)
 }

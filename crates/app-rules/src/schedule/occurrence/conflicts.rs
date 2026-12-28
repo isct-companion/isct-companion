@@ -4,18 +4,23 @@ use crate::error::RuleError;
 use crate::schedule::alternation;
 use crate::workspace::dates::add_days;
 
-/// Marks every two blocks which overlap as a conflict, and names the other
-/// one on each. A cancelled block clashes with nothing.
+/// Whether two blocks clash: they share time, and neither is cancelled or a
+/// candidate, nor are they the 演習 and 実験 of one class that meet in
+/// turns. The timetable marks by it and the year's clash list groups by it.
+pub(crate) fn clash(a: &Occurrence, b: &Occurrence) -> Result<bool, RuleError> {
+    let out = |block: &Occurrence| block.cancelled == Some(true) || block.candidate == Some(true);
+    if out(a) || out(b) || alternation::alternate(a, b) {
+        return Ok(false);
+    }
+    overlap(a, b)
+}
+
+/// Marks every two blocks which clash as a conflict, and names the other
+/// one on each.
 pub(crate) fn mark_conflicts(blocks: &mut [Occurrence]) -> Result<(), RuleError> {
     for i in 0..blocks.len() {
         for j in i + 1..blocks.len() {
-            if blocks[i].cancelled == Some(true)
-                || blocks[j].cancelled == Some(true)
-                || alternation::alternate(&blocks[i], &blocks[j])
-            {
-                continue;
-            }
-            if overlap(&blocks[i], &blocks[j])? {
+            if clash(&blocks[i], &blocks[j])? {
                 blocks[i].conflict = Some(true);
                 blocks[j].conflict = Some(true);
                 // Name the other block so a red block says what it clashes with.

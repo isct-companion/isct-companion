@@ -1,7 +1,9 @@
 use super::*;
+use app_rules::finder::{catalog_years, CatalogCounts, CatalogYears};
 use app_rules::freshness::{Key, KeyState};
 use app_rules::school::subjects::SubjectIndex;
 use app_rules::workspace::contracts::Offering;
+use app_rules::workspace::dates::quarter_index;
 use app_rules::workspace::records::string_field;
 
 impl DataStore {
@@ -40,15 +42,7 @@ impl DataStore {
     pub fn subject_index(&self) -> Result<SubjectIndex, DataError> {
         let mut connection = self.open()?;
         let snapshot = connection.transaction()?;
-        let mut statement = snapshot.prepare("SELECT id, merged_into FROM subjects")?;
-        let merged = statement
-            .query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?)))?
-            .collect::<Result<Vec<_>, _>>()?;
-        let mut statement = snapshot.prepare("SELECT code, subject_id FROM subject_codes")?;
-        let codes = statement
-            .query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))?
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(SubjectIndex::new(merged, codes))
+        subject_index_in(&snapshot)
     }
 
     /// The latest commit to the subject registry, for caches built from it.
@@ -279,6 +273,11 @@ impl DataStore {
         rows
     }
 
+    /// The year whose stored syllabus each quarter of `year` is planned from.
+    pub fn catalog_years(&self, year: u16) -> Result<CatalogYears, DataError> {
+        catalog_years_in(&*self.open()?, year)
+    }
+
     #[cfg(test)]
     pub(crate) fn catalog_offering(&self, id: &str) -> Result<Option<Value>, DataError> {
         let connection = self.open()?;
@@ -305,6 +304,49 @@ fn catalog_list(connection: &Connection) -> Result<Vec<Value>, DataError> {
         })
         .collect();
     rows
+}
+
+/// How far back a quarter may borrow: the year before, or the one before that
+/// while a year two ahead is planned.
+const BORROWED_YEARS: u16 = 2;
+
+/// `DataStore::subject_index`, read through `connection`.
+pub(super) fn subject_index_in(connection: &Connection) -> Result<SubjectIndex, DataError> {
+    let mut statement = connection.prepare("SELECT id, merged_into FROM subjects")?;
+    let merged = statement
+        .query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?)))?
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut statement = connection.prepare("SELECT code, subject_id FROM subject_codes")?;
+    let codes = statement
+        .query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(SubjectIndex::new(merged, codes))
+}
+
+pub(super) fn catalog_years_in(
+    connection: &Connection,
+    year: u16,
+) -> Result<CatalogYears, DataError> {
+    let mut statement = connection.prepare_cached(
+        "SELECT o.year, q.value, COUNT(*)
+         FROM offerings o, json_each(o.value,'$.quarters') q
+         WHERE o.year BETWEEN ?1 AND ?2 AND o.deleted_at IS NULL AND o.missing_since IS NULL
+           AND EXISTS (SELECT 1 FROM json_each(o.value,'$.schedule') s
+                       WHERE json_extract(s.value,'$.kind')<>'tba')
+         GROUP BY o.year, q.value",
+    )?;
+    let rows = statement
+        .query_map([year.saturating_sub(BORROWED_YEARS), year], |row| {
+            Ok((row.get(0)?, row.get::<_, String>(1)?, row.get(2)?))
+        })?
+        .collect::<Result<Vec<(u16, _, u16)>, _>>()?;
+    let mut counts = CatalogCounts::new();
+    for (own, quarter, timed) in rows {
+        if let Some(index) = quarter_index(&quarter) {
+            counts.entry(own).or_default()[index] = timed;
+        }
+    }
+    Ok(catalog_years(year, &counts))
 }
 
 pub(super) fn catalog_offering_in(

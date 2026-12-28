@@ -440,8 +440,12 @@ pub fn run() {
             commands::cloud::delete_credential_backup,
             commands::read_models::schedule_query,
             commands::read_models::finder_query,
+            commands::read_models::required_courses,
+            commands::read_models::year_plan,
+            commands::read_models::year_choices,
             commands::read_models::prepare_finder,
             commands::workspace::commit,
+            commands::workspace::plan_history,
             commands::workspace::run_scheduled_task,
             commands::reset::reset,
             commands::reset::reset_preview,
@@ -592,6 +596,14 @@ pub fn run() {
                 #[cfg(target_os = "macos")]
                 if let Some(main) = app.get_window("main") {
                     traffic_lights_macos::place(&main);
+                }
+                #[cfg(target_os = "macos")]
+                if let Some(main) = app.get_webview("main") {
+                    let _ = main.with_webview(|platform| {
+                        // SAFETY: `inner()` is the main view's live WKWebView, and
+                        // `with_webview` invokes this closure on the main thread.
+                        unsafe { school_webkit::install_main_view_keys(platform.inner()) };
+                    });
                 }
             }
             // After the main window exists: the initial focus fact and event

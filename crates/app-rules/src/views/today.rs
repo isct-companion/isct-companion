@@ -10,7 +10,7 @@ use crate::error::RuleError;
 use crate::schedule::calendar::{quarter_range, teaching_week};
 use crate::schedule::course_scope::has_courses;
 use crate::schedule::exams::{today_exams, ExamView};
-use crate::schedule::occurrence::Occurrence;
+use crate::schedule::occurrence::{AgendaOptions, Occurrence};
 use crate::schedule::reminders::reminder_term;
 use crate::schedule::school_reads::SchoolReads;
 use crate::schedule::tasks::{
@@ -433,7 +433,18 @@ pub(crate) fn today_agenda_between(
     from: &str,
     to: &str,
 ) -> Result<Vec<DatedAgenda>, RuleError> {
-    calendar_between_with_options(workspace, school, from, to, true, false)
+    // A candidate is only being weighed: Today shows what is attended.
+    calendar_between_with_options(
+        workspace,
+        school,
+        from,
+        to,
+        AgendaOptions {
+            include_personal: true,
+            include_cancelled_courses: false,
+            include_candidates: false,
+        },
+    )
 }
 
 pub(crate) fn today_view(

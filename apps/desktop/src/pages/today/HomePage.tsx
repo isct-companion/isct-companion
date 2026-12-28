@@ -112,9 +112,9 @@ export function HomePage({
         id="home"
         enabled
         firstSize={360}
-        firstCollapsible
-        firstPanelRef={todayPanel}
-        onFirstCollapse={setTodayFolded}
+        collapsible="first"
+        panelRef={todayPanel}
+        onCollapse={setTodayFolded}
         firstMin={240}
         firstMax="50%"
         secondMin="45%"

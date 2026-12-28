@@ -36,6 +36,7 @@ import { withRecords } from "../../platform/records";
 import { LectureAssignments } from "./LectureAssignments";
 import { LectureExamList, LectureExamDetails } from "./LectureExams";
 import type { LectureMeeting } from "../../generated/persistence";
+import { termLabel } from "../../lib/academic";
 
 function meetingLabel(
   meeting: LectureMeeting,
@@ -276,9 +277,9 @@ function LectureDeskBody({
         id="lectures"
         enabled
         firstSize={220}
-        firstCollapsible
-        firstPanelRef={sidebar}
-        onFirstCollapse={setCollapsed}
+        collapsible="first"
+        panelRef={sidebar}
+        onCollapse={setCollapsed}
         firstMin={210}
         firstMax="45%"
         secondMin="45%"
@@ -322,7 +323,7 @@ function LectureDeskBody({
                     .filter((item) => item.startsWith(`${year}-`))
                     .map((item) => ({
                       value: item,
-                      label: item.replace("-", " "),
+                      label: termLabel(item),
                     })),
                 }),
               ),

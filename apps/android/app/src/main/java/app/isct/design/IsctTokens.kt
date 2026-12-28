@@ -35,6 +35,7 @@ object IsctTokens {
   val colorSurface3 = Color(0xffeeeeea)
   val colorWarn = Color(0xff8a5a0b)
   val colorWarnSoft = Color(0xfffff3d6)
+  val courseCandidate = 0.7
   val courseOnSolid = Color(0xffffffff)
   val coursePalette1 = Color(0xff355ba7)
   val coursePalette2 = Color(0xff4f8a8b)

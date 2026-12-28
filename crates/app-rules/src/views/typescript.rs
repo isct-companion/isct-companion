@@ -147,6 +147,7 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         AcademicYearIndex::decl(cfg),
         CourseTimetableControl::decl(cfg),
         CoursePlacementActions::decl(cfg),
+        crate::schedule::course_scope::PlanState::decl(cfg),
         WorkspaceOverview::decl(cfg),
         exam_courses::ExamCourse::decl(cfg),
         ExamCourseList::decl(cfg),

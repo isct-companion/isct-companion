@@ -56,6 +56,7 @@ enum Theme {
     /// included; an exam's deeper fill; text on a fill.
     static let tintFill = IsctTokens.courseTintFill
     static let tintExam = IsctTokens.courseTintExam
+    static let candidate = IsctTokens.courseCandidate
     static let tintInk = IsctTokens.courseTintInk
 
     /// Motion lengths (design/tokens `motion`); springs of about these

@@ -43,6 +43,8 @@ const isPalette = (token) =>
   token.path[0] === "course" && token.path[1] === "palette";
 const isOnSolid = (token) =>
   token.path[0] === "course" && token.path[1] === "on-solid";
+const isCandidate = (token) =>
+  token.path[0] === "course" && token.path[1] === "candidate";
 
 StyleDictionary.registerTransform({
   // CSS names stay the public variables shells and per-site CSS already use.
@@ -362,7 +364,8 @@ async function build(out) {
                 )(token) &&
                   !isGesture(token)) ||
                 isTint(token) ||
-                isOnSolid(token),
+                isOnSolid(token) ||
+                isCandidate(token),
             },
           ],
         },

@@ -8,6 +8,7 @@ use crate::rooms::Rooms;
 use crate::schedule::alternation::takes_turns;
 use crate::schedule::occurrence::{planning_week, Occurrence, PlanningWeek};
 use crate::workspace::contracts::Course;
+use crate::workspace::dates::Term;
 use crate::workspace::periods::{clock_for_periods, teaching_periods, TeachingPeriod};
 use crate::workspace::records::{array, text_or_empty as text};
 use serde::{Deserialize, Serialize};
@@ -25,26 +26,28 @@ pub struct FinderClash {
     pub title: String,
     /// The quarter it clashes in, when that is not the one on screen.
     pub term_id: Option<String>,
+    /// It is a candidate: the two overlap, but it is not chosen yet.
+    #[serde(default)]
+    pub candidate: bool,
 }
 
 /// The weekly timetable of the quarter on screen and of the rest of its
 /// year, where a course added now may be planned too.
-pub(crate) struct Timetable {
+pub(crate) struct Timetable<'a> {
+    term: &'a str,
     on_screen: PlanningWeek,
     others: Vec<(String, PlanningWeek)>,
     teaching: Vec<TeachingPeriod>,
 }
 
-impl Timetable {
-    pub(crate) fn new(workspace: &Value, term: &str) -> Result<Self, RuleError> {
+impl<'a> Timetable<'a> {
+    pub(crate) fn new(workspace: &Value, term: &'a str) -> Result<Self, RuleError> {
         // Clashes need no room names.
         let week = |term: &str| planning_week(workspace, &Rooms::default(), term);
-        let year = term.split('-').next().unwrap_or_default();
         Ok(Self {
+            term,
             on_screen: week(term)?,
-            others: ["1Q", "2Q", "3Q", "4Q"]
-                .map(|quarter| format!("{year}-{quarter}"))
-                .into_iter()
+            others: Term::year_terms(Term::parse(term)?.year)
                 .filter(|other| other != term)
                 .map(|other| Ok((other.clone(), week(&other)?)))
                 .collect::<Result<_, RuleError>>()?,
@@ -52,12 +55,35 @@ impl Timetable {
         })
     }
 
-    /// Whether the quarter on screen has this offering.
+    /// The quarters an add plans this offering into when the one on screen is
+    /// not among them; empty when it is.
+    pub(crate) fn elsewhere(&self, offering: &Value) -> Vec<String> {
+        let planned = catalog_plan_terms(offering, self.term);
+        if planned.iter().any(|term| term == self.term) {
+            Vec::new()
+        } else {
+            planned
+        }
+    }
+
+    /// Whether this offering is on the timetable an add would put it on: the
+    /// quarter on screen, or every quarter it is taught in when that is not
+    /// one of them.
     pub(crate) fn has(&self, offering: &Value) -> bool {
-        self.on_screen
-            .courses
-            .iter()
-            .any(|course| same_offering(course, offering))
+        let holds = |week: &PlanningWeek| {
+            week.courses
+                .iter()
+                .any(|course| same_offering(course, offering))
+        };
+        let elsewhere = self.elsewhere(offering);
+        if elsewhere.is_empty() {
+            return holds(&self.on_screen);
+        }
+        elsewhere.iter().all(|planned| {
+            self.others
+                .iter()
+                .any(|(term, week)| term == planned && holds(week))
+        })
     }
 
     /// What it would clash with in every quarter it would be planned into,
@@ -78,13 +104,17 @@ impl Timetable {
         if classes.is_empty() {
             return found;
         }
-        let planned = catalog_plan_terms(offering);
+        let planned = catalog_plan_terms(offering, self.term);
         let others = self
             .others
             .iter()
             .filter(|(term, _)| planned.contains(term))
             .map(|(term, week)| (Some(term), week));
-        for (term, week) in std::iter::once((None, &self.on_screen)).chain(others) {
+        let on_screen = planned
+            .iter()
+            .any(|term| term == self.term)
+            .then_some((None, &self.on_screen));
+        for (term, week) in on_screen.into_iter().chain(others) {
             for (day, (start, end)) in &classes {
                 let blocks = week.days.iter().filter(|row| u64::from(row.day) == *day);
                 for block in blocks.flat_map(|row| &row.blocks) {
@@ -100,12 +130,13 @@ impl Timetable {
                             course_id: block.course_id.clone(),
                             title: block.title.clone(),
                             term_id: term.cloned(),
+                            candidate: block.candidate == Some(true),
                         });
                     }
                 }
             }
         }
-        found.sort_by_key(|clash| clash.course_id.is_none());
+        found.sort_by_key(|clash| (clash.candidate, clash.course_id.is_none()));
         found
     }
 }

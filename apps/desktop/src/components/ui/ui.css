@@ -450,6 +450,7 @@ textarea.uiInput {
   color: var(--accent-ink);
 }
 .uiCheckbox[data-state="checked"],
+.uiCheckbox[data-state="indeterminate"],
 .uiRadio[data-state="checked"] {
   background: var(--accent);
   border-color: var(--accent);
@@ -636,8 +637,15 @@ textarea.uiInput {
   color: var(--accent);
   background: var(--accent-soft);
 }
+/* A destructive entry swaps danger in for the accent, as a button does. */
+.uiMenuItem[data-danger] {
+  --accent: var(--danger);
+  --accent-soft: var(--danger-soft);
+  color: var(--danger);
+}
 .uiSelectOption[data-disabled]:not([data-disabled="false"]),
-.uiSelectOption[aria-disabled="true"] {
+.uiSelectOption[aria-disabled="true"],
+.uiMenuItem[data-disabled] {
   opacity: 0.5;
   pointer-events: none;
 }

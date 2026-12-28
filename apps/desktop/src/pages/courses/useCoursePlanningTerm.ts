@@ -15,9 +15,12 @@ export function useCoursePlanningTerm(
 ) {
   const [previewTerm, setPreviewTerm] = useState<TermId | null>(null);
   const courseViewTerm = previewTerm ?? overview?.coursesTerm;
-  const timetableViews = useTimetableViews(overview?.allTerms ?? [], active);
+  const { views, refreshing } = useTimetableViews(
+    overview?.allTerms ?? [],
+    active,
+  );
   const cachedTimetable = courseViewTerm
-    ? timetableViews.get(courseViewTerm)
+    ? views.get(courseViewTerm)
     : undefined;
   useEffect(() => {
     if (previewTerm === overview?.coursesTerm) setPreviewTerm(null);
@@ -26,5 +29,11 @@ export function useCoursePlanningTerm(
   const workspaceView = active
     ? (cachedTimetable?.overview ?? overview)
     : overview;
-  return { courseViewTerm, cachedTimetable, workspaceView, setPreviewTerm };
+  return {
+    courseViewTerm,
+    cachedTimetable,
+    refreshing,
+    workspaceView,
+    setPreviewTerm,
+  };
 }
