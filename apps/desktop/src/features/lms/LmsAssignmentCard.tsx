@@ -8,7 +8,8 @@ import { t } from "../../i18n";
 import { AssignmentWorkspaceFooter } from "./AssignmentWorkspaceCard";
 import { LmsIcon } from "./LmsIcon";
 import { type AssignmentDetail } from "../../platform/core-query";
-import "./assignment-card.scss";
+import styles from "./lms.module.scss";
+import clsx from "clsx";
 
 /** Assignment card: state and deadline first, the teacher's text on request. */
 export function LmsAssignmentCard({
@@ -67,11 +68,11 @@ export function LmsAssignmentCard({
     });
   return (
     <article
-      className={`lmsAssignmentCard ${state ?? ""}`}
+      className={clsx(styles.lmsAssignmentCard, state && styles[state])}
       data-assignment={a.id}
     >
       <header>
-        <div className="lmsAssignmentTitle">
+        <div className={styles.lmsAssignmentTitle}>
           <h4>
             {hasBody && !query.trim() ? (
               <UnstyledButton aria-expanded={showBody} onClick={toggleDetails}>
@@ -79,7 +80,7 @@ export function LmsAssignmentCard({
                 <LmsIcon
                   name="chevron"
                   size={12}
-                  className="lmsAssignmentChevron"
+                  className={styles.lmsAssignmentChevron}
                 />
               </UnstyledButton>
             ) : (
@@ -109,7 +110,7 @@ export function LmsAssignmentCard({
                     ? "danger"
                     : "muted"
               }
-              className={`lmsAssignmentState ${state}`}
+              className={clsx(styles.lmsAssignmentState, styles[state])}
             >
               {t(
                 state === "graded"
@@ -121,14 +122,14 @@ export function LmsAssignmentCard({
                       : "common.noDeadline",
               )}
               {state === "graded" && a.grade && (
-                <span className="lmsAssignmentGrade">{a.grade}</span>
+                <span className={styles.lmsAssignmentGrade}>{a.grade}</span>
               )}
             </Badge>
           )
         )}
       </header>
       {showBody && hasBody && (
-        <div className="lmsAssignmentBody">
+        <div className={styles.lmsAssignmentBody}>
           {body ? (
             <RichContent
               html={body}

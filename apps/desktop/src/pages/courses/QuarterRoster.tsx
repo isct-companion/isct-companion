@@ -4,7 +4,8 @@ import { dayShort } from "../../components/timetable/timetable";
 import type { CourseConflict } from "../../generated/persistence";
 import { t } from "../../i18n";
 import type { Course } from "../../lib/model";
-import "./quarter-roster.scss";
+import styles from "./courses.module.scss";
+import clsx from "clsx";
 
 /** When a course meets, in the timetable's own terms: `Mon · Thu 3-4`. */
 function meets(course: Course) {
@@ -46,7 +47,7 @@ export function QuarterRoster({
   const listed = [...courses].sort((a, b) => rank(a) - rank(b));
   return (
     <>
-      <div className="quarterRoster">
+      <div className={styles.quarterRoster}>
         {courses.length === 0 && (
           <EmptyState
             icon={<CalendarDays />}
@@ -56,7 +57,10 @@ export function QuarterRoster({
         {listed.map((course) => (
           <UnstyledButton
             key={course.id}
-            className={`rosterRow${enrolled.has(course.id) ? "" : " planned"}`}
+            className={clsx(
+              styles.rosterRow,
+              !enrolled.has(course.id) && styles.planned,
+            )}
             style={{ "--course": course.color } as React.CSSProperties}
             onClick={() => open(course.id)}
           >
@@ -78,7 +82,7 @@ export function QuarterRoster({
         ))}
       </div>
       {register && (
-        <footer className="finderFoot">
+        <footer className={styles.finderFoot}>
           <span>
             {planned > 0 && t("courses.plannedCount", { count: planned })}
           </span>

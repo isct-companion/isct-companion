@@ -31,7 +31,10 @@ import {
   useSubjectSearch,
 } from "./exam-queries";
 // The list's rows and quarter are the ones Lectures draws.
-import "../../components/courses/course-rows.scss";
+import courseRows from "../../components/courses/course-rows.module.scss";
+import clsx from "clsx";
+import styles from "./exams-page.module.scss";
+import assignmentGroups from "../../components/assignments/assignment-groups.module.scss";
 
 export type ExamEntry = { key: string; term: TermId; request: number };
 export type ExamCourseEntry = { courseId: string; key: string };
@@ -296,7 +299,7 @@ export function ExamIndex({
     return (
       <Collapse
         id={`papers-${row}`}
-        className="examPanelContent"
+        className={styles.examPanelContent}
         expanded={openRows.includes(row)}
       >
         <SubjectPapers
@@ -327,11 +330,16 @@ export function ExamIndex({
     return (
       <div key={row}>
         <div
-          className={`lectureRow exam${exam.kind === "class" ? " examWeekClass" : ""}${isSelected ? " selected" : ""}`}
+          className={clsx(
+            courseRows.lectureRow,
+            courseRows.exam,
+            exam.kind === "class" && courseRows.examWeekClass,
+            isSelected && courseRows.selected,
+          )}
           style={{ "--course": exam.color } as React.CSSProperties}
         >
           <UnstyledButton
-            className="lectureRowMain"
+            className={courseRows.lectureRowMain}
             aria-current={isSelected ? "true" : undefined}
             onClick={() => choose(exam)}
           >
@@ -344,14 +352,14 @@ export function ExamIndex({
             </small>
             {notes.length > 0 && <small>{notes.join(" · ")}</small>}
             {exam.conflict && (
-              <small className="examConflictTag">
+              <small className={courseRows.examConflictTag}>
                 {examConflictLabel(exam)}
               </small>
             )}
           </UnstyledButton>
           {item && (
             <UnstyledButton
-              className="examPapersToggle"
+              className={styles.examPapersToggle}
               {...folding(row)}
               data-empty={count === 0 || undefined}
             >
@@ -366,10 +374,10 @@ export function ExamIndex({
     );
   };
   const subjectItem = (row: string, title: string, meta: string) => (
-    <div key={row} className="examPanel">
+    <div key={row} className={styles.examPanel}>
       <h3>
         <UnstyledButton
-          className="examPanelTrigger"
+          className={styles.examPanelTrigger}
           disabled={!rows.has(row)}
           {...folding(row)}
         >
@@ -413,8 +421,8 @@ export function ExamIndex({
   const searching = Boolean(needle) && connected && !hits;
   return (
     <Workspace>
-      <nav className="examPane" aria-label={t("examShare.title")}>
-        <div className="examFilters">
+      <nav className={styles.examPane} aria-label={t("examShare.title")}>
+        <div className={styles.examFilters}>
           <QuarterSelect
             value={shownTerm}
             terms={schedule?.allTerms.length ? schedule.allTerms : [term]}
@@ -424,7 +432,7 @@ export function ExamIndex({
             }}
           />
           <SearchInput
-            className="lectureFilter"
+            className={courseRows.lectureFilter}
             aria-label={t("common.filter")}
             placeholder={t(
               connected ? "examShare.searchAll" : "lectures.filter",
@@ -433,13 +441,13 @@ export function ExamIndex({
             onChange={setQuery}
           />
         </div>
-        <div className="scroll">
+        <div className={styles.scroll}>
           {list.error && !schedule ? (
             <ErrorBanner onRetry={list.retry}>{list.error}</ErrorBanner>
           ) : !schedule ? (
             <Skeleton count={3} />
           ) : (
-            <div className="examFolds">
+            <div>
               {nothing && !searching && (
                 <EmptyState
                   size="sm"
@@ -493,7 +501,9 @@ export function ExamIndex({
                   ) : (
                     !others.length &&
                     !subjects?.length && (
-                      <p className="examQuiet">{t("examShare.noSubjects")}</p>
+                      <p className={styles.examQuiet}>
+                        {t("examShare.noSubjects")}
+                      </p>
                     )
                   )}
                 </ListGroup>
@@ -503,7 +513,9 @@ export function ExamIndex({
         </div>
       </nav>
       <>
-        {pane && <div className="examPane examDetail">{pane}</div>}
+        {pane && (
+          <div className={clsx(styles.examPane, styles.examDetail)}>{pane}</div>
+        )}
         <ExamDetails
           exam={selected}
           hidden={Boolean(pane)}
@@ -530,7 +542,7 @@ function ListGroup({
   children: ReactNode;
 }) {
   return (
-    <div className="dueGroup">
+    <div className={assignmentGroups.dueGroup}>
       {toggle ? (
         <FoldToggle open={open} onToggle={toggle}>
           {heading}

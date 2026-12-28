@@ -4,7 +4,7 @@ import { ErrorBanner, Modal } from "./ui";
 import type { MatrixScanOutline, MatrixVote } from "../generated/persistence";
 import { openMatrixCamera } from "../platform/matrix-camera";
 import { t } from "../i18n";
-import "./matrix-camera.scss";
+import styles from "./matrix-camera.module.scss";
 import { CameraPreview } from "./CameraPreview";
 
 export function MatrixCamera({
@@ -68,7 +68,7 @@ export function MatrixCamera({
           <Text size="sm">
             {t("settings.matrixCamera.keepTheMatrixFramedAnd")}
           </Text>
-          <CameraPreview ref={setVideo} className="matrixCameraPreview">
+          <CameraPreview ref={setVideo} className={styles.matrixCameraPreview}>
             {/* Each analysed frame is drawn here with the outline fitted on
                 it; the live video shows through until the first one. */}
             <canvas
@@ -101,7 +101,7 @@ export function MatrixCamera({
         </Stack>
       </Modal>
       {processing && (
-        <Stack gap="space-4" className="matrixCameraProcessing">
+        <Stack gap="space-4" className={styles.matrixCameraProcessing}>
           <Text size="sm" role="status">
             {t("matrixCamera.processingMatrixYouCanPut")}
           </Text>

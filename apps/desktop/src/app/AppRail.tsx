@@ -17,7 +17,7 @@ import { availableTools } from "../platform/available-tools";
 import type { Platform } from "../platform/capabilities";
 import { nativeOs } from "../platform/desktop-bridge";
 import { desktopBridge } from "../platform/native";
-import "./app-rail.scss";
+import styles from "./app-rail.module.scss";
 
 /** The rail pages this build shows. */
 export const railPagesFor = (platform: Platform) =>
@@ -57,7 +57,7 @@ export function AppRail({
   children: ReactNode;
 }) {
   return (
-    <aside className="rail">
+    <aside className={styles.rail}>
       <nav aria-label={t("app.pages")}>
         {railPagesFor(platform).map((p) => (
           <Tooltip
@@ -67,7 +67,7 @@ export function AppRail({
           >
             <NavLink
               component="button"
-              className="railLink"
+              className={styles.railLink}
               color="accent"
               active={page === p}
               aria-current={page === p ? "page" : undefined}
@@ -90,7 +90,7 @@ export function AppRail({
           </Tooltip>
         ))}
       </nav>
-      <div className="railUtilities">
+      <div className={styles.railUtilities}>
         {(["settings", "about"] as const).map((p) => (
           <Tooltip
             key={p}
@@ -103,7 +103,7 @@ export function AppRail({
           >
             <NavLink
               component="button"
-              className="railLink"
+              className={styles.railLink}
               color="accent"
               active={page === p}
               aria-current={page === p ? "page" : undefined}

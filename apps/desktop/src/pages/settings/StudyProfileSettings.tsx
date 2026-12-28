@@ -17,6 +17,8 @@ import { finderQuery } from "../../platform/finder-query";
 import { useViewQuery } from "../../platform/view-query";
 import type { FinderDepartment } from "../../generated/persistence";
 import { useClock } from "../../platform/use-clock";
+import clsx from "clsx";
+import styles from "./settings.module.scss";
 
 type DraftEnrollment = Omit<StudyEnrollment, "admittedTerm"> & {
   admittedTerm: StudyEnrollment["admittedTerm"] | "";
@@ -268,7 +270,10 @@ export function StudyProfileSettings({
           />
         </Row>
         {error && (
-          <p className="settingsNote studyProfileError" role="alert">
+          <p
+            className={clsx(styles.settingsNote, styles.studyProfileError)}
+            role="alert"
+          >
             {error}
           </p>
         )}

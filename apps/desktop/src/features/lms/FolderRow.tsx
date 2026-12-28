@@ -7,8 +7,9 @@ import { openStoredFile } from "./files";
 import { useState } from "react";
 import { t } from "../../i18n";
 import { FileTile, LmsIcon } from "./LmsIcon";
-import "./folder-row.scss";
+import styles from "./lms.module.scss";
 import { Button, UnstyledButton } from "@mantine/core";
+import clsx from "clsx";
 
 /**
  * A folder in the outline, and a ZIP shown exactly as one: the folder tile,
@@ -43,9 +44,9 @@ export function FolderRow({
   const [own, setOwn] = useState(false);
   const isOpen = open ?? own;
   return (
-    <div className={`lmsFolder${isOpen ? " open" : ""}`}>
+    <div className={clsx(styles.lmsFolder, isOpen && styles.open)}>
       <UnstyledButton
-        className={compact ? "lmsFolderFile" : "lmsItemRow"}
+        className={compact ? styles.lmsFolderFile : styles.lmsItemRow}
         aria-expanded={isOpen}
         onClick={onToggle ?? (() => setOwn((value) => !value))}
       >
@@ -54,7 +55,10 @@ export function FolderRow({
           <b>{title}</b>
           <small>{t("lms.folder")}</small>
         </span>
-        <LmsIcon name="chevron" className="lmsRowAction lmsFolderChevron" />
+        <LmsIcon
+          name="chevron"
+          className={clsx(styles.lmsRowAction, styles.lmsFolderChevron)}
+        />
       </UnstyledButton>
       {isOpen && (
         <InlineFolder
@@ -97,10 +101,14 @@ function InlineFolder({
   const course = useCourseFile(url, courseId, limit, { download: archive });
   const { view } = course;
   if (view.state === "loading")
-    return <p className="lmsQuiet lmsFolderNote">{t("common.loading")}</p>;
+    return (
+      <p className={clsx(styles.lmsQuiet, styles.lmsFolderNote)}>
+        {t("common.loading")}
+      </p>
+    );
   if (view.state === "tooLarge")
     return (
-      <p className="lmsQuiet lmsFolderNote">
+      <p className={clsx(styles.lmsQuiet, styles.lmsFolderNote)}>
         {t("lms.largerThanTheAutomaticDownload", { size: megabytes(limit) })}{" "}
         <Button variant="subtle" onClick={course.fetchNow}>
           {t("lms.download")} · {megabytes(view.bytes)}
@@ -109,7 +117,7 @@ function InlineFolder({
     );
   if (view.state === "ready")
     return (
-      <p className="lmsQuiet lmsFolderNote">
+      <p className={clsx(styles.lmsQuiet, styles.lmsFolderNote)}>
         {t("lms.thisArchiveIsTooLarge")}{" "}
         <Button
           variant="subtle"
@@ -125,7 +133,7 @@ function InlineFolder({
     );
   if (view.state !== "folder" && view.state !== "archive")
     return (
-      <p className="lmsQuiet lmsFolderNote">
+      <p className={clsx(styles.lmsQuiet, styles.lmsFolderNote)}>
         {t("lms.thisFolderCouldNotBe")}{" "}
         {pageOf(view) && (
           <Button variant="subtle" onClick={() => openPage(pageOf(view)!)}>
@@ -136,10 +144,12 @@ function InlineFolder({
     );
   if (!view.files.length)
     return (
-      <p className="lmsQuiet lmsFolderNote">{t("lms.thisFolderIsEmpty")}</p>
+      <p className={clsx(styles.lmsQuiet, styles.lmsFolderNote)}>
+        {t("lms.thisFolderIsEmpty")}
+      </p>
     );
   return (
-    <div className="lmsFolderFiles">
+    <div className={styles.lmsFolderFiles}>
       {view.files.map((file) =>
         listsAsFolder(file.url) ? (
           <FolderRow
@@ -155,7 +165,7 @@ function InlineFolder({
           />
         ) : (
           <UnstyledButton
-            className="lmsFolderFile"
+            className={styles.lmsFolderFile}
             key={file.url}
             onClick={(event) =>
               openFile(file.url, file.name, event.currentTarget)

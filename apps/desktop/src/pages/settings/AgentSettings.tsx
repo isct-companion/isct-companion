@@ -19,6 +19,8 @@ import {
   SettingsHeader,
   Toggle,
 } from "../../components/forms";
+import styles from "./settings.module.scss";
+import forms from "../../components/forms.module.scss";
 
 /** Local MCP server for AI agents (see docs/agent-access.md). */
 export function AgentSettings({
@@ -114,10 +116,10 @@ export function AgentSettings({
             <>
               <AssistantList notify={notify} />
               <MoreOptions label="settings.agent.otherAssistants">
-                <p className="groupDescription">
+                <p className={forms.groupDescription}>
                   {t("settings.agent.otherAssistantsHint")}
                 </p>
-                <Paper withBorder radius="sm" className="commandLine">
+                <Paper withBorder radius="sm" className={styles.commandLine}>
                   <code>{connection.url}</code>
                   <Button variant="light" onClick={() => copy(connection.url)}>
                     {t("settings.agent.copyURL")}

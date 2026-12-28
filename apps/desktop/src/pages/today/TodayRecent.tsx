@@ -2,6 +2,8 @@ import type { CSSProperties } from "react";
 import { t } from "../../i18n";
 import { Button, UnstyledButton } from "@mantine/core";
 import type { RecentItem, RecentKind } from "../../generated/persistence";
+import clsx from "clsx";
+import styles from "./today.module.scss";
 
 /** The new grades and materials under the week, a row each, all in one list
  * that scrolls. A row opens what it names. */
@@ -26,7 +28,7 @@ export function TodayRecent({
     return (
       <li key={`${item.type}:${id}`}>
         <UnstyledButton
-          className="recentRow"
+          className={styles.recentRow}
           style={{ "--course": item.color } as CSSProperties}
           onClick={() => {
             markSeen?.(item.type, id);
@@ -41,7 +43,7 @@ export function TodayRecent({
               : item.title}
           </b>
           <span>{item.courseTitle}</span>
-          <small className={grade ? "graded" : undefined}>
+          <small className={clsx(grade && styles.graded)}>
             {t(grade ? "common.graded" : "today.material")}
           </small>
         </UnstyledButton>
@@ -50,7 +52,7 @@ export function TodayRecent({
   };
   return (
     <section
-      className="weekFeed"
+      className={styles.weekFeed}
       aria-label={t("today.new")}
       style={{ "--items": items.length } as CSSProperties}
     >
@@ -64,7 +66,7 @@ export function TodayRecent({
           </Button>
         )}
       </header>
-      <ul className="recentList">{items.map(row)}</ul>
+      <ul className={styles.recentList}>{items.map(row)}</ul>
     </section>
   );
 }

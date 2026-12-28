@@ -9,8 +9,8 @@ import {
 } from "react-resizable-panels";
 import { t } from "../i18n";
 // Before its own: the title row sets the toggle's size and colour at rest.
-import "./title-row.scss";
-import "./resizable-workspace.scss";
+import titleRow from "./title-row.module.scss";
+import styles from "./resizable-workspace.module.scss";
 import { IconButton } from "./ui";
 
 /** Layout stays mounted while resizing is off, preserving readers and editors. */
@@ -48,7 +48,7 @@ export function ResizableWorkspace({
   return (
     <Group
       id={`workspace-${id}`}
-      className="splitWorkspace"
+      className={styles.splitWorkspace}
       data-resizable={enabled}
       disabled={!enabled}
       // Document-wide cursor overrides compete with native WKWebView cursors.
@@ -65,7 +65,7 @@ export function ResizableWorkspace({
     >
       <Panel
         id={`${id}-first`}
-        className="splitPane"
+        className={styles.splitPane}
         defaultSize={firstSize}
         groupResizeBehavior={
           typeof firstSize === "number"
@@ -82,13 +82,13 @@ export function ResizableWorkspace({
         {children[0]}
       </Panel>
       <Separator
-        className="workspaceSeparator"
+        className={styles.workspaceSeparator}
         aria-label={t("resizableWorkspace.resizeWorkspace")}
         title={t("resizableWorkspace.dragToResizeDoubleClick")}
       />
       <Panel
         id={`${id}-second`}
-        className="splitPane"
+        className={styles.splitPane}
         defaultSize={secondSize}
         groupResizeBehavior={
           typeof secondSize === "number"
@@ -120,7 +120,7 @@ export function WorkspaceSidebarToggle({
 }) {
   return (
     <IconButton
-      className="workspaceSidebarToggle"
+      className={titleRow.workspaceSidebarToggle}
       label={t("common.toggleSidebar")}
       aria-expanded={!collapsed}
       aria-controls={controls}
@@ -139,7 +139,7 @@ export function WorkspaceSidebarToggle({
           const sidebar = document.getElementById(controls);
           if (!sidebar) return;
           const toggles = document.querySelectorAll<HTMLButtonElement>(
-            `.workspaceSidebarToggle[aria-controls="${CSS.escape(controls)}"]`,
+            `button[aria-controls="${CSS.escape(controls)}"]`,
           );
           for (const toggle of toggles) {
             if (sidebar.contains(toggle) === isCollapsed) continue;

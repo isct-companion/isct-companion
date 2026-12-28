@@ -15,6 +15,8 @@ import {
   type ViewProps,
 } from "./ExamList";
 import { refreshLibrary, showLibrary } from "./exam-queries";
+import clsx from "clsx";
+import styles from "./exams-page.module.scss";
 
 export function LibraryList({
   call,
@@ -42,7 +44,7 @@ export function LibraryList({
           variant="subtle"
           color="muted"
           size="compact-sm"
-          className="examRowTool"
+          className={styles.examRowTool}
           aria-label={label}
           onClick={async () => {
             if (!(await confirmAction(label, t("common.delete")))) return;
@@ -65,8 +67,8 @@ export function LibraryList({
   ) =>
     items.length > 0 && (
       <section key={key}>
-        <h2 className="examListHeading">{t(`examShare.${key}`)}</h2>
-        <ul className="examList">
+        <h2 className={styles.examListHeading}>{t(`examShare.${key}`)}</h2>
+        <ul className={styles.examList}>
           {items.map((document) => (
             <DocumentRow
               key={document.id}
@@ -88,8 +90,8 @@ export function LibraryList({
     !library.submitted.length;
   return (
     <Workspace>
-      <div className="examPane">
-        <div className="scroll">
+      <div className={styles.examPane}>
+        <div className={styles.scroll}>
           {failed && !library ? (
             <ErrorBanner onRetry={refreshLibrary}>
               {t("examShare.loadFailed")}
@@ -120,7 +122,7 @@ export function LibraryList({
           )}
         </div>
       </div>
-      <div className="examPane examDetail">
+      <div className={clsx(styles.examPane, styles.examDetail)}>
         {pane || (
           <EmptyState
             icon={<Library />}

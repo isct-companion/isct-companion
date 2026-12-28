@@ -1,6 +1,6 @@
 import { ExternalCue, ExternalLink } from "../ExternalLink";
 import { t } from "../../i18n";
-import "./syllabus-frame.scss";
+import styles from "./syllabus.module.scss";
 
 /**
  * The school's syllabus page of one offering, inside the app. Core builds
@@ -9,13 +9,14 @@ import "./syllabus-frame.scss";
 export function SyllabusFrame({ url }: { url?: string | null }) {
   if (!url)
     return (
-      <p className="syllabusStatus" role="status">
+      <p className={styles.syllabusStatus} role="status">
         {t("courses.noSyllabusIsLinkedTo")}
       </p>
     );
   return (
     <section
-      className="syllabusFrame"
+      className={styles.syllabusFrame}
+      data-syllabus-frame
       aria-label={t("courses.officialSyllabus")}
     >
       <iframe
@@ -24,7 +25,7 @@ export function SyllabusFrame({ url }: { url?: string | null }) {
         src={url}
         referrerPolicy="no-referrer"
       />
-      <ExternalLink className="syllabusOutside" href={url}>
+      <ExternalLink className={styles.syllabusOutside} href={url}>
         {t("common.openInBrowser")}
         <ExternalCue />
       </ExternalLink>

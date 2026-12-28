@@ -5,6 +5,7 @@ import { desktopBridge } from "../../platform/native";
 import { notify } from "../../components/notifications/notify";
 import { t } from "../../i18n";
 import type { ExamAccount, ExamSitePages } from "../../generated/persistence";
+import styles from "./exams-page.module.scss";
 
 export type GateAction = "connect" | "acceptTerms" | "decline";
 
@@ -36,7 +37,7 @@ export function AccountGate({
         icon={<FileText />}
         description={t("examShare.consentHint")}
       >
-        <div className="examGateActions">
+        <div className={styles.examGateActions}>
           {site && (
             <span>
               <ExternalLink href={site.terms}>
@@ -76,7 +77,7 @@ export function AccountGate({
         connecting ? "examShare.connectingHint" : "examShare.connectHint",
       )}
     >
-      <div className="examGateActions">
+      <div className={styles.examGateActions}>
         <Button loading={connecting} onClick={() => run("connect")}>
           {t("examShare.connect")}
         </Button>

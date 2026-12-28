@@ -176,7 +176,12 @@ export function WeekTimetable({
     : undefined;
   return (
     <div
-      className={`tt${days.some((column) => column.calendarNotice) ? " hasCalendarNotice" : ""}${compact ? " compact" : ""}`}
+      className={clsx(
+        styles.tt,
+        days.some((column) => column.calendarNotice) &&
+          styles.hasCalendarNotice,
+      )}
+      data-compact={compact || undefined}
       style={
         {
           "--days": days.length,
@@ -185,15 +190,19 @@ export function WeekTimetable({
       }
     >
       <div
-        className="ttGrid"
+        className={styles.ttGrid}
         role="grid"
         aria-label={t("timetable.weeklyTimetable")}
       >
-        <div className="ttCorner" />
+        <div className={styles.ttCorner} />
         {days.map((column) => {
           const head = (
             <div
-              className={`ttHead${column.isToday ? " today" : ""}${column.noClasses ? " noClasses" : ""}`}
+              className={clsx(
+                styles.ttHead,
+                column.isToday && styles.today,
+                column.noClasses && styles.noClasses,
+              )}
               key={column.label}
             >
               <b>{t(dayShort[dayNames.indexOf(column.label)])}</b>
@@ -204,7 +213,7 @@ export function WeekTimetable({
               )}
               {column.calendarNotice && (
                 <span
-                  className="ttCalendarNotice"
+                  className={styles.ttCalendarNotice}
                   title={column.calendarNotice}
                 >
                   {column.calendarNotice}
@@ -214,12 +223,12 @@ export function WeekTimetable({
           );
           return head;
         })}
-        <div className="ttAxis">
+        <div className={styles.ttAxis}>
           {rows.map((period) => {
             const position = period;
             return (
               <div
-                className={period.isBreak ? "lunch" : ""}
+                className={clsx(period.isBreak && styles.lunch)}
                 key={period.label}
                 style={{
                   top: `${position.topPercent}%`,
@@ -239,7 +248,7 @@ export function WeekTimetable({
         </div>
         {days.map((column, dayIndex) => (
           <div
-            className={`ttCol${column.isToday ? " today" : ""}${column.noClasses ? " noClasses" : ""}`}
+            className={clsx(styles.ttCol, column.noClasses && styles.noClasses)}
             key={column.label}
           >
             {onSlot &&
@@ -271,7 +280,7 @@ export function WeekTimetable({
                       }
                     >
                       <UnstyledButton
-                        className={`ttSlot${active ? " active" : ""}`}
+                        className={clsx(styles.ttSlot, active && styles.active)}
                         aria-pressed={Boolean(active)}
                         aria-label={`${t(column.label)} ${period.label}`}
                         title={`${t("timetable.findCoursesAtThisTime")} · ${t(
@@ -298,7 +307,7 @@ export function WeekTimetable({
               const position = period;
               return (
                 <i
-                  className={period.isBreak ? "ttLunch" : "ttRule"}
+                  className={period.isBreak ? styles.ttLunch : styles.ttRule}
                   key={period.label}
                   style={{
                     top: `${position.topPercent}%`,
@@ -351,24 +360,21 @@ export function WeekTimetable({
               // The block's own title explains the mark: one hint per block,
               // none nested inside it.
               const sourceChanged = block.sourceChanged && (
-                <span className="ttSourceChanged">!</span>
+                <span className={styles.ttSourceChanged}>!</span>
               );
               const button = (
                 <UnstyledButton
-                  className={[
-                    "ttBlock",
-                    block.kind,
-                    block.dim ? "dim" : "",
-                    block.planned ? "planned" : "",
-                    cancelled ? "cancelled" : "",
-                    block.quiz ? "quiz" : "",
-                    block.sourceChanged ? "sourceChanged" : "",
-                    compactNotice ? "ttBlockCompactNotice" : "",
-                    selectedId === block.id ? "selected" : "",
-                    leadKeys?.has(block.key) ? "lead" : "",
-                  ]
-                    .filter(Boolean)
-                    .join(" ")}
+                  className={clsx(
+                    styles.ttBlock,
+                    styles[block.kind],
+                    block.dim && styles.dim,
+                    block.planned && styles.planned,
+                    cancelled && styles.cancelled,
+                    block.quiz && styles.quiz,
+                    compactNotice && styles.ttBlockCompactNotice,
+                    selectedId === block.id && styles.selected,
+                    leadKeys?.has(block.key) && styles.lead,
+                  )}
                   style={
                     {
                       "--course": block.color,
@@ -406,12 +412,12 @@ export function WeekTimetable({
                     block still reads as one. */}
                   {exam ? (
                     <b>
-                      <span className="ttExamTag">
+                      <span className={styles.ttExamTag}>
                         {t(block.quiz ? "common.quiz" : "common.exam")}
                       </span>
                       {sourceChanged}
                       {compactNotice && (
-                        <MapPin className="ttRoomNotice" aria-hidden />
+                        <MapPin className={styles.ttRoomNotice} aria-hidden />
                       )}
                       {block.title}
                     </b>
@@ -423,27 +429,32 @@ export function WeekTimetable({
                   )}
                   {/* An exam can need its actual times and a room notice together. */}
                   {cancelled ? (
-                    <small className="ttRoom">{t("common.noClass")}</small>
+                    <small className={styles.ttRoom}>
+                      {t("common.noClass")}
+                    </small>
                   ) : snapped ? (
-                    <small className="ttRoom">{times}</small>
+                    <small className={styles.ttRoom}>{times}</small>
                   ) : (
                     !block.usualRoom &&
                     block.roomLabel && (
-                      <small className="ttRoom">{block.roomLabel}</small>
+                      <small className={styles.ttRoom}>{block.roomLabel}</small>
                     )
                   )}
                   {roomNotice && !compactNotice && (
-                    <Badge color="warn" className="ttRoom ttRoomElsewhere">
+                    <Badge
+                      color="warn"
+                      className={clsx(styles.ttRoom, styles.ttRoomElsewhere)}
+                    >
                       {block.roomLabel}
                     </Badge>
                   )}
                   {block.alternation && (
-                    <small className="ttAlternation">
+                    <small className={styles.ttAlternation}>
                       {alternationLabel(block.alternation)}
                     </small>
                   )}
                   {block.subtitle && !compactNotice && (
-                    <span className="ttCode">{block.subtitle}</span>
+                    <span className={styles.ttCode}>{block.subtitle}</span>
                   )}
                 </UnstyledButton>
               );
@@ -466,16 +477,19 @@ export function WeekTimetable({
               );
             })}
             {column.isToday && nowOffset !== undefined && (
-              <i className="ttNow" style={{ top: `${nowOffset}%` }} />
+              <i className={styles.ttNow} style={{ top: `${nowOffset}%` }} />
             )}
           </div>
         ))}
         {foot && (
           <>
-            <div className="ttFootLabel">{foot.label}</div>
+            <div className={styles.ttFootLabel}>{foot.label}</div>
             {days.map((column) => (
               <div
-                className={`ttFoot${column.noClasses ? " noClasses" : ""}`}
+                className={clsx(
+                  styles.ttFoot,
+                  column.noClasses && styles.noClasses,
+                )}
                 key={column.label}
               >
                 {foot.cell(column)}
@@ -487,4 +501,5 @@ export function WeekTimetable({
     </div>
   );
 }
-import "./timetable.scss";
+import styles from "./timetable.module.scss";
+import clsx from "clsx";

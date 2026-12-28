@@ -34,7 +34,8 @@ import { heldText } from "../../lib/sync-text";
 import i18n, { t, type MessageKey } from "../../i18n";
 import type { Finder } from "./useFinder";
 import { unavailable, useFinderSelection } from "./useFinderSelection";
-import "./course-finder.scss";
+import styles from "./courses.module.scss";
+import clsx from "clsx";
 
 const ICON = { size: 14, strokeWidth: 1.75, "aria-hidden": true } as const;
 
@@ -381,9 +382,9 @@ export function CourseFinder({
     : "";
 
   return (
-    <aside className="listCard courseFinder">
+    <aside className={clsx(styles.listCard, styles.courseFinder)}>
       <header>
-        <div className="finderTitle">
+        <div className={styles.finderTitle}>
           <b>{enabled ? t("courses.findCourses") : term.replace("-", " ")}</b>
           <span>
             {!enabled
@@ -398,11 +399,11 @@ export function CourseFinder({
         {enabled ? (
           <CloseButton aria-label={t("common.close")} onClick={close} />
         ) : (
-          <div className="courseListTools">{roster.tools}</div>
+          <div className={styles.courseListTools}>{roster.tools}</div>
         )}
       </header>
 
-      <div className="finderOmni">
+      <div className={styles.finderOmni}>
         <Combobox
           store={combobox}
           onOptionSubmit={(index) => apply(suggestions[Number(index)])}
@@ -412,10 +413,13 @@ export function CourseFinder({
               <Pill.Group>
                 {factors.map((f) =>
                   f.alts.map((c, i) => (
-                    <span key={c.key} className="finderPillGroup">
-                      {i > 0 && <span className="finderOr">/</span>}
+                    <span key={c.key} className={styles.finderPillGroup}>
+                      {i > 0 && <span className={styles.finderOr}>/</span>}
                       <RemovablePill
-                        className={`finderPill ${c.exclude ? "exclude" : c.type}`}
+                        className={clsx(
+                          styles.finderPill,
+                          c.exclude ? styles.exclude : styles[c.type],
+                        )}
                         removeLabel={`${t("common.remove")} ${pillLabel(c)}`}
                         onRemove={() =>
                           finder.replace((current) =>
@@ -430,7 +434,7 @@ export function CourseFinder({
                         ) : null}
                         {pillLabel(c)}
                         {LOCAL_TYPES.has(c.type) && !c.exclude && (
-                          <i className="finderLocal">
+                          <i className={styles.finderLocal}>
                             {t("courses.finder.local")}
                           </i>
                         )}
@@ -439,7 +443,11 @@ export function CourseFinder({
                   )),
                 )}
                 {pendingPills.map((key) => (
-                  <Pill key={key} className="finderPill pending" aria-busy>
+                  <Pill
+                    key={key}
+                    className={clsx(styles.finderPill, styles.pending)}
+                    aria-busy
+                  >
                     {key}
                   </Pill>
                 ))}
@@ -492,7 +500,7 @@ export function CourseFinder({
           <Combobox.Dropdown>
             <Combobox.Options
               id="course-finder-suggestions"
-              className="finderSuggestions"
+              className={styles.finderSuggestions}
             >
               {suggestions.map((s, i) => {
                 const query = input.replace(/^!/, "").trim();
@@ -501,7 +509,7 @@ export function CourseFinder({
                     key={`${s.kind}-${s.kind === "course" ? s.row.course.id : s.key}`}
                   >
                     {suggestions[i - 1]?.kind !== s.kind && (
-                      <div className="finderHead">
+                      <div className={styles.finderHead}>
                         {
                           {
                             category: t("courses.filterCategories"),
@@ -519,11 +527,11 @@ export function CourseFinder({
                       value={String(i)}
                       active={i === active}
                       selected={i === active}
-                      className={
+                      className={clsx(
                         s.kind === "course" && s.outside
-                          ? "finderSuggestion outside"
-                          : "finderSuggestion"
-                      }
+                          ? [styles.finderSuggestion, styles.outside]
+                          : styles.finderSuggestion,
+                      )}
                       onMouseEnter={() => setActive(i)}
                     >
                       {s.kind === "category" && (
@@ -550,7 +558,7 @@ export function CourseFinder({
                             />
                           </span>
                           {s.count >= 0 && (
-                            <small className={s.count ? "" : "zero"}>
+                            <small className={clsx(!s.count && styles.zero)}>
                               {s.count}
                             </small>
                           )}
@@ -561,7 +569,7 @@ export function CourseFinder({
                           <span>
                             {selected.has(s.row.course.id) && (
                               <Check
-                                className="finderCheck"
+                                className={styles.finderCheck}
                                 size={12}
                                 strokeWidth={1.75}
                                 aria-hidden
@@ -599,7 +607,7 @@ export function CourseFinder({
                               : `${t("courses.searchFor")} “${query}”`}
                           </span>
                           {s.count >= 0 && (
-                            <small className={s.count ? "" : "zero"}>
+                            <small className={clsx(!s.count && styles.zero)}>
                               {s.count}
                             </small>
                           )}
@@ -611,7 +619,7 @@ export function CourseFinder({
               })}
             </Combobox.Options>
             <Combobox.Footer>
-              <div className="finderKeys">
+              <div className={styles.finderKeys}>
                 <span>
                   <kbd>↑↓</kbd> {t("courses.finder.hintChoose")}
                 </span>
@@ -634,7 +642,7 @@ export function CourseFinder({
         roster.body
       ) : (
         <>
-          <div className="finderStatus">
+          <div className={styles.finderStatus}>
             {/* No count until Core has searched: "0 courses" would read as an
             empty catalog. */}
             {view && (
@@ -645,7 +653,9 @@ export function CourseFinder({
               </span>
             )}
             {(error || finder.error) && (
-              <span className="finderError">{error || finder.error}</span>
+              <span className={styles.finderError}>
+                {error || finder.error}
+              </span>
             )}
             {/* What to do about a course the list does not show. */}
             <div>
@@ -678,7 +688,7 @@ export function CourseFinder({
           </div>
 
           <div
-            className="finderResults"
+            className={styles.finderResults}
             ref={resultsRef}
             aria-busy={firstDownload}
             onClick={() => setOpen(false)}
@@ -728,7 +738,11 @@ export function CourseFinder({
                       width: "100%",
                       transform: `translateY(${virtualRow.start}px)`,
                     }}
-                    className={`finderRow${isPlaced ? " placed" : ""}${activeId === course.id ? " active" : ""}`}
+                    className={clsx(
+                      styles.finderRow,
+                      isPlaced && styles.placed,
+                      activeId === course.id && styles.active,
+                    )}
                   >
                     <Checkbox
                       id={`finder-${course.id}`}
@@ -739,7 +753,7 @@ export function CourseFinder({
                       onChange={() => toggle(row)}
                     />
                     <UnstyledButton
-                      className="finderMain"
+                      className={styles.finderMain}
                       onClick={() => openCourse?.(row)}
                     >
                       <b>
@@ -753,9 +767,9 @@ export function CourseFinder({
                           <em> · {matched.join(" / ")}</em>
                         )}
                       </small>
-                      <span className="finderBadges">
+                      <span className={styles.finderBadges}>
                         {rec && (
-                          <i className="rec">
+                          <i className={styles.rec}>
                             {rec.group}
                             {rec.mark === "required"
                               ? " ◎"
@@ -768,18 +782,20 @@ export function CourseFinder({
                           <i
                             className={
                               clashesWithCourse(clashes)
-                                ? "clash"
-                                : "eventClash"
+                                ? styles.clash
+                                : styles.eventClash
                             }
                           >
                             {clashText(clashes)}
                           </i>
                         )}
                         {blocked && (
-                          <i className="clash">{unavailableLabel(row)}</i>
+                          <i className={styles.clash}>
+                            {unavailableLabel(row)}
+                          </i>
                         )}
                         {eligibilityUnknown && (
-                          <i className="eligibilityUnknown">
+                          <i className={styles.eligibilityUnknown}>
                             {eligibilityNote}
                           </i>
                         )}
@@ -787,7 +803,10 @@ export function CourseFinder({
                     </UnstyledButton>
                     {isPlaced ? (
                       <i
-                        className={`finderPlaced${isSaving ? " saving" : ""}`}
+                        className={clsx(
+                          styles.finderPlaced,
+                          isSaving && styles.saving,
+                        )}
                         aria-busy={isSaving}
                       >
                         {isSaving
@@ -796,7 +815,7 @@ export function CourseFinder({
                       </i>
                     ) : (
                       <Button
-                        className="finderAdd"
+                        className={styles.finderAdd}
                         size="compact-sm"
                         variant="outline"
                         disabled={readOnly || mutating || blocked}
@@ -810,7 +829,7 @@ export function CourseFinder({
                 );
               })}
             </div>
-            <div ref={sentinel} className="finderLoadMore">
+            <div ref={sentinel} className={styles.finderLoadMore}>
               {rows.length < total && (
                 <Button variant="subtle" onClick={() => finder.loadMore()}>
                   {t("courses.loadMoreCourses")}
@@ -819,7 +838,7 @@ export function CourseFinder({
             </div>
           </div>
 
-          <footer className="finderFoot">
+          <footer className={styles.finderFoot}>
             {lastAdded ? (
               <span>
                 {t("courses.addedCount", { count: lastAdded.length })} ·{" "}

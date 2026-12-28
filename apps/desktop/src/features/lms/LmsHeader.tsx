@@ -13,7 +13,7 @@ import type { CourseEntry } from "./course-entry";
 import type { OpenedContent } from "./reading-state";
 import type { CourseView } from "./useCourseView";
 import type { useLmsReader } from "./useLmsReader";
-import "./lms-header.scss";
+import styles from "./lms.module.scss";
 
 /** What Core reads for one course page. */
 const COURSE_RUNS = ["lms.course", "lms.assign"];
@@ -60,16 +60,16 @@ export function LmsHeader({
   const selected = opened?.id;
   const readingLms = opened?.kind === "official";
   return (
-    <TitleRow className="lmsWorkspaceHeader">
+    <TitleRow className={styles.lmsWorkspaceHeader}>
       {start}
-      <div className="lmsCourseIdentity">
+      <div className={styles.lmsCourseIdentity}>
         <h1 title={course.title}>{course.title}</h1>
         <small>{course.code}</small>
       </div>
       {/* The course's own actions, on the title row's right. */}
-      <div className="lmsHeaderActions">
+      <div className={styles.lmsHeaderActions}>
         {entry.date && (
-          <span className="lmsEntryTime">
+          <span className={styles.lmsEntryTime}>
             {shownDate(entry.date)}{" "}
             {entry.startTime && `· ${entry.startTime}–${entry.endTime}`}
           </span>
@@ -122,11 +122,11 @@ export function LmsHeader({
           </Button>
         )}
         {(progress != null || refresh) && (
-          <div className="lmsPullControls">
+          <div className={styles.lmsPullControls}>
             {progress != null && (
               // Local data stays on screen; the whole course switches when
               // Core commits it.
-              <span className="syncPageStatus" role="status">
+              <span className={styles.syncPageStatus} role="status">
                 <Loader />
                 {updatedAt
                   ? `${t("lms.showingDataFromAge", {
@@ -145,7 +145,7 @@ export function LmsHeader({
               <Tooltip label={t("common.refreshNow")}>
                 <Button
                   variant="subtle"
-                  className="lmsPullRefresh"
+                  className={styles.lmsPullRefresh}
                   aria-label={t("common.refreshNow")}
                   disabled={progress != null || readingLms}
                   onClick={refresh}

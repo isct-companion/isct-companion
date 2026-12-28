@@ -16,6 +16,8 @@ import {
   type ViewProps,
 } from "./ExamList";
 import { useExamRequests } from "./exam-queries";
+import clsx from "clsx";
+import styles from "./exams-page.module.scss";
 
 const requestFacts = (item: ExamRequest) =>
   [item.academicYear, occasionName(item.occasion), roleName(item.wantedRole)]
@@ -41,7 +43,7 @@ export function RequestList({
 
   return (
     <Workspace>
-      <div className="examPane">
+      <div className={styles.examPane}>
         <SegmentedControl
           value={mine ? "mine" : "open"}
           onChange={(value) => setMine(value === "mine")}
@@ -50,7 +52,7 @@ export function RequestList({
             { value: "mine", label: t("examShare.myRequests") },
           ]}
         />
-        <div className="scroll">
+        <div className={styles.scroll}>
           {failed ? (
             <ErrorBanner onRetry={reload}>
               {t("examShare.loadFailed")}
@@ -59,7 +61,7 @@ export function RequestList({
             <Skeleton count={5} />
           ) : items.length ? (
             <>
-              <ul className="examList">
+              <ul className={styles.examList}>
                 {items.map((item) => (
                   <Row
                     key={item.id}
@@ -92,7 +94,7 @@ export function RequestList({
               {more && (
                 <Button
                   variant="subtle"
-                  className="examMore"
+                  className={styles.examMore}
                   loading={loadingMore}
                   onClick={more}
                 >
@@ -110,7 +112,7 @@ export function RequestList({
           )}
         </div>
       </div>
-      <div className="examPane examDetail">
+      <div className={clsx(styles.examPane, styles.examDetail)}>
         {pane ||
           (chosen ? (
             <RequestDetail
@@ -179,7 +181,7 @@ function RequestDetail({
 }) {
   const facts = requestFacts(item);
   return (
-    <article className="examRequest">
+    <article className={styles.examRequest}>
       <header>
         <small>{item.subject.code}</small>
         <h2>{subjectLabel(item.subject)}</h2>
@@ -195,16 +197,16 @@ function RequestDetail({
           {lookup(`examShare.requestStatus.${item.status}`) ?? item.status}
         </Badge>
       </header>
-      {facts && <p className="examRequestFacts">{facts}</p>}
+      {facts && <p className={styles.examRequestFacts}>{facts}</p>}
       {item.teachers.length > 0 && (
-        <p className="examRequestFacts">
+        <p className={styles.examRequestFacts}>
           {teacherLine({ teachers: item.teachers, allTeachers: false })}
         </p>
       )}
       {item.description && (
-        <p className="examRequestText">{item.description}</p>
+        <p className={styles.examRequestText}>{item.description}</p>
       )}
-      <div className="examRequestActions">
+      <div className={styles.examRequestActions}>
         {item.answerExamId && (
           <Button onClick={view} loading={opening} disabled={reading}>
             {t("examShare.viewAnswer")}

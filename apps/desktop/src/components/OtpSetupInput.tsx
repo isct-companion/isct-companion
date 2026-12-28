@@ -28,7 +28,7 @@ import { OtpGuideButton } from "./OtpGuide";
 import { SchoolOtpCode } from "./SchoolOtpCode";
 import { useSavedSecret, useSecretCopy } from "./saved-secret";
 import { QrCamera } from "./QrCamera";
-import "./otp-setup-input.scss";
+import styles from "./otp-setup-input.module.scss";
 
 /** How the setup reaches the app: the app sets it up at school, or it is
  * imported from where the person already has it. */
@@ -57,17 +57,23 @@ function OtpPath({
   return (
     <Paper
       withBorder
-      className="otpPath"
+      className={styles.otpPath}
       data-selected={value === current || undefined}
     >
-      <Radio.Card value={value} withBorder={false} className="otpPathHead">
+      <Radio.Card
+        value={value}
+        withBorder={false}
+        className={styles.otpPathHead}
+      >
         <Radio.Indicator />
         <span>
           <b>{title}</b>
           <small>{hint}</small>
         </span>
       </Radio.Card>
-      {value === current && <div className="otpPathBody">{children}</div>}
+      {value === current && (
+        <div className={styles.otpPathBody}>{children}</div>
+      )}
     </Paper>
   );
 }
@@ -229,12 +235,12 @@ export function OtpSetupInput({
   );
   return (
     <Input.Wrapper
-      className="otpSetupField"
+      className={styles.otpSetupField}
       label={t("settings.main.oneTimePassword")}
       id="school-otp-setup"
     >
       {!choosing ? (
-        <div className="otpSaved">
+        <div className={styles.otpSaved}>
           <Check size={16} strokeWidth={1.75} aria-hidden />
           {saved && !read && canShowCode ? (
             <SchoolOtpCode disabled={busy} />
@@ -249,7 +255,7 @@ export function OtpSetupInput({
                   )}
             </Text>
           )}
-          <div className="otpSavedActions">
+          <div className={styles.otpSavedActions}>
             {exportButtons}
             <Button
               variant="subtle"
@@ -268,7 +274,7 @@ export function OtpSetupInput({
           value={branch}
           onChange={(next) => setBranch(next as OtpBranch)}
         >
-          <div className="otpPaths">
+          <div className={styles.otpPaths}>
             <OtpPath
               value="help"
               current={branch}
@@ -359,7 +365,7 @@ export function OtpSetupInput({
                   <Text size="xs" c="muted">
                     {t("settings.credentialImport.pasteFromTitechApp")}
                   </Text>
-                  <div className="otpSetupRow">
+                  <div className={styles.otpSetupRow}>
                     <PasswordInput
                       id="school-otp-setup"
                       size="xs"
@@ -403,7 +409,7 @@ export function OtpSetupInput({
             {/* Opened with Change: fold back to the setup just read, or drop
               a wrong entry and keep the saved one. */}
             {changing && (read || saved) && (
-              <Group gap="space-3" className="otpKeep">
+              <Group gap="space-3" className={styles.otpKeep}>
                 {read && (
                   <Button
                     variant="subtle"
@@ -462,7 +468,7 @@ export function OtpSetupInput({
         >
           <Stack gap="space-5" align="center">
             <img
-              className="otpQr"
+              className={styles.otpQr}
               alt={t("settings.otp.otpSetupQRCode")}
               src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(qr.value)}`}
             />

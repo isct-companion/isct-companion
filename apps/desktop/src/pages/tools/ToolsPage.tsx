@@ -7,7 +7,9 @@ import { CampusVpn } from "./CampusVpn";
 import { CampusWifi } from "./CampusWifi";
 import { availableTools } from "../../platform/available-tools";
 import type { DesktopTool } from "../../platform/desktop-bridge";
-import "./tools.scss";
+import styles from "./tools.module.scss";
+import clsx from "clsx";
+import shell from "../../app/shell.module.scss";
 
 const cards: Record<
   DesktopTool,
@@ -30,11 +32,11 @@ export function Tools({
   notify: (message: string) => void;
 }) {
   return (
-    <div className="page tools">
+    <div className={clsx(shell.page, styles.tools)}>
       <TitleRow nav>
         <h1>{t("common.tools")}</h1>
       </TitleRow>
-      <div className="toolCards pageBody">
+      <div className={clsx(styles.toolCards, shell.pageBody)}>
         {availableTools(platform).map((tool) => {
           const Card = cards[tool];
           return <Card key={tool} notify={notify} />;

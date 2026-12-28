@@ -4,7 +4,8 @@ import { EmptyState } from "@mantine/core";
 import { FoldToggle, MoreToggle } from "../ui";
 import type { Assignment } from "../../lib/model";
 import type { AssignmentGroups } from "../../generated/persistence";
-import "./assignment-groups.scss";
+import styles from "./assignment-groups.module.scss";
+import clsx from "clsx";
 
 /**
  * Core's assignment groups in their fixed order. Pages supply the row; older
@@ -80,7 +81,7 @@ export function AssignmentGroupList({
     extra?: ReactNode,
   ) =>
     shown.length > 0 && (
-      <div className={`dueGroup ${name}`} key={name}>
+      <div className={clsx(styles.dueGroup, styles[name])} key={name}>
         <small>
           {label} · {items.length}
         </small>
@@ -117,7 +118,7 @@ export function AssignmentGroupList({
       {group("undated", t("common.noDeadline"), undated)}
       {group("past", pastLabel, past)}
       {earlier.length > 0 && (
-        <div className="dueGroup earlier">
+        <div className={styles.dueGroup}>
           <MoreToggle
             open={showEarlier}
             count={earlier.length}
@@ -130,7 +131,7 @@ export function AssignmentGroupList({
         </div>
       )}
       {hidden.length > 0 && hiddenRow && (
-        <div className="dueGroup hidden">
+        <div className={styles.dueGroup}>
           <FoldToggle
             open={showHidden}
             onToggle={() => setShowHidden((value) => !value)}

@@ -2,6 +2,7 @@ import { Activity, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
 import { PageLayerProvider, usePageLayer } from "../components/ui/page-layer";
+import styles from "./shell.module.scss";
 
 /**
  * One retained page. `<Activity>` hides a page by hiding its own DOM, so a
@@ -29,7 +30,7 @@ export function KeptPage({
   // into body first and has to move.
   const [layer] = useState(() => {
     const node = document.createElement("div");
-    node.className = "pageLayer";
+    node.className = styles.pageLayer!;
     return node;
   });
   const [attach] = useState(
@@ -39,11 +40,15 @@ export function KeptPage({
     <>
       <Activity mode={visible ? "visible" : "hidden"}>
         <PageLayerProvider layer={layer}>{children}</PageLayerProvider>
-        {!parent && <div className="pageLayerHost" ref={attach} />}
+        {!parent && <div className={styles.pageLayerHost} ref={attach} />}
       </Activity>
       {parent &&
         createPortal(
-          <div className="pageLayerHost" hidden={!visible} ref={attach} />,
+          <div
+            className={styles.pageLayerHost}
+            hidden={!visible}
+            ref={attach}
+          />,
           parent,
         )}
     </>

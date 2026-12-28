@@ -46,6 +46,11 @@ never the generated outputs.
   are set once, in `components/ui/theme.tsx`, as theme values and named
   variants. A wrapper in `components/ui` has to carry behaviour or put several
   parts together; one that only passes props on is a finding.
+- Our own desktop UI is styled with CSS Modules in SCSS: one
+  `<area>.module.scss` per feature area or shared component, its files as
+  partials. Only `src/styles.scss` is global. Another area reaches an element
+  through a prop or a `data-` attribute, never through its class, and two
+  modules never rely on which of them loads last.
 
 ## 3. Where logic lives
 

@@ -8,6 +8,7 @@ import { scheduleQuery } from "../../platform/core-query";
 import { useSubmissionGuard } from "../../components/use-submission-guard";
 import { t } from "../../i18n";
 import { periodsLabel } from "../../lib/periods";
+import styles from "../../components/forms.module.scss";
 
 export function IntensiveEditor({
   value,
@@ -92,12 +93,12 @@ export function IntensiveEditor({
           {t("courses.setEveryDayInRange")}
         </Button>
         {error && (
-          <p className="formError" role="alert">
+          <p className={styles.formError} role="alert">
             {error}
           </p>
         )}
         {submission.error && (
-          <p className="formError" role="alert">
+          <p className={styles.formError} role="alert">
             {submission.error}
           </p>
         )}

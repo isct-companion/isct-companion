@@ -234,7 +234,7 @@ export function useOutlineReading(
     const nav = rail.current;
     if (!nav) return;
     const place = () => {
-      const current = nav.querySelector<HTMLElement>("button.current");
+      const current = nav.querySelector<HTMLElement>('[aria-current="step"]');
       if (!current) return;
       if (
         current.offsetTop < nav.scrollTop ||

@@ -8,6 +8,9 @@ import { formatDay } from "../../lib/civil-date";
 import { errorText } from "../../lib/error-text";
 import type { AcademicProfile, Workspace } from "../../lib/model";
 import type { AcademicYearCalendar } from "../../platform/core-query";
+import clsx from "clsx";
+import styles from "./settings.module.scss";
+import forms from "../../components/forms.module.scss";
 
 const QUARTERS = ["1Q", "2Q", "3Q", "4Q"] as const;
 type Starts = AcademicYearConfig["quarterStarts"];
@@ -98,7 +101,7 @@ export function QuarterSettings({
 
   return (
     <SettingsGroup title="settings.academicCalendar.quarters">
-      <div className="quarterGrid" data-setting="quarters">
+      <div className={styles.quarterGrid} data-setting="quarters">
         {quarters.map((quarter) => {
           const content = (
             <>
@@ -126,7 +129,7 @@ export function QuarterSettings({
         })}
       </div>
       {!readOnly && !editing && quarters.length === 0 && (
-        <div className="actions">
+        <div className={forms.actions}>
           <Button variant="subtle" onClick={() => edit("1Q")}>
             ＋ {t("settings.academicCalendar.setQuarterStarts")}
           </Button>
@@ -137,13 +140,13 @@ export function QuarterSettings({
           component="form"
           withBorder
           ref={form}
-          className="calendarEditor"
+          className={styles.calendarEditor}
           onSubmit={(event: FormEvent) => {
             event.preventDefault();
             void store(editing.starts);
           }}
         >
-          <p className="settingsNote wide">
+          <p className={clsx(styles.settingsNote, forms.wide)}>
             {t("settings.academicCalendar.quarterStartsReplaceOfficial")}
           </p>
           {QUARTERS.map((quarter) => (
@@ -169,11 +172,11 @@ export function QuarterSettings({
             </label>
           ))}
           {error && (
-            <p className="formError wide" role="alert">
+            <p className={clsx(forms.formError, forms.wide)} role="alert">
               {error}
             </p>
           )}
-          <div className="actions end wide">
+          <div className={clsx(forms.actions, forms.end, forms.wide)}>
             {own && (
               <Button
                 variant="subtle"

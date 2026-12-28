@@ -30,7 +30,7 @@ import {
   workspaceMissing,
 } from "./assignment-workspace";
 import type { HandInAvailability } from "../../generated/persistence";
-import "./assignment-workspace.scss";
+import styles from "./lms.module.scss";
 
 /**
  * Desktop assignment footer: the assignment workspace and a handoff to the official draft upload area.
@@ -139,7 +139,7 @@ export function AssignmentWorkspaceFooter({
       {workspace && (
         <Card
           component="section"
-          className="lmsWorkspaceCard"
+          className={styles.lmsWorkspaceCard}
           aria-label={t("lms.workspace")}
         >
           <header>
@@ -181,7 +181,7 @@ export function AssignmentWorkspaceFooter({
               </IconButton>
             </Tooltip>
           </header>
-          <div className="lmsWorkspaceActions">
+          <div className={styles.lmsWorkspaceActions}>
             <Button
               variant="default"
               onClick={() =>
@@ -201,7 +201,7 @@ export function AssignmentWorkspaceFooter({
               {t("lms.openFolder")}
             </Button>
           </div>
-          <div className="lmsWorkspaceSubmit">
+          <div className={styles.lmsWorkspaceSubmit}>
             <SegmentedControl
               aria-label={t("lms.handInAs")}
               size="xs"
@@ -233,10 +233,12 @@ export function AssignmentWorkspaceFooter({
         <HandInDrop assignmentId={assignment.id} busy={busy} add={create} />
       )}
       {draft && (
-        <p className="lmsWorkspaceHint">{t("lms.filesUploadToTheLMS")}</p>
+        <p className={styles.lmsWorkspaceHint}>
+          {t("lms.filesUploadToTheLMS")}
+        </p>
       )}
       {lost && !workspace && (
-        <p className="lmsWorkspaceHint" role="status">
+        <p className={styles.lmsWorkspaceHint} role="status">
           {t("lms.theWorkspaceFolderNameIs", { name: lost })}
         </p>
       )}
@@ -262,12 +264,12 @@ export function AssignmentWorkspaceFooter({
         )}
       </footer>
       {missing.length > 0 && (
-        <p className="lmsWorkspaceError" role="status">
+        <p className={styles.lmsWorkspaceError} role="status">
           {t("lms.attachmentsNotDownloaded", { names: missing.join(", ") })}
         </p>
       )}
       {error && (
-        <p className="lmsWorkspaceError" role="alert">
+        <p className={styles.lmsWorkspaceError} role="alert">
           {error}
         </p>
       )}

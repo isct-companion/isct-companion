@@ -9,7 +9,9 @@ import { Disclosure, InfoTip } from "./ui";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { createContext, useContext, useId } from "react";
 import { createPortal } from "react-dom";
-import "./forms.scss";
+import styles from "./forms.module.scss";
+import clsx from "clsx";
+import titleRow from "./title-row.module.scss";
 
 /** Where the page on screen puts its title: its column's row at the top of
  * the window. */
@@ -41,7 +43,7 @@ export function SettingsHeader({
             {back && (
               <Button
                 variant="subtle"
-                className="settingsBack"
+                className={styles.settingsBack}
                 onClick={back.open}
               >
                 <ChevronLeft size={14} strokeWidth={1.75} aria-hidden />
@@ -50,12 +52,12 @@ export function SettingsHeader({
             )}
             <h2>{t(title)}</h2>
             {help && <InfoTip label={t(title)}>{t(help)}</InfoTip>}
-            <span className="titleRowSpacer" />
+            <span className={titleRow.titleRowSpacer} />
             {actions}
           </>,
           host,
         )}
-      {description && <p className="settingsIntro">{t(description)}</p>}
+      {description && <p className={styles.settingsIntro}>{t(description)}</p>}
     </>
   );
 }
@@ -76,11 +78,11 @@ export function SettingsGroup({
   tone?: "danger";
 }) {
   return (
-    <section className={`settingsGroup${tone ? ` ${tone}` : ""}`}>
+    <section className={clsx(styles.settingsGroup, tone && styles[tone])}>
       {title && <h3>{t(title)}</h3>}
-      {description && <p className="groupDescription">{description}</p>}
+      {description && <p className={styles.groupDescription}>{description}</p>}
       {children}
-      {footer && <p className="groupFooter">{footer}</p>}
+      {footer && <p className={styles.groupFooter}>{footer}</p>}
     </section>
   );
 }
@@ -93,9 +95,9 @@ export function MoreOptions({
   label?: MessageKey;
   children: React.ReactNode;
 }) {
-  // Settings search opens it by its class to reach a row inside.
+  // Settings search opens it to reach a row inside.
   return (
-    <Disclosure className="moreOptions" label={t(label)} keepMounted>
+    <Disclosure className={styles.moreOptions} label={t(label)} keepMounted>
       {children}
     </Disclosure>
   );
@@ -132,7 +134,8 @@ export function Row({
   );
   return group ? (
     <div
-      className="row"
+      className={styles.row}
+      data-row
       role="group"
       aria-labelledby={labelId}
       data-setting={id}
@@ -141,7 +144,7 @@ export function Row({
       {children}
     </div>
   ) : (
-    <label className="row" data-setting={id}>
+    <label className={styles.row} data-row data-setting={id}>
       {text}
       {children}
     </label>
@@ -161,7 +164,12 @@ export function LinkRow({
   open: () => void;
 }) {
   return (
-    <UnstyledButton className="row rowLink" data-setting={id} onClick={open}>
+    <UnstyledButton
+      className={clsx(styles.row, styles.rowLink)}
+      data-row="link"
+      data-setting={id}
+      onClick={open}
+    >
       <span>
         <b>{t(title)}</b>
         {hint && <small>{hint}</small>}
@@ -182,7 +190,7 @@ export function Toggle({
 }) {
   return (
     <Switch
-      className="settingSwitch"
+      className={styles.settingSwitch}
       disabled={disabled}
       checked={checked}
       onChange={(event) => onChange(event.currentTarget.checked)}
@@ -205,7 +213,7 @@ export function Choice<T extends string>({
 }) {
   return (
     <SegmentedControl
-      className="settingChoice"
+      className={styles.settingChoice}
       size="sm"
       disabled={disabled}
       value={value}
@@ -228,7 +236,11 @@ export function Status({
   action?: React.ReactNode;
 }) {
   return (
-    <div className={`settingsStatus ${tone}`} role="status" data-setting={id}>
+    <div
+      className={clsx(styles.settingsStatus, styles[tone])}
+      role="status"
+      data-setting={id}
+    >
       <i aria-hidden />
       <span>{children}</span>
       {action}

@@ -4,6 +4,7 @@ import { t } from "../i18n";
 import { desktopBridge } from "../platform/native";
 import { SecretCopyButton, useSecretCopy } from "./saved-secret";
 import { Text, UnstyledButton } from "@mantine/core";
+import styles from "./otp-setup-input.module.scss";
 
 /** The current code in the settings row, always in view: the digits and the
  * button both copy it, and the ring counts down to the next one. */
@@ -67,9 +68,9 @@ export function SchoolOtpCode({ disabled }: { disabled: boolean }) {
   const half = current ? Math.floor(current.otp.length / 2) : 3;
   const otp = current?.otp ?? "······";
   return (
-    <div className="schoolOtpCode" aria-busy={!current || undefined}>
+    <div className={styles.schoolOtpCode} aria-busy={!current || undefined}>
       <UnstyledButton
-        className="schoolOtpCodeDigits"
+        className={styles.schoolOtpCodeDigits}
         aria-label={
           current
             ? `${t("settings.otp.currentCode")} ${otp}, ${t("settings.otp.copyCode")}`
@@ -91,7 +92,7 @@ export function SchoolOtpCode({ disabled }: { disabled: boolean }) {
           period={current.period}
         />
       ) : (
-        <div className="schoolOtpCountdown" />
+        <div className={styles.schoolOtpCountdown} />
       )}
       <SecretCopyButton
         size="xs"
@@ -122,15 +123,20 @@ function OtpCountdown({
   );
   return (
     <div
-      className="schoolOtpCountdown"
+      className={styles.schoolOtpCountdown}
       role="timer"
       aria-label={t("settings.otp.expiresIn", { seconds })}
       data-ending={seconds <= 5 || undefined}
     >
       <svg viewBox="0 0 36 36" aria-hidden="true">
-        <circle className="schoolOtpCountdownTrack" cx="18" cy="18" r="16" />
         <circle
-          className="schoolOtpCountdownLeft"
+          className={styles.schoolOtpCountdownTrack}
+          cx="18"
+          cy="18"
+          r="16"
+        />
+        <circle
+          className={styles.schoolOtpCountdownLeft}
           cx="18"
           cy="18"
           r="16"

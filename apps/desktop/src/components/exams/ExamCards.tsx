@@ -5,7 +5,9 @@ import type { ExamView } from "../../generated/persistence";
 import { ExamEditor } from "./ExamEditor";
 import { t } from "../../i18n";
 import { shownDate } from "../../lib/civil-date";
-import "./exams.scss";
+import styles from "./exams.module.scss";
+import clsx from "clsx";
+import courseRows from "../courses/course-rows.module.scss";
 
 /** A class the exam timetable lists in the exam period is not an exam. */
 export const examKindLabel = (exam: Pick<ExamView, "kind">) =>
@@ -49,21 +51,24 @@ export function ExamCards({
   const [editingKey, setEditingKey] = useState<string | null>(null);
   const editing = exams.find((exam) => exam.key === editingKey);
   return (
-    <div className="examCards">
+    <div className={styles.examCards}>
       {exams.map((exam) => (
         <article
           key={exam.key}
-          className={`examCard${exam.kind === "class" ? " examWeekClass" : ""}`}
+          className={clsx(
+            styles.examCard,
+            exam.kind === "class" && styles.examWeekClass,
+          )}
           style={{ "--course": exam.color } as React.CSSProperties}
         >
-          <div className="examCardHeading">
+          <div className={styles.examCardHeading}>
             <span>
               {examKindLabel(exam)}
               {exam.status === "cancelled"
                 ? ` · ${t("exam.status.cancelled")}`
                 : ""}
               {exam.conflict && (
-                <b className="examConflictTag">
+                <b className={courseRows.examConflictTag}>
                   {" · "}
                   {examConflictLabel(exam)}
                 </b>
@@ -80,7 +85,7 @@ export function ExamCards({
           </div>
           {openExam || (exam.courseId && open) ? (
             <UnstyledButton
-              className="examCourseLink"
+              className={styles.examCourseLink}
               onClick={() =>
                 openExam
                   ? openExam(exam.key, exam.term)

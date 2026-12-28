@@ -9,6 +9,8 @@ import { UnstyledButton } from "@mantine/core";
 import { MoreToggle } from "../../components/ui";
 import type { AnnouncementView } from "../../generated/persistence";
 import { t } from "../../i18n";
+import clsx from "clsx";
+import styles from "./today.module.scss";
 
 /** How many show before the rest fold: more would push the day down. */
 const SHOWN = 2;
@@ -32,7 +34,7 @@ function Notice({ item }: { item: AnnouncementView }) {
   const line = (
     <>
       <AnnouncementIcon severity={item.severity} />
-      <span className="noticeText" ref={reading ? undefined : measured}>
+      <span className={styles.noticeText} ref={reading ? undefined : measured}>
         <b>{item.title}</b>
         {!reading && (
           <>
@@ -45,11 +47,11 @@ function Notice({ item }: { item: AnnouncementView }) {
   );
   const Chevron = reading ? ChevronDown : ChevronRight;
   return (
-    <article className="noticeRow" data-severity={item.severity}>
-      <div className="noticeLine">
+    <article className={styles.noticeRow} data-severity={item.severity}>
+      <div className={styles.noticeLine}>
         {clipped || reading || item.action ? (
           <UnstyledButton
-            className="noticeToggle"
+            className={styles.noticeToggle}
             aria-expanded={reading}
             onClick={() => setReading((value) => !value)}
           >
@@ -59,10 +61,10 @@ function Notice({ item }: { item: AnnouncementView }) {
         ) : (
           <div>{line}</div>
         )}
-        <AnnouncementClose item={item} className="noticeClose" />
+        <AnnouncementClose item={item} className={styles.noticeClose} />
       </div>
       {reading && (
-        <div className="noticeBody">
+        <div className={styles.noticeBody}>
           <AnnouncementBody item={item} />
         </div>
       )}
@@ -80,14 +82,14 @@ export function TodayNotices({
   const [all, setAll] = useState(false);
   if (items.length === 0)
     return (
-      <p className="noticeRow none">
+      <p className={clsx(styles.noticeRow, styles.none)}>
         <Megaphone size={16} strokeWidth={1.75} aria-hidden />
         {t("today.noNotices")}
       </p>
     );
   return (
-    <section className="todayNotices" aria-label={t("today.notices")}>
-      <div className="noticeList">
+    <section className={styles.todayNotices} aria-label={t("today.notices")}>
+      <div className={styles.noticeList}>
         {(all ? items : items.slice(0, SHOWN)).map((item) => (
           <Notice key={item.id} item={item} />
         ))}

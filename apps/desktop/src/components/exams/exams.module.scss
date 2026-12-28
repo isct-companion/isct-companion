@@ -1,0 +1,100 @@
+.examCards {
+  display: grid;
+  gap: var(--space-5);
+  min-width: 0;
+}
+/* The course is the small square every list uses, at the card's corner. */
+.examCard {
+  position: relative;
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-6) var(--space-6) var(--space-6) 30px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-surface);
+  min-width: 0;
+  &::before {
+    content: "";
+    position: absolute;
+    top: 15px;
+    left: 12px;
+    width: 10px;
+    height: 10px;
+    border-radius: var(--radius-course-marker);
+    background: var(--course);
+  }
+  /* A class session from the exam timetable, not an exam. */
+  &.examWeekClass {
+    border-style: dashed;
+  }
+}
+/* The published exam moved after the user's edit: both values and the two
+   ways out. */
+.examEditor .examConflict p {
+  color: var(--ink);
+  font-size: calc(var(--type-note-size) * var(--text));
+  font-variant-numeric: tabular-nums;
+}
+.examConflict .examEditorActions {
+  justify-content: flex-start;
+}
+.examCardHeading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  color: var(--muted);
+  font-size: calc(var(--type-block-size) * var(--text));
+}
+.examCard b,
+.examCourseLink {
+  font-size: calc(var(--type-row-size) * var(--text));
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.examCard {
+  small {
+    font-size: calc(var(--type-block-size) * var(--text));
+    color: var(--muted);
+    overflow-wrap: anywhere;
+  }
+  time {
+    font-size: calc(var(--type-note-size) * var(--text));
+    font-variant-numeric: tabular-nums;
+  }
+}
+.examCourseLink {
+  padding: 0;
+  border: 0;
+  text-align: left;
+  background: none;
+  color: var(--ink);
+  /* A text link: it fades when pressed, without a control's ink layer. */
+  &:not(:disabled):hover {
+    color: var(--accent);
+    opacity: 0.75;
+  }
+  &:not(:disabled):active {
+    opacity: 0.55;
+    box-shadow: none;
+  }
+}
+.examEditor,
+.examEditor form {
+  display: grid;
+  gap: var(--space-7);
+}
+.examEditor {
+  .examEditorNote {
+    margin-top: calc(-1 * var(--space-4));
+  }
+}
+.examEditorTimes {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-6);
+}
+.examEditorActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-4);
+}

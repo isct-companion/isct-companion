@@ -8,6 +8,7 @@ import { Row, SettingsGroup, SettingsHeader } from "../../components/forms";
 import { CourseStorage } from "./CourseStorage";
 import { t } from "../../i18n";
 import { cleanWorkspaces } from "../../platform/course-storage";
+import styles from "./settings.module.scss";
 
 export function FilesSettings({
   data,
@@ -60,7 +61,7 @@ function CleanWorkspaces() {
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState("");
   return (
-    <span className="cleanWorkspaces">
+    <span className={styles.cleanWorkspaces}>
       {result && <small role="status">{result}</small>}
       <Button
         variant="light"
@@ -121,7 +122,7 @@ function NumberSetting({
     if (next !== value) onChange(next);
   };
   return (
-    <span className="numberSetting">
+    <span className={styles.numberSetting}>
       <TextInput
         type="number"
         min={min}

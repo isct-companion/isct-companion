@@ -21,14 +21,14 @@ export function PlaceButton({
   return (
     <Button
       variant="subtle"
-      className="placeButton"
+      data-place
       leftSection={<Icon size={14} strokeWidth={1.75} aria-hidden />}
       aria-label={title}
       aria-pressed={pressed}
       title={title}
       onClick={open}
     >
-      <span className="placeLabel">{label}</span>
+      <span data-place-label>{label}</span>
     </Button>
   );
 }

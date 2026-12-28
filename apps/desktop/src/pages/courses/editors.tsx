@@ -42,7 +42,9 @@ import type {
   TeachingPeriod,
 } from "../../generated/persistence";
 import { dayNames, dayShort } from "../../components/timetable/timetable";
-import "./course-editors.scss";
+import styles from "./courses.module.scss";
+import clsx from "clsx";
+import forms from "../../components/forms.module.scss";
 
 const palette = COURSE_PALETTE;
 
@@ -172,14 +174,16 @@ function EditorDrawer({
       styles={{ body: { padding: 0 } }}
     >
       <form
-        className={narrow ? "sheetInner narrow" : "sheetInner"}
+        className={clsx(
+          narrow ? [styles.sheetInner, styles.narrow] : styles.sheetInner,
+        )}
         onSubmit={onSubmit}
         aria-busy={busy}
       >
         {children}
         {/* Cancel and Save close the form at its bottom right, as in every
             other dialog; the form scrolls above them. */}
-        <Group className="sheetActions" justify="flex-end" py="space-5">
+        <Group className={styles.sheetActions} justify="flex-end" py="space-5">
           <Button variant="light" disabled={busy} onClick={onClose}>
             {t("common.cancel")}
           </Button>
@@ -276,7 +280,7 @@ export function CourseEditor({
       danger={
         course &&
         onDelete && (
-          <footer className="sheetDangerZone">
+          <footer className={styles.sheetDangerZone}>
             <div>
               <b>
                 {t(
@@ -316,9 +320,9 @@ export function CourseEditor({
         )
       }
     >
-      <div className="sheetBody courseEditBody">
-        <Paper component="section" withBorder className="sheetCol">
-          <label className="field wide">
+      <div className={clsx(styles.sheetBody, styles.courseEditBody)}>
+        <Paper component="section" withBorder className={styles.sheetCol}>
+          <label className={clsx(styles.field, forms.wide)}>
             <span>{t("courses.title")}</span>
             <TextInput
               data-autofocus
@@ -327,7 +331,7 @@ export function CourseEditor({
               onChange={(e) => setValues({ ...values, title: e.target.value })}
             />
           </label>
-          <label className="field">
+          <label className={styles.field}>
             <span>{t("courses.code")}</span>
             <TextInput
               required
@@ -336,7 +340,7 @@ export function CourseEditor({
               onChange={(e) => setValues({ ...values, code: e.target.value })}
             />
           </label>
-          <label className="field">
+          <label className={styles.field}>
             <span>{t("courses.credits")}</span>
             <TextInput
               type="number"
@@ -349,7 +353,7 @@ export function CourseEditor({
               }
             />
           </label>
-          <label className="field wide">
+          <label className={clsx(styles.field, forms.wide)}>
             <span>{t("courses.instructor")}</span>
             <TextInput
               value={values.instructor}
@@ -358,7 +362,7 @@ export function CourseEditor({
               }
             />
           </label>
-          <label className="field">
+          <label className={styles.field}>
             <span>{t("common.language")}</span>
             <Select
               disabled={!owned}
@@ -377,7 +381,7 @@ export function CourseEditor({
               ]}
             />
           </label>
-          <div className="field">
+          <div className={styles.field}>
             <span>{t("courses.color")}</span>
             <ColorInput
               aria-label={t("courses.customColor")}
@@ -388,7 +392,7 @@ export function CourseEditor({
           </div>
           {onTimetable !== undefined && (
             <Checkbox
-              className="wide"
+              className={forms.wide}
               checked={onTimetable}
               label={t(
                 timetable?.kind === "lms"
@@ -404,10 +408,10 @@ export function CourseEditor({
         <Paper
           component="fieldset"
           withBorder
-          className="sheetCol"
+          className={styles.sheetCol}
           disabled={!owned}
         >
-          <div className="sheetColHead">
+          <div className={styles.sheetColHead}>
             <b>{t("courses.meetings")}</b>
             <Button
               variant="light"
@@ -416,9 +420,9 @@ export function CourseEditor({
               {t("courses.add")}
             </Button>
           </div>
-          <div className="meetingRows">
+          <div className={styles.meetingRows}>
             {rows.map((row, index) => (
-              <Paper withBorder className="meetingRow" key={index}>
+              <Paper withBorder className={styles.meetingRow} key={index}>
                 <DayChips
                   value={row.days}
                   onChange={(days) => setRow(index, { days })}
@@ -458,7 +462,7 @@ export function CourseEditor({
                   ]}
                 />
                 {row.slot === "custom" && (
-                  <div className="timeRange">
+                  <div className={styles.timeRange}>
                     <TextInput
                       type="time"
                       aria-label={t("courses.starts")}
@@ -500,12 +504,12 @@ export function CourseEditor({
             )}
           </div>
           {error && (
-            <p className="formError" role="alert">
+            <p className={forms.formError} role="alert">
               {error}
             </p>
           )}
           {submission.error && (
-            <p className="formError" role="alert">
+            <p className={forms.formError} role="alert">
               {submission.error}
             </p>
           )}
@@ -593,7 +597,7 @@ export function EventEditor({
       danger={
         event &&
         onDelete && (
-          <footer className="sheetDangerZone">
+          <footer className={styles.sheetDangerZone}>
             <div>
               <b>{t("courses.deleteEvent")}</b>
               <span>{t("courses.removeThisEventFromYour")}</span>
@@ -618,8 +622,8 @@ export function EventEditor({
         )
       }
     >
-      <div className="sheetBody single">
-        <label className="field wide">
+      <div className={clsx(styles.sheetBody, styles.single)}>
+        <label className={clsx(styles.field, forms.wide)}>
           <span>{t("courses.title")}</span>
           <TextInput
             data-autofocus
@@ -628,21 +632,21 @@ export function EventEditor({
             onChange={(e) => setDraft({ ...draft, title: e.target.value })}
           />
         </label>
-        <label className="field wide">
+        <label className={clsx(styles.field, forms.wide)}>
           <span>{t("common.room")}</span>
           <TextInput
             value={draft.room}
             onChange={(e) => setDraft({ ...draft, room: e.target.value })}
           />
         </label>
-        <div className="field wide">
+        <div className={clsx(styles.field, forms.wide)}>
           <span>{t("courses.everyWeekOn")}</span>
           <DayChips
             value={draft.days}
             onChange={(days) => setDraft({ ...draft, days })}
           />
         </div>
-        <div className="field wide">
+        <div className={clsx(styles.field, forms.wide)}>
           <span>{t("courses.color")}</span>
           {/* A new event without a choice gets its colour from Core. */}
           <ColorInput
@@ -652,7 +656,7 @@ export function EventEditor({
             onChange={(color) => setDraft({ ...draft, color })}
           />
         </div>
-        <label className="field">
+        <label className={styles.field}>
           <span>{t("courses.starts")}</span>
           <TextInput
             type="time"
@@ -661,7 +665,7 @@ export function EventEditor({
             onChange={(e) => setDraft({ ...draft, startTime: e.target.value })}
           />
         </label>
-        <label className="field">
+        <label className={styles.field}>
           <span>{t("courses.ends")}</span>
           <TextInput
             type="time"
@@ -671,12 +675,12 @@ export function EventEditor({
           />
         </label>
         {error && (
-          <p className="formError wide" role="alert">
+          <p className={clsx(forms.formError, forms.wide)} role="alert">
             {error}
           </p>
         )}
         {submission.error && (
-          <p className="formError wide" role="alert">
+          <p className={clsx(forms.formError, forms.wide)} role="alert">
             {submission.error}
           </p>
         )}
@@ -710,13 +714,13 @@ export function TermDialog({
       overlayProps={{ backgroundOpacity: 0.28, blur: 1 }}
     >
       <form
-        className="termForm"
+        className={styles.termForm}
         onSubmit={(e) => {
           e.preventDefault();
           if (!taken) onAdd(term);
         }}
       >
-        <div className="modalFields">
+        <div className={styles.modalFields}>
           <Select
             aria-label={t("common.academicYear")}
             value={String(year)}
@@ -732,7 +736,7 @@ export function TermDialog({
           />
         </div>
         <small>{taken ? t("courses.thisQuarterAlreadyExists") : " "}</small>
-        <div className="sheetActions">
+        <div className={styles.sheetActions}>
           <Button variant="light" onClick={onClose}>
             {t("common.cancel")}
           </Button>

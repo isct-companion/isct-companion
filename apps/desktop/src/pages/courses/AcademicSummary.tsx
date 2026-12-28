@@ -7,7 +7,7 @@ import i18n, { t, intlLocale, type MessageKey } from "../../i18n";
 import { formatTimestamp } from "../../lib/civil-date";
 import type { GpaSummary } from "../../lib/model";
 import type { SchoolPageAvailability } from "../../generated/persistence";
-import "./academic-summary.scss";
+import styles from "./courses.module.scss";
 
 const SCOPES: { scope: GpaSummary["scope"]; label: MessageKey }[] = [
   { scope: "all", label: "courses.all" },
@@ -65,13 +65,13 @@ export function AcademicSummary({
         {opened && (
           <Paper
             component="section"
-            className="academicPanel"
+            className={styles.academicPanel}
             aria-label={t("courses.academicSummary")}
           >
             <header>
               <h2>{t("courses.academicSummary")}</h2>
             </header>
-            <div className="academicTermCredits">
+            <div className={styles.academicTermCredits}>
               <span>{t("courses.thisQuarter")}</span>
               <b>
                 {termCredits} <small>{t("common.creditsUnit")}</small>
@@ -80,9 +80,9 @@ export function AcademicSummary({
             <Text size="xs" c="muted">
               {t("courses.creditsForMultiQuarterCourses")}
             </Text>
-            <div className="academicGradeDetails">
+            <div className={styles.academicGradeDetails}>
               {unavailable && (
-                <div className="academicAvailability" role="status">
+                <div className={styles.academicAvailability} role="status">
                   <b>{t("courses.thisGPAPageIsNot")}</b>
                   <small>
                     {all

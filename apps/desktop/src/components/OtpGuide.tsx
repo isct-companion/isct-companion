@@ -3,7 +3,7 @@ import { Button, Group, Stack, Text } from "@mantine/core";
 import { Modal } from "./ui";
 import { t, type MessageKey } from "../i18n";
 import guides from "../../../../resources/otp-guide/otp-guide.json";
-import "./otp-guide.scss";
+import styles from "./otp-guide.module.scss";
 
 /**
  * Step-by-step OTP setup guides (slotledger `approach/school-second-factor-user-managed`): the
@@ -73,11 +73,11 @@ export function OtpGuideButton({ guide }: { guide: OtpGuideId }) {
               event.preventDefault();
             }}
           >
-            <div className="otpGuideShot" data-action={step.action}>
+            <div className={styles.otpGuideShot} data-action={step.action}>
               <img src={image(step.image)} alt="" />
               {step.action === "screenshot" && (
                 <img
-                  className="otpGuideThumb"
+                  className={styles.otpGuideThumb}
                   src={image(step.image)}
                   alt=""
                   aria-hidden
@@ -85,7 +85,7 @@ export function OtpGuideButton({ guide }: { guide: OtpGuideId }) {
               )}
               {step.tap && (
                 <span
-                  className="otpGuideTap"
+                  className={styles.otpGuideTap}
                   aria-hidden
                   style={{
                     left: `${step.tap.x * 100}%`,
@@ -96,7 +96,7 @@ export function OtpGuideButton({ guide }: { guide: OtpGuideId }) {
             </div>
             {/* Every caption sits in one cell, so the tallest sets the height
                 and the buttons stay put from step to step. */}
-            <div className="otpGuideCaptions">
+            <div className={styles.otpGuideCaptions}>
               {steps.map((each, at) => (
                 <Text
                   key={at}
@@ -115,7 +115,7 @@ export function OtpGuideButton({ guide }: { guide: OtpGuideId }) {
                   total: String(steps.length),
                 })}
               </Text>
-              <Group gap="space-3" className="otpGuideNav">
+              <Group gap="space-3" className={styles.otpGuideNav}>
                 <Button
                   variant="light"
                   size="xs"

@@ -1,6 +1,6 @@
 import { t } from "../i18n";
 import { Stack, Text } from "@mantine/core";
-import "./release-notes.scss";
+import styles from "./release-notes.module.scss";
 
 /** The update prompt's message: what is available, then the changes the
  * release notes list. Without notes it is the message alone. */
@@ -19,7 +19,7 @@ export function UpdateMessage({
           <Text size="sm" fw={600}>
             {t("appUpdate.prompt.whatsNew")}
           </Text>
-          <ul className="releaseNotes">
+          <ul className={styles.releaseNotes}>
             {notes.map((note, index) => (
               <li key={index}>{note}</li>
             ))}

@@ -21,6 +21,7 @@ import {
   type OpenUpload,
 } from "./ExamList";
 import type { SubjectPapersState } from "./exam-queries";
+import styles from "./exams-page.module.scss";
 
 /** A document's role on its pill, with the number Core gives it when its
  * sitting holds several of that role. */
@@ -62,7 +63,7 @@ export function SubjectPapers({
     );
   if (state?.subjects)
     return state.subjects.length ? (
-      <ul className="examList">
+      <ul className={styles.examList}>
         {state.subjects.map((subject) => (
           <Row
             key={subject.code}
@@ -73,7 +74,7 @@ export function SubjectPapers({
         ))}
       </ul>
     ) : (
-      <p className="examQuiet">{t("examShare.noSubjects")}</p>
+      <p className={styles.examQuiet}>{t("examShare.noSubjects")}</p>
     );
   const page = state?.page;
   if (!page) return <Skeleton count={3} />;
@@ -83,7 +84,7 @@ export function SubjectPapers({
   const mine = sets.filter((set) => !grouped || set.mine);
   const others = grouped ? sets.filter((set) => !set.mine) : [];
   const rows = (list: ExamSet[]) => (
-    <ul className="examSets">
+    <ul className={styles.examSets}>
       {list.map((set) => (
         <SetRow
           key={set.documents[0]?.id}
@@ -98,13 +99,15 @@ export function SubjectPapers({
   return (
     <>
       {!sets.length ? (
-        <p className="examQuiet">{t("examShare.noDocuments")}</p>
+        <p className={styles.examQuiet}>{t("examShare.noDocuments")}</p>
       ) : (
         <>
           {mine.length > 0
             ? rows(mine)
             : grouped && (
-                <p className="examQuiet">{t("examShare.noOwnTeacher")}</p>
+                <p className={styles.examQuiet}>
+                  {t("examShare.noOwnTeacher")}
+                </p>
               )}
           {others.length > 0 && (
             <>
@@ -119,7 +122,7 @@ export function SubjectPapers({
           )}
         </>
       )}
-      <div className="examPanelActions">
+      <div className={styles.examPanelActions}>
         <Button
           variant="subtle"
           size="compact-sm"
@@ -169,18 +172,18 @@ function SetRow({
 }) {
   const current = set.documents.some((d) => d.id === reading);
   return (
-    <li className="examSet" aria-current={current || undefined}>
-      <div className="examSetMain">
+    <li className={styles.examSet} aria-current={current || undefined}>
+      <div className={styles.examSetMain}>
         <FileText size={15} strokeWidth={1.75} aria-hidden />
-        <span className="examSetYear">{set.academicYear ?? "—"}</span>
-        <span className="examSetText">
+        <span className={styles.examSetYear}>{set.academicYear ?? "—"}</span>
+        <span className={styles.examSetText}>
           <strong>
             {occasionLabel(set, set.documents[0]?.fileName ?? "")}
           </strong>
           {set.showTeachers && <small>{teacherLine(set)}</small>}
         </span>
       </div>
-      <span className="examSetRoles">
+      <span className={styles.examSetRoles}>
         {set.documents.map((document) => (
           <Button
             key={document.id}

@@ -8,6 +8,9 @@ import {
 } from "../../generated/persistence";
 import { errorText } from "../../lib/error-text";
 import type { AcademicProfile } from "../../lib/model";
+import clsx from "clsx";
+import styles from "./settings.module.scss";
+import forms from "../../components/forms.module.scss";
 
 /** The clock times of periods 1–12, for a program that keeps its own. */
 export function ClassTimesSettings({
@@ -63,11 +66,11 @@ export function ClassTimesSettings({
         description="settings.classTimes.setsTheClockTimesFor"
       />
       <fieldset
-        className="classTimes"
+        className={styles.classTimes}
         data-setting="teaching-periods"
         disabled={saving}
       >
-        <div className="classTimesHeads" aria-hidden>
+        <div className={styles.classTimesHeads} aria-hidden>
           <span>{t("settings.classTimes.periods")}</span>
           <span>{t("common.startTime")}</span>
           <span>{t("common.endTime")}</span>
@@ -104,11 +107,11 @@ export function ClassTimesSettings({
         })}
       </fieldset>
       {error && (
-        <p className="formError" role="alert">
+        <p className={forms.formError} role="alert">
           {error}
         </p>
       )}
-      <div className="actions end classTimesActions">
+      <div className={clsx(forms.actions, forms.end, styles.classTimesActions)}>
         {custom && (
           <Button variant="subtle" disabled={saving} onClick={() => edit(null)}>
             {t("settings.classTimes.useOfficialTimes")}

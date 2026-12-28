@@ -71,10 +71,10 @@ export function assignmentRowStatus(
   const tone =
     deadline?.state === "overdue"
       ? submitted
-        ? " closed"
-        : " missed"
+        ? "closed"
+        : "missed"
       : submitted
-        ? " done"
+        ? "done"
         : "";
   return { submitted, tone };
 }

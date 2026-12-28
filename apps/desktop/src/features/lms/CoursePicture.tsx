@@ -8,7 +8,7 @@ import {
 import { schoolSessions } from "../../platform/school-session";
 import { lmsFileUrl } from "./files";
 import { FileTile } from "./LmsIcon";
-import "./rich-content.scss";
+import styles from "./lms.module.scss";
 
 const signedIn = () => schoolSessions.get("science")?.state === "normal";
 
@@ -82,7 +82,7 @@ export function PictureTile({
     <FileTile family="image">
       {!lost && (
         <CoursePicture
-          className="lmsThumbnail"
+          className={styles.lmsThumbnail}
           alt=""
           source={source}
           courseId={courseId}

@@ -2,8 +2,9 @@ import { createContext, useContext, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { t } from "../../i18n";
 import { TitleRow } from "../TitleRow";
-import "./reader.scss";
+import styles from "./reader.module.scss";
 import { CloseButton, Tooltip } from "@mantine/core";
+import clsx from "clsx";
 
 const ToolsHost = createContext<HTMLElement | null>(null);
 
@@ -28,12 +29,15 @@ export function ReaderPane({
   const [host, setHost] = useState<HTMLElement | null>(null);
   return (
     <section
-      className="workspacePane lmsViewer"
+      className={clsx(styles.workspacePane, styles.lmsViewer)}
+      data-reader-pane
       aria-label={t("lms.openedContent")}
     >
-      <TitleRow className="workspaceToolPanel lmsReaderTools">
+      <TitleRow
+        className={clsx(styles.workspaceToolPanel, styles.lmsReaderTools)}
+      >
         {titleStart}
-        <span className="lmsReaderTitle" title={title}>
+        <span className={styles.lmsReaderTitle} title={title}>
           {siteName(title)}
         </span>
         <Tooltip label={t("common.close")}>
@@ -45,11 +49,11 @@ export function ReaderPane({
       </TitleRow>
       {/* The document's own tools sit under the title row, which keeps only
           what the pane is and how to close it (as Codex's panes do). */}
-      <div className="lmsReaderBar paneToolbar">
-        <div className="lmsReaderToolSlot" ref={setHost} />
+      <div className={clsx(styles.lmsReaderBar, styles.paneToolbar)}>
+        <div className={styles.lmsReaderToolSlot} ref={setHost} />
       </div>
       <ToolsHost.Provider value={host}>
-        <div className="lmsViewerBody">{children}</div>
+        <div className={styles.lmsViewerBody}>{children}</div>
       </ToolsHost.Provider>
     </section>
   );

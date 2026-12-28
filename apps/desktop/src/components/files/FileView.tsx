@@ -6,7 +6,8 @@ import { localFileUrl } from "../../platform/course-storage";
 import { ImageView } from "./ImageView";
 import { ReaderTools } from "./ReaderPane";
 import { useReleaseSource } from "./useReleaseSource";
-import "./file-view.scss";
+import styles from "./reader.module.scss";
+import clsx from "clsx";
 
 const PdfDocument = lazy(() =>
   import("./PdfDocument").then((m) => ({ default: m.PdfDocument })),
@@ -19,7 +20,9 @@ const ReadableMarkdown = lazy(() =>
 );
 
 const loading = (
-  <p className="lmsQuiet lmsLoading">{t("lms.loadingPreview")}</p>
+  <p className={clsx(styles.lmsQuiet, styles.lmsLoading)}>
+    {t("lms.loadingPreview")}
+  </p>
 );
 
 /**
@@ -59,16 +62,16 @@ export function FileView({
     );
   if (!previewOf(viewer)) return <>{fallback}</>;
   return (
-    <div className="lmsAttachmentPreview">
+    <div className={styles.lmsAttachmentPreview}>
       <ReaderTools>{toolbar}</ReaderTools>
       {viewer === "image" ? (
         <ImageView src={src} title={title} onBroken={onBroken} />
       ) : viewer === "video" ? (
-        <div className="lmsImageStage">
+        <div className={styles.lmsImageStage}>
           <MediaView kind="video" src={src} />
         </div>
       ) : viewer === "audio" ? (
-        <div className="lmsAudioStage">
+        <div className={styles.lmsAudioStage}>
           <MediaView kind="audio" src={src} />
         </div>
       ) : (
@@ -126,7 +129,7 @@ function MediaView({ kind, src }: { kind: "video" | "audio"; src: string }) {
   return kind === "video" ? (
     <video
       ref={media as React.RefObject<HTMLVideoElement>}
-      className="lmsMediaPreview"
+      className={styles.lmsMediaPreview}
       src={src}
       controls
       preload="metadata"

@@ -1,0 +1,71 @@
+/* react-day-picker's parts (MonthCalendar), in the app's own tokens. */
+.monthCalendar {
+  --cell: calc(32px * var(--text));
+  position: relative;
+  font-size: calc(var(--type-note-size) * var(--text));
+  font-variant-numeric: tabular-nums;
+  :global(.rdp-month_caption) {
+    display: flex;
+    align-items: center;
+    height: var(--cell);
+    padding: 0 var(--space-4);
+    font-weight: 600;
+  }
+  :global(.rdp-nav) {
+    position: absolute;
+    top: 0;
+    right: 0;
+    display: flex;
+  }
+  button {
+    display: grid;
+    place-items: center;
+    width: var(--cell);
+    height: var(--cell);
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-control);
+    background: none;
+    color: inherit;
+    font: inherit;
+    &:hover {
+      background: var(--state-hover);
+    }
+  }
+  :global(.rdp-chevron) {
+    width: 14px;
+    height: 14px;
+    fill: var(--muted);
+  }
+  :global(.rdp-month_grid) {
+    border-collapse: collapse;
+  }
+  :is(:global(.rdp-weekday), :global(.rdp-day)) {
+    width: var(--cell);
+    height: var(--cell);
+    padding: 0;
+    text-align: center;
+  }
+  :global(.rdp-weekday) {
+    color: var(--muted);
+    font-weight: 400;
+  }
+  :global(.rdp-outside) {
+    color: var(--muted);
+  }
+  /* The week on show is one band; today keeps the grid's filled date. */
+  :global(.rdp-selected) {
+    background: var(--accent-soft);
+  }
+  :global(.rdp-range_start) {
+    border-radius: var(--radius-control) 0 0 var(--radius-control);
+  }
+  :global(.rdp-range_end) {
+    border-radius: 0 var(--radius-control) var(--radius-control) 0;
+  }
+  :global(.rdp-today) button {
+    background: var(--accent);
+    color: var(--accent-ink);
+    font-weight: 600;
+  }
+}

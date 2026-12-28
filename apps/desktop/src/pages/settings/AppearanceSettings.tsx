@@ -9,6 +9,7 @@ import {
   SettingsGroup,
   SettingsHeader,
 } from "../../components/forms";
+import styles from "./settings.module.scss";
 
 type Settings = Workspace["settings"];
 type ThemeId = NonNullable<Settings["theme"]>;
@@ -35,7 +36,7 @@ function ThemeSwatches({
       value={value}
       onChange={(next) => onChange(next as ThemeId)}
     >
-      <div className="themeSwatches">
+      <div className={styles.themeSwatches}>
         {/* The five differ only slightly, so the chosen one is also named. */}
         <span aria-hidden>
           {t(themes.find((theme) => theme.id === value)!.title)}
@@ -45,7 +46,7 @@ function ThemeSwatches({
             <Radio.Card
               value={theme.id}
               aria-label={t(theme.title)}
-              className="themeSwatch"
+              className={styles.themeSwatch}
               data-theme-value={theme.id}
               style={
                 {

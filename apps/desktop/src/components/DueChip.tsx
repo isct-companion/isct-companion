@@ -62,7 +62,7 @@ export function DueChip({
       ref={ref}
       component="time"
       color={dueRole(tone)}
-      className={`dueChip ${tone}`}
+      data-due={tone}
       title={t("course.dueDate", {
         date: formatJst(view.at, locale, {
           date: true,

@@ -18,7 +18,8 @@ import type {
   SiteStyle,
   SiteStyleSource,
 } from "../../generated/persistence";
-import "./site-styles.scss";
+import styles from "./settings.module.scss";
+import forms from "../../components/forms.module.scss";
 
 /** Whether the change was stored; a failure has been reported. */
 type Change = (change: Preference) => Promise<boolean>;
@@ -28,24 +29,25 @@ const parts = ["css", "js"] as const;
  * The editors hold what the pages take, the app's own source until the person
  * saves a version of theirs (Core's `Preference::SiteStyles`). */
 export function SiteStylesSettings({ change }: { change: Change }) {
-  const styles = useScheduleQuery({ kind: "preferences" }).value?.siteStyles;
+  const siteStyles = useScheduleQuery({ kind: "preferences" }).value
+    ?.siteStyles;
   return (
     <>
       <SettingsHeader
         title="settings.siteStyles.title"
         help="settings.siteStyles.help"
       />
-      {styles && (
-        <div className="settingsGroup" data-setting="sites">
+      {siteStyles && (
+        <div className={forms.settingsGroup} data-setting="sites">
           <Row title="settings.siteStyles.all">
             <Toggle
               disabled={!desktopBridge}
-              checked={styles.every((style) => style.on)}
+              checked={siteStyles.every((style) => style.on)}
               onChange={(on) => void change({ name: "allSiteStylesOn", on })}
             />
           </Row>
 
-          {styles.map((style) => (
+          {siteStyles.map((style) => (
             <SiteStyleItem key={style.site} style={style} change={change} />
           ))}
         </div>
@@ -66,10 +68,10 @@ function SiteStyleItem({
   // Kept here, so folding the editors loses nothing.
   const [draft, setDraft] = useState<Partial<SiteStyleSource>>({});
   return (
-    <div className="siteEditor">
+    <div className={styles.siteEditor}>
       <h3>
         <UnstyledButton
-          className="siteEditorTrigger"
+          className={styles.siteEditorTrigger}
           aria-expanded={open}
           onClick={() => setOpen(!open)}
         >
@@ -129,8 +131,8 @@ function SiteStyleEditor({
   const save = (css: string, js: string) =>
     change({ name: "siteStyles", site, css, js });
   return (
-    <div className="siteEditorBody">
-      <div className="siteEditorOwn">
+    <div className={styles.siteEditorBody}>
+      <div className={styles.siteEditorOwn}>
         <p>
           {source && source.kept > 0
             ? t("settings.siteStyles.kept", { count: source.kept })

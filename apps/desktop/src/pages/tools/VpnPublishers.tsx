@@ -4,6 +4,7 @@ import { t } from "../../i18n";
 import { ActionIcon, Button, Popover, TextInput } from "@mantine/core";
 import { RemovablePill } from "../../components/ui";
 import type { VpnStatus } from "../../platform/desktop-bridge";
+import styles from "./tools.module.scss";
 
 /**
  * The publisher sites the campus VPN carries, edited from a pencil beside
@@ -51,7 +52,7 @@ export function VpnPublishers({
     <Popover opened={open} onChange={setOpen} position="bottom-end" width={300}>
       <Popover.Target>
         <ActionIcon
-          className="toolCardEdit"
+          className={styles.toolCardEdit}
           size="sm"
           color="accent"
           aria-label={t("tools.campusWifi.vpnEditPublishers")}
@@ -59,7 +60,7 @@ export function VpnPublishers({
           <Pencil aria-hidden size={13} strokeWidth={1.75} />
         </ActionIcon>
       </Popover.Target>
-      <Popover.Dropdown className="vpnPublishers">
+      <Popover.Dropdown className={styles.vpnPublishers}>
         <h4>{t("tools.campusWifi.vpnPublishersTitle")}</h4>
         <p>{t("tools.campusWifi.vpnPublishersHint")}</p>
         <ul>
@@ -92,13 +93,13 @@ export function VpnPublishers({
           </Button>
         </form>
         {invalid && (
-          <p className="vpnPublishersError" role="alert">
+          <p className={styles.vpnPublishersError} role="alert">
             {t("tools.campusWifi.vpnPublisherInvalid")}
           </p>
         )}
         {!isDefault && (
           <Button
-            className="vpnPublishersReset"
+            className={styles.vpnPublishersReset}
             variant="subtle"
             disabled={busy}
             onClick={() => void change(undefined)}

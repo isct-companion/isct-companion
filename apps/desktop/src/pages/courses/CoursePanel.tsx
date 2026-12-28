@@ -31,8 +31,9 @@ import { workspaceActions } from "../../store/workspace";
 import { ClassGroupSwitch } from "./ClassGroupPicker";
 import { Syllabus } from "../../components/courses/Syllabus";
 import { PlaceButton } from "../../components/courses/PlaceButton";
-import "../../components/courses/course-hue.scss";
-import "./course-panel.scss";
+import courseHue from "../../components/courses/course-hue.module.scss";
+import styles from "./courses.module.scss";
+import clsx from "clsx";
 
 const ICON = { size: 14, strokeWidth: 1.75, "aria-hidden": true } as const;
 
@@ -75,21 +76,21 @@ function PlanningPanel({
   });
   return (
     <aside
-      className="listCard coursePanel"
+      className={clsx(styles.listCard, styles.coursePanel)}
       style={color ? ({ "--course": color } as React.CSSProperties) : undefined}
     >
-      <header className="courseHue">
+      <header className={courseHue.courseHue}>
         <div>
           <span>{subtitle}</span>
-          {places && <div className="coursePanelPlaces">{places}</div>}
+          {places && <div className={styles.coursePanelPlaces}>{places}</div>}
           <CloseButton aria-label={t("common.close")} onClick={close} />
         </div>
         <b>{title}</b>
         {instructor && <span>{instructor}</span>}
       </header>
       {notice}
-      <div className="coursePanelBody">{children}</div>
-      {foot && <footer className="coursePanelFoot">{foot}</footer>}
+      <div className={styles.coursePanelBody}>{children}</div>
+      {foot && <footer className={styles.coursePanelFoot}>{foot}</footer>}
     </aside>
   );
 }
@@ -153,7 +154,7 @@ export function CoursePanel({
   const exams = detail?.exams ?? [];
   const notice = conflicts.length > 0 && (
     <section
-      className="coursePanelConflict"
+      className={styles.coursePanelConflict}
       aria-label={t("courses.timeConflict")}
     >
       <b>{t("courses.timeConflict")}</b>
@@ -165,7 +166,7 @@ export function CoursePanel({
             <li
               key={`${conflict.day}-${conflict.startTime}-${conflict.withCourseId ?? conflict.withTitle}`}
             >
-              <span className="num">
+              <span>
                 {t(dayShort[conflict.day - 1])} {conflict.startTime}–
                 {conflict.endTime}
               </span>
@@ -321,7 +322,7 @@ export function CoursePanel({
           )}
           {detail?.roomConflicts.map((conflict) => (
             <small
-              className="roomConflict"
+              className={styles.roomConflict}
               key={`${conflict.room}:${conflict.schoolRoom}`}
             >
               {t("courses.roomChangedBySchool", {
@@ -424,7 +425,9 @@ export function OfferingPanel({
         !readOnly && (
           <>
             {!placed && clashes.length > 0 && (
-              <span className="coursePanelNote">{clashText(clashes)}</span>
+              <span className={styles.coursePanelNote}>
+                {clashText(clashes)}
+              </span>
             )}
             <Button
               disabled={placed}

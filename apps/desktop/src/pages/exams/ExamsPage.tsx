@@ -38,7 +38,7 @@ import {
   refreshLibrary,
   useExamLibrary,
 } from "./exam-queries";
-import "./exams-page.scss";
+import styles from "./exams-page.module.scss";
 import { AccountGate, type GateAction } from "./AccountGate";
 import { ExamIndex, type ExamCourseEntry, type ExamEntry } from "./ExamIndex";
 import { LibraryList } from "./LibraryList";
@@ -51,6 +51,9 @@ import {
   subjectLabel,
   type Call,
 } from "./ExamList";
+import clsx from "clsx";
+import titleRow from "../../components/title-row.module.scss";
+import shell from "../../app/shell.module.scss";
 
 /** What the list column shows: the exams with their past papers, or one of
  * the two ScienceTokyoExam lists its foot leads to. */
@@ -298,7 +301,7 @@ export function Exams({
   // stays while its own tools act on it.
   const readerPane =
     opening && opening !== reader?.document.id ? (
-      <div className="examOpening" role="status">
+      <div className={styles.examOpening} role="status">
         <Loader size={20} />
         {t("examShare.opening")}
       </div>
@@ -334,10 +337,12 @@ export function Exams({
     pane: readerPane,
   };
 
-  const partner = <span className="examPartner">{t("examShare.partner")}</span>;
+  const partner = (
+    <span className={styles.examPartner}>{t("examShare.partner")}</span>
+  );
   const siteLink = webUrl && (
     <ExternalLink
-      className="examSiteLink"
+      className={styles.examSiteLink}
       href={webUrl}
       aria-label={t("examShare.openOnWeb")}
       title={t("examShare.openOnWeb")}
@@ -349,17 +354,17 @@ export function Exams({
   const chrome = {
     head: (
       <>
-        <TitleRow nav className="examTitleRow">
+        <TitleRow nav className={styles.examTitleRow}>
           <h1>
             {t(place === "exams" ? "examShare.title" : `examShare.${place}`)}
           </h1>
-          <span className="titleRowSpacer" />
+          <span className={titleRow.titleRowSpacer} />
           {siteLink}
         </TitleRow>
         {place !== "exams" && (
           <Button
             variant="subtle"
-            className="examBack"
+            className={styles.examBack}
             onClick={() => go("exams")}
           >
             <ChevronLeft size={14} strokeWidth={1.75} aria-hidden />
@@ -382,7 +387,7 @@ export function Exams({
     // Before connecting, the way to the past papers stands where the account
     // will be; until Core answers for the account there is nothing to say.
     foot: !account ? null : !connected ? (
-      <footer className="examFooter">
+      <footer className={styles.examFooter}>
         <AccountGate
           account={account}
           site={site}
@@ -396,9 +401,9 @@ export function Exams({
         {partner}
       </footer>
     ) : (
-      <footer className="examFooter">
+      <footer className={styles.examFooter}>
         {place === "exams" && (
-          <div className="examPlaces">
+          <div className={styles.examPlaces}>
             <PlaceButton
               icon={Inbox}
               label={t("examShare.requests")}
@@ -414,7 +419,11 @@ export function Exams({
         {partner}
         <Menu position="top-start">
           <Menu.Target>
-            <Button variant="subtle" color="muted" className="examAccount">
+            <Button
+              variant="subtle"
+              color="muted"
+              className={styles.examAccount}
+            >
               {account.email ?? t("examShare.account")}
             </Button>
           </Menu.Target>
@@ -456,7 +465,10 @@ export function Exams({
     ),
   };
   return (
-    <section className="page pastExams" data-active={active || undefined}>
+    <section
+      className={clsx(shell.page, styles.pastExams)}
+      data-active={active || undefined}
+    >
       <ExamChrome.Provider value={chrome}>
         {/* Kept while a list from the foot is shown, with its folds, its
             search and an edit in progress. */}

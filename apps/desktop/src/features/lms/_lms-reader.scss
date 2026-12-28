@@ -1,0 +1,27 @@
+.lmsOfficialHost {
+  position: relative;
+  flex: 1;
+  min-height: 300px;
+}
+.lmsSyllabus {
+  &:has([data-syllabus-frame]),
+  > [data-syllabus]:has(> [data-syllabus-frame]) {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+  }
+  /* The reader's title already names the syllabus; only the switch stays. */
+  > [data-syllabus] > header {
+    justify-content: flex-end;
+    > h3 {
+      display: none;
+    }
+  }
+  [data-syllabus-frame] {
+    flex: 1;
+    iframe {
+      flex: 1;
+      height: auto;
+    }
+  }
+}

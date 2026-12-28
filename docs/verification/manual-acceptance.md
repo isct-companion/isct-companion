@@ -215,7 +215,7 @@ an unverified area becomes an assumed-good one.
 | `SAVED-SECRETS-DEVICE-CHECK` | school | Two devices, interrupted work | —<br>not run | apps/desktop/src-tauri/src/owner_check*.rs<br>apps/desktop/src-tauri/src/secret_clipboard*.rs<br>apps/ios/IsctCompanion/Core/OwnerCheck.swift<br>apps/ios/IsctCompanion/Design/SecretField.swift<br>apps/android/app/src/main/java/app/isctcompanion/core/OwnerCheck.kt<br>apps/android/app/src/main/java/app/isctcompanion/design/SavedSecret.kt |
 | `CLOUD-CREDENTIAL-BACKUP` | cloud | Two devices, interrupted work | —<br>not run | apps/desktop/src/pages/settings/BackupSettings.tsx<br>apps/desktop/src-tauri/src/commands/cloud.rs<br>crates/app-jobs/src/cloud/credentials.rs<br>crates/app-ffi/src/services.rs<br>apps/android/app/src/main/java/app/isctcompanion/features/settings/BackupCredentials.kt<br>apps/android/app/src/main/java/app/isctcompanion/core/AppModelCloud.kt<br>apps/ios/IsctCompanion/Features/Settings/BackupCredentials.swift<br>apps/ios/IsctCompanion/Core/AppModelCloud.swift |
 | `CLOUD-RESILIENCE` | cloud | Two devices, interrupted work | —<br>not run | crates/app-jobs/src/cloud/** |
-| `OCR-CAMPUS-CARD` | ocr | 理工学系 1年生・初学期 | pass ⚠<br>2026-10-14 · human · `7fdf1b6` | crates/app-ffi/src/matrix.rs<br>crates/app-ffi/src/services.rs<br>apps/ios/IsctCompanion/Features/Settings/MatrixCamera.swift<br>apps/ios/IsctCompanion/Features/Settings/CredentialImport.swift<br>apps/ios/IsctCompanion/Core/AppModelSchoolAccount.swift<br>apps/android/app/src/main/java/app/isctcompanion/features/settings/MatrixCamera.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/settings/CredentialImport.kt<br>apps/android/app/src/main/java/app/isctcompanion/core/AppModelSchoolAccount.kt<br>apps/android/app/src/main/AndroidManifest.xml<br>apps/desktop/src-tauri/src/commands/platform.rs<br>crates/tool-matrix/**<br>apps/desktop/src/lib/matrix-ocr.ts<br>apps/desktop/src/platform/matrix-camera.ts<br>apps/desktop/src/components/MatrixCamera.tsx<br>apps/desktop/src/components/matrix-camera.scss<br>apps/desktop/src/pages/settings/SchoolAccounts.tsx<br>apps/desktop/src-tauri/src/lib.rs<br>apps/desktop/src-tauri/src/commands/matrix_camera.rs<br>apps/desktop/src-tauri/Info.plist<br>apps/desktop/src-tauri/Entitlements.plist |
+| `OCR-CAMPUS-CARD` | ocr | 理工学系 1年生・初学期 | pass ⚠<br>2026-10-14 · human · `7fdf1b6` | crates/app-ffi/src/matrix.rs<br>crates/app-ffi/src/services.rs<br>apps/ios/IsctCompanion/Features/Settings/MatrixCamera.swift<br>apps/ios/IsctCompanion/Features/Settings/CredentialImport.swift<br>apps/ios/IsctCompanion/Core/AppModelSchoolAccount.swift<br>apps/android/app/src/main/java/app/isctcompanion/features/settings/MatrixCamera.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/settings/CredentialImport.kt<br>apps/android/app/src/main/java/app/isctcompanion/core/AppModelSchoolAccount.kt<br>apps/android/app/src/main/AndroidManifest.xml<br>apps/desktop/src-tauri/src/commands/platform.rs<br>crates/tool-matrix/**<br>apps/desktop/src/lib/matrix-ocr.ts<br>apps/desktop/src/platform/matrix-camera.ts<br>apps/desktop/src/components/MatrixCamera.tsx<br>apps/desktop/src/components/matrix-camera.module.scss<br>apps/desktop/src/pages/settings/SchoolAccounts.tsx<br>apps/desktop/src-tauri/src/lib.rs<br>apps/desktop/src-tauri/src/commands/matrix_camera.rs<br>apps/desktop/src-tauri/Info.plist<br>apps/desktop/src-tauri/Entitlements.plist |
 | `ANDROID-CAMPUS-MAP-SYSTEM` | native | 理工学系 1年生・初学期 | —<br>not run | apps/android/app/src/main/java/app/isctcompanion/features/map/FloorMapView.kt |
 | `CAMPUS-MAP-FLOOR-PHOTO-RELEASE` | native | International student | —<br>not run | crates/app-core/src/campus_map/photos.rs<br>apps/ios/IsctCompanion/Features/Map/CampusMapScreen.swift<br>apps/ios/IsctCompanion/Features/Map/FloorPhotoCamera.swift<br>apps/ios/IsctCompanion/Core/AppModelCampusMap.swift<br>apps/android/app/src/main/java/app/isctcompanion/features/map/FloorPhotoCamera.kt<br>apps/android/app/src/main/java/app/isctcompanion/core/AppModelCampusMap.kt<br>.github/workflows/ios-build.yml<br>.github/workflows/ios-release.yml<br>.github/workflows/android-build.yml<br>.github/workflows/android-release.yml |
 | `SCHOOL-MATRIX-TITECH-APP-IMPORT` | school | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src/pages/settings/SchoolAccounts.tsx<br>apps/ios/IsctCompanion/Features/Settings/CredentialImport.swift<br>apps/android/app/src/main/java/app/isctcompanion/features/settings/CredentialImport.kt |
@@ -228,13 +228,13 @@ an unverified area becomes an assumed-good one.
 | `DESKTOP-SCHOOL-PRINT` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src-tauri/src/school_webkit/** |
 | `DESKTOP-SCHOOL-NATIVE-CONFIRM` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src-tauri/src/lib.rs<br>apps/desktop/src-tauri/src/native_dialog.rs<br>apps/desktop/src-tauri/src/school_web.rs<br>apps/desktop/src-tauri/src/school_webkit/**<br>apps/desktop/src-tauri/src/school_webview2/**<br>apps/desktop/src-tauri/src/school_browser_native.rs<br>apps/desktop/src-tauri/src/school_downloads.rs<br>apps/desktop/src-tauri/src/commands/backup.rs<br>apps/desktop/src-tauri/src/lms_files.rs |
 | `DESKTOP-CLOSE-WINDOW` | desktop | Windows user snapping the desktop app | —<br>not run | apps/desktop/src-tauri/src/window_close.rs<br>apps/desktop/src-tauri/src/window_close_macos.rs<br>apps/desktop/src-tauri/src/window_close_windows.rs<br>apps/desktop/src-tauri/src/lib.rs<br>apps/desktop/src/pages/settings/GeneralSettings.tsx |
-| `DESKTOP-NARROW-WINDOW` | desktop | Narrow window, keyboard only | —<br>not run | apps/desktop/src/app/App.tsx<br>apps/desktop/src/app/routes.ts<br>apps/desktop/src/app/shell.scss<br>apps/desktop/src/pages/courses/courses-page.scss |
-| `DESKTOP-PAGE-OVERLAYS` | desktop | Narrow window, keyboard only | —<br>not run | apps/desktop/src/app/KeptPage.tsx<br>apps/desktop/src/pages/lectures/LectureDesk.tsx<br>apps/desktop/src/components/guide.tsx<br>apps/desktop/src/components/timetable/timetable.tsx<br>apps/desktop/src/components/ui/overlays.tsx<br>apps/desktop/src/pages/today/CalendarView.tsx<br>apps/desktop/src/app/shell.scss<br>apps/desktop/src/pages/lectures/lectures.scss<br>apps/desktop/src/pages/lectures/LectureWorkspacePage.tsx<br>apps/desktop/src/pages/exams/ExamDetails.tsx |
-| `DESKTOP-WINDOWS-SNAP-LAYOUT` | desktop | Windows user snapping the desktop app | —<br>not run | apps/desktop/src/app/App.tsx<br>apps/desktop/src/features/lms/LmsWorkspace.tsx<br>apps/desktop/src/features/lms/lms.scss<br>apps/desktop/src/pages/lectures/LectureWorkspacePage.tsx<br>apps/desktop/src/features/lms/LmsReader.tsx<br>apps/desktop/src-tauri/src/lib.rs |
+| `DESKTOP-NARROW-WINDOW` | desktop | Narrow window, keyboard only | —<br>not run | apps/desktop/src/app/App.tsx<br>apps/desktop/src/app/routes.ts<br>apps/desktop/src/app/shell.module.scss<br>apps/desktop/src/pages/courses/_courses-page.scss |
+| `DESKTOP-PAGE-OVERLAYS` | desktop | Narrow window, keyboard only | —<br>not run | apps/desktop/src/app/KeptPage.tsx<br>apps/desktop/src/pages/lectures/LectureDesk.tsx<br>apps/desktop/src/components/guide.tsx<br>apps/desktop/src/components/timetable/timetable.tsx<br>apps/desktop/src/components/ui/overlays.tsx<br>apps/desktop/src/pages/today/CalendarView.tsx<br>apps/desktop/src/app/shell.module.scss<br>apps/desktop/src/pages/lectures/lectures.module.scss<br>apps/desktop/src/pages/lectures/LectureWorkspacePage.tsx<br>apps/desktop/src/pages/exams/ExamDetails.tsx |
+| `DESKTOP-WINDOWS-SNAP-LAYOUT` | desktop | Windows user snapping the desktop app | —<br>not run | apps/desktop/src/app/App.tsx<br>apps/desktop/src/features/lms/LmsWorkspace.tsx<br>apps/desktop/src/features/lms/_lms.scss<br>apps/desktop/src/pages/lectures/LectureWorkspacePage.tsx<br>apps/desktop/src/features/lms/LmsReader.tsx<br>apps/desktop/src-tauri/src/lib.rs |
 | `DESKTOP-CAMPUS-PRINTER-QUEUE` | desktop | 修士課程 1年・前期課程 | —<br>not run | crates/tool-printer/src/cups.rs<br>crates/app-core/src/campus_printer/mod.rs<br>crates/app-school/src/printer.rs<br>apps/desktop/src-tauri/src/plugins/campus_printer/cups.rs<br>apps/desktop/src-tauri/src/plugins/campus_printer/mod.rs<br>apps/desktop/src/pages/tools/CampusPrinter.tsx |
 | `DESKTOP-CAMPUS-PRINTER-WINDOWS-QUEUE` | desktop | 修士課程 1年・前期課程 | —<br>not run | apps/desktop/src-tauri/src/lib.rs<br>apps/desktop/src-tauri/src/plugins/campus_printer/queue.rs<br>apps/desktop/src/pages/tools/CampusPrinter.tsx<br>crates/tool-printer/src/spooler.rs<br>crates/app-core/src/campus_printer/mod.rs<br>crates/app-school/src/printer.rs<br>crates/app-core/src/campus_printer/ipp.rs<br>crates/app-core/src/campus_printer/ipp/attributes.rs |
 | `DESKTOP-ABOUT-PAGE` | desktop | 理工学系 1年生・初学期 | —<br>not run | apps/desktop/src/pages/about/AboutPage.tsx<br>apps/desktop/src/app/App.tsx |
-| `DESKTOP-ABOUT-DESIGN` | desktop | 理工学系 1年生・初学期 | —<br>not run | apps/desktop/src/pages/about/about.scss<br>apps/desktop/src/pages/about/AboutPage.tsx<br>apps/desktop/src/pages/about/IconToy.tsx |
+| `DESKTOP-ABOUT-DESIGN` | desktop | 理工学系 1年生・初学期 | —<br>not run | apps/desktop/src/pages/about/about.module.scss<br>apps/desktop/src/pages/about/AboutPage.tsx<br>apps/desktop/src/pages/about/IconToy.tsx |
 | `DESKTOP-CAMPUS-VPN` | desktop | 理工学系 1年生・初学期 | —<br>not run | crates/tool-vpn-helper/src/main.rs<br>crates/tool-vpn-helper/src/tests/helper.rs<br>crates/tool-vpn-helper/assets/vpnc-script<br>crates/tool-vpn/src/lib.rs<br>crates/tool-vpn/src/tests/protocol.rs<br>crates/app-school/src/tests/school__vpn.rs<br>crates/app-school/src/tests/school__session__f5.rs<br>crates/app-school/src/vpn.rs<br>crates/app-school/src/session/f5.rs<br>crates/app-school/src/session/vpn.rs<br>crates/app-school/src/tests/school__session__vpn.rs<br>crates/app-school/src/pages/login.rs<br>crates/tool-vpn-helper/src/unix.rs<br>apps/desktop/src-tauri/src/plugins/campus_vpn/helper.rs<br>apps/desktop/src-tauri/src/plugins/campus_vpn/macos.rs<br>crates/tool-vpn-helper/assets/app.isctcompanion.vpn.plist<br>apps/desktop/src-tauri/src/plugins/campus_vpn/mod.rs<br>apps/desktop/src/pages/tools/CampusVpn.tsx<br>scripts/desktop/bundle-vpn.mjs<br>scripts/desktop/tauri.mjs |
 | `DESKTOP-CAMPUS-VPN-ON-DEMAND` | desktop | 理工学系 1年生・初学期 | —<br>not run | crates/tool-vpn-helper/src/ondemand.rs<br>crates/tool-vpn-helper/src/unix.rs<br>crates/tool-vpn-helper/src/windows.rs<br>crates/tool-vpn-helper/src/windows_net.rs<br>apps/desktop/src-tauri/src/plugins/campus_vpn/standby.rs<br>apps/desktop/src-tauri/src/plugins/campus_vpn/mod.rs<br>crates/app-rules/src/school/network.rs<br>crates/tool-vpn-helper/src/publisher_routes.rs<br>apps/desktop/src/pages/tools/VpnPublishers.tsx<br>apps/desktop/src/pages/tools/CampusVpn.tsx |
 | `DESKTOP-CAMPUS-VPN-WINDOWS` | desktop | 理工学系 1年生・初学期 | —<br>not run | crates/tool-vpn-helper/src/main.rs<br>crates/tool-vpn-helper/src/windows.rs<br>crates/tool-vpn-helper/src/windows_net.rs<br>crates/tool-vpn-helper/src/tests/windows.rs<br>crates/tool-vpn-helper/src/tests/windows_net.rs<br>crates/tool-vpn-helper/assets/isct-vpn-script.js<br>crates/tool-vpn/src/lib.rs<br>apps/desktop/src-tauri/src/plugins/campus_vpn/helper.rs<br>apps/desktop/src-tauri/src/plugins/campus_vpn/windows.rs<br>apps/desktop/src-tauri/src/plugins/campus_vpn/mod.rs<br>apps/desktop/src/pages/tools/CampusVpn.tsx<br>apps/desktop/src/pages/settings/registry.ts<br>scripts/desktop/bundle-vpn.mjs<br>scripts/desktop/bundle-vpn-windows.mjs |
@@ -243,13 +243,13 @@ an unverified area becomes an assumed-good one.
 | `DESKTOP-STORE-POWER-LOSS` | desktop | Two devices, interrupted work | —<br>not run | crates/app-local/src/store/connection.rs<br>crates/app-local/src/store/migrations.rs<br>crates/app-local/src/store/root.rs |
 | `STORE-READS-WHILE-SYNCING-ON-DEVICES` | native | 理工学系 3年生・履修計画期 | —<br>not run | crates/app-local/src/store/connection.rs<br>crates/app-local/src/store/views.rs |
 | `DESKTOP-TODAY-LECTURE-ASSIGNMENTS` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src/pages/today/TodayAssignments.tsx<br>apps/desktop/src/pages/lectures/LectureAssignments.tsx<br>apps/desktop/src/pages/lectures/LectureDesk.tsx |
-| `DESKTOP-PDF-TOOLBAR` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src/components/files/PdfDocument.tsx<br>apps/desktop/src/components/files/TextDocument.tsx<br>apps/desktop/src/features/lms/OfficialLmsView.tsx<br>apps/desktop/src/components/files/reader.scss<br>apps/desktop/src/components/workspace-chrome.scss<br>apps/desktop/vite.config.ts<br>apps/desktop/src-tauri/src/school_downloads.rs<br>apps/desktop/src/features/lms/FilePreview.tsx<br>apps/desktop/src/features/lms/FolderRow.tsx<br>apps/desktop/src/features/lms/LmsReader.tsx<br>apps/desktop/src/components/files/MarkdownDocument.tsx |
+| `DESKTOP-PDF-TOOLBAR` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src/components/files/PdfDocument.tsx<br>apps/desktop/src/components/files/TextDocument.tsx<br>apps/desktop/src/features/lms/OfficialLmsView.tsx<br>apps/desktop/src/components/files/_reader.scss<br>apps/desktop/src/components/files/_reader.scss<br>apps/desktop/vite.config.ts<br>apps/desktop/src-tauri/src/school_downloads.rs<br>apps/desktop/src/features/lms/FilePreview.tsx<br>apps/desktop/src/features/lms/FolderRow.tsx<br>apps/desktop/src/features/lms/LmsReader.tsx<br>apps/desktop/src/components/files/MarkdownDocument.tsx |
 | `DESKTOP-FILE-SHARE-MACOS` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src-tauri/src/file_share.rs<br>apps/desktop/src-tauri/src/file_share_macos.rs<br>apps/desktop/src/features/lms/FilePreview.tsx |
 | `DESKTOP-FILE-SHARE-WINDOWS` | desktop | Windows user snapping the desktop app | —<br>not run | apps/desktop/src-tauri/src/file_share.rs<br>apps/desktop/src-tauri/src/file_share_windows.rs<br>apps/desktop/src/features/lms/FilePreview.tsx |
 | `DESKTOP-LOG-EXPORT` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src-tauri/src/commands/platform.rs<br>apps/desktop/src/pages/settings/DiagnosticsSettings.tsx |
 | `DESKTOP-PULL-STRESS` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src/store/workspace.ts<br>apps/desktop/src/platform/core-query.ts<br>apps/desktop/src/app/useOpenHint.ts<br>apps/desktop/src/platform/sync-intents.ts<br>apps/desktop/src/store/sync.ts<br>apps/desktop/src/pages/lectures/LectureDesk.tsx<br>apps/desktop/src/app/interaction-trace.ts<br>apps/desktop/src/pages/lectures/LectureWorkspacePage.tsx<br>apps/desktop/src/features/lms/useOutlineReading.ts |
-| `DESKTOP-SYNC-STATUS` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src/app/SchoolStatus.tsx<br>apps/desktop/src/lib/sync-text.ts<br>apps/desktop/src/features/lms/LmsWorkspace.tsx<br>apps/desktop/src/pages/courses/CoursesPage.tsx<br>apps/desktop/src/components/PullRing.tsx<br>apps/desktop/src/app/school-status.scss<br>apps/desktop/src/platform/native-menu.ts<br>apps/desktop/src/pages/courses/CoursePlanningPage.tsx<br>apps/desktop/src/pages/lectures/LectureWorkspacePage.tsx<br>crates/app-infra/src/http/breaker.rs<br>crates/app-jobs/src/engine/lease.rs<br>crates/app-jobs/src/engine/gate.rs<br>crates/app-jobs/src/school/reads.rs<br>crates/app-jobs/src/sync/driver.rs<br>crates/app-jobs/src/sync/runs.rs<br>crates/app-jobs/src/sync/mod.rs |
-| `DESKTOP-PLANNING-PANEL` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src/pages/courses/CoursePanel.tsx<br>apps/desktop/src/pages/courses/courses-page.scss |
+| `DESKTOP-SYNC-STATUS` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src/app/SchoolStatus.tsx<br>apps/desktop/src/lib/sync-text.ts<br>apps/desktop/src/features/lms/LmsWorkspace.tsx<br>apps/desktop/src/pages/courses/CoursesPage.tsx<br>apps/desktop/src/components/PullRing.tsx<br>apps/desktop/src/app/school-status.module.scss<br>apps/desktop/src/platform/native-menu.ts<br>apps/desktop/src/pages/courses/CoursePlanningPage.tsx<br>apps/desktop/src/pages/lectures/LectureWorkspacePage.tsx<br>crates/app-infra/src/http/breaker.rs<br>crates/app-jobs/src/engine/lease.rs<br>crates/app-jobs/src/engine/gate.rs<br>crates/app-jobs/src/school/reads.rs<br>crates/app-jobs/src/sync/driver.rs<br>crates/app-jobs/src/sync/runs.rs<br>crates/app-jobs/src/sync/mod.rs |
+| `DESKTOP-PLANNING-PANEL` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src/pages/courses/CoursePanel.tsx<br>apps/desktop/src/pages/courses/_courses-page.scss |
 | `DESKTOP-FINDER-CATALOG-DOWNLOAD` | desktop | 理工学系 1年生・初学期 | —<br>not run | apps/desktop/src/pages/courses/CourseFinder.tsx<br>apps/desktop/src/pages/courses/useFinder.ts<br>apps/desktop/src/pages/courses/CoursePlanningPage.tsx<br>crates/app-core/src/read_models/finder.rs<br>crates/app-rules/src/school/syllabus.rs<br>crates/app-jobs/src/public/references.rs<br>crates/app-local/src/ingest/subscriptions/stored.rs<br>crates/app-rules/src/freshness/reference.rs<br>crates/app-core/src/facade/reads.rs |
 | `DESKTOP-FINDER-COMMIT` | desktop | Narrow window, keyboard only | —<br>not run | apps/desktop/src/pages/courses/CourseFinder.tsx<br>apps/desktop/src/pages/courses/useFinder.ts<br>apps/desktop/src/pages/courses/CoursePlanningPage.tsx<br>apps/desktop/src/platform/query-client.ts<br>apps/desktop/src/store/workspace.ts<br>apps/desktop/src/pages/courses/useFinderSelection.ts<br>crates/app-core/src/workspace/mod.rs<br>apps/desktop/src-tauri/src/lib.rs<br>apps/desktop/src-tauri/src/commands/read_models.rs<br>crates/app-core/src/read_models/finder.rs<br>crates/app-rules/src/finder/mod.rs<br>crates/app-rules/src/finder/catalog.rs<br>crates/app-rules/src/finder/clash.rs<br>crates/app-rules/src/finder/conditions.rs<br>crates/app-rules/src/finder/matching.rs<br>crates/app-rules/src/finder/personal.rs |
 | `DESKTOP-FINDER-IME-KANA` | desktop | 理工学系 1年生・初学期 | —<br>not run | apps/desktop/src/pages/courses/CourseFinder.tsx<br>apps/desktop/src/pages/courses/useFinder.ts |
@@ -261,7 +261,7 @@ an unverified area becomes an assumed-good one.
 | `IOS-TESTFLIGHT-RELEASE` | release | Two devices, interrupted work | —<br>not run | .github/workflows/ios-build.yml<br>.github/workflows/ios-release.yml<br>docs/mobile-release.md |
 | `RELEASE-DRAFT-ASSEMBLY` | release | Two devices, interrupted work | —<br>not run | .github/workflows/platform-checks.yml<br>.github/workflows/release-checks.yml<br>.github/workflows/release-source.yml<br>.github/workflows/promote-release.yml<br>scripts/release/verify-candidate.sh<br>.github/workflows/desktop-build.yml<br>.github/workflows/desktop-release.yml<br>.github/workflows/ios-build.yml<br>.github/workflows/ios-release.yml<br>.github/workflows/android-build.yml<br>.github/workflows/android-release.yml |
 | `RELEASE-INSTALL` | release | Two devices, interrupted work | —<br>not run | crates/app-local/src/store/migrations.rs<br>apps/desktop/src-tauri/src/lib.rs<br>scripts/desktop/desktop-release.mjs<br>.github/workflows/desktop-build.yml<br>.github/workflows/desktop-release.yml<br>apps/desktop/src-tauri/src/main.rs<br>scripts/desktop/tauri.mjs<br>apps/desktop/src-tauri/src/lms_protocol.rs<br>apps/desktop/src/features/lms/FilePreview.tsx |
-| `WORKSPACE-NATIVE-RESIZE` | native | Narrow window, keyboard only | —<br>not run | apps/desktop/src-tauri/src/school_web.rs<br>apps/desktop/src/components/ResizableWorkspace.tsx<br>apps/desktop/src/components/resizable-workspace.scss<br>apps/desktop/src/pages/web/WebPage.tsx<br>apps/desktop/src/pages/lectures/LectureDesk.tsx<br>apps/desktop/src/pages/lectures/lectures.scss<br>apps/desktop/src/features/lms/OfficialLmsView.tsx<br>apps/desktop/src/components/confirm.tsx<br>apps/desktop/src/components/files/ReaderPane.tsx<br>apps/desktop/src/features/lms/LmsWorkspace.tsx<br>apps/desktop/src/components/workspace-chrome.scss<br>apps/desktop/src/pages/lectures/LectureWorkspacePage.tsx<br>apps/desktop/src/features/lms/LmsReader.tsx<br>apps/desktop/src/platform/desktop-bridge/school-web.ts |
+| `WORKSPACE-NATIVE-RESIZE` | native | Narrow window, keyboard only | —<br>not run | apps/desktop/src-tauri/src/school_web.rs<br>apps/desktop/src/components/ResizableWorkspace.tsx<br>apps/desktop/src/components/resizable-workspace.module.scss<br>apps/desktop/src/pages/web/WebPage.tsx<br>apps/desktop/src/pages/lectures/LectureDesk.tsx<br>apps/desktop/src/pages/lectures/lectures.module.scss<br>apps/desktop/src/features/lms/OfficialLmsView.tsx<br>apps/desktop/src/components/confirm.tsx<br>apps/desktop/src/components/files/ReaderPane.tsx<br>apps/desktop/src/features/lms/LmsWorkspace.tsx<br>apps/desktop/src/components/files/_reader.scss<br>apps/desktop/src/pages/lectures/LectureWorkspacePage.tsx<br>apps/desktop/src/features/lms/LmsReader.tsx<br>apps/desktop/src/platform/desktop-bridge/school-web.ts |
 | `SCHOOL-ASSIGNMENT-UPLOAD` | school | 理工学系 3年生・履修計画期 | —<br>not run | crates/app-core/src/assignments/workspaces.rs<br>crates/app-school/src/browser/policy.rs<br>crates/app-infra/src/web_view/rules.rs<br>crates/app-school/src/session/address.rs<br>crates/app-school/src/browser/engine/requests.rs<br>crates/app-school/src/browser/engine/uploads.rs<br>crates/app-school/src/browser/submission.rs<br>crates/app-core/src/assignments/hand_in.rs<br>crates/app-school/assets/assignment-upload.js<br>apps/desktop/src-tauri/src/workspaces.rs<br>apps/desktop/src/features/lms/AssignmentWorkspaceCard.tsx<br>apps/desktop/src/features/lms/LmsAssignmentCard.tsx<br>apps/desktop/src-tauri/src/school_webkit/**<br>apps/desktop/src-tauri/src/school_browser_native.rs<br>crates/app-local/src/files/workspaces.rs |
 | `SCHOOL-ASSIGNMENT-LMS-EXIT` | school | 理工学系 3年生・履修計画期 | —<br>not run | crates/app-school/src/pages/lms/content.rs<br>crates/app-school/src/moodle/mapping.rs<br>apps/desktop/src/features/lms/AssignmentWorkspaceCard.tsx |
 | `DESKTOP-REMINDER-TIMES` | desktop | Narrow window, keyboard only | —<br>not run | apps/desktop/src/pages/settings/NotificationSettings.tsx<br>apps/desktop/src-tauri/src/commands/notifications.rs<br>apps/desktop/src-tauri/src/notifications_macos.rs<br>apps/desktop/src-tauri/src/commands/platform.rs<br>apps/desktop/src/app/useWorkspaceRuntime.ts<br>scripts/desktop/tauri.mjs<br>crates/app-jobs/src/reminders/mod.rs<br>crates/app-rules/src/schedule/reminders/mod.rs<br>crates/app-jobs/src/reminders/duty.rs<br>apps/desktop/src-tauri/src/core_ports.rs |
@@ -286,9 +286,9 @@ an unverified area becomes an assumed-good one.
 | `DESKTOP-WRITES-PUBLISH-THEMSELVES` | desktop | Two devices, interrupted work | —<br>not run | apps/desktop/src-tauri/src/commands/workspace.rs<br>apps/desktop/src-tauri/src/lms_files.rs<br>apps/desktop/src-tauri/src/agent_server.rs<br>crates/app-local/src/store/mod.rs<br>crates/app-local/src/store/workspace_write.rs<br>crates/app-core/src/facade/relay.rs<br>crates/app-jobs/src/runtime.rs<br>crates/app-local/src/files/notes.rs<br>crates/app-jobs/src/school/lms.rs<br>crates/app-jobs/src/school/kyomu.rs<br>crates/app-local/src/store/workspace_changes.rs<br>crates/app-rules/src/workspace/changes.rs<br>apps/desktop/src/store/workspace.ts<br>apps/desktop/src/platform/view-query.ts |
 | `DESKTOP-CALENDAR-MARK-LATENCY` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src/store/workspace.ts<br>apps/desktop/src-tauri/src/commands/workspace.rs<br>crates/app-local/src/store/views.rs<br>crates/app-local/src/store/migrations.rs<br>crates/app-local/src/ingest/lms.rs<br>crates/app-rules/src/school/lms.rs |
 | `IOS-TIMETABLE-WEEK-AND-MARKS` | native | 理工学系 1年生・初学期 | —<br>not run | apps/ios/IsctCompanion/Features/Timetable/TimetableScreen.swift<br>apps/ios/IsctCompanion/Features/Timetable/TimetableHeader.swift<br>apps/ios/IsctCompanion/Design/PageDrag.swift<br>apps/ios/IsctCompanion/App/IsctCompanionApp.swift<br>apps/ios/IsctCompanion/Features/Timetable/TimetableBlock.swift<br>apps/ios/IsctCompanion/Features/Timetable/TimetableExport.swift<br>apps/ios/IsctCompanion/Shared/ShareSheet.swift<br>apps/ios/IsctCompanion/Features/Timetable/TimetableAxisLayout.swift<br>apps/ios/IsctCompanion/Core/AppModel.swift |
-| `TIMETABLE-BLOCK-STATES` | native | 理工学系 1年生・初学期 | —<br>not run | apps/ios/IsctCompanion/Features/Timetable/TimetableScreen.swift<br>apps/ios/IsctCompanion/Features/Timetable/TimetableBlock.swift<br>apps/ios/IsctCompanion/Design/Theme.swift<br>apps/android/app/src/main/java/app/isctcompanion/features/timetable/TimetableScreen.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/timetable/TimetableBlock.kt<br>apps/android/app/src/main/java/app/isctcompanion/design/Theme.kt<br>apps/desktop/src/components/timetable/timetable.tsx<br>apps/desktop/src/components/timetable/timetable.scss<br>design/tokens/course.json |
+| `TIMETABLE-BLOCK-STATES` | native | 理工学系 1年生・初学期 | —<br>not run | apps/ios/IsctCompanion/Features/Timetable/TimetableScreen.swift<br>apps/ios/IsctCompanion/Features/Timetable/TimetableBlock.swift<br>apps/ios/IsctCompanion/Design/Theme.swift<br>apps/android/app/src/main/java/app/isctcompanion/features/timetable/TimetableScreen.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/timetable/TimetableBlock.kt<br>apps/android/app/src/main/java/app/isctcompanion/design/Theme.kt<br>apps/desktop/src/components/timetable/timetable.tsx<br>apps/desktop/src/components/timetable/timetable.module.scss<br>design/tokens/course.json |
 | `BACKGROUND-THEMES` | native | 理工学系 1年生・初学期 | —<br>not run | design/tokens/theme.json<br>apps/ios/IsctCompanion/Design/Theme.swift<br>apps/ios/IsctCompanion/Features/Settings/SettingsScreen.swift<br>apps/ios/IsctCompanion/Features/Settings/AppearanceSettings.swift<br>apps/android/app/src/main/java/app/isctcompanion/design/Theme.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/settings/SettingsScreen.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/settings/AppearanceSettings.kt<br>apps/desktop/src/pages/settings/AppearanceSettings.tsx<br>crates/app-local/src/store/settings.rs<br>crates/app-rules/src/workspace/settings.rs |
-| `MOTION-AND-LOADING` | native | 理工学系 1年生・初学期 | —<br>not run | apps/ios/IsctCompanion/Features/Timetable/TimetableScreen.swift<br>apps/ios/IsctCompanion/Design/Polish.swift<br>apps/android/app/src/main/java/app/isctcompanion/design/Motion.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/timetable/TimetableScreen.kt<br>apps/desktop/src/styles.scss<br>apps/desktop/src/app/shell.scss<br>apps/android/app/src/main/java/app/isctcompanion/design/Components.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/today/TodayScreen.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/lectures/LecturesScreen.kt<br>apps/desktop/src/pages/lectures/LectureDesk.tsx<br>apps/desktop/src/pages/lectures/lectures.scss<br>apps/desktop/src/app/App.tsx<br>apps/desktop/src/pages/exams/ExamDetails.tsx<br>apps/desktop/src/pages/today/CalendarView.tsx<br>apps/desktop/src/pages/today/TodayAgenda.tsx<br>apps/desktop/src/pages/today/TodayAssignments.tsx |
+| `MOTION-AND-LOADING` | native | 理工学系 1年生・初学期 | —<br>not run | apps/ios/IsctCompanion/Features/Timetable/TimetableScreen.swift<br>apps/ios/IsctCompanion/Design/Polish.swift<br>apps/android/app/src/main/java/app/isctcompanion/design/Motion.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/timetable/TimetableScreen.kt<br>apps/desktop/src/styles.scss<br>apps/desktop/src/app/shell.module.scss<br>apps/android/app/src/main/java/app/isctcompanion/design/Components.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/today/TodayScreen.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/lectures/LecturesScreen.kt<br>apps/desktop/src/pages/lectures/LectureDesk.tsx<br>apps/desktop/src/pages/lectures/lectures.module.scss<br>apps/desktop/src/app/App.tsx<br>apps/desktop/src/pages/exams/ExamDetails.tsx<br>apps/desktop/src/pages/today/CalendarView.tsx<br>apps/desktop/src/pages/today/TodayAgenda.tsx<br>apps/desktop/src/pages/today/TodayAssignments.tsx |
 | `IOS-NATIVE-CHROME` | native | 理工学系 1年生・初学期 | —<br>not run | apps/ios/IsctCompanion/Features/Today/TodayScreen.swift<br>apps/ios/IsctCompanion/Features/Assignments/AssignmentLists.swift<br>apps/ios/IsctCompanion/Features/Web/WebScreens.swift<br>apps/ios/IsctCompanion/Features/Settings/SettingsScreen.swift<br>apps/ios/IsctCompanion/Design/Theme.swift |
 | `IOS-ASSIGNMENT-ROWS` | native | Two devices, interrupted work | —<br>not run | apps/ios/IsctCompanion/Features/Assignments/AssignmentLists.swift |
 | `IOS-WEB-TAB-PICKER` | native | 理工学系 3年生・履修計画期 | —<br>not run | apps/ios/IsctCompanion/Core/WebRouter.swift<br>apps/ios/IsctCompanion/Features/Web/TabBarLongPress.swift<br>apps/ios/IsctCompanion/Features/Web/WebScreens.swift<br>apps/ios/IsctCompanion/App/IsctCompanionApp.swift |
@@ -319,9 +319,9 @@ an unverified area becomes an assumed-good one.
 | `ANDROID-SCHOOL-NATIVE-CONFIRM` | native | 理工学系 3年生・履修計画期 | —<br>not run | apps/android/app/src/main/java/app/isctcompanion/core/SchoolBrowserHost.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/web/WebScreens.kt |
 | `ANDROID-SCHOOL-SELECT-AND-FILES` | native | 理工学系 3年生・履修計画期 | —<br>not run | apps/android/app/src/main/java/app/isctcompanion/core/SchoolBrowserHost.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/web/WebScreens.kt<br>apps/android/app/src/main/java/app/isctcompanion/App.kt |
 | `MOBILE-UI-LANGUAGE` | native | Two devices, interrupted work | —<br>not run | apps/ios/IsctCompanion/Design/Localization.swift<br>apps/ios/IsctCompanion/Features/Settings/SettingsScreen.swift<br>apps/ios/IsctCompanion/Features/Settings/AppearanceSettings.swift<br>apps/android/app/src/main/java/app/isctcompanion/design/Localization.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/settings/SettingsScreen.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/settings/AppearanceSettings.kt<br>resources/locales/**<br>apps/desktop/src/i18n/**<br>apps/desktop/src/lib/model.ts |
-| `DESKTOP-CALENDAR-NOW-LINE` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src/components/timetable/timetable.scss<br>apps/desktop/src/lib/timetable-layout.ts<br>resources/locales/en.json<br>resources/locales/ja.json<br>resources/locales/zh.json<br>apps/desktop/src/components/timetable/workspace.ts<br>apps/desktop/src/pages/today/CalendarView.tsx<br>apps/desktop/src/styles.scss<br>apps/desktop/src/pages/courses/CoursesPage.tsx<br>apps/desktop/src/app/useCoreLifecycle.ts |
+| `DESKTOP-CALENDAR-NOW-LINE` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src/components/timetable/timetable.module.scss<br>apps/desktop/src/lib/timetable-layout.ts<br>resources/locales/en.json<br>resources/locales/ja.json<br>resources/locales/zh.json<br>apps/desktop/src/components/timetable/workspace.ts<br>apps/desktop/src/pages/today/CalendarView.tsx<br>apps/desktop/src/styles.scss<br>apps/desktop/src/pages/courses/CoursesPage.tsx<br>apps/desktop/src/app/useCoreLifecycle.ts |
 | `DESKTOP-COURSE-OUTLINE-STILL` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src/features/lms/LmsWorkspace.tsx<br>apps/desktop/src/features/lms/useOutlineReading.ts |
-| `COURSE-LESSON-SERIES-LABELS` | native | 理工学系 1年生・初学期 | —<br>not run | crates/app-rules/src/views/course_content.rs<br>crates/app-rules/src/views/lms_html.rs<br>apps/desktop/src/features/lms/LmsWorkspace.tsx<br>apps/desktop/src/features/lms/RichContent.tsx<br>apps/desktop/src/features/lms/CoursePicture.tsx<br>apps/desktop/src/features/lms/content.ts<br>apps/desktop/src/features/lms/lms-section.scss<br>apps/desktop/src/features/lms/outline-nav.scss<br>apps/desktop/src/features/lms/useOutlineReading.ts<br>apps/ios/IsctCompanion/Features/Course/CourseDetailScreen.swift<br>apps/ios/IsctCompanion/Design/HTMLText.swift<br>apps/ios/IsctCompanion/Design/LMSPicture.swift<br>apps/android/app/src/main/java/app/isctcompanion/design/LmsPicture.kt<br>apps/ios/IsctCompanion/Design/PageDrag.swift |
+| `COURSE-LESSON-SERIES-LABELS` | native | 理工学系 1年生・初学期 | —<br>not run | crates/app-rules/src/views/course_content.rs<br>crates/app-rules/src/views/lms_html.rs<br>apps/desktop/src/features/lms/LmsWorkspace.tsx<br>apps/desktop/src/features/lms/RichContent.tsx<br>apps/desktop/src/features/lms/CoursePicture.tsx<br>apps/desktop/src/features/lms/content.ts<br>apps/desktop/src/features/lms/_lms-section.scss<br>apps/desktop/src/features/lms/_outline-nav.scss<br>apps/desktop/src/features/lms/useOutlineReading.ts<br>apps/ios/IsctCompanion/Features/Course/CourseDetailScreen.swift<br>apps/ios/IsctCompanion/Design/HTMLText.swift<br>apps/ios/IsctCompanion/Design/LMSPicture.swift<br>apps/android/app/src/main/java/app/isctcompanion/design/LmsPicture.kt<br>apps/ios/IsctCompanion/Design/PageDrag.swift |
 | `IOS-ICLOUD-BACKUP` | cloud | Two devices, interrupted work | —<br>not run | apps/ios/IsctCompanion/Core/CloudKitStore.swift<br>apps/ios/IsctCompanion/Features/Settings/BackupScreen.swift<br>apps/desktop/src-tauri/src/icloud.rs<br>apps/desktop/src-tauri/Entitlements.plist<br>apps/desktop/src/pages/settings/BackupSettings.tsx |
 | `DESKTOP-DEBUG-ICLOUD` | cloud | Two devices, interrupted work | —<br>not run | scripts/desktop/macos-dev-signing.mjs<br>scripts/desktop/macos-signing.mjs<br>scripts/desktop/macos-widgets.mjs<br>scripts/desktop/tauri.mjs<br>apps/desktop/src-tauri/build.rs<br>apps/desktop/src-tauri/src/secrets.rs<br>crates/app-core/src/os_vault.rs |
 | `CLOUD-PROVIDER-COMBINATIONS` | cloud | Two devices, interrupted work | —<br>not run | crates/app-jobs/src/cloud/mod.rs<br>crates/app-jobs/src/cloud/apply.rs<br>crates/app-jobs/src/cloud/capture.rs<br>crates/app-jobs/src/cloud/delivery.rs<br>crates/app-jobs/src/cloud/duty.rs<br>crates/app-jobs/src/cloud/journal.rs<br>crates/app-local/src/store/record_file.rs<br>crates/app-jobs/src/cloud/queue.rs<br>crates/app-jobs/src/cloud/restore.rs<br>crates/app-rules/src/merge/cloud.rs<br>crates/app-local/src/store/backup_store.rs |
@@ -339,10 +339,10 @@ an unverified area becomes an assumed-good one.
 | `MOBILE-BACKGROUND-SYNC` | native | 理工学系 3年生・履修計画期 | —<br>not run | apps/ios/IsctCompanion/App/IsctCompanionApp.swift<br>apps/android/app/src/main/java/app/isctcompanion/BackgroundWake.kt |
 | `MOBILE-CORE-BACKGROUND-DEADLINE` | native | Two devices, interrupted work | —<br>not run | apps/ios/IsctCompanion/Core/AppModel.swift<br>apps/ios/IsctCompanion/App/IsctCompanionApp.swift<br>apps/ios/IsctCompanion/Info.plist<br>apps/android/app/src/main/java/app/isctcompanion/core/AppModel.kt<br>apps/android/app/src/main/java/app/isctcompanion/BackgroundWake.kt<br>apps/android/app/src/main/java/app/isctcompanion/App.kt<br>crates/app-ffi/src/session.rs |
 | `GUIDE-FIRST-RUN` | desktop | International student | —<br>not run | apps/desktop/src/components/guide.tsx<br>apps/desktop/src/components/timetable/timetable.tsx<br>apps/desktop/src/features/lms/LmsWorkspace.tsx<br>apps/ios/IsctCompanion/Design/Guide.swift |
-| `NOW-TINT-APPEARANCE` | native | Two devices, interrupted work | —<br>not run | design/tokens/color.light.json<br>design/tokens/color.dark.json<br>apps/desktop/src/components/timetable/timetable.scss<br>apps/ios/IsctCompanion/Design/Polish.swift<br>apps/android/app/src/main/java/app/isctcompanion/design/Theme.kt |
+| `NOW-TINT-APPEARANCE` | native | Two devices, interrupted work | —<br>not run | design/tokens/color.light.json<br>design/tokens/color.dark.json<br>apps/desktop/src/components/timetable/timetable.module.scss<br>apps/ios/IsctCompanion/Design/Polish.swift<br>apps/android/app/src/main/java/app/isctcompanion/design/Theme.kt |
 | `DESKTOP-WINDOW-MATERIAL` | desktop | Windows user snapping the desktop app | —<br>not run | apps/desktop/src-tauri/src/lib.rs<br>apps/desktop/src/app/useAppearance.ts |
 | `DESKTOP-NATIVE-CHROME` | desktop | Windows user snapping the desktop app | —<br>not run | apps/desktop/src/styles.scss |
-| `DESKTOP-EXAM-MARKS` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src/pages/today/CalendarView.tsx<br>apps/desktop/src/components/timetable/timetable.tsx<br>apps/desktop/src/components/exams/ExamEditor.tsx<br>apps/desktop/src/components/notifications/notify.ts<br>apps/desktop/src/components/timetable/timetable.scss<br>design/tokens/course.json |
+| `DESKTOP-EXAM-MARKS` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src/pages/today/CalendarView.tsx<br>apps/desktop/src/components/timetable/timetable.tsx<br>apps/desktop/src/components/exams/ExamEditor.tsx<br>apps/desktop/src/components/notifications/notify.ts<br>apps/desktop/src/components/timetable/timetable.module.scss<br>design/tokens/course.json |
 | `SCHOOL-COURSE-AFTER-ENROLMENT` | school | 理工学系 3年生・履修計画期 | —<br>not run | crates/app-jobs/src/school/planner.rs<br>crates/app-jobs/src/school/keys.rs<br>crates/app-jobs/src/engine/**<br>crates/app-jobs/src/sync/**<br>crates/app-jobs/src/school/lms.rs<br>apps/desktop/src/lib/sync-text.ts |
 | `IOS-SIGNIN-REASON-AND-RETRY` | native | 理工学系 1年生・初学期 | —<br>not run | apps/ios/IsctCompanion/Features/Settings/SettingsScreen.swift<br>apps/ios/IsctCompanion/Features/Settings/SchoolAccountScreen.swift<br>apps/ios/IsctCompanion/Core/AppModelSchoolAccount.swift<br>apps/ios/IsctCompanion/Core/AppModel.swift<br>crates/app-school/src/session/identity/** |
 | `IOS-LMS-ATTACHMENT-SESSION` | native | 理工学系 3年生・履修計画期 | —<br>not run | apps/ios/IsctCompanion/Core/SchoolBrowserHost.swift<br>apps/ios/IsctCompanion/Core/WebRouter.swift<br>apps/ios/IsctCompanion/Features/Web/WebScreens.swift<br>apps/ios/IsctCompanion/App/IsctCompanionApp.swift<br>apps/ios/IsctCompanion/Core/WebCookieSeed.swift |
@@ -1785,7 +1785,7 @@ Android builds with camera hardware.
 - `apps/desktop/src/lib/matrix-ocr.ts`
 - `apps/desktop/src/platform/matrix-camera.ts`
 - `apps/desktop/src/components/MatrixCamera.tsx`
-- `apps/desktop/src/components/matrix-camera.scss`
+- `apps/desktop/src/components/matrix-camera.module.scss`
 - `apps/desktop/src/pages/settings/SchoolAccounts.tsx`
 - `apps/desktop/src-tauri/src/lib.rs`
 - `apps/desktop/src-tauri/src/commands/matrix_camera.rs`
@@ -2636,8 +2636,8 @@ Depends on real window sizing, real focus and real keyboard events.
 
 - `apps/desktop/src/app/App.tsx`
 - `apps/desktop/src/app/routes.ts`
-- `apps/desktop/src/app/shell.scss`
-- `apps/desktop/src/pages/courses/courses-page.scss`
+- `apps/desktop/src/app/shell.module.scss`
+- `apps/desktop/src/pages/courses/_courses-page.scss`
 
 **Last recorded** never run
 
@@ -2689,8 +2689,8 @@ Native WebKit clipping, stacking and animated position are visual checks; page r
 - `apps/desktop/src/components/timetable/timetable.tsx`
 - `apps/desktop/src/components/ui/overlays.tsx`
 - `apps/desktop/src/pages/today/CalendarView.tsx`
-- `apps/desktop/src/app/shell.scss`
-- `apps/desktop/src/pages/lectures/lectures.scss`
+- `apps/desktop/src/app/shell.module.scss`
+- `apps/desktop/src/pages/lectures/lectures.module.scss`
 - `apps/desktop/src/pages/lectures/LectureWorkspacePage.tsx`
 - `apps/desktop/src/pages/exams/ExamDetails.tsx`
 
@@ -2742,7 +2742,7 @@ content, which no automated suite has.
 
 - `apps/desktop/src/app/App.tsx`
 - `apps/desktop/src/features/lms/LmsWorkspace.tsx`
-- `apps/desktop/src/features/lms/lms.scss`
+- `apps/desktop/src/features/lms/_lms.scss`
 - `apps/desktop/src/pages/lectures/LectureWorkspacePage.tsx`
 - `apps/desktop/src/features/lms/LmsReader.tsx`
 - `apps/desktop/src-tauri/src/lib.rs`
@@ -3021,7 +3021,7 @@ sizes are not reachable headlessly.
 
 **Covers**
 
-- `apps/desktop/src/pages/about/about.scss`
+- `apps/desktop/src/pages/about/about.module.scss`
 - `apps/desktop/src/pages/about/AboutPage.tsx`
 - `apps/desktop/src/pages/about/IconToy.tsx`
 
@@ -3742,8 +3742,8 @@ whether the PDF.js data files ship with it.
 - `apps/desktop/src/components/files/PdfDocument.tsx`
 - `apps/desktop/src/components/files/TextDocument.tsx`
 - `apps/desktop/src/features/lms/OfficialLmsView.tsx`
-- `apps/desktop/src/components/files/reader.scss`
-- `apps/desktop/src/components/workspace-chrome.scss`
+- `apps/desktop/src/components/files/_reader.scss`
+- `apps/desktop/src/components/files/_reader.scss`
 - `apps/desktop/vite.config.ts`
 - `apps/desktop/src-tauri/src/school_downloads.rs`
 - `apps/desktop/src/features/lms/FilePreview.tsx`
@@ -4072,7 +4072,7 @@ real school failure only exist against the live services.
 - `apps/desktop/src/features/lms/LmsWorkspace.tsx`
 - `apps/desktop/src/pages/courses/CoursesPage.tsx`
 - `apps/desktop/src/components/PullRing.tsx`
-- `apps/desktop/src/app/school-status.scss`
+- `apps/desktop/src/app/school-status.module.scss`
 - `apps/desktop/src/platform/native-menu.ts`
 - `apps/desktop/src/pages/courses/CoursePlanningPage.tsx`
 - `apps/desktop/src/pages/lectures/LectureWorkspacePage.tsx`
@@ -4131,7 +4131,7 @@ and the school's syllabus frame fits only shows on screen.
 **Covers**
 
 - `apps/desktop/src/pages/courses/CoursePanel.tsx`
-- `apps/desktop/src/pages/courses/courses-page.scss`
+- `apps/desktop/src/pages/courses/_courses-page.scss`
 
 **Last recorded** never run
 
@@ -4819,15 +4819,15 @@ school content; jsdom and the browser preview render only the DOM host.
 
 - `apps/desktop/src-tauri/src/school_web.rs`
 - `apps/desktop/src/components/ResizableWorkspace.tsx`
-- `apps/desktop/src/components/resizable-workspace.scss`
+- `apps/desktop/src/components/resizable-workspace.module.scss`
 - `apps/desktop/src/pages/web/WebPage.tsx`
 - `apps/desktop/src/pages/lectures/LectureDesk.tsx`
-- `apps/desktop/src/pages/lectures/lectures.scss`
+- `apps/desktop/src/pages/lectures/lectures.module.scss`
 - `apps/desktop/src/features/lms/OfficialLmsView.tsx`
 - `apps/desktop/src/components/confirm.tsx`
 - `apps/desktop/src/components/files/ReaderPane.tsx`
 - `apps/desktop/src/features/lms/LmsWorkspace.tsx`
-- `apps/desktop/src/components/workspace-chrome.scss`
+- `apps/desktop/src/components/files/_reader.scss`
 - `apps/desktop/src/pages/lectures/LectureWorkspacePage.tsx`
 - `apps/desktop/src/features/lms/LmsReader.tsx`
 - `apps/desktop/src/platform/desktop-bridge/school-web.ts`
@@ -6439,7 +6439,7 @@ schedule tests pin.
 - `apps/android/app/src/main/java/app/isctcompanion/features/timetable/TimetableBlock.kt`
 - `apps/android/app/src/main/java/app/isctcompanion/design/Theme.kt`
 - `apps/desktop/src/components/timetable/timetable.tsx`
-- `apps/desktop/src/components/timetable/timetable.scss`
+- `apps/desktop/src/components/timetable/timetable.module.scss`
 - `design/tokens/course.json`
 
 **Last recorded** never run
@@ -6546,12 +6546,12 @@ Motion, haptics, loading appearance and system accessibility settings require re
 - `apps/android/app/src/main/java/app/isctcompanion/design/Motion.kt`
 - `apps/android/app/src/main/java/app/isctcompanion/features/timetable/TimetableScreen.kt`
 - `apps/desktop/src/styles.scss`
-- `apps/desktop/src/app/shell.scss`
+- `apps/desktop/src/app/shell.module.scss`
 - `apps/android/app/src/main/java/app/isctcompanion/design/Components.kt`
 - `apps/android/app/src/main/java/app/isctcompanion/features/today/TodayScreen.kt`
 - `apps/android/app/src/main/java/app/isctcompanion/features/lectures/LecturesScreen.kt`
 - `apps/desktop/src/pages/lectures/LectureDesk.tsx`
-- `apps/desktop/src/pages/lectures/lectures.scss`
+- `apps/desktop/src/pages/lectures/lectures.module.scss`
 - `apps/desktop/src/app/App.tsx`
 - `apps/desktop/src/pages/exams/ExamDetails.tsx`
 - `apps/desktop/src/pages/today/CalendarView.tsx`
@@ -8488,7 +8488,7 @@ Position and typography are visual; real sleep and WebView timer throttling requ
 
 **Covers**
 
-- `apps/desktop/src/components/timetable/timetable.scss`
+- `apps/desktop/src/components/timetable/timetable.module.scss`
 - `apps/desktop/src/lib/timetable-layout.ts`
 - `resources/locales/en.json`
 - `resources/locales/ja.json`
@@ -8623,8 +8623,8 @@ Real LMS data, native gestures, haptics and cross-device rendering are required;
 - `apps/desktop/src/features/lms/RichContent.tsx`
 - `apps/desktop/src/features/lms/CoursePicture.tsx`
 - `apps/desktop/src/features/lms/content.ts`
-- `apps/desktop/src/features/lms/lms-section.scss`
-- `apps/desktop/src/features/lms/outline-nav.scss`
+- `apps/desktop/src/features/lms/_lms-section.scss`
+- `apps/desktop/src/features/lms/_outline-nav.scss`
 - `apps/desktop/src/features/lms/useOutlineReading.ts`
 - `apps/ios/IsctCompanion/Features/Course/CourseDetailScreen.swift`
 - `apps/ios/IsctCompanion/Design/HTMLText.swift`
@@ -9699,7 +9699,7 @@ headlessly, and iOS cannot be built on the Windows host.
 
 - `design/tokens/color.light.json`
 - `design/tokens/color.dark.json`
-- `apps/desktop/src/components/timetable/timetable.scss`
+- `apps/desktop/src/components/timetable/timetable.module.scss`
 - `apps/ios/IsctCompanion/Design/Polish.swift`
 - `apps/android/app/src/main/java/app/isctcompanion/design/Theme.kt`
 
@@ -9874,7 +9874,7 @@ Core's schedule tests and the lecture-desk e2e suite.
 - `apps/desktop/src/components/timetable/timetable.tsx`
 - `apps/desktop/src/components/exams/ExamEditor.tsx`
 - `apps/desktop/src/components/notifications/notify.ts`
-- `apps/desktop/src/components/timetable/timetable.scss`
+- `apps/desktop/src/components/timetable/timetable.module.scss`
 - `design/tokens/course.json`
 
 **Last recorded** never run

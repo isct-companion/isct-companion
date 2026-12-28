@@ -9,7 +9,7 @@ import { nativeOs, windowMaterial } from "../platform/desktop-bridge";
 const material = windowMaterial();
 if (material) document.documentElement.dataset.windowMaterial = material;
 // macOS runs the page up under a transparent title bar (lib.rs), so the
-// shell keeps the traffic lights' corner clear (title-row.scss `[data-os]`).
+// shell keeps the traffic lights' corner clear (title-row.module.scss `[data-os]`).
 document.documentElement.dataset.os = nativeOs() ?? "web";
 
 /** Applies the workspace's language and look; true once the chosen

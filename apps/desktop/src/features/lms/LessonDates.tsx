@@ -21,7 +21,7 @@ import { scheduleQuery, useScheduleQuery } from "../../platform/core-query";
 import type { WorkspaceIntent } from "../../lib/workspace-intents";
 import { formatJst } from "../../lib/civil-date";
 import { t, type MessageKey } from "../../i18n";
-import "./lesson-dates.scss";
+import styles from "./lms.module.scss";
 
 /** Sends a lesson change; the page confirms it with `message` and an Undo
  * that sends `undo`. */
@@ -205,7 +205,7 @@ export function LessonDatesDialog({
   const classes = view?.classes ?? [];
   return (
     <Modal opened={opened} onClose={close} title={t("lessonDates.title")}>
-      <p className="lessonDatesIntro">{t("lessonDates.intro")}</p>
+      <p className={styles.lessonDatesIntro}>{t("lessonDates.intro")}</p>
       {view && classes.length === 0 ? (
         <EmptyState
           icon={<CalendarDays />}
@@ -213,7 +213,7 @@ export function LessonDatesDialog({
           description={t("lessonDates.empty")}
         />
       ) : (
-        <ul className="classDayChips">
+        <ul className={styles.classDayChips}>
           {classes.map((day) => {
             return (
               <Menu
@@ -228,17 +228,17 @@ export function LessonDatesDialog({
               >
                 <li
                   className={clsx(
-                    "classDayChip",
-                    !day.meets && "off",
-                    day.status === "exam" && "exam",
-                    day.status === "added" && "added",
-                    day.edited && "edited",
-                    picked.has(day.occurrence) && "picked",
+                    styles.classDayChip,
+                    !day.meets && styles.off,
+                    day.status === "exam" && styles.exam,
+                    day.status === "added" && styles.added,
+                    day.edited && styles.edited,
+                    picked.has(day.occurrence) && styles.picked,
                   )}
                 >
                   <Menu.Target>
                     <UnstyledButton
-                      className="classDayChipMain"
+                      className={styles.classDayChipMain}
                       aria-pressed={picked.has(day.occurrence)}
                       onClick={(event) => {
                         if (event.shiftKey || event.ctrlKey || event.metaKey) {
@@ -249,13 +249,13 @@ export function LessonDatesDialog({
                         } else setMenuFor(day.occurrence);
                       }}
                     >
-                      <span className="classDayChipDate">
+                      <span className={styles.classDayChipDate}>
                         {formatJst(day.occurrence, locale, {
                           date: true,
                           weekday: "short",
                         })}
                       </span>
-                      <span className="classDayChipLesson">
+                      <span className={styles.classDayChipLesson}>
                         {/* The timetable's tags: an exam solid, a quiz
                           outlined before its lesson. */}
                         {day.status === "exam" ? (
@@ -279,7 +279,7 @@ export function LessonDatesDialog({
                   </Menu.Target>
                   {day.status === "added" && (
                     <UnstyledButton
-                      className="classDayChipRemove"
+                      className={styles.classDayChipRemove}
                       aria-label={t("lessonDates.removeDate", {
                         date: dateDay(day.date, locale),
                       })}
@@ -306,7 +306,7 @@ export function LessonDatesDialog({
         </ul>
       )}
       {picked.size > 0 && (
-        <div className="lessonDatesPicked" role="toolbar">
+        <div className={styles.lessonDatesPicked} role="toolbar">
           <span>{t("lessonDates.picked", { count: picked.size })}</span>
           {DAY_TYPES.map(([mark, label]) => (
             <Button
@@ -332,11 +332,11 @@ export function LessonDatesDialog({
         </div>
       )}
       {view?.tooMany && (
-        <p className="lessonDatesWarning" role="status">
+        <p className={styles.lessonDatesWarning} role="status">
           {t("lessonDates.tooMany", { held: view.held, lessons: view.lessons })}
         </p>
       )}
-      <div className="lessonDatesAdd">
+      <div className={styles.lessonDatesAdd}>
         <TextInput
           type="date"
           aria-label={t("lessonDates.addDate")}
@@ -366,7 +366,7 @@ export function LessonDatesDialog({
           </Button>
         )}
       </div>
-      <div className="lessonDatesActions">
+      <div className={styles.lessonDatesActions}>
         <IconButton
           label={t("common.undo")}
           disabled={!undo}
@@ -391,7 +391,7 @@ export function LessonDatesDialog({
         >
           <Redo2 size={16} aria-hidden />
         </IconButton>
-        <span className="lessonDatesSpacer" />
+        <span className={styles.lessonDatesSpacer} />
         <Button variant="subtle" onClick={close}>
           {t("common.cancel")}
         </Button>
@@ -440,24 +440,29 @@ export function ClassDatePicker({
           description={t("lessonDates.empty")}
         />
       ) : (
-        <ol className="lessonDates picking">
+        <ol className={clsx(styles.lessonDates, styles.picking)}>
           {held.map((item) => (
-            <li key={item.occurrence} className={clsx(item.held && "held")}>
+            <li
+              key={item.occurrence}
+              className={clsx(item.held && styles.held)}
+            >
               <UnstyledButton
-                className="lessonDatesPick"
+                className={styles.lessonDatesPick}
                 onClick={() => {
                   if (!lesson) return;
                   edits.set(item.occurrence, lesson.id, lesson);
                   onClose();
                 }}
               >
-                <span className="lessonDatesWhen">
+                <span className={styles.lessonDatesWhen}>
                   {classDay(item.occurrence, locale)}
                   <small>
                     {item.startTime}–{item.endTime}
                   </small>
                 </span>
-                <span className="lessonDatesSource">{lessonName(item)}</span>
+                <span className={styles.lessonDatesSource}>
+                  {lessonName(item)}
+                </span>
               </UnstyledButton>
             </li>
           ))}

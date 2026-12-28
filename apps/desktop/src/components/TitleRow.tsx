@@ -3,7 +3,8 @@ import { ArrowLeft, ArrowRight } from "lucide-react";
 import { useLocation, useNavigate, useNavigationType } from "react-router";
 import { ActionIcon, Tooltip } from "@mantine/core";
 import { t } from "../i18n";
-import "./title-row.scss";
+import styles from "./title-row.module.scss";
+import clsx from "clsx";
 
 /** The history position react-router keeps in `history.state.idx`. */
 const historyIndex = () =>
@@ -34,7 +35,7 @@ export function TitlebarNav({ sidebar }: { sidebar?: ReactNode }) {
   const navigate = useNavigate();
   const ends = useHistoryEnds();
   return (
-    <div className="titlebarNav">
+    <div className={styles.titlebarNav}>
       <Tooltip label={t("common.back")}>
         <ActionIcon
           aria-label={t("common.back")}
@@ -79,7 +80,10 @@ export function TitleRow({
 }) {
   return (
     <header
-      className={className ? `titleRow ${className}` : "titleRow"}
+      className={clsx(
+        className ? [styles.titleRow, className] : styles.titleRow,
+      )}
+      data-title-row
       data-tauri-drag-region="deep"
     >
       {nav && <TitlebarNav sidebar={sidebar} />}

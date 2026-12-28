@@ -12,6 +12,7 @@ import {
   Status,
   Toggle,
 } from "../../components/forms";
+import styles from "./settings.module.scss";
 
 export function NotificationSettings({
   data,
@@ -116,7 +117,7 @@ export function NotificationSettings({
         </Row>
         {settings.classes && (
           <div
-            className="settingsSuboptions"
+            className={styles.settingsSuboptions}
             role="group"
             aria-label={t("settings.notification.classReminders")}
           >
@@ -143,7 +144,7 @@ export function NotificationSettings({
         </Row>
         {settings.exams && (
           <div
-            className="settingsSuboptions"
+            className={styles.settingsSuboptions}
             role="group"
             aria-label={t("settings.notification.examReminders")}
           >
@@ -169,13 +170,13 @@ export function NotificationSettings({
         </Row>
         {settings.assignments && (
           <div
-            className="settingsSuboptions"
+            className={styles.settingsSuboptions}
             role="group"
             aria-label={t("settings.notification.assignmentReminders")}
           >
             <Row id="assignment-lead" title="settings.main.remindMe" group>
               <MultiSelect
-                className="assignmentTimes"
+                className={styles.assignmentTimes}
                 aria-label={t("settings.notification.assignmentReminderTimes")}
                 value={settings.assignmentLeadMinutes.map(String)}
                 data={assignmentLeads.presets.map((minutes) => ({

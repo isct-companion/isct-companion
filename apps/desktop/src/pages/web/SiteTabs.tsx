@@ -45,7 +45,8 @@ import {
   type TabPlacement,
   type TabRowSizes,
 } from "./site-tabs";
-import "./site-tabs.scss";
+import styles from "./web.module.scss";
+import clsx from "clsx";
 
 /** View state of this device, never synced, like the page's zoom. */
 const LAYOUT = "isct-companion-school-site-tabs";
@@ -234,7 +235,9 @@ export function SiteTabs({
       const name = t(siteName[tab]);
       return (
         <UnstyledButton
-          className={site === tab ? "webTab active" : "webTab"}
+          className={clsx(
+            site === tab ? [styles.webTab, styles.active] : styles.webTab,
+          )}
           aria-current={site === tab ? "page" : undefined}
           title={name}
           onClick={() => choose(tab)}
@@ -262,7 +265,11 @@ export function SiteTabs({
       : tab.name;
     return (
       <UnstyledButton
-        className={holdsCurrent ? "webTab group active" : "webTab group"}
+        className={clsx(
+          holdsCurrent
+            ? [styles.webTab, styles.group, styles.active]
+            : [styles.webTab, styles.group],
+        )}
         aria-current={holdsCurrent ? "page" : undefined}
         aria-haspopup="menu"
         title={label}
@@ -279,7 +286,11 @@ export function SiteTabs({
   };
 
   return (
-    <nav className="webTabs" aria-label={t("web.schoolServices")} ref={row}>
+    <nav
+      className={styles.webTabs}
+      aria-label={t("web.schoolServices")}
+      ref={row}
+    >
       {tabs.map((tab, index) => {
         const key = tabKey(tab);
         return (
@@ -295,9 +306,12 @@ export function SiteTabs({
           </TabSlot>
         );
       })}
-      <div className="webTabSlot" data-folded={folded.length ? undefined : ""}>
+      <div
+        className={styles.webTabSlot}
+        data-folded={folded.length ? undefined : ""}
+      >
         <UnstyledButton
-          className="webTab"
+          className={styles.webTab}
           aria-haspopup="menu"
           onClick={openMore}
         >
@@ -360,7 +374,7 @@ function TabSlot({
   }, [tab, group, fixed]);
   return (
     <div
-      className="webTabSlot"
+      className={styles.webTabSlot}
       ref={slot}
       data-folded={folded ? "" : undefined}
       data-dragging={dragging ? "" : undefined}
@@ -389,7 +403,7 @@ function GroupNameInput({
     <TextInput
       ref={input}
       size="xs"
-      className="webTabName"
+      className={styles.webTabName}
       aria-label={t("web.tabs.groupName")}
       defaultValue={name}
       maxLength={40}

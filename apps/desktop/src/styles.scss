@@ -1,7 +1,6 @@
 @use "./generated/design/tokens";
 @use "./generated/design/tokens.dark" as tokensDark;
 @use "./generated/design/themes";
-@use "./components/workspace-chrome";
 /* Colours, radii, shadow and font come from design/tokens (yarn design:tokens). */
 /* A class not held: grey, striped and struck through; stripes mean nothing
    else. A holiday column is flat grey and draws its classes this way. Last
@@ -75,7 +74,6 @@
   }
   /* As in native apps, the frame and its controls are not text to select (and
    take the arrow cursor): only content and fields are. */
-  .rail,
   button,
   label,
   summary,
@@ -112,7 +110,7 @@
    dark), drawn as an inset shadow so it never replaces a background. Text
    links fade instead, since a layer would box their text. */
   :where(
-    button:not(:disabled, .examCourseLink),
+    button:not(:disabled),
     [role="button"]:not([aria-disabled="true"]),
     [role="tab"],
     [role="option"]:not([data-combobox-disabled]),
@@ -120,12 +118,6 @@
     summary
   ):active {
     box-shadow: inset 0 0 0 100vmax var(--state-press);
-  }
-  .examCourseLink:not(:disabled):hover {
-    opacity: 0.75;
-  }
-  .examCourseLink:not(:disabled):active {
-    opacity: 0.55;
   }
 }
 @keyframes pageIn {

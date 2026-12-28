@@ -9,6 +9,7 @@ import { applicationLogs } from "../../platform/application-logs";
 import type { ApplicationLog } from "../../platform/desktop-bridge";
 import { SettingsGroup, SettingsHeader } from "../../components/forms";
 import { DataSources } from "./DataUpdatesSettings";
+import styles from "./settings.module.scss";
 
 const LOG_LIMIT = 2000;
 
@@ -73,13 +74,13 @@ export function DiagnosticsSettings({
         description={t("settings.diagnostics.readOnlyLogsFromThis")}
       >
         <div data-setting="logs">
-          <div className="diagnosticToolbar">
-            <span className="muted">
+          <div className={styles.diagnosticToolbar}>
+            <span className={styles.muted}>
               {t("settings.diagnostics.countLogEntries", {
                 count: logs.length,
               })}
             </span>
-            <div className="diagnosticActions">
+            <div className={styles.diagnosticActions}>
               <Switch
                 label={t("settings.diagnostics.followLatest")}
                 checked={follow}
@@ -104,13 +105,13 @@ export function DiagnosticsSettings({
             </div>
           </div>
           {error && (
-            <p role="status" className="danger">
+            <p role="status" className={styles.danger}>
               {t("settings.diagnostics.applicationLogsAreUnavailable")}
             </p>
           )}
           <Paper
             withBorder
-            className="diagnosticLogs"
+            className={styles.diagnosticLogs}
             ref={viewport}
             aria-label={t("settings.main.applicationLogs")}
             tabIndex={0}
@@ -131,7 +132,7 @@ export function DiagnosticsSettings({
             }}
           >
             {!logs.length && (
-              <p className="muted">
+              <p className={styles.muted}>
                 {t(
                   desktopBridge
                     ? "settings.diagnostics.noLogEntriesYet"
@@ -153,7 +154,7 @@ export function DiagnosticsSettings({
                     key={row.key}
                     ref={rows.measureElement}
                     data-index={row.index}
-                    className="diagnosticLogRow"
+                    className={styles.diagnosticLogRow}
                     data-level={entry.level}
                     style={{
                       position: "absolute",
@@ -163,7 +164,7 @@ export function DiagnosticsSettings({
                       transform: `translateY(${row.start}px)`,
                     }}
                   >
-                    <span className="diagnosticLogMeta">
+                    <span className={styles.diagnosticLogMeta}>
                       {formatTimestamp(
                         entry.at,
                         intlLocale(data.settings.locale),

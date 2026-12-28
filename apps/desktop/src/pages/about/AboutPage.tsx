@@ -27,7 +27,9 @@ import {
   sheetTitle,
   type AboutSheet,
 } from "./AboutSheets";
-import "./about.scss";
+import styles from "./about.module.scss";
+import forms from "../../components/forms.module.scss";
+import shell from "../../app/shell.module.scss";
 
 /** Opens one of the project's pages (Core keeps the addresses) in the
  * system browser. */
@@ -52,7 +54,7 @@ function LinkChip({
       {...props}
       variant="default"
       radius="xl"
-      className="aboutLink"
+      className={styles.aboutLink}
       data-setting={id}
       leftSection={<Icon size={15} aria-hidden strokeWidth={1.9} />}
       rightSection={external && <ExternalCue />}
@@ -101,26 +103,26 @@ export function About({
         } MB`
       : "";
   return (
-    <div className="page">
+    <div className={shell.page}>
       <TitleRow nav />
-      <div className="aboutCanvas">
-        <div className="aboutLayout">
-          <section className="aboutIntro">
-            <p className="aboutEyebrow">{t("settings.main.about")}</p>
-            <h1 className="aboutName">
-              Isct<span className="aboutMark">Companion</span>
+      <div className={styles.aboutCanvas}>
+        <div className={styles.aboutLayout}>
+          <section className={styles.aboutIntro}>
+            <p className={styles.aboutEyebrow}>{t("settings.main.about")}</p>
+            <h1 className={styles.aboutName}>
+              Isct<span className={styles.aboutMark}>Companion</span>
             </h1>
-            <p className="aboutTagline">{t("about.tagline")}</p>
-            <p className="aboutUnofficial">{t("about.unofficial")}</p>
+            <p className={styles.aboutTagline}>{t("about.tagline")}</p>
+            <p className={styles.aboutUnofficial}>{t("about.unofficial")}</p>
 
             {desktopBridge?.checkAppUpdate && (
               <div
-                className="aboutUpdate"
+                className={styles.aboutUpdate}
                 data-setting="updates"
                 role="group"
                 aria-label={t("settings.about.appUpdates")}
               >
-                <div className="aboutUpdateLine">
+                <div className={styles.aboutUpdateLine}>
                   {status?.phase === "available" ? (
                     <Button
                       onClick={() => {
@@ -158,7 +160,7 @@ export function About({
                     </Button>
                   )}
                   <span
-                    className="aboutStatus"
+                    className={styles.aboutStatus}
                     role="status"
                     data-phase={phase}
                   >
@@ -182,11 +184,11 @@ export function About({
                   {lastInstallText(status.lastInstall)}
                 </ErrorBanner>
               )}
-            <div className="aboutPrefs">
+            <div className={styles.aboutPrefs}>
               {desktopBridge?.checkAppUpdate && (
                 <span data-setting="update-checks">
                   <Switch
-                    className="settingSwitch"
+                    className={forms.settingSwitch}
                     label={t("appUpdate.checkAutomatically")}
                     checked={data.settings.appUpdateChecks ?? true}
                     onChange={({ currentTarget: { checked: value } }) =>
@@ -199,9 +201,12 @@ export function About({
                 </span>
               )}
               {desktopBridge?.checkAppUpdate && (
-                <span className="aboutPref" data-setting="automatic-updates">
+                <span
+                  className={styles.aboutPref}
+                  data-setting="automatic-updates"
+                >
                   <Switch
-                    className="settingSwitch"
+                    className={forms.settingSwitch}
                     label={t("settings.about.automaticUpdates")}
                     checked={data.settings.automaticAppUpdates ?? false}
                     disabled={!status?.signedUpdates}
@@ -234,12 +239,12 @@ export function About({
               </Button>
             </div>
             {status && !status.signedUpdates && (
-              <p className="aboutNote">
+              <p className={styles.aboutNote}>
                 {t("settings.about.automaticInstallationRequiresAnUpdate")}
               </p>
             )}
 
-            <p className="aboutMeta">
+            <p className={styles.aboutMeta}>
               <span>
                 {t("settings.about.version")}{" "}
                 <b>{releaseVersion(__APP_VERSION__)}</b>
@@ -247,7 +252,7 @@ export function About({
               <span>{t("about.meta")}</span>
             </p>
 
-            <nav className="aboutLinks">
+            <nav className={styles.aboutLinks}>
               <LinkChip
                 id="website"
                 label={t("about.website")}
@@ -280,7 +285,7 @@ export function About({
             </nav>
             {/* The pages a student rarely needs, as quiet text links: the
                 technical details keep build hashes off the page itself. */}
-            <nav className="aboutMore">
+            <nav className={styles.aboutMore}>
               {ABOUT_SHEETS.map((id) => (
                 <Button
                   variant="subtle"
@@ -294,7 +299,7 @@ export function About({
               ))}
             </nav>
           </section>
-          <IconToy className="aboutToy" />
+          <IconToy className={styles.aboutToy} />
         </div>
       </div>
       <AboutSheetDialog sheet={sheet} onClose={() => setSheet(null)} />

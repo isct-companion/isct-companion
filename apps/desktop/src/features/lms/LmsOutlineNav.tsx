@@ -3,7 +3,8 @@ import { Tooltip, UnstyledButton } from "@mantine/core";
 import { ContextMenu } from "../../components/ui";
 import { t } from "../../i18n";
 import { ACTIVITIES, type Section } from "./useOutlineReading";
-import "./outline-nav.scss";
+import styles from "./lms.module.scss";
+import clsx from "clsx";
 
 /** The numbered lessons, down the outline's left edge. */
 export function LessonRail({
@@ -25,7 +26,11 @@ export function LessonRail({
   rail: RefObject<HTMLElement | null>;
 }) {
   return (
-    <nav className="lmsLessonRail" aria-label={t("lms.lessons")} ref={rail}>
+    <nav
+      className={styles.lmsLessonRail}
+      aria-label={t("lms.lessons")}
+      ref={rail}
+    >
       {lessons.map((l, index) => (
         // Which class a lesson was is set from its menu; Core
         // matches every class on its own (slotledger `3eb157`).
@@ -37,11 +42,15 @@ export function LessonRail({
         >
           <ContextMenu actions={actions(l)}>
             <UnstyledButton
-              className={`${atIndex >= 0 && index <= atIndex ? "held" : ""}${l.id === current ? " current" : ""}${due(l) ? " due" : ""}`}
+              className={clsx(
+                atIndex >= 0 && index <= atIndex && styles.held,
+                l.id === current && styles.current,
+                due(l) && styles.due,
+              )}
               aria-current={l.id === current ? "step" : undefined}
               onClick={() => goLesson(l.id)}
             >
-              <span className="lmsRailLabel" data-label={l.label}>
+              <span className={styles.lmsRailLabel} data-label={l.label}>
                 <span>{l.label}</span>
               </span>
             </UnstyledButton>
@@ -65,11 +74,14 @@ export function SectionTabs({
   goLesson: (id: number) => void;
 }) {
   return (
-    <nav className="lmsSectionTabs" aria-label={t("lms.lessons")}>
+    <nav className={styles.lmsSectionTabs} aria-label={t("lms.lessons")}>
       {sections.map((section) => (
         <UnstyledButton
           key={section.id}
-          className={`lmsSectionTab${current === section.id ? " current" : ""}`}
+          className={clsx(
+            styles.lmsSectionTab,
+            current === section.id && styles.current,
+          )}
           aria-current={current === section.id ? "step" : undefined}
           title={section.title}
           onClick={() => goLesson(section.id)}
@@ -79,7 +91,10 @@ export function SectionTabs({
       ))}
       {hasActivities && (
         <UnstyledButton
-          className={`lmsSectionTab${current === ACTIVITIES ? " current" : ""}`}
+          className={clsx(
+            styles.lmsSectionTab,
+            current === ACTIVITIES && styles.current,
+          )}
           aria-current={current === ACTIVITIES ? "step" : undefined}
           onClick={() => goLesson(ACTIVITIES)}
         >

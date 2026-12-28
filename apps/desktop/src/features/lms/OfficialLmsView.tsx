@@ -20,7 +20,9 @@ import {
 } from "../school-web";
 import { LmsIcon } from "./LmsIcon";
 import { ReaderTools } from "../../components/files/ReaderPane";
-import "./lms-reader.scss";
+import styles from "./lms.module.scss";
+import clsx from "clsx";
+import readerStyles from "../../components/files/reader.module.scss";
 
 /** Each mounted reader presents the LMS view as a surface of its own. */
 let readers = 0;
@@ -87,8 +89,14 @@ export function OfficialLmsView({
       {/* The page's address and the browser's own controls, in the reader's
           tool row as a file's tools are. */}
       <ReaderTools>
-        <div className="lmsSourceBar lmsFileToolbar lmsWebToolbar">
-          <div className="lmsWebAddress" title={location}>
+        <div
+          className={clsx(
+            readerStyles.lmsSourceBar,
+            readerStyles.lmsFileToolbar,
+            readerStyles.lmsWebToolbar,
+          )}
+        >
+          <div className={readerStyles.lmsWebAddress} title={location}>
             <span>{shown.hostname}</span>
             {shown.pathname !== "/" && <small>{shown.pathname}</small>}
           </div>
@@ -130,7 +138,7 @@ export function OfficialLmsView({
           openAccounts={openAccounts}
         />
       )}
-      <div className="lmsOfficialHost" ref={host}>
+      <div className={styles.lmsOfficialHost} ref={host}>
         {!available ? (
           <EmptyState
             icon={<Globe />}

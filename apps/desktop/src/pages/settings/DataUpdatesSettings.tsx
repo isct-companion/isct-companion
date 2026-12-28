@@ -16,6 +16,7 @@ import { REFERENCE_KINDS } from "../../generated/persistence";
 import type { Platform } from "../../platform/capabilities";
 import { useSubscriptionViews } from "./subscription-status";
 import { ExternalCue, ExternalLink } from "../../components/ExternalLink";
+import styles from "./settings.module.scss";
 
 type Update = (f: (d: Workspace) => Workspace) => void;
 
@@ -152,7 +153,7 @@ export function DataUpdatesSettings({
         </SettingsGroup>
       )}
       {!editable && (
-        <p className="settingsNote">
+        <p className={styles.settingsNote}>
           {refreshReferences
             ? t("settings.dataUpdates.turnIndividualUpdatesOnOr")
             : t("settings.dataUpdates.dataUpdatesRunInThe")}

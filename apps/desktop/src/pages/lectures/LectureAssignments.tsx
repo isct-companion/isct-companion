@@ -7,7 +7,8 @@ import { t } from "../../i18n";
 import type { CourseEntry } from "../../features/lms";
 import { type TaskView } from "../../platform/core-query";
 import type { LectureSearch } from "../../generated/persistence";
-import "../../components/courses/course-rows.scss";
+import styles from "../../components/courses/course-rows.module.scss";
+import clsx from "clsx";
 
 export function LectureAssignments({
   data,
@@ -42,7 +43,11 @@ export function LectureAssignments({
     return (
       <UnstyledButton
         key={assignment.id}
-        className={`lectureRow${tone}${entry?.assignmentId === assignment.id ? " selected" : ""}`}
+        className={clsx(
+          styles.lectureRow,
+          styles[tone],
+          entry?.assignmentId === assignment.id && styles.selected,
+        )}
         aria-current={
           entry?.assignmentId === assignment.id ? "true" : undefined
         }
@@ -68,14 +73,14 @@ export function LectureAssignments({
     return (
       <div
         key={assignment.id}
-        className="lectureRow hidden"
+        className={clsx(styles.lectureRow, styles.hidden)}
         style={{ "--course": course?.color } as React.CSSProperties}
       >
         <b>{assignment.title}</b>
         <small>{course?.title ?? "LMS"}</small>
         <Button
           variant="subtle"
-          className="lectureUnhide"
+          className={styles.lectureUnhide}
           onClick={() => restoreAssignment?.(assignment.id)}
         >
           {t("common.restore")}

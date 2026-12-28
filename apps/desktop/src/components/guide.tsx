@@ -17,7 +17,7 @@ import { ExternalCue } from "./ExternalLink";
 import i18n, { t, type MessageKey } from "../i18n";
 import type { Workspace } from "../lib/model";
 import { AppLanguageChoice, ContentLanguageChoice } from "./language-choices";
-import "./guide.scss";
+import styles from "./guide.module.scss";
 
 /**
  * First-run guidance: one welcome sheet, then one-time tips anchored to the
@@ -109,7 +109,7 @@ export function GuideTip({
       withRoles={false}
     >
       <Popover.Target>{anchor}</Popover.Target>
-      <Popover.Dropdown className="guideTip" role="note">
+      <Popover.Dropdown className={styles.guideTip} role="note">
         <Text size="sm">{t(text)}</Text>
         <Group justify="flex-end" mt="space-4">
           <Button size="compact-xs" variant="light" onClick={dismiss}>
@@ -126,7 +126,7 @@ export function GuideTip({
 export function DataNoticeLine() {
   const [details, setDetails] = useState(false);
   return (
-    <div className="dataNotice">
+    <div className={styles.dataNotice}>
       <p>
         {t("dataNotice.summary")}{" "}
         {!details && (
@@ -173,7 +173,7 @@ export function SyncPrompt({
   onClick: () => void;
 }) {
   return (
-    <UnstyledButton className="welcomeLink" onClick={onClick}>
+    <UnstyledButton className={styles.welcomeLink} onClick={onClick}>
       <b>{t(saved ? "syncPrompt.useElsewhere" : "syncPrompt.used")}</b>
       <span>
         {t(saved ? "syncPrompt.noRetyping" : "syncPrompt.bringOver")} ›
@@ -234,13 +234,13 @@ export function WelcomeSheet({
       // Top-anchored: the language rows rewrap when the language changes,
       // and a centred sheet would slide them under the pointer.
       size="md"
-      classNames={{ body: "welcomeSheet" }}
+      classNames={{ body: styles.welcomeSheet }}
     >
       <Stack gap="space-7">
         <Text size="sm" c="muted">
           {t("common.welcomeIntro")}
         </Text>
-        <div className="welcomeRow">
+        <div className={styles.welcomeRow}>
           <Text fw={600} size="sm">
             {t("common.appLanguage")}
           </Text>
@@ -249,7 +249,7 @@ export function WelcomeSheet({
             onChange={(locale) => set("locale", locale)}
           />
         </div>
-        <div className="welcomeRow">
+        <div className={styles.welcomeRow}>
           <div>
             <Text fw={600} size="sm">
               {t("common.courseAndSyllabusLanguage")}
@@ -277,7 +277,7 @@ export function WelcomeSheet({
           />
         )}
         <UnstyledButton
-          className="welcomeLink"
+          className={styles.welcomeLink}
           onClick={() => {
             close();
             openAgents();

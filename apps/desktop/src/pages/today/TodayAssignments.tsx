@@ -13,6 +13,7 @@ import { ContextMenu, MoreToggle, Skeleton } from "../../components/ui";
 import { type Assignment, type Workspace } from "../../lib/model";
 import { formatJst, jstClock, tokyoDate } from "../../lib/civil-date";
 import { type TaskView } from "../../platform/core-query";
+import styles from "./today.module.scss";
 
 /** Pieces of work shown before the rest fold. */
 const SHOWN = 12;
@@ -79,7 +80,11 @@ export function TodayAssignments({
         ]}
       >
         <UnstyledButton
-          className={clsx("workRow", tone.trim(), selected && "selected")}
+          className={clsx(
+            styles.workRow,
+            styles[tone],
+            selected && styles.selected,
+          )}
           style={{ "--course": course?.color } as CSSProperties}
           aria-current={selected ? "true" : undefined}
           onClick={() => openTask(assignment.id)}
@@ -107,7 +112,7 @@ export function TodayAssignments({
   };
   return (
     <section
-      className="todaySection dueSection"
+      className={clsx(styles.todaySection, styles.dueSection)}
       data-today-section="assignments"
     >
       <header>
@@ -124,10 +129,10 @@ export function TodayAssignments({
       ) : ordered.length === 0 ? (
         <EmptyState size="sm" description={t("today.nothingDueThisWeek")} />
       ) : (
-        <div className={clsx("workDays", tasksReveal)}>
+        <div className={tasksReveal}>
           {days.map(({ day, missed, items }) => (
-            <div className="workDay" key={`${day}:${items[0].id}`}>
-              <div className={clsx("workDate", missed && "missed")}>
+            <div className={styles.workDay} key={`${day}:${items[0].id}`}>
+              <div className={clsx(styles.workDate, missed && styles.missed)}>
                 <b>
                   {day
                     ? `${Number(day.slice(5, 7))}/${Number(day.slice(8))}`

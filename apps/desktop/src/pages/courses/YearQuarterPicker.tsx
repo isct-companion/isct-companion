@@ -2,9 +2,10 @@ import { ChevronRight, Plus } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import type { TermId } from "../../lib/model";
 import { t } from "../../i18n";
-import "./year-quarter-picker.scss";
+import styles from "./courses.module.scss";
 import { UnstyledButton } from "@mantine/core";
 import { IconButton } from "../../components/ui";
+import clsx from "clsx";
 
 /** One expanded year. Clicking a year opens its quarters (hover does not,
  * so the toolbar never shifts under a passing pointer); opening a year
@@ -31,7 +32,7 @@ export function YearQuarterPicker({
     previous.current = selected;
   }, [selected]);
   return (
-    <div className="yearQuarterPicker" aria-label={t("common.quarter")}>
+    <div className={styles.yearQuarterPicker} aria-label={t("common.quarter")}>
       {years.map((year) => {
         const open = expanded === year;
         const selectedYear = selected.startsWith(`${year}-`);
@@ -39,10 +40,14 @@ export function YearQuarterPicker({
         return (
           <div
             key={year}
-            className={`yearQuarterGroup${open ? " expanded" : ""}${selectedYear ? " selectedYear" : ""}`}
+            className={clsx(
+              styles.yearQuarterGroup,
+              open && styles.expanded,
+              selectedYear && styles.selectedYear,
+            )}
           >
             <UnstyledButton
-              className="yearQuarterYear"
+              className={styles.yearQuarterYear}
               aria-expanded={open}
               aria-controls={`${id}-${year}`}
               onClick={() => setExpanded(year)}
@@ -57,7 +62,7 @@ export function YearQuarterPicker({
               {selectedYear && !open && <small>{selected.split("-")[1]}</small>}
               {!open && (
                 <ChevronRight
-                  className="yearQuarterChevron"
+                  className={styles.yearQuarterChevron}
                   size={12}
                   strokeWidth={1.75}
                   aria-hidden
@@ -65,22 +70,28 @@ export function YearQuarterPicker({
               )}
             </UnstyledButton>
             <div
-              className="yearQuarterDrawer"
+              className={styles.yearQuarterDrawer}
               id={`${id}-${year}`}
               aria-hidden={!open}
               inert={!open}
             >
-              <div className="yearQuarterDrawerInner">
-                <span className="yearQuarterDivider" aria-hidden="true" />
+              <div className={styles.yearQuarterDrawerInner}>
+                <span
+                  className={styles.yearQuarterDivider}
+                  aria-hidden="true"
+                />
                 <div
-                  className="yearQuarterQuarters"
+                  className={styles.yearQuarterQuarters}
                   role="tablist"
                   aria-label={`${year} · ${t("common.quarter")}`}
                 >
                   {groupTerms.map((term, index) => (
-                    <span className="yearQuarterStep" key={term}>
+                    <span className={styles.yearQuarterStep} key={term}>
                       {index > 0 && (
-                        <span className="yearQuarterSeparator" aria-hidden>
+                        <span
+                          className={styles.yearQuarterSeparator}
+                          aria-hidden
+                        >
                           ·
                         </span>
                       )}
@@ -88,7 +99,7 @@ export function YearQuarterPicker({
                         role="tab"
                         aria-label={term.replace("-", " ")}
                         aria-selected={term === selected}
-                        className={term === selected ? "active" : ""}
+                        className={clsx(term === selected && styles.active)}
                         onClick={() => onSelect(term)}
                       >
                         {term.split("-")[1]}
@@ -106,7 +117,7 @@ export function YearQuarterPicker({
       })}
       {onAdd && (
         <IconButton
-          className="yearQuarterAdd"
+          className={styles.yearQuarterAdd}
           label={t("courses.addQuarter")}
           onClick={onAdd}
         >

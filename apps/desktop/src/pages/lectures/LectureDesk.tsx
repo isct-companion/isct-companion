@@ -10,7 +10,7 @@ import {
   UnstyledButton,
 } from "@mantine/core";
 import { SearchInput, Skeleton } from "../../components/ui";
-import "./lectures.scss";
+import styles from "./lectures.module.scss";
 import {
   ResizableWorkspace,
   WorkspaceSidebarToggle,
@@ -35,7 +35,9 @@ import {
 import { withRecords } from "../../platform/records";
 import { LectureAssignments } from "./LectureAssignments";
 import type { LectureMeeting } from "../../generated/persistence";
-import "../../components/courses/course-rows.scss";
+import courseRows from "../../components/courses/course-rows.module.scss";
+import clsx from "clsx";
+import shell from "../../app/shell.module.scss";
 
 function meetingLabel(
   meeting: LectureMeeting,
@@ -226,7 +228,7 @@ function LectureDeskBody({
 
   return (
     <div
-      className="page lectureDesk"
+      className={clsx(shell.page, styles.lectureDesk)}
       data-sidebar-collapsed={collapsed}
       data-sidebar-floating={collapsed && floating}
       onKeyDown={(event) => {
@@ -249,7 +251,7 @@ function LectureDeskBody({
       >
         <nav
           id="lecture-sidebar"
-          className="lectureList"
+          className={styles.lectureList}
           aria-label={t("common.lectures")}
           inert={collapsed && !floating}
           onPointerEnter={() => setListHovered(true)}
@@ -262,7 +264,11 @@ function LectureDeskBody({
         >
           {/* Folded, the content's title row carries these buttons. */}
           {!collapsed && (
-            <TitleRow nav sidebar={sidebarToggle} className="lectureListHeader">
+            <TitleRow
+              nav
+              sidebar={sidebarToggle}
+              className={styles.lectureListHeader}
+            >
               <h1>{t("common.lectures")}</h1>
             </TitleRow>
           )}
@@ -277,12 +283,12 @@ function LectureDeskBody({
             }}
           />
           <div
-            className="lectureModeGroup"
+            className={styles.lectureModeGroup}
             role="group"
             aria-label={t("lectures.show")}
           >
             <SegmentedControl
-              className="lectureMode"
+              className={styles.lectureMode}
               size="xs"
               value={mode}
               onChange={(item) => {
@@ -296,7 +302,7 @@ function LectureDeskBody({
             />
           </div>
           <SearchInput
-            className="lectureFilter"
+            className={courseRows.lectureFilter}
             aria-label={t("common.filter")}
             placeholder={t("lectures.filter")}
             value={query}
@@ -324,11 +330,15 @@ function LectureDeskBody({
               return (
                 <div
                   key={lecture.id}
-                  className={`lectureRow${entry?.courseId === lecture.id ? " selected" : ""}${meeting?.inClass ? " now" : ""}`}
+                  className={clsx(
+                    courseRows.lectureRow,
+                    entry?.courseId === lecture.id && courseRows.selected,
+                    meeting?.inClass && courseRows.now,
+                  )}
                   style={{ "--course": lecture.color } as React.CSSProperties}
                 >
                   <UnstyledButton
-                    className="lectureRowMain"
+                    className={courseRows.lectureRowMain}
                     aria-current={
                       entry?.courseId === lecture.id ? "true" : undefined
                     }
@@ -353,7 +363,7 @@ function LectureDeskBody({
                       }
                     >
                       <UnstyledButton
-                        className="lectureRowDue"
+                        className={styles.lectureRowDue}
                         onClick={() => choose(lecture.id, workId)}
                       >
                         <DueChip due={due} locale={data.settings.locale} />
@@ -375,11 +385,9 @@ function LectureDeskBody({
             />
           )}
         </nav>
-        <div className="lectureContent">
-          <div className="lectureCourseContent">
-            {!entry && (
-              <TitleRow className="lectureEmptyHeader">{contentStart}</TitleRow>
-            )}
+        <div className={styles.lectureContent}>
+          <div className={styles.lectureCourseContent}>
+            {!entry && <TitleRow>{contentStart}</TitleRow>}
             {/* The list says when there is nothing to choose. */}
             {!entry && mode === "lectures" && shown.length > 0 && (
               <EmptyState
@@ -395,7 +403,10 @@ function LectureDeskBody({
             )}
             {retained.map((item) => (
               <div
-                className={`lectureSlot${entering === item.courseId ? " entering" : ""}`}
+                className={clsx(
+                  styles.lectureSlot,
+                  entering === item.courseId && styles.entering,
+                )}
                 key={item.courseId}
                 hidden={entry?.courseId !== item.courseId}
                 onAnimationEnd={endEntrance}

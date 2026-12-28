@@ -34,7 +34,9 @@ import { MonthCalendar } from "../../components/MonthCalendar";
 import { ClassRoomEditor } from "./ClassRoomEditor";
 import { useTodayAgenda } from "./use-today-agenda";
 import { t } from "../../i18n";
-import "./calendar.scss";
+import styles from "./today.module.scss";
+import clsx from "clsx";
+import timetable from "../../components/timetable/timetable.module.scss";
 
 /** Date navigation is independent of the quarter used for course planning. */
 export function CalendarView({
@@ -171,7 +173,7 @@ export function CalendarView({
   );
   return (
     <section
-      className="calendarWorkspace"
+      className={styles.calendarWorkspace}
       aria-label={t("today.calendar")}
       style={
         {
@@ -180,8 +182,8 @@ export function CalendarView({
         } as CSSProperties
       }
     >
-      <TitleRow className="calendarTitle">
-        <div className="calendarBar">
+      <TitleRow className={styles.calendarTitle}>
+        <div className={styles.calendarBar}>
           <Popover
             opened={picking}
             onChange={setPicking}
@@ -248,7 +250,7 @@ export function CalendarView({
           </Popover>
         </div>
       </TitleRow>
-      <Paper className="ttCard">
+      <Paper className={clsx(timetable.ttCard, styles.ttCard)}>
         {view.pending && !view.value ? (
           <Skeleton shape="week" />
         ) : !view.value && view.error ? (
@@ -258,7 +260,7 @@ export function CalendarView({
         ) : (
           <div
             key={from}
-            className={`weekPane${slide ? " weekSlide" : ""}`}
+            className={clsx(styles.weekPane, slide && styles.weekSlide)}
             style={{ "--slide": slide } as React.CSSProperties}
           >
             <WeekTimetable
@@ -276,9 +278,11 @@ export function CalendarView({
                         )?.map((item) => (
                           <UnstyledButton
                             key={item.id}
-                            className={
-                              item.late ? "ttDueItem late" : "ttDueItem"
-                            }
+                            className={clsx(
+                              item.late
+                                ? [styles.ttDueItem, styles.late]
+                                : styles.ttDueItem,
+                            )}
                             style={{ "--course": item.color } as CSSProperties}
                             title={`${item.time} ${item.title}`}
                             onClick={() => openTask(item.id)}

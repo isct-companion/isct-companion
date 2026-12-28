@@ -13,7 +13,6 @@ export function PullRing({
   const clamped = Math.max(0, Math.min(100, Math.round(value)));
   return (
     <RingProgress
-      className="pullRing"
       size={size}
       thickness={Math.max(2, Math.round(size / 7))}
       roundCaps

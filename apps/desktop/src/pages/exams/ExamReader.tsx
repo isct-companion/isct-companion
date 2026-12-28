@@ -20,6 +20,8 @@ import type {
 import { t } from "../../i18n";
 import { ReportDialog } from "./ExamDialogs";
 import { loadChoices, type Call } from "./ExamList";
+import clsx from "clsx";
+import styles from "../../components/files/reader.module.scss";
 
 /** The opened document in the shared LMS reader frame, with its own tools.
  * Every type Core accepts shows here; the system application is one of
@@ -110,7 +112,7 @@ export function ExamReader({
     </IconButton>
   );
   const toolbar = (
-    <div className="lmsSourceBar lmsFileToolbar">
+    <div className={clsx(styles.lmsSourceBar, styles.lmsFileToolbar)}>
       <Group variant="tools">
         {file.offline && <Badge>{t("examShare.offline")}</Badge>}
         {tool(
@@ -146,7 +148,7 @@ export function ExamReader({
   );
   return (
     <ReaderPane title={title} close={close}>
-      <div className="lmsDocument lmsFileDocument">
+      <div className={clsx(styles.lmsDocument, styles.lmsFileDocument)}>
         <FileView
           key={file.path}
           viewer={file.viewer}

@@ -9,7 +9,7 @@ import {
 import { t } from "../../i18n";
 import { useReleaseSource } from "./useReleaseSource";
 import { ReaderTools } from "./ReaderPane";
-import "./reader.scss";
+import styles from "./reader.module.scss";
 import {
   anchorAt,
   restoreAnchor,
@@ -126,10 +126,10 @@ export function ImageView({
   const width = natural ? natural.width * fit * zoom : undefined;
 
   return (
-    <div className="lmsImageViewer">
+    <div className={styles.lmsImageViewer}>
       <div
         ref={stage}
-        className="lmsImageStage"
+        className={styles.lmsImageStage}
         data-dragging={dragging || undefined}
         onPointerDown={(event) => {
           const element = stage.current;
@@ -164,7 +164,7 @@ export function ImageView({
       >
         <img
           ref={image}
-          className="lmsImagePreview"
+          className={styles.lmsImagePreview}
           src={src}
           alt={title}
           draggable={false}
@@ -181,7 +181,7 @@ export function ImageView({
       {/* In a reader the zoom joins its tools in the title row; alone it
           floats over the picture's corner. */}
       <ReaderTools>
-        <Group variant="tools" className="lmsImageZoom">
+        <Group variant="tools" className={styles.lmsImageZoom}>
           <IconButton
             variant="tool"
             label={t("common.zoomOut")}

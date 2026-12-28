@@ -2,7 +2,7 @@ import { Component, type ReactNode } from "react";
 import { t } from "../i18n";
 import { reportPageCrash } from "./application-errors";
 import { ErrorBanner } from "../components/ui";
-import "./page-error.scss";
+import styles from "./page-error.module.scss";
 
 /**
  * One page failing to render shows its error here instead of blanking the
@@ -30,7 +30,8 @@ export class PageErrorBoundary extends Component<
     if (!error) return this.props.children;
     return (
       <ErrorBanner
-        className="pageError"
+        className={styles.pageError}
+        data-title-row
         title={error.message}
         onRetry={() => this.setState({ error: undefined })}
       >

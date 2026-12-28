@@ -6,6 +6,9 @@ import { TitleRow } from "../../components/TitleRow";
 import { EmptyState } from "@mantine/core";
 import { t } from "../../i18n";
 import type { ExamView } from "../../generated/persistence";
+import clsx from "clsx";
+import styles from "./exams-page.module.scss";
+import titleRow from "../../components/title-row.module.scss";
 
 /** The chosen exam's schedule and course link, beside the list. It stays
  * mounted under an open paper, so an edit in progress survives reading one. */
@@ -29,13 +32,13 @@ export function ExamDetails({
   const courseId = exam?.courseId;
   return (
     <div
-      className={`myExamDetails${entering ? " entering" : ""}`}
+      className={clsx(styles.myExamDetails, entering && styles.entering)}
       hidden={hidden}
       onAnimationEnd={(event) => {
         if (event.target === event.currentTarget) onEntered();
       }}
     >
-      <TitleRow className="myExamHeader">
+      <TitleRow className={styles.myExamHeader}>
         {exam && (
           <>
             <h1>{exam.title || exam.code}</h1>
@@ -43,7 +46,7 @@ export function ExamDetails({
               {exam.code} · {exam.term.replace("-", " ")} ·{" "}
               {examKindLabel(exam)}
             </small>
-            <span className="titleRowSpacer" />
+            <span className={titleRow.titleRowSpacer} />
             {courseId && (
               <PlaceButton
                 icon={BookOpen}

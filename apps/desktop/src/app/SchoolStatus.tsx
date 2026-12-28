@@ -13,7 +13,7 @@ import {
   statusOverview,
   type StatusMenuAction,
 } from "../lib/sync-text";
-import "./school-status.scss";
+import styles from "./school-status.module.scss";
 
 /** The school status at the very foot of the rail: one dot whose colour
  * says whether the school sites are connected, updating, paused or need the
@@ -70,7 +70,7 @@ export function SchoolStatusDot({
   return (
     <Tooltip label={overview.text} position="right">
       <UnstyledButton
-        className="schoolStatusDot"
+        className={styles.schoolStatusDot}
         data-kind={overview.kind}
         aria-haspopup="menu"
         aria-label={`${t("app.schoolConnectionStatus")}: ${overview.text}`}

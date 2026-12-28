@@ -16,7 +16,10 @@ import { useTodayAgenda } from "./use-today-agenda";
 import { TodayAgenda } from "./TodayAgenda";
 import { TodayAssignments } from "./TodayAssignments";
 import { TodayNotices } from "./TodayNotices";
-import "./today.scss";
+import styles from "./today.module.scss";
+import clsx from "clsx";
+import shell from "../../app/shell.module.scss";
+import titleRow from "../../components/title-row.module.scss";
 
 const teachingLabel = {
   teachingDay: "today.teachingDay",
@@ -82,23 +85,23 @@ export function Today({
     agenda?.calendarNotice || (agenda ? t(teachingLabel[agenda.dayKind]) : "");
 
   return (
-    <div className="page todayPage" ref={page}>
-      <TitleRow nav className="todayHeader">
+    <div className={clsx(shell.page, styles.todayPage)} ref={page}>
+      <TitleRow nav className={styles.todayHeader}>
         <h1>
           {formatJst(viewDate, data.settings.locale, {
             date: true,
           })}
-          <span className="todayEyebrow">
+          <span className={styles.todayEyebrow}>
             {formatJst(viewDate, data.settings.locale, {
               weekday: "long",
             })}
           </span>
         </h1>
-        <span className="titleRowSpacer" />
-        <span className="teachingState">{stateLabel}</span>
+        <span className={titleRow.titleRowSpacer} />
+        <span className={styles.teachingState}>{stateLabel}</span>
       </TitleRow>
 
-      <div className="todayFlow">
+      <div className={styles.todayFlow}>
         <AnnouncementBanners items={urgentNotices} />
         {/* "No new notices" waits for the read, and never stands under a
             critical one. */}
@@ -109,7 +112,7 @@ export function Today({
           <Paper
             component="aside"
             withBorder
-            className="importantDates"
+            className={styles.importantDates}
             aria-label={t("today.importantDates")}
           >
             {importantDates.map((item) => (
@@ -143,7 +146,7 @@ export function Today({
             />
             {exam && (
               <UnstyledButton
-                className="nextExam"
+                className={styles.nextExam}
                 onClick={() => openExam?.(exam.key, exam.term)}
               >
                 {t("today.nextExam")} · {exam.title || exam.code} ·{" "}

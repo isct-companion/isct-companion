@@ -1,5 +1,5 @@
 // First: a page's own rules come after the shell's.
-import "./shell.scss";
+import styles from "./shell.module.scss";
 import { zoomArmed } from "../components/timetable/course-zoom";
 import { refresh, syncAvailable } from "../platform/sync-intents";
 import { WorkspaceDialogs } from "./WorkspaceDialogs";
@@ -158,7 +158,10 @@ export function WorkspaceApp() {
     return (
       // Wordless until the workspace and its language are in: the language
       // is a workspace setting, so any text here could be the wrong one.
-      <div className="loading" aria-busy={!storeError && !overview.error}>
+      <div
+        className={styles.loading}
+        aria-busy={!storeError && !overview.error}
+      >
         {(storeError || overview.error) && (
           <ErrorBanner
             onRetry={() =>
@@ -392,7 +395,7 @@ export function WorkspaceApp() {
     </>
   );
   return (
-    <div className="app" data-density={data.settings.density}>
+    <div className={styles.app} data-density={data.settings.density}>
       <AppRail
         page={page}
         platform={platform}
@@ -410,7 +413,8 @@ export function WorkspaceApp() {
       <main
         data-page-enters={routes.pageEnters || undefined}
         data-dialog-open={dialogOpen || undefined}
-        className={`workspaceMain${page === "home" ? " homeMain" : page === "timetable" ? " timetableMain" : page === "lectures" ? " lecturesMain" : page === "web" ? " webMain" : page === "settings" ? " settingsMain" : page === "about" ? " aboutMain" : ""}`}
+        className={styles.workspaceMain}
+        data-page={page}
       >
         {keep("lectures", lecturesPage)}
         {keep("home", homePage)}

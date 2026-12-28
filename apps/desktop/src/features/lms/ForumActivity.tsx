@@ -7,8 +7,10 @@ import { LmsIcon } from "./LmsIcon";
 import type { OpenedContent } from "./reading-state";
 import { RichContent } from "./RichContent";
 import type { ComponentProps } from "react";
-import "./forum-activity.scss";
+import styles from "./lms.module.scss";
 import { Button, UnstyledButton } from "@mantine/core";
+import clsx from "clsx";
+import reader from "../../components/files/reader.module.scss";
 
 function postId(item: LessonItem, post: CoursePost) {
   return `announcement:${item.materialId}:${post.id}`;
@@ -46,7 +48,7 @@ export function ForumActivity({
   ...rich
 }: Props) {
   return (
-    <article className="lmsInlineActivity">
+    <article className={styles.lmsInlineActivity}>
       <h4>{material.title}</h4>
       {item.bodyHtml && <RichContent html={item.bodyHtml} {...rich} />}
       {item.posts?.map((post) => {
@@ -54,25 +56,28 @@ export function ForumActivity({
         const title = post.title || t("lms.announcement");
         return (
           <UnstyledButton
-            className={`lmsAnnouncementCard${selected === id ? " selected" : ""}`}
+            className={clsx(
+              styles.lmsAnnouncementCard,
+              selected === id && styles.selected,
+            )}
             key={id}
             onClick={() =>
               open({ id, title, kind: "announcement", url: post.sourceUrl })
             }
           >
-            <span className="lmsCardType">
+            <span className={styles.lmsCardType}>
               {formatTimestamp(post.postedAt, locale)}
             </span>
             <strong>{title}</strong>
-            <span className="lmsCardExcerpt">
+            <span className={styles.lmsCardExcerpt}>
               {searchText(post.id).slice(0, 140)}
             </span>
-            <LmsIcon name="chevron" className="lmsCardArrow" />
+            <LmsIcon name="chevron" className={styles.lmsCardArrow} />
           </UnstyledButton>
         );
       })}
       {!item.posts?.length && !item.bodyHtml && (
-        <p className="lmsQuiet">
+        <p className={clsx(reader.lmsQuiet, styles.lmsQuiet)}>
           {t("lms.noAnnouncementsYet")}{" "}
           {safeUrl(material.url) && (
             <Button

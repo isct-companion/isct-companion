@@ -4,7 +4,7 @@ import { enGB } from "react-day-picker/locale/en-GB";
 import { ja } from "react-day-picker/locale/ja";
 import { zhCN } from "react-day-picker/locale/zh-CN";
 import { intlLocale } from "../i18n/locale";
-import "./month-calendar.scss";
+import styles from "./month-calendar.module.scss";
 
 const LOCALES: Record<string, DayPickerLocale> = { en: enGB, ja, zh: zhCN };
 
@@ -39,7 +39,7 @@ export function MonthCalendar({
 }) {
   return (
     <DayPicker
-      className="monthCalendar"
+      className={styles.monthCalendar}
       mode="range"
       selected={{ from: hostDay(from), to: hostDay(to) }}
       defaultMonth={hostDay(from)}

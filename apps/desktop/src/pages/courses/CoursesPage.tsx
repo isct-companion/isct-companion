@@ -36,7 +36,10 @@ import {
 import { useClock } from "../../platform/use-clock";
 import { confirmAction } from "../../components/confirm";
 import { withRecords } from "../../platform/records";
-import "./courses-page.scss";
+import styles from "./courses.module.scss";
+import clsx from "clsx";
+import shell from "../../app/shell.module.scss";
+import timetableStyles from "../../components/timetable/timetable.module.scss";
 
 /**
  * Timetable on the left; on the right the quarter's courses, or a syllabus
@@ -166,7 +169,7 @@ function CoursesBody({
     }
   };
   return (
-    <div className="page unifiedSchedule">
+    <div className={shell.page}>
       <TitleRow nav>
         <h1 title={t("courses.planCoursesForThisQuarter")}>
           {t("common.timetable")}
@@ -174,7 +177,7 @@ function CoursesBody({
       </TitleRow>
       {/* The quarter shown, and what is done to it now and then. What is in
           it, its credits and its registration are beside the grid. */}
-      <div className="timetableBar">
+      <div className={styles.timetableBar}>
         <YearQuarterPicker
           terms={terms}
           selected={term}
@@ -182,7 +185,7 @@ function CoursesBody({
           onSelect={selectTerm}
           onAdd={canEdit ? addTerm : undefined}
         />
-        <div className="timetableBarEnd">
+        <div className={styles.timetableBarEnd}>
           {readOnly && (
             <Badge title={t("courses.editingIsAvailableInThe")}>
               {t("courses.readOnly")}
@@ -192,7 +195,7 @@ function CoursesBody({
             <Badge
               component="button"
               color="danger"
-              className="conflictBadge"
+              className={styles.conflictBadge}
               title={t("courses.showTheFirstConflict")}
               onClick={() => {
                 const first = planning?.conflicts?.[0];
@@ -265,7 +268,7 @@ function CoursesBody({
           </Group>
         </div>
       </div>
-      <div className="coursesBody">
+      <div className={styles.coursesBody}>
         <ResizableWorkspace
           id="planner"
           enabled
@@ -274,10 +277,13 @@ function CoursesBody({
           secondMin={280}
           secondMax="55%"
         >
-          <div className="coursesLeft">
-            <Paper component="section" className="ttCard">
+          <div className={styles.coursesLeft}>
+            <Paper
+              component="section"
+              className={clsx(timetableStyles.ttCard, styles.ttCard)}
+            >
               {
-                <div className="intensiveLane">
+                <div className={styles.intensiveLane}>
                   {canEdit && onIntensive ? (
                     <Button
                       variant={intensiveActive ? "light" : "default"}
@@ -302,7 +308,7 @@ function CoursesBody({
                         size="compact-sm"
                         variant="light"
                         color="ink"
-                        leftSection={<i className="courseDot" />}
+                        leftSection={<i className={styles.courseDot} />}
                         key={course.id}
                         style={
                           { "--course": course.color } as React.CSSProperties
@@ -317,7 +323,7 @@ function CoursesBody({
                   <Button
                     variant="default"
                     size="compact-xs"
-                    className="weekLength"
+                    className={styles.weekLength}
                     aria-pressed={weekLength === "7"}
                     title={t("courses.showTheWeekend")}
                     onClick={() =>
@@ -345,12 +351,14 @@ function CoursesBody({
                 activeSlots={activeSlots}
               />
             </Paper>
-            {leftPanel && <div className="coursesSidePanel">{leftPanel}</div>}
+            {leftPanel && (
+              <div className={styles.coursesSidePanel}>{leftPanel}</div>
+            )}
           </div>
-          <div className="coursesSide">
-            <div className="coursesInspector">
+          <div className={styles.coursesSide}>
+            <div className={styles.coursesInspector}>
               {side}
-              {panel && <div className="coursesSidePanel">{panel}</div>}
+              {panel && <div className={styles.coursesSidePanel}>{panel}</div>}
             </div>
           </div>
         </ResizableWorkspace>

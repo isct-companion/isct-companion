@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react";
+import clsx from "clsx";
+import styles from "./about.module.scss";
 
 // The app icon as a toy, the same one isctcomp.app shows: a timetable board
 // balanced on its stand. Tap a cell to add a class and the board leans toward
@@ -245,7 +247,12 @@ export function IconToy({ className = "" }: { className?: string }) {
   return (
     <figure
       ref={figure}
-      className={`iconToy${idle ? " idle" : ""}${dragging ? " dragging" : ""} ${className}`}
+      className={clsx(
+        styles.iconToy,
+        idle && styles.idle,
+        dragging && styles.dragging,
+        className,
+      )}
       aria-hidden
       onPointerEnter={engage}
       onPointerDown={(e) => {
@@ -337,16 +344,16 @@ export function IconToy({ className = "" }: { className?: string }) {
         <g ref={board}>
           <g transform={SKEW}>
             <path
-              className="iconToyStand"
+              className={styles.iconToyStand}
               d="M522,832 L682,905 L795,770"
               fill="none"
               strokeWidth="34"
               strokeLinecap="round"
               strokeLinejoin="round"
             />
-            <path className="iconToyPanel" d={SILHOUETTE} />
+            <path className={styles.iconToyPanel} d={SILHOUETTE} />
             <path
-              className="iconToyTop"
+              className={styles.iconToyTop}
               d={SILHOUETTE}
               clipPath="url(#iconToy-half)"
             />
@@ -355,13 +362,17 @@ export function IconToy({ className = "" }: { className?: string }) {
                 <path
                   key={index}
                   data-cell={index}
-                  className={`iconToyCell${on.includes(index) ? " on" : ""}${index === HINT ? " hint" : ""}`}
+                  className={clsx(
+                    styles.iconToyCell,
+                    on.includes(index) && styles.on,
+                    index === HINT && styles.hint,
+                  )}
                   d={d}
                 />
               ))}
             </g>
             <line
-              className="iconToyInk"
+              className={styles.iconToyInk}
               x1="-28.4"
               y1="700.2"
               x2="1344.4"
@@ -370,7 +381,7 @@ export function IconToy({ className = "" }: { className?: string }) {
               clipPath="url(#iconToy-sil)"
             />
             <path
-              className="iconToyOutline"
+              className={styles.iconToyOutline}
               d="M246.9,686.8 Q245.8,622.8 300.9,590.3 L711.8,347.3 Q789.2,301.5 869.9,341.5 L1012.9,412.5 Q1070.2,440.9 1069,504.9 L1066,657.4 Q1064.7,721.4 1002.3,735.6 L312.8,892.3 Q250.4,906.5 249.3,842.5 Z M282.6,671.2 Q282.2,643.2 306.3,628.9 L744.3,370 Q790.8,342.5 839.1,366.5 L1008.7,450.6 Q1033.8,463.1 1033.2,491 L1029.8,664.6 Q1029.3,692.6 1002,698.8 L312.9,855.3 Q285.6,861.5 285.2,833.5 Z"
               fillRule="evenodd"
             />
@@ -378,7 +389,7 @@ export function IconToy({ className = "" }: { className?: string }) {
         </g>
         <g transform={SKEW}>
           <path
-            className="iconToyStand"
+            className={styles.iconToyStand}
             d="M324,995 L1045,832"
             strokeWidth="48"
             strokeLinecap="round"

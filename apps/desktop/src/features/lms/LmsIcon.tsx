@@ -32,7 +32,7 @@ import {
 } from "lucide-react";
 import type { ReactNode } from "react";
 import type { FileFamily } from "../../lib/file-types";
-import "./lms-icon.scss";
+import styles from "./lms.module.scss";
 
 /** LMS glyphs, all from lucide (slotledger approach/press-feedback-native). */
 const glyphs: Record<
@@ -119,7 +119,11 @@ export function FileTile({
   children?: ReactNode;
 }) {
   return (
-    <span className="lmsFileTile" data-family={family} aria-hidden="true">
+    <span
+      className={styles.lmsFileTile}
+      data-family={family}
+      aria-hidden="true"
+    >
       <LmsIcon name={family} size={18} />
       {children}
     </span>

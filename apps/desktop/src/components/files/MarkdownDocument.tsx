@@ -32,6 +32,7 @@ import "@milkdown/crepe/theme/common/style.css";
 import "@milkdown/crepe/theme/frame.css";
 import "katex/dist/katex.min.css";
 import { Tooltip, UnstyledButton } from "@mantine/core";
+import styles from "./reader.module.scss";
 
 export function MarkdownDocument({
   value,
@@ -200,7 +201,7 @@ export function MarkdownDocument({
       {editable && (
         <ReaderTools>
           <div
-            className="lmsMarkdownTools"
+            className={styles.lmsMarkdownTools}
             role="toolbar"
             aria-label={t("lms.markdownTools")}
           >
@@ -226,7 +227,7 @@ export function MarkdownDocument({
           </div>
         </ReaderTools>
       )}
-      <div className="lmsMarkdownDocument" ref={root}>
+      <div className={styles.lmsMarkdownDocument} data-markdown ref={root}>
         {error && <p role="alert">{error}</p>}
       </div>
     </>

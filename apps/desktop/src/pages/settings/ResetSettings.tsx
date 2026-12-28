@@ -10,6 +10,7 @@ import { workspaceActions } from "../../store/workspace";
 import { Row, SettingsGroup } from "../../components/forms";
 import { confirmAction } from "../../components/confirm";
 import { useCloudSync } from "./useCloudSync";
+import styles from "../../components/forms.module.scss";
 
 type Kind = ResetScope["kind"];
 type AfterReset = "restore" | "new-device";
@@ -217,7 +218,7 @@ export function ResetSettings({
         ];
 
   const opener = (kind: Kind, label: MessageKey) => (
-    <div className="actions">
+    <div className={styles.actions}>
       <Button
         variant="light"
         color={kind === "everything" ? "danger" : undefined}
@@ -308,7 +309,7 @@ export function ResetSettings({
           />
         )}
         {/* Cancel left, the destructive action right. */}
-        <div className="actions">
+        <div className={styles.actions}>
           <Button
             variant="subtle"
             disabled={resetting}

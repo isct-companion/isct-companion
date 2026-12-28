@@ -18,7 +18,7 @@ import { extension, fileFamily } from "../../lib/file-types";
 import { safeUrl } from "./content";
 import { CoursePicture, PictureTile, useLostPicture } from "./CoursePicture";
 import { FileTile } from "./LmsIcon";
-import "./rich-content.scss";
+import styles from "./lms.module.scss";
 
 /**
  * Links that are folders in the outline (a ZIP): `of` names the folder a
@@ -63,7 +63,7 @@ function Picture({ node, onLost }: { node: Element; onLost: () => void }) {
   return (
     <CoursePicture
       {...attributesToProps(shown)}
-      className="lmsPicture"
+      className={styles.lmsPicture}
       style={natural ? { maxWidth: `min(100%, ${natural}px)` } : undefined}
       source={src}
       courseId={courseId}
@@ -90,7 +90,7 @@ function ContentLink({ node }: { node: Element }) {
   if (folder)
     return (
       // Keyed so another ZIP in the same place starts closed, not downloading.
-      <div key={folder} className="lmsLinkedFolder">
+      <div key={folder} className={styles.lmsLinkedFolder}>
         {folders!.render(folder, title || folder)}
       </div>
     );
@@ -98,7 +98,7 @@ function ContentLink({ node }: { node: Element }) {
   return (
     <a
       {...attributesToProps(node.attribs)}
-      {...(file && { className: card ? "lmsAttachmentCard" : undefined })}
+      {...(file && { className: card ? styles.lmsAttachmentCard : undefined })}
       onClick={(event) => {
         event.preventDefault();
         if (url) openLink(url, title || t("lms.link"), event.currentTarget);
@@ -111,7 +111,7 @@ function ContentLink({ node }: { node: Element }) {
           ) : (
             <FileTile family={fileFamily(file)} />
           )}
-          <span className="lmsAttachmentName">{title}</span>
+          <span className={styles.lmsAttachmentName}>{title}</span>
           <small>{extension(file).toUpperCase() || "FILE"}</small>
         </>
       ) : lost ? (
@@ -156,7 +156,7 @@ function replace(node: DOMNode) {
   const links = /^[uo]l$/.test(node.name) && fileLinks(node);
   if (links)
     return (
-      <div className="lmsFileList">
+      <div className={styles.lmsFileList}>
         {links.map((link, index) => (
           <ContentLink key={index} node={link} />
         ))}
@@ -176,7 +176,9 @@ export const RichContent = memo(function RichContent({
   const content = useMemo(() => parse(html, { replace }), [html]);
   return (
     <Reading value={reading}>
-      <div className="lmsRichContent">{content}</div>
+      <div className={styles.lmsRichContent} data-rich-content>
+        {content}
+      </div>
     </Reading>
   );
 });

@@ -37,6 +37,9 @@ import {
 import { SettingsGroup, SettingsHeader, Status } from "../../components/forms";
 import { QuarterSettings } from "./QuarterSettings";
 import { useSubscriptionViews } from "./subscription-status";
+import clsx from "clsx";
+import styles from "./settings.module.scss";
+import forms from "../../components/forms.module.scss";
 
 type Draft = Pick<
   CalendarException,
@@ -246,7 +249,7 @@ export function AcademicCalendarSettings({
     <Paper
       component="form"
       withBorder
-      className="calendarEditor"
+      className={styles.calendarEditor}
       onSubmit={save}
     >
       <label>
@@ -316,7 +319,7 @@ export function AcademicCalendarSettings({
           />
         </label>
       )}
-      <label className="wide">
+      <label className={forms.wide}>
         {t("settings.academicCalendar.name")}
         <TextInput
           required
@@ -330,7 +333,7 @@ export function AcademicCalendarSettings({
           }
         />
       </label>
-      <div className="actions end wide">
+      <div className={clsx(forms.actions, forms.end, forms.wide)}>
         {editing.row && editingException && (
           <Button
             variant="subtle"
@@ -402,7 +405,7 @@ export function AcademicCalendarSettings({
         }
       >
         {!readOnly && (
-          <div className="actions calendarAdd">
+          <div className={clsx(forms.actions, styles.calendarAdd)}>
             <Button
               variant="subtle"
               disabled={editing !== null && !editing.row && !editing.fixedDate}
@@ -413,7 +416,7 @@ export function AcademicCalendarSettings({
           </div>
         )}
         {editing !== null && !editing.row && !editing.fixedDate && editor}
-        <div data-setting="days" className="calendarDays">
+        <div data-setting="days" className={styles.calendarDays}>
           {view.days.length === 0 && (
             <EmptyState
               size="sm"
@@ -424,7 +427,7 @@ export function AcademicCalendarSettings({
           {past.length > 0 && (
             <Button
               variant="subtle"
-              className="calendarPast"
+              className={styles.calendarPast}
               onClick={() => setShowPast((value) => !value)}
             >
               {showPast
@@ -460,10 +463,10 @@ export function AcademicCalendarSettings({
             return (
               <Fragment key={day.date}>
                 {readOnly ? (
-                  <div className="calendarDay">{content}</div>
+                  <div className={styles.calendarDay}>{content}</div>
                 ) : (
                   <UnstyledButton
-                    className={`calendarDay${open ? " open" : ""}`}
+                    className={clsx(styles.calendarDay, open && styles.open)}
                     aria-expanded={open}
                     onClick={() => (open ? setEditing(null) : beginEdit(day))}
                   >
@@ -477,7 +480,7 @@ export function AcademicCalendarSettings({
         </div>
       </SettingsGroup>
       <SettingsGroup title="today.importantDates">
-        <div data-setting="important-dates" className="calendarDays">
+        <div data-setting="important-dates" className={styles.calendarDays}>
           {view.importantDates.length === 0 ? (
             <EmptyState
               size="sm"
@@ -488,7 +491,7 @@ export function AcademicCalendarSettings({
             />
           ) : (
             view.importantDates.map((row) => (
-              <div className="calendarDay" key={row.id}>
+              <div className={styles.calendarDay} key={row.id}>
                 <time dateTime={row.startDate}>
                   {formatDay(row.startDate, locale)}
                   {row.endDate !== row.startDate &&

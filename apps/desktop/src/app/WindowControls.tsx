@@ -3,7 +3,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 
 import { t } from "../i18n";
 import { nativeOs } from "../platform/desktop-bridge";
-import "./window-controls.scss";
+import styles from "./window-controls.module.scss";
 import { UnstyledButton } from "@mantine/core";
 
 /**
@@ -31,7 +31,7 @@ function CaptionButtons() {
   const window = getCurrentWindow();
   const resize = maximized ? "app.restoreWindow" : "app.maximizeWindow";
   return (
-    <div className="windowControls">
+    <div className={styles.windowControls} data-window-controls>
       <UnstyledButton
         tabIndex={-1}
         aria-label={t("app.minimizeWindow")}
@@ -50,7 +50,7 @@ function CaptionButtons() {
       </UnstyledButton>
       <UnstyledButton
         tabIndex={-1}
-        className="windowClose"
+        className={styles.windowClose}
         aria-label={t("common.close")}
         title={t("common.close")}
         // Goes through CloseRequested, so the person's choice for closing
@@ -96,11 +96,11 @@ function useCaptionClearance() {
     let frame = 0;
     const mark = () => {
       frame = 0;
-      const buttons = document.querySelector(".windowControls");
+      const buttons = document.querySelector("[data-window-controls]");
       if (!buttons) return;
       const caption = buttons.getBoundingClientRect();
       for (const row of document.querySelectorAll<HTMLElement>(
-        ".titleRow, .pageError",
+        "[data-title-row]",
       )) {
         const box = row.getBoundingClientRect();
         row.toggleAttribute(

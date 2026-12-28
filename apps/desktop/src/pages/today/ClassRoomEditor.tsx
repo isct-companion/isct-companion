@@ -14,6 +14,7 @@ import { t } from "../../i18n";
 import { periodsLabel } from "../../lib/periods";
 import { useScheduleQuery } from "../../platform/core-query";
 import { workspaceActions } from "../../store/workspace";
+import styles from "../../components/forms.module.scss";
 
 /** `每周五 第 7–8 节`, or its own times for a class without periods. */
 const slotLabel = (slot: RoomSlot) =>
@@ -120,7 +121,7 @@ export function ClassRoomEditor({
               </>
             )}
             {error && (
-              <p className="formError" role="alert">
+              <p className={styles.formError} role="alert">
                 {error}
               </p>
             )}

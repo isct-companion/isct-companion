@@ -7,6 +7,7 @@ import { notify } from "../../components/notifications/notify";
 import { t } from "../../i18n";
 import { applicationLogs } from "../../platform/application-logs";
 import { desktopBridge } from "../../platform/native";
+import styles from "./about.module.scss";
 
 /** The About page's secondary pages, each a dialog over it so the page itself
  * keeps fitting the pane. The same four pages are rows on iOS and Android. */
@@ -58,7 +59,7 @@ export function AboutSheetDialog({
       title={sheet && sheetTitle(sheet)}
       size={sheet === "licenses" ? "lg" : "md"}
     >
-      <div className="aboutSheet" data-sheet={sheet ?? undefined}>
+      <div className={styles.aboutSheet} data-sheet={sheet ?? undefined}>
         {sheet === "sources" && <Sources />}
         {sheet === "privacy" && <Privacy />}
         {sheet === "licenses" && <Licenses />}
@@ -69,7 +70,7 @@ export function AboutSheetDialog({
 }
 
 const Actions = ({ children }: { children: ReactNode }) => (
-  <div className="aboutSheetActions">{children}</div>
+  <div className={styles.aboutSheetActions}>{children}</div>
 );
 
 function Sources() {
@@ -77,7 +78,9 @@ function Sources() {
     <>
       <p>{t("about.sources.school")}</p>
       <p>{t("about.sources.isctData")}</p>
-      <p className="aboutSheetNote">{t("dataNotice.muchOfThisDataIs")}</p>
+      <p className={styles.aboutSheetNote}>
+        {t("dataNotice.muchOfThisDataIs")}
+      </p>
       <Actions>
         <LinkButton link="data" label={t("about.sources.open")} />
       </Actions>
@@ -141,14 +144,20 @@ function Licenses() {
         <LinkButton link="license" label={t("about.licenses.text")} />
         <LinkButton link="notice" label={t("about.licenses.terms")} />
       </Actions>
-      <h3 className="aboutSheetHeading">{t("about.licenses.thirdParty")}</h3>
+      <h3 className={styles.aboutSheetHeading}>
+        {t("about.licenses.thirdParty")}
+      </h3>
       {notices === null && (
-        <p className="aboutSheetNote">{t("about.licenses.releaseOnly")}</p>
+        <p className={styles.aboutSheetNote}>
+          {t("about.licenses.releaseOnly")}
+        </p>
       )}
       {notices && (
         <>
-          <p className="aboutSheetNote">{t("about.licenses.thirdPartyHint")}</p>
-          <ul className="aboutNotices">
+          <p className={styles.aboutSheetNote}>
+            {t("about.licenses.thirdPartyHint")}
+          </p>
+          <ul className={styles.aboutNotices}>
             {notices.components.map((item, index) => (
               <Notice key={index} item={item} texts={notices.texts} />
             ))}
@@ -173,15 +182,15 @@ function Notice({
       <Disclosure
         label={
           <>
-            <span className="aboutNoticeName">
+            <span className={styles.aboutNoticeName}>
               {item.name}
               {item.version && <small> {item.version}</small>}
             </span>{" "}
-            <span className="aboutNoticeLicense">{item.license}</span>
+            <span className={styles.aboutNoticeLicense}>{item.license}</span>
           </>
         }
       >
-        <pre className="aboutNoticeText">
+        <pre className={styles.aboutNoticeText}>
           {item.texts.map((index) => texts[index]).join("\n\n")}
         </pre>
       </Disclosure>
@@ -209,8 +218,8 @@ function Details() {
       .catch(() => notify.info(t("settings.otp.copyFailed")));
   return (
     <>
-      <p className="aboutSheetNote">{t("about.details.hint")}</p>
-      <dl className="aboutFacts">
+      <p className={styles.aboutSheetNote}>{t("about.details.hint")}</p>
+      <dl className={styles.aboutFacts}>
         <dt>{t("settings.about.version")}</dt>
         <dd>{__APP_VERSION__}</dd>
         {device && (
@@ -227,7 +236,7 @@ function Details() {
       </Actions>
       {applicationLogs.available() && (
         <>
-          <h3 className="aboutSheetHeading">
+          <h3 className={styles.aboutSheetHeading}>
             {t("settings.main.applicationLogs")}
           </h3>
           <Actions>

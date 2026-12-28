@@ -7,6 +7,7 @@ import type {
 import { Fragment, type ReactNode } from "react";
 import { t, type MessageKey } from "../../i18n";
 import { formatDay } from "../../lib/civil-date";
+import styles from "./settings.module.scss";
 
 /** The sign before an item, as a diff marks its lines. */
 const SIGNS: Record<RestoreEffect, string> = {
@@ -63,10 +64,10 @@ export function RestoreDiff({
     );
   };
   return (
-    <div className="restoreDiff">
-      <div className="restoreDiffItems">
+    <div className={styles.restoreDiff}>
+      <div className={styles.restoreDiffItems}>
         {preview.changes.sections.map(({ effect, title, items }) => (
-          <section key={effect} className={effect}>
+          <section key={effect} className={styles[effect]}>
             <h3>{show(title)}</h3>
             <ul>
               {items.map((item, index) => (
@@ -83,9 +84,9 @@ export function RestoreDiff({
           </section>
         ))}
       </div>
-      <p className="muted">{t("restorePreview.everyDevice")}</p>
+      <p className={styles.muted}>{t("restorePreview.everyDevice")}</p>
       {preview.unsaved && (
-        <p className="danger">{t("settings.backup.restoreIsFinal")}</p>
+        <p className={styles.danger}>{t("settings.backup.restoreIsFinal")}</p>
       )}
     </div>
   );

@@ -33,6 +33,9 @@ export default defineConfig({
   },
   test: {
     include: ["tests/**/*.test.{ts,tsx,mjs}"],
+    // A module's class keeps the name it has in its file, so a lookup by class
+    // reads the same here as in the source.
+    css: { modules: { classNameStrategy: "non-scoped" } },
     setupFiles: [`${tests}/harness/setup.ts`],
     // Fixtures and the live school suite read files relative to the repository.
     env: { ISCT_REPO_ROOT: repo },

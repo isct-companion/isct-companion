@@ -9,7 +9,7 @@ import {
   type SavedDownload,
 } from "../platform/desktop-bridge";
 
-import "./download-notice.scss";
+import styles from "./download-notice.module.scss";
 import { Button, Paper } from "@mantine/core";
 
 /** Shared inline status/warning bar rendered above the native school WebView. */
@@ -21,9 +21,10 @@ export function WebNotice({
   return (
     <Paper
       withBorder
+      data-web-notice
       role={warning ? "alert" : "status"}
       {...props}
-      className={clsx("webNotice", warning && "warning", className)}
+      className={clsx(styles.webNotice, warning && styles.warning, className)}
     />
   );
 }

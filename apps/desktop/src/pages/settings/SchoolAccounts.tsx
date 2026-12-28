@@ -57,7 +57,9 @@ import {
   schoolSessions,
   useSchoolSession,
 } from "../../platform/school-session";
-import "./school-accounts.scss";
+import styles from "./settings.module.scss";
+import clsx from "clsx";
+import forms from "../../components/forms.module.scss";
 
 const emptyStatus: SchoolCredentialStatus = {
   science: {
@@ -234,12 +236,12 @@ function MatrixEditor({
     }
   };
   return (
-    <div className="matrixEditor">
-      <div className="matrixTools">
+    <div className={styles.matrixEditor}>
+      <div className={styles.matrixTools}>
         <b>{t("settings.schoolAccounts.matrix")}</b>
         <span>{masked ? 70 : value.filter(Boolean).length}/70</span>
         {saved && (
-          <div className="matrixSaved">
+          <div className={styles.matrixSaved}>
             <IconButton
               size="sm"
               label={t(saved.value === null ? "common.show" : "common.hide")}
@@ -286,7 +288,7 @@ function MatrixEditor({
           </Button>
         )}
         {open && (
-          <div className="matrixSources">
+          <div className={styles.matrixSources}>
             <Button
               variant="light"
               size="xs"
@@ -347,7 +349,7 @@ function MatrixEditor({
       {/* The colours explain a scan; typed or pasted letters have none. */}
       {!masked && confidence.some((level) => level !== undefined) && (
         <div
-          className="matrixConfidenceLegend"
+          className={styles.matrixConfidenceLegend}
           aria-label={t("settings.schoolAccounts.recognitionConfidence")}
         >
           <span data-confidence="high">
@@ -365,7 +367,7 @@ function MatrixEditor({
       {/* The saved Matrix keeps its 7×10 shape; typing over a cell replaces it. */}
       {open && (
         <div
-          className="matrixGrid"
+          className={styles.matrixGrid}
           aria-label={t("settings.schoolAccounts.tokyoTechMatrix")}
         >
           <span />
@@ -373,7 +375,7 @@ function MatrixEditor({
             <b key={column}>{String.fromCharCode(65 + column)}</b>
           ))}
           {Array.from({ length: MATRIX_ROWS }, (_, row) => (
-            <div className="matrixRow" key={row}>
+            <div className={styles.matrixRow} key={row}>
               <b>{row + 1}</b>
               {Array.from({ length: MATRIX_COLUMNS }, (_, column) => {
                 const index = row * MATRIX_COLUMNS + column;
@@ -650,7 +652,7 @@ function Account({
   };
   return (
     <section
-      className="schoolAccount"
+      className={styles.schoolAccount}
       data-setting={profile === "science" ? "science" : "tokyo-tech"}
     >
       <Group component="header" justify="space-between" wrap="nowrap">
@@ -670,7 +672,7 @@ function Account({
         (details.length > 0 ||
           recovery.some((action) => action !== "finish-sign-out")) && (
           <div
-            className="schoolConnection"
+            className={styles.schoolConnection}
             data-state={session.state}
             data-maintenance={session.maintenance ? "" : undefined}
           >
@@ -690,7 +692,7 @@ function Account({
           </div>
         )}
       {recovery.includes("finish-sign-out") && (
-        <div className="schoolConnection" data-state="sign-out-pending">
+        <div className={styles.schoolConnection} data-state="sign-out-pending">
           <span>{t("settings.schoolAccounts.signOutUnfinished")}</span>
           <Button
             variant="subtle"
@@ -704,7 +706,7 @@ function Account({
         </div>
       )}
       {session?.state === "refused" && (
-        <Text size="xs" c="muted" className="schoolRetryHint">
+        <Text size="xs" c="muted" className={styles.schoolRetryHint}>
           {t("schoolSession.retry.otherDevice")}
         </Text>
       )}
@@ -725,13 +727,13 @@ function Account({
       )}
       {/* A form, so Enter in any field connects. */}
       <form
-        className="schoolAccountForm"
+        className={styles.schoolAccountForm}
         onSubmit={(event) => {
           event.preventDefault();
           if (canConnect) void connect();
         }}
       >
-        <div className="credentialFields">
+        <div className={styles.credentialFields}>
           <TextInput
             label={t("settings.schoolAccounts.id")}
             value={draft.username}
@@ -791,7 +793,7 @@ function Account({
             }
           />
         )}
-        <div className="actions schoolAccountActions">
+        <div className={clsx(forms.actions, styles.schoolAccountActions)}>
           {(summary.saved || summary.hasOtp) && !session?.signOutPending && (
             <Button
               variant="subtle"
@@ -876,12 +878,12 @@ export function SchoolAccounts({
   const saved = Boolean(status?.science.saved || status?.tokyoTech.saved);
   if (!desktopBridge)
     return (
-      <p className="settingsNote">
+      <p className={styles.settingsNote}>
         {t("settings.schoolAccounts.schoolSignInNeedsThe")}
       </p>
     );
   return (
-    <div className="schoolAccounts">
+    <div className={styles.schoolAccounts}>
       {/* Before the fields, so nobody types what sync would have brought. */}
       {status && !saved && <SyncPrompt onClick={openSync} />}
       <Account

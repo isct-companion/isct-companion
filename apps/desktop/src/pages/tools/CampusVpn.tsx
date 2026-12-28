@@ -13,6 +13,7 @@ import { confirmAction } from "../../components/confirm";
 import { ToolCard, type ToolTone } from "./ToolCard";
 import { errorText } from "../../lib/error-text";
 import { jstClock } from "../../lib/civil-date";
+import styles from "./tools.module.scss";
 
 /** Helper states an install fixes: none yet, an older one, one the system
  * does not start or one from another copy of the app, or one that does not
@@ -284,7 +285,7 @@ export function CampusVpn({ notify }: { notify: (message: string) => void }) {
         <>
           {vpn && (
             // The person's choice sits apart from the press, on the left.
-            <div className="toolCardOption">
+            <div className={styles.toolCardOption}>
               <Switch
                 label={t("tools.campusWifi.vpnOnDemand")}
                 checked={Boolean(vpn.onDemand)}
@@ -300,7 +301,7 @@ export function CampusVpn({ notify }: { notify: (message: string) => void }) {
       }
     >
       {vpn && (
-        <dl className="toolCardFacts">
+        <dl className={styles.toolCardFacts}>
           <div>
             <dt>
               <Route aria-hidden size={14} strokeWidth={1.75} />
@@ -326,7 +327,7 @@ export function CampusVpn({ notify }: { notify: (message: string) => void }) {
               </dd>
             </div>
           )}
-          {detail && <p className="toolCardDetail">{detail}</p>}
+          {detail && <p className={styles.toolCardDetail}>{detail}</p>}
         </dl>
       )}
     </ToolCard>

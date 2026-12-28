@@ -8,7 +8,7 @@ import { useViewQuery } from "../../platform/view-query";
 import { EmptyState, SegmentedControl, Badge } from "@mantine/core";
 import { MoreToggle, Skeleton } from "../ui";
 import { SyllabusFrame } from "./syllabus-frame";
-import "./syllabus.scss";
+import styles from "./syllabus.module.scss";
 
 /** Lessons shown before the rest is asked for. */
 const LESSONS_SHOWN = 5;
@@ -35,7 +35,11 @@ export function Syllabus({ url }: { url?: string | null }) {
   if (!url || !value || value.kind === "schoolPage")
     return <SyllabusFrame url={url} />;
   return (
-    <section className="syllabusViews" aria-label={t("common.syllabus")}>
+    <section
+      className={styles.syllabusViews}
+      data-syllabus
+      aria-label={t("common.syllabus")}
+    >
       <header>
         <h3>{t("common.syllabus")}</h3>
         <SegmentedControl
@@ -72,11 +76,11 @@ function SyllabusBody({ syllabus }: { syllabus: SyllabusView }) {
   const numbered = lessons.length > 1;
   const hidden = lessons.length - LESSONS_SHOWN;
   return (
-    <div className="syllabus">
+    <div className={styles.syllabus}>
       {(syllabus.summary || syllabus.keywords.length > 0) && (
-        <div className="syllabusLead">
+        <div className={styles.syllabusLead}>
           {syllabus.summary && <p>{syllabus.summary}</p>}
-          <div className="syllabusKeywords">
+          <div className={styles.syllabusKeywords}>
             {syllabus.keywords.map((word, index) => (
               <Badge key={index}>{word}</Badge>
             ))}
@@ -94,7 +98,7 @@ function SyllabusBody({ syllabus }: { syllabus: SyllabusView }) {
         unread={unread.includes("grading")}
       >
         {shared && (
-          <div className="syllabusShares" aria-hidden>
+          <div className={styles.syllabusShares} aria-hidden>
             {grading.map(
               (item, index) =>
                 item.percent !== null && (
@@ -115,7 +119,7 @@ function SyllabusBody({ syllabus }: { syllabus: SyllabusView }) {
           {grading.map((item, index) => (
             <li
               key={index}
-              className="syllabusShare"
+              className={styles.syllabusShare}
               style={{ "--rank": index } as CSSProperties}
             >
               <i data-shared={item.percent !== null || undefined} aria-hidden />
@@ -125,7 +129,7 @@ function SyllabusBody({ syllabus }: { syllabus: SyllabusView }) {
           ))}
         </ul>
         {syllabus.gradingDiffers && (
-          <small className="syllabusCaution">
+          <small className={styles.syllabusCaution}>
             {t("syllabus.gradingDiffers")}
           </small>
         )}
@@ -134,7 +138,7 @@ function SyllabusBody({ syllabus }: { syllabus: SyllabusView }) {
         title={t("syllabus.prerequisites")}
         shown={!!syllabus.prerequisites}
       >
-        <p className="syllabusAsWritten">{syllabus.prerequisites}</p>
+        <p className={styles.syllabusAsWritten}>{syllabus.prerequisites}</p>
       </Part>
       <Part
         title={t("syllabus.lessons")}
@@ -157,7 +161,7 @@ function SyllabusBody({ syllabus }: { syllabus: SyllabusView }) {
         </ol>
         {hidden > 0 && (
           <MoreToggle
-            className="syllabusMore"
+            className={styles.syllabusMore}
             open={allLessons}
             count={hidden}
             onToggle={() => setAllLessons(!allLessons)}
@@ -177,7 +181,7 @@ function SyllabusBody({ syllabus }: { syllabus: SyllabusView }) {
       <Part title={t("syllabus.related")} shown={related.length > 0}>
         <ul>
           {related.map((course, index) => (
-            <li key={index} className="syllabusRow">
+            <li key={index} className={styles.syllabusRow}>
               <span>{course.title ?? course.code}</span>
               {course.title && <small>{course.code}</small>}
             </li>
@@ -224,7 +228,7 @@ function Part({
       </header>
       {shown && children}
       {unread && (
-        <small className="syllabusCaution">{t("syllabus.unread")}</small>
+        <small className={styles.syllabusCaution}>{t("syllabus.unread")}</small>
       )}
     </section>
   );

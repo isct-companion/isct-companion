@@ -7,7 +7,7 @@ import { workspaceActions } from "../../store/workspace";
 import { notify } from "../notifications/notify";
 import { t } from "../../i18n";
 import { shownDate } from "../../lib/civil-date";
-import "./exams.scss";
+import styles from "./exams.module.scss";
 
 const timeRange = (start: string | null, end: string | null) =>
   start && end ? `${start}–${end}` : t("exam.timeNotAnnounced");
@@ -151,11 +151,11 @@ export function ExamEditor({
       .filter(Boolean)
       .join(" · ");
   return (
-    <div className="examEditor">
+    <div className={styles.examEditor} data-exam-editor>
       {exam.conflict && (
         <Alert
           color="warn"
-          className="examConflict"
+          className={styles.examConflict}
           role="status"
           title={t(
             exam.conflict.removed
@@ -176,7 +176,7 @@ export function ExamEditor({
                   value: facts(exam.conflict.base),
                 })}
               </Text>
-              <div className="examEditorActions">
+              <div className={styles.examEditorActions}>
                 <Button
                   variant="light"
                   disabled={saving}
@@ -225,7 +225,12 @@ export function ExamEditor({
         />
       )}
       {conflicts.length > 0 && (
-        <Text component="p" size="sm" c="muted" className="examEditorNote">
+        <Text
+          component="p"
+          size="sm"
+          c="muted"
+          className={styles.examEditorNote}
+        >
           {t("exam.thisCourseAlsoHasExams", {
             exams: conflicts
               .map(
@@ -266,7 +271,7 @@ export function ExamEditor({
           defaultValue={exam.date}
           description={sourceHint(exam.date !== source.date, source.date)}
         />
-        <div className="examEditorTimes">
+        <div className={styles.examEditorTimes}>
           <TextInput
             name="startTime"
             type="time"
@@ -282,7 +287,12 @@ export function ExamEditor({
         </div>
         {(exam.startTime !== source.startTime ||
           exam.endTime !== source.endTime) && (
-          <Text component="p" size="sm" c="muted" className="examEditorNote">
+          <Text
+            component="p"
+            size="sm"
+            c="muted"
+            className={styles.examEditorNote}
+          >
             {sourceHint(true, timeRange(source.startTime, source.endTime))}
           </Text>
         )}
@@ -294,7 +304,7 @@ export function ExamEditor({
             sourceHint(exam.room !== source.room, source.room) ?? exam.roomPlace
           }
         />
-        <div className="examEditorActions">
+        <div className={styles.examEditorActions}>
           {(!published || exam.courseId) && (
             <Button
               variant="subtle"

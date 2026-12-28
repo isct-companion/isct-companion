@@ -1,5 +1,5 @@
 // First: a part's own rules come after the workspace's.
-import "./lms.scss";
+import styles from "./lms.module.scss";
 import { errorText } from "../../lib/error-text";
 import { downloadLimit } from "../../lib/course-file-policy";
 import { formatJst } from "../../lib/civil-date";
@@ -47,6 +47,8 @@ import {
   lessonEdits,
   type EditLessons,
 } from "./LessonDates";
+import clsx from "clsx";
+import readerStyles from "../../components/files/reader.module.scss";
 
 const FilePopover = lazy(() =>
   import("./FilePreview").then((m) => ({ default: m.FilePopover })),
@@ -331,9 +333,13 @@ export function LmsWorkspaceBody({
 
   return (
     <div
-      className={`lmsWorkspace${narrow ? " narrowReader" : ""}${opened ? " hasViewer" : ""}${viewing ? " viewing" : ""}`}
+      className={clsx(
+        styles.lmsWorkspace,
+        narrow && styles.narrowReader,
+        viewing && styles.viewing,
+      )}
     >
-      <div className="lmsWorkspaceBody" ref={workspaceRef}>
+      <div className={styles.lmsWorkspaceBody} ref={workspaceRef}>
         <ResizableWorkspace
           id={`reading-${course.id}`}
           enabled={!narrow && Boolean(opened)}
@@ -341,7 +347,7 @@ export function LmsWorkspaceBody({
           firstMin={220}
           secondMin={260}
         >
-          <aside className="lmsOutline">
+          <aside className={styles.lmsOutline}>
             <LmsHeader
               course={course}
               entry={entry}
@@ -362,7 +368,7 @@ export function LmsWorkspaceBody({
             />
             {/* The lessons run down the outline's left edge: a narrow
                 column of numbers instead of a full-width rail. */}
-            <div className="lmsOutlineBody">
+            <div className={styles.lmsOutlineBody}>
               {lessons.length > 0 && !query.trim() && (
                 <LessonRail
                   lessons={lessons}
@@ -374,8 +380,8 @@ export function LmsWorkspaceBody({
                   rail={rail}
                 />
               )}
-              <div className="lmsOutlineMain">
-                <div className="lmsOutlineTools">
+              <div className={styles.lmsOutlineMain}>
+                <div className={styles.lmsOutlineTools}>
                   <SearchInput
                     aria-label={t("lms.searchCourseContent")}
                     placeholder={t("lms.searchThisCourse")}
@@ -414,7 +420,7 @@ export function LmsWorkspaceBody({
                   )}
 
                 <div
-                  className={`lmsOutlineScroll${query ? " searching" : ""}`}
+                  className={styles.lmsOutlineScroll}
                   ref={outline}
                   onScroll={(event) => {
                     recordPosition(event.currentTarget);
@@ -438,7 +444,11 @@ export function LmsWorkspaceBody({
                   )}
                   {noteError && <p role="alert">{noteError}</p>}
                   {deletedNote && (
-                    <Paper withBorder className="lmsNoteUndo" role="status">
+                    <Paper
+                      withBorder
+                      className={styles.lmsNoteUndo}
+                      role="status"
+                    >
                       <span>{t("lms.noteDeleted")}</span>
                       <Button
                         variant="light"
@@ -462,10 +472,7 @@ export function LmsWorkspaceBody({
                     </Paper>
                   )}
                   {courseExams.length > 0 && (
-                    <section
-                      className="lmsCourseExams"
-                      aria-label={t("common.exams")}
-                    >
+                    <section aria-label={t("common.exams")}>
                       <h2>{t("common.exams")}</h2>
                       <ExamCards exams={courseExams} />
                     </section>
@@ -510,12 +517,12 @@ export function LmsWorkspaceBody({
                       );
                     })}
                   {!sections.length && (
-                    <p className="lmsQuiet">
+                    <p className={readerStyles.lmsQuiet}>
                       {t("lms.noCourseContentSyncedYet")}
                     </p>
                   )}
                   {sections.length > 0 && nothingFound && (
-                    <p className="lmsQuiet" role="status">
+                    <p className={readerStyles.lmsQuiet} role="status">
                       {t("lms.nothingInThisCourseMatches", {
                         query: searching,
                       })}
@@ -530,7 +537,7 @@ export function LmsWorkspaceBody({
                       return loose.length ? (
                         <section
                           data-reading-section="assignments"
-                          className={`lmsActivityGroup${readingSection === "assignments" ? " reading" : ""}`}
+                          className={styles.lmsActivityGroup}
                         >
                           <h2>{t("common.assignments")}</h2>
                           {loose.map(assignmentContent)}
@@ -541,7 +548,7 @@ export function LmsWorkspaceBody({
                 </div>
                 {data.settings.lmsBilingualFilter && (
                   <Button
-                    className="lmsOriginal"
+                    className={styles.lmsOriginal}
                     variant="subtle"
                     onClick={() => setOriginal((value) => !value)}
                   >

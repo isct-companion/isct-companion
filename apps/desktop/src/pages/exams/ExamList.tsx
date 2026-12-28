@@ -11,6 +11,8 @@ import type {
   ExamUploadStart,
 } from "../../generated/persistence";
 import { UnstyledButton } from "@mantine/core";
+import clsx from "clsx";
+import styles from "./exams-page.module.scss";
 
 /** `quiet` keeps a failure from the toast: the caller shows it in place. */
 export type Call = (
@@ -103,12 +105,14 @@ export function Workspace({ children }: { children: [ReactNode, ReactNode] }) {
       firstMax="45%"
       secondMin="40%"
     >
-      <div className="examColumn">
+      <div className={styles.examColumn}>
         {chrome?.head}
         {children[0]}
         {chrome?.foot}
       </div>
-      <div className="examColumn examReaderColumn">{children[1]}</div>
+      <div className={clsx(styles.examColumn, styles.examReaderColumn)}>
+        {children[1]}
+      </div>
     </ResizableWorkspace>
   );
 }
@@ -132,9 +136,9 @@ export function Row({
   trailing?: ReactNode;
 }) {
   return (
-    <li className="examRow" aria-current={current || undefined}>
+    <li className={styles.examRow} aria-current={current || undefined}>
       <UnstyledButton
-        className="examRowMain"
+        className={styles.examRowMain}
         disabled={disabled}
         aria-busy={pending || undefined}
         onClick={onClick}

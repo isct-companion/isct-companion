@@ -32,7 +32,7 @@ import { python } from "@codemirror/lang-python";
 import { r } from "@codemirror/legacy-modes/mode/r";
 import { t } from "../../i18n";
 import { IconButton } from "../ui";
-import "./text-document.scss";
+import styles from "./reader.module.scss";
 
 /** CodeMirror's default tag groups, coloured with the role tokens instead of
  * its fixed light-theme hexes, so code follows light and dark mode the way
@@ -82,7 +82,7 @@ function matchCount(view: EditorView) {
  */
 function searchPanel(view: EditorView): Panel {
   const dom = document.createElement("div");
-  dom.className = "lmsCodeSearch";
+  dom.className = styles.lmsCodeSearch!;
   dom.setAttribute("role", "search");
   const input = document.createElement("input");
   input.setAttribute("main-field", "true");
@@ -239,17 +239,17 @@ export function TextDocument({ value, name }: { value: string; name: string }) {
     };
   }, [value, language]);
   return (
-    <div className="lmsTextDocument">
-      <div className="lmsTextMeta">
+    <div className={styles.lmsTextDocument}>
+      <div className={styles.lmsTextMeta}>
         <span>{language.name}</span>
         <span>
           {t("lms.countLines", { count: value.split("\n").length })} · UTF-8
         </span>
       </div>
-      <div className="lmsTextCode">
+      <div className={styles.lmsTextCode}>
         {!searching && (
           <IconButton
-            className="lmsCodeSearchOpen"
+            className={styles.lmsCodeSearchOpen}
             variant="default"
             label={t("lms.findInDocument")}
             onClick={() => editor.current && openSearchPanel(editor.current)}

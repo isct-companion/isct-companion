@@ -1,0 +1,111 @@
+.lmsTextDocument {
+  overflow: hidden;
+  background: var(--surface);
+}
+.lmsTextMeta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-5) var(--space-card);
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+  font-size: calc(var(--type-block-size) * var(--text));
+  > span:first-child {
+    color: var(--ink);
+    font-weight: 600;
+  }
+}
+.lmsTextDocument {
+  :global(.cm-editor) {
+    outline: none;
+  }
+  :global(.cm-scroller) {
+    max-height: 75dvh;
+  }
+}
+/* Search floats over the code's top right and stays put while it scrolls. */
+.lmsTextCode {
+  position: relative;
+}
+.lmsTextDocument :global(.cm-panels):global(.cm-panels-top) {
+  position: absolute;
+  top: var(--space-4);
+  right: var(--workspace-gutter);
+  left: auto;
+  z-index: 3;
+  border: 0;
+  background: none;
+}
+.lmsCodeSearchOpen,
+.lmsCodeSearch {
+  box-shadow: var(--shadow);
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+.lmsCodeSearchOpen {
+  position: absolute;
+  top: var(--space-4);
+  right: var(--workspace-gutter);
+  z-index: 3;
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: var(--radius-control);
+  color: var(--muted);
+  &:hover {
+    color: var(--accent);
+  }
+}
+.lmsCodeSearch {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-2) var(--space-1) var(--space-5);
+  border-radius: var(--radius-control);
+  font-size: calc(var(--type-note-size) * var(--text));
+  input {
+    width: 160px;
+    padding: var(--space-2) 0;
+    border: 0;
+    background: transparent;
+    color: var(--ink);
+    font: inherit;
+    &:focus {
+      outline: none;
+    }
+  }
+  [role="status"] {
+    min-width: 18px;
+    padding: 0 var(--space-2);
+    color: var(--muted);
+    white-space: nowrap;
+  }
+  button {
+    display: inline-grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-chip);
+    background: none;
+    color: var(--muted);
+    font-size: calc(var(--type-heading-size) * var(--text));
+    line-height: 1;
+    &:hover {
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+  }
+}
+.lmsTextDocument {
+  :global(.cm-searchMatch) {
+    background: var(--warn-soft);
+  }
+  :global(.cm-searchMatch-selected) {
+    background: var(--accent-soft);
+    outline: 1px solid var(--accent);
+  }
+}

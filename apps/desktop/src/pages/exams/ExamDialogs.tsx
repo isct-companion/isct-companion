@@ -43,6 +43,7 @@ import type {
   ExamUploadReadiness,
   ExamUploadStatus,
 } from "../../generated/persistence";
+import styles from "./exams-page.module.scss";
 
 /** The academic years the service names, newest first; none when it names
  * no range. */
@@ -395,11 +396,11 @@ export function UploadDialog({
             error={pickerError || undefined}
           >
             <ol
-              className="examUploadFiles"
+              className={styles.examUploadFiles}
               aria-label={t("examShare.upload.fileOrder")}
             >
               {files.map((file, index) => (
-                <li key={file.path} className="examUploadFile">
+                <li key={file.path} className={styles.examUploadFile}>
                   {files.length > 1 && <small>{index + 1}</small>}
                   <span title={file.name}>{file.name}</span>
                   {files.length > 1 && (
@@ -453,7 +454,7 @@ export function UploadDialog({
             </ol>
           </Input.Wrapper>
           <Input.Wrapper label={t("examShare.upload.subjects")}>
-            <div className="examUploadFiles">
+            <div className={styles.examUploadFiles}>
               {form.subjects.map(({ subject, removable }) =>
                 removable ? (
                   <RemovablePill
@@ -478,7 +479,7 @@ export function UploadDialog({
               form.subjects.length < limits.subjects) && (
               <TextInput
                 type="search"
-                className="examUploadSearch"
+                className={styles.examUploadSearch}
                 maxLength={hint(limits.searchQuery)}
                 value={query}
                 disabled={disabled}
@@ -509,11 +510,11 @@ export function UploadDialog({
             )}
             {matches &&
               (matches.length ? (
-                <ul className="examList">
+                <ul className={styles.examList}>
                   {matches.map((match) => (
-                    <li key={match.code} className="examRow">
+                    <li key={match.code} className={styles.examRow}>
                       <UnstyledButton
-                        className="examRowMain"
+                        className={styles.examRowMain}
                         disabled={disabled}
                         onClick={async () => {
                           if (
@@ -531,7 +532,7 @@ export function UploadDialog({
                   ))}
                 </ul>
               ) : (
-                <p className="examQuiet">{t("examShare.noSubjects")}</p>
+                <p className={styles.examQuiet}>{t("examShare.noSubjects")}</p>
               ))}
           </Input.Wrapper>
           <Select
@@ -647,7 +648,7 @@ export function UploadDialog({
               </Chip.Group>
             )}
             {draft.newTeachers.map((teacher, index) => (
-              <Group key={index} className="examUploadTeacher">
+              <Group key={index} className={styles.examUploadTeacher}>
                 <TextInput
                   aria-label={t("examShare.upload.familyName")}
                   placeholder={t("examShare.upload.familyName")}
@@ -691,7 +692,7 @@ export function UploadDialog({
             <Button
               variant="subtle"
               size="compact-sm"
-              className="examUploadAdd"
+              className={styles.examUploadAdd}
               disabled={
                 teachersDisabled ||
                 (limits.newTeachers !== null &&
@@ -753,7 +754,7 @@ export function UploadDialog({
               onChange={(e) => update({ note: e.currentTarget.value })}
             />
           </Group>
-          <p className="examQuiet">{t("examShare.uploadPublic")}</p>
+          <p className={styles.examQuiet}>{t("examShare.uploadPublic")}</p>
           {/* An empty selection is where the dialog starts, not a mistake;
               the disabled send button says enough. */}
           {readiness?.reasonKey &&
@@ -802,12 +803,12 @@ export function UploadProgress({
       ? t("common.loading")
       : t(`examShare.upload.${phase}`);
   return (
-    <div className="examUploadStatus" role="status">
+    <div className={styles.examUploadStatus} role="status">
       <span>{label}</span>
       {phase === "transferring" && status.total > 0 && (
         <Progress
           aria-label={label}
-          className="examUploadBar"
+          className={styles.examUploadBar}
           value={(status.sent / status.total) * 100}
         />
       )}
@@ -823,7 +824,7 @@ export function UploadProgress({
 /** An upload Core could not finish; recovering registers or clears it. */
 export function UploadRecovery({ recover }: { recover: () => void }) {
   return (
-    <div className="examUploadStatus" role="status">
+    <div className={styles.examUploadStatus} role="status">
       <span>{t("examShare.upload.pending")}</span>
       <Button variant="subtle" size="compact-sm" onClick={recover}>
         {t("examShare.upload.recover")}

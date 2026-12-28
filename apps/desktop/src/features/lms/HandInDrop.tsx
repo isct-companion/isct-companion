@@ -12,7 +12,7 @@ import {
   pickHandInFiles,
   readHandInLimits,
 } from "./assignment-workspace";
-import "./assignment-workspace.scss";
+import styles from "./lms.module.scss";
 import { Button } from "@mantine/core";
 
 function formatLimits(limits: HandInLimits): string {
@@ -65,16 +65,16 @@ export function HandInDrop({
   return (
     <div
       ref={area}
-      className="lmsHandInDrop"
+      className={styles.lmsHandInDrop}
       data-drag={over || undefined}
       onPointerEnter={requestLimits}
       onFocus={requestLimits}
     >
-      <div className="lmsHandInRow">
+      <div className={styles.lmsHandInRow}>
         <LmsIcon name="upload" size={16} />
-        <div className="lmsHandInText">
+        <div className={styles.lmsHandInText}>
           <span>{t("handIn.dropFiles")}</span>
-          {limitLine && <p className="lmsHandInLimits">{limitLine}</p>}
+          {limitLine && <p className={styles.lmsHandInLimits}>{limitLine}</p>}
         </div>
         <Button
           variant="default"

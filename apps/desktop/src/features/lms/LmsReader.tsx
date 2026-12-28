@@ -10,7 +10,9 @@ import { formatTimestamp } from "../../lib/civil-date";
 import { OfficialLmsView } from "./OfficialLmsView";
 import { Syllabus } from "../../components/courses/Syllabus";
 import type { useLmsReader } from "./useLmsReader";
-import "./lms-reader.scss";
+import styles from "./lms.module.scss";
+import clsx from "clsx";
+import readerStyles from "../../components/files/reader.module.scss";
 
 const FilePreview = lazy(() =>
   import("./FilePreview").then((m) => ({ default: m.FilePreview })),
@@ -75,8 +77,8 @@ export function LmsReader({
       {/* Hidden readers release their documents; the official view keeps its webview. */}
       {!viewerActive && opened.kind !== "official" ? null : opened.kind ===
         "announcement" ? (
-        <div className="lmsDocument">
-          <div className="lmsDocumentHeading">
+        <div className={readerStyles.lmsDocument}>
+          <div className={readerStyles.lmsDocumentHeading}>
             <small>{formatTimestamp(announcement?.postedAt, locale)}</small>
             <h2>{opened.title}</h2>
           </div>
@@ -90,7 +92,7 @@ export function LmsReader({
           )}
         </div>
       ) : opened.kind === "syllabus" ? (
-        <div className="lmsDocument lmsSyllabus">
+        <div className={clsx(readerStyles.lmsDocument, styles.lmsSyllabus)}>
           <Syllabus key={shown.url} url={shown.url} />
         </div>
       ) : opened.kind === "note" ? (
@@ -121,8 +123,13 @@ export function LmsReader({
           />
         </>
       ) : (
-        <div className="lmsDocument lmsFileDocument">
-          <div className="lmsDocumentHeading">
+        <div
+          className={clsx(
+            readerStyles.lmsDocument,
+            readerStyles.lmsFileDocument,
+          )}
+        >
+          <div className={readerStyles.lmsDocumentHeading}>
             <small>{material?.sectionTitle || course.code}</small>
             <h2>{opened.title}</h2>
           </div>
@@ -144,7 +151,9 @@ export function LmsReader({
             );
             if (!url)
               return material && !materialBody ? (
-                <p className="lmsQuiet">{t("lms.noContentInThisSection")}</p>
+                <p className={readerStyles.lmsQuiet}>
+                  {t("lms.noContentInThisSection")}
+                </p>
               ) : null;
             return (
               <Suspense fallback={<p>{t("lms.loadingPreview")}</p>}>

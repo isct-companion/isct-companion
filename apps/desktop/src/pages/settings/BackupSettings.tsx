@@ -27,6 +27,8 @@ import {
 } from "../../generated/persistence";
 import { formatDay } from "../../lib/civil-date";
 import { useCloudSync } from "./useCloudSync";
+import styles from "./settings.module.scss";
+import forms from "../../components/forms.module.scss";
 
 export const providerName: Record<CloudProvider, string> = {
   icloud: "iCloud",
@@ -149,7 +151,7 @@ export function BackupSettings({
             hint={
               item.failure ? (
                 <span>
-                  <span className="danger">
+                  <span className={styles.danger}>
                     {t("settings.backup.couldNotUpdateThisCloud")}
                   </span>
                   <br />
@@ -206,7 +208,7 @@ export function BackupSettings({
                 : undefined
             }
           >
-            <div className="actions">
+            <div className={forms.actions}>
               <Button
                 variant="subtle"
                 disabled={busy || sync?.syncing}
@@ -245,7 +247,7 @@ export function BackupSettings({
               group
               title="settings.backup.icloudKeychain"
             >
-              <small className="muted">
+              <small className={styles.muted}>
                 {t("settings.backup.schoolLoginsSyncWithICloud")}
               </small>
             </Row>
@@ -255,7 +257,7 @@ export function BackupSettings({
       )}
       <SettingsGroup>
         <Row id="file" group title="settings.backup.backupFile">
-          <div className="actions">
+          <div className={forms.actions}>
             <Button variant="light" onClick={() => void exportWorkspace()}>
               {t("settings.backup.export")}
             </Button>
@@ -416,7 +418,7 @@ function DriveCredentialSync({
       >
         {/* A form, so Enter in a password field saves. */}
         <form
-          className="actions"
+          className={forms.actions}
           onSubmit={(event) => {
             event.preventDefault();
             if (!busy && valid) void save();

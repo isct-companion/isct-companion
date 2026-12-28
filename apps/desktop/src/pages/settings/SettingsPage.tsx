@@ -1,5 +1,5 @@
 // First: a section's own rules come after the page's.
-import "./settings.scss";
+import styles from "./settings.module.scss";
 import type { Preference, SchoolSite } from "../../generated/persistence";
 import { TitleRow } from "../../components/TitleRow";
 import { notify as appNotify } from "../../components/notifications/notify";
@@ -46,6 +46,8 @@ import {
   type SectionContext,
 } from "./registry";
 import { withRecords, type ShellRecords } from "../../platform/records";
+import clsx from "clsx";
+import shell from "../../app/shell.module.scss";
 
 type Update = (f: (d: Workspace) => Workspace) => void;
 
@@ -157,19 +159,22 @@ function SettingsBody({
     if (!focus) return;
     const frame = requestAnimationFrame(() => {
       const target = document.querySelector<HTMLElement>(
-        `.settingsPane [data-setting="${focus.id}"]`,
+        `[data-settings-pane] [data-setting="${focus.id}"]`,
       );
       if (!target) return;
       // Unfolded before the scroll, which needs the row laid out.
       flushSync(() =>
         target
-          .closest(".moreOptions")
+          .closest("[data-disclosure]")
           ?.querySelector<HTMLElement>(':scope > [aria-expanded="false"]')
           ?.click(),
       );
       target.scrollIntoView({ block: "center", behavior: "smooth" });
-      target.classList.add("settingFlash");
-      window.setTimeout(() => target.classList.remove("settingFlash"), 1600);
+      target.classList.add(styles.settingFlash!);
+      window.setTimeout(
+        () => target.classList.remove(styles.settingFlash!),
+        1600,
+      );
     });
     return () => cancelAnimationFrame(frame);
   }, [focus, current]);
@@ -288,17 +293,17 @@ function SettingsBody({
     ) : null;
 
   return (
-    <div className="page settings">
-      <div className="settingsNavColumn">
+    <div className={clsx(shell.page, styles.settings)}>
+      <div className={styles.settingsNavColumn}>
         <TitleRow nav>
           <h1>{t("common.settings")}</h1>
         </TitleRow>
         <nav
-          className="settingsNav pageBody"
+          className={clsx(styles.settingsNav, shell.pageBody)}
           aria-label={t("settings.main.settingsSections")}
         >
           <SearchInput
-            className="settingsSearch"
+            className={styles.settingsSearch}
             value={query}
             placeholder={t("settings.main.searchSettings")}
             aria-label={t("settings.main.searchSettings")}
@@ -309,9 +314,9 @@ function SettingsBody({
             }}
           />
           {query.trim() ? (
-            <div className="settingsResults" role="list">
+            <div className={styles.settingsResults} role="list">
               {results.length === 0 && (
-                <span className="settingsNoResults">
+                <span className={styles.settingsNoResults}>
                   {t("settings.main.noMatchingSettings")}
                 </span>
               )}
@@ -327,12 +332,12 @@ function SettingsBody({
               ))}
             </div>
           ) : (
-            <div className="settingsNavList">
+            <div className={styles.settingsNavList}>
               {sections.map((item, index) => (
                 <Fragment key={item.id}>
                   {item.tier !== "basic" &&
                     sections[index - 1]?.tier === "basic" && (
-                      <span className="settingsNavGroup">
+                      <span className={styles.settingsNavGroup}>
                         {t("settings.main.advanced")}
                       </span>
                     )}
@@ -352,12 +357,16 @@ function SettingsBody({
           )}
         </nav>
       </div>
-      <div className="settingsPaneColumn">
+      <div className={styles.settingsPaneColumn}>
         <TitleRow>
-          <div className="settingsTitle" ref={setTitleHost} />
+          <div className={styles.settingsTitle} ref={setTitleHost} />
         </TitleRow>
         <SettingsTitleHost.Provider value={titleHost}>
-          <section className="settingsPane pageBody" key={current}>
+          <section
+            className={clsx(styles.settingsPane, shell.pageBody)}
+            data-settings-pane
+            key={current}
+          >
             {page}
           </section>
         </SettingsTitleHost.Provider>

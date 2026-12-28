@@ -54,7 +54,7 @@ export function Disclosure({
 }) {
   const [open, { toggle }] = useDisclosure(false);
   return (
-    <div className={className}>
+    <div className={className} data-disclosure>
       <FoldToggle open={open} onToggle={toggle}>
         {label}
       </FoldToggle>

@@ -13,7 +13,8 @@ import { CalendarView } from "./CalendarView";
 import { Today } from "./TodayPage";
 import { TodayRecent } from "./TodayRecent";
 import { useTodayAgenda } from "./use-today-agenda";
-import "./home.scss";
+import styles from "./today.module.scss";
+import clsx from "clsx";
 
 type MarkSession = NonNullable<ComponentProps<typeof CalendarView>["mark"]>;
 
@@ -89,12 +90,12 @@ export function HomePage({
     if (assignment) openLecture(assignment.courseId, { assignmentId });
   };
   return (
-    <div className={`homePage${needsSetup ? " needsSetup" : ""}`}>
+    <div className={clsx(styles.homePage, needsSetup && styles.needsSetup)}>
       {needsSetup && (
         // One line: the welcome sheet already offered this, so after
         // "Later" the page only keeps the way back to it.
         <aside
-          className="homeSetup"
+          className={styles.homeSetup}
           aria-label={t("app.schoolAccountSetup")}
           title={t("app.connectTokyoTechForYour")}
         >
@@ -113,7 +114,7 @@ export function HomePage({
         secondMin="45%"
         secondMax="100%"
       >
-        <div className="homeDay">
+        <div className={styles.homeDay}>
           <Today
             data={data}
             active={active}
@@ -131,7 +132,7 @@ export function HomePage({
             openAssignments={openAssignments}
           />
         </div>
-        <div className="homeWeek">
+        <div className={styles.homeWeek}>
           <CalendarView
             data={data}
             openTask={openTask}

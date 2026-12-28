@@ -41,7 +41,9 @@ import {
 } from "./files";
 import { Button, Popover, Group, UnstyledButton, Paper } from "@mantine/core";
 import { IconButton } from "../../components/ui";
-import "./file-preview.scss";
+import styles from "./lms.module.scss";
+import clsx from "clsx";
+import readerStyles from "../../components/files/reader.module.scss";
 const revealLabel: MessageKey =
   nativeOs() === "macos" ? "web.showInFinder" : "web.showInFolder";
 // Only macOS and Windows have a system Copy and Share for a file (file_share.rs).
@@ -124,11 +126,13 @@ export function FilePreview({
   const actions = <FileActions course={course} openPage={openPage} />;
   if (view.state === "loading") {
     return (
-      <div className="lmsAttachmentPreview">
+      <div className={readerStyles.lmsAttachmentPreview}>
         <Toolbar title={title} url={url}>
           {actions}
         </Toolbar>
-        <p className="lmsQuiet lmsLoading">{t("lms.loadingPreview")}</p>
+        <p className={clsx(readerStyles.lmsQuiet, readerStyles.lmsLoading)}>
+          {t("lms.loadingPreview")}
+        </p>
       </div>
     );
   }
@@ -143,12 +147,12 @@ export function FilePreview({
         : { href: file.url }),
     }));
     const list = (
-      <div className="lmsFolderView">
+      <div className={styles.lmsFolderView}>
         <FileRows family={view.state} title={title} rows={rows} />
       </div>
     );
     return view.state === "archive" ? (
-      <div className="lmsAttachmentPreview">
+      <div className={readerStyles.lmsAttachmentPreview}>
         <Toolbar title={title} url={url}>
           {actions}
         </Toolbar>
@@ -176,7 +180,7 @@ export function FilePreview({
   // once it is, Core's viewer does. A ZIP Core did not list (too many files,
   // too large, unreadable) and text over the limit open with another app.
   const card = (
-    <div className="lmsFileCardStage">
+    <div className={styles.lmsFileCardStage}>
       <FileCard
         course={course}
         title={title}
@@ -283,7 +287,7 @@ function FileActions({
     ),
   ].filter((entry) => !!entry);
   return menu ? (
-    <div className="lmsFileMenu">
+    <div>
       {actions.map(({ text, icon, run }) => (
         <Button
           key={text}
@@ -316,9 +320,9 @@ function FileActions({
 /** A page outside the school sites, for the system browser. */
 function ExternalCard({ title, url }: { title: string; url: string }) {
   return (
-    <Paper withBorder className="lmsFileCard">
+    <Paper withBorder className={styles.lmsFileCard}>
       <FileTile family="link" />
-      <div className="lmsFileCardText">
+      <div className={styles.lmsFileCardText}>
         <h3>{title}</h3>
       </div>
       <ExternalLink href={url}>{t("common.openInBrowser")}</ExternalLink>
@@ -393,14 +397,14 @@ function FileCard({
           ? t("lms.savedInYourCourseFolder")
           : t("lms.thisFileTypeCantBe"));
   return (
-    <Paper withBorder className="lmsFileCard">
+    <Paper withBorder className={styles.lmsFileCard}>
       <FileTile family={fileFamily(url)} />
-      <div className="lmsFileCardText">
+      <div className={styles.lmsFileCardText}>
         <h3>{title}</h3>
         <small>{[type.toUpperCase(), size].filter(Boolean).join(" · ")}</small>
       </div>
       <p role={view.state === "failed" ? "alert" : undefined}>{note}</p>
-      <div className="lmsFileCardActions">
+      <div className={styles.lmsFileCardActions}>
         {primary}
         <FileActions course={course} openPage={openPage} menu />
       </div>
@@ -425,38 +429,43 @@ function FileRows({
 }) {
   return (
     <>
-      <header className="lmsFolderHeader">
+      <header className={styles.lmsFolderHeader}>
         <FileTile family={family} />
         <div>
           <h3>{title}</h3>
           <small>{t("lms.countFiles", { count: rows.length })}</small>
         </div>
       </header>
-      <div className="lmsFolderList">
+      <div className={styles.lmsFolderList}>
         {rows.map((row) => {
           const body = (
             <>
               <FileTile family={fileFamily(byName(row.name))} />
               <FileName name={row.name} detail={row.detail} />
-              <LmsIcon name="chevron" className="lmsRowAction" />
+              <LmsIcon name="chevron" className={styles.lmsRowAction} />
             </>
           );
           return "open" in row ? (
             <UnstyledButton
-              className="lmsItemRow"
+              className={styles.lmsItemRow}
               key={row.key}
               onClick={row.open}
             >
               {body}
             </UnstyledButton>
           ) : (
-            <a className="lmsItemRow" key={row.key} href={row.href} download>
+            <a
+              className={styles.lmsItemRow}
+              key={row.key}
+              href={row.href}
+              download
+            >
               {body}
             </a>
           );
         })}
         {!rows.length && (
-          <p className="lmsQuiet">{t("lms.thisFolderIsEmpty")}</p>
+          <p className={readerStyles.lmsQuiet}>{t("lms.thisFolderIsEmpty")}</p>
         )}
       </div>
     </>
@@ -516,7 +525,7 @@ export function FilePopover({
         <Anchor element={anchor} />
       </Popover.Target>
       <Popover.Dropdown
-        className="lmsFilePopover"
+        className={styles.lmsFilePopover}
         p="space-card"
         role="dialog"
         aria-label={title}
@@ -551,8 +560,10 @@ function Toolbar({
   inline?: boolean;
 }) {
   const tools = (
-    <div className="lmsSourceBar lmsFileToolbar">
-      <div className="lmsFileAddress" title={url}>
+    <div
+      className={clsx(readerStyles.lmsSourceBar, readerStyles.lmsFileToolbar)}
+    >
+      <div className={readerStyles.lmsFileAddress} title={url}>
         <span>{title}</span>
       </div>
       {children}

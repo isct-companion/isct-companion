@@ -26,7 +26,7 @@ import {
   type PDFDocumentProxy,
 } from "pdfjs-dist/legacy/build/pdf.mjs";
 import workerUrl from "pdfjs-dist/legacy/build/pdf.worker.min.mjs?url";
-import "./reader.scss";
+import styles from "./reader.module.scss";
 import { t } from "../../i18n";
 import {
   anchorAt,
@@ -154,7 +154,7 @@ function PdfPage({
   }, [pdf, number, width, visible]);
   return (
     <div
-      className="lmsPdfPage"
+      className={styles.lmsPdfPage}
       ref={host}
       style={{ aspectRatio: `${1 / ratio}` }}
       data-pdf-page={number}
@@ -163,8 +163,8 @@ function PdfPage({
         <p role="alert">{error}</p>
       ) : (
         <>
-          <div ref={paper} className="lmsPdfPaper" />
-          <div ref={text} className="lmsPdfText" />
+          <div ref={paper} className={styles.lmsPdfPaper} />
+          <div ref={text} className={styles.lmsPdfText} />
         </>
       )}
     </div>
@@ -233,7 +233,8 @@ export function PdfDocument({
   // Before paint: drop the pinch preview's transform and scroll the anchored
   // spot back under the pointer, so a zoom never jumps.
   useLayoutEffect(() => {
-    const surface = host.current?.querySelector<HTMLElement>(".lmsPdfPages");
+    const surface =
+      host.current?.querySelector<HTMLElement>("[data-pdf-pages]");
     if (surface) {
       surface.style.transform = "";
       surface.style.transformOrigin = "";
@@ -352,7 +353,7 @@ export function PdfDocument({
     // Where the pointer was at the last gesture step.
     let pointerX = 0,
       pointerY = 0;
-    const pages = () => viewport.querySelector<HTMLElement>(".lmsPdfPages");
+    const pages = () => viewport.querySelector<HTMLElement>("[data-pdf-pages]");
     const commit = () => {
       clearTimeout(timer);
       timer = undefined;
@@ -539,15 +540,15 @@ export function PdfDocument({
     }
   }
   return (
-    <div className="lmsPdfReader">
+    <div className={styles.lmsPdfReader}>
       <ReaderTools>
-        <div className="lmsPdfHeader">
+        <div className={styles.lmsPdfHeader}>
           <div
-            className="lmsPdfControls"
+            className={styles.lmsPdfControls}
             role="toolbar"
             aria-label={t("lms.pdfTools")}
           >
-            <Group variant="tools" className="lmsPdfPagination">
+            <Group variant="tools" className={styles.lmsPdfPagination}>
               <NumberInput
                 variant="unstyled"
                 hideControls
@@ -573,7 +574,7 @@ export function PdfDocument({
                 <Minus aria-hidden />
               </IconButton>
               <Select
-                className="lmsPdfZoomSelect"
+                className={styles.lmsPdfZoomSelect}
                 variant="unstyled"
                 aria-label={t("lms.zoom")}
                 value={String(zoom)}
@@ -612,7 +613,7 @@ export function PdfDocument({
       </ReaderTools>
       {searchOpen && (
         <form
-          className="lmsPdfSearch"
+          className={styles.lmsPdfSearch}
           role="search"
           onSubmit={(event) => {
             event.preventDefault();
@@ -620,7 +621,6 @@ export function PdfDocument({
           }}
         >
           <TextInput
-            className="lmsPdfSearchInput"
             variant="unstyled"
             autoFocus
             onKeyDown={(event) => {
@@ -663,11 +663,15 @@ export function PdfDocument({
           />
         </form>
       )}
-      <div className="lmsPdfDocument" ref={host} aria-label={title}>
-        <div className="lmsPdfPages" style={{ width: `${zoom * 100}%` }}>
+      <div className={styles.lmsPdfDocument} ref={host} aria-label={title}>
+        <div
+          className={styles.lmsPdfPages}
+          data-pdf-pages
+          style={{ width: `${zoom * 100}%` }}
+        >
           {locked ? (
             <form
-              className="lmsPdfPassword"
+              className={styles.lmsPdfPassword}
               onSubmit={(event) => {
                 event.preventDefault();
                 if (!password) return;

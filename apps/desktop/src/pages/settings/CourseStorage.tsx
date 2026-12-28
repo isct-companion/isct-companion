@@ -8,6 +8,8 @@ import {
   storageInfo,
   type StorageInfo,
 } from "../../platform/course-storage";
+import styles from "./settings.module.scss";
+import forms from "../../components/forms.module.scss";
 export function CourseStorage() {
   const [info, setInfo] = useState<StorageInfo>();
   const [error, setError] = useState("");
@@ -36,17 +38,19 @@ export function CourseStorage() {
       title="settings.courseStorage.courseFolder"
       hint={
         <>
-          {info?.root && <span className="settingsPath">{info.root}</span>}
+          {info?.root && (
+            <span className={styles.settingsPath}>{info.root}</span>
+          )}
           {t("settings.courseStorage.changingItOnlyAffectsNew")}
           {error && (
-            <span role="alert" className="danger">
+            <span role="alert" className={styles.danger}>
               {error}
             </span>
           )}
         </>
       }
     >
-      <div className="actions">
+      <div className={forms.actions}>
         {info?.canChoose && (
           <Button
             variant="light"

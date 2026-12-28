@@ -168,7 +168,9 @@ describe("shell navigation", () => {
     app = await mountApp(options, { route: paths.timetable() });
     const { core, router } = app;
     await until(() =>
-      expect(app!.host.querySelector(".timetableMain")).not.toBeNull(),
+      expect(
+        app!.host.querySelector('main[data-page="timetable"]'),
+      ).not.toBeNull(),
     );
     expect(window.location.hash).toBe(`#${paths.timetable()}`);
 
@@ -226,7 +228,7 @@ describe("shell navigation", () => {
     });
     const { host } = app;
     await until(() =>
-      expect(host.querySelector(".lecturesMain")).not.toBeNull(),
+      expect(host.querySelector('main[data-page="lectures"]')).not.toBeNull(),
     );
 
     const rail = (label: string) =>

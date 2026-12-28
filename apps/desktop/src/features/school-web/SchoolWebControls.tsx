@@ -1,3 +1,4 @@
+import clsx from "clsx";
 import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
 import {
   CircleAlert,
@@ -25,7 +26,7 @@ import type {
   SchoolWebProblem,
 } from "../../generated/persistence";
 import { type SchoolWebNotice } from "../../platform/desktop-bridge";
-import "./school-web.scss";
+import styles from "./school-web.module.scss";
 
 /** Core's one-time notes about the page on screen. */
 const noticeText: Record<SchoolWebNotice["kind"], MessageKey> = {
@@ -281,7 +282,7 @@ export function SchoolWebAccountCard({
       <IconButton
         variant="round"
         color="accent"
-        className="webAccountDot"
+        className={styles.webAccountDot}
         label={t("web.signIn.oneTap")}
         onClick={() => setClosedOn(undefined)}
       >
@@ -291,7 +292,7 @@ export function SchoolWebAccountCard({
   return (
     <Group
       variant="tools"
-      className="webAccountCard"
+      className={styles.webAccountCard}
       role="group"
       aria-label={name}
     >
@@ -299,7 +300,7 @@ export function SchoolWebAccountCard({
       <span>{name}</span>
       <Button
         variant="light"
-        className="webAccountSignIn"
+        className={styles.webAccountSignIn}
         onClick={() =>
           void desktopBridge?.reloadSchoolWeb?.(site).catch(onError)
         }
@@ -360,7 +361,13 @@ function OtpNotice({
     if (complete) finish();
   }, [complete]);
   return (
-    <WebNotice className="otpEnrollmentNotice" warning={!active && !complete}>
+    <WebNotice
+      className={clsx(
+        styles.otpEnrollmentNotice,
+        !active && !complete && styles.warning,
+      )}
+      warning={!active && !complete}
+    >
       <span>{t(otpMessages[otp.stage], { account: otp.owner ?? "" })}</span>
       {otp.stage === "save-failed" && (
         <Button variant="subtle" onClick={() => void send("retry-save")}>

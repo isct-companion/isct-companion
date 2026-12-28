@@ -15,7 +15,9 @@ import type { useCourseNotes } from "./useCourseNotes";
 import type { CourseView } from "./useCourseView";
 import { resourceFile, type useLmsReader } from "./useLmsReader";
 import type { Section } from "./useOutlineReading";
-import "./lms-section.scss";
+import styles from "./lms.module.scss";
+import clsx from "clsx";
+import readerStyles from "../../components/files/reader.module.scss";
 
 type Reader = ReturnType<typeof useLmsReader>;
 
@@ -67,7 +69,7 @@ function MaterialRow({
     );
   return (
     <UnstyledButton
-      className={`lmsItemRow${selected ? " selected" : ""}`}
+      className={clsx(styles.lmsItemRow, selected && styles.selected)}
       onClick={(event) => openMaterial(m, event.currentTarget)}
     >
       {picture ? (
@@ -79,7 +81,7 @@ function MaterialRow({
         <b>{m.title}</b>
         <small>{ext ? ext.toUpperCase() : (m.module ?? t("lms.file"))}</small>
       </span>
-      <LmsIcon name="chevron" className="lmsRowAction" />
+      <LmsIcon name="chevron" className={styles.lmsRowAction} />
     </UnstyledButton>
   );
 }
@@ -98,7 +100,7 @@ function SectionNotes({
   );
   const row = (note: LocalFile) => (
     <UnstyledButton
-      className="lmsItemRow"
+      className={styles.lmsItemRow}
       key={note.id}
       onClick={() =>
         open({
@@ -115,7 +117,7 @@ function SectionNotes({
       <span>
         <b>{note.name.trim() || `${section.title} · ${t("lms.note")}`}</b>
       </span>
-      <LmsIcon name="chevron" className="lmsRowAction" />
+      <LmsIcon name="chevron" className={styles.lmsRowAction} />
     </UnstyledButton>
   );
   return (
@@ -123,7 +125,7 @@ function SectionNotes({
       {sectionNotes[0] && row(sectionNotes[0])}
       {sectionNotes.length > 1 && (
         <Disclosure
-          className="lmsPreviousNotes"
+          className={styles.lmsPreviousNotes}
           label={`${t("lms.previousNotes")} · ${sectionNotes.length - 1}`}
         >
           {sectionNotes.slice(1).map(row)}
@@ -194,22 +196,26 @@ export function LmsSection({
   const lesson = section.number != null ? section : undefined;
   return (
     <section
-      className={`lmsSection${reading ? " reading" : ""}${paged && lesson ? " lmsLessonPage" : ""}`}
+      className={clsx(
+        styles.lmsSection,
+        reading && styles.reading,
+        paged && lesson && styles.lmsLessonPage,
+      )}
       data-reading-section={id}
       data-lesson={lesson ? section.id : undefined}
       data-page={paged ? section.id : undefined}
     >
-      <div className="lmsSectionHeading">
+      <div className={styles.lmsSectionHeading}>
         <h3>
           <UnstyledButton
             aria-expanded={isOpen}
             aria-controls={`lms-panel-${section.id}`}
             onClick={() => (paged ? undefined : toggle())}
           >
-            <LmsIcon name="chevron" className="lmsSectionChevron" />
+            <LmsIcon name="chevron" className={styles.lmsSectionChevron} />
             {paged && lesson ? (
-              <span className="lmsLessonHead" title={section.title}>
-                <span className="lmsLessonNo">
+              <span className={styles.lmsLessonHead} title={section.title}>
+                <span className={styles.lmsLessonNo}>
                   {lesson.label.padStart(2, "0")}
                 </span>
                 <span>{section.summary || section.title}</span>
@@ -222,7 +228,7 @@ export function LmsSection({
         </h3>
         <Tooltip label={t("lms.newNote")}>
           <ActionIcon
-            className="lmsAddNote"
+            className={styles.lmsAddNote}
             disabled={notes.creatingNote}
             aria-label={`${t("lms.newNote")} · ${section.title}`}
             onClick={() => void notes.newNote(section)}
@@ -232,7 +238,7 @@ export function LmsSection({
         </Tooltip>
       </div>
       {isOpen && (
-        <div id={`lms-panel-${section.id}`} className="lmsSectionBody">
+        <div id={`lms-panel-${section.id}`} className={styles.lmsSectionBody}>
           {section.summaryHtml && (
             <RichContent
               html={section.summaryHtml}
@@ -249,7 +255,7 @@ export function LmsSection({
             const [item] = run;
             if (run.length > 1)
               return (
-                <div className="lmsPictureRun" key={item.materialId}>
+                <div className={styles.lmsPictureRun} key={item.materialId}>
                   {run.map((label) => (
                     <RichContent
                       key={label.materialId}
@@ -282,7 +288,10 @@ export function LmsSection({
               (item.kind === "page" || item.kind === "label")
             )
               return (
-                <article className="lmsInlineActivity" key={item.materialId}>
+                <article
+                  className={styles.lmsInlineActivity}
+                  key={item.materialId}
+                >
                   {/* Moodle names a label after its own text, so only pages get a heading. */}
                   {item.kind === "page" && <h4>{item.title}</h4>}
                   <RichContent
@@ -310,7 +319,9 @@ export function LmsSection({
           {children}
           <SectionNotes section={section} notes={notes.notes} open={open} />
           {!section.summaryHtml && !items.length && (
-            <p className="lmsQuiet">{t("lms.noContentInThisSection")}</p>
+            <p className={clsx(readerStyles.lmsQuiet, styles.lmsQuiet)}>
+              {t("lms.noContentInThisSection")}
+            </p>
           )}
         </div>
       )}

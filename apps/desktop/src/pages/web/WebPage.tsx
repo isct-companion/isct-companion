@@ -42,7 +42,9 @@ import { type Platform } from "../../platform/capabilities";
 import { errorText } from "../../lib/error-text";
 import { useAppModalOpen } from "../../components/ui/modal-state";
 import { TitleRow } from "../../components/TitleRow";
-import "./web-page.scss";
+import styles from "./web.module.scss";
+import clsx from "clsx";
+import shell from "../../app/shell.module.scss";
 
 const clamp = (value: number, minimum: number, maximum: number) =>
   Math.min(maximum, Math.max(minimum, value));
@@ -292,14 +294,14 @@ export function Web({
   // The site's styles, the app's look and the person's own:
   // Core sends a switch only when there are some, and reloads the page when
   // it turns.
-  const styles = embedded ? (page?.styles ?? null) : null;
+  const pageStyles = embedded ? (page?.styles ?? null) : null;
   const stylesLabel = t(
-    styles ? "web.turnOffSiteStyles" : "web.turnOnSiteStyles",
+    pageStyles ? "web.turnOffSiteStyles" : "web.turnOnSiteStyles",
   );
   const toggleStyles = () => {
-    if (styles === null) return;
+    if (pageStyles === null) return;
     void desktopBridge
-      ?.setSchoolPageStyles?.(site, !styles)
+      ?.setSchoolPageStyles?.(site, !pageStyles)
       .catch(() => setStatus(t("web.siteStylesCouldNotBeChanged")));
   };
 
@@ -329,16 +331,19 @@ export function Web({
 
   const frameable = site !== "science-lms";
   return (
-    <div className="page web servicesPage">
-      <section className="webWorkspace" aria-label={t(siteName[site])}>
+    <div className={clsx(shell.page, styles.web, styles.servicesPage)}>
+      <section className={styles.webWorkspace} aria-label={t(siteName[site])}>
         {/* The school sites are tabs in the window's top row, as a browser's
             are; the page below takes the whole width. */}
         <TitleRow nav>
           <SiteTabs site={site} choose={choose} />
         </TitleRow>
         {/* The page's own tools, under the tabs. */}
-        <form className="webToolbar" onSubmit={(event) => void navigate(event)}>
-          <Group variant="tools" className="webNav">
+        <form
+          className={styles.webToolbar}
+          onSubmit={(event) => void navigate(event)}
+        >
+          <Group variant="tools" className={styles.webNav}>
             {onReturn && (
               <IconButton
                 variant="tool"
@@ -361,14 +366,14 @@ export function Web({
               />
             )}
           </Group>
-          <Group variant="tools" className="webAddress">
+          <Group variant="tools" className={styles.webAddress}>
             {/* The lock means an encrypted page, so plain http shows none. */}
             {targetUrl.startsWith("https:") && (
-              <Lock className="webSecure" aria-hidden="true" />
+              <Lock className={styles.webSecure} aria-hidden="true" />
             )}
             <TextInput
               ref={addressInput}
-              className="webAddressInput"
+              className={styles.webAddressInput}
               variant="unstyled"
               aria-label={t("web.currentURL")}
               spellCheck={false}
@@ -383,13 +388,13 @@ export function Web({
                 if (addressInput.current) addressInput.current.scrollLeft = 0;
               }}
             />
-            <span className="webStatus" role="status">
+            <span className={styles.webStatus} role="status">
               {status}
             </span>
           </Group>
           <Group
             variant="tools"
-            className="webZoom"
+            className={styles.webZoom}
             aria-label={t("web.pageZoom")}
           >
             <IconButton
@@ -418,11 +423,11 @@ export function Web({
               <Plus />
             </IconButton>
           </Group>
-          {styles !== null && (
+          {pageStyles !== null && (
             <IconButton
               variant="round"
               label={stylesLabel}
-              aria-pressed={styles}
+              aria-pressed={pageStyles}
 
               onClick={toggleStyles}
             >
@@ -442,7 +447,7 @@ export function Web({
         </form>
         {failure && (
           <ErrorBanner
-            className="webError"
+            className={styles.webError}
             title={failure.text}
             onRetry={
               failure.retry ? () => setAttempt((count) => count + 1) : undefined
@@ -459,7 +464,7 @@ export function Web({
             openAccounts={openAccounts}
           />
         )}
-        <div className="webHost" ref={host}>
+        <div className={styles.webHost} ref={host}>
           {embedded ? (
             <SchoolWebPanel
               site={site}
@@ -480,7 +485,7 @@ export function Web({
               }}
             />
           ) : (
-            <div className="webFallback">
+            <div className={styles.webFallback}>
               <b>{t(siteName[site])}</b>
               <p>
                 {t(

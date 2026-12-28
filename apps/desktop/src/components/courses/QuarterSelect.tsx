@@ -1,6 +1,6 @@
 import { t } from "../../i18n";
 import { Select } from "@mantine/core";
-import "./quarter-select.scss";
+import styles from "./quarter-select.module.scss";
 
 /** A list's quarter, grouped by year; `all` adds every quarter together. */
 export function QuarterSelect({
@@ -16,7 +16,7 @@ export function QuarterSelect({
 }) {
   return (
     <Select
-      className="lectureTerm"
+      className={styles.lectureTerm}
       variant="unstyled"
       fw={600}
       aria-label={t("common.quarter")}

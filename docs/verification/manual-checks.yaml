@@ -1395,7 +1395,7 @@ checks:
       - apps/desktop/src/lib/matrix-ocr.ts
       - apps/desktop/src/platform/matrix-camera.ts
       - apps/desktop/src/components/MatrixCamera.tsx
-      - apps/desktop/src/components/matrix-camera.scss
+      - apps/desktop/src/components/matrix-camera.module.scss
       - apps/desktop/src/pages/settings/SchoolAccounts.tsx
       - apps/desktop/src-tauri/src/lib.rs
       - apps/desktop/src-tauri/src/commands/matrix_camera.rs
@@ -2158,8 +2158,8 @@ checks:
     covers:
       - apps/desktop/src/app/App.tsx
       - apps/desktop/src/app/routes.ts
-      - apps/desktop/src/app/shell.scss
-      - apps/desktop/src/pages/courses/courses-page.scss
+      - apps/desktop/src/app/shell.module.scss
+      - apps/desktop/src/pages/courses/_courses-page.scss
     verified: null
 
   - id: DESKTOP-PAGE-OVERLAYS
@@ -2207,8 +2207,8 @@ checks:
       - apps/desktop/src/components/timetable/timetable.tsx
       - apps/desktop/src/components/ui/overlays.tsx
       - apps/desktop/src/pages/today/CalendarView.tsx
-      - apps/desktop/src/app/shell.scss
-      - apps/desktop/src/pages/lectures/lectures.scss
+      - apps/desktop/src/app/shell.module.scss
+      - apps/desktop/src/pages/lectures/lectures.module.scss
       - apps/desktop/src/pages/lectures/LectureWorkspacePage.tsx
       - apps/desktop/src/pages/exams/ExamDetails.tsx
     verified: null
@@ -2253,7 +2253,7 @@ checks:
     covers:
       - apps/desktop/src/app/App.tsx
       - apps/desktop/src/features/lms/LmsWorkspace.tsx
-      - apps/desktop/src/features/lms/lms.scss
+      - apps/desktop/src/features/lms/_lms.scss
       - apps/desktop/src/pages/lectures/LectureWorkspacePage.tsx
       - apps/desktop/src/features/lms/LmsReader.tsx
       - apps/desktop/src-tauri/src/lib.rs
@@ -2512,7 +2512,7 @@ checks:
       system's Reduce Motion setting, pointer physics and the native window's
       sizes are not reachable headlessly.
     covers:
-      - apps/desktop/src/pages/about/about.scss
+      - apps/desktop/src/pages/about/about.module.scss
       - apps/desktop/src/pages/about/AboutPage.tsx
       - apps/desktop/src/pages/about/IconToy.tsx
   - id: DESKTOP-CAMPUS-VPN
@@ -3217,8 +3217,8 @@ checks:
       - apps/desktop/src/components/files/PdfDocument.tsx
       - apps/desktop/src/components/files/TextDocument.tsx
       - apps/desktop/src/features/lms/OfficialLmsView.tsx
-      - apps/desktop/src/components/files/reader.scss
-      - apps/desktop/src/components/workspace-chrome.scss
+      - apps/desktop/src/components/files/_reader.scss
+      - apps/desktop/src/components/files/_reader.scss
       - apps/desktop/vite.config.ts
       - apps/desktop/src-tauri/src/school_downloads.rs
       - apps/desktop/src/features/lms/FilePreview.tsx
@@ -3523,7 +3523,7 @@ checks:
       - apps/desktop/src/features/lms/LmsWorkspace.tsx
       - apps/desktop/src/pages/courses/CoursesPage.tsx
       - apps/desktop/src/components/PullRing.tsx
-      - apps/desktop/src/app/school-status.scss
+      - apps/desktop/src/app/school-status.module.scss
       - apps/desktop/src/platform/native-menu.ts
       - apps/desktop/src/pages/courses/CoursePlanningPage.tsx
       - apps/desktop/src/pages/lectures/LectureWorkspacePage.tsx
@@ -3574,7 +3574,7 @@ checks:
       and the school's syllabus frame fits only shows on screen.
     covers:
       - apps/desktop/src/pages/courses/CoursePanel.tsx
-      - apps/desktop/src/pages/courses/courses-page.scss
+      - apps/desktop/src/pages/courses/_courses-page.scss
     verified: null
 
   - id: DESKTOP-FINDER-CATALOG-DOWNLOAD
@@ -4189,15 +4189,15 @@ checks:
     covers:
       - apps/desktop/src-tauri/src/school_web.rs
       - apps/desktop/src/components/ResizableWorkspace.tsx
-      - apps/desktop/src/components/resizable-workspace.scss
+      - apps/desktop/src/components/resizable-workspace.module.scss
       - apps/desktop/src/pages/web/WebPage.tsx
       - apps/desktop/src/pages/lectures/LectureDesk.tsx
-      - apps/desktop/src/pages/lectures/lectures.scss
+      - apps/desktop/src/pages/lectures/lectures.module.scss
       - apps/desktop/src/features/lms/OfficialLmsView.tsx
       - apps/desktop/src/components/confirm.tsx
       - apps/desktop/src/components/files/ReaderPane.tsx
       - apps/desktop/src/features/lms/LmsWorkspace.tsx
-      - apps/desktop/src/components/workspace-chrome.scss
+      - apps/desktop/src/components/files/_reader.scss
       - apps/desktop/src/pages/lectures/LectureWorkspacePage.tsx
       - apps/desktop/src/features/lms/LmsReader.tsx
       - apps/desktop/src/platform/desktop-bridge/school-web.ts
@@ -5670,7 +5670,7 @@ checks:
       - apps/android/app/src/main/java/app/isctcompanion/features/timetable/TimetableBlock.kt
       - apps/android/app/src/main/java/app/isctcompanion/design/Theme.kt
       - apps/desktop/src/components/timetable/timetable.tsx
-      - apps/desktop/src/components/timetable/timetable.scss
+      - apps/desktop/src/components/timetable/timetable.module.scss
       - design/tokens/course.json
     verified: null
 
@@ -5766,12 +5766,12 @@ checks:
       - apps/android/app/src/main/java/app/isctcompanion/design/Motion.kt
       - apps/android/app/src/main/java/app/isctcompanion/features/timetable/TimetableScreen.kt
       - apps/desktop/src/styles.scss
-      - apps/desktop/src/app/shell.scss
+      - apps/desktop/src/app/shell.module.scss
       - apps/android/app/src/main/java/app/isctcompanion/design/Components.kt
       - apps/android/app/src/main/java/app/isctcompanion/features/today/TodayScreen.kt
       - apps/android/app/src/main/java/app/isctcompanion/features/lectures/LecturesScreen.kt
       - apps/desktop/src/pages/lectures/LectureDesk.tsx
-      - apps/desktop/src/pages/lectures/lectures.scss
+      - apps/desktop/src/pages/lectures/lectures.module.scss
       - apps/desktop/src/app/App.tsx
       - apps/desktop/src/pages/exams/ExamDetails.tsx
       - apps/desktop/src/pages/today/CalendarView.tsx
@@ -7506,7 +7506,7 @@ checks:
     why_manual: Position and typography are visual; real sleep and WebView timer throttling
       require the native app. Clock recovery is covered by schedule-and-dates.
     covers:
-      - apps/desktop/src/components/timetable/timetable.scss
+      - apps/desktop/src/components/timetable/timetable.module.scss
       - apps/desktop/src/lib/timetable-layout.ts
       - resources/locales/en.json
       - resources/locales/ja.json
@@ -7640,8 +7640,8 @@ checks:
       - apps/desktop/src/features/lms/RichContent.tsx
       - apps/desktop/src/features/lms/CoursePicture.tsx
       - apps/desktop/src/features/lms/content.ts
-      - apps/desktop/src/features/lms/lms-section.scss
-      - apps/desktop/src/features/lms/outline-nav.scss
+      - apps/desktop/src/features/lms/_lms-section.scss
+      - apps/desktop/src/features/lms/_outline-nav.scss
       - apps/desktop/src/features/lms/useOutlineReading.ts
       - apps/ios/IsctCompanion/Features/Course/CourseDetailScreen.swift
       - apps/ios/IsctCompanion/Design/HTMLText.swift
@@ -8594,7 +8594,7 @@ checks:
     covers:
       - design/tokens/color.light.json
       - design/tokens/color.dark.json
-      - apps/desktop/src/components/timetable/timetable.scss
+      - apps/desktop/src/components/timetable/timetable.module.scss
       - apps/ios/IsctCompanion/Design/Polish.swift
       - apps/android/app/src/main/java/app/isctcompanion/design/Theme.kt
     verified: null
@@ -8747,7 +8747,7 @@ checks:
       - apps/desktop/src/components/timetable/timetable.tsx
       - apps/desktop/src/components/exams/ExamEditor.tsx
       - apps/desktop/src/components/notifications/notify.ts
-      - apps/desktop/src/components/timetable/timetable.scss
+      - apps/desktop/src/components/timetable/timetable.module.scss
       - design/tokens/course.json
     verified: null
 

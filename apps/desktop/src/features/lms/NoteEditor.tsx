@@ -3,8 +3,10 @@ import { ReaderTools } from "../../components/files/ReaderPane";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { t } from "../../i18n";
 import { readNote, saveNote, moveNote, type CourseFolder } from "./files";
-import "./note-editor.scss";
+import styles from "./lms.module.scss";
 import { Button } from "@mantine/core";
+import clsx from "clsx";
+import reader from "../../components/files/reader.module.scss";
 const MarkdownDocument = lazy(() =>
   import("../../components/files/MarkdownDocument").then((m) => ({
     default: m.MarkdownDocument,
@@ -203,9 +205,9 @@ export function NoteEditor({
     }
   };
   return (
-    <div className="lmsNoteEditor">
+    <div className={styles.lmsNoteEditor}>
       <ReaderTools>
-        <div className="lmsSourceBar">
+        <div className={clsx(reader.lmsSourceBar, styles.lmsSourceBar)}>
           <span>{t("lms.localNoteStoredOnlyOn")}</span>
           <span role="status">{status}</span>
           <Button
