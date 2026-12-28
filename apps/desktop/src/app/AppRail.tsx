@@ -9,7 +9,7 @@ import {
   SlidersHorizontal,
   Wrench,
 } from "lucide-react";
-import { NavLink, Tooltip } from "@mantine/core";
+import { NavLink, Tooltip, Stack } from "@mantine/core";
 import { t } from "../i18n";
 import type { Page } from "../lib/route-contract";
 import { railPageOrder, shortcutHint } from "../platform/shortcuts";
@@ -90,7 +90,7 @@ export function AppRail({
           </Tooltip>
         ))}
       </nav>
-      <div className={styles.railUtilities}>
+      <Stack gap="space2" mt="auto" w="100%">
         {(["settings", "about"] as const).map((p) => (
           <Tooltip
             key={p}
@@ -114,7 +114,7 @@ export function AppRail({
           </Tooltip>
         ))}
         {children}
-      </div>
+      </Stack>
     </aside>
   );
 }

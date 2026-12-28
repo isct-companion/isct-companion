@@ -182,7 +182,7 @@ function CoursesBody({
           onSelect={selectTerm}
           onAdd={canEdit ? addTerm : undefined}
         />
-        <div className={styles.timetableBarEnd}>
+        <Group gap="space3" wrap="nowrap" ml="auto" miw={0}>
           {readOnly && (
             <Badge title={t("courses.editingIsAvailableInThe")}>
               {t("courses.readOnly")}
@@ -263,7 +263,7 @@ function CoursesBody({
               addEvent={canEdit ? () => openEvent(undefined, term) : undefined}
             />
           </Group>
-        </div>
+        </Group>
       </div>
       <div className={styles.coursesBody}>
         <ResizableWorkspace

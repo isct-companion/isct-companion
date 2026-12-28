@@ -88,11 +88,11 @@ export function AnnouncementBanners({
   const [first, ...others] = items ?? [];
   if (!first) return null;
   return (
-    <Stack gap="space-3">
+    <Stack gap="space3">
       <AnnouncementBanner item={first} />
       {others.length > 0 && (
         <Disclosure label={t("announcements.more", { count: others.length })}>
-          <Stack gap="space-3" mt="space-3">
+          <Stack gap="space3" mt="space3">
             {others.map((item) => (
               <AnnouncementBanner key={item.id} item={item} />
             ))}

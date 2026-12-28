@@ -15,6 +15,7 @@ import {
   TextInput,
   Tooltip,
   Card,
+  Group,
 } from "@mantine/core";
 import { IconButton } from "../../components/ui";
 import { wallNow } from "../../lib/clock";
@@ -181,7 +182,7 @@ export function AssignmentWorkspaceFooter({
               </IconButton>
             </Tooltip>
           </header>
-          <div className={styles.lmsWorkspaceActions}>
+          <Group gap="space4">
             <Button
               variant="default"
               onClick={() =>
@@ -200,8 +201,8 @@ export function AssignmentWorkspaceFooter({
               <LmsIcon name="folder" size={14} />
               {t("lms.openFolder")}
             </Button>
-          </div>
-          <div className={styles.lmsWorkspaceSubmit}>
+          </Group>
+          <Group gap="space4">
             <SegmentedControl
               aria-label={t("lms.handInAs")}
               size="xs"
@@ -227,7 +228,7 @@ export function AssignmentWorkspaceFooter({
                 }}
               />
             )}
-          </div>
+          </Group>
         </Card>
       )}
       {submit && availability === "prepareDraft" && (

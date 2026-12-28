@@ -121,13 +121,6 @@
   padding: var(--space-3) var(--space-5);
   border-bottom: 1px solid var(--line);
 }
-.timetableBarEnd {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  margin-left: auto;
-  min-width: 0;
-}
 .coursesInspector {
   flex: 1;
   display: flex;

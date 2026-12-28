@@ -6,6 +6,7 @@ import {
   Badge,
   TextInput,
   UnstyledButton,
+  Group,
 } from "@mantine/core";
 import clsx from "clsx";
 import { IconButton, MenuActions, Modal } from "../../components/ui";
@@ -336,7 +337,7 @@ export function LessonDatesDialog({
           {t("lessonDates.tooMany", { held: view.held, lessons: view.lessons })}
         </p>
       )}
-      <div className={styles.lessonDatesAdd}>
+      <Group gap="space4" mt="space7">
         <TextInput
           type="date"
           aria-label={t("lessonDates.addDate")}
@@ -365,8 +366,8 @@ export function LessonDatesDialog({
             })}
           </Button>
         )}
-      </div>
-      <div className={styles.lessonDatesActions}>
+      </Group>
+      <Group gap="space3" wrap="nowrap" mt="space7">
         <IconButton
           label={t("common.undo")}
           disabled={!undo}
@@ -404,7 +405,7 @@ export function LessonDatesDialog({
         >
           {t("common.save")}
         </Button>
-      </div>
+      </Group>
     </Modal>
   );
 }

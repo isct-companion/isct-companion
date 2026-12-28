@@ -8,6 +8,7 @@ import {
   Select,
   TextInput,
   Group,
+  Stack,
 } from "@mantine/core";
 import { IconButton } from "../../components/ui";
 import { ReaderTools } from "./ReaderPane";
@@ -672,7 +673,9 @@ export function PdfDocument({
           style={{ width: `${zoom * 100}%` }}
         >
           {locked ? (
-            <form
+            <Stack
+              component="form"
+              gap="spaceRowGap"
               className={styles.lmsPdfPassword}
               onSubmit={(event) => {
                 event.preventDefault();
@@ -700,7 +703,7 @@ export function PdfDocument({
               <Button type="submit" disabled={!password}>
                 {t("lms.openPdf")}
               </Button>
-            </form>
+            </Stack>
           ) : error ? (
             <p role="alert">{error}</p>
           ) : pdf ? (

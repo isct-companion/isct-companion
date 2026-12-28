@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { FileText } from "lucide-react";
-import { Button } from "@mantine/core";
+import { Button, Group } from "@mantine/core";
 import { ErrorBanner, FoldToggle, Skeleton } from "../../components/ui";
 import { notify } from "../../stores/notifications";
 import { t } from "../../i18n";
@@ -122,7 +122,7 @@ export function SubjectPapers({
           )}
         </>
       )}
-      <div className={styles.examPanelActions}>
+      <Group gap="space1" align="stretch" className={styles.examPanelActions}>
         <Button
           variant="subtle"
           size="compact-sm"
@@ -139,7 +139,7 @@ export function SubjectPapers({
         >
           {t("examShare.newRequest")}
         </Button>
-      </div>
+      </Group>
       {requesting && (
         <RequestDialog
           subject={page}

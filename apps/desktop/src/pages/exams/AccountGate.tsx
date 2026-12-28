@@ -1,11 +1,10 @@
 import { BookOpen, FileText } from "lucide-react";
-import { Button, EmptyState } from "@mantine/core";
+import { Button, EmptyState, Stack } from "@mantine/core";
 import { ExternalLink } from "../../components/ExternalLink";
 import { desktopBridge } from "../../api/native";
 import { notify } from "../../stores/notifications";
 import { t } from "../../i18n";
 import type { ExamAccount, ExamSitePages } from "../../generated/persistence";
-import styles from "./exams-page.module.scss";
 
 export type GateAction = "connect" | "acceptTerms" | "decline";
 
@@ -37,7 +36,7 @@ export function AccountGate({
         icon={<FileText />}
         description={t("examShare.consentHint")}
       >
-        <div className={styles.examGateActions}>
+        <Stack gap="space5" align="center">
           {site && (
             <span>
               <ExternalLink href={site.terms}>
@@ -64,7 +63,7 @@ export function AccountGate({
           >
             {t("examShare.decline")}
           </Button>
-        </div>
+        </Stack>
       </EmptyState>
     );
   // Only signing in shows here: a refusal that just ended is not one.
@@ -77,7 +76,7 @@ export function AccountGate({
         connecting ? "examShare.connectingHint" : "examShare.connectHint",
       )}
     >
-      <div className={styles.examGateActions}>
+      <Stack gap="space5" align="center">
         <Button loading={connecting} onClick={() => run("connect")}>
           {t("examShare.connect")}
         </Button>
@@ -93,7 +92,7 @@ export function AccountGate({
             {t("common.cancel")}
           </Button>
         )}
-      </div>
+      </Stack>
     </EmptyState>
   );
 }

@@ -118,7 +118,7 @@ function DayChips({
       value={value.map(String)}
       onChange={(days) => onChange(days.map(Number).sort((a, b) => a - b))}
     >
-      <Group gap="space-2" role="group" aria-label={t("courses.weekdays")}>
+      <Group gap="space2" role="group" aria-label={t("courses.weekdays")}>
         {dayNames.map((name, index) => (
           <Chip key={name} value={String(index + 1)} size="xs">
             {t(dayShort[index])}
@@ -183,7 +183,7 @@ function EditorDrawer({
         {children}
         {/* Cancel and Save close the form at its bottom right, as in every
             other dialog; the form scrolls above them. */}
-        <Group className={styles.sheetActions} justify="flex-end" py="space-5">
+        <Group className={styles.sheetActions} justify="flex-end" py="space5">
           <Button variant="light" disabled={busy} onClick={onClose}>
             {t("common.cancel")}
           </Button>

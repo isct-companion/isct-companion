@@ -11,6 +11,8 @@ import {
   PillsInput,
   UnstyledButton,
   useCombobox,
+  Group,
+  Stack,
 } from "@mantine/core";
 import { RemovablePill, Skeleton } from "../../components/ui";
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
@@ -384,7 +386,7 @@ export function CourseFinder({
   return (
     <aside className={clsx(styles.listCard, styles.courseFinder)}>
       <header>
-        <div className={styles.finderTitle}>
+        <Stack gap="space1" className={styles.finderTitle}>
           <b>{enabled ? t("courses.findCourses") : term.replace("-", " ")}</b>
           <span>
             {!enabled
@@ -395,11 +397,18 @@ export function CourseFinder({
                   ? t("courses.finder.catalogCount", { count: stored })
                   : t("common.loading")}
           </span>
-        </div>
+        </Stack>
         {enabled ? (
           <CloseButton aria-label={t("common.close")} onClick={close} />
         ) : (
-          <div className={styles.courseListTools}>{roster.tools}</div>
+          <Group
+            gap="space2"
+            align="stretch"
+            wrap="nowrap"
+            className={styles.courseListTools}
+          >
+            {roster.tools}
+          </Group>
         )}
       </header>
 
@@ -829,13 +838,20 @@ export function CourseFinder({
                 );
               })}
             </div>
-            <div ref={sentinel} className={styles.finderLoadMore}>
+            <Group
+              ref={sentinel}
+              gap={0}
+              align="stretch"
+              justify="center"
+              wrap="nowrap"
+              className={styles.finderLoadMore}
+            >
               {rows.length < total && (
                 <Button variant="subtle" onClick={() => finder.loadMore()}>
                   {t("courses.loadMoreCourses")}
                 </Button>
               )}
-            </div>
+            </Group>
           </div>
 
           <footer className={styles.finderFoot}>

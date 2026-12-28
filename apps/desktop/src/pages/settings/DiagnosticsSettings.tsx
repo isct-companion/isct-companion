@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Button, Switch, Paper } from "@mantine/core";
+import { Button, Switch, Paper, Group } from "@mantine/core";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { t, intlLocale } from "../../i18n";
 import { formatTimestamp } from "../../lib/civil-date";
@@ -74,13 +74,13 @@ export function DiagnosticsSettings({
         description={t("settings.diagnostics.readOnlyLogsFromThis")}
       >
         <div data-setting="logs">
-          <div className={styles.diagnosticToolbar}>
+          <Group gap="space8" justify="space-between" wrap="nowrap" mb="space6">
             <span className={styles.muted}>
               {t("settings.diagnostics.countLogEntries", {
                 count: logs.length,
               })}
             </span>
-            <div className={styles.diagnosticActions}>
+            <Group gap="space6" justify="flex-end">
               <Switch
                 label={t("settings.diagnostics.followLatest")}
                 checked={follow}
@@ -102,8 +102,8 @@ export function DiagnosticsSettings({
                   </Button>
                 </>
               )}
-            </div>
-          </div>
+            </Group>
+          </Group>
           {error && (
             <p role="status" className={styles.danger}>
               {t("settings.diagnostics.applicationLogsAreUnavailable")}

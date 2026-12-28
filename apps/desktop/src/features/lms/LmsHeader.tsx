@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { CalendarDays, Files, FileText, Globe } from "lucide-react";
 import { PlaceButton } from "../courses/PlaceButton";
 import { TitleRow } from "../../components/TitleRow";
-import { Button, Loader, Tooltip } from "@mantine/core";
+import { Button, Loader, Tooltip, Group } from "@mantine/core";
 import { t } from "../../i18n";
 import { shownDate } from "../../lib/civil-date";
 import type { Course, Workspace } from "../../lib/model";
@@ -67,7 +67,7 @@ export function LmsHeader({
         <small>{course.code}</small>
       </div>
       {/* The course's own actions, on the title row's right. */}
-      <div className={styles.lmsHeaderActions}>
+      <Group gap="space1" wrap="nowrap" className={styles.lmsHeaderActions}>
         {entry.date && (
           <span className={styles.lmsEntryTime}>
             {shownDate(entry.date)}{" "}
@@ -157,7 +157,7 @@ export function LmsHeader({
             )}
           </div>
         )}
-      </div>
+      </Group>
     </TitleRow>
   );
 }

@@ -1,7 +1,3 @@
-.courseListTools {
-  display: flex;
-  gap: var(--space-2);
-}
 /* A hand-styled outline button dims while it cannot be pressed. */
 .finderAdd:disabled {
   opacity: 0.55;
@@ -17,8 +13,6 @@
   }
 }
 .finderTitle {
-  display: grid;
-  gap: var(--space-1);
   flex: 1;
   min-width: 0;
   span {
@@ -302,8 +296,6 @@
   }
 }
 .finderLoadMore {
-  display: flex;
-  justify-content: center;
   &:not(:empty) {
     padding: var(--space-6);
   }

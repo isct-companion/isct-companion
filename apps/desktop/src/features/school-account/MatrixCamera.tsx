@@ -67,7 +67,7 @@ export function MatrixCamera({
         title={t("matrixCamera.scanMatrixWithCamera")}
         size="xl"
       >
-        <Stack gap="space-5">
+        <Stack gap="space5">
           <Text size="sm">
             {t("settings.matrixCamera.keepTheMatrixFramedAnd")}
           </Text>
@@ -91,7 +91,7 @@ export function MatrixCamera({
             </Text>
           )}
           {/* Cancel left, the primary action right (the site convention). */}
-          <Group justify="flex-end" gap="space-4">
+          <Group justify="flex-end" gap="space4">
             <Button variant="light" onClick={onClose}>
               {t("common.cancel")}
             </Button>
@@ -104,7 +104,7 @@ export function MatrixCamera({
         </Stack>
       </Modal>
       {processing && (
-        <Stack gap="space-4" className={styles.matrixCameraProcessing}>
+        <Stack gap="space4" className={styles.matrixCameraProcessing}>
           <Text size="sm" role="status">
             {t("matrixCamera.processingMatrixYouCanPut")}
           </Text>

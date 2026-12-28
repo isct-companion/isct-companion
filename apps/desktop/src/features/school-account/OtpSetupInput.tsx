@@ -219,7 +219,7 @@ export function OtpSetupInput({
     </Button>
   );
   const exportButtons = (
-    <Group gap="space-2" wrap="nowrap">
+    <Group gap="space2" wrap="nowrap">
       <Button
         variant="light"
         size="xs"
@@ -255,7 +255,7 @@ export function OtpSetupInput({
                   )}
             </Text>
           )}
-          <div className={styles.otpSavedActions}>
+          <Group gap="space5" wrap="nowrap" ml="auto">
             {exportButtons}
             <Button
               variant="subtle"
@@ -266,7 +266,7 @@ export function OtpSetupInput({
             >
               {t("settings.credentialImport.change")}
             </Button>
-          </div>
+          </Group>
         </div>
       ) : (
         <Radio.Group
@@ -274,7 +274,7 @@ export function OtpSetupInput({
           value={branch}
           onChange={(next) => setBranch(next as OtpBranch)}
         >
-          <div className={styles.otpPaths}>
+          <Stack gap="space3">
             <OtpPath
               value="help"
               current={branch}
@@ -330,7 +330,7 @@ export function OtpSetupInput({
                       "settings.credentialImport.exportFromGoogleAuthenticator",
                     )}
                   </Text>
-                  <Group gap="space-4">
+                  <Group gap="space4">
                     <Button
                       size="xs"
                       variant="light"
@@ -365,7 +365,11 @@ export function OtpSetupInput({
                   <Text size="xs" c="muted">
                     {t("settings.credentialImport.pasteFromTitechApp")}
                   </Text>
-                  <div className={styles.otpSetupRow}>
+                  <Group
+                    gap="space4"
+                    wrap="nowrap"
+                    className={styles.otpSetupRow}
+                  >
                     <PasswordInput
                       id="school-otp-setup"
                       size="xs"
@@ -398,7 +402,7 @@ export function OtpSetupInput({
                       }}
                     />
                     {exportButtons}
-                  </div>
+                  </Group>
                   <OtpGuideButton guide="titechApp" />
                 </>
               )}
@@ -409,7 +413,7 @@ export function OtpSetupInput({
             {/* Opened with Change: fold back to the setup just read, or drop
               a wrong entry and keep the saved one. */}
             {changing && (read || saved) && (
-              <Group gap="space-3" className={styles.otpKeep}>
+              <Group gap="space3" className={styles.otpKeep}>
                 {read && (
                   <Button
                     variant="subtle"
@@ -437,7 +441,7 @@ export function OtpSetupInput({
                 )}
               </Group>
             )}
-          </div>
+          </Stack>
         </Radio.Group>
       )}
       {choosing && read && (
@@ -446,7 +450,7 @@ export function OtpSetupInput({
         </Text>
       )}
       {error && (
-        <Alert color="danger" role="alert" mt="space-4">
+        <Alert color="danger" role="alert" mt="space4">
           {error}
         </Alert>
       )}
@@ -466,7 +470,7 @@ export function OtpSetupInput({
           onClose={qr.hide}
           title={t("settings.otp.addToAnotherAuthenticator")}
         >
-          <Stack gap="space-5" align="center">
+          <Stack gap="space5" align="center">
             <img
               className={styles.otpQr}
               alt={t("settings.otp.otpSetupQRCode")}
@@ -487,7 +491,7 @@ export function OtpSetupInput({
           onClose={() => setAccounts([])}
           title={t("settings.otp.chooseYourSchoolAccount")}
         >
-          <Stack gap="space-4" mah={360} style={{ overflowY: "auto" }}>
+          <Stack gap="space4" mah={360} style={{ overflowY: "auto" }}>
             {accounts.map((account, index) => (
               <Button
                 key={index}

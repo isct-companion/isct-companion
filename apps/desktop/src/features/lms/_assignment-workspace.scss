@@ -28,13 +28,6 @@
     }
   }
 }
-.lmsWorkspaceActions,
-.lmsWorkspaceSubmit {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-4);
-}
 .lmsWorkspaceError {
   margin: var(--space-3) 0 0;
   color: var(--danger);
@@ -75,12 +68,6 @@
   font-size: calc(var(--type-note-size) * var(--text));
   color: var(--ink);
   line-height: 1.35;
-}
-.lmsHandInRow {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-4);
 }
 .lmsHandInLimits {
   margin: 0;

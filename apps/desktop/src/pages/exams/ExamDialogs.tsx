@@ -199,7 +199,7 @@ export function ReportDialog({
             value={reason ?? ""}
             onChange={(value) => setReason(value as ExamReportReason)}
           >
-            <Stack gap="space-5">
+            <Stack gap="space5">
               {choices.reportReasons.map((value) => (
                 <Radio
                   key={value}
@@ -395,7 +395,9 @@ export function UploadDialog({
             description={t("examShare.upload.fileSelection")}
             error={pickerError || undefined}
           >
-            <ol
+            <Group
+              component="ol"
+              gap="space3"
               className={styles.examUploadFiles}
               aria-label={t("examShare.upload.fileOrder")}
             >
@@ -451,10 +453,10 @@ export function UploadDialog({
                   {t("examShare.upload.chooseFiles")}
                 </Button>
               </li>
-            </ol>
+            </Group>
           </Input.Wrapper>
           <Input.Wrapper label={t("examShare.upload.subjects")}>
-            <div className={styles.examUploadFiles}>
+            <Group gap="space3" className={styles.examUploadFiles}>
               {form.subjects.map(({ subject, removable }) =>
                 removable ? (
                   <RemovablePill
@@ -474,7 +476,7 @@ export function UploadDialog({
                   </Pill>
                 ),
               )}
-            </div>
+            </Group>
             {(limits.subjects === null ||
               form.subjects.length < limits.subjects) && (
               <TextInput
@@ -634,7 +636,7 @@ export function UploadDialog({
                     update({ teacherIds: ids });
                 }}
               >
-                <Group gap="space-3">
+                <Group gap="space3">
                   {form.teachers.map((teacher) => (
                     <Chip
                       key={teacher.id}

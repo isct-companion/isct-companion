@@ -356,9 +356,6 @@
 /* The announcements that can wait: thin strips, a step quieter than the
    class card under them, each with its whole text while that is short. */
 .todayNotices {
-  display: grid;
-  justify-items: start;
-  gap: var(--space-2);
   margin: 0 0 var(--space-4);
 }
 /* However many there are, or however long the one opened, the class and the
@@ -441,8 +438,6 @@
 }
 /* The text starts under the title, past the icon. */
 .noticeBody {
-  display: grid;
-  gap: var(--space-3);
   padding: 0 var(--space-5) var(--space-4)
     calc(var(--space-5) + var(--space-card) + var(--space-4));
 }

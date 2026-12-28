@@ -64,15 +64,6 @@
   overflow-wrap: anywhere;
 }
 /* Actions sit on one line across the row of cards, however long the text is. */
-.toolCardActions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--space-4);
-  margin-top: auto;
-  padding-top: var(--space-2);
-}
 .toolProgress {
   margin-top: var(--space-3);
 }

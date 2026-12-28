@@ -33,6 +33,7 @@ import {
   TextInput,
   UnstyledButton,
   Paper,
+  Stack,
 } from "@mantine/core";
 import { SettingsGroup, SettingsHeader, Status } from "../../components/forms";
 import { QuarterSettings } from "./QuarterSettings";
@@ -416,7 +417,7 @@ export function AcademicCalendarSettings({
           </div>
         )}
         {editing !== null && !editing.row && !editing.fixedDate && editor}
-        <div data-setting="days" className={styles.calendarDays}>
+        <Stack data-setting="days" gap={0}>
           {view.days.length === 0 && (
             <EmptyState
               size="sm"
@@ -481,10 +482,10 @@ export function AcademicCalendarSettings({
               </Fragment>
             );
           })}
-        </div>
+        </Stack>
       </SettingsGroup>
       <SettingsGroup title="today.importantDates">
-        <div data-setting="important-dates" className={styles.calendarDays}>
+        <Stack data-setting="important-dates" gap={0}>
           {view.importantDates.length === 0 ? (
             <EmptyState
               size="sm"
@@ -507,7 +508,7 @@ export function AcademicCalendarSettings({
               </div>
             ))
           )}
-        </div>
+        </Stack>
       </SettingsGroup>
     </>
   );

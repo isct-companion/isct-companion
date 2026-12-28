@@ -1,9 +1,5 @@
 /* Academic years reveal one inline quarter drawer, keeping the schedule toolbar quiet. */
 .yearQuarterPicker {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--space-4);
   min-width: 0;
 }
 .yearQuarterGroup {
@@ -66,11 +62,6 @@
   flex: 0 0 1px;
   height: 19px;
   background: var(--line);
-}
-.yearQuarterQuarters {
-  display: flex;
-  align-items: center;
-  padding: var(--space-2) var(--space-3);
 }
 .yearQuarterStep {
   display: flex;

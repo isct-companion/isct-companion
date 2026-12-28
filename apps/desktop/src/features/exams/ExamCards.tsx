@@ -1,4 +1,4 @@
-import { Button, UnstyledButton } from "@mantine/core";
+import { Button, UnstyledButton, Stack } from "@mantine/core";
 import { Modal } from "../../components/ui";
 import { useState } from "react";
 import type { ExamView } from "../../generated/persistence";
@@ -51,7 +51,7 @@ export function ExamCards({
   const [editingKey, setEditingKey] = useState<string | null>(null);
   const editing = exams.find((exam) => exam.key === editingKey);
   return (
-    <div className={styles.examCards}>
+    <Stack gap="space5" miw={0}>
       {exams.map((exam) => (
         <article
           key={exam.key}
@@ -121,6 +121,6 @@ export function ExamCards({
           />
         )}
       </Modal>
-    </div>
+    </Stack>
   );
 }

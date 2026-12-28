@@ -5,7 +5,7 @@ import {
   AnnouncementClose,
   AnnouncementIcon,
 } from "../../features/announcements/AnnouncementBanners";
-import { UnstyledButton } from "@mantine/core";
+import { UnstyledButton, Stack } from "@mantine/core";
 import { MoreToggle } from "../../components/ui";
 import type { AnnouncementView } from "../../generated/persistence";
 import { t } from "../../i18n";
@@ -64,9 +64,9 @@ function Notice({ item }: { item: AnnouncementView }) {
         <AnnouncementClose item={item} className={styles.noticeClose} />
       </div>
       {reading && (
-        <div className={styles.noticeBody}>
+        <Stack gap="space3" className={styles.noticeBody}>
           <AnnouncementBody item={item} />
-        </div>
+        </Stack>
       )}
     </article>
   );
@@ -88,7 +88,13 @@ export function TodayNotices({
       </p>
     );
   return (
-    <section className={styles.todayNotices} aria-label={t("today.notices")}>
+    <Stack
+      component="section"
+      gap="space2"
+      align="flex-start"
+      className={styles.todayNotices}
+      aria-label={t("today.notices")}
+    >
       <div className={styles.noticeList}>
         {(all ? items : items.slice(0, SHOWN)).map((item) => (
           <Notice key={item.id} item={item} />
@@ -102,6 +108,6 @@ export function TodayNotices({
           onToggle={() => setAll((value) => !value)}
         />
       )}
-    </section>
+    </Stack>
   );
 }

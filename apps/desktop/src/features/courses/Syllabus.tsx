@@ -5,7 +5,13 @@ import type { SyllabusBook, SyllabusView } from "../../generated/persistence";
 import { t } from "../../i18n";
 import { courseSyllabus } from "../../api/course-syllabus";
 import { useViewQuery } from "../../api/view-query";
-import { EmptyState, SegmentedControl, Badge } from "@mantine/core";
+import {
+  EmptyState,
+  SegmentedControl,
+  Badge,
+  Stack,
+  Group,
+} from "@mantine/core";
 import { MoreToggle, Skeleton } from "../../components/ui";
 import { SyllabusFrame } from "./syllabus-frame";
 import styles from "./syllabus.module.scss";
@@ -35,7 +41,9 @@ export function Syllabus({ url }: { url?: string | null }) {
   if (!url || !value || value.kind === "schoolPage")
     return <SyllabusFrame url={url} />;
   return (
-    <section
+    <Stack
+      component="section"
+      gap="space6"
       className={styles.syllabusViews}
       data-syllabus
       aria-label={t("common.syllabus")}
@@ -64,7 +72,7 @@ export function Syllabus({ url }: { url?: string | null }) {
           description={t("syllabus.unwritten")}
         />
       )}
-    </section>
+    </Stack>
   );
 }
 
@@ -80,11 +88,15 @@ function SyllabusBody({ syllabus }: { syllabus: SyllabusView }) {
       {(syllabus.summary || syllabus.keywords.length > 0) && (
         <div className={styles.syllabusLead}>
           {syllabus.summary && <p>{syllabus.summary}</p>}
-          <div className={styles.syllabusKeywords}>
+          <Group
+            gap="space2"
+            align="stretch"
+            className={styles.syllabusKeywords}
+          >
             {syllabus.keywords.map((word, index) => (
               <Badge key={index}>{word}</Badge>
             ))}
-          </div>
+          </Group>
         </div>
       )}
       <Part

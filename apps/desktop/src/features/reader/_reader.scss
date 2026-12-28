@@ -47,11 +47,6 @@
     font-size: calc(var(--type-note-size) * var(--text));
   }
 }
-.lmsMarkdownTools {
-  display: flex;
-  flex: none;
-  gap: var(--space-2);
-}
 .lmsMarkdownTool {
   min-width: 30px;
   height: 28px;
@@ -416,8 +411,6 @@
 }
 /* A PDF's open password, asked where its pages will show. */
 .lmsPdfPassword {
-  display: grid;
-  gap: var(--space-row-gap);
   width: min(100%, 320px);
   margin: var(--space-card) auto;
   > p {
@@ -589,8 +582,6 @@
   }
 }
 .lmsFileDocument {
-  display: flex;
-  flex-direction: column;
   padding: 0;
   > .lmsDocumentHeading {
     display: none;

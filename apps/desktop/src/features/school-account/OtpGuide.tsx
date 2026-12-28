@@ -64,7 +64,7 @@ export function OtpGuideButton({ guide }: { guide: OtpGuideId }) {
           {/* The arrow keys page like the phone's swipe; Next holds focus, so
               Space and Return step through without the pointer. */}
           <Stack
-            gap="space-5"
+            gap="space5"
             align="center"
             onKeyDown={(event) => {
               if (event.key === "ArrowRight" && !last) go(index + 1);
@@ -117,7 +117,7 @@ export function OtpGuideButton({ guide }: { guide: OtpGuideId }) {
               </Text>
               {/* Next and Done keep one width, so the button does not slide
                   under the pointer on the last step. */}
-              <Group gap="space-3">
+              <Group gap="space3">
                 <Button
                   miw={72}
                   variant="light"

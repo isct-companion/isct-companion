@@ -1,6 +1,12 @@
 import { useState } from "react";
 import { Inbox, Upload } from "lucide-react";
-import { Button, EmptyState, SegmentedControl, Badge } from "@mantine/core";
+import {
+  Button,
+  EmptyState,
+  SegmentedControl,
+  Badge,
+  Group,
+} from "@mantine/core";
 import { ErrorBanner, Skeleton } from "../../components/ui";
 import { confirmAction } from "../../components/confirm";
 import { lookup, t } from "../../i18n";
@@ -206,7 +212,7 @@ function RequestDetail({
       {item.description && (
         <p className={styles.examRequestText}>{item.description}</p>
       )}
-      <div className={styles.examRequestActions}>
+      <Group gap="space4" align="stretch" mt="space4">
         {item.answerExamId && (
           <Button onClick={view} loading={opening} disabled={reading}>
             {t("examShare.viewAnswer")}
@@ -239,7 +245,7 @@ function RequestDetail({
             </Button>
           </>
         )}
-      </div>
+      </Group>
     </article>
   );
 }

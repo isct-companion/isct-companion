@@ -3,7 +3,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { TermId } from "../../lib/model";
 import { t } from "../../i18n";
 import styles from "./courses.module.scss";
-import { UnstyledButton } from "@mantine/core";
+import { UnstyledButton, Group } from "@mantine/core";
 import { IconButton } from "../../components/ui";
 import clsx from "clsx";
 
@@ -32,7 +32,11 @@ export function YearQuarterPicker({
     previous.current = selected;
   }, [selected]);
   return (
-    <div className={styles.yearQuarterPicker} aria-label={t("common.quarter")}>
+    <Group
+      gap="space4"
+      className={styles.yearQuarterPicker}
+      aria-label={t("common.quarter")}
+    >
       {years.map((year) => {
         const open = expanded === year;
         const selectedYear = selected.startsWith(`${year}-`);
@@ -80,8 +84,11 @@ export function YearQuarterPicker({
                   className={styles.yearQuarterDivider}
                   aria-hidden="true"
                 />
-                <div
-                  className={styles.yearQuarterQuarters}
+                <Group
+                  gap={0}
+                  wrap="nowrap"
+                  py="space2"
+                  px="space3"
                   role="tablist"
                   aria-label={`${year} · ${t("common.quarter")}`}
                 >
@@ -112,7 +119,7 @@ export function YearQuarterPicker({
                       </UnstyledButton>
                     </span>
                   ))}
-                </div>
+                </Group>
               </div>
             </div>
           </div>
@@ -127,6 +134,6 @@ export function YearQuarterPicker({
           <Plus size={14} strokeWidth={1.75} aria-hidden />
         </IconButton>
       )}
-    </div>
+    </Group>
   );
 }

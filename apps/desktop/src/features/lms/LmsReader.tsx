@@ -1,3 +1,4 @@
+import { Stack } from "@mantine/core";
 import { downloadLimit } from "../../lib/course-file-policy";
 import { ReaderPane } from "../reader/ReaderPane";
 import { type OpenedContent } from "./reading-state";
@@ -123,7 +124,8 @@ export function LmsReader({
           />
         </>
       ) : (
-        <div
+        <Stack
+          gap={0}
           className={clsx(
             readerStyles.lmsDocument,
             readerStyles.lmsFileDocument,
@@ -179,7 +181,7 @@ export function LmsReader({
               </Suspense>
             );
           })()}
-        </div>
+        </Stack>
       )}
     </ReaderPane>
   );

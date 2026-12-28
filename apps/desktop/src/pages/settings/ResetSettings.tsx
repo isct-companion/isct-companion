@@ -233,7 +233,7 @@ export function ResetSettings({
   const panel = open && (
     <Alert
       color="warn"
-      mt="space-5"
+      mt="space5"
       role="group"
       aria-label={t(
         open === "everything"
@@ -241,7 +241,7 @@ export function ResetSettings({
           : "settings.reset.caches.title",
       )}
     >
-      <Stack gap="space-5">
+      <Stack gap="space5">
         <Items title="settings.reset.deletes" items={deletes} />
         <Items title="settings.reset.keeps" items={keeps} />
         <div>
@@ -282,7 +282,7 @@ export function ResetSettings({
             value={after}
             onChange={(value) => setAfter(value as AfterReset)}
           >
-            <Stack gap="space-5">
+            <Stack gap="space5">
               <Radio
                 value="restore"
                 disabled={resetting}

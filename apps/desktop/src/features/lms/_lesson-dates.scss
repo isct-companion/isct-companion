@@ -108,19 +108,6 @@
   color: var(--warn);
   font-size: calc(var(--type-note-size) * var(--text));
 }
-.lessonDatesAdd {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-4);
-  margin-top: var(--space-7);
-}
-.lessonDatesActions {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  margin-top: var(--space-7);
-}
 .lessonDatesSpacer {
   flex: 1;
 }

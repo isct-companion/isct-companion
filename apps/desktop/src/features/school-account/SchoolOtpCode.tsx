@@ -3,7 +3,7 @@ import type { SchoolOtpCode as OtpCode } from "../../generated/persistence";
 import { t } from "../../i18n";
 import { desktopBridge } from "../../api/native";
 import { SecretCopyButton, useSecretCopy } from "./saved-secret";
-import { Text, UnstyledButton } from "@mantine/core";
+import { Text, UnstyledButton, Group } from "@mantine/core";
 import styles from "./otp-setup-input.module.scss";
 
 /** The current code in the settings row, always in view: the digits and the
@@ -68,7 +68,12 @@ export function SchoolOtpCode({ disabled }: { disabled: boolean }) {
   const half = current ? Math.floor(current.otp.length / 2) : 3;
   const otp = current?.otp ?? "······";
   return (
-    <div className={styles.schoolOtpCode} aria-busy={!current || undefined}>
+    <Group
+      gap="space5"
+      wrap="nowrap"
+      className={styles.schoolOtpCode}
+      aria-busy={!current || undefined}
+    >
       <UnstyledButton
         className={styles.schoolOtpCodeDigits}
         aria-label={
@@ -101,7 +106,7 @@ export function SchoolOtpCode({ disabled }: { disabled: boolean }) {
         disabled={disabled || !current}
         onCopy={copyCode}
       />
-    </div>
+    </Group>
   );
 }
 

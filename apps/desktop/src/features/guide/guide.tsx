@@ -111,7 +111,7 @@ export function GuideTip({
       <Popover.Target>{anchor}</Popover.Target>
       <Popover.Dropdown className={styles.guideTip} role="note">
         <Text size="sm">{t(text)}</Text>
-        <Group justify="flex-end" mt="space-4">
+        <Group justify="flex-end" mt="space4">
           <Button size="compact-xs" variant="light" onClick={dismiss}>
             {t("guide.gotIt")}
           </Button>
@@ -236,7 +236,7 @@ export function WelcomeSheet({
       size="md"
       classNames={{ body: styles.welcomeSheet }}
     >
-      <Stack gap="space-7">
+      <Stack gap="space7">
         <Text size="sm" c="muted">
           {t("common.welcomeIntro")}
         </Text>
@@ -287,7 +287,7 @@ export function WelcomeSheet({
           <span>{t("guide.connectAnAIAssistantOver")} ›</span>
         </UnstyledButton>
         {noticeNeeded && <DataNoticeLine />}
-        <Group justify="flex-end" gap="space-4">
+        <Group justify="flex-end" gap="space4">
           {/* Focus starts on the main button, not the close box, so Return
               and Space never dismiss the sheet for good by accident. */}
           <Button

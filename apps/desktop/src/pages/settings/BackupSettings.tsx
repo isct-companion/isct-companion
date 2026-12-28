@@ -533,12 +533,12 @@ function DriveCredentialSync({
         </Row>
       )}
       {showFields && !restoring && confirmPassword && !matches && (
-        <Alert color="warn" mt="space-5" role="alert">
+        <Alert color="warn" mt="space5" role="alert">
           {t("settings.backup.theTwoPasswordsDoNot")}
         </Alert>
       )}
       {showFields && (
-        <Alert color="warn" mt="space-5" role="note">
+        <Alert color="warn" mt="space5" role="note">
           {t("settings.backup.encryptedWithThisPasswordBefore")}
         </Alert>
       )}

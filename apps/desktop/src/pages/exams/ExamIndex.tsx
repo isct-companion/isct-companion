@@ -3,7 +3,7 @@ import { CalendarClock, ChevronDown, ChevronRight } from "lucide-react";
 import { QuarterSelect } from "../../features/courses/QuarterSelect";
 import { examConflictLabel } from "../../features/exams/ExamCards";
 import { useEntrance } from "../../hooks/use-entrance";
-import { Collapse, EmptyState, UnstyledButton } from "@mantine/core";
+import { Collapse, EmptyState, UnstyledButton, Stack } from "@mantine/core";
 import {
   ErrorBanner,
   FoldToggle,
@@ -422,7 +422,7 @@ export function ExamIndex({
   return (
     <Workspace>
       <nav className={styles.examPane} aria-label={t("examShare.title")}>
-        <div className={styles.examFilters}>
+        <Stack gap="space3" className={styles.examFilters}>
           <QuarterSelect
             value={shownTerm}
             terms={schedule?.allTerms.length ? schedule.allTerms : [term]}
@@ -440,7 +440,7 @@ export function ExamIndex({
             value={query}
             onChange={setQuery}
           />
-        </div>
+        </Stack>
         <div className={styles.scroll}>
           {list.error && !schedule ? (
             <ErrorBanner onRetry={list.retry}>{list.error}</ErrorBanner>

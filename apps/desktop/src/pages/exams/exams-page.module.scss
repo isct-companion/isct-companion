@@ -191,18 +191,9 @@ section + section > .examListHeading {
   }
 }
 .examPanelActions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1);
   margin: var(--space-2) 0 var(--space-5) var(--space-5);
 }
 /* Picked files as removable chips, the picker button after them. */
-.examUploadFiles {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-3);
-}
 .examUploadFile {
   display: inline-flex;
   align-items: center;
@@ -342,12 +333,6 @@ ol.examUploadFiles {
   color: var(--muted);
   font-size: calc(var(--type-note-size) * var(--text));
 }
-.examGateActions {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--space-5);
-}
 /* The header says whose service this is and opens the same page there. */
 .examPartner {
   color: var(--muted);
@@ -416,12 +401,6 @@ ol.examUploadFiles {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.examRequestActions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-4);
-  margin-top: var(--space-4);
-}
 /* Each column runs up to the window's top row (ExamList Workspace): the
    list's carries the page title, then its tabs, the list and, at its foot,
    the partner's site and the account. */
@@ -438,8 +417,6 @@ ol.examUploadFiles {
 }
 /* The quarter and the search stay put over the scrolling list. */
 .examFilters {
-  display: grid;
-  gap: var(--space-3);
   /* The class twice: over the shared filters' own margins whichever file
      loads last. */
   &.examFilters > * {

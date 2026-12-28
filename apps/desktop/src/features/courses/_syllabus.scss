@@ -1,8 +1,6 @@
 /* The syllabus under its name, with the switch between the app's layout and
    the school's page. */
 .syllabusViews {
-  display: grid;
-  gap: var(--space-6);
   min-width: 0;
   > header {
     display: flex;
@@ -67,9 +65,6 @@
   line-height: 1.65;
 }
 .syllabusKeywords {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
   > span {
     white-space: normal;
   }

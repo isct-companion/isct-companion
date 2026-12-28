@@ -9,7 +9,7 @@ import {
 import { desktopBridge } from "../../api/native";
 import { notify } from "../../stores/notifications";
 import { notifyDownload } from "../../components/DownloadNotice";
-import { Badge, Group } from "@mantine/core";
+import { Badge, Group, Stack } from "@mantine/core";
 import { ErrorBanner, IconButton } from "../../components/ui";
 import { FileView } from "../../features/reader/FileView";
 import { ReaderPane, ReaderTools } from "../../features/reader/ReaderPane";
@@ -148,7 +148,10 @@ export function ExamReader({
   );
   return (
     <ReaderPane title={title} close={close}>
-      <div className={clsx(styles.lmsDocument, styles.lmsFileDocument)}>
+      <Stack
+        gap={0}
+        className={clsx(styles.lmsDocument, styles.lmsFileDocument)}
+      >
         <FileView
           key={file.path}
           viewer={file.viewer}
@@ -169,7 +172,7 @@ export function ExamReader({
             </>
           }
         />
-      </div>
+      </Stack>
       {reporting && (
         <ReportDialog
           choices={reporting}

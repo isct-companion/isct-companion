@@ -1,4 +1,4 @@
-import { Card } from "@mantine/core";
+import { Card, Group } from "@mantine/core";
 import type { ReactNode } from "react";
 import { t, type MessageKey } from "../../i18n";
 import styles from "./tools.module.scss";
@@ -43,7 +43,9 @@ export function ToolCard({
       )}
       {note && <p className={styles.toolCardNote}>{t(note)}</p>}
       {children}
-      <div className={styles.toolCardActions}>{actions}</div>
+      <Group gap="space4" justify="flex-end" mt="auto" pt="space2">
+        {actions}
+      </Group>
     </Card>
   );
 }

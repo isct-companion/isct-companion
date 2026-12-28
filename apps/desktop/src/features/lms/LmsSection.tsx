@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { ActionIcon, Tooltip, UnstyledButton } from "@mantine/core";
+import { ActionIcon, Tooltip, UnstyledButton, Group } from "@mantine/core";
 import { Disclosure } from "../../components/ui";
 import { t } from "../../i18n";
 import { extension, fileFamily } from "../../lib/file-types";
@@ -205,7 +205,7 @@ export function LmsSection({
       data-lesson={lesson ? section.id : undefined}
       data-page={paged ? section.id : undefined}
     >
-      <div className={styles.lmsSectionHeading}>
+      <Group gap="space3" wrap="nowrap" className={styles.lmsSectionHeading}>
         <h3>
           <UnstyledButton
             className={styles.lmsSectionToggle}
@@ -237,7 +237,7 @@ export function LmsSection({
             <LmsIcon name="plus" />
           </ActionIcon>
         </Tooltip>
-      </div>
+      </Group>
       {isOpen && (
         <div id={`lms-panel-${section.id}`} className={styles.lmsSectionBody}>
           {section.summaryHtml && (

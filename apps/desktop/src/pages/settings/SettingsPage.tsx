@@ -20,7 +20,7 @@ import { performAction } from "../../api/actions";
 import { resolveCapabilities } from "../../api/capabilities";
 import { scheduleQuery } from "../../api/core-query";
 import { workspaceActions } from "../../stores/workspace";
-import { NavLink } from "@mantine/core";
+import { NavLink, Group } from "@mantine/core";
 import { SearchInput } from "../../components/ui";
 import { SettingsHeader, SettingsTitleHost } from "../../components/forms";
 import { AcademicCalendarSettings } from "./AcademicCalendarSettings";
@@ -359,7 +359,12 @@ function SettingsBody({
       </div>
       <div className={styles.settingsPaneColumn}>
         <TitleRow>
-          <div className={styles.settingsTitle} ref={setTitleHost} />
+          <Group
+            gap="space3"
+            wrap="nowrap"
+            className={styles.settingsTitle}
+            ref={setTitleHost}
+          />
         </TitleRow>
         <SettingsTitleHost.Provider value={titleHost}>
           <section

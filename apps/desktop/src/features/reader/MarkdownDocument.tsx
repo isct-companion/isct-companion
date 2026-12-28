@@ -31,7 +31,7 @@ import { $prose, replaceAll, callCommand } from "@milkdown/kit/utils";
 import "@milkdown/crepe/theme/common/style.css";
 import "@milkdown/crepe/theme/frame.css";
 import "katex/dist/katex.min.css";
-import { Tooltip, UnstyledButton } from "@mantine/core";
+import { Tooltip, UnstyledButton, Group } from "@mantine/core";
 import styles from "./reader.module.scss";
 
 export function MarkdownDocument({
@@ -200,8 +200,11 @@ export function MarkdownDocument({
     <>
       {editable && (
         <ReaderTools>
-          <div
-            className={styles.lmsMarkdownTools}
+          <Group
+            gap="space2"
+            align="stretch"
+            wrap="nowrap"
+            flex="none"
             role="toolbar"
             aria-label={t("lms.markdownTools")}
           >
@@ -225,7 +228,7 @@ export function MarkdownDocument({
                 </UnstyledButton>
               </Tooltip>
             ))}
-          </div>
+          </Group>
         </ReaderTools>
       )}
       <div className={styles.lmsMarkdownDocument} data-markdown ref={root}>

@@ -1,6 +1,6 @@
 import { t, type MessageKey } from "../../i18n";
 import type { Workspace } from "../../lib/model";
-import { Radio, TextInput, Tooltip } from "@mantine/core";
+import { Radio, TextInput, Tooltip, Group } from "@mantine/core";
 import { themePreviews } from "../../generated/design/theme-previews";
 import {
   Choice,
@@ -36,7 +36,12 @@ function ThemeSwatches({
       value={value}
       onChange={(next) => onChange(next as ThemeId)}
     >
-      <div className={styles.themeSwatches}>
+      <Group
+        gap="space5"
+        justify="flex-end"
+        wrap="nowrap"
+        className={styles.themeSwatches}
+      >
         {/* The five differ only slightly, so the chosen one is also named. */}
         <span aria-hidden>
           {t(themes.find((theme) => theme.id === value)!.title)}
@@ -60,7 +65,7 @@ function ThemeSwatches({
             />
           </Tooltip>
         ))}
-      </div>
+      </Group>
     </Radio.Group>
   );
 }

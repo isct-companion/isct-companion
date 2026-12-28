@@ -12,10 +12,10 @@ export function UpdateMessage({
   notes?: readonly string[] | null;
 }) {
   return (
-    <Stack gap="space-4">
+    <Stack gap="space4">
       <Text size="sm">{message}</Text>
       {notes && notes.length > 0 && (
-        <Stack gap="space-2">
+        <Stack gap="space2">
           <Text size="sm" fw={600}>
             {t("appUpdate.prompt.whatsNew")}
           </Text>

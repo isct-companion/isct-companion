@@ -1,4 +1,11 @@
-import { Button, Select, TextInput, Text, Alert } from "@mantine/core";
+import {
+  Button,
+  Select,
+  TextInput,
+  Text,
+  Alert,
+  SimpleGrid,
+} from "@mantine/core";
 import { useEffect, useState } from "react";
 import { useSubmissionGuard } from "../../hooks/use-submission-guard";
 import type { ExamView } from "../../generated/persistence";
@@ -271,7 +278,7 @@ export function ExamEditor({
           defaultValue={exam.date}
           description={sourceHint(exam.date !== source.date, source.date)}
         />
-        <div className={styles.examEditorTimes}>
+        <SimpleGrid cols={2} spacing="space6">
           <TextInput
             name="startTime"
             type="time"
@@ -284,7 +291,7 @@ export function ExamEditor({
             label={t("common.endTime")}
             defaultValue={exam.endTime ?? ""}
           />
-        </div>
+        </SimpleGrid>
         {(exam.startTime !== source.startTime ||
           exam.endTime !== source.endTime) && (
           <Text

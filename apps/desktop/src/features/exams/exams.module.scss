@@ -1,8 +1,3 @@
-.examCards {
-  display: grid;
-  gap: var(--space-5);
-  min-width: 0;
-}
 /* The course is the small square every list uses, at the card's corner. */
 .examCard {
   position: relative;
@@ -88,11 +83,6 @@
   .examEditorNote {
     margin-top: calc(-1 * var(--space-4));
   }
-}
-.examEditorTimes {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: var(--space-6);
 }
 .examEditorActions {
   display: flex;

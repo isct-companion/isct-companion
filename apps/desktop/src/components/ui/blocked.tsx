@@ -26,7 +26,7 @@ export const ErrorBanner = ({
     color="danger"
     icon={<CircleAlert size={16} strokeWidth={1.75} aria-hidden />}
   >
-    <Group gap="space-4" wrap="nowrap">
+    <Group gap="space4" wrap="nowrap">
       <Text flex={1} truncate title={title}>
         {children}
       </Text>

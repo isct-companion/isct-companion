@@ -3,9 +3,6 @@
   min-width: 0;
 }
 .otpSetupRow {
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
   > :first-child {
     flex: 1;
     min-width: 0;
@@ -25,19 +22,9 @@
     color: var(--ok);
   }
 }
-.otpSavedActions {
-  display: flex;
-  align-items: center;
-  gap: var(--space-5);
-  margin-left: auto;
-}
 .otpSaved > p {
   flex: 1;
   min-width: 0;
-}
-.otpPaths {
-  display: grid;
-  gap: var(--space-3);
 }
 .otpPath {
   border: 1px solid var(--line);
@@ -91,11 +78,6 @@
   width: 240px;
   height: 240px;
   background: var(--paper);
-}
-.schoolOtpCode {
-  display: flex;
-  align-items: center;
-  gap: var(--space-5);
 }
 /* The code is the copy target too, as in an authenticator. */
 .schoolOtpCodeDigits {

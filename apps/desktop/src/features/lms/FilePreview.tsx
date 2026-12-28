@@ -39,7 +39,14 @@ import {
   shareStoredFile,
   previewKind,
 } from "./files";
-import { Button, Popover, Group, UnstyledButton, Paper } from "@mantine/core";
+import {
+  Button,
+  Popover,
+  Group,
+  UnstyledButton,
+  Paper,
+  Stack,
+} from "@mantine/core";
 import { IconButton } from "../../components/ui";
 import styles from "./lms.module.scss";
 import clsx from "clsx";
@@ -147,9 +154,9 @@ export function FilePreview({
         : { href: file.url }),
     }));
     const list = (
-      <div className={styles.lmsFolderView}>
+      <Stack gap="space8" p="space10">
         <FileRows family={view.state} title={title} rows={rows} />
-      </div>
+      </Stack>
     );
     return view.state === "archive" ? (
       <div className={readerStyles.lmsAttachmentPreview}>
@@ -436,7 +443,7 @@ function FileRows({
           <small>{t("lms.countFiles", { count: rows.length })}</small>
         </div>
       </header>
-      <div className={styles.lmsFolderList}>
+      <Stack gap="space4" className={styles.lmsFolderList}>
         {rows.map((row) => {
           const body = (
             <>
@@ -467,7 +474,7 @@ function FileRows({
         {!rows.length && (
           <p className={readerStyles.lmsQuiet}>{t("lms.thisFolderIsEmpty")}</p>
         )}
-      </div>
+      </Stack>
     </>
   );
 }
@@ -526,7 +533,7 @@ export function FilePopover({
       </Popover.Target>
       <Popover.Dropdown
         className={styles.lmsFilePopover}
-        p="space-card"
+        p="spaceCard"
         role="dialog"
         aria-label={title}
       >

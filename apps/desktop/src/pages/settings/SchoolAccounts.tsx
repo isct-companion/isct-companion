@@ -238,7 +238,7 @@ function MatrixEditor({
         <b>{t("settings.schoolAccounts.matrix")}</b>
         <span>{masked ? 70 : value.filter(Boolean).length}/70</span>
         {saved && (
-          <div className={styles.matrixSaved}>
+          <Group gap={0} wrap="nowrap">
             <IconButton
               size="sm"
               label={t(saved.value === null ? "common.show" : "common.hide")}
@@ -259,7 +259,7 @@ function MatrixEditor({
               disabled={saved.busy || recognizing || disabled || cameraOpen}
               onCopy={() => void saved.copy()}
             />
-          </div>
+          </Group>
         )}
         {/* Where the saved card's eye was, so starting a new one moves nothing. */}
         {onKeepSaved && (

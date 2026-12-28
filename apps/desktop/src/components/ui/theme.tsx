@@ -43,18 +43,23 @@ export type BadgeColor = Role | "course";
 
 const type = (name: string) => `calc(var(--type-${name}-size) * var(--text))`;
 
+/** The tokens' spacing steps for `gap`, `mt`, `p` … No hyphen in a key: Mantine
+ * reads a margin's first one as a minus sign and then finds no such step. */
 const spacing = {
-  "space-1": "var(--space-1)",
-  "space-2": "var(--space-2)",
-  "space-3": "var(--space-3)",
-  "space-4": "var(--space-4)",
-  "space-5": "var(--space-5)",
-  "space-6": "var(--space-6)",
-  "space-7": "var(--space-7)",
-  "space-8": "var(--space-8)",
-  "space-9": "var(--space-9)",
-  "space-10": "var(--space-10)",
-  "space-11": "var(--space-11)",
+  space1: "var(--space-1)",
+  space2: "var(--space-2)",
+  space3: "var(--space-3)",
+  space4: "var(--space-4)",
+  space5: "var(--space-5)",
+  space6: "var(--space-6)",
+  space7: "var(--space-7)",
+  space8: "var(--space-8)",
+  space9: "var(--space-9)",
+  space10: "var(--space-10)",
+  space11: "var(--space-11)",
+  spaceCard: "var(--space-card)",
+  spaceGutter: "var(--space-gutter)",
+  spaceRowGap: "var(--space-row-gap)",
 };
 
 declare module "@mantine/core" {
@@ -141,11 +146,11 @@ export const theme = createTheme({
   },
   spacing: {
     ...spacing,
-    xs: spacing["space-5"],
-    sm: spacing["space-6"],
-    md: spacing["space-8"],
-    lg: spacing["space-9"],
-    xl: spacing["space-11"],
+    xs: spacing.space5,
+    sm: spacing.space6,
+    md: spacing.space8,
+    lg: spacing.space9,
+    xl: spacing.space11,
   },
   radius: {
     xs: "var(--radius-chip)",
@@ -365,10 +370,10 @@ export const theme = createTheme({
     },
     Paper: { defaultProps: { radius: "md" } },
     Group: {
-      defaultProps: { gap: "space-7" },
+      defaultProps: { gap: "space7" },
       classNames: { root: styles.group },
     },
-    Stack: { defaultProps: { gap: "space-7" } },
+    Stack: { defaultProps: { gap: "space7" } },
   },
 });
 

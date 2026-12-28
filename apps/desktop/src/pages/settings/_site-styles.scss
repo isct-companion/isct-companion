@@ -43,15 +43,7 @@
     transform: rotate(90deg);
   }
 }
-.siteEditorBody {
-  display: grid;
-  gap: var(--space-4);
-  padding-bottom: var(--space-6);
-}
 .siteEditorOwn {
-  display: flex;
-  align-items: center;
-  gap: var(--space-5);
   p {
     margin: 0 auto 0 0;
     color: var(--muted);

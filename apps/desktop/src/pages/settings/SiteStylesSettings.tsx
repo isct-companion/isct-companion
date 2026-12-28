@@ -7,6 +7,8 @@ import {
   Switch,
   Textarea,
   UnstyledButton,
+  Stack,
+  Group,
 } from "@mantine/core";
 import { confirmAction } from "../../components/confirm";
 import { Row, SettingsHeader, Toggle } from "../../components/forms";
@@ -131,8 +133,8 @@ function SiteStyleEditor({
   const save = (css: string, js: string) =>
     change({ name: "siteStyles", site, css, js });
   return (
-    <div className={styles.siteEditorBody}>
-      <div className={styles.siteEditorOwn}>
+    <Stack gap="space4" pb="space6">
+      <Group gap="space5" wrap="nowrap" className={styles.siteEditorOwn}>
         <p>
           {source && source.kept > 0
             ? t("settings.siteStyles.kept", { count: source.kept })
@@ -172,7 +174,7 @@ function SiteStyleEditor({
         >
           {t("common.save")}
         </Button>
-      </div>
+      </Group>
       {parts.map((part) => {
         const label = part === "css" ? "CSS" : "JavaScript";
         return (
@@ -191,6 +193,6 @@ function SiteStyleEditor({
           />
         );
       })}
-    </div>
+    </Stack>
   );
 }
