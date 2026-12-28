@@ -18,7 +18,11 @@ import type {
   ExamUploadStart,
 } from "../../generated/persistence";
 
-export type Call = (action: ExamAction) => Promise<ExamAnswer | undefined>;
+/** `quiet` keeps a failure from the toast: the caller shows it in place. */
+export type Call = (
+  action: ExamAction,
+  options?: { quiet?: boolean },
+) => Promise<ExamAnswer | undefined>;
 export type OpenUpload = (start: ExamUploadStart) => void;
 /** The choices a form offers, asked for each time one opens: Core reads
  * them from the service and keeps them for five minutes. A failure reaches
@@ -75,7 +79,7 @@ export const occasionLabel = (
 export const documentOccasion = (document: ExamDocument) =>
   occasionLabel(document, document.fileName);
 
-/** What every tab's view takes from the page. */
+/** What every list takes from the page. */
 export type ViewProps = {
   call: Call;
   open: (id: string) => void;
@@ -97,28 +101,21 @@ export function useReload(generation: number, reload: () => void) {
   }, [generation]);
 }
 
-/** What the page puts around the list column: its title row and tabs at
- * the top, the account and the partner's site at the foot. */
+/** What the page puts around the list column: its title row at the top, the
+ * account and the partner's site at the foot. */
 export const ExamChrome = createContext<{
   head: ReactNode;
   foot: ReactNode;
 } | null>(null);
 
 /** The list on the left and what it opens on the right; one layout for all
- * three tabs and for the person's own exams. Each column runs up to the window's top row: the list's with
+ * lists. Each column runs up to the window's top row: the list's with
  * the page title, the reader's with its own tools (ReaderPane). */
-export function Workspace({
-  id = "past-exams",
-  children,
-}: {
-  /** Names the columns' saved widths. */
-  id?: string;
-  children: [ReactNode, ReactNode];
-}) {
+export function Workspace({ children }: { children: [ReactNode, ReactNode] }) {
   const chrome = useContext(ExamChrome);
   return (
     <ResizableWorkspace
-      id={id}
+      id="exams"
       enabled
       firstSize={320}
       firstMin={260}

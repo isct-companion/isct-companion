@@ -210,7 +210,9 @@ export function WorkspaceApp() {
     lectures: t("common.lectures"),
     web: t("common.web"),
     tools: t("common.tools"),
-    pastExams: t("common.exams"),
+    // Named for what people would not expect to find here; the exams
+    // themselves also show on Today and in the timetable.
+    pastExams: t("examShare.title"),
     settings: t("common.settings"),
     about: t("settings.main.about"),
   };
@@ -446,7 +448,6 @@ export function WorkspaceApp() {
             examCourse={kept.pastExamCourse}
             openExam={openExam}
             openLecture={openLecture}
-            openPastExams={openPastExams}
           />,
         )}
         {keep("settings", settingsPage)}

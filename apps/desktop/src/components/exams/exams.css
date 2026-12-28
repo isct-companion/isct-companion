@@ -114,9 +114,6 @@
   justify-content: flex-end;
   gap: var(--space-4);
 }
-.myExamScope {
-  margin-bottom: var(--space-6);
-}
 .myExamDetails {
   height: 100%;
   overflow: auto;
@@ -136,8 +133,4 @@
 }
 .lectureRow.exam {
   grid-template-columns: minmax(0, 1fr);
-}
-.myExamScope > small {
-  color: var(--muted);
-  font-size: calc(var(--type-block-size) * var(--text));
 }

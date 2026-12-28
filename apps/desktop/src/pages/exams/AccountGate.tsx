@@ -1,5 +1,5 @@
 import { BookOpen, FileText } from "lucide-react";
-import { Button, EmptyState, Skeleton } from "../../components/ui";
+import { Button, EmptyState } from "../../components/ui";
 import { ExternalLink } from "../../components/ExternalLink";
 import { desktopBridge } from "../../platform/native";
 import { notify } from "../../components/notifications/notify";
@@ -16,19 +16,21 @@ export function AccountGate({
   pending,
   run,
 }: {
-  account?: ExamAccount;
+  account: ExamAccount;
   site?: ExamSitePages;
   pending?: GateAction;
   run: (action: GateAction) => void;
 }) {
-  if (!account) return <Skeleton count={4} />;
   if (account.status === "unsupported")
     return (
-      <EmptyState role="alert">{t("error.exam-share-unsupported")}</EmptyState>
+      <EmptyState compact role="alert">
+        {t("error.exam-share-unsupported")}
+      </EmptyState>
     );
   if (account.status === "needsConsent")
     return (
       <EmptyState
+        compact
         icon={FileText}
         action={
           <div className="examGateActions">
@@ -68,6 +70,7 @@ export function AccountGate({
   const connecting = pending === "connect";
   return (
     <EmptyState
+      compact
       icon={BookOpen}
       action={
         <div className="examGateActions">

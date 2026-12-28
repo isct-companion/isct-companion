@@ -15,12 +15,20 @@ import {
   required,
   shellQueries,
   todayAgendaFor,
+  typeInto,
   until,
   workspaceFixture,
   type MountedApp,
 } from "@tests/harness";
 import { paths } from "@app/app/routes";
-import type { ExamView } from "@app/generated/persistence";
+import type {
+  ExamAccount,
+  ExamAction,
+  ExamAnswer,
+  ExamCourseList,
+  ExamDocument,
+  ExamView,
+} from "@app/generated/persistence";
 import { addCivilDays, tokyoDate } from "@app/lib/civil-date";
 import type { Assignment, Course, TaskView, Workspace } from "@app/lib/model";
 
@@ -602,32 +610,116 @@ describe("the lecture desk", () => {
 });
 
 describe("exams", () => {
-  it("opens an exam beside past exams, and leads on to its course and back", async () => {
-    const schedule = {
-      date: "2026-11-30",
-      startTime: "10:45",
-      endTime: "12:25",
-      room: "",
-    };
-    const exam: ExamView = {
-      ...schedule,
-      id: "e1",
-      key: "e1",
-      kind: "exam",
-      origin: "session",
-      term: TERM,
-      courseId: "later",
-      autoLinked: false,
-      code: "LATER",
-      title: "Final of later",
-      periods: [3, 4],
-      roomLabel: "",
-      color: "#556b8d",
-      status: "scheduled",
-      source: schedule,
-      edited: false,
-    };
-    const mounted = await mountApp(
+  const schedule = {
+    date: "2026-11-30",
+    startTime: "10:45",
+    endTime: "12:25",
+    room: "",
+  };
+  const exam: ExamView = {
+    ...schedule,
+    id: "e1",
+    key: "e1",
+    kind: "exam",
+    origin: "session",
+    term: TERM,
+    courseId: "later",
+    autoLinked: false,
+    code: "LATER",
+    title: "Final of later",
+    periods: [3, 4],
+    roomLabel: "",
+    color: "#556b8d",
+    status: "scheduled",
+    source: schedule,
+    edited: false,
+  };
+  const examCourses: ExamCourseList = {
+    courses: ["later", "friday"].map((id) => ({
+      courseId: id,
+      title: `Course ${id}`,
+      instructor: "",
+      subjectCodes: [id.toUpperCase()],
+      hasExam: id === "later",
+    })),
+  };
+  /** One sitting of the course's subject, whose question opens as a file no
+   * viewer shows. */
+  const paperOf = (code: string): ExamDocument => ({
+    id: `paper-${code}`,
+    subjects: [{ code, name: code }],
+    teachers: [],
+    allTeachers: true,
+    academicYear: 2025,
+    occasion: "final",
+    occasionText: "",
+    occasionNumber: 0,
+    variant: "",
+    role: "question",
+    roleText: "",
+    number: null,
+    note: null,
+    fileName: "paper.bin",
+    fileType: "application/octet-stream",
+  });
+  const examShare = (
+    status: ExamAccount["status"],
+    action: ExamAction,
+  ): ExamAnswer | undefined => {
+    switch (action.kind) {
+      case "account":
+        return {
+          kind: "account",
+          value: {
+            status,
+            email: null,
+            upload: { phase: "idle", sent: 0, total: 0, cancellable: false },
+          },
+        };
+      case "courseSubject": {
+        const code = action.courseId.toUpperCase();
+        const document = paperOf(code);
+        return {
+          kind: "subject",
+          value: {
+            subject: { code, name: code },
+            rows: [],
+            classId: null,
+            webUrl: `https://example.invalid/${code}`,
+            sets: [
+              {
+                ...document,
+                mine: true,
+                showTeachers: false,
+                documents: [document],
+              },
+            ],
+          },
+        };
+      }
+      case "open":
+        return {
+          kind: "document",
+          value: {
+            document: paperOf("LATER"),
+            path: "C:/papers/paper.bin",
+            downloaded: false,
+            saved: false,
+            offline: false,
+            webUrl: "https://example.invalid/paper",
+            viewer: "external",
+            exportName: "paper.bin",
+          },
+        };
+      default:
+        return undefined;
+    }
+  };
+  const mountExams = async (
+    status: ExamAccount["status"],
+    route: string,
+  ): Promise<MountedApp> => {
+    app = await mountApp(
       {
         workspace: lectureWorkspace(),
         queries: {
@@ -637,14 +729,23 @@ describe("exams", () => {
             exams: [exam],
             examGroups: { upcomingKeys: ["e1"], classKeys: [], endedKeys: [] },
           }),
+          examCourses,
           taskView: lectureTasks(),
         },
-        handle: nativeNoise,
+        handle: (command, args) =>
+          command === "exam_share"
+            ? examShare(status, args.action as ExamAction)
+            : nativeNoise(command),
       },
-      { route: paths.exam("e1", TERM) },
+      { route },
     );
-    app = mounted;
-    const { host } = mounted;
+    return app;
+  };
+  const page = (host: ParentNode) =>
+    host.querySelector<HTMLElement>(".pastExams[data-active]")!;
+
+  it("lists an exam's past papers under it, reads one beside the list, and leads on to its course and back", async () => {
+    const { host } = await mountExams("connected", paths.exam("e1", TERM));
     const details = await required(
       () =>
         [...host.querySelectorAll<HTMLElement>(".myExamDetails")].find((pane) =>
@@ -652,12 +753,25 @@ describe("exams", () => {
         ),
       "the exam the address names",
     );
-    expect(host.querySelector(".rail .active")?.textContent).toBe("Exams");
-    const shownView = () =>
-      [...host.querySelectorAll<HTMLElement>(".pastExams")].find(
-        (view) => view.dataset.active !== undefined,
-      )!;
-    expect(shownView().contains(details)).toBe(true);
+    expect(host.querySelector(".rail .active")?.textContent).toBe("Past exams");
+    // Its papers stand under it with their number, already open.
+    const toggle = await required(
+      () => page(host).querySelector<HTMLElement>(".examPapersToggle span"),
+      "the number of past papers",
+    );
+    expect(toggle.textContent).toBe("1");
+
+    // A paper takes the exam's place; an edit in progress outlives it.
+    const room = details.querySelector<HTMLInputElement>('[name="room"]')!;
+    await typeInto(room, "M-101");
+    await click(buttonByText(page(host), "Questions"));
+    await until(() =>
+      expect(page(host).querySelector(".lmsViewer")).not.toBeNull(),
+    );
+    expect(details.hidden).toBe(true);
+    await click(page(host).querySelector(".lmsViewerClose"));
+    expect(details.hidden).toBe(false);
+    expect(room.value).toBe("M-101");
 
     await click(buttonByText(details, "Lectures"));
     await until(() =>
@@ -670,10 +784,47 @@ describe("exams", () => {
         (button) => button.textContent,
       ),
     ).toEqual(["Lectures", "Assignments"]);
-    // Back on Exams the same exam is still open; the switch shows past exams.
-    await click(buttonByText(host.querySelector(".rail")!, "Exams"));
-    await until(() => expect(shownView().contains(details)).toBe(true));
-    await click(buttonByText(shownView(), "Past exams"));
-    await until(() => expect(shownView().contains(details)).toBe(false));
+    // Back on Past exams the same exam is still open.
+    await click(buttonByText(host.querySelector(".rail")!, "Past exams"));
+    await until(() => expect(page(host).contains(details)).toBe(true));
+
+    // The lists that are not about one exam are a step away, and back.
+    await click(buttonByText(page(host), "My library"));
+    expect(page(host).querySelector("h1")?.textContent).toBe("My library");
+    await click(buttonByText(page(host), "Past exams"));
+    expect(page(host).querySelector("h1")?.textContent).toBe("Past exams");
+  }, 20_000);
+
+  it("opens a course with no exam at its past papers", async () => {
+    const { host } = await mountExams("connected", paths.pastExams("friday"));
+    const panel = await required(
+      () =>
+        page(host)?.querySelector<HTMLElement>('.examPanel[data-state="open"]'),
+      "the course's papers",
+    );
+    expect(panel.textContent).toContain("Course friday");
+    await until(() => expect(panel.textContent).toContain("2025"));
+    // No other exam poses as this course's.
+    expect(page(host).querySelector(".lectureRow.selected")).toBeNull();
+  }, 20_000);
+
+  it("shows the exams without an account, with the way to connect below", async () => {
+    const { host, core } = await mountExams("disconnected", paths.pastExams());
+    await until(() =>
+      expect(page(host)?.querySelector(".examFooter")?.textContent).toContain(
+        "Connect ScienceTokyoExam",
+      ),
+    );
+    // The next exam shows by itself; nothing is asked of the service.
+    expect(
+      page(host).querySelector(".lectureRow.selected")?.textContent,
+    ).toContain("Final of later");
+    expect(page(host).querySelector(".examPapersToggle")).toBeNull();
+    expect(
+      core
+        .commands("exam_share")
+        .map(({ args }) => (args?.action as ExamAction).kind)
+        .filter((kind) => kind !== "account" && kind !== "site"),
+    ).toEqual([]);
   }, 20_000);
 });

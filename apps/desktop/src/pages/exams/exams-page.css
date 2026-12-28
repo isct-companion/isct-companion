@@ -1,5 +1,5 @@
-/* Past exams: one window-fitted page, a list on the left and the subject or
-   reader on the right; only the inner `.scroll` areas scroll. */
+/* Exams: one window-fitted page, a list on the left and the exam or its
+   paper on the right; only the inner `.scroll` areas scroll. */
 /* The shown page fits the window (App gives no main class for it). */
 .workspaceMain:has(.pastExams[data-active]) {
   height: 100dvh;
@@ -117,10 +117,6 @@ section + section > .examListHeading {
 
 /* Each subject is an expansion panel; its sittings sit inside, indented,
    each a row with a file icon and a button per document. */
-.examPanels {
-  display: grid;
-  gap: var(--space-1);
-}
 .examPanel h3 {
   margin: 0;
 }
@@ -528,33 +524,60 @@ ol.examUploadFiles {
   flex: 1;
   height: auto;
 }
-/* My exams or past exams, over the list; what a view adds goes under it. */
-.examViews {
-  align-self: stretch;
-  display: flex;
-  margin: var(--space-3) var(--space-5) 0;
+/* The quarter and the search stay put over the scrolling list. */
+.examFilters {
+  display: grid;
+  gap: var(--space-3);
 }
-.examViews > .uiSegment {
-  flex: 1;
+.examFilters > * {
+  margin: 0;
 }
-/* The person's exams: Lectures' list, on this column's margins. */
-.examColumn > .lectureList {
-  flex: 1;
-}
-.examColumn > .lectureList > * {
-  margin-inline: var(--space-5);
-}
-/* The past exams' own lists, a level under that switch: no track, and the
-   chosen one filled instead of raised. */
-.examTabs {
+/* Back from a list the foot led to. */
+.examBack {
   align-self: flex-start;
   margin: var(--space-3) var(--space-5) 0;
-  padding: 0;
-  background: none;
 }
-.examTabs > .uiSegment[data-state="on"] {
-  background: var(--surface-3);
-  box-shadow: none;
+/* An exam's past papers fold out under its row: how many there are, on the
+   row's last line and above the button that fills the row. */
+.examPapersToggle {
+  position: relative;
+  z-index: 1;
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font-size: calc(var(--type-block-size) * var(--text));
+  font-variant-numeric: tabular-nums;
+  cursor: default;
+}
+.examPapersToggle[data-empty] {
+  color: var(--muted);
+}
+.examPapersToggle:hover {
+  text-decoration: underline;
+}
+.examPapersToggle > svg {
+  transition: transform var(--motion-duration-fast)
+    var(--motion-easing-standard);
+}
+.examPapersToggle[data-state="open"] > svg {
+  transform: rotate(90deg);
+}
+.examFolds:not([data-unfolding]) .uiFoldContent[data-state="open"] {
+  animation: none;
+}
+.examPlaces {
+  flex-basis: 100%;
+  display: flex;
+  gap: var(--space-2);
+}
+.examFooter > .uiEmpty {
+  flex-basis: 100%;
 }
 .examFooter {
   display: flex;
@@ -576,11 +599,4 @@ ol.examUploadFiles {
 }
 .examReaderColumn > .examDetail:not(:has(.lmsViewer)) {
   padding-top: var(--titlebar);
-}
-/* A course with an exam whose subject has no past exams: folded and quiet. */
-.examPanel[data-empty] .examPanelTrigger strong {
-  color: var(--muted);
-}
-.examWithout {
-  margin: var(--space-3) var(--space-2) 0;
 }

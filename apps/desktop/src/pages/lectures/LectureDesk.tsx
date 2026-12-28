@@ -1,3 +1,4 @@
+import { useEntrance } from "../../components/use-entrance";
 import { dayShort } from "../../components/timetable/timetable";
 import { TitleRow, TitlebarNav } from "../../components/TitleRow";
 import { BookOpen, ListChecks } from "lucide-react";
@@ -50,21 +51,6 @@ function meetingLabel(
         ? "common.tomorrow"
         : dayShort[civilWeekday(meeting.date) - 1];
   return `${t(day)} ${meeting.startTime.replace(/^0/, "")}`;
-}
-
-/**
- * Applies each entrance once. Revealing the retained Activity re-runs effects,
- * which must resume the page as it was rather than replay the entrance.
- */
-function useEntrance(request: number | undefined, apply: () => void) {
-  const applied = useRef<number | undefined>(undefined);
-  useEffect(() => {
-    if (request === undefined || applied.current === request) return;
-    applied.current = request;
-    apply();
-    // Only a new request applies; the callback reads that render's props.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [request]);
 }
 
 function LectureDeskBody({
