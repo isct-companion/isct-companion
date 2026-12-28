@@ -453,6 +453,8 @@ pub struct MyReviews {
     pub reviews: Vec<MyReview>,
     /// Suspended until this day.
     pub suspended_until: Option<String>,
+    /// What someone suspended by mistake passes on to the developers.
+    pub suspension_code: Option<String>,
     /// A moderator's warning, as a reason code.
     pub warning: Option<String>,
     /// The server could not be reached; what is shown is this device's.
@@ -578,6 +580,8 @@ pub enum ReviewAnswer {
         term: Option<String>,
         courses: Vec<TakenCourse>,
         quick: Vec<String>,
+        /// The list opens without an identity; writing needs one.
+        needs_identity: bool,
     },
     Form {
         form: ReviewForm,

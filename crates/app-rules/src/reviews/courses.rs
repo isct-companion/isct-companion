@@ -25,15 +25,17 @@ pub struct CourseSubject {
     pub term: String,
 }
 
-/// Japanese teacher names as the catalog prints them.
+/// Japanese teacher names as the catalog prints them, each once: it lists some
+/// twice for one class.
 fn teachers(course: &Course) -> Vec<String> {
     let names = course.names.as_ref();
+    let mut seen = BTreeSet::new();
     names
         .and_then(|names| names.instructor.ja.as_deref())
         .unwrap_or(&course.instructor)
         .split(" / ")
         .map(str::trim)
-        .filter(|name| !name.is_empty() && *name != "各教員")
+        .filter(|name| !name.is_empty() && *name != "各教員" && seen.insert(*name))
         .map(str::to_owned)
         .collect()
 }

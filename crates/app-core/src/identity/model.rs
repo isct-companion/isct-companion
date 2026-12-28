@@ -37,18 +37,16 @@ pub enum IdentityAction {
     /// certificate.
     Enrol,
     /// Neither a device nor the LMS has the identity any more: a new pen, once
-    /// a year. The old one's reviews stay, and their author can no longer
+    /// per account. The old one's reviews stay, and their author can no longer
     /// change them.
     Replace,
     /// End the sign-in open in the browser; the action that waits for it
     /// answers `cancelled`.
     CancelSignIn,
-    /// Delete the identity: its reviews too unless `keep_reviews`, then the
-    /// account's row at the identity service, then the
-    /// LMS copy and this device's.
-    Delete {
-        keep_reviews: bool,
-    },
+    /// Delete the identity for good. Its public reviews stay without an author,
+    /// one with a change still waiting goes, and the account gets no other
+    /// identity.
+    Delete,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -62,11 +60,9 @@ pub enum IdentityAnswer {
     Status {
         status: IdentityStatus,
     },
-    /// The account's row goes in the night of `from` (YYYY-MM-DD), once its
-    /// last claim is a year old. Empty when it had none. `copy_left`: the LMS
-    /// could not be reached, so the person deletes the file there themselves.
+    /// `copy_left`: the LMS could not be reached, so the person deletes the
+    /// file there themselves.
     Deleted {
-        from: String,
         copy_left: bool,
     },
 }

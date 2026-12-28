@@ -14,6 +14,7 @@ pub use error::ReviewError;
 
 use crate::identity::{
     http::{Failure, ServiceClient},
+    keys::SigningKey,
     Held, IdentityError, IdentityService,
 };
 use crate::read_models::finder::FinderCache;
@@ -28,7 +29,7 @@ use app_rules::{
 };
 use chrono::NaiveDate;
 use duty::{file_day, Due};
-use outbox::{Outbox, Waiting};
+use outbox::{Outbox, Sending, Waiting};
 use reqwest::Method;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -48,14 +49,14 @@ fn today() -> String {
     japan_today(app_infra::clock::now()).to_string()
 }
 
-fn subjects_of(drafts: &[ReviewDraft]) -> Vec<String> {
-    drafts.iter().map(|draft| draft.subject.clone()).collect()
+fn subjects_of<'a>(drafts: impl IntoIterator<Item = &'a ReviewDraft>) -> Vec<String> {
+    let subjects = drafts.into_iter().map(|draft| draft.subject.clone());
+    subjects.collect()
 }
 
 struct Pass {
     day: String,
     pass: String,
-    limit: u32,
 }
 
 #[derive(Default)]
@@ -71,6 +72,8 @@ struct State {
     /// Texts read on `texts_day`, by subject.
     texts: BTreeMap<String, Vec<ReviewText>>,
     texts_day: String,
+    /// What the service still allows on `texts_day`.
+    reads_left: Option<u32>,
     /// The service's last answer about this pen's reviews.
     mine: Option<Vec<RemoteReview>>,
 }
@@ -97,6 +100,8 @@ pub struct CourseReviews {
 #[serde(rename_all = "camelCase")]
 struct RemoteMine {
     suspended_until: Option<String>,
+    /// Names the pen to a moderator who lifts the suspension.
+    suspension_code: Option<String>,
     warning: Option<String>,
     reviews: Vec<RemoteReview>,
     /// Drafts of this request the service did not take.
@@ -129,8 +134,8 @@ pub struct Anonymous {
 
 impl Anonymous {
     /// A full reset of this device.
-    pub(crate) fn forget_on_device(&self) -> Result<(), ReviewError> {
-        self.identity.forget_on_device()?;
+    pub(crate) async fn forget_on_device(&self) -> Result<(), ReviewError> {
+        self.identity.forget_on_device().await?;
         self.reviews.forget_on_device()
     }
 }
@@ -191,6 +196,7 @@ impl CourseReviews {
                     term: taken_term(&workspace, &courses),
                     courses,
                     quick: overall(),
+                    needs_identity: self.identity.held().is_err(),
                 })
             }
             ReviewAction::Form { subject, course_id } => {
@@ -199,14 +205,14 @@ impl CourseReviews {
             }
             ReviewAction::Check { draft } => Ok(ReviewAnswer::Check { check: check(draft) }),
             ReviewAction::Submit { drafts, accept_terms } => {
-                self.submit(drafts, accept_terms).await?;
+                self.submit(drafts, accept_terms, false).await?;
                 Ok(ReviewAnswer::Done)
             }
             ReviewAction::SubmitQuick { mut drafts } => {
                 let subjects = subjects_of(&drafts);
                 let reviewed = self.reviewed_subjects();
                 drafts.retain(|draft| !reviewed.contains(&draft.subject));
-                self.submit(drafts, false).await?;
+                self.submit(drafts, false, true).await?;
                 // One refused before waits in the outbox and was not sent.
                 self.none_refused(&subjects)?;
                 Ok(ReviewAnswer::Done)
@@ -225,7 +231,7 @@ impl CourseReviews {
                 let mut draft = self.own_draft(&subject)?.ok_or(ReviewError::NotFound)?;
                 draft.ai_dropped.push(tag);
                 // Its text is the one the terms were accepted for.
-                self.submit(vec![draft], true).await?;
+                self.submit(vec![draft], true, false).await?;
                 Ok(ReviewAnswer::Done)
             }
             ReviewAction::Mine => {
@@ -421,6 +427,8 @@ impl CourseReviews {
             }
             state.file = Some(Arc::new(file));
             state.etag = etag;
+            // The file names texts published with it.
+            state.texts.clear();
         }
         state.checked = Some(day);
         Ok(())
@@ -555,7 +563,6 @@ impl CourseReviews {
         struct Issued {
             pass: String,
             day: String,
-            limit: u32,
         }
         let issued: Issued = self
             .client
@@ -564,7 +571,6 @@ impl CourseReviews {
         self.state.guard().pass = Some(Pass {
             day: issued.day,
             pass: issued.pass.clone(),
-            limit: issued.limit,
         });
         Ok(issued.pass)
     }
@@ -575,6 +581,7 @@ impl CourseReviews {
             let mut state = self.state.guard();
             if state.texts_day != day {
                 state.texts.clear();
+                state.reads_left = None;
                 state.texts_day.clone_from(&day);
             }
             state.texts.get(subject).cloned()
@@ -582,26 +589,26 @@ impl CourseReviews {
         let texts = match read {
             Some(texts) => texts,
             None => {
-                let texts = self.fetch_texts(subject).await?;
+                let (texts, left) = self.fetch_texts(subject).await?;
                 let mut state = self.state.guard();
+                state.reads_left = Some(left);
                 state.texts.insert(subject.to_owned(), texts.clone());
                 texts
             }
         };
-        let state = self.state.guard();
-        let pass = state.pass.as_ref().filter(|pass| pass.day == day);
+        let reads_left = self.state.guard().reads_left;
         Ok(ReviewTexts {
             texts,
-            reads_left: pass
-                .map(|pass| pass.limit.saturating_sub(state.texts.len() as u32))
-                .filter(|left| *left <= FEW_READS),
+            reads_left: reads_left.filter(|left| *left <= FEW_READS),
         })
     }
 
-    async fn fetch_texts(&self, subject: &str) -> Result<Vec<ReviewText>, ReviewError> {
+    async fn fetch_texts(&self, subject: &str) -> Result<(Vec<ReviewText>, u32), ReviewError> {
         #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
         struct Answer {
             texts: Vec<ReviewText>,
+            reads_left: u32,
         }
         let path = format!("/v1/texts/{subject}");
         let answer: Answer = self
@@ -616,7 +623,8 @@ impl CourseReviews {
             .await?;
         let hidden = self.hidden();
         let texts = answer.texts.into_iter();
-        Ok(texts.filter(|text| !hidden.contains(&text.id)).collect())
+        let texts = texts.filter(|text| !hidden.contains(&text.id)).collect();
+        Ok((texts, answer.reads_left))
     }
 
     async fn report(&self, id: &str, reason: ReportReason) -> Result<(), ReviewError> {
@@ -646,7 +654,14 @@ impl CourseReviews {
         outbox.save(&self.folder, &key)
     }
 
-    async fn submit(&self, drafts: Vec<ReviewDraft>, accept: bool) -> Result<(), ReviewError> {
+    /// `only_new`: a draft gives way to a review of its subject that the service
+    /// has by the time it arrives.
+    async fn submit(
+        &self,
+        drafts: Vec<ReviewDraft>,
+        accept: bool,
+        only_new: bool,
+    ) -> Result<(), ReviewError> {
         let drafts = drafts
             .into_iter()
             .map(settle)
@@ -659,7 +674,7 @@ impl CourseReviews {
         self.change_outbox(|outbox| {
             outbox.terms_accepted = accepted;
             for draft in drafts {
-                outbox.put(draft);
+                outbox.put(draft, only_new);
             }
         })?;
         self.send_or_wait().await?;
@@ -697,17 +712,7 @@ impl CourseReviews {
         let pen = self.registered().await?.secret.pen()?;
         let outbox = self.load_outbox()?;
         for subject in &outbox.deletes {
-            let body = json!({ "subject": subject });
-            let answer = self
-                .client
-                .signed(&pen, Method::POST, "/v1/reviews/delete", Some(&body))
-                .await;
-            match answer {
-                Ok(mine) => self.remember(mine),
-                // Never sent, so nothing to take back.
-                Err(Failure::Refused { code, .. }) if code == "not-found" => {}
-                Err(failure) => return Err(failure.into()),
-            }
+            self.send_delete(&pen, subject).await?;
             self.change_outbox(|outbox| outbox.deletes.retain(|waiting| waiting != subject))?;
         }
         let sent = outbox.sendable();
@@ -740,18 +745,33 @@ impl CourseReviews {
         Ok(())
     }
 
+    async fn send_delete(&self, pen: &SigningKey, subject: &str) -> Result<(), IdentityError> {
+        let body = json!({ "subject": subject });
+        let answer = self
+            .client
+            .signed(pen, Method::POST, "/v1/reviews/delete", Some(&body))
+            .await;
+        match answer {
+            Ok(mine) => self.remember(mine),
+            // Never sent, so nothing to take back.
+            Err(Failure::Refused { code, .. }) if code == "not-found" => {}
+            Err(failure) => return Err(failure.into()),
+        }
+        Ok(())
+    }
+
     /// Takes what was sent out of the outbox, or notes why it was refused. A
     /// draft its author changed meanwhile still waits.
     fn settle_sent(
         &self,
-        sent: &[ReviewDraft],
+        sent: &[Sending],
         refused: impl Fn(&str) -> Option<app_rules::error::ErrorCode>,
     ) -> Result<(), ReviewError> {
         self.change_outbox(|outbox| {
             let drafts = std::mem::take(&mut outbox.drafts).into_iter();
             outbox.drafts = drafts
                 .filter_map(|item| {
-                    if !sent.contains(&item.draft) {
+                    if !sent.iter().any(|sent| sent.draft == item.draft) {
                         return Some(item);
                     }
                     let refused = refused(&item.draft.subject)?;
@@ -795,10 +815,11 @@ impl CourseReviews {
             app_infra::diagnostics::report("course-reviews", &error);
         }
         let remote = self.fetch_mine().await;
-        let (mut suspended_until, mut warning) = (None, None);
+        let (mut suspended_until, mut suspension_code, mut warning) = (None, None, None);
         let offline = match remote {
             Ok(mut mine) => {
                 suspended_until = mine.suspended_until.take();
+                suspension_code = mine.suspension_code.take();
                 warning = mine.warning.take();
                 self.remember(mine);
                 false
@@ -809,6 +830,7 @@ impl CourseReviews {
                     needs_identity: true,
                     reviews: Vec::new(),
                     suspended_until,
+                    suspension_code,
                     warning,
                     offline: false,
                 })
@@ -857,6 +879,7 @@ impl CourseReviews {
             needs_identity: false,
             reviews,
             suspended_until,
+            suspension_code,
             warning,
             offline,
         })
@@ -901,24 +924,23 @@ impl CourseReviews {
         })
     }
 
-    /// Sends the deletions that wait, before the pen that signs them goes.
-    /// Whatever else fails, the drafts, goes with it.
-    pub(crate) async fn finish_deletes(&self) -> Result<(), IdentityError> {
-        let waiting = || match self.load_outbox() {
-            Ok(outbox) => Ok(!outbox.deletes.is_empty()),
-            Err(_) => Err(IdentityError::Storage),
-        };
-        if !waiting()? {
+    /// Before the identity goes for good, deletes every review with a deletion
+    /// or a change that never left this device: the version its author moved on
+    /// from would stay public. The outbox keeps its drafts in case the identity
+    /// stays after all.
+    pub(crate) async fn take_back_unsent(&self) -> Result<(), IdentityError> {
+        let _one = self.sending.lock().await;
+        let outbox = self.load_outbox().map_err(|_| IdentityError::Storage)?;
+        let drafts = subjects_of(outbox.drafts.iter().map(|item| &item.draft));
+        let subjects: BTreeSet<String> = outbox.deletes.into_iter().chain(drafts).collect();
+        if subjects.is_empty() {
             return Ok(());
         }
-        let sent = self.send().await;
-        if !waiting()? {
-            return Ok(());
+        let pen = self.identity.registered().await?.secret.pen()?;
+        for subject in subjects {
+            self.send_delete(&pen, &subject).await?;
         }
-        Err(match sent {
-            Err(ReviewError::Identity(error)) => error,
-            _ => IdentityError::Response,
-        })
+        Ok(())
     }
 
     /// The device has another identity now, or none.

@@ -17,6 +17,7 @@ mod stored;
 pub use model::*;
 pub(crate) use stored::COPY_NAME;
 
+use crate::saved_secrets::OwnerCheckError;
 use app_infra::{
     lock::Guarded,
     oauth::{
@@ -26,7 +27,7 @@ use app_infra::{
     },
     vault::SecretVault,
 };
-use app_rules::error::{Coded, ErrorCode};
+use app_rules::error::{named, Coded, ErrorCode};
 use app_school::moodle::{submission::TransportError, PrivateFile};
 use blind_rsa_signatures::PublicKeySha384PSSRandomized;
 use http::ServiceClient;
@@ -35,6 +36,7 @@ use reqwest::Method;
 use serde::Deserialize;
 use serde_json::json;
 use std::{
+    collections::HashMap,
     sync::{Arc, Mutex as StdMutex},
     time::{Duration, Instant},
 };
@@ -62,8 +64,11 @@ pub enum IdentityError {
     NotSchool,
     #[error("This school account already has an identity")]
     Enrolled,
-    #[error("This school account replaced its identity less than a year ago")]
-    ReplacedRecently,
+    /// `code` names the account's row to the developers.
+    #[error("This school account has replaced its identity before")]
+    ReplacedBefore { code: String },
+    #[error("This school account deleted its identity for good")]
+    AccountClosed { code: String },
     #[error("This school account has no identity")]
     NotEnrolled,
     #[error("This identity was deleted")]
@@ -76,6 +81,8 @@ pub enum IdentityError {
     Certificate,
     #[error("The device clock is off by more than five minutes")]
     Clock,
+    #[error(transparent)]
+    OwnerCheck(#[from] OwnerCheckError),
 }
 
 impl Coded for IdentityError {
@@ -89,7 +96,8 @@ impl Coded for IdentityError {
             Self::SignIn => ErrorCode::IdentitySignIn,
             Self::NotSchool => ErrorCode::IdentityNotSchool,
             Self::Enrolled => ErrorCode::IdentityEnrolled,
-            Self::ReplacedRecently => ErrorCode::IdentityReplacedRecently,
+            Self::ReplacedBefore { .. } => ErrorCode::IdentityReplacedBefore,
+            Self::AccountClosed { .. } => ErrorCode::IdentityAccountClosed,
             Self::NotEnrolled | Self::NotRegistered | Self::Closed => {
                 ErrorCode::IdentityNotEnrolled
             }
@@ -97,6 +105,16 @@ impl Coded for IdentityError {
             Self::Lms(error) => error.code(),
             Self::Certificate => ErrorCode::IdentityCertificate,
             Self::Clock => ErrorCode::IdentityClock,
+            Self::OwnerCheck(error) => error.code(),
+        }
+    }
+
+    fn params(&self) -> HashMap<String, String> {
+        match self {
+            Self::ReplacedBefore { code } | Self::AccountClosed { code } => {
+                named([("code", code.clone())])
+            }
+            _ => HashMap::new(),
         }
     }
 }
@@ -212,9 +230,9 @@ impl IdentityService {
             IdentityAction::Enrol => self.sign_up(Purpose::Enrol, &cancel).await?,
             IdentityAction::Replace => self.sign_up(Purpose::Replace, &cancel).await?,
             IdentityAction::CancelSignIn => self.open.cancel(),
-            IdentityAction::Delete { keep_reviews } => {
+            IdentityAction::Delete => {
                 let _gate = self.gate.lock().await;
-                return self.delete(keep_reviews).await;
+                return self.delete().await;
             }
         }
         Ok(IdentityAnswer::Status { status: self.status()? })
@@ -360,7 +378,7 @@ impl IdentityService {
         match self.certificate_of(&identity.secret).await {
             Ok(_) => {}
             // Also where a deletion on this device got no further.
-            Err(IdentityError::Closed) => return self.leave(&identity.secret).await.map(|_| ()),
+            Err(IdentityError::Closed) => return self.leave(&identity.secret).await.map(drop),
             Err(error) => return Err(error),
         }
         let found = self.copy.read().await?;
@@ -543,58 +561,51 @@ impl IdentityService {
             .await?)
     }
 
-    /// Reviews first, while the pen still signs, then the rest (`leave`). A
-    /// failure leaves what follows undone, so the person can try again, and the
-    /// next look at the LMS copy finishes it. The LMS failing holds nothing up,
-    /// since a closed pen is of no use to anyone.
-    async fn delete(&self, keep_reviews: bool) -> Result<IdentityAnswer, IdentityError> {
-        let secret = self.load()?.ok_or(IdentityError::NotEnrolled)?.secret;
-        let met = match self.held() {
-            // A pen the service never met could still come to it from another
-            // device, so it is registered to be closed.
-            Ok(identity) => self.register(&identity).await,
-            // Its sign-in never finished here, but may have on another device.
-            Err(_) => self.certificate_of(&secret).await.map(|_| ()),
-        };
-        match met {
-            Ok(()) | Err(IdentityError::Closed) => {
-                // Said again on a later try, whose choice then counts.
-                let body = json!({ "keepReviews": keep_reviews });
-                self.reviews
-                    .signed::<serde_json::Value>(
-                        &secret.pen()?,
-                        Method::POST,
-                        "/v1/close",
-                        Some(&body),
-                    )
-                    .await?;
-            }
-            Err(IdentityError::NotRegistered) => {}
+    /// The pen first, then the rest (`leave`). A failure leaves what follows
+    /// undone, so the person can try again, and the next look at the LMS copy
+    /// finishes it.
+    async fn delete(&self) -> Result<IdentityAnswer, IdentityError> {
+        let identity = self.held()?;
+        // A pen the service never met could still come to it from another
+        // device, so it is registered to be closed.
+        match self.register(&identity).await {
+            Ok(()) | Err(IdentityError::Closed) => {}
             Err(error) => return Err(error),
         }
-        self.leave(&secret).await
+        self.reviews
+            .signed::<serde_json::Value>(
+                &identity.secret.pen()?,
+                Method::POST,
+                "/v1/close",
+                Some(&json!({})),
+            )
+            .await?;
+        let copy_left = self.leave(&identity.secret).await?;
+        Ok(IdentityAnswer::Deleted { copy_left })
     }
 
     /// What is left to do for a closed pen: the account's row, then the copy at
-    /// the LMS and this device's. The secret goes last, since only it can ask
-    /// for the row to go.
-    async fn leave(&self, secret: &IdentitySecret) -> Result<IdentityAnswer, IdentityError> {
-        #[derive(Deserialize)]
-        struct Left {
-            from: String,
-        }
+    /// the LMS and this device's. The secret goes last, since only it can close
+    /// the row. The LMS failing holds nothing up, since a closed pen is of no
+    /// use to anyone; answers whether the copy is still there.
+    async fn leave(&self, secret: &IdentitySecret) -> Result<bool, IdentityError> {
         let left = self
             .identity
-            .signed::<Left>(&secret.manager()?, Method::POST, "/v1/leave", Some(&json!({})))
+            .signed::<serde_json::Value>(
+                &secret.manager()?,
+                Method::POST,
+                "/v1/leave",
+                Some(&json!({})),
+            )
             .await;
-        let from = match left.map_err(IdentityError::from) {
-            Ok(left) => left.from,
-            Err(IdentityError::NotEnrolled) => String::new(),
+        match left.map_err(IdentityError::from) {
+            // The account has another pen since: that one stays.
+            Ok(_) | Err(IdentityError::NotEnrolled) => {}
             Err(error) => return Err(error),
-        };
+        }
         let copy_left = self.delete_copy(secret).await.is_err();
         stored::erase(self.vault.as_ref())?;
-        Ok(IdentityAnswer::Deleted { from, copy_left })
+        Ok(copy_left)
     }
 
     async fn delete_copy(&self, secret: &IdentitySecret) -> Result<(), IdentityError> {
@@ -605,8 +616,10 @@ impl IdentityService {
         }
     }
 
-    /// A full reset of this device (`reset.rs`); the LMS copy stays.
-    pub(crate) fn forget_on_device(&self) -> Result<(), IdentityError> {
+    /// A full reset of this device (`reset.rs`); the LMS copy stays. A look
+    /// under way ends first, or it would save the identity again.
+    pub(crate) async fn forget_on_device(&self) -> Result<(), IdentityError> {
+        let _gate = self.gate.lock().await;
         *self.looked.guard() = None;
         stored::erase(self.vault.as_ref())
     }

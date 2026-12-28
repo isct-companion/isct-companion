@@ -245,7 +245,7 @@ struct ReviewFormScreen: View {
     private func unlock() async {
         let before = open.hidings
         let answer = await page.call(model, .mine)
-        if answer != nil, open.hidings == before { open.locked = false }
+        if case let .mine(mine)? = answer, !mine.needsIdentity, open.hidings == before { open.locked = false }
     }
 
     private func submit(_ editing: Editing) async {

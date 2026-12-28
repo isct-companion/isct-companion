@@ -4,9 +4,10 @@ Two Cloudflare Workers back the app's optional course reviews:
 
 - `identity/`: checks a school Google sign-in once and blind-signs the
   identity's pen (RFC 9474). It keeps one row per school account and never
-  sees the pen. An account that lost its pen gets a new one at once, once a
-  year. The app keeps the pen's secret on the device and in the person's own
-  LMS private files; neither service ever holds it.
+  sees the pen. An account that lost its pen gets a new one once, and one that
+  deleted its identity gets none (see "Exceptions"). The app keeps the pen's
+  secret on the device and in the person's own LMS private files; neither
+  service ever holds it.
 - `reviews/`: stores reviews under pens, publishes the daily tag file, serves
   that file and comments with a daily pass, runs the nightly import, the
   moderation page and the model that suggests tags. While the night moves
@@ -82,6 +83,22 @@ maintainer with access to the Cloudflare account named in the config files.
    ```bash
    npx wrangler r2 object put isct-companion-reviews/past.json --file past.json --remote
    ```
+
+## Exceptions
+
+An account that may not enrol any more shows its owner a code of 16 hexadecimal
+digits. Once you have decided to let them enrol again, remove its row; check
+that exactly one row matches first:
+
+```bash
+npx wrangler d1 execute isct-companion-identity --remote \
+  --command "SELECT replaced, closed FROM member WHERE hex(person) LIKE '<CODE>%'"
+npx wrangler d1 execute isct-companion-identity --remote \
+  --command "DELETE FROM member WHERE hex(person) LIKE '<CODE>%'"
+```
+
+An author who objects to a suspension copies a code from My reviews. Enter it
+under "Lift a suspension" on the moderation page.
 
 ## Checks
 

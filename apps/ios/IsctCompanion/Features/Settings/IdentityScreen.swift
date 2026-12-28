@@ -8,20 +8,13 @@ struct IdentityScreen: View {
     @Environment(AppModel.self) private var model
     @State private var busy = false
     @State private var problem: String?
-    @State private var keepReviews = false
-    @State private var deletedFrom: String?
+    @State private var deleted = false
     @State private var copyLeft = false
 
     var body: some View {
         List {
             Group {
-                if let deletedFrom {
-                    // Empty when the account had no row left to delete.
-                    Section {
-                        Text(deletedFrom.isEmpty
-                            ? t("identity.deletedAll") : t("identity.deleted", ["from": deletedFrom]))
-                    }
-                }
+                if deleted { Section { Text(t("identity.deleted")) } }
                 if copyLeft { Section { Text(t("identity.copyLeft")) } }
                 if let status = model.identityStatus { sections(status) }
             }
@@ -48,7 +41,6 @@ struct IdentityScreen: View {
                 Text(t("identity.enrolling"))
                 enrolButton
             }
-            Section { deleteButton } footer: { Text(t("identity.deleteNote")) }
         case .ready:
             ready
         }
@@ -93,34 +85,28 @@ struct IdentityScreen: View {
             Text(t("identity.readyNote"))
         }
         Section {
-            Toggle(t("identity.deleteKeepReviews"), isOn: $keepReviews)
-            deleteButton
+            Button(t("identity.delete"), role: .destructive) {
+                model.notices.confirm(title: t("identity.delete"), message: t("identity.deleteNote"),
+                                      action: t("common.delete"), destructive: true) {
+                    Task { await run(.delete) }
+                }
+            }
         } footer: {
             Text(t("identity.deleteNote"))
         }
     }
 
-    private var deleteButton: some View {
-        Button(t("identity.delete"), role: .destructive) {
-            model.notices.confirm(title: t("identity.delete"), message: t("identity.deleteNote"),
-                                  action: t("common.delete"), destructive: true) {
-                Task { await run(.delete(keepReviews: keepReviews)) }
-            }
-        }
-    }
-
     // MARK: Actions
 
-    /// Runs one step; a deletion answers when the account's row goes, then
-    /// the status is read again. A closed sign-in is no failure.
+    /// Runs one step; after a deletion the status is read again. A closed sign-in is no failure.
     @discardableResult
     private func run(_ action: IdentityAction) async -> Bool {
         busy = true
         problem = nil
         defer { busy = false }
         do {
-            if case let .deleted(from, left) = try await model.identity(action) {
-                deletedFrom = from
+            if case let .deleted(left) = try await model.identity(action) {
+                deleted = true
                 copyLeft = left
                 _ = try await model.identity(.status)
             }

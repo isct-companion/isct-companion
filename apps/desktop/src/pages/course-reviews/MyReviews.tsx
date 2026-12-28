@@ -11,6 +11,7 @@ import {
 } from "../../components/ui";
 import { useHiding } from "../../components/saved-secret";
 import { confirmAction } from "../../components/confirm";
+import { notify } from "../../components/notifications/notify";
 import { lookup, t } from "../../i18n";
 import type {
   MyReview,
@@ -76,6 +77,10 @@ export function MyReviews({
     // Told of a change, the page reads every view again, this one too.
     if (changed) changed();
     else reload();
+  };
+  const copyCode = async (code: string) => {
+    await navigator.clipboard.writeText(code);
+    notify.info(t("settings.credentialImport.copied"));
   };
   const dropTag = async (review: MyReview, tag: string) => {
     const { subject } = review.draft;
@@ -149,7 +154,18 @@ export function MyReviews({
           <Alert tone="warn">{t("courseReviews.mineOffline")}</Alert>
         )}
         {mine.suspendedUntil && (
-          <Alert tone="danger">
+          <Alert
+            tone="danger"
+            end={
+              <Button
+                size="xs"
+                variant="default"
+                onClick={() => void copyCode(mine.suspensionCode ?? "")}
+              >
+                {t("courseReviews.copySuspensionCode")}
+              </Button>
+            }
+          >
             {t("courseReviews.suspendedUntil", {
               until: mine.suspendedUntil,
             })}

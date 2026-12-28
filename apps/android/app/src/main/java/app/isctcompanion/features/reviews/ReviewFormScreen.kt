@@ -103,7 +103,8 @@ fun ReviewFormScreen(subject: String?, courseId: String?) {
     // My reviews always asks for the check; the form does not, once the review
     // is gone.
     suspend fun unlock() {
-        if (calls.call(ReviewAction.Mine) != null) holder.locked = false
+        val mine = (calls.call(ReviewAction.Mine) as? ReviewAnswer.Mine)?.mine ?: return
+        if (!mine.needsIdentity) holder.locked = false
     }
     // Leaving the page ends a reading: its answer would show unchecked later.
     var reading by remember { mutableStateOf<Job?>(null) }

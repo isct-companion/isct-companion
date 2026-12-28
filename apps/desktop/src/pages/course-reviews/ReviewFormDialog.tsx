@@ -78,7 +78,12 @@ export function ReviewFormDialog({
     const current = ++seq.current;
     // Always behind the check; the form is not, once the review is gone.
     const answer = await reviewCall({ kind: "mine" });
-    if (answer && current === seq.current) setHidden(false);
+    if (
+      answer?.kind === "mine" &&
+      !answer.mine.needsIdentity &&
+      current === seq.current
+    )
+      setHidden(false);
   };
   useEffect(() => {
     if (ready && !form) void load();

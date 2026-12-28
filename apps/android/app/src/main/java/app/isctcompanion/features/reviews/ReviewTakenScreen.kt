@@ -73,6 +73,7 @@ fun ReviewTakenScreen() {
     var courses by remember { mutableStateOf<List<TakenCourse>?>(null) }
     var term by rememberSaveable { mutableStateOf<String?>(null) }
     var quick by remember { mutableStateOf<List<String>>(emptyList()) }
+    var needsIdentity by remember { mutableStateOf(false) }
     // Kept while a course's reviews are looked at.
     var answers by rememberSaveable { mutableStateOf(emptyMap<String, QuickAnswer>()) }
 
@@ -84,6 +85,7 @@ fun ReviewTakenScreen() {
             answers = answers.filterKeys { id -> id in open }
             term = term ?: it.term
             quick = it.quick
+            needsIdentity = it.needsIdentity
         }
     }
     // Back from the full form, a course may now be reviewed.
@@ -111,6 +113,7 @@ fun ReviewTakenScreen() {
                     contentPadding = PaddingValues(Theme.gutter),
                     verticalArrangement = Arrangement.spacedBy(Theme.space4),
                 ) {
+                    if (needsIdentity) item(key = "identity") { NeedIdentity() }
                     if (shown.isEmpty()) item { Text(t("courseReviews.noTaken"), color = Theme.colors.muted) }
                     val taken = shown.filter { it.term == term }
                     if (taken.isNotEmpty()) item(key = "term:$term") {
@@ -121,7 +124,7 @@ fun ReviewTakenScreen() {
                                     course,
                                     quick,
                                     answers[course.courseId] ?: QuickAnswer(),
-                                    enabled = !calls.busy,
+                                    enabled = !calls.busy && !needsIdentity,
                                     change = { answers = answers + (course.courseId to it) },
                                     openSubject = { navigator.openReviewSubject(subject = course.subject, courseId = course.courseId) },
                                     open = { navigator.openReviewForm(subject = course.subject, courseId = course.courseId) },
@@ -177,7 +180,7 @@ private fun TakenRow(course: TakenCourse, quick: List<String>, answer: QuickAnsw
                 }
             }
             if (course.subject != null) {
-                TextButton(onClick = open) { Text(t(if (course.reviewed) "courseReviews.edit" else "courseReviews.write")) }
+                TextButton(onClick = open, enabled = enabled) { Text(t(if (course.reviewed) "courseReviews.edit" else "courseReviews.write")) }
             }
         }
         // A review sent before is changed in the full form, which keeps its other answers.

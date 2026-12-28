@@ -141,9 +141,3 @@ export async function process(env: Env, limit: number): Promise<number> {
   ).first<{ count: number }>();
   return left?.count ?? 0;
 }
-
-/** Runs the model again over every public text. The author's own tags are a
- * column of their own and stay. */
-export async function forgetTags(env: Env): Promise<void> {
-  await env.DB.prepare("UPDATE review SET ai_tags = NULL WHERE body IS NOT NULL").run();
-}

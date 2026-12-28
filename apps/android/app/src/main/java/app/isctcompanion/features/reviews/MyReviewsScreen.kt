@@ -1,5 +1,7 @@
 package app.isctcompanion.features.reviews
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -28,6 +30,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import app.isctcompanion.LocalModel
@@ -55,6 +58,7 @@ fun MyReviewsScreen() {
     val model = LocalModel.current
     val scope = rememberCoroutineScope()
     val calls = rememberReviewCalls()
+    val context = LocalContext.current
     var mine by remember { mutableStateOf<MyReviews?>(null) }
 
     suspend fun load() {
@@ -93,7 +97,14 @@ fun MyReviewsScreen() {
                         NoticeBanner(
                             t("courseReviews.suspendedUntil", "until" to until),
                             Theme.colors.dangerSoft,
-                        )
+                        ) {
+                            shown.suspensionCode?.let { code ->
+                                TextButton(onClick = {
+                                    context.getSystemService(ClipboardManager::class.java)
+                                        .setPrimaryClip(ClipData.newPlainText(t("courseReviews.copySuspensionCode"), code))
+                                }) { Text(t("courseReviews.copySuspensionCode")) }
+                            }
+                        }
                     }
                 }
                 shown.warning?.let { reason ->

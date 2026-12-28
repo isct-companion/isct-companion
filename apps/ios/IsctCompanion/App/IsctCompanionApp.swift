@@ -199,7 +199,12 @@ final class Navigator {
     func showLectures(_ mode: LectureMode) {
         guard mode != lectureMode else { return }
         lectureMode = mode
-        guard workbench else { return }
+        guard workbench else {
+            // One column has nothing beside it: kept, it would come back beside
+            // the other list.
+            lectureAside = nil
+            return
+        }
         let left = first(in: .lectures)
         show(lectureAside, in: .lectures)
         lectureAside = left

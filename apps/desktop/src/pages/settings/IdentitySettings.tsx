@@ -4,7 +4,6 @@ import {
   SettingsGroup,
   SettingsHeader,
   Status,
-  Toggle,
 } from "../../components/forms";
 import { Button, Skeleton, UiButton } from "../../components/ui";
 import { chooseAction, confirmAction } from "../../components/confirm";
@@ -37,7 +36,6 @@ async function offerPastExams() {
 export function IdentitySettings({ openMine }: { openMine: () => void }) {
   const { status, setStatus, refresh } = useIdentityStatus(true);
   const [pending, setPending] = useState<IdentityAction["kind"]>();
-  const [keepReviews, setKeepReviews] = useState(false);
   const [deleted, setDeleted] =
     useState<Extract<IdentityAnswer, { kind: "deleted" }>>();
   const run = async (action: IdentityAction) => {
@@ -85,7 +83,7 @@ export function IdentitySettings({ openMine }: { openMine: () => void }) {
       disabled={busy}
       onClick={async () => {
         if (await confirmAction(t("identity.deleteNote"), t("identity.delete")))
-          await run({ kind: "delete", keepReviews });
+          await run({ kind: "delete" });
       }}
     >
       {t("identity.delete")}
@@ -100,7 +98,6 @@ export function IdentitySettings({ openMine }: { openMine: () => void }) {
       <Status tone="warn" action={enrolButton}>
         {t("identity.enrolling")}
       </Status>
-      <div className="actions">{deleteButton}</div>
     </SettingsGroup>
   ) : status.kind === "none" ? (
     <>
@@ -142,13 +139,6 @@ export function IdentitySettings({ openMine }: { openMine: () => void }) {
         tone="danger"
         footer={t("identity.deleteNote")}
       >
-        <Row id="identity-keep-reviews" title="identity.deleteKeepReviews">
-          <Toggle
-            checked={keepReviews}
-            disabled={busy}
-            onChange={setKeepReviews}
-          />
-        </Row>
         <div className="actions">{deleteButton}</div>
       </SettingsGroup>
     </>
@@ -156,13 +146,7 @@ export function IdentitySettings({ openMine }: { openMine: () => void }) {
   return (
     <>
       <SettingsHeader title="identity.title" description="identity.intro" />
-      {deleted && (
-        <Status tone="ok">
-          {deleted.from
-            ? t("identity.deleted", { from: deleted.from })
-            : t("identity.deletedAll")}
-        </Status>
-      )}
+      {deleted && <Status tone="ok">{t("identity.deleted")}</Status>}
       {deleted?.copyLeft && (
         <Status tone="warn">{t("identity.copyLeft")}</Status>
       )}

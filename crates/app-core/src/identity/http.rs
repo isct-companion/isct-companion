@@ -40,16 +40,23 @@ impl Failure {
     }
 }
 
+/// What the person tells the developers, who find the account's row by it.
+fn row_code(detail: &Value) -> String {
+    let code = detail.get("code").and_then(Value::as_str);
+    code.unwrap_or_default().to_owned()
+}
+
 impl From<Failure> for IdentityError {
     fn from(failure: Failure) -> Self {
         match failure {
             Failure::Transport(error) => error,
-            Failure::Refused { code, .. } => match code.as_str() {
+            Failure::Refused { code, detail } => match code.as_str() {
                 "clock" => Self::Clock,
                 "not-school" => Self::NotSchool,
                 "google" => Self::SignIn,
                 "enrolled" => Self::Enrolled,
-                "replaced-recently" => Self::ReplacedRecently,
+                "replaced-before" => Self::ReplacedBefore { code: row_code(&detail) },
+                "account-closed" => Self::AccountClosed { code: row_code(&detail) },
                 "not-enrolled" => Self::NotEnrolled,
                 "not-registered" => Self::NotRegistered,
                 "closed" => Self::Closed,

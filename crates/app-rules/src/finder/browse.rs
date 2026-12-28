@@ -89,8 +89,9 @@ pub fn page(sources: Sources<'_>, filter: &BrowseFilter, offset: u32, limit: u32
         if !filter.tags.is_empty() && agreeing.is_empty() {
             continue;
         }
-        reviewed += u32::from(people > 0);
-        if filter.reviewed && people == 0 {
+        // Scores alone count too, without a number of people.
+        reviewed += u32::from(!leaders.is_empty());
+        if filter.reviewed && leaders.is_empty() {
             continue;
         }
         let matched = agreeing.iter().map(|teacher| teacher.teachers.join("・"));

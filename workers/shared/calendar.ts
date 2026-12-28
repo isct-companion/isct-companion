@@ -7,14 +7,6 @@ export function day(offsetDays = 0, now = Date.now()): string {
     .slice(0, 10);
 }
 
-export const month = (now = Date.now()): string => day(0, now).slice(0, 7);
-
-export function monthsBetween(from: string, to: string): number {
-  const count = (value: string) =>
-    Number(value.slice(0, 4)) * 12 + Number(value.slice(5, 7));
-  return count(to) - count(from);
-}
-
 /** The semester a day belongs to: April to September, or October to March. */
 export function semester(date = day()): string {
   const year = Number(date.slice(0, 4));

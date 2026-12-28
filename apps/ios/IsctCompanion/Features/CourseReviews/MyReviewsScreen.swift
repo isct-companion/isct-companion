@@ -65,7 +65,18 @@ struct MyReviewsScreen: View {
     private func banners(_ mine: MyReviews) -> some View {
         ForEach(Array(Self.notes(mine).enumerated()), id: \.offset) { _, note in
             NoticeBanner(important: note.important) {
-                Text(note.text).font(.subheadline).foregroundStyle(Theme.ink)
+                VStack(alignment: .leading, spacing: Theme.space4) {
+                    Text(note.text).foregroundStyle(Theme.ink)
+                    if let code = note.code {
+                        Button(t("courseReviews.copySuspensionCode")) {
+                            UIPasteboard.general.string = code
+                            model.notices.show(t("settings.credentialImport.copied"))
+                        }
+                        .fontWeight(.semibold)
+                        .buttonStyle(.borderless)
+                    }
+                }
+                .font(.subheadline)
             }
             .listRowInsets(EdgeInsets())
             .listRowBackground(Color.clear)
@@ -73,14 +84,14 @@ struct MyReviewsScreen: View {
     }
 
     /// Offline, a suspension and a moderator's warning, in that order.
-    private static func notes(_ mine: MyReviews) -> [(text: String, important: Bool)] {
-        var notes: [(text: String, important: Bool)] = []
-        if mine.offline { notes.append((t("courseReviews.mineOffline"), false)) }
+    private static func notes(_ mine: MyReviews) -> [(text: String, important: Bool, code: String?)] {
+        var notes: [(text: String, important: Bool, code: String?)] = []
+        if mine.offline { notes.append((t("courseReviews.mineOffline"), false, nil)) }
         if let until = mine.suspendedUntil {
-            notes.append((t("courseReviews.suspendedUntil", ["until": until]), true))
+            notes.append((t("courseReviews.suspendedUntil", ["until": until]), true, mine.suspensionCode))
         }
         if let warning = mine.warning {
-            notes.append((t("courseReviews.warning", ["reason": ReviewLabels.reason(warning)]), true))
+            notes.append((t("courseReviews.warning", ["reason": ReviewLabels.reason(warning)]), true, nil))
         }
         return notes
     }

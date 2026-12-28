@@ -1,13 +1,15 @@
 import { createRemoteJWKSet, jwtVerify } from "jose";
-import { encode, json, object, Refusal, sha256, utf8, type Bytes } from "../../shared/bytes.ts";
+import { decode, encode, json, object, Refusal, sha256, utf8, type Bytes } from "../../shared/bytes.ts";
 import { day } from "../../shared/calendar.ts";
-import { conflictsIn, forgetTags, process } from "./ai.ts";
+import { conflictsIn, process } from "./ai.ts";
 import {
+  opened,
   someNight,
   stageKey,
   stored,
   type Facts,
   type Staged,
+  type Stored,
 } from "./authoring.ts";
 import { catalog } from "./catalog.ts";
 import type { Env } from "./env.ts";
@@ -17,7 +19,7 @@ import { isReason } from "./reading.ts";
 import { ALARM } from "./registration.ts";
 import type { Service } from "./service.ts";
 import { counted, without } from "./tags.ts";
-import { blob, listAll } from "./vault.ts";
+import { blob, listAll, shuffle } from "./vault.ts";
 import page from "./moderation.html";
 
 /** Reasons that count towards a longer suspension; the others are fixed by
@@ -48,7 +50,7 @@ async function moderator(request: Request, env: Env): Promise<void> {
 const WARNING_DAYS = 30;
 
 /** Suspends a pen for `days` (0 warns only) for `reason`. No suspension is
- * without end: an account may replace its pen once a year. */
+ * without end: an account may replace its pen once. */
 async function suspend(
   service: Service,
   pen: string,
@@ -68,6 +70,23 @@ async function suspend(
           ? record.ban
           : { until, reason },
     };
+  });
+}
+
+/** Takes back a suspension that was wrong, with the warning and the strike
+ * that came with it. `code` is what the app shows its author. */
+async function lift(service: Service, code: unknown): Promise<void> {
+  let pen: string;
+  try {
+    pen = await service.vault.open<string>("pen", decode(String(code).trim()));
+  } catch {
+    throw new Refusal(400, "invalid-request");
+  }
+  await changePen(service, pen, (record) => {
+    if (!record?.ban) throw new Refusal(404, "not-found");
+    const { ban, warning: _, ...rest } = record;
+    const strikes = rest.strikes - (SERIOUS.includes(ban.reason) ? 1 : 0);
+    return { ...rest, strikes: Math.max(0, strikes) };
   });
 }
 
@@ -108,13 +127,7 @@ const takenOff = (
 };
 
 /** Takes a tag off a public review, its author's or the model's. */
-async function takeOffPublic(
-  service: Service,
-  pen: string,
-  subject: string,
-  tag: string,
-) {
-  const row = await stored(service, pen, subject);
+async function takeOffPublic(service: Service, row: Stored | undefined, tag: string) {
   if (!row) return;
   const { tags, removed } = takenOff(row, tag);
   service.inTime();
@@ -129,6 +142,14 @@ async function takeOffPublic(
       JSON.stringify(row.aiTags.filter((other) => other !== tag)),
     )
     .run();
+}
+
+/** The pen of a public review, unless it was closed: no one is left to send
+ * anything back to. */
+async function author(service: Service, sealed: unknown): Promise<string | undefined> {
+  if (sealed === null) return undefined;
+  const pen = await service.vault.open<string>("pen", blob(sealed));
+  return (await loadPen(service, pen))?.closed ? undefined : pen;
 }
 
 const suspension = (value: unknown): number | undefined =>
@@ -162,6 +183,13 @@ const shown = ({
   };
 };
 
+/** A waiting review as the page names it: another name each time, since the
+ * key itself is the same folder for all that one pen sent. */
+const reference = async ({ vault }: Service, key: string): Promise<string> =>
+  encode(await vault.seal("key", key));
+const referred = ({ vault }: Service, name: unknown): Promise<string> =>
+  vault.open<string>("key", decode(String(name)));
+
 async function queue(service: Service): Promise<Record<string, unknown>> {
   const { env } = service;
   const { subjects } = await catalog(env);
@@ -172,12 +200,15 @@ async function queue(service: Service): Promise<Record<string, unknown>> {
     const review = (await service.staged<Staged>(key))?.value;
     if (!review) continue;
     const subject = { id: review.subject, ...subjects[review.subject] };
+    if (review.text?.state !== "pending" && review.facts?.day !== null) continue;
+    const record = await loadPen(service, review.pen);
+    // Its reviews still waiting go tonight.
+    if (record?.closed) continue;
     if (review.text?.state === "pending") {
-      const record = await loadPen(service, review.pen);
       const tags = await tagsBeside(service, review);
       const checked = review.text.checked;
       texts.push({
-        key,
+        key: await reference(service, key),
         subject,
         tags,
         conflicts: tags.every((tag) => checked?.tags.includes(tag))
@@ -189,7 +220,11 @@ async function queue(service: Service): Promise<Record<string, unknown>> {
       });
     }
     if (review.facts && review.facts.day === null) {
-      teachers.push({ key, subject, teachers: review.facts.teachers });
+      teachers.push({
+        key: await reference(service, key),
+        subject,
+        teachers: review.facts.teachers,
+      });
     }
   }
   // A text held back waits for a decision too, reported or not.
@@ -215,9 +250,10 @@ async function queue(service: Service): Promise<Record<string, unknown>> {
       .first<PublicRow>();
     if (row) reports.push({ reasons, ...shown({ id, ...row }) });
   }
+  // Listed by key, an author's reviews would stand together.
   return {
-    texts,
-    teachers,
+    texts: shuffle(texts),
+    teachers: shuffle(teachers),
     reports,
     alarm: await note(env, ALARM),
     brokenNight: await note(env, BROKEN_NIGHT),
@@ -232,7 +268,6 @@ async function decide(
   key: string,
   change: (review: Staged) => Staged | Promise<Staged>,
 ): Promise<Staged> {
-  if (!key.startsWith("stage/") || isRecord(key)) throw new Refusal(400, "invalid-request");
   return service.change<Staged>(key, (review) => {
     if (!review) throw new Refusal(404, "not-found");
     return change(review);
@@ -250,7 +285,7 @@ async function act(service: Service, path: string, bytes: Bytes): Promise<unknow
         throw new Refusal(400, "invalid-request");
       const { pen } = await decide(
         service,
-        String(request.key),
+        await referred(service, request.key),
         async (review) => {
           const text = await waitingText(review, hash);
           return {
@@ -270,7 +305,7 @@ async function act(service: Service, path: string, bytes: Bytes): Promise<unknow
     }
     case "/api/check": {
       // Whether a waiting text contradicts its author's tags.
-      const key = String(request.key);
+      const key = await referred(service, request.key);
       const waiting = (await service.staged<Staged>(key))?.value;
       if (!waiting) throw new Refusal(409, "changed");
       const { body } = await waitingText(waiting, request.hash);
@@ -291,7 +326,7 @@ async function act(service: Service, path: string, bytes: Bytes): Promise<unknow
       if (request.key !== undefined) {
         const { pen, subject } = await decide(
           service,
-          String(request.key),
+          await referred(service, request.key),
           async (review) => {
             await waitingText(review, request.hash);
             const { facts } = review;
@@ -300,17 +335,22 @@ async function act(service: Service, path: string, bytes: Bytes): Promise<unknow
               : review;
           },
         );
-        await takeOffPublic(service, pen, subject, tag);
+        await takeOffPublic(service, await stored(service, pen, subject), tag);
         return {};
       }
       const row = await env.DB.prepare(
-        "SELECT subject, pen_enc FROM review WHERE id = ?1 AND body IS NOT NULL",
+        "SELECT * FROM review WHERE id = ?1 AND body IS NOT NULL",
       )
         .bind(String(request.id))
-        .first<{ subject: string; pen_enc: unknown }>();
+        .first<Record<string, unknown>>();
       if (!row) throw new Refusal(409, "changed");
-      const pen = await vault.open<string>("pen", blob(row.pen_enc));
-      const key = await stageKey(vault, pen, row.subject);
+      const review = await opened(vault, row);
+      const pen = await author(service, row.pen_enc);
+      if (!pen) {
+        await takeOffPublic(service, review, tag);
+        return {};
+      }
+      const key = await stageKey(vault, pen, String(row.subject));
       const next = (await service.staged<Staged>(key))?.value;
       // What its author sent since then beside this same text.
       if (next?.facts && !next.facts.clearText && !next.text) {
@@ -323,12 +363,12 @@ async function act(service: Service, path: string, bytes: Bytes): Promise<unknow
             : review,
         );
       }
-      await takeOffPublic(service, pen, row.subject, tag);
+      await takeOffPublic(service, review, tag);
       return {};
     }
     case "/api/teachers":
       // A teacher the catalog does not know: keep the name or drop it.
-      await decide(service, String(request.key), (review) => {
+      await decide(service, await referred(service, request.key), (review) => {
         const names = JSON.stringify(review.facts?.teachers);
         if (!review.facts || names !== JSON.stringify(request.teachers)) {
           throw new Refusal(409, "changed");
@@ -358,22 +398,24 @@ async function act(service: Service, path: string, bytes: Bytes): Promise<unknow
           .bind(String(request.id), action === "hide" ? "hidden" : "public")
           .run();
       } else if (action === "remove" && isReason(request.reason) && row.body !== null) {
-        const pen = await vault.open<string>("pen", blob(row.pen_enc));
+        const pen = await author(service, row.pen_enc);
         const { lang, body, subject } = row;
         const reason = request.reason;
-        await service.change<Staged>(
-          await stageKey(vault, pen, subject),
-          (review) =>
-            // What its author sent since then, or a deletion, stands.
-            (review?.text && review.text.body !== body) ||
-            review?.facts?.clearText ||
-            review?.remove
-              ? review
-              : {
-                  ...(review ?? { pen, subject }),
-                  text: { state: "returned", body, lang, reason },
-                },
-        );
+        if (pen) {
+          await service.change<Staged>(
+            await stageKey(vault, pen, subject),
+            (review) =>
+              // What its author sent since then, or a deletion, stands.
+              (review?.text && review.text.body !== body) ||
+              review?.facts?.clearText ||
+              review?.remove
+                ? review
+                : {
+                    ...(review ?? { pen, subject }),
+                    text: { state: "returned", body, lang, reason },
+                  },
+          );
+        }
         service.inTime();
         await env.DB.prepare(
           "UPDATE review SET state = 'public', body = NULL, lang = NULL, ai_tags = NULL WHERE id = ?1",
@@ -381,7 +423,7 @@ async function act(service: Service, path: string, bytes: Bytes): Promise<unknow
           .bind(String(request.id))
           .run();
         const days = suspension(request.suspend);
-        if (days !== undefined) await suspend(service, pen, reason, days);
+        if (pen && days !== undefined) await suspend(service, pen, reason, days);
       } else {
         throw new Refusal(400, "invalid-request");
       }
@@ -393,8 +435,10 @@ async function act(service: Service, path: string, bytes: Bytes): Promise<unknow
       }
       return {};
     }
+    case "/api/lift":
+      await lift(service, request.code);
+      return {};
     case "/api/ai":
-      if (request.again === true) await forgetTags(env);
       return { left: await process(env, PER_CALL) };
     default:
       throw new Refusal(404, "not-found");

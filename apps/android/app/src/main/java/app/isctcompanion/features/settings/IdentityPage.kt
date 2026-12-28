@@ -33,7 +33,6 @@ import app.isctcompanion.core.sdkCode
 import app.isctcompanion.design.ActionButton
 import app.isctcompanion.design.ButtonLevel
 import app.isctcompanion.design.Card
-import app.isctcompanion.design.RowDivider
 import app.isctcompanion.design.Theme
 import app.isctcompanion.design.t
 import kotlinx.coroutines.CancellationException
@@ -49,13 +48,12 @@ internal fun IdentityPage() {
     val navigator = LocalNavigator.current
     val scope = rememberCoroutineScope()
     var status by remember { mutableStateOf<IdentityStatus?>(null) }
-    var deletedFrom by rememberSaveable { mutableStateOf<String?>(null) }
+    var deleted by rememberSaveable { mutableStateOf(false) }
     var copyLeft by rememberSaveable { mutableStateOf(false) }
     var error by rememberSaveable { mutableStateOf<String?>(null) }
     // The running action; cancelling it ends a sign-in in Core too.
     var running by remember { mutableStateOf<Job?>(null) }
     var signingIn by remember { mutableStateOf(false) }
-    var keepReviews by rememberSaveable { mutableStateOf(false) }
 
     /** Once after an enrol: Past exams signs in with the same Google account. */
     suspend fun offerPastExams() {
@@ -84,7 +82,7 @@ internal fun IdentityPage() {
                         if (action is IdentityAction.Enrol && answer.status == IdentityStatus.READY) offerPastExams()
                     }
                     is IdentityAnswer.Deleted -> {
-                        deletedFrom = answer.from
+                        deleted = true
                         copyLeft = answer.copyLeft
                         status = (model.identity(IdentityAction.Status) as? IdentityAnswer.Status)?.status
                     }
@@ -112,24 +110,9 @@ internal fun IdentityPage() {
 
     LaunchedEffect(Unit) { perform(IdentityAction.Status) }
     val idle = running == null
-    val delete: @Composable () -> Unit = {
-        ActionButton(
-            t("identity.delete"),
-            {
-                val keep = keepReviews
-                model.notices.confirm(t("identity.delete"), t("common.delete"), t("identity.deleteNote"), destructive = true) {
-                    perform(IdentityAction.Delete(keep))
-                }
-            },
-            level = ButtonLevel.Secondary, danger = true, enabled = idle,
-        )
-    }
 
     Page {
-        // Empty when the account had no record to go.
-        deletedFrom?.let {
-            Footer(if (it.isEmpty()) t("identity.deletedAll") else t("identity.deleted", "from" to it), Theme.colors.ok)
-        }
+        if (deleted) Footer(t("identity.deleted"), Theme.colors.ok)
         if (copyLeft) Footer(t("identity.copyLeft"))
         error?.let { Footer(it, Theme.colors.danger) }
         when (status) {
@@ -151,8 +134,6 @@ internal fun IdentityPage() {
             IdentityStatus.ENROLLING -> {
                 Footer(t("identity.enrolling"))
                 SignIn(signingIn, idle, ::cancelSignIn) { perform(IdentityAction.Enrol) }
-                delete()
-                Footer(t("identity.deleteNote"))
             }
             IdentityStatus.READY -> {
                 Footer(t("identity.ready"), Theme.colors.ok)
@@ -161,10 +142,16 @@ internal fun IdentityPage() {
                 }
                 Footer(t("identity.readyNote"))
                 Card(Modifier.padding(top = Theme.space8)) {
-                    SwitchRow(t("identity.deleteKeepReviews"), keepReviews, enabled = idle) { keepReviews = it }
-                    RowDivider(inset = Theme.rowX)
                     Box(Modifier.padding(horizontal = Theme.space8, vertical = Theme.space5)) {
-                        delete()
+                        ActionButton(
+                            t("identity.delete"),
+                            {
+                                model.notices.confirm(t("identity.delete"), t("common.delete"), t("identity.deleteNote"), destructive = true) {
+                                    perform(IdentityAction.Delete)
+                                }
+                            },
+                            level = ButtonLevel.Secondary, danger = true, enabled = idle,
+                        )
                     }
                 }
                 Footer(t("identity.deleteNote"))

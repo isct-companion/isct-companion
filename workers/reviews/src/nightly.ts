@@ -2,7 +2,7 @@ import { day } from "../../shared/calendar.ts";
 import type { Staged } from "./authoring.ts";
 import { refreshCatalog } from "./catalog.ts";
 import type { Env } from "./env.ts";
-import { isRecord, loadPen, newRecord, type PenRecord } from "./pens.ts";
+import { isRecord, newRecord, type PenRecord } from "./pens.ts";
 import { publish } from "./publication.ts";
 import { FRESH } from "./registration.ts";
 import { Service } from "./service.ts";
@@ -44,14 +44,17 @@ async function work(env: Env): Promise<void> {
     for (let at = 0; at < statements.length; at += ROWS) {
       await env.DB.batch(statements.slice(at, at + ROWS));
     }
+    // Before their rows: counted twice, pens would outnumber certificates.
+    await drop(env, await keysIn(env, FRESH));
     await rewritePens(service, records);
+    // All that stays is written again, changed or not: an object keeps the time
+    // of its last write.
     for (const [key, rest] of kept) {
       await env.BUCKET.put(key, await service.vault.seal("stage", rest, true));
     }
     await drop(env, done);
     await drop(env, settled);
     await dropReports(env);
-    await drop(env, await keysIn(env, FRESH));
   });
   const today = day();
   const reads = await keysIn(env, "reads/");
@@ -84,11 +87,12 @@ async function reviewsDue(service: Service, today: string) {
   const { env, vault } = service;
   const statements: D1PreparedStatement[] = [];
   const done: string[] = [];
-  // Deleted last: they say what a broken-off night still has to erase.
+  // Deleted last: they say what a broken-off night still has to do.
   const settled: string[] = [];
   const kept = new Map<string, Staged>();
   const records = new Map<string, PenRecord>();
-  const erased = new Set<string>();
+  /** What each pen closed today wrote. */
+  const closed = new Map<string, Set<string>>();
   const forget = async (pen: string, subject: string) => {
     const name = await vault.name("review", pen, subject);
     statements.push(env.DB.prepare("DELETE FROM review WHERE key = ?1").bind(name));
@@ -98,37 +102,41 @@ async function reviewsDue(service: Service, today: string) {
   for (const key of staged.filter(isRecord)) {
     const record = (await service.staged<PenRecord>(key))?.value;
     if (!record) continue;
-    const { pen, certificate, subjects, closed, erase } = record;
-    if (erase) {
-      erased.add(pen);
-      for (const subject of subjects) await forget(pen, subject);
-    }
+    const { pen, certificate, subjects } = record;
+    if (record.closed) closed.set(pen, new Set(subjects));
     // Of a closed pen only that stays.
-    records.set(pen, closed ? { ...newRecord(pen, certificate), closed } : record);
+    records.set(pen, record.closed ? { ...newRecord(pen, certificate), closed: true } : record);
     settled.push(key);
   }
   for (const key of staged.filter((name) => !isRecord(name))) {
     const review = (await service.staged<Staged>(key))?.value;
     if (!review) continue;
-    if (erased.has(review.pen)) {
+    // With something still waiting, all of a closed pen's review goes: what is
+    // public is a version its author had moved on from, and could never change.
+    if (closed.has(review.pen)) {
+      await forget(review.pen, review.subject);
+      closed.get(review.pen)?.delete(review.subject);
       done.push(key);
       continue;
     }
     if (review.remove) {
-      if (review.remove > today) continue;
+      if (review.remove > today) {
+        kept.set(key, review);
+        continue;
+      }
       await forget(review.pen, review.subject);
       done.push(key);
       continue;
     }
     const name = await vault.name("review", review.pen, review.subject);
     const penSeal = await vault.seal("pen", review.pen);
-    // A closed pen has no author to send a text back to.
-    const returned =
-      review.text?.state === "returned" && (await loadPen(service, review.pen))?.closed;
-    const text = returned ? undefined : review.text;
-    const textDue = text?.state === "approved" && (text.day ?? today) <= today;
-    const facts = review.facts;
-    const factsDue = facts && facts.day !== null && (facts.day <= today || textDue);
+    const { text, facts } = review;
+    // A text never comes out ahead of what was sent with it.
+    const textDue =
+      text?.state === "approved" && (text.day ?? today) <= today && facts?.day !== null;
+    const held = facts?.movesText && text?.state !== "returned";
+    const factsDue =
+      facts && facts.day !== null && (textDue || (!held && facts.day <= today));
     if (factsDue) {
       statements.push(
         env.DB.prepare(
@@ -150,7 +158,7 @@ async function reviewsDue(service: Service, today: string) {
           facts.teachers && JSON.stringify(facts.teachers),
           facts.score === null ? null : await vault.seal("score", facts.score),
           penSeal,
-          facts.clearText && !textDue ? 1 : 0,
+          (facts.clearText || facts.movesText) && !textDue ? 1 : 0,
           JSON.stringify(facts.removed),
         ),
       );
@@ -172,10 +180,18 @@ async function reviewsDue(service: Service, today: string) {
       facts: factsDue ? undefined : facts,
       text: textDue ? undefined : text,
     };
-    if (!rest.facts && !rest.text) {
-      done.push(key);
-    } else if (factsDue || textDue) {
-      kept.set(key, rest);
+    if (rest.facts || rest.text) kept.set(key, rest);
+    else done.push(key);
+  }
+  // The others stay public and lose what tied them to the pen and each other.
+  for (const [pen, subjects] of closed) {
+    for (const subject of subjects) {
+      statements.push(
+        env.DB.prepare("UPDATE review SET key = ?2, pen_enc = NULL WHERE key = ?1").bind(
+          await vault.name("review", pen, subject),
+          crypto.getRandomValues(new Uint8Array(32)),
+        ),
+      );
     }
   }
   shuffle(statements);

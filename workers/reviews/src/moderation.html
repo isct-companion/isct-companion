@@ -20,8 +20,11 @@
 <section><h2>Teachers the catalog does not know</h2><div id="teachers"></div></section>
 <section><h2>Reported or held back</h2><div id="reports"></div></section>
 <section><h2>Tags from the model</h2>
-  <button id="ai">Process new texts</button><button id="ai-again">Process all texts again</button>
+  <button id="ai">Process new texts</button>
   <span id="ai-left" class="meta"></span>
+</section>
+<section><h2>Lift a suspension</h2>
+  <input id="code" placeholder="code from the app"><button id="lift">Lift</button><span id="lifted" class="meta"></span>
 </section>
 <section><h2>Find public texts</h2>
   <input id="subject" placeholder="subject id (8 hex)"><button id="find">Find</button><div id="found"></div>
@@ -182,18 +185,20 @@ const refresh = () => {
   if ($("found").childElementCount) find();
 };
 
-async function processAll(again) {
-  let answer = await post("/api/ai", { again });
+$("ai").onclick = async () => {
+  let answer = await post("/api/ai", {});
   // The model answers nothing usable for some texts: stop once a round adds none.
   for (let before = Infinity; answer.left > 0 && answer.left < before; ) {
     $("ai-left").textContent = `${answer.left} left`;
     before = answer.left;
     answer = await post("/api/ai", {});
   }
-  $("ai-left").textContent = answer.left ? `${answer.left} could not be read.` : "Done.";
-}
-$("ai").onclick = () => processAll(false);
-$("ai-again").onclick = () => confirm("Run the model over every text again?") && processAll(true);
+  $("ai-left").textContent = answer.left === 0 ? "Done." : `${answer.left ?? "Some"} could not be read.`;
+};
+$("lift").onclick = async () => {
+  const { error } = await post("/api/lift", { code: $("code").value });
+  $("lifted").textContent = error ? "" : "Lifted.";
+};
 async function find() {
   const { texts } = await (await fetch(`/api/texts?subject=${encodeURIComponent($("subject").value)}`)).json();
   $("found").replaceChildren(...texts.map((item) => publicCard(

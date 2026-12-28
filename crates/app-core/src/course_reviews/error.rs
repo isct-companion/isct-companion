@@ -99,6 +99,7 @@ impl Coded for ReviewError {
         match self {
             Self::Rule(error) => error.params(),
             Self::Data(error) => error.params(),
+            Self::Identity(error) => error.params(),
             Self::Suspended { until } => named([("until", until.clone())]),
             _ => HashMap::new(),
         }

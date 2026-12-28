@@ -19,10 +19,9 @@ export interface PenRecord {
   ban?: { until: string; reason: string };
   /** A warning the app shows with the author's reviews before this day. */
   warning?: { until: string; reason: string };
-  /** Its owner deleted it, for good. */
+  /** Its owner deleted it, for good. The next night parts it from what it
+   * wrote. */
   closed?: boolean;
-  /** Closed with everything it wrote, which goes the next night. */
-  erase?: boolean;
 }
 
 export const newRecord = (pen: string, certificate: string): PenRecord => ({

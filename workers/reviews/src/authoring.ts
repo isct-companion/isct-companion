@@ -36,7 +36,14 @@ export interface Staged {
   subject: string;
   /** `day` is the night that publishes them, or null while a person has to
    * look at a teacher the catalog does not know. */
-  facts?: Facts & { day: string | null; clearText: boolean };
+  facts?: Facts & {
+    day: string | null;
+    clearText: boolean;
+    /** It names other teachers or another year and has a new text, so it waits
+     * for a person's decision on that text: the public one stands under the
+     * teachers it was written of, and goes when they do. */
+    movesText: boolean;
+  };
   text?: {
     state: "pending" | "returned" | "approved";
     body: string;
@@ -78,10 +85,12 @@ interface Refused {
 interface Draft extends Chosen {
   subject: string;
   text: string | null;
+  /** It gives way to a review its author already has of the subject. */
+  onlyNew: boolean;
 }
 
 function draft(value: Record<string, unknown>): Draft | undefined {
-  const { subject, tags, aiDropped, year, teachers, score, text } =
+  const { subject, tags, aiDropped, year, teachers, score, text, onlyNew } =
     value;
   const strings = (list: unknown, most: number): list is string[] =>
     Array.isArray(list) &&
@@ -110,7 +119,16 @@ function draft(value: Record<string, unknown>): Draft | undefined {
   ) {
     return undefined;
   }
-  return { subject, tags, aiDropped, year, teachers, score, text } as Draft;
+  return {
+    subject,
+    tags,
+    aiDropped,
+    year,
+    teachers,
+    score,
+    text,
+    onlyNew: onlyNew === true,
+  } as Draft;
 }
 
 /** Japanese has kana, Chinese has only Han; anything else counts as
@@ -128,7 +146,10 @@ export async function stored(
   const row = await env.DB.prepare("SELECT * FROM review WHERE key = ?1")
     .bind(await vault.name("review", pen, subject))
     .first<Record<string, unknown>>();
-  if (!row) return undefined;
+  return row ? opened(vault, row) : undefined;
+}
+
+export async function opened(vault: Vault, row: Record<string, unknown>): Promise<Stored> {
   const list = (value: unknown): string[] =>
     value === null ? [] : JSON.parse(value as string);
   return {
@@ -196,10 +217,15 @@ export async function submit(service: Service, pen: string, bytes: Bytes): Promi
     }
     return { ...record, quota: { [term]: used }, subjects: known };
   });
-  for (const { subject, text, ...chosen } of taken) {
+  const take = async ({ subject, text, onlyNew, ...chosen }: Draft) => {
     const published = await stored(service, pen, subject);
+    const key = await stageKey(service.vault, pen, subject);
+    if (onlyNew) {
+      const waiting = (await service.staged<Staged>(key))?.value;
+      if (waiting ? !waiting.remove : published) return;
+    }
     await service.change<Staged>(
-      await stageKey(service.vault, pen, subject),
+      key,
       (before) => {
         // Names of the catalog, and those a person has looked at already.
         const teachers = [
@@ -225,6 +251,13 @@ export async function submit(service: Service, pen: string, bytes: Bytes): Promi
                 ? someNight()
                 : null,
             clearText: text === null,
+            movesText:
+              text !== null &&
+              published !== undefined &&
+              published.body !== null &&
+              text !== published.body &&
+              (chosen.year !== published.year ||
+                JSON.stringify(chosen.teachers) !== JSON.stringify(published.teachers)),
           },
         };
         if (text !== null && text !== published?.body) {
@@ -236,7 +269,8 @@ export async function submit(service: Service, pen: string, bytes: Bytes): Promi
         return review;
       },
     );
-  }
+  };
+  await Promise.all(taken.map(take));
   return refused;
 }
 
@@ -260,18 +294,21 @@ export async function mine(
 ): Promise<Record<string, unknown>> {
   const record = await registeredPen(service, pen);
   const waiting = new Map<string, Staged>();
-  for (const { key } of await listAll(
-    service.env.BUCKET,
-    await stageFolder(service.vault, pen),
-  )) {
-    if (isRecord(key)) continue;
-    const review = await service.staged<Staged>(key);
-    if (review) waiting.set(review.value.subject, review.value);
-  }
+  const folder = await listAll(service.env.BUCKET, await stageFolder(service.vault, pen));
+  await Promise.all(
+    folder.map(async ({ key }) => {
+      if (isRecord(key)) return;
+      const review = await service.staged<Staged>(key);
+      if (review) waiting.set(review.value.subject, review.value);
+    }),
+  );
+  const rows = await Promise.all(
+    record.subjects.map((subject) => stored(service, pen, subject)),
+  );
   const reviews = [];
-  for (const subject of record.subjects) {
+  for (const [at, subject] of record.subjects.entries()) {
     const next = waiting.get(subject);
-    const now = await stored(service, pen, subject);
+    const now = rows[at];
     if (next?.remove || (!next && !now)) continue;
     const facts = next?.facts ?? now;
     reviews.push({
@@ -292,8 +329,12 @@ export async function mine(
       reason: next?.text?.reason ?? null,
     });
   }
+  const suspended = banned(record);
   return {
-    suspendedUntil: banned(record) ? record.ban?.until : null,
+    suspendedUntil: suspended ? record.ban?.until : null,
+    // What an author who objects passes on: a moderator can lift the suspension
+    // with it, and learns neither the pen nor what it wrote.
+    suspensionCode: suspended ? encode(await service.vault.seal("pen", pen)) : null,
     warning:
       record.warning && day() < record.warning.until
         ? record.warning.reason
@@ -305,7 +346,10 @@ export async function mine(
 /** The one state of a review as its author sees it: waiting for a person, on
  * its way, or public. Null when its text was returned and it says nothing
  * else, so that none of it is public. */
-function reviewState(next?: Staged, now?: Stored): "pending" | "waiting" | "public" | null {
+function reviewState(
+  next?: Staged,
+  now?: Stored,
+): "pending" | "waiting" | "public" | null {
   const facts = next?.facts ?? now;
   const text = next?.text?.state;
   const published = now?.body && !next?.facts?.clearText ? now.state : undefined;
@@ -323,17 +367,12 @@ function reviewState(next?: Staged, now?: Stored): "pending" | "waiting" | "publ
 }
 
 /** Ends a pen, for good. One write says it all, and the night does the rest
- * once no request is under way, so that a review sent at the same moment goes
- * too. The bare record stays: its certificate, which still verifies, registers
- * the pen no more. Until the night, closing it again changes what goes. */
-export async function close(
-  service: Service,
-  pen: string,
-  bytes: Bytes,
-): Promise<void> {
-  const { keepReviews } = object(bytes);
+ * once no request is under way, so that a review sent at the same moment is
+ * seen too. The bare record stays: its certificate, which still verifies,
+ * registers the pen no more. */
+export async function close(service: Service, pen: string): Promise<void> {
   await changePen(service, pen, (record) => {
     if (!record) throw new Refusal(403, "not-registered");
-    return { ...record, closed: true, erase: keepReviews !== true };
+    return { ...record, closed: true };
   });
 }

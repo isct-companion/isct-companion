@@ -14,7 +14,7 @@ import { absent, type Service } from "./service.ts";
 import type { Vault } from "./vault.ts";
 
 /** Subjects whose texts one pen may read a day. */
-export const READS_PER_DAY = 30;
+const READS_PER_DAY = 30;
 /** Texts one pen may report a day. */
 const REPORTS_PER_DAY = 20;
 
@@ -25,7 +25,6 @@ interface Pass {
   /** Names the day's count. It tells nothing about the pen without the key,
    * and is another one tomorrow. */
   id: string;
-  limit: number;
 }
 
 const readsName = async (
@@ -41,14 +40,10 @@ export async function issuePass(
   await registeredPen(service, pen);
   const { vault } = service;
   const today = day();
-  const pass: Pass = {
-    day: today,
-    id: await readsName(vault, today, pen),
-    limit: READS_PER_DAY,
-  };
+  const pass: Pass = { day: today, id: await readsName(vault, today, pen) };
   const payload = encode(utf8(JSON.stringify(pass)));
   const mac = encode(await vault.name("pass", payload));
-  return { pass: `${payload}.${mac}`, day: today, limit: pass.limit };
+  return { pass: `${payload}.${mac}`, day: today };
 }
 
 export async function checkPass(request: Request, vault: Vault): Promise<Pass> {
@@ -89,17 +84,18 @@ export async function texts(
   pass: Pass,
   subject: string,
 ): Promise<Record<string, unknown>> {
-  await count(env, `${pass.day}/${pass.id}`, pass.limit, "daily-limit");
+  const read = await count(env, `${pass.day}/${pass.id}`, READS_PER_DAY, "daily-limit");
   const { results } = await env.DB.prepare(
     "SELECT id, lang, body FROM review WHERE subject = ?1 AND state = 'public' AND body IS NOT NULL ORDER BY id",
   )
     .bind(subject)
     .all<{ id: string; lang: string; body: string }>();
-  return { texts: results };
+  return { texts: results, readsLeft: READS_PER_DAY - read };
 }
 
-/** Counts one read or report of a day. Which subject it was is stored nowhere. */
-async function count(env: Env, name: string, limit: number, refusal: string): Promise<void> {
+/** Counts one read or report of a day, and answers how many that makes. Which
+ * subject it was is stored nowhere. */
+async function count(env: Env, name: string, limit: number, refusal: string): Promise<number> {
   const key = `reads/${name}`;
   for (let attempt = 0; attempt < 5; attempt += 1) {
     const stored = await env.BUCKET.get(key);
@@ -108,7 +104,7 @@ async function count(env: Env, name: string, limit: number, refusal: string): Pr
     const saved = await env.BUCKET.put(key, String(read + 1), {
       onlyIf: stored ? { etagMatches: stored.etag } : absent(),
     });
-    if (saved) return;
+    if (saved) return read + 1;
   }
   throw new Refusal(503, "unavailable");
 }

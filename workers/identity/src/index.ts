@@ -15,7 +15,7 @@ import {
 import { SIGNATURE_BYTES } from "../../shared/certificate.ts";
 import { signedBy } from "../../shared/signed-request.ts";
 import { schoolAccount, type Purpose } from "./google.ts";
-import { claim, issued, leave, removeLeaving } from "./members.ts";
+import { claim, issued, leave } from "./members.ts";
 import { Signer } from "./signer.ts";
 
 export interface Env {
@@ -72,7 +72,8 @@ async function route(request: Request, env: Env): Promise<Response> {
     case "/v1/replace":
       return certify(env, "replace", bytes);
     case "/v1/leave":
-      return json(await leave(env.DB, await signedBy(request, SERVICE, bytes)));
+      await leave(env.DB, await signedBy(request, SERVICE, bytes));
+      return json({});
     default:
       throw new Refusal(404, "not-found");
   }
@@ -88,9 +89,6 @@ export default {
         error instanceof Refusal ? error : new Refusal(500, "unavailable")
       ).response();
     }
-  },
-  async scheduled(_event, env) {
-    await removeLeaving(env.DB);
   },
 } satisfies ExportedHandler<Env>;
 

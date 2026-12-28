@@ -287,12 +287,10 @@ impl ResetRun {
             .map_err(|error| ResetError::Credentials(error.to_string()))?;
         // The identity's copy at the LMS stays; this device forgets its own.
         if let Some(anonymous) = self.anonymous.clone().filter(|_| everything) {
-            blocking(move || {
-                anonymous
-                    .forget_on_device()
-                    .map_err(|error| ResetError::Credentials(error.to_string()))
-            })
-            .await?;
+            anonymous
+                .forget_on_device()
+                .await
+                .map_err(|error| ResetError::Credentials(error.to_string()))?;
         }
         Ok(report)
     }
