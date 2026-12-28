@@ -35,6 +35,10 @@ function ThemeSwatches({
       role="radiogroup"
       aria-label={t("settings.main.theme")}
     >
+      {/* The five differ only slightly, so the chosen one is also named. */}
+      <span aria-hidden>
+        {t(themes.find((theme) => theme.id === value)!.title)}
+      </span>
       {themes.map((theme) => (
         <Tooltip key={theme.id} label={t(theme.title)}>
           <button

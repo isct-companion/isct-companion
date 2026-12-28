@@ -61,10 +61,10 @@ export function CloudBackups({
 
   return (
     <>
-      <UiButton className="textButton settingsBack" onClick={back}>
-        ‹ {t("settings.main.backup")}
-      </UiButton>
-      <SettingsHeader title="settings.backup.cloudBackups" />
+      <SettingsHeader
+        title="settings.backup.cloudBackups"
+        back={{ title: "settings.main.backup", open: back }}
+      />
       <SettingsGroup footer={t("settings.backup.historyRetention")}>
         {(sync?.history ?? []).map((version) => (
           <Row

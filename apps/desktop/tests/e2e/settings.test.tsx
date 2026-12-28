@@ -380,19 +380,19 @@ describe("School accounts", () => {
       const password = science.querySelector<HTMLInputElement>(
         'input[autocomplete="current-password"]',
       )!;
-      const connectAndSettle = async (calls: number, enabled = true) => {
+      const connectAndSettle = async (calls: number) => {
         await clickButton(science, "Connect");
         await wait(() =>
           expect(mounted.core.commands("connect_school")).toHaveLength(calls),
         );
-        await wait(() =>
-          expect(buttonIn(science, "Connect").disabled).toBe(!enabled),
-        );
       };
+      const connectReady = () =>
+        wait(() => expect(buttonIn(science, "Connect").disabled).toBe(false));
       await typeInto(password, "new-secret");
 
       // Refused by the school: nothing was saved, so the draft stays.
       await connectAndSettle(1);
+      await connectReady();
       expect(mounted.core.commands("connect_school")[0].args).toMatchObject({
         profile: "science",
         credentials: { username: "saved-id", password: "new-secret" },
@@ -401,11 +401,15 @@ describe("School accounts", () => {
 
       // Accepted by the school but not saved by the vault: the draft stays.
       await connectAndSettle(2);
+      await connectReady();
       expect(password.value).toBe("new-secret");
 
       // Only a connection saves the draft, and the form empties; with nothing
-      // changed since, Connect has nothing to do and is greyed out.
-      await connectAndSettle(3, false);
+      // changed since, there is no Connect to press.
+      await connectAndSettle(3);
+      await wait(() =>
+        expect(buttonByText(science, "Connect")).toBeUndefined(),
+      );
       expect(mounted.core.commands("connect_school")[2].args).toMatchObject({
         credentials: { password: "new-secret" },
       });
@@ -723,7 +727,7 @@ describe("Matrix input", () => {
       await wait(() => expect(password().value).toBe("hunter2 saved"));
       expect(password().type).toBe("text");
       // Showing it is no edit: there is still nothing to connect with.
-      expect(buttonIn(science, "Connect").disabled).toBe(true);
+      expect(buttonByText(science, "Connect")).toBeUndefined();
       // What is on screen is copied without asking again.
       await click(labelled(science, "Copy"));
       await wait(() =>
@@ -799,7 +803,7 @@ it(
       target: "cloud-sync",
       message: `Confirmed log ${index + 1}`,
     }));
-    app = await mountSettings(paths.settings("developer"), {
+    app = await mountSettings(paths.settings("diagnostics"), {
       handle: (command, args) => {
         if (command === "watch_application_logs") {
           (args.updates as { onmessage: (page: unknown) => void }).onmessage({
@@ -815,13 +819,6 @@ it(
         return undefined;
       },
     });
-    const toggle = await wait(() =>
-      settingsPane(app!).querySelector<HTMLInputElement>(
-        '[data-setting="developer-mode"] [role="switch"]',
-      )!,
-    );
-    await click(toggle);
-    await app.go(paths.settings("diagnostics"));
     const pane = await wait(() => {
       const current = settingsPane(app!);
       expect(
@@ -895,6 +892,9 @@ const driveToggle = (pane: HTMLElement) =>
     '[data-setting="cloud"] [role="switch"]',
   )!;
 
+const cloudBackups = (pane: HTMLElement) =>
+  pane.querySelector<HTMLButtonElement>('button[data-setting="cloud-backups"]');
+
 async function mountBackup(
   options: { handle?: Handler } = {},
 ): Promise<MountedApp> {
@@ -907,10 +907,40 @@ async function mountBackup(
   await wait(() => {
     const pane = settingsPane(mounted);
     if (!driveToggle(pane)) throw new Error("The providers are not ready.");
-    buttonIn(pane, "View ›");
+    if (!cloudBackups(pane)) throw new Error("No kept version is listed.");
   });
   return mounted;
 }
+
+describe("Reset", () => {
+  it("asks about the cloud copy and for a confirmation before a full reset", async () => {
+    const mounted = await mountSettings(paths.settings("general"), {
+      capabilities: { cloudSync: true },
+      handle: (command) => {
+        if (command === "cloud_state") return cloudState();
+        if (command === "reset_preview")
+          return { removedRows: 1, freedBytes: 1024 };
+        return undefined;
+      },
+    });
+    app = mounted;
+    const row = await wait(() => {
+      const found = settingsPane(mounted).querySelector<HTMLElement>(
+        '[data-setting="full-reset"]',
+      );
+      if (!found) throw new Error("General has no full reset.");
+      return found;
+    });
+    await clickButton(row, "Reset…");
+    const pane = settingsPane(mounted);
+    await wait(() =>
+      expect(pane.querySelectorAll('[role="radio"]').length).toBeGreaterThan(0),
+    );
+    expect(buttonByText(pane, "Reset this device")?.disabled).toBe(true);
+    await click(pane.querySelector<HTMLElement>('[role="checkbox"]')!);
+    expect(buttonByText(pane, "Reset this device")?.disabled).toBe(false);
+  });
+});
 
 const autoToggle = (pane: HTMLElement) =>
   pane.querySelector<HTMLInputElement>(
@@ -1086,7 +1116,7 @@ describe("Backup", () => {
         direction: "pull",
       });
 
-      await clickButton(pane, "View ›");
+      await click(cloudBackups(pane)!);
       await click(await wait(() => buttonIn(settingsPane(mounted), "Restore")));
       const confirm = await wait(() => openDialog());
       expect(confirm.textContent).toContain("Gym");
@@ -1126,7 +1156,7 @@ describe("Backup", () => {
         automatic: true,
       });
 
-      await clickButton(pane, "View ›");
+      await click(cloudBackups(pane)!);
       const restore = () => buttonIn(settingsPane(mounted), "Restore");
       await wait(() => expect(restore().disabled).toBe(false));
       // A transfer Core reports as running holds Restore.
@@ -1581,7 +1611,7 @@ describe("Academic calendar profile", () => {
         { stage: "master", entryKind: "regular", admittedTerm: "2026-1Q" },
       ];
       let rejectSave = true;
-      const mounted = await mountSettings(paths.settings("developer"), {
+      const mounted = await mountSettings(paths.settings("class-times"), {
         workspace,
         queries: {
           // Native validation is covered in Rust. This host supplies its accepted
@@ -1601,10 +1631,7 @@ describe("Academic calendar profile", () => {
         },
       });
       app = mounted;
-      const pane = settingsPane(mounted);
-      await click(
-        pane.querySelector('[data-setting="developer-mode"] [role="switch"]'),
-      );
+      const pane = await wait(() => settingsPane(mounted));
       const start = () =>
         pane.querySelector<HTMLInputElement>(
           '[aria-label="Periods 1–2 start time"]',
@@ -1629,7 +1656,7 @@ describe("Academic calendar profile", () => {
       );
       // Reopening the editor reads the committed profile, not the previous draft.
       await mounted.go(paths.home());
-      await mounted.go(paths.settings("developer"));
+      await mounted.go(paths.settings("class-times"));
       await wait(() => expect(start()?.value).toBe("07:30"));
       await clickButton(pane, "Use official times");
       expect(start().value).toBe(official);
@@ -1639,6 +1666,75 @@ describe("Academic calendar profile", () => {
           mounted.core.workspace.academicProfile.teachingPeriods,
         ).toBeNull(),
       );
+    },
+    TIMEOUT,
+  );
+
+  it(
+    "gives one year its own quarter starts and returns it to the official ones",
+    async () => {
+      const starts = (year: number, first = `${year}-04-07`) => ({
+        "1Q": first,
+        "2Q": `${year}-06-10`,
+        "3Q": `${year}-10-01`,
+        "4Q": `${year}-12-03`,
+      });
+      const workspace = workspaceFixture();
+      const other = {
+        academicYear: YEAR + 1,
+        quarterStarts: starts(YEAR + 1),
+      };
+      workspace.academicProfile.years = [other];
+      const mounted = await mountSettings(paths.settings("calendar"), {
+        workspace,
+        queries: {
+          academicYears: { currentYear: YEAR, years: [YEAR, YEAR + 1] },
+          academicYear: {
+            year: YEAR,
+            quarters: Object.entries(starts(YEAR)).map(([quarter, from]) => ({
+              quarter,
+              from,
+              to: from,
+              origin: "official",
+            })),
+            days: [],
+            importantDates: [],
+            published: true,
+          },
+          validateAcademicProfile: (query) =>
+            (query as { profile: Workspace["academicProfile"] }).profile,
+        },
+        apply: (intent, core) => {
+          if (intent.kind === "editAcademicProfile") {
+            core.publish({ ...core.workspace, academicProfile: intent.edited });
+          }
+        },
+      });
+      app = mounted;
+      const pane = await wait(() => settingsPane(mounted));
+      const quarter = () =>
+        pane.querySelector<HTMLElement>('[data-setting="quarters"] button');
+      const openQuarter = async () => {
+        await wait(() => expect(quarter()).not.toBeNull());
+        await click(quarter());
+      };
+      const years = () => mounted.core.workspace.academicProfile.years;
+      await openQuarter();
+      // The editor starts from the dates in effect.
+      const first = pane.querySelector<HTMLInputElement>('input[name="1Q"]')!;
+      expect(first.value).toBe(`${YEAR}-04-07`);
+      await typeInto(first, `${YEAR}-04-14`);
+      await clickButton(pane, "Save");
+      await wait(() =>
+        expect(years()).toEqual([
+          other,
+          { academicYear: YEAR, quarterStarts: starts(YEAR, `${YEAR}-04-14`) },
+        ]),
+      );
+      await openQuarter();
+      await clickButton(pane, "Use official");
+      await clickButton(await wait(() => openDialog()), "Use official");
+      await wait(() => expect(years()).toEqual([other]));
     },
     TIMEOUT,
   );

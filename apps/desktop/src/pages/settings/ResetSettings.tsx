@@ -4,11 +4,12 @@ import { useEffect, useState } from "react";
 import { intlLocale, t, type MessageKey } from "../../i18n";
 import { errorText } from "../../lib/error-text";
 import { desktopBridge } from "../../platform/native";
-import type { CloudSyncProvider } from "../../platform/desktop-bridge";
+import type { resolveCapabilities } from "../../platform/capabilities";
 import { workspaceActions } from "../../store/workspace";
 import { UiButton } from "../../components/ui";
 import { Row, SettingsGroup } from "../../components/forms";
 import { confirmAction } from "../../components/confirm";
+import { useCloudSync } from "./useCloudSync";
 
 /** `app_core::plan::ResetScope`; Core decides what each one removes. */
 type ResetScope =
@@ -74,21 +75,24 @@ function Items({ title, items }: { title: MessageKey; items: ResetItem[] }) {
 }
 
 /**
- * Settings → Reset (`docs/data-ownership.md`): clear the school caches and read them
+ * Settings → General → Reset (`docs/data-ownership.md`): clear the school caches and read them
  * again, or return the device to its first-launch state. Each opens a
  * confirmation panel that lists what goes, what stays and about how much
  * space is freed; a full reset needs one more confirmation.
  */
 export function ResetSettings({
   locale,
-  cloudProviders,
+  caps,
   notify,
 }: {
   locale: string;
-  /** Providers with cloud sync on; a full reset asks what happens to them. */
-  cloudProviders: CloudSyncProvider[];
+  caps: ReturnType<typeof resolveCapabilities>;
   notify: (message: string) => void;
 }) {
+  // Providers with cloud sync on; a full reset asks what happens to them.
+  const cloudProviders = useCloudSync(caps, notify).enabled.map(
+    (item) => item.provider,
+  );
   const [open, setOpen] = useState<Kind>();
   const [signOutWeb, setSignOutWeb] = useState(false);
   const [deleteDownloads, setDeleteDownloads] = useState(false);

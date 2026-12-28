@@ -195,6 +195,22 @@ export function dataStatusText(
   return [head, checked, changed].filter(Boolean).join(" · ");
 }
 
+/** One dataset's line under the official data's own: only what differs from
+ * it, so a current dataset says just when its data last changed. */
+export function datasetStatusText(
+  status: DataStatus,
+  name: string,
+  locale: string,
+) {
+  if (status.state.kind !== "current")
+    return dataStatusText(status, name, locale);
+  return status.changedAt
+    ? t("settings.dataUpdates.changedDate", {
+        date: formatDay(status.changedAt, locale),
+      })
+    : "";
+}
+
 /** "3 hours ago", "just now", or "never". */
 export function ageText(at: string | null, now: string, locale: string) {
   if (!at) return t("common.neverUpdated");

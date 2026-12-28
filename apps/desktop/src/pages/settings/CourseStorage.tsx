@@ -2,6 +2,7 @@ import { errorText } from "../../lib/error-text";
 import { useEffect, useState } from "react";
 import { t } from "../../i18n";
 import { UiButton } from "../../components/ui";
+import { Row } from "../../components/forms";
 import {
   chooseStorage,
   storageInfo,
@@ -29,10 +30,22 @@ export function CourseStorage() {
     }
   };
   return (
-    <div className="courseStorageSettings" data-setting="folder">
-      <b>{t("settings.courseStorage.courseFolder")}</b>
-      <p>{info?.root && info.root}</p>
-      <small>{t("settings.courseStorage.changingItOnlyAffectsNew")}</small>
+    <Row
+      id="folder"
+      group
+      title="settings.courseStorage.courseFolder"
+      hint={
+        <>
+          {info?.root && <span className="settingsPath">{info.root}</span>}
+          {t("settings.courseStorage.changingItOnlyAffectsNew")}
+          {error && (
+            <span role="alert" className="danger">
+              {error}
+            </span>
+          )}
+        </>
+      }
+    >
       <div className="actions">
         {info?.canChoose && (
           <UiButton
@@ -53,7 +66,6 @@ export function CourseStorage() {
           </UiButton>
         )}
       </div>
-      {error && <p role="alert">{error}</p>}
-    </div>
+    </Row>
   );
 }

@@ -1063,6 +1063,11 @@ fn academic_year_credits_and_colors_preserve_source_semantics() {
     let owned = serde_json::to_value(academic_year_calendar(&data, 2026).unwrap()).unwrap();
     assert_eq!(owned["quarters"][2]["origin"], "own");
     assert_eq!(owned["quarters"][2]["from"], "2026-10-01");
+    // The official end stands until the next quarter starts before it.
+    assert_eq!(owned["quarters"][2]["to"], "2026-12-02");
+    data["academicProfile"]["years"][0]["quarterStarts"]["4Q"] = json!("2026-12-01");
+    let earlier = serde_json::to_value(academic_year_calendar(&data, 2026).unwrap()).unwrap();
+    assert_eq!(earlier["quarters"][2]["to"], "2026-11-30");
     let unpublished = academic_year_calendar(&data, 2027).unwrap();
     assert!(!unpublished.published);
 
@@ -2413,6 +2418,21 @@ fn profile_form_preserves_identity_and_validates_or_resets_the_clock() {
     profile["years"] = json!([{"academicYear":2027,"quarterStarts":{
         "1Q":"2026-11-01","2Q":"2027-06-01","3Q":"2027-10-01","4Q":"2027-12-01"}}]);
     assert!(validate_academic_profile(&profile).is_err());
+    // A year with its own starts can be opened without an official calendar.
+    profile["years"][0]["quarterStarts"]["1Q"] = json!("2027-04-07");
+    data["academicProfile"] = validate_academic_profile(&profile).unwrap();
+    let WorkspaceQueryResult::AcademicYears(index) = query(
+        &data,
+        &SchoolReads::fixture(&data),
+        WorkspaceQuery::AcademicYears {
+            date: "2026-04-13".into(),
+            selected_year: 2026,
+        },
+    )
+    .unwrap() else {
+        panic!("academic years expected")
+    };
+    assert!(index.years.contains(&2027));
     profile["years"] = json!([]);
     profile["studyEnrollments"][0]["admittedTerm"] = json!("bad-term");
     assert!(validate_academic_profile(&profile).is_err());

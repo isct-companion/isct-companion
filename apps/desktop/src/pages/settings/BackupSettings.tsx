@@ -15,6 +15,7 @@ import { resolveCapabilities } from "../../platform/capabilities";
 import type { CloudSyncProvider } from "../../platform/desktop-bridge";
 import { confirmAction } from "../../components/confirm";
 import {
+  LinkRow,
   Row,
   SettingsGroup,
   SettingsHeader,
@@ -25,7 +26,6 @@ import {
   type CredentialBackupState,
 } from "../../generated/persistence";
 import { formatDay } from "../../lib/civil-date";
-import { ResetSettings } from "./ResetSettings";
 import { useCloudSync } from "./useCloudSync";
 
 export const providerName: Record<CloudSyncProvider, string> = {
@@ -227,18 +227,14 @@ export function BackupSettings({
       </SettingsGroup>
       {latest && (
         <SettingsGroup>
-          <Row
+          <LinkRow
             id="cloud-backups"
-            group
             title="settings.backup.cloudBackups"
             hint={t("settings.backup.latestDate", {
               date: when(latest.savedAt),
             })}
-          >
-            <UiButton className="textButton" onClick={openBackups}>
-              {t("settings.backup.view")} ›
-            </UiButton>
-          </Row>
+            open={openBackups}
+          />
         </SettingsGroup>
       )}
       {(icloud || drive) && (
@@ -281,11 +277,6 @@ export function BackupSettings({
           </div>
         </Row>
       </SettingsGroup>
-      <ResetSettings
-        locale={locale}
-        cloudProviders={enabled.map((item) => item.provider)}
-        notify={notify}
-      />
     </>
   );
 }

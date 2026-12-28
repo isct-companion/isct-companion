@@ -16,18 +16,19 @@ import type { Platform } from "../../platform/capabilities";
 
 import { performAction } from "../../platform/actions";
 import { resolveCapabilities } from "../../platform/capabilities";
+import { scheduleQuery } from "../../platform/core-query";
 import { workspaceActions } from "../../store/workspace";
 import { SearchInput, UiButton } from "../../components/ui";
-import { SettingsHeader } from "../../components/forms";
+import { SettingsHeader, SettingsTitleHost } from "../../components/forms";
 import { AcademicCalendarSettings } from "./AcademicCalendarSettings";
 import { AgentSettings } from "./AgentSettings";
 import { AppearanceSettings } from "./AppearanceSettings";
 import { GeneralSettings } from "./GeneralSettings";
 import { AutomationSettings } from "./AutomationSettings";
+import { ClassTimesSettings } from "./ClassTimesSettings";
 import { BackupSettings } from "./BackupSettings";
 import { CloudBackups } from "./CloudBackups";
 import { DataUpdatesSettings } from "./DataUpdatesSettings";
-import { DeveloperSettings, useDeveloperMode } from "./DeveloperSettings";
 import { DiagnosticsSettings } from "./DiagnosticsSettings";
 import { FilesSettings } from "./FilesSettings";
 import { NotificationSettings } from "./NotificationSettings";
@@ -39,7 +40,6 @@ import {
   sectionLabel,
   sectionParent,
   sectionSupported,
-  sectionTier,
   visibleSections,
   type SectionContext,
 } from "./registry";
@@ -65,7 +65,7 @@ function searchSettings(
     return words.every((word) => haystack.includes(word));
   };
   const supported = (section: Section) => sectionSupported(section, context);
-  const pages: SearchResult[] = visibleSections({ ...context, developer: true })
+  const pages: SearchResult[] = visibleSections(context)
     .filter((section) =>
       matches(`${english(section.label)} ${t(section.label)}`),
     )
@@ -124,13 +124,12 @@ function SettingsBody({
   refreshReferences?: boolean;
   capabilitiesReady?: boolean;
 }) {
-  const [developer, setDeveloper] = useDeveloperMode();
   const [query, setQuery] = useState("");
   const [focus, setFocus] = useState<{ id: string; at: number }>();
+  const [titleHost, setTitleHost] = useState<HTMLElement | null>(null);
   const desktop = platform === "native-desktop";
   const context: SectionContext = {
     platform,
-    developer,
     extensionsAvailable:
       desktop &&
       (!capabilitiesReady ||
@@ -149,20 +148,8 @@ function SettingsBody({
   }, [current, section, setSection, capabilitiesReady]);
 
   const open = (target: Section, id?: string) => {
-    const locked =
-      !developer &&
-      (sectionTier(target) === "developer" ||
-        (target === "developer" &&
-          id !== undefined &&
-          id !== "developer-mode"));
-    if (locked) {
-      notify(t("settings.main.turnOnDeveloperOptionsTo"));
-      setSection("developer");
-      setFocus({ id: "developer-mode", at: Date.now() });
-    } else {
-      setSection(target);
-      if (id) setFocus({ id, at: Date.now() });
-    }
+    setSection(target);
+    if (id) setFocus({ id, at: Date.now() });
     setQuery("");
   };
 
@@ -195,6 +182,14 @@ function SettingsBody({
       return Promise.reject(error);
     }
   };
+  const saveProfile = async (shown: AcademicProfile, edited: AcademicProfile) =>
+    saveAcademicProfile(
+      shown,
+      await scheduleQuery<AcademicProfile>({
+        kind: "validateAcademicProfile",
+        profile: edited,
+      }),
+    );
   const customizeSite = (change: Preference) =>
     performAction("customize-school-site", platform, () =>
       mutate({ kind: "setPreferences", changes: [change] }),
@@ -208,7 +203,12 @@ function SettingsBody({
 
   const page =
     current === "general" ? (
-      <GeneralSettings data={data} update={update} />
+      <GeneralSettings
+        data={data}
+        update={update}
+        caps={caps}
+        notify={notify}
+      />
     ) : current === "accounts" ? (
       <>
         <SettingsHeader title="settings.main.schoolAccounts" />
@@ -224,6 +224,7 @@ function SettingsBody({
         update={update}
         setStudyProfile={setStudyProfile}
         openSection={sectionSupported("calendar", context) ? open : undefined}
+        classTimes={sectionSupported("class-times", context)}
       />
     ) : current === "notifications" ? (
       <NotificationSettings
@@ -239,6 +240,14 @@ function SettingsBody({
         notify={notify}
         readOnly={!desktop}
         refreshReferences={refreshReferences}
+        saveProfile={saveProfile}
+        back={() => open("study")}
+      />
+    ) : current === "class-times" ? (
+      <ClassTimesSettings
+        profile={data.academicProfile}
+        save={saveProfile}
+        notify={notify}
         back={() => open("study")}
       />
     ) : current === "appearance" ? (
@@ -272,15 +281,6 @@ function SettingsBody({
             runScheduledTask={runScheduledTask}
           />
         }
-      />
-    ) : current === "developer" ? (
-      <DeveloperSettings
-        data={data}
-        saveAcademicProfile={saveAcademicProfile}
-        developer={developer}
-        setDeveloper={setDeveloper}
-        notify={notify}
-        desktop={desktop}
       />
     ) : current === "agent" ? (
       <AgentSettings data={data} update={update} notify={notify} />
@@ -335,14 +335,10 @@ function SettingsBody({
             <div className="settingsNavList">
               {sections.map((item, index) => (
                 <Fragment key={item.id}>
-                  {item.tier !== sections[index - 1]?.tier &&
-                    item.tier !== "basic" && (
+                  {item.tier !== "basic" &&
+                    sections[index - 1]?.tier === "basic" && (
                       <span className="settingsNavGroup">
-                        {t(
-                          item.tier === "advanced"
-                            ? "settings.main.advanced"
-                            : "settings.main.developer",
-                        )}
+                        {t("settings.main.advanced")}
                       </span>
                     )}
                   <UiButton
@@ -352,6 +348,7 @@ function SettingsBody({
                     aria-current={current === item.id ? "page" : undefined}
                     onClick={() => open(item.id)}
                   >
+                    <item.icon size={16} strokeWidth={1.75} aria-hidden />
                     {t(item.label)}
                   </UiButton>
                 </Fragment>
@@ -361,12 +358,14 @@ function SettingsBody({
         </nav>
       </div>
       <div className="settingsPaneColumn">
-        {/* The section names itself below; the row stays free to move
-            the window. */}
-        <TitleRow />
-        <section className="settingsPane pageBody" key={current}>
-          {page}
-        </section>
+        <TitleRow>
+          <div className="settingsTitle" ref={setTitleHost} />
+        </TitleRow>
+        <SettingsTitleHost.Provider value={titleHost}>
+          <section className="settingsPane pageBody" key={current}>
+            {page}
+          </section>
+        </SettingsTitleHost.Provider>
       </div>
     </div>
   );

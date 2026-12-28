@@ -24,6 +24,7 @@ export function FilesSettings({
         <Row
           id="auto-download"
           title="settings.files.downloadNewFilesAutomatically"
+          hint={t("settings.files.largerFilesWait")}
         >
           <NumberSetting
             value={

@@ -6,6 +6,7 @@ import type { StudyEnrollment, Workspace } from "../../lib/model";
 import { tokyoDate } from "../../lib/civil-date";
 import { UiButton, UiSelect } from "../../components/ui";
 import {
+  LinkRow,
   Row,
   SettingsGroup,
   SettingsHeader,
@@ -32,6 +33,7 @@ export function StudyProfileSettings({
   update,
   setStudyProfile,
   openSection,
+  classTimes,
 }: {
   data: Workspace;
   update: (f: (d: Workspace) => Workspace) => void;
@@ -40,7 +42,9 @@ export function StudyProfileSettings({
     studyEnrollments: StudyEnrollment[],
   ) => Promise<void>;
   /** Opens the academic calendar; absent where it is not available. */
-  openSection?: (section: "calendar") => void;
+  openSection?: (section: "calendar" | "class-times") => void;
+  /** Whether this build edits the class times. */
+  classTimes: boolean;
 }) {
   const now = useClock();
   // The syllabus departments, named in the content language, as the course
@@ -289,14 +293,23 @@ export function StudyProfileSettings({
           />
         </Row>
         {openSection && (
-          <Row id="calendar" title="settings.academicCalendar.academicCalendar">
-            <UiButton
-              className="textButton"
-              onClick={() => openSection("calendar")}
-            >
-              {t("common.edit")} ›
-            </UiButton>
-          </Row>
+          <LinkRow
+            id="calendar"
+            title="settings.academicCalendar.academicCalendar"
+            open={() => openSection("calendar")}
+          />
+        )}
+        {openSection && classTimes && (
+          <LinkRow
+            id="class-times"
+            title="settings.classTimes.title"
+            hint={t(
+              data.academicProfile.teachingPeriods
+                ? "settings.classTimes.customTimes"
+                : "settings.classTimes.officialTimes",
+            )}
+            open={() => openSection("class-times")}
+          />
         )}
       </SettingsGroup>
     </>

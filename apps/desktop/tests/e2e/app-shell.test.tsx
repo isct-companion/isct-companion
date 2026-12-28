@@ -241,8 +241,8 @@ describe("shell navigation", () => {
       paths.lectures(placedCourse.id),
     );
     await visit("/settings/not-a-section", paths.settings("general"));
-    // A developer-tier page stays closed until Developer options are on.
-    await visit(paths.settings("diagnostics"), paths.settings("general"));
+    // Developer options were a page once; its old address opens Settings.
+    await visit("/settings/developer", paths.settings("general"));
     await visit("/decidedly-not-a-route", paths.home());
 
     // A lecture naming a deleted course falls back to the lecture list.

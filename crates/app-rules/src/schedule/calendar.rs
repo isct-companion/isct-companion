@@ -302,7 +302,14 @@ pub(crate) fn quarter_range(
     let end = boundary(workspace, term.year, &quarter, "quarter-end");
     let next_start = boundary(workspace, next.year, &next_quarter, "quarter-start");
     let from = configured_start.or(start);
-    let to = if let Some(value) = configured_next {
+    // The person sets only starts. The official end stands while it falls
+    // inside the quarter, so a break after it does not become term time.
+    let official_end = end.filter(|end| {
+        configured_next.is_none_or(|next| *end < next) && from.is_none_or(|from| from <= *end)
+    });
+    let to = if let Some(value) = official_end {
+        Some(value.into())
+    } else if let Some(value) = configured_next {
         Some(add_days(value, -1)?)
     } else if let Some(value) = end {
         Some(value.into())

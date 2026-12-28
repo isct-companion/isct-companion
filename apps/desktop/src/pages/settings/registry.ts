@@ -1,3 +1,17 @@
+import {
+  Bell,
+  Bot,
+  Cloud,
+  Database,
+  Folder,
+  GraduationCap,
+  KeyRound,
+  Paintbrush,
+  Palette,
+  ScrollText,
+  Settings2,
+  type LucideIcon,
+} from "lucide-react";
 import type { Section } from "../../lib/route-contract";
 import type { Platform } from "../../platform/capabilities";
 import { nativeOs } from "../../platform/desktop-bridge";
@@ -5,42 +19,79 @@ import type { MessageKey } from "../../i18n";
 
 /**
  * Settings follow the layered model of mature system settings: everyday
- * pages first; Advanced for capable users who never touch code (data
- * updates, automation, AI agents); and code-level tools behind the Developer
- * options switch. Search reaches every layer.
+ * pages first, then Advanced (data updates, automation,
+ * AI agents, site styles, diagnostics). Search reaches both.
  */
-export type SectionTier = "basic" | "advanced" | "developer";
+export type SectionTier = "basic" | "advanced";
 
 export type SectionDefinition = {
   id: Section;
   label: MessageKey;
   tier: SectionTier;
+  icon: LucideIcon;
 };
 
 const SECTIONS: SectionDefinition[] = [
-  { id: "general", label: "settings.general.title", tier: "basic" },
-  { id: "accounts", label: "settings.main.schoolAccounts", tier: "basic" },
-  { id: "study", label: "settings.academicCalendar.study", tier: "basic" },
-  { id: "notifications", label: "common.notifications", tier: "basic" },
-  { id: "appearance", label: "settings.appearance.appearance", tier: "basic" },
-  { id: "files", label: "settings.files.courseFiles", tier: "basic" },
-  { id: "backup", label: "settings.main.backup", tier: "basic" },
-  { id: "sources", label: "settings.main.dataUpdates", tier: "advanced" },
-  { id: "agent", label: "settings.agent.aiAgentAccess", tier: "advanced" },
   {
-    id: "developer",
-    label: "settings.developer.developerOptions",
+    id: "general",
+    label: "settings.general.title",
+    tier: "basic",
+    icon: Settings2,
+  },
+  {
+    id: "accounts",
+    label: "settings.main.schoolAccounts",
+    tier: "basic",
+    icon: KeyRound,
+  },
+  {
+    id: "study",
+    label: "settings.academicCalendar.study",
+    tier: "basic",
+    icon: GraduationCap,
+  },
+  {
+    id: "notifications",
+    label: "common.notifications",
+    tier: "basic",
+    icon: Bell,
+  },
+  {
+    id: "appearance",
+    label: "settings.appearance.appearance",
+    tier: "basic",
+    icon: Palette,
+  },
+  {
+    id: "files",
+    label: "settings.files.courseFiles",
+    tier: "basic",
+    icon: Folder,
+  },
+  { id: "backup", label: "settings.main.backup", tier: "basic", icon: Cloud },
+  {
+    id: "sources",
+    label: "settings.main.dataUpdates",
     tier: "advanced",
+    icon: Database,
+  },
+  {
+    id: "agent",
+    label: "settings.agent.aiAgentAccess",
+    tier: "advanced",
+    icon: Bot,
   },
   {
     id: "extensions",
     label: "settings.siteStyles.title",
     tier: "advanced",
+    icon: Paintbrush,
   },
   {
     id: "diagnostics",
-    label: "settings.main.applicationLogs",
-    tier: "developer",
+    label: "settings.registry.diagnostics",
+    tier: "advanced",
+    icon: ScrollText,
   },
 ];
 
@@ -51,33 +102,30 @@ const NESTED: Partial<Record<Section, { label: MessageKey; parent: Section }>> =
       label: "settings.academicCalendar.academicCalendar",
       parent: "study",
     },
+    "class-times": { label: "settings.classTimes.title", parent: "study" },
+    // Scheduled tasks share the Data updates page: both keep data fresh.
+    automation: { label: "settings.main.dataUpdates", parent: "sources" },
     "cloud-backups": {
       label: "settings.backup.cloudBackups",
       parent: "backup",
     },
-    // Scheduled tasks share the Data updates page: both keep data fresh.
-    automation: { label: "settings.main.dataUpdates", parent: "sources" },
   };
 
 export type SectionContext = {
   platform: Platform;
-  developer: boolean;
   extensionsAvailable: boolean;
 };
 
-/** Whether a page exists on this platform at all, regardless of the switch. */
+/** Whether a page exists on this platform at all. */
 export function sectionSupported(id: Section, context: SectionContext) {
-  if (id === "files") return context.platform === "native-desktop";
+  if (id === "files" || id === "class-times")
+    return context.platform === "native-desktop";
   if (id === "extensions") return context.extensionsAvailable;
   return true;
 }
 
 export function visibleSections(context: SectionContext) {
-  return SECTIONS.filter(
-    (section) =>
-      sectionSupported(section.id, context) &&
-      (section.tier !== "developer" || context.developer),
-  );
+  return SECTIONS.filter((section) => sectionSupported(section.id, context));
 }
 
 export function sectionLabel(id: Section) {
@@ -86,10 +134,6 @@ export function sectionLabel(id: Section) {
     NESTED[id]?.label ??
     "common.settings"
   );
-}
-
-export function sectionTier(id: Section) {
-  return SECTIONS.find((section) => section.id === id)?.tier ?? "basic";
 }
 
 /** The sidebar entry a page belongs to; nested pages highlight their parent. */
@@ -206,6 +250,12 @@ export const SETTING_ENTRIES: SettingEntry[] = [
     terms: "quiz quizzes exams upcoming 小テスト 試験 小测验 考试",
   },
   {
+    section: "class-times",
+    id: "teaching-periods",
+    title: "settings.classTimes.title",
+    terms: "teaching periods timetable start end 時限 授業時間 节次 上课时间",
+  },
+  {
     section: "calendar",
     id: "days",
     title: "settings.registry.holidaysAndMakeUpDays",
@@ -215,7 +265,7 @@ export const SETTING_ENTRIES: SettingEntry[] = [
     section: "calendar",
     id: "quarters",
     title: "settings.registry.quarterDates",
-    terms: "term semester クォーター 学期",
+    terms: "term semester quarter starts クォーター 開始日 学期 学季 开始日期",
   },
   {
     section: "calendar",
@@ -310,14 +360,14 @@ export const SETTING_ENTRIES: SettingEntry[] = [
     terms: "json export import 書き出し 読み込み",
   },
   {
-    section: "backup",
+    section: "general",
     id: "clear-caches",
     title: "settings.reset.caches.title",
     terms:
       "cache resync refetch reimport school data clear キャッシュ 再同期 再取得 缓存 重新同步",
   },
   {
-    section: "backup",
+    section: "general",
     id: "full-reset",
     title: "settings.reset.full.title",
     terms:
@@ -343,22 +393,9 @@ export const SETTING_ENTRIES: SettingEntry[] = [
     terms: "background refresh export cron 自動 定期",
   },
   {
-    section: "developer",
-    id: "developer-mode",
-    title: "settings.developer.developerOptions",
-    terms: "advanced debug 開発者",
-  },
-  {
-    section: "developer",
-    id: "profile",
-    title: "settings.developer.academicProfile",
-    terms:
-      "quarter starts class times teaching periods timetable json 校历 時限 节次 上课时间",
-  },
-  {
-    section: "developer",
-    id: "sources",
-    title: "settings.developer.dataSourceURLs",
+    section: "diagnostics",
+    id: "data-sources",
+    title: "settings.diagnostics.dataSourceURLs",
     terms: "index url isct-data subscription source",
   },
   {
@@ -382,8 +419,8 @@ export const SETTING_ENTRIES: SettingEntry[] = [
   },
   {
     section: "diagnostics",
-    id: "capabilities",
-    title: "settings.registry.diagnostics",
-    terms: "logs activity debug capability ログ",
+    id: "logs",
+    title: "settings.main.applicationLogs",
+    terms: "logs activity debug developer ログ 開発者 日志 开发者",
   },
 ];

@@ -3,7 +3,7 @@ import { notify as appNotify } from "../../components/notifications/notify";
 import { type ReactNode } from "react";
 import { refresh } from "../../platform/sync-intents";
 import { useSync } from "../../store/sync";
-import { dataStatusText } from "../../lib/sync-text";
+import { datasetStatusText, dataStatusText } from "../../lib/sync-text";
 import { t, type MessageKey } from "../../i18n";
 import type { Subscription, Workspace } from "../../lib/model";
 import { UiButton } from "../../components/ui";
@@ -91,21 +91,20 @@ export function DataUpdatesSettings({
       {tasks}
       <SettingsGroup
         title="settings.dataUpdates.officialData"
+        description={
+          references
+            ? dataStatusText(
+                references.status,
+                t("settings.dataUpdates.officialData"),
+                locale,
+              )
+            : t("settings.dataUpdates.notCheckedYet")
+        }
         footer={
-          <>
-            {references
-              ? dataStatusText(
-                  references.status,
-                  t("settings.dataUpdates.officialData"),
-                  locale,
-                )
-              : t("settings.dataUpdates.notCheckedYet")}
-            {" · "}
-            <ExternalLink href="https://isctcomp.app/data/">
-              isctcomp.app/data
-              <ExternalCue />
-            </ExternalLink>
-          </>
+          <ExternalLink href="https://isctcomp.app/data/">
+            isctcomp.app/data
+            <ExternalCue />
+          </ExternalLink>
         }
       >
         {REFERENCE_KINDS.map((kind) => {
@@ -121,7 +120,10 @@ export function DataUpdatesSettings({
                 : t("timetable.academicYear", { year });
           const hint =
             row &&
-            [yearText, dataStatusText(row.status, t(definition.title), locale)]
+            [
+              yearText,
+              datasetStatusText(row.status, t(definition.title), locale),
+            ]
               .filter(Boolean)
               .join(" · ");
           return (
@@ -169,7 +171,7 @@ export function DataUpdatesSettings({
   );
 }
 
-/** Developer option: the file each dataset was last read from. */
+/** Diagnostics: the file each dataset was last read from. */
 export function DataSources() {
   const views = useSubscriptionViews().value;
   return (

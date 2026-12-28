@@ -3876,12 +3876,11 @@ covered by the app-core suite.
 
 **Preconditions**
 
-Developer mode is on, and the app has run long enough to log a school
-pull or a sync.
+The app has run long enough to log a school pull or a sync.
 
 **Steps**
 
-1. Open Settings → Application logs and choose Save to file. Keep the
+1. Open Settings → Diagnostics and choose Save to file. Keep the
    suggested name and save to the Desktop, then open the file.
    - *Why:* The save goes through the native Save dialog; a dialog that does not
      open, a wrong extension filter, or an empty file is the failure.
@@ -9328,7 +9327,7 @@ each OS verifier; no test can reach the school server.
 
 **Last recorded** never run
 
-### Clear school caches and resync, and Full reset, from Settings → Sync & backup (`SETTINGS-RESET`)
+### Clear school caches and resync, and Full reset, from Settings → General (`SETTINGS-RESET`)
 
 **Area** desktop · **Persona** Two devices, interrupted work · **Result** —
 
@@ -9344,7 +9343,7 @@ recent upload.
 
 **Steps**
 
-1. Settings → バックアップ → 「学校のキャッシュを消去して再同期」 → 消去…;
+1. Settings → 一般 → 「学校のキャッシュを消去して再同期」 → 消去…;
    read the panel, tick both options, then press 消去して再同期.
    - *Why:* The panel must list what goes and what stays, and the two options
      must move "school web sign-in" and "downloaded course files" from
@@ -9362,7 +9361,7 @@ recent upload.
      must still be there; the file card must read "not downloaded" and
      download again on open; the school browser must sign in again with
      the saved credentials before LMS data arrives.
-4. Settings → バックアップ → 「完全リセット」 → リセット…; check that この端末を
+4. Settings → 一般 → 「完全リセット」 → リセット…; check that この端末を
    リセット stays disabled until the confirmation box is ticked; choose
    クラウドから復元する and confirm.
    - *Why:* A full reset deletes user data, settings and saved logins; the
@@ -9376,7 +9375,7 @@ recent upload.
 
 **Where to look**
 
-Settings → Sync & backup (panel, buttons, the notice after each reset), the
+Settings → General (panel, buttons, the notice after each reset), the
 status line, Today / Assignments / course search, a course page's files
 and notes, Settings → School accounts, and the second device.
 

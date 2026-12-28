@@ -974,57 +974,54 @@ summary,
   padding: var(--space-4) var(--space-3);
 }
 .settingsNav button {
+  display: flex;
+  align-items: center;
+  gap: var(--space-5);
   border: 0;
   background: none;
   text-align: left;
-  padding: var(--space-4) 11px;
+  padding: var(--space-3) var(--space-5);
   border-radius: var(--radius-control);
-  color: var(--muted);
-  font-weight: 600;
-  font-size: calc(var(--type-note-size) * var(--text));
-}
-.settingsNav button:hover {
-  background: var(--surface-3);
   color: var(--ink);
+  font-weight: var(--type-row-weight);
+  font-size: calc(var(--type-row-size) * var(--text));
 }
+.settingsNav button > svg {
+  flex: 0 0 auto;
+  color: var(--muted);
+}
+.settingsNav button.active > svg {
+  color: inherit;
+}
+.settingsNav button:hover,
 .settingsNav button.active {
   background: var(--surface-3);
-  color: var(--ink);
 }
 .settingsNav .settingsSearch {
   margin-bottom: var(--space-5);
 }
-/* Group headings sit left of the items they hold, above a hairline. */
 .settingsNavGroup {
-  margin: var(--space-8) 0 var(--space-2);
-  padding: var(--space-6) var(--space-1) var(--space-1);
-  border-top: 1px solid var(--line);
-  color: var(--ink);
-  font-size: calc(var(--type-block-size) * var(--text));
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  margin: var(--space-8) 0 var(--space-1);
+  padding-inline: var(--space-5);
+  color: var(--muted);
+  font-size: calc(var(--type-section-size) * var(--text));
+  font-weight: var(--type-section-weight);
 }
 .settingsPane {
   flex: 1;
   min-width: 0;
   min-height: 0;
   overflow: auto;
-  padding: var(--space-8) var(--space-gutter) var(--space-10);
+  padding: var(--space-4) var(--space-gutter) var(--space-10);
 }
 .settingsPane > * {
   max-width: 760px;
 }
-.settingsPane h2 {
-  font-size: calc(17px * var(--text));
-  margin-bottom: var(--space-5);
-}
 .settingsPane h3 {
-  font-size: calc(var(--type-block-size) * var(--text));
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-size: calc(var(--type-section-size) * var(--text));
+  font-weight: var(--type-section-weight);
   color: var(--muted);
-  margin: 22px 0 var(--space-2);
+  margin: var(--space-9) 0 var(--space-2);
 }
 .row {
   min-height: 52px;
@@ -1038,12 +1035,12 @@ summary,
 .row > span:first-child b {
   display: block;
   font-size: calc(var(--type-row-size) * var(--text));
-  font-weight: 600;
+  font-weight: var(--type-row-weight);
 }
 .row > span:first-child small {
   display: block;
   color: var(--muted);
-  font-size: calc(var(--type-block-size) * var(--text));
+  font-size: calc(var(--type-note-size) * var(--text));
   margin-top: var(--space-1);
   line-height: 1.4;
 }
@@ -1057,7 +1054,7 @@ summary,
 }
 .schoolAccounts {
   display: grid;
-  gap: 18px;
+  gap: var(--space-8);
 }
 .schoolAccount {
   padding: var(--space-6) 0 var(--space-8);
@@ -2560,19 +2557,6 @@ fieldset.sheetCol {
 }
 /* Native proximity snapping attracts nearby section starts, without locking long sections. */
 
-.courseStorageSettings {
-  padding: var(--space-6) 0 var(--space-9);
-  border-bottom: 1px solid var(--line);
-}
-.courseStorageSettings p {
-  overflow-wrap: anywhere;
-  font-size: calc(var(--type-row-size) * var(--text));
-  margin: var(--space-4) 0;
-}
-.courseStorageSettings small {
-  color: var(--muted);
-  font-size: calc(var(--type-note-size) * var(--text));
-}
 .numberSetting {
   display: inline-flex;
   align-items: center;
@@ -2785,61 +2769,6 @@ fieldset.sheetCol {
   white-space: nowrap;
   font-size: calc(var(--type-note-size) * var(--text));
 }
-.profileForm {
-  display: grid;
-  gap: var(--space-7);
-}
-.profileFields {
-  display: grid;
-  gap: var(--space-9);
-  border: 0;
-  padding: 0;
-  margin: 0;
-  min-width: 0;
-}
-.profileTimes {
-  display: grid;
-  grid-template-columns: 60px minmax(0, 1fr) minmax(0, 1fr);
-  gap: var(--space-4);
-  align-items: center;
-}
-.profileTimes.columnHeads,
-.profileFields small {
-  color: var(--muted);
-  font-size: calc(var(--type-note-size) * var(--text));
-}
-.profileForm section {
-  display: grid;
-  gap: var(--space-3);
-}
-.profileForm header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-.profileForm header b {
-  font-size: calc(var(--type-note-size) * var(--text));
-}
-.profileLine {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 110px 28px;
-  gap: var(--space-3);
-  align-items: center;
-}
-.profileLine.quarters {
-  grid-template-columns: 90px repeat(4, minmax(0, 1fr)) 28px;
-}
-.profileLine .iconButton {
-  border: 0;
-  background: none;
-  color: var(--muted);
-  cursor: default;
-  font-size: 16px;
-}
-.profileLine .iconButton:hover {
-  color: var(--danger);
-}
-.profileForm .textButton,
 .actions .textButton {
   border: 0;
   background: none;
@@ -2848,15 +2777,6 @@ fieldset.sheetCol {
   font: inherit;
   font-size: calc(var(--type-note-size) * var(--text));
   cursor: default;
-}
-.codeArea textarea,
-textarea.codeArea {
-  min-height: 220px;
-  font:
-    calc(12px * var(--text))/1.5 ui-monospace,
-    SFMono-Regular,
-    Menlo,
-    monospace;
 }
 .row > button:not(.uiSwitch) {
   justify-self: end;
@@ -2876,12 +2796,6 @@ textarea.codeArea {
 }
 .actions > label.button:hover {
   background: var(--surface-2);
-}
-.profileLine.columnHeads span {
-  color: var(--muted);
-  font-size: calc(var(--type-block-size) * var(--text));
-  font-weight: 600;
-  padding-left: var(--space-1);
 }
 
 /* ---------- workstation: course finder ---------- */
@@ -3182,6 +3096,7 @@ textarea.codeArea {
   white-space: nowrap;
 }
 .titleRow > h1,
+.titleRow h2,
 .titleRow > .titleRowTitle {
   min-width: 0;
   overflow: hidden;

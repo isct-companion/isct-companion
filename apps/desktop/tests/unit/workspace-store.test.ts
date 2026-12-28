@@ -364,7 +364,6 @@ describe("SQLite repository", () => {
 describe("shared workspace routes", () => {
   const desktop: SectionContext = {
     platform: "native-desktop",
-    developer: true,
     extensionsAvailable: true,
   };
 
@@ -429,7 +428,7 @@ describe("shared workspace routes", () => {
     expect(shortcutHint("about", "macos")).toBe(undefined);
   });
 
-  it("replaces a route this workspace, platform or developer setting cannot show", () => {
+  it("replaces a route this workspace or platform cannot show", () => {
     const settingsHome = paths.settings("general");
     const cases: [
       string,
@@ -448,16 +447,12 @@ describe("shared workspace routes", () => {
         { context: { ...desktop, platform: "browser-preview" } },
         settingsHome,
       ],
+      [paths.settings("diagnostics"), { context: desktop }, undefined],
+      [paths.settings("extensions"), { context: desktop }, undefined],
       [
-        paths.settings("diagnostics"),
-        { context: { ...desktop, developer: false } },
+        paths.settings("class-times"),
+        { context: { ...desktop, platform: "browser-preview" } },
         settingsHome,
-      ],
-      // Experimental features no longer wait for developer options.
-      [
-        paths.settings("extensions"),
-        { context: { ...desktop, developer: false } },
-        undefined,
       ],
       [
         paths.settings("extensions"),

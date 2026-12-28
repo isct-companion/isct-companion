@@ -1,31 +1,51 @@
 import { t, type MessageKey } from "../i18n";
-import { InfoTip, SegmentedControl, Switch } from "./ui";
-import { useId } from "react";
+import { InfoTip, SegmentedControl, Switch, UiButton } from "./ui";
+import { ChevronLeft, ChevronRight } from "lucide-react";
+import { createContext, useContext, useId } from "react";
+import { createPortal } from "react-dom";
 
-/** Page title and one plain-language sentence about what the page is for. */
+/** Where the page on screen puts its title: its column's row at the top of
+ * the window. */
+export const SettingsTitleHost = createContext<HTMLElement | null>(null);
+
+/** The page's title and its own controls, in the window's top row, and one
+ * plain-language sentence about what the page is for. */
 export function SettingsHeader({
   title,
   description,
   help,
   actions,
+  back,
 }: {
   title: MessageKey;
   description?: MessageKey;
   /** Explained behind a "?" beside the title. */
   help?: MessageKey;
   actions?: React.ReactNode;
+  /** The page this one was opened from. */
+  back?: { title: MessageKey; open: () => void };
 }) {
+  const host = useContext(SettingsTitleHost);
   return (
-    <header className="settingsHeader">
-      <div>
-        <h2>
-          {t(title)}
-          {help && <InfoTip label={t(title)}>{t(help)}</InfoTip>}
-        </h2>
-        {description && <p>{t(description)}</p>}
-      </div>
-      {actions && <div className="actions">{actions}</div>}
-    </header>
+    <>
+      {host &&
+        createPortal(
+          <>
+            {back && (
+              <UiButton className="textButton settingsBack" onClick={back.open}>
+                <ChevronLeft size={14} strokeWidth={1.75} aria-hidden />
+                {t(back.title)}
+              </UiButton>
+            )}
+            <h2>{t(title)}</h2>
+            {help && <InfoTip label={t(title)}>{t(help)}</InfoTip>}
+            <span className="titleRowSpacer" />
+            {actions}
+          </>,
+          host,
+        )}
+      {description && <p className="settingsIntro">{t(description)}</p>}
+    </>
   );
 }
 
@@ -114,6 +134,34 @@ export function Row({
       {text}
       {children}
     </label>
+  );
+}
+
+/** A row that opens another page: all of it is the button. */
+export function LinkRow({
+  id,
+  title,
+  hint,
+  open,
+}: {
+  id?: string;
+  title: MessageKey;
+  hint?: React.ReactNode;
+  open: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      className="row rowLink"
+      data-setting={id}
+      onClick={open}
+    >
+      <span>
+        <b>{t(title)}</b>
+        {hint && <small>{hint}</small>}
+      </span>
+      <ChevronRight size={16} strokeWidth={1.75} aria-hidden />
+    </button>
   );
 }
 

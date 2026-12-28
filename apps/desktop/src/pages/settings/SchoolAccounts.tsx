@@ -14,7 +14,6 @@ import {
   Button,
   FileButton,
   Group,
-  Paper,
   RevealButton,
   Text,
   TextInput,
@@ -133,7 +132,7 @@ function MatrixEditor({
   value,
   masked,
   saved,
-  onBeginEdit,
+  onBeginEdit: beginEdit,
   onChange,
   notify,
   disabled,
@@ -156,6 +155,13 @@ function MatrixEditor({
   const inputs = useRef<Array<HTMLInputElement | null>>([]);
   const [recognizing, setRecognizing] = useState(false);
   const [cameraOpen, setCameraOpen] = useState(false);
+  // A saved card stays one line until it is shown or changed.
+  const [changing, setChanging] = useState(false);
+  const open = !masked || changing;
+  const onBeginEdit = () => {
+    setChanging(false);
+    beginEdit();
+  };
   const scanState = useRef(onScanState);
   scanState.current = onScanState;
   useEffect(() => {
@@ -265,47 +271,60 @@ function MatrixEditor({
             </Button>
           </Tooltip>
         )}
-        <div className="matrixSources">
+        {masked && (
           <Button
-            variant="default"
+            variant="subtle"
             size="xs"
-            leftSection={<Camera size={14} strokeWidth={1.75} aria-hidden />}
+            aria-expanded={changing}
             disabled={recognizing || disabled || cameraOpen}
-            onClick={() => {
-              setCameraOpen(true);
-              onScanState(true);
-            }}
+            onClick={() => setChanging(!changing)}
           >
-            {t("settings.schoolAccounts.scanWithCamera")}
+            {t(changing ? "common.cancel" : "settings.credentialImport.change")}
           </Button>
-          <FileButton
-            resetRef={resetScanInput}
-            disabled={recognizing || disabled || cameraOpen}
-            onChange={(file) => void recognize(file ?? undefined)}
-            accept="image/png,image/jpeg,image/webp,.heic,.heif"
-          >
-            {(props) => (
-              // The label itself shows the progress, so it stays readable
-              // instead of giving way to the Button's pending spinner.
-              <Button
-                {...props}
-                variant="default"
-                size="xs"
-                leftSection={
-                  <ImageUp size={14} strokeWidth={1.75} aria-hidden />
-                }
-                aria-busy={recognizing || undefined}
-                disabled={disabled || recognizing}
-              >
-                {recognizing
-                  ? t("settings.schoolAccounts.readingCount70", {
-                      count: scanProgress,
-                    })
-                  : t("settings.schoolAccounts.scanImage")}
-              </Button>
-            )}
-          </FileButton>
-        </div>
+        )}
+        {open && (
+          <div className="matrixSources">
+            <Button
+              variant="default"
+              size="xs"
+              leftSection={<Camera size={14} strokeWidth={1.75} aria-hidden />}
+              disabled={recognizing || disabled || cameraOpen}
+              onClick={() => {
+                setCameraOpen(true);
+                onScanState(true);
+              }}
+            >
+              {t("settings.schoolAccounts.scanWithCamera")}
+            </Button>
+            <FileButton
+              resetRef={resetScanInput}
+              disabled={recognizing || disabled || cameraOpen}
+              onChange={(file) => void recognize(file ?? undefined)}
+              accept="image/png,image/jpeg,image/webp,.heic,.heif"
+            >
+              {(props) => (
+                // The label itself shows the progress, so it stays readable
+                // instead of giving way to the Button's pending spinner.
+                <Button
+                  {...props}
+                  variant="default"
+                  size="xs"
+                  leftSection={
+                    <ImageUp size={14} strokeWidth={1.75} aria-hidden />
+                  }
+                  aria-busy={recognizing || undefined}
+                  disabled={disabled || recognizing}
+                >
+                  {recognizing
+                    ? t("settings.schoolAccounts.readingCount70", {
+                        count: scanProgress,
+                      })
+                    : t("settings.schoolAccounts.scanImage")}
+                </Button>
+              )}
+            </FileButton>
+          </div>
+        )}
         {cameraOpen && (
           <MatrixCamera
             onClose={() => {
@@ -342,104 +361,106 @@ function MatrixEditor({
         </div>
       )}
       {/* The saved Matrix keeps its 7×10 shape; typing over a cell replaces it. */}
-      <div
-        className="matrixGrid"
-        aria-label={t("settings.schoolAccounts.tokyoTechMatrix")}
-      >
-        <span />
-        {Array.from({ length: MATRIX_COLUMNS }, (_, column) => (
-          <b key={column}>{String.fromCharCode(65 + column)}</b>
-        ))}
-        {Array.from({ length: MATRIX_ROWS }, (_, row) => (
-          <div className="matrixRow" key={row}>
-            <b>{row + 1}</b>
-            {Array.from({ length: MATRIX_COLUMNS }, (_, column) => {
-              const index = row * MATRIX_COLUMNS + column;
-              return (
-                <UiInput
-                  key={column}
-                  ref={(element) => {
-                    inputs.current[index] = element;
-                  }}
-                  disabled={recognizing || disabled || cameraOpen}
-                  aria-label={`${String.fromCharCode(65 + column)}${row + 1}`}
-                  data-trace-sensitive
-                  data-confidence={masked ? undefined : confidence[index]}
-                  title={
-                    masked
-                      ? t("settings.schoolAccounts.savedHidden")
-                      : confidence[index] === undefined
-                        ? t("settings.schoolAccounts.manualEntry")
-                        : t(CONFIDENCE_NOTE[confidence[index]])
-                  }
-                  value={masked ? "" : value[index]}
-                  placeholder={masked ? "•" : ""}
-                  autoCapitalize="characters"
-                  autoComplete="off"
-                  spellCheck={false}
-                  inputMode="text"
-                  maxLength={1}
-                  onFocus={(event) => {
-                    event.currentTarget.select();
-                  }}
-                  onChange={(event) => {
-                    onBeginEdit();
-                    const letter =
-                      normalizeMatrixText(event.target.value).at(-1) ?? "";
-                    const next = [...value];
-                    next[index] = letter;
-                    onChange(next);
-                    markManual([index]);
-                    if (letter) inputs.current[index + 1]?.focus();
-                  }}
-                  onPaste={(event) => {
-                    event.preventDefault();
-                    const text = event.clipboardData.getData("text");
-                    // A complete Matrix always replaces the grid from A1;
-                    // shorter snippets continue from the focused cell.
-                    if (text.replace(/\s/g, "").length >= MATRIX_SIZE)
-                      void load(text);
-                    else write(index, text);
-                  }}
-                  onKeyDown={(event) => {
-                    if (
-                      event.key === "Backspace" &&
-                      !value[index] &&
-                      index > 0
-                    ) {
-                      event.preventDefault();
-                      const next = [...value];
-                      next[index - 1] = "";
-                      onBeginEdit();
-                      markManual([index - 1]);
-                      onChange(next);
-                      inputs.current[index - 1]?.focus();
-                    } else if (event.key === "ArrowLeft" && index > 0) {
-                      event.preventDefault();
-                      inputs.current[index - 1]?.focus();
-                    } else if (
-                      event.key === "ArrowRight" &&
-                      index + 1 < MATRIX_SIZE
-                    ) {
-                      event.preventDefault();
-                      inputs.current[index + 1]?.focus();
-                    } else if (event.key === "ArrowUp" && row > 0) {
-                      event.preventDefault();
-                      inputs.current[index - MATRIX_COLUMNS]?.focus();
-                    } else if (
-                      event.key === "ArrowDown" &&
-                      row + 1 < MATRIX_ROWS
-                    ) {
-                      event.preventDefault();
-                      inputs.current[index + MATRIX_COLUMNS]?.focus();
+      {open && (
+        <div
+          className="matrixGrid"
+          aria-label={t("settings.schoolAccounts.tokyoTechMatrix")}
+        >
+          <span />
+          {Array.from({ length: MATRIX_COLUMNS }, (_, column) => (
+            <b key={column}>{String.fromCharCode(65 + column)}</b>
+          ))}
+          {Array.from({ length: MATRIX_ROWS }, (_, row) => (
+            <div className="matrixRow" key={row}>
+              <b>{row + 1}</b>
+              {Array.from({ length: MATRIX_COLUMNS }, (_, column) => {
+                const index = row * MATRIX_COLUMNS + column;
+                return (
+                  <UiInput
+                    key={column}
+                    ref={(element) => {
+                      inputs.current[index] = element;
+                    }}
+                    disabled={recognizing || disabled || cameraOpen}
+                    aria-label={`${String.fromCharCode(65 + column)}${row + 1}`}
+                    data-trace-sensitive
+                    data-confidence={masked ? undefined : confidence[index]}
+                    title={
+                      masked
+                        ? t("settings.schoolAccounts.savedHidden")
+                        : confidence[index] === undefined
+                          ? t("settings.schoolAccounts.manualEntry")
+                          : t(CONFIDENCE_NOTE[confidence[index]])
                     }
-                  }}
-                />
-              );
-            })}
-          </div>
-        ))}
-      </div>
+                    value={masked ? "" : value[index]}
+                    placeholder={masked ? "•" : ""}
+                    autoCapitalize="characters"
+                    autoComplete="off"
+                    spellCheck={false}
+                    inputMode="text"
+                    maxLength={1}
+                    onFocus={(event) => {
+                      event.currentTarget.select();
+                    }}
+                    onChange={(event) => {
+                      onBeginEdit();
+                      const letter =
+                        normalizeMatrixText(event.target.value).at(-1) ?? "";
+                      const next = [...value];
+                      next[index] = letter;
+                      onChange(next);
+                      markManual([index]);
+                      if (letter) inputs.current[index + 1]?.focus();
+                    }}
+                    onPaste={(event) => {
+                      event.preventDefault();
+                      const text = event.clipboardData.getData("text");
+                      // A complete Matrix always replaces the grid from A1;
+                      // shorter snippets continue from the focused cell.
+                      if (text.replace(/\s/g, "").length >= MATRIX_SIZE)
+                        void load(text);
+                      else write(index, text);
+                    }}
+                    onKeyDown={(event) => {
+                      if (
+                        event.key === "Backspace" &&
+                        !value[index] &&
+                        index > 0
+                      ) {
+                        event.preventDefault();
+                        const next = [...value];
+                        next[index - 1] = "";
+                        onBeginEdit();
+                        markManual([index - 1]);
+                        onChange(next);
+                        inputs.current[index - 1]?.focus();
+                      } else if (event.key === "ArrowLeft" && index > 0) {
+                        event.preventDefault();
+                        inputs.current[index - 1]?.focus();
+                      } else if (
+                        event.key === "ArrowRight" &&
+                        index + 1 < MATRIX_SIZE
+                      ) {
+                        event.preventDefault();
+                        inputs.current[index + 1]?.focus();
+                      } else if (event.key === "ArrowUp" && row > 0) {
+                        event.preventDefault();
+                        inputs.current[index - MATRIX_COLUMNS]?.focus();
+                      } else if (
+                        event.key === "ArrowDown" &&
+                        row + 1 < MATRIX_ROWS
+                      ) {
+                        event.preventDefault();
+                        inputs.current[index + MATRIX_COLUMNS]?.focus();
+                      }
+                    }}
+                  />
+                );
+              })}
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -494,9 +515,12 @@ function Account({
     Boolean(draft.password || draft.otpSecret) ||
     draft.matrix.some(Boolean) ||
     draft.username.trim() !== (summary.username ?? "");
+  const offersConnect = busy || !summary.saved || changed;
   const [scanning, setScanning] = useState(false);
   // Core's session read model; nothing while the first snapshot is out.
   const session = useSchoolSession(desktopBridge, profile);
+  const canConnect =
+    offersConnect && !busy && !scanning && !session?.signOutPending;
   const retryWait = session
     ? retryWaitText(session.presentation, i18n.language)
     : undefined;
@@ -623,12 +647,9 @@ function Account({
     }
   };
   return (
-    <Paper
-      component="section"
+    <section
       className="schoolAccount"
       data-setting={profile === "science" ? "science" : "tokyo-tech"}
-      p="card"
-      withBorder
     >
       <Group component="header" justify="space-between" wrap="nowrap">
         <Text fw={700}>{title}</Text>
@@ -705,7 +726,7 @@ function Account({
         className="schoolAccountForm"
         onSubmit={(event) => {
           event.preventDefault();
-          if (!busy && !scanning && !session?.signOutPending) void connect();
+          if (canConnect) void connect();
         }}
       >
         <div className="credentialFields">
@@ -779,18 +800,11 @@ function Account({
               {t("settings.schoolAccounts.forget")}
             </Button>
           )}
-          <Button
-            type="submit"
-            disabled={
-              busy ||
-              scanning ||
-              session?.signOutPending ||
-              (summary.saved && !changed)
-            }
-            loading={busy}
-          >
-            {t("tools.campusWifi.connect")}
-          </Button>
+          {offersConnect && (
+            <Button type="submit" disabled={!canConnect} loading={busy}>
+              {t("tools.campusWifi.connect")}
+            </Button>
+          )}
         </div>
       </form>
       {outcome && (
@@ -803,7 +817,7 @@ function Account({
           ) && openPageActions(outcome.presentation.recovery)}
         </div>
       )}
-    </Paper>
+    </section>
   );
 }
 

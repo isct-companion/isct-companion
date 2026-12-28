@@ -1,5 +1,6 @@
 import { t } from "../../i18n";
 import type { Workspace } from "../../lib/model";
+import type { resolveCapabilities } from "../../platform/capabilities";
 import { nativeOs } from "../../platform/desktop-bridge";
 import {
   AppLanguageChoice,
@@ -12,20 +13,25 @@ import {
   SettingsHeader,
   Toggle,
 } from "../../components/forms";
+import { ResetSettings } from "./ResetSettings";
 
 type Settings = Workspace["settings"];
 
 /**
- * Settings → General: how the app speaks and what closing its window does,
- * the choices that belong to no one feature. Appearance keeps only how the
- * app looks.
+ * Settings → General: how the app speaks, what closing its window does and
+ * resetting the app, which belong to no one feature. Appearance keeps only how
+ * the app looks.
  */
 export function GeneralSettings({
   data,
   update,
+  caps,
+  notify,
 }: {
   data: Workspace;
   update: (f: (d: Workspace) => Workspace) => void;
+  caps: ReturnType<typeof resolveCapabilities>;
+  notify: (message: string) => void;
 }) {
   const set = <K extends keyof Settings>(key: K, value: Settings[K]) =>
     update((draft) => {
@@ -94,6 +100,11 @@ export function GeneralSettings({
           </Row>
         </SettingsGroup>
       )}
+      <ResetSettings
+        locale={data.settings.locale}
+        caps={caps}
+        notify={notify}
+      />
     </>
   );
 }

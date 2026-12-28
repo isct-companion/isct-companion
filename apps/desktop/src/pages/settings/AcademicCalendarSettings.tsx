@@ -13,7 +13,11 @@ import { notify as appNotify } from "../../components/notifications/notify";
 import { confirmAction } from "../../components/confirm";
 import { Fragment, useEffect, useRef, useState, type FormEvent } from "react";
 import { t, type MessageKey } from "../../i18n";
-import type { CalendarException, Workspace } from "../../lib/model";
+import type {
+  AcademicProfile,
+  CalendarException,
+  Workspace,
+} from "../../lib/model";
 import { editedRow } from "../../lib/workspace-intents";
 import type { EditedRow } from "../../generated/persistence";
 import {
@@ -26,6 +30,7 @@ import {
 import type { WorkspaceIntent } from "../../lib/workspace-intents";
 import { UiButton, UiInput, UiSelect, EmptyState } from "../../components/ui";
 import { SettingsGroup, SettingsHeader, Status } from "../../components/forms";
+import { QuarterSettings } from "./QuarterSettings";
 import { useSubscriptionViews } from "./subscription-status";
 
 type Draft = Pick<
@@ -69,6 +74,7 @@ export function AcademicCalendarSettings({
   notify,
   readOnly,
   refreshReferences,
+  saveProfile,
   back,
 }: {
   data: Workspace;
@@ -77,6 +83,10 @@ export function AcademicCalendarSettings({
   readOnly: boolean;
   /** Whether this shell can ask Core to check the reference data now. */
   refreshReferences?: boolean;
+  saveProfile: (
+    shown: AcademicProfile,
+    edited: AcademicProfile,
+  ) => Promise<unknown>;
   back: () => void;
 }) {
   const sync = useSync();
@@ -349,10 +359,8 @@ export function AcademicCalendarSettings({
 
   return (
     <>
-      <UiButton className="textButton settingsBack" onClick={back}>
-        ‹ {t("settings.academicCalendar.study")}
-      </UiButton>
       <SettingsHeader
+        back={{ title: "settings.academicCalendar.study", open: back }}
         title="settings.academicCalendar.academicCalendar"
         actions={
           years.length > 1 && (
@@ -373,22 +381,15 @@ export function AcademicCalendarSettings({
         }
       />
       {status}
-      <SettingsGroup title="settings.academicCalendar.quarters">
-        <div className="quarterGrid" data-setting="quarters">
-          {view.quarters.map((quarter) => (
-            <div key={quarter.quarter}>
-              <b>{quarter.quarter}</b>
-              <span>
-                {formatDay(quarter.from, locale)} –{" "}
-                {formatDay(quarter.to, locale)}
-              </span>
-              {ORIGIN_NOTE[quarter.origin] && (
-                <small>{t(ORIGIN_NOTE[quarter.origin]!)}</small>
-              )}
-            </div>
-          ))}
-        </div>
-      </SettingsGroup>
+      <QuarterSettings
+        key={year}
+        view={view}
+        profile={data.academicProfile}
+        save={saveProfile}
+        notify={notify}
+        readOnly={readOnly}
+        locale={locale}
+      />
       <SettingsGroup
         title="settings.academicCalendar.classDays"
         footer={

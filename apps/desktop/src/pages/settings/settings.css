@@ -18,6 +18,7 @@
 .settingsResults button {
   display: grid;
   gap: 1px;
+  align-items: start;
 }
 .settingsResults button b {
   color: var(--ink);
@@ -35,34 +36,54 @@
 }
 
 /* ---------- settings: page structure ---------- */
-.settingsHeader {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--space-8);
-  margin-bottom: var(--space-7);
-}
-.settingsHeader h2 {
+/* The page's title and controls, in the pane's title row. */
+.settingsTitle {
+  flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
-  gap: var(--space-2);
-  margin: 0 0 var(--space-2);
+  gap: var(--space-3);
+  /* With the row's own padding, in line with the page under it. */
+  padding-inline-start: calc(var(--space-gutter) - var(--space-4));
 }
-.settingsHeader p {
-  margin: 0;
-  max-width: 560px;
+.settingsBack {
+  flex: 0 0 auto;
+  margin-inline-start: calc(-1 * var(--space-4));
+}
+.settingsIntro {
+  margin: var(--space-4) 0 var(--space-6);
   color: var(--muted);
   font-size: calc(var(--type-note-size) * var(--text));
   line-height: 1.5;
-}
-.settingsHeader > .actions {
-  flex: 0 0 auto;
 }
 .settingsGroup {
   margin-bottom: var(--space-card);
 }
 .settingsGroup > h3 {
-  margin: 0 0 var(--space-1);
+  margin: var(--space-5) 0 var(--space-1);
+}
+.settingsPath {
+  display: block;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+/* The whole row opens the page, so the whole row answers the pointer. */
+.settingsPane .rowLink {
+  width: 100%;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: start;
+  cursor: default;
+}
+.settingsPane .rowLink:hover {
+  background: var(--surface-2);
+}
+.rowLink > svg {
+  color: var(--muted);
 }
 .settingsGroup > .actions {
   padding-top: var(--space-5);
@@ -72,7 +93,7 @@
 .settingsNote {
   margin: var(--space-4) 0 0;
   color: var(--muted);
-  font-size: calc(var(--type-block-size) * var(--text));
+  font-size: calc(var(--type-note-size) * var(--text));
   line-height: 1.5;
   /* Errors here can carry URLs or ids with no break opportunity. */
   overflow-wrap: anywhere;
@@ -196,13 +217,23 @@
   gap: var(--space-4);
   padding-top: var(--space-3);
 }
-.quarterGrid > div {
+.quarterGrid > * {
   display: grid;
   gap: var(--space-1);
   justify-items: start;
   padding: var(--space-5);
   border: 1px solid var(--line);
   border-radius: var(--radius-control);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+.quarterGrid > button {
+  cursor: default;
+}
+.quarterGrid > button:hover {
+  background: var(--surface-2);
 }
 .quarterGrid b {
   font-size: calc(var(--type-note-size) * var(--text));
@@ -220,7 +251,7 @@
 }
 .calendarDay {
   display: grid;
-  grid-template-columns: 92px minmax(0, 1fr);
+  grid-template-columns: 112px minmax(0, 1fr);
   align-items: center;
   gap: var(--space-6);
   width: 100%;
@@ -287,6 +318,37 @@ button.calendarDay.open {
   grid-column: 1 / -1;
 }
 
+.calendarEditor .settingsNote {
+  margin: 0;
+}
+
+/* ---------- settings: class times ---------- */
+.classTimes {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.classTimes > div {
+  display: grid;
+  grid-template-columns: 60px repeat(2, minmax(0, 1fr));
+  align-items: center;
+  gap: var(--space-4);
+}
+.classTimes b {
+  font-size: calc(var(--type-row-size) * var(--text));
+  font-weight: var(--type-row-weight);
+}
+.classTimesHeads {
+  color: var(--muted);
+  font-size: calc(var(--type-note-size) * var(--text));
+}
+.classTimesActions {
+  padding-top: var(--space-6);
+}
+
 /* iPad portrait and narrow desktop windows: adapt to the pane, not the screen. */
 .settingsPane {
   container-type: inline-size;
@@ -301,10 +363,6 @@ button.calendarDay.open {
   .calendarDay > .actions {
     grid-column: 2 / -1;
     margin-top: calc(-1 * var(--space-2));
-  }
-  .settingsHeader {
-    flex-direction: column;
-    gap: var(--space-4);
   }
 }
 
@@ -341,7 +399,8 @@ button.calendarDay.open {
   .schoolAccountActions {
     flex-wrap: wrap;
   }
-  .settingsPane .row {
+  /* A switch or an arrow still fits beside its label. */
+  .settingsPane .row:not(.rowLink, :has(> .settingSwitch)) {
     grid-template-columns: minmax(0, 1fr);
   }
   .settingsPane .row > :is(.uiInputWrapper, .uiSelect) {
@@ -428,7 +487,13 @@ button.calendarDay.open {
    dot; the chosen one ringed in the accent. */
 .themeSwatches {
   display: flex;
+  align-items: center;
   gap: var(--space-5);
+}
+.themeSwatches > span {
+  margin-inline-end: var(--space-2);
+  color: var(--muted);
+  font-size: calc(var(--type-note-size) * var(--text));
 }
 .themeSwatch {
   --swatch-bg: var(--swatch-bg-light);
