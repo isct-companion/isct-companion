@@ -24,10 +24,7 @@ impl CloudSync {
         // An older build's copy is replaced at once by this device's data,
         // which counts as current, whichever way the job was going.
         let (remote, outdated) = match self
-            .remote(
-                services.transport.read_workspace(provider),
-                CloudSyncError::Interrupted,
-            )
+            .remote(services.transport.read_workspace(provider), CloudSyncError::Interrupted)
             .await
         {
             Err(CloudSyncError::OlderFormat) => (None, true),
@@ -77,10 +74,7 @@ impl CloudSync {
         // History is auxiliary metadata. A failed history listing must not
         // turn an already committed cloud write into another upload attempt.
         let versions = match self
-            .remote(
-                services.transport.versions(provider),
-                CloudSyncError::Interrupted,
-            )
+            .remote(services.transport.versions(provider), CloudSyncError::Interrupted)
             .await
         {
             Ok(versions) => versions,

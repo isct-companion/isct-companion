@@ -85,10 +85,7 @@ unsafe fn write_drop_list(hwnd: HWND, path: &Path) -> windows::core::Result<()> 
 pub(crate) async fn share(webview: &Webview, path: PathBuf, _anchor: Anchor) -> Result<(), String> {
     let hwnd = window(webview)?;
     *SHARED.lock().map_err(|error| error.to_string())? = Some(path);
-    on_main(webview, move |_| {
-        show_share(HWND(hwnd as _)).map_err(|error| error.to_string())
-    })
-    .await
+    on_main(webview, move |_| show_share(HWND(hwnd as _)).map_err(|error| error.to_string())).await
 }
 
 fn show_share(hwnd: HWND) -> windows::core::Result<()> {

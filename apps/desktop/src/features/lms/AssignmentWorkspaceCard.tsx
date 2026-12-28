@@ -6,6 +6,7 @@ import { confirmAction } from "../../components/confirm";
 import { useSubmissionGuard } from "../../components/use-submission-guard";
 import { SegmentedControl, Tooltip, UiInput } from "../../components/ui";
 import { wallNow } from "../../platform/use-clock";
+import { HandInDrop } from "./HandInDrop";
 import { FileTile, LmsIcon } from "./LmsIcon";
 import {
   createWorkspace,
@@ -16,8 +17,10 @@ import {
   setWorkspaceSubmission,
   workspaceMissing,
   type AssignmentWorkspace,
+  type CreatedWorkspace,
   type HandInView,
 } from "./assignment-workspace";
+import type { HandInAvailability } from "../../generated/persistence";
 
 /**
  * Desktop assignment footer: the assignment workspace and a handoff to the official draft upload area.
@@ -25,11 +28,13 @@ import {
 export function AssignmentWorkspaceFooter({
   assignment,
   state,
+  availability,
   dueAt,
   submit,
 }: {
   assignment: { id: string };
   state: AssignmentState | undefined;
+  availability?: HandInAvailability;
   dueAt?: string;
   /** Opens the assignment in the LMS; undefined when it has no LMS page. */
   submit?: (preparedUrl?: string) => void;
@@ -56,7 +61,7 @@ export function AssignmentWorkspaceFooter({
     else if (shown.current) setLost(shown.current.name);
     shown.current = next.workspace;
     setView(next);
-  }, [assignment.id, state]);
+  }, [assignment.id, state, availability]);
   useEffect(() => {
     void load();
     return () => {
@@ -93,6 +98,14 @@ export function AssignmentWorkspaceFooter({
         if (!workspaceMissing(cause)) throw cause;
         await load();
       }
+    });
+  /** Whatever creates the folder: what it could not download, then the folder. */
+  const create = (work: () => Promise<CreatedWorkspace | null>) =>
+    void run(async () => {
+      const created = await work();
+      if (!created) return;
+      setMissing(created.missing.map((file) => file.name));
+      await load();
     });
   const prepare = () =>
     act(async () => {
@@ -200,6 +213,9 @@ export function AssignmentWorkspaceFooter({
           </div>
         </section>
       )}
+      {submit && availability === "prepareDraft" && (
+        <HandInDrop assignmentId={assignment.id} busy={busy} add={create} />
+      )}
       {draft && (
         <p className="lmsWorkspaceHint">{t("lms.filesUploadToTheLMS")}</p>
       )}
@@ -233,13 +249,7 @@ export function AssignmentWorkspaceFooter({
             type="button"
             className="lmsTextLink"
             disabled={busy}
-            onClick={() =>
-              void run(async () => {
-                const created = await createWorkspace(assignment.id);
-                setMissing(created.missing.map((file) => file.name));
-                await load();
-              })
-            }
+            onClick={() => create(() => createWorkspace(assignment.id))}
           >
             {t(busy ? "lms.creatingWorkspace" : "lms.createWorkspace")}
           </button>

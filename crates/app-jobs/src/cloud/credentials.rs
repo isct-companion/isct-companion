@@ -246,13 +246,7 @@ pub(crate) fn decrypt(bytes: &[u8], password: &str) -> Result<String, Credential
 fn derive_key(password: &str, salt: &[u8], iterations: u32) -> Result<[u8; 32], ()> {
     let iterations = NonZeroU32::new(iterations).ok_or(())?;
     let mut key = [0u8; 32];
-    pbkdf2::derive(
-        pbkdf2::PBKDF2_HMAC_SHA256,
-        iterations,
-        salt,
-        password.as_bytes(),
-        &mut key,
-    );
+    pbkdf2::derive(pbkdf2::PBKDF2_HMAC_SHA256, iterations, salt, password.as_bytes(), &mut key);
     Ok(key)
 }
 

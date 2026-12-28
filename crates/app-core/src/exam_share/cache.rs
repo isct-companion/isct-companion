@@ -108,10 +108,7 @@ pub(super) async fn local(
     let path = file_path(base, &cached)?;
     // The cached file has a generated name; the upload's name and validated
     // type say what it is.
-    let (name, mime) = (
-        cached.document.file_name.clone(),
-        cached.document.file_type.clone(),
-    );
+    let (name, mime) = (cached.document.file_name.clone(), cached.document.file_type.clone());
     let (path, viewer) = blocking(move || {
         touch(&path)?;
         let viewer = app_infra::files::viewer_of_file(&path, &name, Some(&mime));

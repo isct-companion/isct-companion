@@ -104,8 +104,6 @@ fn require_link_course(courses: &TermCourses, course_id: &str) -> Result<(), Rul
     if courses.find(course_id).is_some() {
         Ok(())
     } else {
-        Err(RuleError::InvalidInput(
-            "Choose a course from the exam's quarter.".into(),
-        ))
+        Err(RuleError::InvalidInput("Choose a course from the exam's quarter.".into()))
     }
 }

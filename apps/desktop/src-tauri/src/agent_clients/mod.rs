@@ -167,9 +167,9 @@ impl AgentClients {
             AgentClient::Codex => edit(&self.codex_folder().join("config.toml"), |text| {
                 config::codex_with(text, None)
             }),
-            AgentClient::Cursor => edit(&self.cursor_folder().join("mcp.json"), |text| {
-                config::json_with(text, None)
-            }),
+            AgentClient::Cursor => {
+                edit(&self.cursor_folder().join("mcp.json"), |text| config::json_with(text, None))
+            }
             AgentClient::ClaudeDesktop => {
                 Err(unfinished("Claude removes extensions in its settings"))
             }
@@ -294,11 +294,7 @@ async fn run(command: &mut Command) -> Result<Output, String> {
     if output.status.success() {
         return Ok(output);
     }
-    Err(format!(
-        "{}: {}",
-        output.status,
-        String::from_utf8_lossy(&output.stderr).trim()
-    ))
+    Err(format!("{}: {}", output.status, String::from_utf8_lossy(&output.stderr).trim()))
 }
 
 #[cfg(test)]

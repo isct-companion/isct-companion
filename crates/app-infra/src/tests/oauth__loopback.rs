@@ -47,12 +47,7 @@ async fn unrelated_requests_do_not_consume_a_callback_and_success_closes_the_soc
     };
     let cancel = CancellationToken::new();
     let (callback, ()) = tokio::join!(
-        listener.authenticate(
-            &Browser,
-            &pending,
-            &cancel,
-            std::time::Duration::from_secs(5)
-        ),
+        listener.authenticate(&Browser, &pending, &cancel, std::time::Duration::from_secs(5)),
         async {
             assert!(request(format!("/wrong?state={state}&code=bad"))
                 .await

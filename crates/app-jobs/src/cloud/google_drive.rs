@@ -161,9 +161,7 @@ impl<A: DriveAuthorization> GoogleDrive<A> {
         let response = self
             .send(
                 reqwest::Method::GET,
-                endpoint(&format!(
-                    "https://www.googleapis.com/drive/v3/files/{id}?alt=media"
-                ))?,
+                endpoint(&format!("https://www.googleapis.com/drive/v3/files/{id}?alt=media"))?,
                 None,
                 None,
                 None,
@@ -187,18 +185,11 @@ impl<A: DriveAuthorization> GoogleDrive<A> {
     pub(crate) async fn write_file(&self, name: &str, bytes: Vec<u8>) -> Result<(), DocumentError> {
         let response = if let Some(file) = self.files_named(name).await?.first() {
             let id = &file.id;
-            let mut url = endpoint(&format!(
-                "https://www.googleapis.com/upload/drive/v3/files/{id}"
-            ))?;
+            let mut url =
+                endpoint(&format!("https://www.googleapis.com/upload/drive/v3/files/{id}"))?;
             url.query_pairs_mut().append_pair("uploadType", "media");
-            self.send(
-                reqwest::Method::PATCH,
-                url,
-                Some("application/json"),
-                Some(bytes),
-                None,
-            )
-            .await?
+            self.send(reqwest::Method::PATCH, url, Some("application/json"), Some(bytes), None)
+                .await?
         } else {
             return self.create_file(name, bytes).await;
         };
@@ -503,9 +494,7 @@ impl<V: SecretVault> DriveAuthorization for Pkce<V> {
                 .map_err(|error| match error {
                     // Google revoked the grant, or the client it was made
                     // with is no longer configured.
-                    OAuthError::Rejected {
-                        status: 400..=499, ..
-                    } => signed_out(format!(
+                    OAuthError::Rejected { status: 400..=499, .. } => signed_out(format!(
                         "{error} The grant belongs to OAuth client {}.",
                         token.client_id
                     )),

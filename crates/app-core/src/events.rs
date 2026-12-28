@@ -132,19 +132,13 @@ impl CoreEvent {
 
     pub fn payload(&self) -> Value {
         match self {
-            Self::WorkspaceChanged {
-                source,
-                changes,
-                seq,
-            } => json!({ "source": source, "changes": changes, "seq": seq }),
+            Self::WorkspaceChanged { source, changes, seq } => {
+                json!({ "source": source, "changes": changes, "seq": seq })
+            }
             Self::CatalogChanged { year, version } => {
                 json!({ "year": year, "version": version })
             }
-            Self::OcrProgress {
-                operation_id,
-                completed,
-                total,
-            } => json!({
+            Self::OcrProgress { operation_id, completed, total } => json!({
                 "operationId": operation_id,
                 "completed": completed,
                 "total": total,

@@ -87,9 +87,7 @@ impl FinderCache {
     pub(crate) fn prepare(&self, store: &DataStore) -> Result<(), ReadModelError> {
         let overview = schedule::answer(
             store,
-            vec![WorkspaceQuery::WorkspaceOverview {
-                term: String::new(),
-            }],
+            vec![WorkspaceQuery::WorkspaceOverview { term: String::new() }],
         )?;
         let Some(WorkspaceQueryResult::WorkspaceOverview(overview)) =
             overview.values.into_iter().next()
@@ -126,12 +124,7 @@ impl FinderCache {
         validate(&request)?;
         let (catalog_version, catalog) = self.catalog(store, request.year, workspace)?;
         let personal = self.personal(&catalog, workspace, content_revision, &request)?;
-        Ok(page(
-            &catalog,
-            &personal,
-            request,
-            (catalog_version, content_revision),
-        )?)
+        Ok(page(&catalog, &personal, request, (catalog_version, content_revision))?)
     }
     fn catalog(
         &self,

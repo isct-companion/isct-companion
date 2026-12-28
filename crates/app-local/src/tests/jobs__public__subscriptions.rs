@@ -35,9 +35,7 @@ fn isct_data_stored_recommendations_are_namespaced_and_tagged_by_admission_cohor
         )
         .unwrap();
     let rows = statement
-        .query_map([], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-        })
+        .query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))
         .unwrap()
         .collect::<Result<Vec<_>, _>>()
         .unwrap();
@@ -63,11 +61,9 @@ fn isct_data_independent_calendar_refresh_does_not_remove_guide_recommendations(
     let mut connection = migrations::open_in_memory().unwrap();
     applied(&mut connection, Some(&calendar), Some(&departments));
     let count = |db: &Connection| {
-        db.query_row(
-            "SELECT COUNT(*) FROM recommended_courses WHERE deleted_at IS NULL",
-            [],
-            |r| r.get::<_, i64>(0),
-        )
+        db.query_row("SELECT COUNT(*) FROM recommended_courses WHERE deleted_at IS NULL", [], |r| {
+            r.get::<_, i64>(0)
+        })
         .unwrap()
     };
     let before = count(&connection);

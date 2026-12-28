@@ -52,10 +52,7 @@ fn stored_file_accepts_only_a_file_under_the_course_folder() {
         text(&folder.join("missing.pdf")),
         "2026-3Q/CSC.T251/handout.pdf".into(),
     ] {
-        assert!(
-            stored_file(&root, &refused).is_err(),
-            "{refused} must be refused"
-        );
+        assert!(stored_file(&root, &refused).is_err(), "{refused} must be refused");
     }
 }
 
@@ -97,11 +94,7 @@ fn binary_preview_is_optional_and_text_preview_is_bounded() {
         None
     );
     let large = root.join("large.txt");
-    fs::write(
-        &large,
-        "x".repeat(app_rules::files::viewer::MAX_TEXT_BYTES as usize + 1),
-    )
-    .unwrap();
+    fs::write(&large, "x".repeat(app_rules::files::viewer::MAX_TEXT_BYTES as usize + 1)).unwrap();
     assert_eq!(
         describe(large, "url".into(), String::new(), true, true)
             .unwrap()
@@ -177,10 +170,7 @@ fn cleanup_reclaims_stale_partials_of_other_processes_only() {
     let orphaned = materials.join(format!("lecture-1234abcd.mp4.part-{other}-3"));
     let recent = materials.join(format!("slides-1234abcd.pdf.part-{other}-4"));
     let own = materials.join(format!("notes-1234abcd.pdf.part-{}-5", std::process::id()));
-    written_at(
-        &orphaned,
-        SystemTime::now() - STALE_PARTIAL_AGE - Duration::from_secs(60),
-    );
+    written_at(&orphaned, SystemTime::now() - STALE_PARTIAL_AGE - Duration::from_secs(60));
     written_at(&recent, SystemTime::now());
     written_at(&own, SystemTime::UNIX_EPOCH);
     // A long retention for cached files does not keep orphaned partials.
@@ -188,16 +178,7 @@ fn cleanup_reclaims_stale_partials_of_other_processes_only() {
     assert!(!orphaned.exists());
     assert!(recent.exists());
     assert!(own.exists());
-    assert_eq!(
-        app_rules::files::names::partial_download_owner("a.pdf.part-42-7"),
-        Some(42)
-    );
-    assert_eq!(
-        app_rules::files::names::partial_download_owner("a.pdf.part"),
-        None
-    );
-    assert_eq!(
-        app_rules::files::names::partial_download_owner("a.part-x-1"),
-        None
-    );
+    assert_eq!(app_rules::files::names::partial_download_owner("a.pdf.part-42-7"), Some(42));
+    assert_eq!(app_rules::files::names::partial_download_owner("a.pdf.part"), None);
+    assert_eq!(app_rules::files::names::partial_download_owner("a.part-x-1"), None);
 }

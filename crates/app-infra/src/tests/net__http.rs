@@ -91,27 +91,18 @@ async fn a_broken_response_ends_in_an_error_and_frees_its_connection() {
     })
     .await
     .unwrap();
-    assert!(
-        sent > 1,
-        "the peer must make progress inside the stall window"
-    );
+    assert!(sent > 1, "the peer must make progress inside the stall window");
     assert!(matches!(result, Err(NetError::Deadline)), "{result:?}");
 
     // Hold the socket open. The declared length alone must reject this body.
     let mut limited = request.clone();
     limited.limits.max_bytes = 1;
     let (oversized, _) = timeout(IO_TIMEOUT, async {
-        tokio::join!(
-            exchange(&client, limited.clone()),
-            reply(&listener, PARTIAL)
-        )
+        tokio::join!(exchange(&client, limited.clone()), reply(&listener, PARTIAL))
     })
     .await
     .unwrap();
-    assert!(
-        matches!(oversized, Err(NetError::TooLarge)),
-        "{oversized:?}"
-    );
+    assert!(matches!(oversized, Err(NetError::TooLarge)), "{oversized:?}");
     limited.limits.max_bytes = 2;
     let (truncated, ()) = timeout(IO_TIMEOUT, async {
         tokio::join!(exchange(&client, limited), async {
@@ -120,10 +111,7 @@ async fn a_broken_response_ends_in_an_error_and_frees_its_connection() {
     })
     .await
     .unwrap();
-    assert!(
-        matches!(truncated, Err(NetError::Connect(_))),
-        "{truncated:?}"
-    );
+    assert!(matches!(truncated, Err(NetError::Connect(_))), "{truncated:?}");
 
     let (response, _) = timeout(IO_TIMEOUT, async {
         tokio::join!(exchange(&client, request), reply(&listener, FINISHED))
@@ -157,10 +145,7 @@ async fn a_server_error_cut_off_by_its_sender_keeps_its_words() {
         match read {
             Ok(response) => {
                 assert!(kept, "cut data was taken as whole");
-                assert_eq!(
-                    (response.status, &response.body[..]),
-                    (503, b"closed".as_slice())
-                );
+                assert_eq!((response.status, &response.body[..]), (503, b"closed".as_slice()));
             }
             Err(error) => assert!(!kept && matches!(error, NetError::Connect(_)), "{error:?}"),
         }
@@ -181,10 +166,7 @@ async fn a_connection_that_never_comes_up_is_unreachable_not_stalled() {
         .build()
         .unwrap();
     let (result, _peer) = timeout(IO_TIMEOUT, async {
-        tokio::join!(
-            exchange(&client, NetRequest::get("second", url)),
-            listener.accept()
-        )
+        tokio::join!(exchange(&client, NetRequest::get("second", url)), listener.accept())
     })
     .await
     .unwrap();

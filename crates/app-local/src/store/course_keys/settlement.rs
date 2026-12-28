@@ -129,11 +129,7 @@ pub(super) fn move_edited_course(
     let mut value: Value = serde_json::from_str(&stored)
         .map_err(|_| DataError::storage("manual_courses contains invalid JSON"))?;
     let held: Option<String> = transaction
-        .query_row(
-            "SELECT value FROM manual_courses WHERE id=?1",
-            [into],
-            |row| row.get(0),
-        )
+        .query_row("SELECT value FROM manual_courses WHERE id=?1", [into], |row| row.get(0))
         .optional()?;
     let held = held
         .as_deref()
@@ -161,14 +157,7 @@ pub(super) fn move_edited_course(
         .and_then(|revision| revision.checked_add(1))
         .ok_or_else(|| DataError::storage("course revision cannot advance"))?;
     value["deletedAt"] = timestamp.clone().into();
-    local_edit::edit(
-        "manual_courses",
-        Some(&previous),
-        &mut value,
-        revision,
-        &timestamp,
-        &device,
-    )?;
+    local_edit::edit("manual_courses", Some(&previous), &mut value, revision, &timestamp, &device)?;
     upsert_row(transaction, "manual_courses", &value, true)?;
     Ok(())
 }

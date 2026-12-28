@@ -3,16 +3,10 @@ use super::*;
 #[test]
 fn detect_recognizes_pdf_and_postscript() {
     assert_eq!(Language::detect(b"%PDF-1.7\n"), Some(Language::Pdf));
-    assert_eq!(
-        Language::detect(b"%!PS-Adobe-3.0\n"),
-        Some(Language::PostScript)
-    );
+    assert_eq!(Language::detect(b"%!PS-Adobe-3.0\n"), Some(Language::PostScript));
     assert_eq!(Language::detect(b"PK\x03\x04"), None);
     // A prefix before the header is tolerated up to the 1024-byte window.
-    assert_eq!(
-        Language::detect(b"\xef\xbb\xbf%PDF-1.4"),
-        Some(Language::Pdf)
-    );
+    assert_eq!(Language::detect(b"\xef\xbb\xbf%PDF-1.4"), Some(Language::Pdf));
     let mut late = vec![b' '; 1020];
     late.extend_from_slice(b"%PDF-1.4");
     assert_eq!(Language::detect(&late), None);

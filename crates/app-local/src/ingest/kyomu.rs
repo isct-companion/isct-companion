@@ -51,10 +51,7 @@ fn upsert(tx: &Transaction<'_>, table: &str, id: &str, value: &Value) -> Result<
         object.insert("updatedAt".into(), timestamp.clone().into());
         object.insert("updatedBy".into(), "kyomu".into());
         object.insert("source".into(), json!({"provider":"kyomu"}));
-        object.insert(
-            "sourceKey".into(),
-            format!("kyomu:default:{table}:{id}").into(),
-        );
+        object.insert("sourceKey".into(), format!("kyomu:default:{table}:{id}").into());
         object.insert("lastSeenAt".into(), timestamp.clone().into());
         object.remove("missingSince");
         object.remove("deletedAt");
@@ -83,9 +80,7 @@ fn mark_missing(
     live: &HashSet<String>,
 ) -> Result<usize, IngestError> {
     let mut statement = tx
-        .prepare(&format!(
-            "SELECT id FROM {table} WHERE id LIKE ?1 AND missing_since IS NULL"
-        ))
+        .prepare(&format!("SELECT id FROM {table} WHERE id LIKE ?1 AND missing_since IS NULL"))
         .map_err(IngestError::from)?;
     let pattern = format!("{prefix}%");
     let stale = statement
@@ -213,12 +208,8 @@ fn apply_page(
                     &ids,
                 )?;
             }
-            changed += mark_missing(
-                tx,
-                "registration_states",
-                "kyomu-registration-state",
-                &state_ids,
-            )?;
+            changed +=
+                mark_missing(tx, "registration_states", "kyomu-registration-state", &state_ids)?;
         }
         "declared" => {
             let rows = declared_credits(&payload.data);

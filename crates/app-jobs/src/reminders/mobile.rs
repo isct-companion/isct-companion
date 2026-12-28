@@ -61,13 +61,7 @@ fn reconcile_workspace(
     workspace: &Value,
     school: &SchoolReads,
 ) -> Result<Reconciliation, ReminderError> {
-    history.keep(delivery::reconcile_workspace(
-        &history.logs,
-        now,
-        facts,
-        workspace,
-        school,
-    )?)
+    history.keep(delivery::reconcile_workspace(&history.logs, now, facts, workspace, school)?)
 }
 
 #[cfg(test)]
@@ -193,13 +187,7 @@ impl ReminderService {
         receipt: ReminderReceipt,
         now: DateTime<Utc>,
     ) -> Result<Confirmation, ReminderError> {
-        confirm_delivery(
-            &self.registration_path(),
-            &self.0.fired_path,
-            now,
-            plan,
-            receipt,
-        )
+        confirm_delivery(&self.registration_path(), &self.0.fired_path, now, plan, receipt)
     }
 }
 

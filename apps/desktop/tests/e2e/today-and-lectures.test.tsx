@@ -19,6 +19,7 @@ import {
   until,
   workspaceFixture,
   type MountedApp,
+  find,
 } from "@tests/harness";
 import { paths } from "@app/app/routes";
 import type {
@@ -157,13 +158,7 @@ async function mountToday(
 }
 
 async function assignmentsSection(mounted: MountedApp): Promise<HTMLElement> {
-  return required(
-    () =>
-      mounted.host.querySelector<HTMLElement>(
-        '[data-today-section="assignments"]',
-      ),
-    "the Today assignments section",
-  );
+  return find<HTMLElement>(mounted.host, '[data-today-section="assignments"]');
 }
 
 describe("Today's assignments", () => {
@@ -183,10 +178,7 @@ describe("Today's assignments", () => {
     tasks.today = emptyTaskView().today;
     const mounted = await mountToday(workspace, tasks);
     const section = await assignmentsSection(mounted);
-    await required(
-      () => section.querySelector(".uiEmpty"),
-      "the initial agenda",
-    );
+    await find(section, ".uiEmpty");
 
     tasks.today.dueThisWeekIds = ["a1"];
     await act(async () => {
@@ -197,21 +189,13 @@ describe("Today's assignments", () => {
       });
     });
     // A piece of work is a row; its right-click menu hides it.
-    const row = await required(
-      () => section.querySelector<HTMLElement>(".workRow"),
-      "the refreshed assignment",
-    );
+    const row = await find(section, ".workRow");
     await act(async () => {
       row.dispatchEvent(
         new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
       );
     });
-    await click(
-      await required(
-        () => document.querySelector<HTMLElement>('[role="menuitem"]'),
-        "the row's hide item",
-      ),
-    );
+    await click(await find(document, '[role="menuitem"]'));
     await until(() =>
       expect(mounted.core.intents).toContainEqual({
         kind: "setAssignmentMark",
@@ -239,10 +223,7 @@ describe("Today's assignments", () => {
       "the hidden-assignment toggle",
     );
     await click(toggle);
-    const hidden = await required(
-      () => mounted.host.querySelector<HTMLElement>(".lectureRow.hidden"),
-      "the folded hidden assignment",
-    );
+    const hidden = await find<HTMLElement>(mounted.host, ".lectureRow.hidden");
     await click(hidden.querySelector("button"));
     await until(() =>
       expect(mounted.core.intents).toContainEqual({
@@ -464,10 +445,7 @@ describe("the lecture desk", () => {
       },
       { route: paths.home() },
     );
-    const notice = await required(
-      () => document.querySelector<HTMLElement>('[role="dialog"]'),
-      "the data notice",
-    );
+    const notice = await find<HTMLElement>(document, '[role="dialog"]');
     await click(
       [...notice.querySelectorAll<HTMLButtonElement>("button")].find(
         (button) => button.textContent === "I understand",
@@ -545,24 +523,18 @@ describe("the lecture desk", () => {
     const work = () =>
       mounted.host.querySelectorAll(".lectureList button.lectureRow").length;
     await until(() => expect(work()).toBeGreaterThan(0));
-    const quarter = await required(
-      () =>
-        mounted.host.querySelector<HTMLInputElement>(
-          '.lectureTerm [role="combobox"]',
-        ),
-      "the quarter picker",
+    const quarter = await find<HTMLInputElement>(
+      mounted.host,
+      '.lectureTerm [role="combobox"]',
     );
 
     await chooseOption(quarter, "2026-4Q");
     await until(() => expect(work()).toBe(0));
     expect(mounted.host.querySelector(".pageError")).toBeNull();
     await chooseOption(quarter, TERM);
-    const report = await required(
-      () =>
-        mounted.host.querySelector<HTMLButtonElement>(
-          ".lectureList button.lectureRow",
-        ),
-      "the report in its original quarter",
+    const report = await find<HTMLButtonElement>(
+      mounted.host,
+      ".lectureList button.lectureRow",
     );
     await click(report);
     await until(() =>

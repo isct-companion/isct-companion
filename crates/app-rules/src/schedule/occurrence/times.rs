@@ -40,9 +40,7 @@ pub(crate) fn intensive_days(
     let end = parse_civil_date(to)?;
     let days = (end - start).num_days();
     if !(0..=366).contains(&days) {
-        return Err(RuleError::InvalidInput(
-            "Choose a valid intensive-course date range.".into(),
-        ));
+        return Err(RuleError::InvalidInput("Choose a valid intensive-course date range.".into()));
     }
     Ok((0..=days)
         .map(|offset| ScheduleIntensiveDay {

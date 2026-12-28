@@ -347,12 +347,7 @@ fn watched(
     let mut waiting: Vec<(Key, Priority, Tier, usize)> = watched
         .iter()
         .filter_map(|(key, watch)| {
-            Some((
-                missing_prerequisite(key, inputs)?,
-                watch.priority,
-                watch.tier,
-                watch.order,
-            ))
+            Some((missing_prerequisite(key, inputs)?, watch.priority, watch.tier, watch.order))
         })
         .collect();
     while let Some((key, priority, tier, order)) = waiting.pop() {

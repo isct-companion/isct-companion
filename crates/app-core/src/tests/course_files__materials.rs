@@ -54,10 +54,7 @@ async fn cached_hit_missing_and_pages_do_not_reach_the_school() {
         reason: MaterialFailure::Invalid,
         page: None,
     };
-    let page = |site, url: &str| Material::Page {
-        site,
-        url: url.into(),
-    };
+    let page = |site, url: &str| Material::Page { site, url: url.into() };
 
     // LMS activities that are not files open as their LMS page: an LTI tool
     // (the course survey), a forum, a feedback, a module Core has never
@@ -94,18 +91,14 @@ async fn cached_hit_missing_and_pages_do_not_reach_the_school() {
         (140011, forms, Material::External { url: forms.into() }),
     ] {
         let source = format!("https://lms.s.isct.ac.jp/2025/mod/url/view.php?id={cmid}");
-        store
-            .test_connection()
-            .execute(
-                "INSERT INTO lms_items (id,value,hash,updated_at,updated_by,rev,source)
-                     VALUES (?1,?2,'h','2026-10-01T00:00:00Z','lms',1,'lms')",
-                [
-                    format!("m{cmid}"),
-                    json!({"id":format!("m{cmid}"),"cmid":cmid,"module":"url","url":source,"resourceUrl":resolved})
-                        .to_string(),
-                ],
-            )
-            .unwrap();
+        app_local::test_support::seed(
+            &store,
+            "lms_items",
+            &json!({
+                "id":format!("m{cmid}"),"cmid":cmid,"module":"url","url":source,"resourceUrl":resolved,
+                "source":{"provider":"lms"},"updatedBy":"lms"
+            }),
+        );
         assert_eq!(open(&source).await, expected);
     }
     // A course that is gone has no folder for the file, and the item still
@@ -236,10 +229,7 @@ async fn a_zip_opens_as_its_files_and_each_file_as_a_course_file() {
     ));
     // Names keep Japanese and spaces through the source.
     let named = archive_entry_source(source, "第1回/課題 1.pdf");
-    assert_eq!(
-        archive_entry(&named),
-        Some((source.to_owned(), "第1回/課題 1.pdf".to_owned()))
-    );
+    assert_eq!(archive_entry(&named), Some((source.to_owned(), "第1回/課題 1.pdf".to_owned())));
 
     // An archive too big to show as a folder is the file itself.
     let many = "https://lms.s.isct.ac.jp/2026/pluginfile.php/8/many.zip";
@@ -273,25 +263,14 @@ fn stored_folders_validate_every_file_and_fetch_errors_keep_wire_reasons() {
     ]});
     assert!(stored_folder_files(Some(&invalid)).is_none());
     // The desktop file card reads these wire names.
-    assert_eq!(
-        serde_json::to_value(failure_of(FetchError::Login)).unwrap(),
-        "login"
-    );
-    assert_eq!(
-        serde_json::to_value(failure_of(FetchError::WriteDenied)).unwrap(),
-        "denied"
-    );
+    assert_eq!(serde_json::to_value(failure_of(FetchError::Login)).unwrap(), "login");
+    assert_eq!(serde_json::to_value(failure_of(FetchError::WriteDenied)).unwrap(), "denied");
     assert_eq!(bounded_download_limit(Some(0)), Some(1));
-    assert_eq!(
-        bounded_download_limit(Some(u64::MAX)),
-        Some(MAX_AUTO_DOWNLOAD_BYTES)
-    );
+    assert_eq!(bounded_download_limit(Some(u64::MAX)), Some(MAX_AUTO_DOWNLOAD_BYTES));
     assert_eq!(bounded_download_limit(None), None);
     assert!(is_material_cache_name(Path::new("foo.bar-12345678")));
     assert!(is_material_cache_name(Path::new("foo.bar-12345678.pdf")));
-    assert!(!is_material_cache_name(Path::new(
-        "README-12345678.part-10-2"
-    )));
+    assert!(!is_material_cache_name(Path::new("README-12345678.part-10-2")));
 }
 
 /// Controlled folder access refuses creating the course folder in Documents

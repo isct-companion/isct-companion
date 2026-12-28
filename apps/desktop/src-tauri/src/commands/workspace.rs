@@ -16,10 +16,7 @@ pub(crate) async fn commit(
     let commit =
         run_data_command(move || core.workspace.commit(intent).map_err(CommandError::from)).await?;
     if std::env::var_os("ISCT_TRACE_READS").is_some() {
-        log::info!(
-            "[native-mutation] persist_ms={}",
-            started.elapsed().as_millis()
-        );
+        log::info!("[native-mutation] persist_ms={}", started.elapsed().as_millis());
     }
     Ok(commit)
 }

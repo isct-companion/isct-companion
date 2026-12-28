@@ -209,14 +209,11 @@ impl PlanEngine {
         let cancel = CancellationToken::new();
         let control = {
             let (hints, key) = (self.hints(), candidate.key.clone());
-            Arc::new(LeaseControl::new(
-                tokio::time::Instant::now() + KEY_DEADLINE,
-                move || {
-                    if let Some(engine) = hints.engine() {
-                        engine.lease_paused(&key);
-                    }
-                },
-            ))
+            Arc::new(LeaseControl::new(tokio::time::Instant::now() + KEY_DEADLINE, move || {
+                if let Some(engine) = hints.engine() {
+                    engine.lease_paused(&key);
+                }
+            }))
         };
         state.leases.insert(
             candidate.key.clone(),

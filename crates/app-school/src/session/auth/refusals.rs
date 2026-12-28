@@ -164,10 +164,7 @@ impl SchoolAuthService {
                 };
                 Some((
                     profile,
-                    (
-                        refusal?.problem.clone(),
-                        accounts.unsaved_refusals.contains(&profile),
-                    ),
+                    (refusal?.problem.clone(), accounts.unsaved_refusals.contains(&profile)),
                 ))
             })
             .collect();

@@ -113,10 +113,7 @@ pub struct Key {
 
 impl Key {
     pub fn new(dataset: Dataset, key: impl Into<String>) -> Self {
-        Self {
-            dataset,
-            key: key.into(),
-        }
+        Self { dataset, key: key.into() }
     }
 
     pub fn lms_enrolment() -> Self {

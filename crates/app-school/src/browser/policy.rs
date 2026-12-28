@@ -106,10 +106,7 @@ pub fn browsing_target(
 /// Frames stay in place (an embedded Form or Doc), only pages move out.
 pub(super) fn google_account_page(url: &Url) -> bool {
     url.scheme() == "https"
-        && matches!(
-            url.host_str(),
-            Some("accounts.google.com" | "mail.google.com")
-        )
+        && matches!(url.host_str(), Some("accounts.google.com" | "mail.google.com"))
 }
 
 #[cfg(test)]

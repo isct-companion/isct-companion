@@ -47,10 +47,7 @@ impl Lanes {
             };
             (None, Some(permit))
         };
-        Ok(LanePermit {
-            _small: small,
-            _large: large,
-        })
+        Ok(LanePermit { _small: small, _large: large })
     }
 }
 

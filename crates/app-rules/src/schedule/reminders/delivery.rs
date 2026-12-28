@@ -165,10 +165,7 @@ pub fn plan_delivery(
         planned.get(key).is_some_and(|at| *at >= cutoff)
             || assignment_id(key).is_some_and(|id| open_assignments.contains(id))
     };
-    let DeliveryLogs {
-        registrations,
-        fired,
-    } = logs;
+    let DeliveryLogs { registrations, fired } = logs;
     let mut updated_registrations = registrations.clone();
     let mut updated_fired = fired.clone();
     // Recover registrations that the platform accepted before Core received

@@ -150,11 +150,7 @@ pub struct CourseMaterials {
 
 impl CourseMaterials {
     pub(crate) fn new(store: DataStore, root: PathBuf, downloads: Downloader) -> Self {
-        Self {
-            store,
-            root,
-            downloads,
-        }
+        Self { store, root, downloads }
     }
 
     /// What `source` opens as. `course` is the course's id; its folder keeps
@@ -501,15 +497,10 @@ fn failed(reason: MaterialFailure, page: Option<SchoolWebTarget>) -> Material {
 /// school host over HTTP never becomes a page the web view then rejects.
 fn link(raw: &str) -> Material {
     if let Some(site) = automation_target(raw).and_then(|url| SchoolSite::for_url(url.as_str())) {
-        return Material::Page {
-            site,
-            url: raw.to_owned(),
-        };
+        return Material::Page { site, url: raw.to_owned() };
     }
     if safe_external_url(raw) {
-        return Material::External {
-            url: raw.to_owned(),
-        };
+        return Material::External { url: raw.to_owned() };
     }
     failed(MaterialFailure::Invalid, None)
 }
@@ -589,12 +580,9 @@ pub(crate) fn stored_folder_files(row: Option<&serde_json::Value>) -> Option<Vec
 }
 
 fn valid_folder_files(files: &[ResolvedFile]) -> bool {
-    files.iter().all(|file| {
-        matches!(
-            lms_resource_url(&file.url),
-            Some((_, LmsResourceKind::File))
-        )
-    })
+    files
+        .iter()
+        .all(|file| matches!(lms_resource_url(&file.url), Some((_, LmsResourceKind::File))))
 }
 
 /// An outside page the system browser may open: HTTPS on the default port,

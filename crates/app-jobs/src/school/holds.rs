@@ -253,10 +253,7 @@ pub(crate) fn request_hold(
     }
     let host = lane.host().name();
     if let Some(until) = facts.paused.get(host).filter(|until| **until > now) {
-        return Some(Held::HostPaused {
-            host: host.into(),
-            until: *until,
-        });
+        return Some(Held::HostPaused { host: host.into(), until: *until });
     }
     if let (Some((profile, path)), Some(credentials)) = (account, credentials) {
         if let Some(held) = account_hold(profile, path, credentials, now) {
@@ -287,10 +284,7 @@ pub(crate) fn hold(
     }
     let host = Lane::of(dataset).host().name();
     if let Some(until) = facts.paused.get(host).filter(|until| **until > now) {
-        return Some(Held::HostPaused {
-            host: host.into(),
-            until: *until,
-        });
+        return Some(Held::HostPaused { host: host.into(), until: *until });
     }
     if let Some(held) = credential_hold(key, depth, facts, credentials, now) {
         return Some(held);

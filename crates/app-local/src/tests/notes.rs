@@ -22,12 +22,7 @@ fn save_read_list_and_move_through_the_trash() {
     let notes = service("roundtrip");
     let (data, context, _) = context("roundtrip");
     let saved = notes
-        .save(
-            &data,
-            context.clone(),
-            String::new(),
-            "# 読書ノート\n".into(),
-        )
+        .save(&data, context.clone(), String::new(), "# 読書ノート\n".into())
         .unwrap();
     let read = notes
         .read(&data, context.clone(), saved.id.clone())
@@ -82,22 +77,12 @@ fn an_oversized_note_is_rejected_before_touching_storage_and_one_at_the_limit_is
     let notes = service("limits");
     let (data, context, _) = context("limits");
     assert!(matches!(
-        notes.save(
-            &data,
-            context.clone(),
-            String::new(),
-            "x".repeat(MAX_NOTE_BYTES as usize + 1),
-        ),
+        notes.save(&data, context.clone(), String::new(), "x".repeat(MAX_NOTE_BYTES as usize + 1),),
         Err(NoteError::TooLarge)
     ));
     assert!(!notes.root.exists());
     assert!(notes
-        .save(
-            &data,
-            context,
-            String::new(),
-            "a".repeat(MAX_NOTE_BYTES as usize)
-        )
+        .save(&data, context, String::new(), "a".repeat(MAX_NOTE_BYTES as usize))
         .is_ok());
 }
 
@@ -117,12 +102,7 @@ fn root_selection_rejects_stale_handles_and_changes_only_after_persisting() {
         .unwrap_err();
     assert_eq!(refused.code(), C::WriteDenied);
     stale
-        .save(
-            &data,
-            context.clone(),
-            String::new(),
-            "still current".into(),
-        )
+        .save(&data, context.clone(), String::new(), "still current".into())
         .unwrap();
 
     store.select_root(second_root.clone(), || Ok(())).unwrap();
@@ -206,9 +186,6 @@ fn a_refused_note_says_to_allow_or_change_the_course_folder() {
     let refused = refused.unwrap_err();
     assert_eq!(refused.code(), C::WriteDenied);
     let message = refused.to_string();
-    assert!(
-        message.contains("choose another course folder"),
-        "{message}"
-    );
+    assert!(message.contains("choose another course folder"), "{message}");
     assert_eq!(fs::read_to_string(&saved.path).unwrap(), "# first");
 }

@@ -273,9 +273,7 @@ fn validate(
                     .any(|v| !v.is_finite() || *v < 0.)
         })
     {
-        return Err(MatrixScanError::InvalidFrame(
-            "Expected 70 measured grayscale glyphs.".into(),
-        ));
+        return Err(MatrixScanError::InvalidFrame("Expected 70 measured grayscale glyphs.".into()));
     }
     Ok(())
 }
@@ -402,9 +400,7 @@ impl MatrixCameraScanner {
             return Ok(s.snapshot(now));
         }
         if now < s.started || s.last_observation.is_some_and(|last| now < last) {
-            return Err(MatrixScanError::InvalidFrame(
-                "Capture time moved backwards.".into(),
-            ));
+            return Err(MatrixScanError::InvalidFrame("Capture time moved backwards.".into()));
         }
         if let Some(f) = &frame {
             validate(&f.quads, &f.glyphs)?;
@@ -481,9 +477,7 @@ impl MatrixCameraScanner {
             return Ok(s.snapshot(now));
         }
         if now < s.started || s.last_observation.is_some_and(|last| now < last) {
-            return Err(MatrixScanError::InvalidFrame(
-                "Capture time moved backwards.".into(),
-            ));
+            return Err(MatrixScanError::InvalidFrame("Capture time moved backwards.".into()));
         }
         // An outline may reach past the frame edge while the card leaves it.
         if frame
@@ -491,9 +485,7 @@ impl MatrixCameraScanner {
             .is_some_and(|b| b.iter().any(|p| !p.x.is_finite() || !p.y.is_finite()))
             || !frame.analysis_ms.is_finite()
         {
-            return Err(MatrixScanError::InvalidFrame(
-                "Expected finite bounds.".into(),
-            ));
+            return Err(MatrixScanError::InvalidFrame("Expected finite bounds.".into()));
         }
         s.last_observation = Some(now);
         s.expire(now);
@@ -566,12 +558,7 @@ impl MatrixCameraScanner {
             })
             .collect();
         eligible.sort_by_key(|&i| {
-            (
-                s.evidence[i].vote().stable,
-                s.evidence[i].attempts(),
-                s.last_dispatch[i],
-                i,
-            )
+            (s.evidence[i].vote().stable, s.evidence[i].attempts(), s.last_dispatch[i], i)
         });
         eligible.truncate(10);
         if eligible.is_empty() {
@@ -628,9 +615,7 @@ impl MatrixCameraScanner {
             || batch.cells != lease.batch.cells
             || batch.images != lease.batch.images
         {
-            return Err(MatrixScanError::InvalidFrame(
-                "Candidate batch was modified.".into(),
-            ));
+            return Err(MatrixScanError::InvalidFrame("Candidate batch was modified.".into()));
         }
         let captured = lease.captured.clone();
         s.processing_time += now.saturating_duration_since(lease.dispatched);
@@ -673,9 +658,9 @@ impl MatrixCameraScanner {
             phase: snapshot.phase,
             capture_elapsed_ms: snapshot.capture_elapsed_ms,
             processing_ms: (s.processing_time
-                + s.lease.as_ref().map_or(Duration::ZERO, |l| {
-                    now.saturating_duration_since(l.dispatched)
-                }))
+                + s.lease
+                    .as_ref()
+                    .map_or(Duration::ZERO, |l| now.saturating_duration_since(l.dispatched)))
             .as_secs_f64()
                 * 1000.,
             timed_out: s.timed_out,

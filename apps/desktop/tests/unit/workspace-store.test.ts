@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { deferred } from "@tests/harness/core";
 import { createMemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -102,14 +103,6 @@ afterEach(() => {
 
 /** Lets the store's microtask chain reach a scripted host. */
 const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((done) => {
-    resolve = done;
-  });
-  return { promise, resolve };
-}
 
 /** A settings-form intent changing one preference of the seed settings. */
 const appearance = (

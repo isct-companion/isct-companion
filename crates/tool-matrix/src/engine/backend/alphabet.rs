@@ -239,9 +239,7 @@ pub fn capture_matrix_keyframe(
         .flatten()
         .any(|v| !v.is_finite() || !(0. ..=1.).contains(v))
     {
-        return Err(MatrixOcrError::InvalidImage(
-            "Invalid keyframe grid.".into(),
-        ));
+        return Err(MatrixOcrError::InvalidImage("Invalid keyframe grid.".into()));
     }
     let image = GrayImage::from_raw(width, height, luma.to_vec())
         .filter(|_| width >= 32 && height >= 32 && (width as u64 * height as u64) <= 40_000_000)
@@ -293,12 +291,7 @@ fn capture_quads(
         let interior =
             image::imageops::crop_imm(light.corrected.as_ref().unwrap_or(gray), 9, 9, 78, 78)
                 .to_image();
-        let acuity = edge_acuity(&image::imageops::resize(
-            &interior,
-            48,
-            48,
-            FilterType::Triangle,
-        ));
+        let acuity = edge_acuity(&image::imageops::resize(&interior, 48, 48, FilterType::Triangle));
         let measured = image::imageops::resize(&interior, 32, 32, FilterType::Triangle);
         let mean = measured.pixels().map(|p| p[0] as f64).sum::<f64>() / 1024.;
         let contrast = (measured
@@ -367,9 +360,7 @@ pub fn prepare_matrix_alphabet_input(
     pixels: &[u8],
 ) -> Result<Option<MatrixAlphabetInput>, MatrixOcrError> {
     if pixels.len() != SIZE * SIZE {
-        return Err(MatrixOcrError::InvalidImage(
-            "Invalid grayscale candidate.".into(),
-        ));
+        return Err(MatrixOcrError::InvalidImage("Invalid grayscale candidate.".into()));
     }
     let gray = GrayImage::from_raw(SIZE as u32, SIZE as u32, pixels.to_vec())
         .ok_or_else(|| MatrixOcrError::InvalidImage("Invalid grayscale candidate.".into()))?;
@@ -388,9 +379,7 @@ pub fn prepare_matrix_alphabet_input(
 impl MatrixAlphabetService {
     pub fn recognize(&self, images: &[Vec<u8>]) -> Result<Vec<MatrixReading>, MatrixOcrError> {
         if images.len() > 10 || images.iter().any(|image| image.len() != SIZE * SIZE) {
-            return Err(MatrixOcrError::InvalidImage(
-                "Invalid grayscale candidate batch.".into(),
-            ));
+            return Err(MatrixOcrError::InvalidImage("Invalid grayscale candidate batch.".into()));
         }
         let normalized = images
             .iter()
@@ -436,9 +425,7 @@ impl MatrixAlphabetService {
             return Ok(vec![]);
         }
         if images.len() > 10 || images.iter().any(|image| image.len() != SIZE * SIZE) {
-            return Err(MatrixOcrError::InvalidImage(
-                "Invalid grayscale candidate batch.".into(),
-            ));
+            return Err(MatrixOcrError::InvalidImage("Invalid grayscale candidate batch.".into()));
         }
         let mut resident = match self.0.try_lock() {
             Ok(resident) => resident,

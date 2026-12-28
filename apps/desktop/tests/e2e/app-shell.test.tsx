@@ -24,12 +24,17 @@ import {
   type FakeCoreOptions,
   type Mounted,
   type MountedApp,
-  schoolProfiles,
   FINDER_READS,
   SCHEDULE_READS,
   applySettings,
   required,
   shellQueries,
+  mountHook,
+  syncSnapshot,
+  emit,
+  find,
+  deferred,
+  press,
 } from "@tests/harness";
 import { paths } from "@app/app/routes";
 import { notify } from "@app/components/notifications/notify";
@@ -47,7 +52,7 @@ import type { FinderAction, FinderPage } from "@app/generated/persistence";
  *
  * Local helpers exist where the harness has no builder: `shellOptions` (a
  * navigable workspace with the school-web commands answered), `emptyFinder`,
- * and the `ScheduleProbe` / `FinderProbe` probe components.
+ * and the hook consumers.
  */
 
 const placed = offering("202602421", "CSC.T252", "Placed");
@@ -77,7 +82,7 @@ beforeAll(async () => {
     import("@app/app/routes"),
     import("react-router"),
   ]);
-}, 60_000);
+});
 
 let app: MountedApp | undefined;
 let probe: Mounted | undefined;
@@ -104,64 +109,6 @@ const CAPABILITIES = {
   schoolWeb: true,
   notifications: false,
   cloudSync: false,
-};
-
-type Handle = NonNullable<FakeCoreOptions["handle"]>;
-
-/** Answers every non-query command the shell issues on the routes we cover. */
-const baseHandle: Handle = (command, args) => {
-  switch (command) {
-    case "leave_school_web":
-    case "hide_school_web":
-    case "configure_school_web_policy":
-    case "set_school_web_zoom":
-    case "set_school_web_bounds":
-    case "set_kyomu_guide":
-    case "reload_school_web":
-    case "navigate_school_web":
-    case "school_web_back":
-    case "school_web_forward":
-      return true;
-    case "open_school_site": {
-      const entry = args.entry as { kind: string; url?: string };
-      return {
-        site: args.site,
-        url: entry.url ?? "https://portal.isct.ac.jp/resident",
-        phase: "pageLoaded",
-      };
-    }
-    case "resolve_school_url": {
-      const url = String(args.url);
-      return {
-        site: url.includes("lms") ? "science-lms" : args.site,
-        url,
-      };
-    }
-    case "school_credential_status":
-      return {
-        science: {
-          availability: "not-configured",
-          saved: false,
-          username: "",
-          hasOtp: false,
-          hasMatrix: false,
-        },
-        tokyoTech: {
-          availability: "not-configured",
-          saved: false,
-          username: "",
-          hasOtp: false,
-          hasMatrix: false,
-        },
-      };
-    case "school_session_snapshot":
-      return {
-        revision: 0,
-        profiles: schoolProfiles("not-configured", "not-configured"),
-      };
-    default:
-      return undefined;
-  }
 };
 
 /** The finder page Core returns when nothing is stored, placed or searched. */
@@ -200,7 +147,7 @@ function shellOptions(
   return {
     capabilities: CAPABILITIES,
     queries: { ...shellQueries, taskView: emptyTaskView() },
-    handle: baseHandle,
+
     ...options,
   };
 }
@@ -309,19 +256,16 @@ describe("shell navigation", () => {
       { route: paths.settings("appearance") },
     );
     const { host } = app;
-    const disclosure = await required(
-      () => host.querySelector<HTMLDetailsElement>(".settingsPane details"),
-      "the folded options",
+    const disclosure = await find<HTMLDetailsElement>(
+      host,
+      ".settingsPane details",
     );
     disclosure.open = true;
-    const pane = await required(
-      () => host.querySelector<HTMLElement>(".settingsPane"),
-      "the settings pane",
-    );
+    const pane = await find<HTMLElement>(host, ".settingsPane");
     pane.scrollTop = 164;
-    const textSize = await required(
-      () => host.querySelector<HTMLInputElement>('button[data-value="large"]'),
-      "the large text size choice",
+    const textSize = await find<HTMLInputElement>(
+      host,
+      'button[data-value="large"]',
     );
 
     await app.go(paths.home());
@@ -349,24 +293,20 @@ describe("shell navigation", () => {
       { route: paths.lectures(placedCourse.id) },
     );
     const { host } = app;
-    const filter = await required(
-      () => host.querySelector<HTMLInputElement>('input[aria-label="Filter"]'),
-      "the lecture filter",
+    const filter = await find<HTMLInputElement>(
+      host,
+      'input[aria-label="Filter"]',
     );
-    const term = await required(
-      () =>
-        host.querySelector<HTMLInputElement>('.lectureTerm [role="combobox"]'),
-      "the quarter picker",
+    const term = await find<HTMLInputElement>(
+      host,
+      '.lectureTerm [role="combobox"]',
     );
     // A quarter change clears the filter, so the filter is typed after it.
     await typeInto(filter, "algebra");
     await chooseOption(term, "2026-2Q");
     expect(filter.value).toBe("");
     await typeInto(filter, "graph");
-    const list = await required(
-      () => host.querySelector<HTMLElement>(".lectureList"),
-      "the lecture list",
-    );
+    const list = await find<HTMLElement>(host, ".lectureList");
     list.scrollTop = 128;
 
     await app.go(paths.home());
@@ -417,10 +357,7 @@ describe("shell navigation", () => {
         return page?.querySelector<HTMLButtonElement>('[aria-label="More"]');
       }, "the timetable's More button"),
     );
-    const menu = await required(
-      () => document.querySelector('[role="menu"]'),
-      "the open menu",
-    );
+    const menu = await find(document, '[role="menu"]');
     expect(hiddenWithPage(menu)).toBe(false);
 
     await shortcut("1");
@@ -434,11 +371,7 @@ describe("shell navigation", () => {
     );
     expect(hiddenWithPage(menu)).toBe(false);
     // Its effects are back, so it closes like any open menu.
-    await act(async () => {
-      menu.dispatchEvent(
-        new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
-      );
-    });
+    await press(menu, "Escape");
     await until(() =>
       expect(document.querySelector('[role="menu"]')).toBeNull(),
     );
@@ -453,11 +386,10 @@ describe("shell navigation", () => {
     app = await mountApp(
       shellOptions({
         workspace: workspaceFixture({ courses: [placedCourse] }),
-        handle: (command, args, core) => {
+        handle: (command) => {
           if (command === "hide_school_web" && hide === "fail")
             throw new Error("Native hide failed");
           if (command === "hide_school_web" && hide === "hold") return held;
-          return baseHandle(command, args, core);
         },
       }),
       { route: paths.home() },
@@ -571,20 +503,16 @@ describe("keyboard shortcuts", () => {
 
 describe("native listener ordering", () => {
   it("adopts a change committed while its native subscription was still registering", async () => {
-    let register!: () => void;
-    const registered = new Promise<void>((resolve) => {
-      register = resolve;
-    });
+    const { promise: registered, resolve: register } = deferred();
     app = await mountApp(
       shellOptions({
         workspace: workspaceFixture({ courses: [placedCourse] }),
-        handle: (command, args, core) => {
+        handle: (command, args) => {
           if (
             command === "plugin:event|listen" &&
             args.event === "workspace-changed"
           )
             return registered.then(() => 1);
-          return baseHandle(command, args, core);
         },
       }),
       { route: paths.lectures(placedCourse.id) },
@@ -684,19 +612,11 @@ describe("web-page residency", () => {
     const opened = () => core.commands("open_school_site");
 
     // An explicit link opens its own URL.
+    await click(await find<HTMLButtonElement>(host, ".ttBlock.course"));
     await click(
-      await required(
-        () => host.querySelector<HTMLButtonElement>(".ttBlock.course"),
-        "the placed course block",
-      ),
-    );
-    await click(
-      await required(
-        () =>
-          host.querySelector<HTMLButtonElement>(
-            '.coursePanel button[aria-label="Open LMS in Web"]',
-          ),
-        "the official LMS link",
+      await find<HTMLButtonElement>(
+        host,
+        '.coursePanel button[aria-label="Open LMS in Web"]',
       ),
     );
     await until(() =>
@@ -704,9 +624,9 @@ describe("web-page residency", () => {
     );
     expect(window.location.hash).toBe(`#${paths.web()}`);
 
-    const address = await required(
-      () => host.querySelector<HTMLInputElement>('[aria-label="Page address"]'),
-      "the school address bar",
+    const address = await find<HTMLInputElement>(
+      host,
+      '[aria-label="Page address"]',
     );
     await typeInto(address, "https://portal.isct.ac.jp/typed");
     const hides = core.commands("hide_school_web").length;
@@ -807,13 +727,13 @@ describe("store failures", () => {
     let rid = 0;
     const options = shellOptions({
       workspace: workspaceFixture(),
-      handle: (command, args, core) => {
+      handle: (command, args) => {
         if (command === "plugin:menu|new") {
           menu.push(args as MenuCall);
           return [++rid, `menu-${rid}`];
         }
         if (command === "plugin:menu|popup") return null;
-        return baseHandle(command, args, core);
+        return undefined;
       },
     });
     app = await mountApp(options, { route: paths.web() });
@@ -890,10 +810,9 @@ describe("store failures", () => {
     app = await mountApp(
       shellOptions({
         workspace: workspaceFixture(),
-        handle: (command, args, core) => {
+        handle: (command) => {
           if (command === "school_web_page") return page("setting-up", 1);
           if (command === "school_otp_intent") return true;
-          return baseHandle(command, args, core);
         },
       }),
       { route: paths.web() },
@@ -914,10 +833,7 @@ describe("store failures", () => {
       id: 7,
       intent: "stop",
     });
-    const dialog = await required(
-      () => document.querySelector("[role=dialog]"),
-      "the result",
-    );
+    const dialog = await find(document, "[role=dialog]");
     expect(dialog.textContent).toContain(i18n.t("otpEnrollment.complete"));
   });
 
@@ -925,9 +841,8 @@ describe("store failures", () => {
     app = await mountApp(
       shellOptions({
         workspace: workspaceFixture(),
-        handle: (command, args, core) => {
+        handle: (command) => {
           if (command === "commit") throw new Error("Disk is full");
-          return baseHandle(command, args, core);
         },
       }),
       { route: paths.settings("general") },
@@ -935,12 +850,9 @@ describe("store failures", () => {
     const { host, core } = app;
 
     await click(
-      await required(
-        () =>
-          host.querySelector<HTMLInputElement>(
-            '[data-setting="bilingual"] [role="switch"]',
-          ),
-        "the bilingual toggle",
+      await find<HTMLInputElement>(
+        host,
+        '[data-setting="bilingual"] [role="switch"]',
       ),
     );
     await until(() =>
@@ -1085,13 +997,7 @@ describe("Chinese UI", () => {
 
     await until(() => expect(document.documentElement.lang).toBe("zh"));
     await click(
-      await required(
-        () =>
-          host.querySelector(
-            '[data-setting="theme"] [data-theme-value="moss"]',
-          ),
-        "the moss theme swatch",
-      ),
+      await find(host, '[data-setting="theme"] [data-theme-value="moss"]'),
     );
     await until(() => expect(core.workspace.settings.theme).toBe("moss"));
     expect(core.workspace.settings).toMatchObject({
@@ -1107,88 +1013,35 @@ describe("Chinese UI", () => {
 
 type Overviewish = { term?: string; courses?: { id: string }[] };
 
-/** One overview consumer that walks through `terms`, one step per click. */
-function ScheduleProbe({ terms }: { terms: string[] }) {
-  const [index, setIndex] = useState(0);
-  const state = coreQuery.useScheduleQuery<Overviewish>({
-    kind: "workspaceOverview",
-    term: terms[index],
+async function schedule(term: string) {
+  const hook = await mountHook(() => {
+    const [current, select] = useState(term);
+    const state = coreQuery.useScheduleQuery<Overviewish>({
+      kind: "workspaceOverview",
+      term: current,
+    });
+    return { ...state, select };
   });
-  return (
-    <div>
-      <output
-        className="probeValue"
-        data-term={state.value?.term ?? ""}
-        data-courses={
-          state.value?.courses?.map((course) => course.id).join(",") ?? ""
-        }
-        data-pending={state.pending ? "yes" : "no"}
-        data-error={state.error ?? ""}
-      />
-      <button
-        className="probeNext"
-        onClick={() => setIndex((current) => current + 1)}
-      >
-        next
-      </button>
-      <button className="probeRetry" onClick={() => state.retry?.()}>
-        retry
-      </button>
-    </div>
-  );
+  probe = hook;
+  return hook.read;
 }
 
-/** What the probe's hook currently holds. */
-function probed(host: HTMLElement) {
-  const output = host.querySelector(".probeValue")!;
-  return {
-    term: output.getAttribute("data-term"),
-    courses: output.getAttribute("data-courses"),
-    pending: output.getAttribute("data-pending"),
-    error: output.getAttribute("data-error"),
-  };
-}
-
-/** The finder owner alone, its keys and its shown page's input. */
-function FinderProbe({ term, nextTerm }: { term: string; nextTerm: string }) {
-  const [current, setCurrent] = useState(term);
-  const finder = finderOwner.useFinder({
-    year: 2026,
-    term: current,
-    session: current,
-    enabled: true,
-    defaultKeys: [],
+async function finder(term: string) {
+  const hook = await mountHook(() => {
+    const [current, select] = useState(term);
+    return {
+      ...finderOwner.useFinder({
+        year: 2026,
+        term: current,
+        session: current,
+        enabled: true,
+        defaultKeys: [],
+      }),
+      select,
+    };
   });
-  return (
-    <div>
-      <output className="queueKeys">{finder.keys.join(",")}</output>
-      <output className="shownInput">{finder.page?.live ?? ""}</output>
-      <button className="typeLate" onClick={() => finder.type("late")}>
-        late
-      </button>
-      <button className="typeQuick" onClick={() => finder.type("quick")}>
-        quick
-      </button>
-      <button className="queueB" onClick={() => finder.toggleTime("B", true)}>
-        B
-      </button>
-      <button
-        className="queueRapid"
-        onClick={() => {
-          finder.toggleTime("A", false);
-          finder.toggleTime("B", true);
-        }}
-      >
-        rapid
-      </button>
-      <button className="queueReplace" onClick={() => finder.replace(["X"])}>
-        replace
-      </button>
-      <button className="queueTerm" onClick={() => setCurrent(nextTerm)}>
-        term
-      </button>
-    </div>
-  );
+  probe = hook;
+  return hook.read;
 }
 
 /** Core's key contract for one finder action: read keys, apply, return keys. */
@@ -1224,9 +1077,11 @@ describe("schedule query caches", () => {
     await act(async () => {
       await storeModule.workspaceStore.reload();
     });
-    probe = await mount(<ScheduleProbe terms={["cache-revision"]} />);
+    const read = await schedule("cache-revision");
     await until(() =>
-      expect(probed(probe!.host).courses).toBe(placedCourse.id),
+      expect(read().value?.courses?.map((c) => c.id)).toEqual([
+        placedCourse.id,
+      ]),
     );
 
     await act(async () => {
@@ -1234,53 +1089,86 @@ describe("schedule query caches", () => {
       await storeModule.workspaceStore.reload();
     });
     await until(() =>
-      expect(probed(probe!.host).courses).toBe(clashingCourse.id),
+      expect(read().value?.courses?.map((c) => c.id)).toEqual([
+        clashingCourse.id,
+      ]),
     );
   }, 20_000);
 
+  it("reads every view again on a new Tokyo day, not on a plain return to front", async () => {
+    app = await mountApp(shellOptions({ workspace: workspaceFixture() }));
+    // The overview depends on the day but its key names none.
+    const overviews = () =>
+      app!.core.calls.filter(
+        ({ command, args }) =>
+          command === "schedule_query" &&
+          (args.queries as { kind: string; term?: string }[]).some(
+            ({ kind, term }) => kind === "workspaceOverview" && term === "",
+          ),
+      ).length;
+    const comeBack = () =>
+      act(async () => window.dispatchEvent(new Event("focus")));
+    await until(() => expect(overviews()).toBeGreaterThan(0));
+    await advance(50);
+    const before = overviews();
+
+    await comeBack();
+    await advance(50);
+    expect(overviews()).toBe(before);
+
+    window.__ISCT_COMPANION_CLOCK_OFFSET_MS__ = 24 * 60 * 60_000;
+    try {
+      await comeBack();
+      await until(() => expect(overviews()).toBeGreaterThan(before));
+      await advance(50);
+      const nextDay = overviews();
+      await comeBack();
+      await advance(50);
+      expect(overviews()).toBe(nextDay);
+    } finally {
+      delete window.__ISCT_COMPANION_CLOCK_OFFSET_MS__;
+    }
+  });
+
   it("keeps the last complete answer while a new quarter loads and ignores an abandoned quarter's late answer", async () => {
-    let release!: () => void;
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
+    const { promise: gate, resolve: release } = deferred();
     installFakeCore({
       workspace: workspaceFixture({ courses: [placedCourse] }),
-      handle: (command, args, live) => {
-        if (command !== "schedule_query") return undefined;
-        const term = (args.queries as { term: string }[])[0].term;
-        const answer = () =>
-          scheduleAnswer(
-            "workspaceOverview",
-            overviewFor(live.workspace, { term }),
-          );
-        return term === "slow-quarter" ? gate.then(answer) : answer();
+      commands: {
+        schedule_query: (args, live) => {
+          const term = (args.queries as { term: string }[])[0].term;
+          const answer = () =>
+            scheduleAnswer(
+              "workspaceOverview",
+              overviewFor(live.workspace, { term }),
+            );
+          return term === "slow-quarter" ? gate.then(answer) : answer();
+        },
       },
     });
-    probe = await mount(
-      <ScheduleProbe
-        terms={["retained-quarter", "slow-quarter", "quick-quarter"]}
-      />,
-    );
-    await until(() =>
-      expect(probed(probe!.host).term).toBe("retained-quarter"),
-    );
+    const read = await schedule("retained-quarter");
+    await until(() => expect(read().value?.term).toBe("retained-quarter"));
 
-    await click(probe.host.querySelector(".probeNext"));
-    expect(probed(probe.host)).toMatchObject({
-      term: "retained-quarter",
-      pending: "yes",
+    await act(async () => {
+      read().select("slow-quarter");
+    });
+    expect(read()).toMatchObject({
+      value: { term: "retained-quarter" },
+      pending: true,
     });
 
     // Leave the slow quarter before it answers.
-    await click(probe.host.querySelector(".probeNext"));
-    await until(() => expect(probed(probe!.host).term).toBe("quick-quarter"));
+    await act(async () => {
+      read().select("quick-quarter");
+    });
+    await until(() => expect(read().value?.term).toBe("quick-quarter"));
     await act(async () => {
       release();
       await gate;
     });
-    expect(probed(probe.host)).toMatchObject({
-      term: "quick-quarter",
-      pending: "no",
+    expect(read()).toMatchObject({
+      value: { term: "quick-quarter" },
+      pending: false,
     });
   }, 20_000);
 
@@ -1304,106 +1192,99 @@ describe("schedule query caches", () => {
         return undefined;
       },
     });
-    probe = await mount(<ScheduleProbe terms={["retry-quarter"]} />);
-    await until(() =>
-      expect(probed(probe!.host).error).toBe("Core refused the read"),
-    );
+    const read = await schedule("retry-quarter");
+    await until(() => expect(read().error).toBe("Core refused the read"));
 
-    await click(probe.host.querySelector(".probeRetry"));
-    await until(() => expect(probed(probe!.host).term).toBe("retry-quarter"));
-    expect(probed(probe.host)).toMatchObject({ error: "", pending: "no" });
+    await act(async () => {
+      read().retry?.();
+    });
+    await until(() => expect(read().value?.term).toBe("retry-quarter"));
+    expect(read().error ?? "").toBe("");
+    expect(read().pending).toBe(false);
   }, 20_000);
 });
 
 describe("the finder owner", () => {
   it("shows the latest typed search when an older one answers last", async () => {
-    let releaseOld!: () => void;
-    const old = new Promise<void>((resolve) => {
-      releaseOld = resolve;
-    });
+    const { promise: old, resolve: releaseOld } = deferred();
     installFakeCore({
       workspace: workspaceFixture(),
-      handle: (command, args) => {
-        if (command !== "finder_query") return undefined;
-        const request = args.request as Record<string, unknown>;
-        return request.input === "late"
+      finder: (request) =>
+        request.input === "late"
           ? old.then(() => finderAnswer(request))
-          : finderAnswer(request);
-      },
+          : finderAnswer(request),
     });
-    probe = await mount(<FinderProbe term="finder-latest" nextTerm="x" />);
-    await click(probe.host.querySelector(".typeLate"));
-    await click(probe.host.querySelector(".typeQuick"));
-    await until(() =>
-      expect(probe!.host.querySelector(".shownInput")?.textContent).toBe(
-        "quick",
-      ),
-    );
+    const read = await finder("finder-latest");
+    await act(async () => {
+      read().type("late");
+    });
+    await act(async () => {
+      read().type("quick");
+    });
+    await until(() => expect(read().page?.live).toBe("quick"));
     await act(async () => {
       releaseOld();
       await old;
     });
-    expect(probe.host.querySelector(".shownInput")?.textContent).toBe("quick");
+    expect(read().page?.live).toBe("quick");
   }, 20_000);
 
   it("feeds each action the keys Core returned for the previous one, starting from a replaced set", async () => {
     installFakeCore({
       workspace: workspaceFixture(),
-      handle: (command, args) => {
-        if (command === "finder_query")
-          return finderAnswer(args.request as Record<string, unknown>);
-        return undefined;
-      },
+      finder: finderAnswer,
     });
-    probe = await mount(<FinderProbe term="queue" nextTerm="queue-next" />);
-    const keys = () => probe!.host.querySelector(".queueKeys")?.textContent;
+    const read = await finder("queue");
+    const keys = () => read().keys.join(",");
 
-    await click(probe.host.querySelector(".queueReplace"));
+    await act(async () => {
+      read().replace(["X"]);
+    });
     expect(keys()).toBe("X");
-    await click(probe.host.querySelector(".queueB"));
+    await act(async () => {
+      read().toggleTime("B", true);
+    });
     await until(() => expect(keys()).toBe("X,B"));
 
     // Two actions in one tick: the second must start from the first's answer.
-    await click(probe.host.querySelector(".queueRapid"));
+    await act(async () => {
+      read().toggleTime("A", false);
+      read().toggleTime("B", true);
+    });
     await until(() => expect(keys()).toBe("A,B"));
   }, 20_000);
 
   it("starts a new session on a term change and drops in-flight and queued actions", async () => {
     let holdAnswer = true;
-    let releaseAnswer!: () => void;
-    const pending = new Promise<void>((resolve) => {
-      releaseAnswer = resolve;
-    });
+    const { promise: pending, resolve: releaseAnswer } = deferred();
     const core = installFakeCore({
       workspace: workspaceFixture(),
-      handle: (command, args) => {
-        if (command === "finder_query") {
-          const incoming = args.request as Record<string, unknown>;
-          if (incoming.term === "queue-late" && incoming.action && holdAnswer)
-            return pending.then(() => finderAnswer(incoming));
-          return finderAnswer(incoming);
-        }
-        return undefined;
-      },
+      finder: (incoming) =>
+        incoming.term === "queue-late" && incoming.action && holdAnswer
+          ? pending.then(() => finderAnswer(incoming))
+          : finderAnswer(incoming),
     });
-    probe = await mount(
-      <FinderProbe term="queue-late" nextTerm="queue-next" />,
-    );
+    const read = await finder("queue-late");
 
-    await click(probe.host.querySelector(".queueRapid"));
-    await click(probe.host.querySelector(".queueTerm"));
+    await act(async () => {
+      read().toggleTime("A", false);
+      read().toggleTime("B", true);
+    });
+    await act(async () => {
+      read().select("queue-next");
+    });
     holdAnswer = false;
     await act(async () => {
       releaseAnswer();
       await pending;
     });
     // The old answer was dropped: the keys were never touched.
-    expect(probe.host.querySelector(".queueKeys")?.textContent).toBe("");
+    expect(read().keys.join(",")).toBe("");
 
-    await click(probe.host.querySelector(".queueB"));
-    await until(() =>
-      expect(probe!.host.querySelector(".queueKeys")?.textContent).toBe("B"),
-    );
+    await act(async () => {
+      read().toggleTime("B", true);
+    });
+    await until(() => expect(read().keys.join(",")).toBe("B"));
     // Core was asked about the new term.
     expect(core.commands("finder_query").at(-1)?.args.request).toMatchObject({
       term: "queue-next",
@@ -1438,10 +1319,7 @@ describe("First school connection", () => {
       [...root.querySelectorAll("button")].find(
         (candidate) => candidate.textContent === label,
       );
-    const sheet = await required(
-      () => document.querySelector<HTMLElement>('[role="dialog"]'),
-      "the welcome sheet",
-    );
+    const sheet = await find<HTMLElement>(document, '[role="dialog"]');
     await click(button(sheet, "日本語"));
     await until(() => expect(app!.core.workspace.settings.locale).toBe("ja"));
     // The UI language does not decide the school-content language.
@@ -1471,10 +1349,7 @@ describe("First school connection", () => {
         "the welcome reset button",
       ),
     );
-    const reopened = await required(
-      () => document.querySelector<HTMLElement>('[role="dialog"]'),
-      "the reopened welcome sheet",
-    );
+    const reopened = await find<HTMLElement>(document, '[role="dialog"]');
     await click(await required(() => button(reopened, "あとで"), "Later"));
     await until(() =>
       expect(document.querySelector('[role="dialog"]')).toBeNull(),
@@ -1689,13 +1564,12 @@ it("sends Core the hints the rail's status menu, an opened page and a page refre
   app = await mountApp(
     shellOptions({
       workspace: workspaceFixture(),
-      handle: (command, args, core) => {
+      handle: (command, args) => {
         if (command === "plugin:menu|new") {
           menus.push(args as MenuCall);
           return [++rid, `menu-${rid}`];
         }
         if (command === "plugin:menu|popup") return null;
-        return baseHandle(command, args, core);
       },
     }),
   );
@@ -1710,25 +1584,14 @@ it("sends Core the hints the rail's status menu, an opened page and a page refre
     maintenance: null,
   });
   let generation = 1;
-  const emit = (runs: unknown[], sources = [source("lms")]) =>
-    act(async () =>
-      app!.core.emit("sync-snapshot", {
-        generation: ++generation,
-        resetting: false,
-        attention: {
-          primary: runs.length ? { kind: "active", run: "run" } : null,
-          problem: null,
-          busy: runs.length > 0,
-        },
-        runs,
-        sources,
-        references: [],
-      }),
+  const emitRuns = (runs: unknown[], sources = [source("lms")]) =>
+    emit(
+      app!.core,
+      "sync-snapshot",
+      syncSnapshot(++generation, runs, "run", sources),
     );
   const hints = () =>
-    app!.core.calls
-      .filter((call) => call.command === "sync_hint")
-      .map((call) => call.args.hint);
+    app!.core.commands("sync_hint").map((call) => call.args.hint);
   /** Opens the menu and returns its items. */
   const openMenu = async () => {
     menus = [];
@@ -1755,7 +1618,7 @@ it("sends Core the hints the rail's status menu, an opened page and a page refre
   );
 
   // A failed run's Retry asks for its own scope; Refresh now for everything.
-  await emit([
+  await emitRuns([
     {
       run: "grades",
       dataset: "kyomu.page",
@@ -1792,7 +1655,7 @@ it("sends Core the hints the rail's status menu, an opened page and a page refre
   );
 
   // A source's persisted failure retries every scope it names.
-  await emit(
+  await emitRuns(
     [],
     [
       {

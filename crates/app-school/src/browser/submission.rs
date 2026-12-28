@@ -13,7 +13,7 @@ use url::Url;
 use crate::moodle::submission::{
     excess, Excess, LmsModule, RemoteSubmission, TransportError, UploadFile,
 };
-use app_rules::school::lms::is_lms_origin;
+use app_rules::school::lms::{is_assignment_page, is_lms_origin};
 
 /// Reads the draft area of an assignment's page, then shows how the upload
 /// went and lists the files.
@@ -60,9 +60,7 @@ impl app_rules::error::Coded for SubmissionError {
 /// up, and a file whose size changed by then is not sent.
 pub fn selected_files(paths: Vec<(PathBuf, String)>) -> Result<Vec<UploadFile>, SubmissionError> {
     if paths.is_empty() {
-        return Err(SubmissionError::InvalidInput(
-            "Choose at least one file.".into(),
-        ));
+        return Err(SubmissionError::InvalidInput("Choose at least one file.".into()));
     }
     paths
         .into_iter()
@@ -101,9 +99,9 @@ impl DraftUpload {
         let ended = outcome.wait_for(Option::is_some).await;
         match ended.as_deref() {
             Ok(Some(result)) => result.clone(),
-            _ => Err(SubmissionError::Browser(
-                "The upload stopped before the files went up.".into(),
-            )),
+            _ => {
+                Err(SubmissionError::Browser("The upload stopped before the files went up.".into()))
+            }
         }
     }
 }
@@ -161,9 +159,7 @@ impl PendingSubmission {
         let request = uuid::Uuid::new_v4().to_string();
         let url = upload_url(raw, &request)?.to_string();
         if files.is_empty() {
-            return Err(SubmissionError::InvalidInput(
-                "Choose at least one file.".into(),
-            ));
+            return Err(SubmissionError::InvalidInput("Choose at least one file.".into()));
         }
         let (sender, outcome) = watch::channel(None);
         let upload = DraftUpload {
@@ -339,7 +335,7 @@ pub fn submission_url(raw: &str) -> Result<Url, SubmissionError> {
         )
     };
     let mut url = Url::parse(raw).map_err(|_| invalid())?;
-    if !is_lms_origin(&url) || !url.path().ends_with("/mod/assign/view.php") {
+    if !is_assignment_page(&url) {
         return Err(invalid());
     }
     if url.query_pairs().filter(|(key, _)| key == "id").count() != 1 {

@@ -25,8 +25,5 @@ fn course_terms_follow_the_grid_and_the_month_in_japan() {
         .iter()
         .map(|course| lms_course_term(course, current))
         .collect();
-    assert_eq!(
-        terms,
-        [Term::Current, Term::Current, Term::Past, Term::Frozen]
-    );
+    assert_eq!(terms, [Term::Current, Term::Current, Term::Past, Term::Frozen]);
 }

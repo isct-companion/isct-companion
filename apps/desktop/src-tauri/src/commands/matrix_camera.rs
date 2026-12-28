@@ -237,9 +237,7 @@ pub(crate) async fn process_matrix_camera(
     crate::require_local_main(&webview)?;
     let driver = scan.0.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        driver.process(&session_id, |snapshot| {
-            on_progress.send(snapshot.clone()).is_ok()
-        })
+        driver.process(&session_id, |snapshot| on_progress.send(snapshot.clone()).is_ok())
     })
     .await
     .map_err(CommandError::join)?

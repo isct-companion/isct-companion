@@ -34,12 +34,7 @@ pub(super) enum Target {
 
 impl Target {
     pub(super) fn keys(&self, inputs: &Inputs, at: Instant, now: DateTime<Utc>) -> Vec<Asked> {
-        let press = |(key, scope)| Asked {
-            key,
-            scope,
-            at,
-            after: None,
-        };
+        let press = |(key, scope)| Asked { key, scope, at, after: None };
         match self {
             Self::Scope(scope) => scope_keys(scope, inputs, now)
                 .into_iter()
@@ -66,9 +61,7 @@ impl Target {
         matches!(
             self,
             Self::Scope(Scope::Everything)
-                | Self::Scope(Scope::Site {
-                    site: SchoolSite::ScienceLms
-                })
+                | Self::Scope(Scope::Site { site: SchoolSite::ScienceLms })
         )
     }
 }

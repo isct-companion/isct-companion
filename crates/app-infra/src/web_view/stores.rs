@@ -85,11 +85,7 @@ impl WebCookieRead {
             parts.push(format!("Expires={}", at.format(HTTP_DATE)));
         }
         WebCookie {
-            url: format!(
-                "https://{}{}",
-                self.domain.trim_start_matches('.'),
-                self.path
-            ),
+            url: format!("https://{}{}", self.domain.trim_start_matches('.'), self.path),
             set_cookie: parts.join("; "),
         }
     }
@@ -253,12 +249,7 @@ impl StoreQueue {
             }
             state.admission
         };
-        let command = Command::Write {
-            admission,
-            cookies,
-            valid,
-            done,
-        };
+        let command = Command::Write { admission, cookies, valid, done };
         match self.sender(tasks) {
             Some(sender) => {
                 if let Err(mpsc::error::SendError(Command::Write { done, .. })) =
@@ -311,12 +302,7 @@ impl Shared {
             return;
         };
         match command {
-            Command::Write {
-                admission,
-                cookies,
-                valid,
-                done,
-            } => {
+            Command::Write { admission, cookies, valid, done } => {
                 let admitted = {
                     let state = self.state.guard();
                     state.admission == admission && !state.stuck

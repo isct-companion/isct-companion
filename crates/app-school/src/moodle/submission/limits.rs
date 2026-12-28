@@ -3,8 +3,29 @@
 //! refuses such files first, the person's own hand-in is warned.
 
 use super::SubmissionRules;
-#[cfg(feature = "agent")]
 use serde::Serialize;
+
+/// The assignment's file limits, shown for reference when handing files in.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HandInLimits {
+    /// 0 when the assignment sets none.
+    pub max_files: u32,
+    /// Per file; 0 when the assignment sets none.
+    pub max_file_bytes: u64,
+    /// `filetypeslist` entries; empty accepts any.
+    pub file_types: Vec<String>,
+}
+
+impl From<&SubmissionRules> for HandInLimits {
+    fn from(rules: &SubmissionRules) -> Self {
+        Self {
+            max_files: rules.max_files,
+            max_file_bytes: rules.max_file_bytes,
+            file_types: rules.file_types.clone(),
+        }
+    }
+}
 
 /// The count or size limit the files are over.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

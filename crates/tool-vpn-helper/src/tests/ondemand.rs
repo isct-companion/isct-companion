@@ -48,10 +48,7 @@ fn run(
 ) -> Option<u64> {
     let mut bytes = 0;
     for tick in 0..=minutes * 4 {
-        if idleness.observe(
-            start + IDLE_CHECK * tick as u32,
-            Some(Reading { pid, bytes }),
-        ) {
+        if idleness.observe(start + IDLE_CHECK * tick as u32, Some(Reading { pid, bytes })) {
             return Some(tick / 4);
         }
         bytes += per_minute / 4;

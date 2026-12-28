@@ -28,10 +28,7 @@ struct UploadRun<'a> {
 impl UploadTracker {
     pub(super) fn new(publisher: Arc<Publisher>, status: ExamUploadStatus) -> Self {
         Self {
-            progress: Mutex::new(Progress {
-                status,
-                cancel: None,
-            }),
+            progress: Mutex::new(Progress { status, cancel: None }),
             publisher,
         }
     }
@@ -57,10 +54,7 @@ impl UploadTracker {
         cancel: &CancellationToken,
     ) -> UploadRun<'a> {
         self.set(mode(phase), Some(cancel.clone()));
-        UploadRun {
-            tracker: self,
-            journal,
-        }
+        UploadRun { tracker: self, journal }
     }
 
     fn update(&self, status: ExamUploadStatus) {
@@ -123,10 +117,7 @@ fn progress(phase: ExamUploadPhase, sent: u32, total: u32) -> ExamUploadStatus {
         sent,
         total,
         // Once registration starts, stopping could publish it unseen.
-        cancellable: matches!(
-            phase,
-            ExamUploadPhase::Preparing | ExamUploadPhase::Transferring
-        ),
+        cancellable: matches!(phase, ExamUploadPhase::Preparing | ExamUploadPhase::Transferring),
     }
 }
 

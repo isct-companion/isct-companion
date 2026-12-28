@@ -51,6 +51,9 @@ pub struct AssignState {
     /// Whether the page still offers to add or edit a submission. Absent for
     /// quizzes.
     pub accepts_submission: Option<bool>,
+    /// Whether the assignment is handed in as files. Only its settings say
+    /// so, so a state read from the page leaves it absent.
+    pub takes_files: Option<bool>,
 }
 
 /// `lms.enrolment/all`: every enrolled course and the timetable grids, the
@@ -169,6 +172,12 @@ pub fn is_lms_origin(url: &Url) -> bool {
         && url.port().is_none()
         && url.username().is_empty()
         && url.password().is_none()
+}
+
+/// The page of an assignment, the only LMS activity that can take files. The
+/// LMS lists quizzes as dated work too, but they are answered on their page.
+pub fn is_assignment_page(url: &Url) -> bool {
+    is_lms_origin(url) && url.path().ends_with("/mod/assign/view.php")
 }
 
 pub fn is_plugin_file_url(url: &Url) -> bool {

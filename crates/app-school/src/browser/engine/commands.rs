@@ -30,11 +30,8 @@ impl Inner {
     ) -> Result<ActionId, SchoolBrowserError> {
         let action = ActionId(self.next_action.fetch_add(1, Ordering::Relaxed));
         if self.state.with(|state| state.is_hand(browser)) {
-            self.browser.dispatch(BrowserCommand {
-                browser,
-                action,
-                command,
-            })?;
+            self.browser
+                .dispatch(BrowserCommand { browser, action, command })?;
             return Ok(action);
         }
         let mut superseded = None;
@@ -59,11 +56,8 @@ impl Inner {
         }
         self.sent(
             browser,
-            self.browser.dispatch(BrowserCommand {
-                browser,
-                action,
-                command,
-            }),
+            self.browser
+                .dispatch(BrowserCommand { browser, action, command }),
         )?;
         Ok(action)
     }

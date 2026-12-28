@@ -19,9 +19,9 @@ pub(crate) fn watch_application_logs(
     let mut cursor = first.cursor;
     updates.send(first).map_err(failed(ErrorCode::Internal))?;
     let stop = tokio_util::sync::CancellationToken::new();
-    let id = webview.resources_table().add(LogSubscription {
-        _stop: stop.clone().drop_guard(),
-    });
+    let id = webview
+        .resources_table()
+        .add(LogSubscription { _stop: stop.clone().drop_guard() });
     tauri::async_runtime::spawn(async move {
         loop {
             tokio::select! {
@@ -45,10 +45,7 @@ pub(crate) fn watch_application_logs(
 #[cfg(target_os = "macos")]
 fn os_version() -> String {
     let v = objc2_foundation::NSProcessInfo::processInfo().operatingSystemVersion();
-    format!(
-        "macOS {}.{}.{}",
-        v.majorVersion, v.minorVersion, v.patchVersion
-    )
+    format!("macOS {}.{}.{}", v.majorVersion, v.minorVersion, v.patchVersion)
 }
 
 #[cfg(target_os = "windows")]
@@ -63,11 +60,7 @@ fn device() -> String {
 }
 
 fn application_logs_text(app: &tauri::AppHandle) -> Result<String, CommandError> {
-    let about = format!(
-        "IsctCompanion {} · {}",
-        app.package_info().version,
-        device()
-    );
+    let about = format!("IsctCompanion {} · {}", app.package_info().version, device());
     app_core::process::diagnostics::export_text(&about).map_err(CommandError::from)
 }
 

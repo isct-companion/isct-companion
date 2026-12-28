@@ -168,6 +168,8 @@ contract!(Assignment {
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub graded_at: Option<String>,
     /// Whether the LMS still takes work after the deadline, once it said so.
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub accepts_submission: Option<bool>,
+    /// Whether the assignment is handed in as files, once its settings said so.
+    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub takes_files: Option<bool>,
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional, type = "\"unknown\" | \"draft\" | \"submitted\" | \"late\" | \"not-submitted\""))] pub submission_status: Option<String>,
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub hidden: Option<bool>,
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub pinned: Option<bool>,
@@ -468,9 +470,7 @@ impl ScheduleChange {
                 .ok()
                 .is_none_or(|value| value.format("%H:%M").to_string() != *clock)
             {
-                return Err(RuleError::InvalidInput(
-                    "Choose a valid time in HH:MM format.".into(),
-                ));
+                return Err(RuleError::InvalidInput("Choose a valid time in HH:MM format.".into()));
             }
         }
         if start
@@ -675,16 +675,8 @@ contract!(CourseFilePolicy { pub auto_download_limit_mb: IntegerPolicy, pub rete
 
 pub fn course_file_policy() -> CourseFilePolicy {
     CourseFilePolicy {
-        auto_download_limit_mb: IntegerPolicy {
-            default: 20,
-            min: 1,
-            max: 1024,
-        },
-        retention_days: IntegerPolicy {
-            default: 30,
-            min: 1,
-            max: 3650,
-        },
+        auto_download_limit_mb: IntegerPolicy { default: 20, min: 1, max: 1024 },
+        retention_days: IntegerPolicy { default: 30, min: 1, max: 3650 },
     }
 }
 

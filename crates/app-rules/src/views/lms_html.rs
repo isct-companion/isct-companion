@@ -247,11 +247,9 @@ pub(crate) fn mark_schedule(html: &str, current: Option<u32>) -> String {
 fn schedule_tables(page: &Html) -> Vec<Vec<(ElementRef<'_>, Option<u32>)>> {
     static NUMBER: LazyLock<Result<Regex, regex::Error>> =
         LazyLock::new(|| Regex::new(r"^(?:第\s*)?(\d{1,2})\s*(?:回目?|$)"));
-    let (Ok(number), Ok(tables), Ok(row_selector)) = (
-        NUMBER.as_ref(),
-        Selector::parse("table"),
-        Selector::parse("tr"),
-    ) else {
+    let (Ok(number), Ok(tables), Ok(row_selector)) =
+        (NUMBER.as_ref(), Selector::parse("table"), Selector::parse("tr"))
+    else {
         return Vec::new();
     };
     let row_number = |row: &ElementRef| {
@@ -440,9 +438,7 @@ pub(crate) fn pictures_only(html: &str) -> bool {
 /// table follows it.
 pub fn lms_blocks(html: &str) -> Vec<LmsBlock> {
     if !html.contains("<img") {
-        return vec![LmsBlock::Text {
-            html: html.to_owned(),
-        }];
+        return vec![LmsBlock::Text { html: html.to_owned() }];
     }
     let mut cut = Cut::default();
     for child in Html::parse_fragment(html).root_element().children() {

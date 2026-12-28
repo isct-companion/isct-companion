@@ -68,7 +68,11 @@ gradedAt?: string,
 /**
  * Whether the LMS still takes work after the deadline, once it said so.
  */
-acceptsSubmission?: boolean, submissionStatus?: "unknown" | "draft" | "submitted" | "late" | "not-submitted", hidden?: boolean, pinned?: boolean, completedAt?: string, source: SourceRef, lastSeenAt?: string, missingSince?: string, 
+acceptsSubmission?: boolean, 
+/**
+ * Whether the assignment is handed in as files, once its settings said so.
+ */
+takesFiles?: boolean, submissionStatus?: "unknown" | "draft" | "submitted" | "late" | "not-submitted", hidden?: boolean, pinned?: boolean, completedAt?: string, source: SourceRef, lastSeenAt?: string, missingSince?: string, 
 /**
  * Core's opaque form baseline, present on editable views only.
  */

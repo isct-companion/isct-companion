@@ -15,6 +15,7 @@ use chrono::DateTime;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 use url::Url;
+use SchoolAuthProfile::{Science, TokyoTech};
 
 pub(super) const EXTIC_SESSION: &str = "https://isct.ex-tic.com/auth/session";
 
@@ -34,17 +35,14 @@ fn a_jar_keeps_session_cookies_and_refuses_a_public_suffix() {
     assert_eq!(jar.header(&kyomu).as_deref(), Some("AUTH_SESSION_ID=a"));
     // Identity cookies are session cookies: a saved jar must keep them.
     let restored = Jar::load(&jar.save().unwrap()).unwrap();
-    assert_eq!(
-        restored.header(&kyomu).as_deref(),
-        Some("AUTH_SESSION_ID=a")
-    );
+    assert_eq!(restored.header(&kyomu).as_deref(), Some("AUTH_SESSION_ID=a"));
     // Read back from the store of a sign-in by hand, the cookie names its
     // domain and no host: GetAccess's check of the identity needs it too.
     let read = cookies::read_cookie_info(
         "AUTH_SESSION_ID=a; domain=.titech.ac.jp; path=/; secure; httponly",
     )
     .unwrap();
-    let identity = cookies::identity(SchoolAuthProfile::TokyoTech, &[read.cookie()]);
+    let identity = cookies::identity(TokyoTech, &[read.cookie()]);
     let jar = Snapshot { cookies: identity }.jar();
     assert_eq!(jar.header(&url).as_deref(), Some("AUTH_SESSION_ID=a"));
 }
@@ -100,10 +98,7 @@ async fn the_account_barrier_drains_permits_before_the_next_generation() {
     };
     tokio::time::sleep(Duration::from_millis(20)).await;
     assert!(permit.is_cancelled(), "the barrier cancels the reads");
-    assert!(
-        owner.permit_of(1).is_none(),
-        "no write begins once it started"
-    );
+    assert!(owner.permit_of(1).is_none(), "no write begins once it started");
     assert!(!closing.is_finished(), "it waits for the permit");
     drop(permit);
     assert!(closing.await.unwrap());
@@ -222,10 +217,7 @@ async fn overlapping_lms_expirations_share_recovery_and_replay_each_read_only_on
                 assert!(
                     matches!(
                         result,
-                        Err(RunError::Blocked(Blocked {
-                            wait: AccountWait::Person,
-                            ..
-                        }))
+                        Err(RunError::Blocked(Blocked { wait: AccountWait::Person, .. }))
                     ),
                     "{result:?}"
                 );
@@ -233,10 +225,7 @@ async fn overlapping_lms_expirations_share_recovery_and_replay_each_read_only_on
         }
         assert_eq!(replacements.len(), usize::from(replacement_available));
         let identity = &sessions.0.account(profile).identity;
-        assert_eq!(
-            identity.sign_ins_started(),
-            u64::from(!replacement_available)
-        );
+        assert_eq!(identity.sign_ins_started(), u64::from(!replacement_available));
     }
 }
 
@@ -292,10 +281,7 @@ async fn signing_out_cancels_active_and_queued_reads_and_isolates_late_cookies()
     while let Some(done) = reads.join_next().await {
         assert!(matches!(done.unwrap(), Err(RunError::Cancelled)));
     }
-    assert!(
-        requests.recv().await.is_none(),
-        "the queued read never started"
-    );
+    assert!(requests.recv().await.is_none(), "the queued read never started");
     assert!(old.write_permit().is_none());
 
     sessions.assume_configured(profile);
@@ -327,8 +313,8 @@ async fn signing_out_cancels_active_and_queued_reads_and_isolates_late_cookies()
 // invalidated: its snapshot is kept and serves again once the pause ends.
 #[tokio::test]
 async fn an_anomaly_pause_stops_silent_sso_but_keeps_the_identity() {
-    let sessions = SchoolSessions::new(None, Arc::new(SchoolAuthService::new(NoVault)));
-    let profile = SchoolAuthProfile::Science;
+    let sessions = crate::support::sessions_over(NoVault);
+    let profile = Science;
     sessions.0.restore(profile).await;
     let identity = &sessions.0.account(profile).identity;
     identity.set_configured(true);
@@ -390,9 +376,9 @@ async fn an_anomaly_pause_stops_silent_sso_but_keeps_the_identity() {
 // comes back invalid; a sign-out leaves none of its items behind.
 #[tokio::test]
 async fn a_session_too_long_for_one_vault_item_comes_back_after_a_relaunch() {
-    let profile = SchoolAuthProfile::Science;
+    let profile = Science;
     let vault = app_infra::vault::secret_parts::tests::LimitedVault::with_limit(Some(1280));
-    let launch = || SchoolSessions::new(None, Arc::new(SchoolAuthService::new(vault.clone())));
+    let launch = || crate::support::sessions_over(vault.clone());
     let sessions = launch();
     sessions.0.restore(profile).await;
     let long = extic(&"t".repeat(4000));
@@ -407,11 +393,7 @@ async fn a_session_too_long_for_one_vault_item_comes_back_after_a_relaunch() {
     let account = relaunched.0.account(profile);
     let (snapshot, restored) = account.identity.snapshot().unwrap();
     assert_eq!(*snapshot, long);
-    assert_eq!(
-        relaunched.fresh(profile),
-        None,
-        "unverified after a relaunch"
-    );
+    assert_eq!(relaunched.fresh(profile), None, "unverified after a relaunch");
 
     account.identity.invalidate(restored);
     let generation = relaunched.account_generation(profile);
@@ -424,19 +406,11 @@ async fn a_session_too_long_for_one_vault_item_comes_back_after_a_relaunch() {
 
     assert_eq!(relaunched.sign_out(profile).await, Ok(true));
     assert_eq!(vault.parts(), 0);
-    assert_eq!(
-        app_infra::vault::SecretVault::load(&vault, "school-session-science"),
-        Ok(None)
-    );
+    assert_eq!(app_infra::vault::SecretVault::load(&vault, "school-session-science"), Ok(None));
 }
 
 pub(super) fn saved_credentials() -> crate::session::auth::SchoolCredentials {
-    crate::session::auth::SchoolCredentials {
-        username: "student".into(),
-        password: "password".into(),
-        otp_secret: "JBSWY3DPEHPK3PXP".into(),
-        matrix: String::new(),
-    }
+    crate::support::science_credentials("student", "password")
 }
 
 // An account that counts as saved while the vault holds no credentials for
@@ -446,7 +420,7 @@ pub(super) fn saved_credentials() -> crate::session::auth::SchoolCredentials {
 // forever.
 #[tokio::test]
 async fn an_account_whose_credentials_are_gone_is_signed_in_once() {
-    let profile = SchoolAuthProfile::TokyoTech;
+    let profile = TokyoTech;
     let auth = Arc::new(SchoolAuthService::new(MemoryVault::default()));
     let sessions = SchoolSessions::new(None, auth);
     sessions.assume_configured(profile);
@@ -472,7 +446,7 @@ async fn an_account_whose_credentials_are_gone_is_signed_in_once() {
 // sign in again at once, forever.
 #[tokio::test]
 async fn a_sign_in_stopped_before_sending_anything_pauses() {
-    let profile = SchoolAuthProfile::Science;
+    let profile = Science;
     let auth = Arc::new(SchoolAuthService::new(MemoryVault::default()));
     auth.promote(profile, &saved_credentials()).unwrap();
     let sessions = SchoolSessions::with_transport(
@@ -492,10 +466,7 @@ async fn a_sign_in_stopped_before_sending_anything_pauses() {
             .0
             .sign_in(profile, seen, identity::How::Background)
             .await;
-        assert!(
-            matches!(ended, Err(identity::Ended::Unavailable(_))),
-            "{ended:?}"
-        );
+        assert!(matches!(ended, Err(identity::Ended::Unavailable(_))), "{ended:?}");
     }
     assert_eq!(identity.sign_ins_started(), 1);
     assert!(sessions.0.auth.refusal(profile).is_none());
@@ -512,17 +483,14 @@ async fn a_sign_in_stopped_before_sending_anything_pauses() {
 // clears a refusal of the credentials.
 #[tokio::test]
 async fn the_lms_past_its_policies_lifts_only_that_refusal() {
-    let profile = SchoolAuthProfile::Science;
+    let profile = Science;
     let vault = app_infra::vault::secret_parts::tests::LimitedVault::with_limit(None);
     let auth = Arc::new(SchoolAuthService::new(vault.clone()));
     auth.promote(profile, &saved_credentials()).unwrap();
     let sessions = SchoolSessions::new(None, auth.clone());
     sessions.assume_configured(profile);
     let refused = |kind| {
-        let problem = SchoolSignInProblem {
-            kind,
-            message: String::new(),
-        };
+        let problem = SchoolSignInProblem { kind, message: String::new() };
         auth.record_refusal(profile, &saved_credentials(), &problem)
             .unwrap();
         problem
@@ -533,18 +501,12 @@ async fn the_lms_past_its_policies_lifts_only_that_refusal() {
     refused(SchoolSignInProblemKind::LmsPolicy);
     let shown = sessions.snapshot().profile(profile).clone();
     assert_eq!(shown.state, SchoolSessionState::NeedsWeb);
-    assert_eq!(
-        shown.presentation.recovery,
-        [SignInRecovery::OpenLms, SignInRecovery::Retry]
-    );
+    assert_eq!(shown.presentation.recovery, [SignInRecovery::OpenLms, SignInRecovery::Retry]);
     sessions.passed_on_web(profile, &policies).await;
     assert!(auth.refusal(profile).is_some());
     sessions.passed_on_web(profile, &dashboard).await;
     assert_eq!(auth.refusal(profile), None);
-    assert_eq!(
-        sessions.snapshot().profile(profile).state,
-        SchoolSessionState::Normal
-    );
+    assert_eq!(sessions.snapshot().profile(profile).state, SchoolSessionState::Normal);
     let relaunched = SchoolAuthService::new(vault.clone());
     relaunched.load_refusals().unwrap();
     assert_eq!(relaunched.refusal(profile), None);
@@ -554,51 +516,17 @@ async fn the_lms_past_its_policies_lifts_only_that_refusal() {
     assert_eq!(auth.refusal(profile), Some(wrong));
 }
 
-/// A vault that refuses writes of the saved credentials past
-/// `credential_writes` (unlimited when `None`), as a declined Keychain
-/// consent refuses them.
-#[derive(Clone, Default)]
-struct RefusingVault {
-    items: MemoryVault,
-    credential_writes: Arc<Mutex<Option<usize>>>,
-}
-
-impl app_infra::vault::SecretVault for RefusingVault {
-    fn store(&self, account: &str, secret: &str) -> Result<(), app_infra::vault::SecretError> {
-        if account == "school-accounts" {
-            if let Some(left) = self.credential_writes.lock().unwrap().as_mut() {
-                if *left == 0 {
-                    return Err(app_infra::vault::SecretError::Access("denied".into()));
-                }
-                *left -= 1;
-            }
-        }
-        self.items.store(account, secret)
-    }
-    fn load(&self, account: &str) -> Result<Option<String>, app_infra::vault::SecretError> {
-        self.items.load(account)
-    }
-    fn delete(&self, account: &str) -> Result<(), app_infra::vault::SecretError> {
-        self.items.delete(account)
-    }
-}
-
 // A reset deletes both accounts' credentials last, one after the other. When
 // the second delete is refused, the first account is done: it is not left
 // waiting for a sign-out it already finished, after a relaunch neither, and
 // signing the second out again finishes it.
 #[tokio::test]
 async fn a_reset_finishes_each_account_whose_credentials_went() {
-    let (science, tokyo) = (SchoolAuthProfile::Science, SchoolAuthProfile::TokyoTech);
+    let (science, tokyo) = (Science, TokyoTech);
     let dir = app_infra::files::test_support::folder("school-sign-out");
     let status = dir.join("school-credential-status.json");
-    let vault = RefusingVault::default();
-    let auth = || {
-        Arc::new(SchoolAuthService::with_status_cache(
-            vault.clone(),
-            status.clone(),
-        ))
-    };
+    let vault = app_infra::vault::test_support::ScriptedVault::default();
+    let auth = || Arc::new(SchoolAuthService::with_status_cache(vault.clone(), status.clone()));
     let first = auth();
     first.promote(science, &saved_credentials()).unwrap();
     let matrix = crate::session::auth::SchoolCredentials {
@@ -609,7 +537,7 @@ async fn a_reset_finishes_each_account_whose_credentials_went() {
     first.promote(tokyo, &matrix).unwrap();
     let sessions = SchoolSessions::new(None, first);
 
-    *vault.credential_writes.lock().unwrap() = Some(1);
+    vault.limit_writes("school-accounts", 1);
     assert!(matches!(
         sessions.reset(true, true).await,
         Err(SchoolAuthError::SignOutIncomplete(_))
@@ -624,7 +552,7 @@ async fn a_reset_finishes_each_account_whose_credentials_went() {
     let relaunched = SchoolSessions::new(None, auth());
     assert!(!relaunched.sign_out_pending(science) && relaunched.sign_out_pending(tokyo));
 
-    *vault.credential_writes.lock().unwrap() = None;
+    vault.allow_writes();
     assert_eq!(sessions.sign_out(tokyo).await, Ok(true));
     assert!(!sessions.sign_out_pending(tokyo));
     assert!(sessions
@@ -646,7 +574,7 @@ async fn a_reset_finishes_each_account_whose_credentials_went() {
 // reads interleave. An unchanged view keeps its revision.
 #[test]
 fn a_school_session_revision_always_carries_its_own_view() {
-    let sessions = SchoolSessions::new(None, Arc::new(SchoolAuthService::new(NoVault)));
+    let sessions = crate::support::sessions_over(NoVault);
     let first = sessions.snapshot();
     assert_eq!(sessions.snapshot(), first);
 
@@ -656,7 +584,7 @@ fn a_school_session_revision_always_carries_its_own_view() {
             let (sessions, seen) = (&sessions, &seen);
             scope.spawn(move || {
                 for step in 0..300 {
-                    let identity = &sessions.0.account(SchoolAuthProfile::Science).identity;
+                    let identity = &sessions.0.account(Science).identity;
                     identity.set_configured((thread + step) % 2 == 0);
                     sessions.0.publish();
                     let snapshot = sessions.snapshot();
@@ -676,12 +604,7 @@ fn a_school_session_revision_always_carries_its_own_view() {
     assert!(last.revision > first.revision);
     assert_eq!(
         last.profiles.science.state,
-        if sessions
-            .0
-            .account(SchoolAuthProfile::Science)
-            .identity
-            .configured()
-        {
+        if sessions.0.account(Science).identity.configured() {
             SchoolSessionState::Normal
         } else {
             SchoolSessionState::NotConfigured
@@ -696,12 +619,12 @@ fn a_school_session_revision_always_carries_its_own_view() {
 // a Retry. It outlives a relaunch and ends with a sign-out.
 #[tokio::test]
 async fn a_firm_hold_lasts_until_its_end_or_a_sign_out() {
-    let profile = SchoolAuthProfile::Science;
+    let profile = Science;
     let vault = app_infra::vault::secret_parts::tests::LimitedVault::with_limit(None);
     SchoolAuthService::new(vault.clone())
         .promote(profile, &saved_credentials())
         .unwrap();
-    let launch = || SchoolSessions::new(None, Arc::new(SchoolAuthService::new(vault.clone())));
+    let launch = || crate::support::sessions_over(vault.clone());
     let sessions = launch();
     sessions.0.restore(profile).await;
     let account = sessions.0.account(profile);

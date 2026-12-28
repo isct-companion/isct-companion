@@ -15,10 +15,7 @@ pub(super) struct Slot {
 
 impl Slot {
     fn new(duty: Arc<dyn Duty>) -> Self {
-        Self {
-            duty,
-            running: false,
-        }
+        Self { duty, running: false }
     }
 }
 

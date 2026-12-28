@@ -244,10 +244,5 @@ async fn publish(
         .await
         .unwrap_or(app_rules::files::viewer::Viewer::External)
     };
-    Ok(SchoolFile::Saved {
-        path,
-        name,
-        mime_type,
-        viewer,
-    })
+    Ok(SchoolFile::Saved { path, name, mime_type, viewer })
 }

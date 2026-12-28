@@ -193,11 +193,7 @@ pub(crate) fn downloads_folder(
     scope: ResetScope,
     files: &CourseFiles,
 ) -> Result<Option<PathBuf>, ResetError> {
-    let ResetScope::SchoolCaches {
-        delete_downloads: true,
-        ..
-    } = scope
-    else {
+    let ResetScope::SchoolCaches { delete_downloads: true, .. } = scope else {
         return Ok(None);
     };
     files

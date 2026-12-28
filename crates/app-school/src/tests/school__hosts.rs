@@ -12,10 +12,7 @@ async fn send_refuses_foreign_urls_and_paused_hosts_before_the_network() {
         "https://user@kyomu0.gakumu.titech.ac.jp/Titech/",
     ] {
         let request = NetRequest::get(Host::Kyomu.name(), Url::parse(raw).unwrap());
-        assert!(
-            matches!(http.send(request).await, Err(NetError::Invalid(_))),
-            "{raw}"
-        );
+        assert!(matches!(http.send(request).await, Err(NetError::Invalid(_))), "{raw}");
     }
 
     http.report_maintenance(Host::Moodle);

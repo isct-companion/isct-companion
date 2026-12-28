@@ -209,10 +209,7 @@ async fn exchange(client: &reqwest::Client, request: NetRequest) -> Result<Respo
         Body::None => builder,
         Body::Form(fields) => builder.form(&fields),
         Body::Json(value) => builder.json(&value),
-        Body::Bytes {
-            content_type,
-            bytes,
-        } => builder
+        Body::Bytes { content_type, bytes } => builder
             .header(reqwest::header::CONTENT_TYPE, content_type)
             .body(bytes),
     };

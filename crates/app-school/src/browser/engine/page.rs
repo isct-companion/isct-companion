@@ -122,10 +122,7 @@ impl SchoolBrowserEngine {
                 .filter(|(on, _)| state.styled_site(*on) == site)
                 .map(|(on, view)| (on, view.main().page().url().is_some()))
                 .collect();
-            (
-                previous.is_some_and(|previous| previous != customization),
-                showing,
-            )
+            (previous.is_some_and(|previous| previous != customization), showing)
         });
         self.0.send_look()?;
         // The page's styles switch follows at once.

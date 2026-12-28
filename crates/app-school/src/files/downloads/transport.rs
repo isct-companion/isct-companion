@@ -266,9 +266,7 @@ impl DownloadTransport for HttpTransport {
                 return Err(FetchError::Network);
             }
             if is_plugin_file_url(&final_url) {
-                return Ok(ResolvedResource::File {
-                    url: final_url.into(),
-                });
+                return Ok(ResolvedResource::File { url: final_url.into() });
             }
             if final_url.path() != url.path()
                 || final_url
@@ -296,11 +294,7 @@ impl DownloadTransport for HttpTransport {
             if written != BodyWritten::Whole {
                 return Ok(ResolvedResource::Unresolved);
             }
-            Ok(parse_resource_page(
-                &String::from_utf8_lossy(&bytes),
-                &final_url,
-                module,
-            ))
+            Ok(parse_resource_page(&String::from_utf8_lossy(&bytes), &final_url, module))
         })
     }
 

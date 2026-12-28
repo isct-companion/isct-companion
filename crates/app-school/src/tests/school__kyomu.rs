@@ -28,8 +28,7 @@ fn offline_attempt(transport: Arc<dyn Transport>) -> (SchoolSessions, Attempt) {
 
 #[cfg(kyomu_captures)]
 fn capture(name: &str) -> String {
-    let path = std::path::Path::new(env!("KYOMU_CAPTURES")).join(name);
-    std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
+    crate::support::text(env!("KYOMU_CAPTURES"), name)
 }
 
 /// GetAccess's sign-in and 教務Web's own entry both mean the session is
@@ -39,30 +38,14 @@ fn capture(name: &str) -> String {
 fn a_redirect_to_getaccess_or_the_kyomu_entry_means_the_session_expired() {
     assert_eq!(classify(200, None), Reply::Page);
     for (status, location) in [
-        (
-            302,
-            "https://portal.nap.gsic.titech.ac.jp/GetAccess/ResourceList",
-        ),
-        (
-            302,
-            "https://portal.nap.gsic.titech.ac.jp/GetAccess/ResourceList?x=1",
-        ),
-        (
-            301,
-            " https://PORTAL.nap.gsic.titech.ac.jp/getaccess/Login ",
-        ),
+        (302, "https://portal.nap.gsic.titech.ac.jp/GetAccess/ResourceList"),
+        (302, "https://portal.nap.gsic.titech.ac.jp/GetAccess/ResourceList?x=1"),
+        (301, " https://PORTAL.nap.gsic.titech.ac.jp/getaccess/Login "),
         (302, "/Titech/Default.aspx"),
         (302, "/titech/default.aspx?ReturnUrl=%2fTitech%2fStudent%2f"),
-        (
-            302,
-            "https://kyomu0.gakumu.titech.ac.jp/Titech/Default.aspx",
-        ),
+        (302, "https://kyomu0.gakumu.titech.ac.jp/Titech/Default.aspx"),
     ] {
-        assert_eq!(
-            classify(status, Some(location)),
-            Reply::SessionExpired,
-            "{location}"
-        );
+        assert_eq!(classify(status, Some(location)), Reply::SessionExpired, "{location}");
     }
     // Another page of 教務Web, the GetAccess menu, another host (with the
     // entry's path too), a missing target or a server error is not a session
@@ -73,10 +56,7 @@ fn a_redirect_to_getaccess_or_the_kyomu_entry_means_the_session_expired() {
         (302, Some("https://portal.nap.gsic.titech.ac.jp/portal.pl")),
         (302, Some("https://other.example/GetAccess/ResourceList")),
         (302, None),
-        (
-            500,
-            Some("https://portal.nap.gsic.titech.ac.jp/GetAccess/ResourceList"),
-        ),
+        (500, Some("https://portal.nap.gsic.titech.ac.jp/GetAccess/ResourceList")),
     ] {
         assert_eq!(classify(status, location), Reply::Unexpected(status));
     }
@@ -111,15 +91,9 @@ async fn a_bare_maintenance_sentence_pauses_the_host_with_its_notice() {
         body: CLOSED,
     })));
     let answer = page(&attempt, &MenuCache::default(), "grades").await;
-    assert!(
-        matches!(answer, Err(NetError::HostPaused { .. })),
-        "{answer:?}"
-    );
+    assert!(matches!(answer, Err(NetError::HostPaused { .. })), "{answer:?}");
     let maintenance = sessions.snapshot().profile(TokyoTech).maintenance.clone();
-    assert_eq!(
-        maintenance.and_then(|shown| shown.notice).as_deref(),
-        Some(CLOSED)
-    );
+    assert_eq!(maintenance.and_then(|shown| shown.notice).as_deref(), Some(CLOSED));
 }
 
 // 教務Web's maintenance page may come with an error status. It is the site's
@@ -149,10 +123,7 @@ async fn a_captured_maintenance_page_with_an_error_status_pauses_the_host() {
 
     let (sessions, attempt) = answering("maintenance.html");
     let answer = page(&attempt, &MenuCache::default(), "grades").await;
-    assert!(
-        matches!(answer, Err(NetError::HostPaused { .. })),
-        "{answer:?}"
-    );
+    assert!(matches!(answer, Err(NetError::HostPaused { .. })), "{answer:?}");
     assert!(notice(&sessions).is_some_and(|text| !text.trim().is_empty()));
 
     let (sessions, attempt) = answering("student-top.html");
@@ -207,10 +178,7 @@ async fn each_captured_page_is_read_at_the_address_its_student_menu_links() {
     let mut pages = HashMap::from([(Url::parse(STUDENT_TOP).unwrap().path().to_string(), top)]);
     for listed in &PAGES {
         let url = Url::parse(&menu.url(listed.kind).unwrap()).unwrap();
-        pages.insert(
-            url.path().to_string(),
-            capture(&format!("{}.html", listed.kind)),
-        );
+        pages.insert(url.path().to_string(), capture(&format!("{}.html", listed.kind)));
     }
     let (_sessions, attempt) = offline_attempt(Arc::new(Captured(pages)));
     let cache = MenuCache::default();

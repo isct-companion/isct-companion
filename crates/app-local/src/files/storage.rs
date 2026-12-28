@@ -106,9 +106,7 @@ pub fn component(value: &str) -> Result<&str, StorageError> {
             character.is_ascii_alphanumeric() || matches!(character, '-' | '_' | '.')
         })
     {
-        return Err(StorageError::Input(
-            "Invalid course folder component".into(),
-        ));
+        return Err(StorageError::Input("Invalid course folder component".into()));
     }
     Ok(value)
 }

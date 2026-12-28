@@ -28,13 +28,9 @@ pub struct ResetSummary {
 impl From<ResetRequest> for ResetScope {
     fn from(request: ResetRequest) -> Self {
         match request {
-            ResetRequest::SchoolCaches {
-                sign_out_web,
-                delete_downloads,
-            } => Self::SchoolCaches {
-                sign_out_web,
-                delete_downloads,
-            },
+            ResetRequest::SchoolCaches { sign_out_web, delete_downloads } => {
+                Self::SchoolCaches { sign_out_web, delete_downloads }
+            }
             ResetRequest::Everything => Self::Everything,
         }
     }

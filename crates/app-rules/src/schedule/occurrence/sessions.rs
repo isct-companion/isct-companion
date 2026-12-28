@@ -225,14 +225,8 @@ impl<'a> CourseSessions<'a> {
                 return None;
             }
             let meeting = turn.meeting;
-            let mut block = meeting_occurrence(
-                course,
-                meeting,
-                turn.key,
-                day.date,
-                self.rooms,
-                &self.periods,
-            )?;
+            let mut block =
+                meeting_occurrence(course, meeting, turn.key, day.date, self.rooms, &self.periods)?;
             block.alternation = turn.alternation;
             block.cancelled = turn.cancelled.then_some(true);
             block.source_changed = class_room::conflict(course, meeting, self.rooms)
@@ -251,10 +245,7 @@ impl<'a> CourseSessions<'a> {
         turns: &Resolution,
     ) -> Option<(Option<Alternation>, bool)> {
         match turns {
-            Resolution::Show {
-                alternation,
-                cancelled,
-            } => meeting
+            Resolution::Show { alternation, cancelled } => meeting
                 .days
                 .contains(&day.weekday)
                 .then(|| (Some(alternation.clone()), *cancelled)),
@@ -287,14 +278,7 @@ impl<'a> CourseSessions<'a> {
         if !meeting.days.contains(&day.weekday) || meeting.days.contains(&day.teaching_weekday) {
             return None;
         }
-        meeting_occurrence(
-            course,
-            meeting,
-            key.to_owned(),
-            date,
-            self.rooms,
-            &self.periods,
-        )
+        meeting_occurrence(course, meeting, key.to_owned(), date, self.rooms, &self.periods)
     }
 
     /// A class date the person added (slotledger `3eb157`): the course meets
@@ -399,11 +383,7 @@ impl<'a> CourseSessions<'a> {
     /// none for another session.
     pub(super) fn legacy_key(&self, key: &str) -> Option<String> {
         let (course, index, _) = self.weekly_meeting(key)?;
-        Some(format!(
-            "{}-weekly-{index}-{}",
-            course.meta.id,
-            key_date(key)?
-        ))
+        Some(format!("{}-weekly-{index}-{}", course.meta.id, key_date(key)?))
     }
 }
 
@@ -465,12 +445,10 @@ pub(crate) fn weekly_meeting(
     rooms: &Rooms,
     key: &str,
 ) -> Result<Option<(Course, Meeting)>, RuleError> {
-    Ok(
-        session_source(workspace, rooms, key)?.and_then(|(sessions, _)| {
-            let (course, _, meeting) = sessions.weekly_meeting(key)?;
-            Some((course.clone(), meeting.clone()))
-        }),
-    )
+    Ok(session_source(workspace, rooms, key)?.and_then(|(sessions, _)| {
+        let (course, _, meeting) = sessions.weekly_meeting(key)?;
+        Some((course.clone(), meeting.clone()))
+    }))
 }
 
 /// The quarter whose timetable has the class session `key` names, and that

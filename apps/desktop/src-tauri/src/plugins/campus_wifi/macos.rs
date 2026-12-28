@@ -27,10 +27,7 @@ pub(super) fn join(interface: &str) -> Result<(), WifiError> {
     if output.status.success() && message.is_empty() {
         return Ok(());
     }
-    Err(WifiError::Join(format!(
-        "networksetup {}: {message}",
-        output.status
-    )))
+    Err(WifiError::Join(format!("networksetup {}: {message}", output.status)))
 }
 
 /// The DNS server the interface's DHCP lease names.

@@ -443,10 +443,8 @@ pub(crate) fn course_layout(
         }
         let kind = kind_of(module);
         lesson.posted |= kind != LessonItemKind::Label;
-        let inline = matches!(
-            kind,
-            LessonItemKind::Page | LessonItemKind::Label | LessonItemKind::Forum
-        );
+        let inline =
+            matches!(kind, LessonItemKind::Page | LessonItemKind::Label | LessonItemKind::Forum);
         let body = text(row, "bodyHtml");
         let id = text(row, "id").unwrap_or_default();
         let html = body
@@ -594,10 +592,7 @@ pub fn class_days(
     now: DateTime<FixedOffset>,
 ) -> Result<Option<ClassDaysView>, RuleError> {
     let Some(CourseLayout {
-        course,
-        lessons,
-        lesson_course,
-        ..
+        course, lessons, lesson_course, ..
     }) = course_layout(workspace, course_id)?
     else {
         return Ok(None);
@@ -721,14 +716,7 @@ pub fn course_content(
     // timetable Core cannot resolve leaves the page without classes.
     let class_times = course_classes(workspace, school, course_id).unwrap_or_default();
     let span = class_day_span(workspace, course_id).ok().flatten();
-    let classes = align(
-        &class_times,
-        &rail_lessons,
-        &marks,
-        &plan,
-        lesson_course,
-        now,
-    );
+    let classes = align(&class_times, &rail_lessons, &marks, &plan, lesson_course, now);
     let at = class_at(&classes, &tokyo_date(now));
     let section_of = |class: &ClassLesson| {
         rail.iter()

@@ -73,11 +73,7 @@ pub fn review_write(
         let decision = match decision {
             SessionDecision::Follow { field } => Decision::Follow(field.into()),
             SessionDecision::Keep { field } => Decision::Keep(field.into()),
-            SessionDecision::Attach {
-                date,
-                start_time,
-                end_time,
-            } => {
+            SessionDecision::Attach { date, start_time, end_time } => {
                 let chosen = observed
                     .candidates
                     .iter()
@@ -98,11 +94,7 @@ pub fn review_write(
         };
         let user = person_layer(workspace, &course);
         let after = base.decide(&user, observed, decision)?;
-        return Ok(SessionWrite {
-            course,
-            before: user,
-            after,
-        });
+        return Ok(SessionWrite { course, before: user, after });
     }
     Err(stale())
 }
@@ -342,11 +334,7 @@ fn shown(lesson: &Lesson, clock: &[TeachingPeriod]) -> Option<ReviewLesson> {
 
 fn when(slot: Slot, clock: &[TeachingPeriod]) -> Option<String> {
     let (date, start, end) = slot.span(clock).ok()?;
-    Some(format!(
-        "{date} {}–{}",
-        start.format("%H:%M"),
-        end.format("%H:%M")
-    ))
+    Some(format!("{date} {}–{}", start.format("%H:%M"), end.format("%H:%M")))
 }
 
 fn clock_text(time: Time, clock: &[TeachingPeriod]) -> Option<String> {

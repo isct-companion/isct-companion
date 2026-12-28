@@ -60,6 +60,7 @@ const ENTRIES: &[(Place, Names, Names)] = &[
     (Is("notes.list"), &["list_course_notes"], &[]),
     (Planned("workspaces.show"), &["assignment_workspace"], &[]),
     (Planned("workspaces.create"), &["create_assignment_workspace"], &[]),
+    (Planned("workspaces.add-files"), &["hand_in_limits", "pick_hand_in_files", "drop_hand_in_files"], &[]),
     (Planned("workspaces.set-submission"), &["set_workspace_submission"], &[]),
     // From the assignment's folder on the desktop, from shared files on a phone.
     (Planned("workspaces.prepare"), &["prepare_workspace_submission"], &[]),
@@ -84,7 +85,7 @@ const ENTRIES: &[(Place, Names, Names)] = &[
     (Debug("reads a photo or the camera"), &["recognize_matrix_image", "begin_matrix_camera", "track_matrix_camera_frame", "capture_matrix_keyframe", "process_matrix_camera", "stop_matrix_camera"], &["begin_matrix_camera", "prepare_scanner", "scan_matrix"]),
     (Debug("drives a school page's view"), &["open_school_site", "school_web_page", "set_school_web_bounds", "hide_school_web", "leave_school_web", "reload_school_web", "cancel_school_web_sign_in", "navigate_school_web", "school_web_back", "school_web_forward", "close_school_web_popup", "set_school_web_zoom", "configure_school_web_policy", "set_kyomu_guide", "school_otp_intent", "resolve_school_url"], &["open_school", "school_web_page", "leave_school", "reload_school", "cancel_school_sign_in", "back_school", "forward_school", "school_otp_intent"]),
 
-    (Shell("the app's own life: windows, timers and the system's wake-ups"), &["widget_frontend_ready", "prepare_finder", "cloud_lifecycle", "install_app_update", "download_app_update"], &["open", "shutdown", "suspend", "resume", "wake_directive", "deadline_reached", "begin_background_opportunity", "end_background_opportunity", "wake_delay_ms", "clock_offset_ms", "start_app_updates"]),
+    (Shell("the app's own life: windows, timers and the system's wake-ups"), &["widget_frontend_ready", "prepare_finder", "install_app_update", "download_app_update"], &["open", "shutdown", "suspend", "resume", "wake_directive", "deadline_reached", "begin_background_opportunity", "end_background_opportunity", "wake_delay_ms", "clock_offset_ms", "start_app_updates"]),
     (Shell("hands Core a port of the platform"), &[], &["attach_reminder_port", "refresh_reminder_port", "attach_owner_check", "attach_widgets", "refresh_widgets", "widget_route", "vault_item", "cloudkit_record", "read_cookie_info", "identity_pages"]),
     (Shell("opens, shares or copies with the system"), &["open_external", "open_feedback_form", "open_project_link", "copy_application_logs", "open_workspace", "open_course_file", "copy_course_file", "share_course_file", "reveal_download", "exam_open_file", "exam_save_copy", "save_file", "exam_upload_pick_files", "exam_upload_clear_files"], &["save_school_file", "cancel_hand_in", "feedback_form_url", "project_link_url"]),
     (Shell("asks for or shows a notification"), &["request_notification_permission", "notification_permission", "open_notification_settings", "notify"], &[]),
@@ -112,10 +113,7 @@ fn handlers(path: &str) -> Vec<String> {
     let start = text.find("generate_handler![").unwrap() + "generate_handler![".len();
     let body = regex::Regex::new(r"#\[[^\]]*\]").unwrap();
     let body = body.replace_all(&text[start..], "");
-    captures(
-        r"(\w+)\s*(?:,|$)",
-        body[..body.find(']').unwrap()].trim_end(),
-    )
+    captures(r"(\w+)\s*(?:,|$)", body[..body.find(']').unwrap()].trim_end())
 }
 
 fn desktop() -> BTreeSet<String> {
@@ -149,10 +147,7 @@ fn phones() -> BTreeSet<String> {
     }
     let functions = captures(&format!(r"{export}pub (?:async )?fn (\w+)"), &text);
     let session = format!(r"{export}impl Session \{{(?s:(.*?))\n\}}");
-    let methods = captures(
-        r"\n    pub (?:async )?fn (\w+)",
-        &captures(&session, &text).concat(),
-    );
+    let methods = captures(r"\n    pub (?:async )?fn (\w+)", &captures(&session, &text).concat());
     functions.into_iter().chain(methods).collect()
 }
 
@@ -172,16 +167,8 @@ fn every_entry_to_core_is_an_operation_or_says_why_not() {
     let operations = operations();
     // Undo receipts live only in the process that made the change.
     for operation in &operations {
-        assert!(
-            !operation.name().starts_with("commit.undo-"),
-            "{}",
-            operation.name()
-        );
-        assert!(
-            !operation.about.is_empty(),
-            "{} says nothing",
-            operation.name()
-        );
+        assert!(!operation.name().starts_with("commit.undo-"), "{}", operation.name());
+        assert!(!operation.about.is_empty(), "{} says nothing", operation.name());
     }
     for (place, desktop, phones) in ENTRIES {
         if let (Is(name) | Planned(name), [desktop], [phone]) = (place, *desktop, *phones) {
@@ -230,12 +217,7 @@ impl Person for Typist {
 #[test]
 fn a_sign_in_asks_for_its_secrets_and_takes_the_matrix_row_by_row() {
     let science = Typist::new(&["password", "JBSW Y3DP EHPK 3PXP"]);
-    let typed_in = typed(
-        &science,
-        SchoolAuthProfile::Science,
-        Some("person".to_owned()),
-    )
-    .unwrap();
+    let typed_in = typed(&science, SchoolAuthProfile::Science, Some("person".to_owned())).unwrap();
     assert_eq!(typed_in.username, "person");
     assert_eq!(typed_in.password, "password");
     assert_eq!(typed_in.otp_secret, "JBSWY3DPEHPK3PXP");
@@ -260,10 +242,7 @@ fn a_sign_in_asks_for_its_secrets_and_takes_the_matrix_row_by_row() {
     short[0] = "ABC";
     let tokyo_tech = card(short);
     assert!(typed(&tokyo_tech, SchoolAuthProfile::TokyoTech, None).is_err());
-    assert_eq!(
-        tokyo_tech.asked().last(),
-        Some(&Question::MatrixRow(MATRIX_ROWS))
-    );
+    assert_eq!(tokyo_tech.asked().last(), Some(&Question::MatrixRow(MATRIX_ROWS)));
 }
 
 // A sign-in the school did not accept saves nothing and hands nothing back.

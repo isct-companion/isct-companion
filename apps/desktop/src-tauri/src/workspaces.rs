@@ -131,10 +131,7 @@ pub(crate) async fn prepare_workspace_submission(
         prepared.files,
         messages,
     )?;
-    Ok(SubmissionReady {
-        workspace: prepared.info,
-        url,
-    })
+    Ok(SubmissionReady { workspace: prepared.info, url })
 }
 
 #[tauri::command]

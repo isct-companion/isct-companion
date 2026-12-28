@@ -161,11 +161,10 @@ pub(super) fn want_after(
     at: Instant,
     revision: u64,
 ) {
-    let intent = state.manual.entry(key).or_insert(Intent {
-        at,
-        scope: None,
-        revision,
-    });
+    let intent = state
+        .manual
+        .entry(key)
+        .or_insert(Intent { at, scope: None, revision });
     intent.at = intent.at.max(at);
     intent.revision = intent.revision.max(revision);
     if scope.is_some() {

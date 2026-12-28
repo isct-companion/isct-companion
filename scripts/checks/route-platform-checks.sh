@@ -30,7 +30,7 @@ if [[ $full == true || $warm == true ]]; then
 fi
 
 selected=' '
-areas=(frontend apple windows rust core-contracts ios android-config android campus-map isct-data app-store-tools)
+areas=(frontend apple windows rust fmt core-contracts ios android-config android campus-map isct-data app-store-tools)
 quick_areas=(frontend apple windows rust ios android-config app-store-tools)
 rust_areas=(apple windows rust ios)
 select_jobs() {
@@ -59,6 +59,9 @@ else
       esac
       continue
     fi
+    case "$path" in
+      *.rs|Cargo.toml|*/Cargo.toml|rust-toolchain.toml|rustfmt.toml|.rustfmt.toml) select_jobs fmt ;;
+    esac
     case "$path" in
       docs/verification/*) select_jobs frontend ;;
       docs/*.md|README.md|README.ja.md|CONTRIBUTING.md|AGENTS.md|CLAUDE.md|.github/pull_request_template.md|.github/ISSUE_TEMPLATE/*|.github/labels.yml|.github/labeler.yml|.github/issue-labeler.yml|.github/workflows/triage-labels.yml|.github/workflows/pr-check-board.yml|scripts/checks/update-pr-check-board.mjs|.project/events.jsonl|.project/compiled.json|.project/layout.json) ;;
@@ -118,6 +121,7 @@ apple=$(has apple)
 windows=$(has windows)
 app_store_tools=$(has app-store-tools)
 rust=$(quick rust)
+fmt=$(has fmt)
 core_contracts=$(quick core-contracts)
 ios_types=$(quick ios)
 native_ios=false
@@ -172,6 +176,7 @@ printf '%s=%s\n' \
   windows "$windows" \
   app-store-tools "$app_store_tools" \
   rust "$rust" \
+  fmt "$fmt" \
   core-contracts "$core_contracts" \
   ios-types "$ios_types" \
   android-config "$android_config" \

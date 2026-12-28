@@ -12,10 +12,7 @@ impl DataStore {
         let connection = database.transaction()?;
         let mut tables = Map::new();
         for table in USER_BACKUP_TABLES {
-            tables.insert(
-                (*table).into(),
-                Value::Array(synced_rows(&connection, table)?),
-            );
+            tables.insert((*table).into(), Value::Array(synced_rows(&connection, table)?));
         }
         let settings = read_settings_export(&connection)?
             .into_iter()
@@ -66,9 +63,7 @@ impl DataStore {
         head: Option<&Value>,
         source: WorkspaceChangeSource,
     ) -> Result<(), DataError> {
-        self.write(Some(source), |transaction| {
-            restore_rows(transaction, old, head)
-        })?;
+        self.write(Some(source), |transaction| restore_rows(transaction, old, head))?;
         self.convert_legacy_sessions(source)
     }
 
@@ -148,10 +143,8 @@ fn restore_rows(
             local_edit::edit(table, Some(current), &mut stored, rev, &timestamp, &device)?;
             upsert_row(transaction, table, &stored, true)?;
         }
-        if matches!(
-            *table,
-            "schedule_overrides" | "course_overrides" | "assignment_marks"
-        ) && !restored.is_empty()
+        if matches!(*table, "schedule_overrides" | "course_overrides" | "assignment_marks")
+            && !restored.is_empty()
         {
             restore_winners(transaction, table, restored, &timestamp, &device)?;
         }

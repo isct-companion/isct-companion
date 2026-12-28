@@ -169,16 +169,12 @@ impl<'a> Walk<'a> {
                 url: action.clone(),
                 html: response.text()?,
             })),
-            300..=399 => Ok(Step::Redirect(next_hop(
-                action,
-                response.location().as_deref(),
-            )?)),
+            300..=399 => Ok(Step::Redirect(next_hop(action, response.location().as_deref())?)),
             429 => Err(rate_limited(&response)),
             status => match response.text() {
-                Ok(html) if maintenance_notice(action, &html).is_some() => Ok(Step::Page(Page {
-                    url: action.clone(),
-                    html,
-                })),
+                Ok(html) if maintenance_notice(action, &html).is_some() => {
+                    Ok(Step::Page(Page { url: action.clone(), html }))
+                }
                 _ => Err(WalkError::Http(status)),
             },
         }
@@ -226,10 +222,8 @@ impl<'a> Walk<'a> {
                 reqwest::header::HeaderName::from_static("x-requested-with"),
                 "XMLHttpRequest".to_owned(),
             ));
-            headers.push((
-                ACCEPT,
-                "text/javascript, application/javascript, */*; q=0.01".to_owned(),
-            ));
+            headers
+                .push((ACCEPT, "text/javascript, application/javascript, */*; q=0.01".to_owned()));
         }
         let body = match form {
             Some(fields) => Body::Form(fields.to_vec()),
@@ -263,12 +257,11 @@ impl<'a> Walk<'a> {
             if let Some((hosts, into)) = self.capture {
                 if hosts.contains(&host) {
                     let mut captured = into.guard();
-                    captured.extend(storable(url, &set_cookies).into_iter().map(|set_cookie| {
-                        WebCookie {
-                            url: url.to_string(),
-                            set_cookie,
-                        }
-                    }));
+                    captured.extend(
+                        storable(url, &set_cookies)
+                            .into_iter()
+                            .map(|set_cookie| WebCookie { url: url.to_string(), set_cookie }),
+                    );
                 }
             }
         }
@@ -312,9 +305,7 @@ fn next_hop(from: &Url, location: Option<&str>) -> Result<Url, WalkError> {
         .map_err(|_| WalkError::Off("a redirect named an unreadable address"))?;
     let school = Host::of(&next).is_some_and(|host| host != Host::IsctData);
     if next.scheme() != "https" || (!school && !is_rejection(&next)) {
-        return Err(WalkError::Off(
-            "the walk was redirected away from the school",
-        ));
+        return Err(WalkError::Off("the walk was redirected away from the school"));
     }
     Ok(next)
 }

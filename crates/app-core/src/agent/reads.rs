@@ -482,9 +482,7 @@ impl Tool for Registration {
                     matches_year && matches_term
                 })
                 .collect::<Vec<_>>();
-        Ok(RegistrationAnswer {
-            registrations: pick_all(&rows)?,
-        })
+        Ok(RegistrationAnswer { registrations: pick_all(&rows)? })
     }
 }
 
@@ -605,8 +603,6 @@ impl Tool for Recommended {
                     })
             })
             .collect::<Vec<_>>();
-        Ok(RecommendedAnswer {
-            courses: pick_all(&rows)?,
-        })
+        Ok(RecommendedAnswer { courses: pick_all(&rows)? })
     }
 }

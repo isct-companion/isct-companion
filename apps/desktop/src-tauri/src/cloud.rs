@@ -26,10 +26,7 @@ pub(crate) struct DesktopCloudService {
 impl DesktopCloudService {
     pub(crate) fn new(vault: OsVault) -> Result<Self, CloudSyncError> {
         // A build without the client still opens; Drive then fails to sign in.
-        let client = installed_client().unwrap_or(OAuthClient {
-            id: String::new(),
-            secret: None,
-        });
+        let client = installed_client().unwrap_or(OAuthClient { id: String::new(), secret: None });
         let pkce = Pkce::new(vault, client)?;
         Ok(Self {
             drive: GoogleDrive::new(pkce)?,

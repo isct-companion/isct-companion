@@ -50,8 +50,7 @@ export function OfficialLmsView({
   useEffect(() => {
     if (!active || !available || !desktopBridge) return;
     let disposed = false;
-    // Set once the native view is open; bounds follow it from then on.
-    let ready = false;
+    let stopFollowing: (() => void) | undefined;
     void (async () => {
       await schoolWebExit.settled();
       if (disposed) return;
@@ -65,18 +64,15 @@ export function OfficialLmsView({
         opened.current === url ? { kind: "return", url } : { kind: "go", url },
       );
       opened.current = url;
-      ready = true;
-      if (!disposed) setStatus("");
+      if (disposed) return;
+      stopFollowing = followBounds(host.current!);
+      setStatus("");
     })().catch((error) => {
       if (!disposed) setStatus(errorText(error));
     });
-    const stop = followBounds(
-      () => host.current,
-      () => ready,
-    );
     return () => {
       disposed = true;
-      stop();
+      stopFollowing?.();
       // Core takes the view off screen only if this reader still shows it.
       void desktopBridge?.leaveSchoolWeb?.(surface).catch(() => undefined);
     };

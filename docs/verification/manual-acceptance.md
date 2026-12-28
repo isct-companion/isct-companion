@@ -2064,16 +2064,14 @@ A Signed in account; at least one course with downloadable material.
    and the Lectures reader, let a background school read finish,
    resize the window, then repeat both drags and remove the draft
    files. Do not restart between attempts.
-   - *Why:* The main Tauri view and hidden school views must leave native file
-     drag events to the visible WKWebView. A popup used to be a subview
+   - *Why:* The app's own view takes file drops for its assignment cards; it and
+     hidden school views must leave a drag over a school page to the
+     visible WKWebView. A popup used to be a subview
      of the LMS view, and WKWebView answers AppKit's drag hit test with
      itself without looking at its subviews, so a file dropped on the
      popup went to the page underneath. Popups are siblings of their
      view now, kept at its frame and visibility by the host; switching
-     surfaces and resizing move and hide them. For a native trace on
-     macOS, launch with `yarn desktop:dev --features dev-school-drag-diagnostics`.
-     The log shows "drag entered site=ScienceLms popup" when the popup
-     gets the drag.
+     surfaces and resizing move and hide them.
      Repeating after view changes also exercises the intermittent
      loss of drag delivery reported on macOS.
 6. On macOS, quit and start the app, open 教務Web first, then the LMS,

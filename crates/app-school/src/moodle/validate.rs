@@ -245,11 +245,7 @@ pub(crate) fn validate_course(
             section["id"] = json!(id);
         }
     }
-    Ok(LmsCourseContent {
-        course_id,
-        sections,
-        modules,
-    })
+    Ok(LmsCourseContent { course_id, sections, modules })
 }
 
 /// The trust boundary of `lms.assign`: one state per assignment or quiz, as
@@ -281,6 +277,7 @@ pub(crate) fn validate_assign(
                 submission: submission.to_string(),
                 grade,
                 accepts_submission: row.get("acceptsSubmission").and_then(Value::as_bool),
+                takes_files: row.get("takesFiles").and_then(Value::as_bool),
             },
         );
     }

@@ -33,8 +33,5 @@ fn unique_names_number_before_the_extension() {
             "Report.final (2).pdf"
         ]
     );
-    assert_eq!(
-        name_candidates("README").nth(1).as_deref(),
-        Some("README (1)")
-    );
+    assert_eq!(name_candidates("README").nth(1).as_deref(), Some("README (1)"));
 }

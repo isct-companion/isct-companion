@@ -89,11 +89,7 @@ fn correction_fields(
                 row.insert("endTime".into(), end.into());
             }
         }
-        _ => {
-            return Err(RuleError::InvalidInput(
-                "Enter both a start and an end time.".into(),
-            ))
-        }
+        _ => return Err(RuleError::InvalidInput("Enter both a start and an end time.".into())),
     }
     if let Some(room) = filled(correction.room).filter(|room| *room != source.room) {
         row.insert("room".into(), room.into());

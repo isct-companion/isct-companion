@@ -123,10 +123,7 @@ pub(crate) fn write_unique(
             Err(error) => return Err(error),
         }
     }
-    Err(io::Error::new(
-        io::ErrorKind::AlreadyExists,
-        "no free file name",
-    ))
+    Err(io::Error::new(io::ErrorKind::AlreadyExists, "no free file name"))
 }
 
 #[cfg(target_os = "macos")]

@@ -39,10 +39,8 @@ pub async fn read(
         return Ok(CourseSyllabus::SchoolPage);
     };
     let view = syllabus(&file, offering, language.code()).map_err(DataError::from)?;
-    Ok(view.map_or(CourseSyllabus::SchoolPage, |view| {
-        CourseSyllabus::Structured {
-            syllabus: Box::new(view),
-        }
+    Ok(view.map_or(CourseSyllabus::SchoolPage, |view| CourseSyllabus::Structured {
+        syllabus: Box::new(view),
     }))
 }
 
@@ -72,11 +70,7 @@ async fn file(
         }
         match client.fetch_syllabus_file(index_url, &source, &hash).await {
             Ok(data) => {
-                let file = SyllabusFile {
-                    hash,
-                    checked_at: now,
-                    data,
-                };
+                let file = SyllabusFile { hash, checked_at: now, data };
                 store.put_syllabus_file(&source, &file)?;
                 return Ok(Some(file.data));
             }
@@ -129,10 +123,9 @@ impl List {
         let known = stored.as_ref().map(|stored| stored.hash.as_str());
         let (hash, data) = match client.fetch_syllabus_list(index_url, year, known).await {
             Ok(fetched) => (fetched.remote_hash, fetched.value),
-            Err(SubscriptionError::NotPublished(_)) => (
-                "unpublished".into(),
-                Some(Value::Object(Default::default())),
-            ),
+            Err(SubscriptionError::NotPublished(_)) => {
+                ("unpublished".into(), Some(Value::Object(Default::default())))
+            }
             Err(error) => {
                 return match stored {
                     Some(stored) => Ok(Self {
@@ -146,11 +139,7 @@ impl List {
         let data = data
             .or(stored.map(|stored| stored.data))
             .unwrap_or_default();
-        let file = SyllabusFile {
-            hash,
-            checked_at: now,
-            data,
-        };
+        let file = SyllabusFile { hash, checked_at: now, data };
         store.put_syllabus_file(&source, &file)?;
         Ok(Self {
             data: file.data,

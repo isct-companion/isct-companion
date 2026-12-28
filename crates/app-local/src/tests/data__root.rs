@@ -59,10 +59,7 @@ fn retired_flat_files_go_after_the_grace_period_and_ledger_generations_stay() {
         )
         .unwrap();
     assert_eq!(store.root().collect_retired(now).unwrap(), 0);
-    assert!(
-        directory.join("user.db").is_file(),
-        "kept during the grace period"
-    );
+    assert!(directory.join("user.db").is_file(), "kept during the grace period");
     assert_eq!(
         store
             .root()
@@ -73,10 +70,7 @@ fn retired_flat_files_go_after_the_grace_period_and_ledger_generations_stay() {
     assert!(!directory.join("user.db").exists());
     assert!(!directory.join("cache.db").exists());
     assert!(!directory.join(LEGACY_BLOBS).join("0a1b2c").exists());
-    assert!(
-        ledger.join("submissions.db").is_file(),
-        "a ledger generation is never legacy"
-    );
+    assert!(ledger.join("submissions.db").is_file(), "a ledger generation is never legacy");
     drop(store);
 }
 
@@ -116,10 +110,7 @@ fn school_tables_of_another_format_are_emptied_and_the_rest_refused() {
             .query_row(sql, [], |row| row.get(0))
             .unwrap()
     };
-    let (user, school) = (
-        migrations::USER_SCHEMA_VERSION,
-        migrations::SCHOOL_SCHEMA_VERSION,
-    );
+    let (user, school) = (migrations::USER_SCHEMA_VERSION, migrations::SCHOOL_SCHEMA_VERSION);
 
     for written in (1..school - 1).step_by(2) {
         // A build with the map numbers each format one higher.
@@ -165,14 +156,8 @@ fn school_tables_of_another_format_are_emptied_and_the_rest_refused() {
                 )
                 .unwrap();
             assert!(DataStore::initialize_dir(directory.clone()).is_err());
-            assert_eq!(
-                file_version(&path).unwrap(),
-                migrations::store_version(user, from)
-            );
-            assert_eq!(
-                count("SELECT count(*) FROM sqlite_master WHERE name='subjects'"),
-                0
-            );
+            assert_eq!(file_version(&path).unwrap(), migrations::store_version(user, from));
+            assert_eq!(count("SELECT count(*) FROM sqlite_master WHERE name='subjects'"), 0);
             assert_eq!(
                 count("SELECT count(*) FROM dataset_state WHERE dataset='catalog.official'"),
                 1
@@ -244,10 +229,7 @@ fn school_tables_of_another_format_are_emptied_and_the_rest_refused() {
     assert!(store.user_rows("session_records").unwrap().is_empty());
     assert_eq!(store.user_rows("personal_events").unwrap().len(), 1);
     drop(store);
-    assert_eq!(
-        count("PRAGMA user_version"),
-        migrations::store_version(user, school)
-    );
+    assert_eq!(count("PRAGMA user_version"), migrations::store_version(user, school));
 
     set_version(user + 1, school);
     assert!(matches!(

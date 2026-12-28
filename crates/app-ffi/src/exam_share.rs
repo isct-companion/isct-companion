@@ -41,9 +41,7 @@ impl Session {
                 .core
                 .exam_share(project_input(action)?, cancel)
                 .await?;
-            Ok(OperationResult::ExamShare {
-                answer: project(answer)?,
-            })
+            Ok(OperationResult::ExamShare { answer: project(answer)? })
         })
     }
 }

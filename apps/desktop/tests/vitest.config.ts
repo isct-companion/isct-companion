@@ -38,7 +38,7 @@ export default defineConfig({
     env: { ISCT_REPO_ROOT: repo },
     // A mounting suite pays the shell's module transform once, which can take
     // tens of seconds on a loaded machine; the individual assertions are fast.
-    testTimeout: 30_000,
+    testTimeout: 60_000,
     hookTimeout: 60_000,
   },
 });

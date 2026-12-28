@@ -32,10 +32,7 @@ async fn isct_data_a_syllabus_is_read_once_and_answers_offline_after_that() {
     };
 
     // Nothing stored and no network is a failure, never "no syllabus".
-    assert!(matches!(
-        read(OFFLINE, "202601740", now).await,
-        Err(ReferenceError::Network(_))
-    ));
+    assert!(matches!(read(OFFLINE, "202601740", now).await, Err(ReferenceError::Network(_))));
     let published = read(INDEX, "202601740", now).await.unwrap().unwrap();
     let view = syllabus(&published, "202601740", "ja").unwrap().unwrap();
     let shares: Vec<_> = view.grading.iter().map(|item| item.percent).collect();
@@ -68,10 +65,7 @@ async fn isct_data_a_syllabus_is_read_once_and_answers_offline_after_that() {
     // The same file holds its neighbours, and an old list still answers
     // while the network is gone.
     for later in [Duration::zero(), LIST_TTL * 2] {
-        assert_eq!(
-            read(OFFLINE, "202601741", now + later).await.unwrap(),
-            Some(published.clone())
-        );
+        assert_eq!(read(OFFLINE, "202601741", now + later).await.unwrap(), Some(published.clone()));
     }
     // A file published again since the list was read is read by a new list.
     let list = "syllabus/2026/files.json";
@@ -84,10 +78,7 @@ async fn isct_data_a_syllabus_is_read_once_and_answers_offline_after_that() {
         Some(published.clone()),
         "the earlier copy answers when the new one cannot be read"
     );
-    assert_eq!(
-        read(INDEX, "202601740", now).await.unwrap(),
-        Some(published)
-    );
+    assert_eq!(read(INDEX, "202601740", now).await.unwrap(), Some(published));
     // The list names no such file, and 2025 has no syllabi at all.
     assert!(read(INDEX, "202699999", now).await.unwrap().is_none());
     assert!(read(INDEX, "202500001", now).await.unwrap().is_none());

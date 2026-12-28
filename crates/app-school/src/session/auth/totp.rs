@@ -71,9 +71,7 @@ pub(super) fn otp_config(raw: &str) -> Result<OtpConfig, SchoolAuthError> {
     if raw.starts_with("otpauth://") {
         let url = Url::parse(raw).map_err(|_| SchoolAuthError::invalid("OTP link is invalid."))?;
         if url.scheme() != "otpauth" || url.host_str() != Some("totp") {
-            return Err(SchoolAuthError::invalid(
-                "Only TOTP setup links are supported.",
-            ));
+            return Err(SchoolAuthError::invalid("Only TOTP setup links are supported."));
         }
         let pairs: std::collections::HashMap<_, _> = url.query_pairs().collect();
         secret = pairs
@@ -123,10 +121,7 @@ pub(super) fn otp_setup_uri(setup: &str, account: &str) -> String {
     let label = if account.is_empty() {
         issuer.to_string()
     } else {
-        format!(
-            "{issuer}:{}",
-            utf8_percent_encode(account, NON_ALPHANUMERIC)
-        )
+        format!("{issuer}:{}", utf8_percent_encode(account, NON_ALPHANUMERIC))
     };
     let secret = setup.replace([' ', '-', '='], "").to_ascii_uppercase();
     format!("otpauth://totp/{label}?secret={secret}&issuer={issuer}")
@@ -148,11 +143,7 @@ fn otp_at(config: &OtpConfig, timestamp: u64) -> String {
         | (u32::from(bytes[offset + 2]) << 8)
         | u32::from(bytes[offset + 3]);
     let modulus = 10u32.pow(config.digits);
-    format!(
-        "{:0width$}",
-        binary % modulus,
-        width = config.digits as usize
-    )
+    format!("{:0width$}", binary % modulus, width = config.digits as usize)
 }
 
 fn unix_seconds() -> Result<u64, SchoolAuthError> {

@@ -235,10 +235,7 @@ pub fn weekly_room(
                 written["room"] = room.into();
             }
         }
-        return Ok(WeeklyRoom::Own {
-            course_id,
-            meetings,
-        });
+        return Ok(WeeklyRoom::Own { course_id, meetings });
     }
     let mut entries = stored_rooms(row).to_vec();
     let mut found = false;

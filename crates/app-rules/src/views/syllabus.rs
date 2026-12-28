@@ -185,9 +185,7 @@ pub fn syllabus(
     language: &str,
 ) -> Result<Option<SyllabusView>, RuleError> {
     if file["schemaVersion"].as_u64() != Some(FORMAT) {
-        return Err(RuleError::Compatibility(
-            "unsupported syllabus file format".into(),
-        ));
+        return Err(RuleError::Compatibility("unsupported syllabus file format".into()));
     }
     let Some(course) = file["courses"]
         .as_array()

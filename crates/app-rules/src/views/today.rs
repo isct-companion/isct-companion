@@ -232,10 +232,7 @@ pub struct TodayView {
 
 fn class(block: Occurrence, periods: &[TeachingPeriod]) -> Result<TodayClass, RuleError> {
     let starts_at = at(&block.date, &block.start_time)?;
-    let ends_at = at(
-        block.end_date.as_deref().unwrap_or(&block.date),
-        &block.end_time,
-    )?;
+    let ends_at = at(block.end_date.as_deref().unwrap_or(&block.date), &block.end_time)?;
     let first = periods
         .iter()
         .find(|row| row.start_time == block.start_time)

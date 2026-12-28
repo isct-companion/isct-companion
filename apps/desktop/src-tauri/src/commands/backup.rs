@@ -35,16 +35,10 @@ pub(crate) async fn save_file(
 ) -> Result<bool, CommandError> {
     require_local_main(&webview)?;
     if name.trim().is_empty() || name.contains(['/', '\\']) || name.starts_with('.') {
-        return Err(CommandError::new(
-            ErrorCode::InvalidInput,
-            "invalid file name",
-        ));
+        return Err(CommandError::new(ErrorCode::InvalidInput, "invalid file name"));
     }
     if contents.len() > 64 * 1024 * 1024 {
-        return Err(CommandError::new(
-            ErrorCode::TooLarge,
-            "file exceeds the 64 MiB limit",
-        ));
+        return Err(CommandError::new(ErrorCode::TooLarge, "file exceeds the 64 MiB limit"));
     }
     let Some(path) = crate::native_dialog::save_file(&webview.window(), name).await? else {
         return Ok(false);

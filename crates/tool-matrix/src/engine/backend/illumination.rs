@@ -22,12 +22,8 @@ impl Illumination {
 }
 
 fn correct(gray: &GrayImage, background: &GrayImage, target: f64, max_gain: f64) -> GrayImage {
-    let field = image::imageops::resize(
-        background,
-        gray.width(),
-        gray.height(),
-        FilterType::Triangle,
-    );
+    let field =
+        image::imageops::resize(background, gray.width(), gray.height(), FilterType::Triangle);
     GrayImage::from_fn(gray.width(), gray.height(), |x, y| {
         let gain = (target / field.get_pixel(x, y)[0].max(1) as f64).clamp(0.75, max_gain);
         Luma([(gray.get_pixel(x, y)[0] as f64 * gain).round().min(255.) as u8])

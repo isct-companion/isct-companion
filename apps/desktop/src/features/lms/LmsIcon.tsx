@@ -25,6 +25,7 @@ import {
   Search,
   Share,
   Trash2,
+  Upload,
   Video,
   X,
   type LucideIcon,
@@ -48,6 +49,7 @@ const glyphs: Record<
   | "copy"
   | "share"
   | "trash"
+  | "upload"
   | "code",
   LucideIcon
 > = {
@@ -76,6 +78,7 @@ const glyphs: Record<
   back: ArrowLeft,
   download: Download,
   trash: Trash2,
+  upload: Upload,
   code: Code,
   external: ExternalLink,
   open: AppWindow,

@@ -166,8 +166,5 @@ pub(crate) fn timetable_shape(html: &str) -> String {
         })
         .collect::<Vec<_>>()
         .join(",");
-    format!(
-        "tables={}, rows={rows}, selection={selection}",
-        tables.len()
-    )
+    format!("tables={}, rows={rows}, selection={selection}", tables.len())
 }

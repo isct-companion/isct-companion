@@ -58,15 +58,9 @@ pub(crate) async fn share(webview: &Webview, path: PathBuf, anchor: Anchor) -> R
         let (y, below) = if view.isFlipped() {
             (anchor.y, NSRectEdge::MaxY)
         } else {
-            (
-                view.bounds().size.height - anchor.y - anchor.height,
-                NSRectEdge::MinY,
-            )
+            (view.bounds().size.height - anchor.y - anchor.height, NSRectEdge::MinY)
         };
-        let rect = NSRect::new(
-            NSPoint::new(anchor.x, y),
-            NSSize::new(anchor.width, anchor.height),
-        );
+        let rect = NSRect::new(NSPoint::new(anchor.x, y), NSSize::new(anchor.width, anchor.height));
         picker.showRelativeToRect_ofView_preferredEdge(rect, view, below);
         PICKER.with(|kept| kept.replace(Some(picker)));
         Ok(())

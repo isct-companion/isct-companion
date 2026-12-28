@@ -242,10 +242,8 @@ pub fn course_detail(workspace: &Value, school: &SchoolReads, course_id: &str) -
         .filter(|exam| exam.course_id.as_deref() == Some(course_id))
         .partition(|exam| exam.kind == "class");
     // The same classes as the timetable's.
-    course.meetings = covering_meetings(
-        course.meetings,
-        &teaching_periods(workspace).unwrap_or_default(),
-    );
+    course.meetings =
+        covering_meetings(course.meetings, &teaching_periods(workspace).unwrap_or_default());
     let mut room_conflicts = Vec::new();
     for meeting in &course.meetings {
         if let Some(conflict) = class_room::conflict(&course, meeting, &school.rooms) {

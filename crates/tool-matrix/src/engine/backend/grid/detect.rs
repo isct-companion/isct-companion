@@ -195,13 +195,7 @@ fn bands(planes: &Planes) -> Vec<Band> {
                         r if (3.5..=9.).contains(&r) => Grow::Labels,
                         _ => continue,
                     };
-                    out.push(Band {
-                        grow,
-                        p,
-                        q,
-                        normal,
-                        depth,
-                    });
+                    out.push(Band { grow, p, q, normal, depth });
                 }
             }
         }

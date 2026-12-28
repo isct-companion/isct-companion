@@ -47,10 +47,7 @@ pub(super) fn read_visible_rows(
     if table == "session_records" {
         return read_rows(connection, table);
     }
-    if matches!(
-        table,
-        "calendar_exceptions" | "personal_events" | "intensive_schedules"
-    ) {
+    if matches!(table, "calendar_exceptions" | "personal_events" | "intensive_schedules") {
         return editable_rows(connection, table, "", []);
     }
     if !SCHOOL_CACHE_TABLES.contains(&table) {
@@ -145,7 +142,7 @@ pub(super) fn read_stored_row(
         .map_err(DataError::from)
 }
 
-pub(super) fn upsert_row(
+pub(crate) fn upsert_row(
     transaction: &Transaction<'_>,
     table: &str,
     value: &Value,
@@ -264,11 +261,9 @@ pub(super) fn index_overlay_columns(
 
 pub(super) fn read_setting(connection: &Connection, key: &str) -> Result<Option<Value>, DataError> {
     let raw: Option<String> = connection
-        .query_row(
-            "SELECT value FROM settings WHERE key=?1 AND deleted_at IS NULL",
-            [key],
-            |row| row.get(0),
-        )
+        .query_row("SELECT value FROM settings WHERE key=?1 AND deleted_at IS NULL", [key], |row| {
+            row.get(0)
+        })
         .optional()
         .map_err(DataError::from)?;
     raw.map(|raw| {

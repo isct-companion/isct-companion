@@ -204,11 +204,7 @@ pub(crate) fn timetable_year(workspace: &Value, year: i32) -> Result<TimetableYe
         });
         monday += Duration::days(7);
     }
-    Ok(TimetableYear {
-        year,
-        quarters,
-        weeks,
-    })
+    Ok(TimetableYear { year, quarters, weeks })
 }
 
 /// The exception or official calendar row for `date`, its label in the
@@ -247,10 +243,7 @@ fn official_label(row: &Value, language: ContentLanguage) -> Option<String> {
     if let Some(day) = weekday {
         return Some(match language {
             ContentLanguage::Ja => {
-                format!(
-                    "{}曜日の授業",
-                    ["月", "火", "水", "木", "金", "土", "日"][day - 1]
-                )
+                format!("{}曜日の授業", ["月", "火", "水", "木", "金", "土", "日"][day - 1])
             }
             ContentLanguage::En => format!(
                 "{} timetable",

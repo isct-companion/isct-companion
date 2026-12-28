@@ -10,3 +10,6 @@ pub(crate) mod workspaces;
 
 #[cfg(feature = "agent")]
 pub(crate) mod submissions;
+
+#[cfg(feature = "agent")]
+pub(crate) mod submission_reads;

@@ -160,15 +160,11 @@ pub fn validate(request: &FinderRequest) -> Result<(), RuleError> {
         || request.input.len() > 4096
         || request.limit > 1000
     {
-        return Err(RuleError::InvalidInput(
-            "Course search exceeds its input limits.".into(),
-        ));
+        return Err(RuleError::InvalidInput("Course search exceeds its input limits.".into()));
     }
     if matches!(&request.action,Some(FinderAction::Commit{key}|FinderAction::ToggleTime{key,..}) if key.len()>2048)
     {
-        return Err(RuleError::InvalidInput(
-            "Course condition is too long.".into(),
-        ));
+        return Err(RuleError::InvalidInput("Course condition is too long.".into()));
     }
     Ok(())
 }
@@ -275,9 +271,7 @@ pub fn page(
     let mut ineligible_codes = Vec::new();
     if let Some(FinderAction::Paste { text: raw }) = &request.action {
         if raw.len() > 64 * 1024 {
-            return Err(RuleError::InvalidInput(
-                "Pasted course list is too large.".into(),
-            ));
+            return Err(RuleError::InvalidInput("Pasted course list is too large.".into()));
         }
         let normalized = normalized(raw);
         let regex = Regex::new(r"(?i)[a-z]{3}\.[a-z][0-9]{3}(?:-[0-9]{2})?")

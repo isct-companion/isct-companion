@@ -99,10 +99,7 @@ impl Outcome {
                 ..Self::no_verdict(
                     how,
                     RETRY_NOT_BEFORE,
-                    problem(
-                        Kind::Unanswered,
-                        "the sign-in ended before the school answered",
-                    ),
+                    problem(Kind::Unanswered, "the sign-in ended before the school answered"),
                 )
             },
             End::TimedOut => {

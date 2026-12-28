@@ -181,11 +181,7 @@ impl SyncJob {
         // The shell hands the OS the directive it holds when it leaves the
         // front, before Core hears of it.
         let background = if foreground { next_due(false) } else { next };
-        Plan {
-            candidates,
-            next,
-            background,
-        }
+        Plan { candidates, next, background }
     }
 
     /// Why a planned key may not be leased after all, asked again at that
@@ -293,12 +289,7 @@ impl SyncJob {
             // Decided under the facts in force now: this key at this depth is
             // not leased again until they move. Other keys wait only by the
             // facts themselves.
-            KeyEnd::Blocked {
-                profile,
-                wait,
-                version,
-                ..
-            } if *version == credentials.version => {
+            KeyEnd::Blocked { profile, wait, version, .. } if *version == credentials.version => {
                 log::info!(target: "app_jobs::sync", "{key} ended waiting for {profile:?} ({wait:?}) at credential version {version}");
                 state.facts.waited.insert(
                     (key.clone(), lease.depth),
@@ -314,9 +305,7 @@ impl SyncJob {
             }
             // The facts moved since the sessions decided (a Connect or Retry
             // landed meanwhile): the verdict is stale, only its run is kept.
-            KeyEnd::Blocked {
-                profile, version, ..
-            } => {
+            KeyEnd::Blocked { profile, version, .. } => {
                 log::info!(target: "app_jobs::sync", "{key} ended waiting for {profile:?} at credential version {version}, now {}; not held", credentials.version);
                 replan = true;
             }

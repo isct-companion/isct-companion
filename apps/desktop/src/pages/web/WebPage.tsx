@@ -163,7 +163,7 @@ export function Web({
         ? sessionStorage.getItem(REQUESTED_ENTRY)
         : null;
     let cancelled = false;
-    let ready = false;
+    let stopFollowing: (() => void) | undefined;
     setStatus(t("web.opening"));
     setFailure(undefined);
     void schoolWebExit
@@ -196,7 +196,7 @@ export function Web({
       })
       .then(async (state) => {
         if (cancelled || !state) return;
-        ready = true;
+        stopFollowing = followBounds(host.current!);
         openedRequest.current = requestKey;
         if (!editingAddress.current) setAddress(state.url);
         setStatus("");
@@ -207,13 +207,9 @@ export function Web({
         setStatus("");
         failed(error);
       });
-    const stop = followBounds(
-      () => host.current,
-      () => ready,
-    );
     return () => {
       cancelled = true;
-      stop();
+      stopFollowing?.();
       void desktopBridge?.leaveSchoolWeb?.(surface).catch(failed);
     };
     // Site changes intentionally reuse the resident view and its shared session.

@@ -45,21 +45,13 @@ fn unknown_operations_and_empty_cookies_are_refused() {
 
 #[test]
 fn cookie_with_a_line_break_is_refused() {
-    assert_eq!(
-        SessionCookie::new("a=b\nc=d"),
-        Err(CookieError::ControlCharacter)
-    );
+    assert_eq!(SessionCookie::new("a=b\nc=d"), Err(CookieError::ControlCharacter));
 }
 
 #[test]
 fn cookie_never_prints_its_value() {
     let cookie = SessionCookie::new("MRHSession=secret").unwrap();
-    let rendered = format!(
-        "{cookie:?} {:?}",
-        Request::Start {
-            cookie: cookie.clone()
-        }
-    );
+    let rendered = format!("{cookie:?} {:?}", Request::Start { cookie: cookie.clone() });
     assert!(!rendered.contains("secret"));
 }
 

@@ -15,8 +15,8 @@ class SupersededAnswer extends Error {
  *    naming one of them invalidates it;
  * 2. each answer carries Core's commit sequence read before its data; one
  *    older than a change it reads is fetched again;
- * 3. a reload (startup, a lost race, an import) or the window coming back
- *    refetches every query;
+ * 3. a reload (startup, a lost race, an import) or a new day in Tokyo
+ *    refetches every query; the window coming back does not;
  * 4. no answer is copied elsewhere, and nothing is updated optimistically;
  * 5. a value whose content digest Core reports unchanged keeps the object
  *    already shown, so nothing renders again for it (`keepUnchanged`).
@@ -99,7 +99,7 @@ export function changesCommitted(
   }
 }
 
-/** A missed event or a resumed clock starts a fresh read, including for a
+/** A reload or a new day starts a fresh read, including for a
  * cold query whose first answer hasn't arrived yet. */
 export function everythingChanged() {
   void queryClient.cancelQueries();

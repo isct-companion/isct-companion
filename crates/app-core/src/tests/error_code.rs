@@ -8,9 +8,7 @@ use app_rules::error::StudyProfileError;
 #[test]
 fn failures_serialize_their_stable_code_and_params() {
     // A wrapped error keeps the code and the values of the failure inside it.
-    let duplicate = || StudyProfileError::DuplicateAdmissionTerm {
-        term: "2026-1Q".into(),
-    };
+    let duplicate = || StudyProfileError::DuplicateAdmissionTerm { term: "2026-1Q".into() };
     let term = DataError::from(duplicate());
     assert_eq!(
         serde_json::to_value(CoreFailure::of(&term)).unwrap(),
@@ -28,9 +26,9 @@ fn failures_serialize_their_stable_code_and_params() {
     for wrapped in [
         CoreFailure::of(&ReadModelError::Data(duplicate().into())),
         CoreFailure::of(&ReadModelError::Schedule(duplicate().into())),
-        CoreFailure::of(&ReadModelError::Finder(FinderError::Schedule(
-            RuleError::from(duplicate()),
-        ))),
+        CoreFailure::of(&ReadModelError::Finder(FinderError::Schedule(RuleError::from(
+            duplicate(),
+        )))),
         CoreFailure::of(&BackupError::Data(duplicate().into())),
         CoreFailure::of(&AppUpdateError::Storage(duplicate().into())),
         CoreFailure::of(&ReminderError::Data(duplicate().into())),

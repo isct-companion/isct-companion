@@ -81,12 +81,9 @@ pub fn cache_name(decoded: &str, key: &str) -> String {
         .collect();
     let digest = data_encoding::HEXLOWER.encode(&Sha256::digest(key));
     match extension {
-        Some(extension) => format!(
-            "{}-{}.{}",
-            stem.trim(),
-            &digest[..8],
-            extension.to_ascii_lowercase()
-        ),
+        Some(extension) => {
+            format!("{}-{}.{}", stem.trim(), &digest[..8], extension.to_ascii_lowercase())
+        }
         None => format!("{}-{}", stem.trim(), &digest[..8]),
     }
 }

@@ -1,46 +1,28 @@
 import { useEffect } from "react";
-import { desktopBridge } from "../platform/native";
-import { sendHint } from "../platform/sync-intents";
+import { tokyoDate } from "../lib/civil-date";
 import { everythingChanged } from "../platform/query-client";
-import { resyncClock } from "../platform/use-clock";
+import { resyncClock, subscribeClock, wallNow } from "../platform/use-clock";
 
-/** Refresh the UI clock on return because hidden webviews throttle timers. */
+const today = () => tokyoDate(new Date(wallNow()));
+
+/** Keeps the page current with the clock: a return to front resyncs it, since
+ * hidden webviews throttle timers, and a new day in Tokyo refetches every
+ * query, since some answers depend on the day without naming it in their key. */
 export function useCoreLifecycle() {
   useEffect(() => {
-    const bridged = Boolean(desktopBridge?.syncHint);
-    const report = (kind: "foreground" | "background") => {
-      if (kind === "foreground") resyncClock();
-      if (!bridged) return;
-      sendHint({ kind });
-      void desktopBridge?.cloudLifecycle?.(kind).catch(() => undefined);
-    };
-    let away = document.visibilityState === "hidden" || !document.hasFocus();
-    const leave = () => {
-      away = true;
-    };
-    const restore = () => {
-      if (away) everythingChanged();
-      away = false;
-      report("foreground");
-    };
-    const focus = () => {
-      if (document.visibilityState !== "hidden") restore();
-    };
-    const visibility = () => {
-      if (document.visibilityState === "visible") restore();
-      else {
-        leave();
-        report("background");
-      }
-    };
-    if (bridged) focus();
-    addEventListener("blur", leave);
-    addEventListener("focus", focus);
-    document.addEventListener("visibilitychange", visibility);
+    let day = today();
+    const stop = subscribeClock(() => {
+      const now = today();
+      if (now === day) return;
+      day = now;
+      everythingChanged();
+    });
+    addEventListener("focus", resyncClock);
+    document.addEventListener("visibilitychange", resyncClock);
     return () => {
-      removeEventListener("blur", leave);
-      removeEventListener("focus", focus);
-      document.removeEventListener("visibilitychange", visibility);
+      stop();
+      removeEventListener("focus", resyncClock);
+      document.removeEventListener("visibilitychange", resyncClock);
     };
   }, []);
 }

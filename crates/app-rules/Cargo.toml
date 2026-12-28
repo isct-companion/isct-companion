@@ -6,6 +6,7 @@ rust-version = "1.90"
 description = "IsctCompanion's pure rules: types, decisions and read models computed from values, with no IO and no clock"
 
 [features]
+test-support = []
 default = []
 # Each is the half of app-core's feature of the same name that these rules
 # hold; app-core's switches it on.

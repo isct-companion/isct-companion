@@ -25,8 +25,7 @@ const PROXY: &str = "https://rp.nap.gsic.titech.ac.jp/vpnaccess_apm/service/";
 const PORTAL_LOGIN: &str = "https://portal.nap.gsic.titech.ac.jp/GetAccess/Login";
 
 fn capture(name: &str) -> String {
-    let path = std::path::Path::new(env!("VPN_CAPTURES")).join(name);
-    std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
+    crate::support::text(env!("VPN_CAPTURES"), name)
 }
 
 /// The walk's three kinds of page as the school serves them: the APM's
@@ -51,8 +50,5 @@ fn captured_vpn_pages_are_the_hand_off_the_password_step_and_not_the_portal() {
 
     let portal = capture("getaccess-login.html");
     assert_eq!(vpn(&portal, PORTAL_LOGIN), VpnPage::Other);
-    assert!(matches!(
-        tokyo(&portal, PORTAL_LOGIN),
-        TokyoPage::Credentials(_)
-    ));
+    assert!(matches!(tokyo(&portal, PORTAL_LOGIN), TokyoPage::Credentials(_)));
 }

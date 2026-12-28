@@ -507,12 +507,7 @@ pub(super) struct ScheduleProblem {
 
 impl From<problems::ScheduleProblem> for ScheduleProblem {
     fn from(problem: problems::ScheduleProblem) -> Self {
-        let problems::ScheduleProblem {
-            kind,
-            id,
-            title,
-            message,
-        } = problem;
+        let problems::ScheduleProblem { kind, id, title, message } = problem;
         Self {
             kind: wire_name(&kind),
             id,
@@ -620,10 +615,7 @@ impl From<exams::ExamView> for Exam {
             mark,
             conflict: conflict.map(|conflict| {
                 let exams::ExamConflict { base, removed } = conflict;
-                ExamConflict {
-                    base: base.into(),
-                    removed,
-                }
+                ExamConflict { base: base.into(), removed }
             }),
         }
     }
@@ -642,18 +634,8 @@ pub(super) struct ExamSchedule {
 
 impl From<exams::ExamSchedule> for ExamSchedule {
     fn from(schedule: exams::ExamSchedule) -> Self {
-        let exams::ExamSchedule {
-            date,
-            start_time,
-            end_time,
-            room,
-        } = schedule;
-        Self {
-            date,
-            start_time,
-            end_time,
-            room,
-        }
+        let exams::ExamSchedule { date, start_time, end_time, room } = schedule;
+        Self { date, start_time, end_time, room }
     }
 }
 

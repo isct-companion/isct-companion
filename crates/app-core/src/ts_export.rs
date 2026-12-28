@@ -79,37 +79,17 @@ pub fn typescript() -> Result<String, TsExportError> {
     )?;
     // The desktop's viewers, the same on macOS and Windows.
     constant(&mut out, "FILE_KINDS: FileKindEntry[]", &viewer::catalog())?;
-    literal(
-        &mut out,
-        "COURSE_PALETTE",
-        &app_rules::workspace::colors::COURSE_PALETTE,
-    )?;
-    literal(
-        &mut out,
-        "CREDENTIAL_PASSWORD_LENGTH",
-        &credentials::PASSWORD_LENGTH,
-    )?;
+    literal(&mut out, "COURSE_PALETTE", &app_rules::workspace::colors::COURSE_PALETTE)?;
+    literal(&mut out, "CREDENTIAL_PASSWORD_LENGTH", &credentials::PASSWORD_LENGTH)?;
     constant(
         &mut out,
         "DEFAULT_TEACHING_PERIODS: TeachingPeriod[]",
         &app_rules::workspace::periods::default_teaching_periods(),
     )?;
-    constant(
-        &mut out,
-        "DEFAULT_REMINDER_LEAD_OPTIONS: ReminderLeadOptions",
-        &reminder_leads,
-    )?;
+    constant(&mut out, "DEFAULT_REMINDER_LEAD_OPTIONS: ReminderLeadOptions", &reminder_leads)?;
     constant(&mut out, "EMPTY_WORKSPACE: Workspace", &empty_workspace)?;
-    constant(
-        &mut out,
-        "SCHOOL_START_URLS: Record<SchoolSite, string>",
-        &StartUrls,
-    )?;
-    literal(
-        &mut out,
-        "REFERENCE_KINDS",
-        &app_rules::freshness::reference::REFERENCE_KINDS,
-    )?;
+    constant(&mut out, "SCHOOL_START_URLS: Record<SchoolSite, string>", &StartUrls)?;
+    literal(&mut out, "REFERENCE_KINDS", &app_rules::freshness::reference::REFERENCE_KINDS)?;
     out.pop();
     Ok(out)
 }

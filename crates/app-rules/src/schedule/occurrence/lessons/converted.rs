@@ -42,11 +42,7 @@ impl<'a> Stored<'a> {
             .iter()
             .filter_map(|row| Some((row["id"].as_str()?, row)))
             .collect();
-        Self {
-            workspace,
-            stored,
-            known,
-        }
+        Self { workspace, stored, known }
     }
 
     /// The live old row of the session change `key`, and its write history.

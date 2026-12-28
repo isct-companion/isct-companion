@@ -318,11 +318,7 @@ impl SchoolAuthService {
         if profile == SchoolAuthProfile::Science {
             let _ = self.delete_enrollment();
         }
-        self.record_summary(
-            profile,
-            Some(credentials),
-            CredentialAvailability::Available,
-        );
+        self.record_summary(profile, Some(credentials), CredentialAvailability::Available);
         Ok(())
     }
 

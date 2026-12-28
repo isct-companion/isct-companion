@@ -29,10 +29,7 @@ fn only_files_lms_serves_are_marked_and_marking_a_schedule_keeps_them() {
     );
     let safe = project_html(&source, false, None).preferred;
     for html in [&safe, &mark_schedule(&safe, Some(2))] {
-        assert!(
-            html.contains(&format!(r#"<a href="{file}" class="lmsFile">"#)),
-            "{html}"
-        );
+        assert!(html.contains(&format!(r#"<a href="{file}" class="lmsFile">"#)), "{html}");
         for url in outside {
             assert!(html.contains(&format!(r#"<a href="{url}">"#)), "{html}");
         }
@@ -81,9 +78,7 @@ fn text_is_cut_at_its_pictures_but_never_inside_a_list_or_a_table() {
     let image = format!(r#"<img src="{PICTURE}">"#);
     let cut = |html: &str| lms_blocks(&safe(html));
     assert_eq!(
-        cut(&format!(
-            "<div><b>a{image}b</b></div><p>{image}</p>{image}<p>c</p>"
-        )),
+        cut(&format!("<div><b>a{image}b</b></div><p>{image}</p>{image}<p>c</p>")),
         [
             text("<div><b>a</b></div>"),
             picture(PICTURE),
@@ -106,9 +101,7 @@ fn text_is_cut_at_its_pictures_but_never_inside_a_list_or_a_table() {
         assert_eq!(found[1], picture(page));
     }
     let marked = mark_schedule(
-        &safe(&format!(
-            "<table><tr><td>1</td></tr><tr><td>2{image}</td></tr></table>"
-        )),
+        &safe(&format!("<table><tr><td>1</td></tr><tr><td>2{image}</td></tr></table>")),
         Some(2),
     );
     assert!(marked.contains("lmsRowNow") && marked.matches("<img").count() == 1);
@@ -151,10 +144,7 @@ fn captured_teacher_html_stays_inert_and_schedule_marks_only_add_classes() {
             assert!(!lower.contains(inert), "{inert} in {safe}");
         }
         for lesson in 1..=16 {
-            assert_eq!(
-                marks.replace_all(&mark_schedule(&safe, Some(lesson)), ""),
-                safe
-            );
+            assert_eq!(marks.replace_all(&mark_schedule(&safe, Some(lesson)), ""), safe);
         }
     }
 }

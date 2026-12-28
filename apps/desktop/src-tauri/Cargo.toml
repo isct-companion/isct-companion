@@ -15,8 +15,6 @@ crate-type = ["rlib"]
 [features]
 # The website screenshot scene (app-core's `demo`); `yarn desktop:demo` only.
 demo = ["app-core/demo"]
-# Native WebKit drag hit-test traces for macOS acceptance.
-dev-school-drag-diagnostics = []
 
 [build-dependencies]
 serde_json = "1"

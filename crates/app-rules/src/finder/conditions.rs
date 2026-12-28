@@ -177,17 +177,12 @@ fn recognize(word: &str, ctx: &FinderContext, next: Option<&str>) -> Condition {
             m.get(b).and_then(|v| v.as_str().parse().ok()),
         )
     };
-    if let Some(m) = captures!(
-        r"^([月火水木金土])(?:曜日?)?([0-9]{1,2})(?:-([0-9]{1,2}))?限?$",
-        w
-    ) {
+    if let Some(m) = captures!(r"^([月火水木金土])(?:曜日?)?([0-9]{1,2})(?:-([0-9]{1,2}))?限?$", w)
+    {
         let day = m.get(1).and_then(|v| day_number(v.as_str()));
         return from_match(m, day, 2, 3);
     }
-    if let Some(m) = captures!(
-        r"^(mon|tue|wed|thu|fri|sat)([0-9]{1,2})(?:-([0-9]{1,2}))?$",
-        &lw
-    ) {
+    if let Some(m) = captures!(r"^(mon|tue|wed|thu|fri|sat)([0-9]{1,2})(?:-([0-9]{1,2}))?$", &lw) {
         let day = m.get(1).and_then(|v| day_number(v.as_str()));
         return from_match(m, day, 2, 3);
     }
@@ -214,12 +209,7 @@ fn recognize(word: &str, ctx: &FinderContext, next: Option<&str>) -> Condition {
             .and_then(|v| v.as_str().parse::<u16>().ok())
             .unwrap_or(1)
             * 100;
-        return make(
-            "level",
-            format!("{level}番台"),
-            format!("{level}番台"),
-            json!(level),
-        );
+        return make("level", format!("{level}番台"), format!("{level}番台"), json!(level));
     }
     for (aliases, kind, key, label, value) in [
         (
@@ -229,13 +219,7 @@ fn recognize(word: &str, ctx: &FinderContext, next: Option<&str>) -> Condition {
             "Recommended",
             json!("any"),
         ),
-        (
-            &["必修", "required", "◎"][..],
-            "mark",
-            "必修",
-            "Required",
-            json!("required"),
-        ),
+        (&["必修", "required", "◎"][..], "mark", "必修", "Required", json!("required")),
         (
             &["空き", "free", "不冲突", "no-conflict"][..],
             "free",
@@ -243,20 +227,8 @@ fn recognize(word: &str, ctx: &FinderContext, next: Option<&str>) -> Condition {
             "No conflict",
             json!(true),
         ),
-        (
-            &["講義", "lecture"][..],
-            "format",
-            "講義",
-            "講義",
-            json!("lecture"),
-        ),
-        (
-            &["演習", "exercise"][..],
-            "format",
-            "演習",
-            "演習",
-            json!("exercise"),
-        ),
+        (&["講義", "lecture"][..], "format", "講義", "講義", json!("lecture")),
+        (&["演習", "exercise"][..], "format", "演習", "演習", json!("exercise")),
         (
             &["実験", "実験等", "experiment"][..],
             "format",
@@ -264,20 +236,8 @@ fn recognize(word: &str, ctx: &FinderContext, next: Option<&str>) -> Condition {
             "実験",
             json!("experiment"),
         ),
-        (
-            &["英語", "english"][..],
-            "lang",
-            "英語",
-            "English-taught",
-            json!("en"),
-        ),
-        (
-            &["日本語", "japanese"][..],
-            "lang",
-            "日本語",
-            "Japanese-taught",
-            json!("ja"),
-        ),
+        (&["英語", "english"][..], "lang", "英語", "English-taught", json!("en")),
+        (&["日本語", "japanese"][..], "lang", "日本語", "Japanese-taught", json!("ja")),
         (
             &["集中", "集中講義", "intensive"][..],
             "kind",
@@ -307,12 +267,7 @@ fn recognize(word: &str, ctx: &FinderContext, next: Option<&str>) -> Condition {
                 .and_then(|m| m.get(1).map(|v| v.as_str().to_uppercase()))
         })
     {
-        return make(
-            "group",
-            format!("{group}群"),
-            format!("{group}群"),
-            json!(group),
-        );
+        return make("group", format!("{group}群"), format!("{group}群"), json!(group));
     }
     if let Some(m) = captures!(r"^([0-9](?:\.[0-9])?)(単位|cr|credits?)$", &lw) {
         let raw = m.get(1).map(|s| s.as_str()).unwrap_or("0");
@@ -450,10 +405,7 @@ pub(crate) fn vocabulary(ctx: &FinderContext) -> Vec<(String, Vec<String>)> {
         .filter(|g| !g.is_empty())
         .collect();
     for g in groups {
-        out.push((
-            format!("{g}群"),
-            vec![format!("{g}群"), format!("group {}", g.to_lowercase())],
-        ));
+        out.push((format!("{g}群"), vec![format!("{g}群"), format!("group {}", g.to_lowercase())]));
     }
     out.push((
         "空き".into(),

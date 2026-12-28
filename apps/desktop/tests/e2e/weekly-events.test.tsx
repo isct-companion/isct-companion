@@ -189,8 +189,8 @@ describe("The weekly event editor", () => {
     await click(row);
     await click(await enabledSave());
 
-    await until(() => expect(intentsOfKind(core, "saveEvent")).toHaveLength(1));
-    expect(intentsOfKind(core, "saveEvent")[0].editing).toEqual({
+    await until(() => expect(core.intentsOf("saveEvent")).toHaveLength(1));
+    expect(core.intentsOf("saveEvent")[0].editing).toEqual({
       id: event.id,
       version: event.editVersion,
     });
@@ -214,8 +214,8 @@ describe("The weekly event editor", () => {
     });
     expect(save.disabled).toBe(true);
 
-    await until(() => expect(intentsOfKind(core, "saveEvent")).toHaveLength(1));
-    const saved = intentsOfKind(core, "saveEvent")[0];
+    await until(() => expect(core.intentsOf("saveEvent")).toHaveLength(1));
+    const saved = core.intentsOf("saveEvent")[0];
     expect(saved.editing).toEqual({ id: event.id, version: event.editVersion });
     expect(saved.termId).toBe(event.termId);
     expect(saved.draft).toEqual({
@@ -257,7 +257,7 @@ describe("The weekly event editor", () => {
     expect(modal()).not.toBeNull();
 
     await click(modalButton("Save"));
-    await until(() => expect(intentsOfKind(core, "saveEvent")).toHaveLength(1));
+    await until(() => expect(core.intentsOf("saveEvent")).toHaveLength(1));
     await until(() => expect(modal()).toBeNull());
   }, 40_000);
 });

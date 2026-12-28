@@ -8,9 +8,7 @@ use super::{
 pub fn otp_draft_text(draft: &str) -> Result<String, SchoolAuthError> {
     let text = draft.trim().replace(' ', "");
     if text.is_empty() {
-        return Err(SchoolAuthError::invalid(
-            "Set up school verification codes before copying.",
-        ));
+        return Err(SchoolAuthError::invalid("Set up school verification codes before copying."));
     }
     if text.len() > 1_024 {
         return Err(SchoolAuthError::invalid("OTP setup is too long."));
@@ -51,10 +49,7 @@ impl SchoolAuthService {
                 "Connect the school account before adding its OTP to an authenticator.",
             )
         })?;
-        Ok(otp_setup_uri(
-            &credentials.otp_secret,
-            &credentials.username,
-        ))
+        Ok(otp_setup_uri(&credentials.otp_secret, &credentials.username))
     }
 
     /// `otp_setup_link` as an SVG QR code, for a phone to scan from the desktop.

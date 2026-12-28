@@ -37,10 +37,7 @@ fn holds(idp: &str) -> Vec<WebCookie> {
 fn hold(kind: SchoolSignInProblemKind) -> Hold {
     Hold {
         until: app_infra::clock::now() + chrono::Duration::minutes(5),
-        problem: SchoolSignInProblem {
-            kind,
-            message: String::new(),
-        },
+        problem: SchoolSignInProblem { kind, message: String::new() },
     }
 }
 
@@ -111,10 +108,7 @@ async fn the_identity_of_a_sign_in_by_hand_opens_the_first_page_of_the_next_proc
     let (written, generation) = cold(&sessions, &store, PROFILE).await;
     assert_eq!(written, ["_idp=web; Path=/; Secure"]);
     let (tokyo, _) = cold(&sessions, &store, SchoolAuthProfile::TokyoTech).await;
-    assert_eq!(
-        tokyo,
-        ["AUTH_SESSION_ID=t; Domain=.titech.ac.jp; Path=/; Secure"]
-    );
+    assert_eq!(tokyo, ["AUTH_SESSION_ID=t; Domain=.titech.ac.jp; Path=/; Secure"]);
 
     sessions.cold_refused(PROFILE, generation).await;
     let nothing = launch().seed_cold(PROFILE, CancellationToken::new()).await;

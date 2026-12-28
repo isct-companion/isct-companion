@@ -347,10 +347,7 @@ impl CourseSessions<'_> {
             .conflicts
             .iter()
             .filter(|conflict| {
-                matches!(
-                    conflict.issue,
-                    Issue::Fields(_) | Issue::Unsettled(_) | Issue::Occupied
-                )
+                matches!(conflict.issue, Issue::Fields(_) | Issue::Unsettled(_) | Issue::Occupied)
             })
             .map(|conflict| canonical(conflict.reference.target()))
             .collect();

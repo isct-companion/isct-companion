@@ -1,11 +1,11 @@
 /**
  * Opening a course from a timetable block or a Today row morphs that element
- * into the course page's title (slotledger approach/motion-course-zoom). The
- * View Transition that react-router already starts pairs the two by one
- * shared `view-transition-name`; the pairing lives only from the click until
- * the next page change away from the course has played, so back reverses it
- * and nothing else ever morphs. Hidden kept pages are not captured, so the
- * source and the title never count as duplicates.
+ * into the course page's title (slotledger approach/motion-course-zoom).
+ * react-router's View Transition, which only this asks for, pairs the two by
+ * one shared `view-transition-name`; the pairing lives from the click until
+ * back has reversed it or any other navigation starts (app/navigation.ts).
+ * Hidden kept pages are not captured, so the source and the title never count
+ * as duplicates.
  */
 const NAME = "course-zoom";
 let source: HTMLElement | null = null;
@@ -17,6 +17,9 @@ export function zoomFrom(element: HTMLElement) {
   element.style.viewTransitionName = NAME;
   document.documentElement.dataset.courseZoom = "";
 }
+
+/** Whether the page change under way is a course zoom, in either direction. */
+export const zoomArmed = () => source !== null;
 
 export function clearZoom() {
   if (source) source.style.viewTransitionName = "";
