@@ -99,12 +99,8 @@ such as IP addresses to deliver the services under its own privacy policy.
 within three days. Settings → Anonymous identity → Delete identity ends the
 identity for good:
 
-- Your public reviews stay, anonymously. The next nightly update removes what
-  ties them to your identity and to each other, so afterwards neither you nor
-  the developers can tell which were yours. Delete those you do not want to stay
-  first.
-- Reviews with a change or a deletion that has not taken effect are deleted
-  whole, and what was waiting is not published.
+- All your reviews and scores are deleted in the next nightly update, and what
+  was waiting is not published.
 - The file in the LMS and the identity on this device are deleted. If the LMS
   cannot be reached, the app says so and you can delete the file there. Your
   other devices can no longer write with the identity; they drop it the next
@@ -118,7 +114,7 @@ identity for good:
   remove the record.
 
 The hosting provider keeps a history of the databases for up to 30 days, so
-what is deleted or separated leaves that history later.
+what is deleted leaves that history later.
 
 ## Optional cloud synchronization
 

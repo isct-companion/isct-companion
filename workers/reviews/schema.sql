@@ -1,7 +1,7 @@
 -- Written at night only, every row of `pen` each time (src/nightly.ts): D1
 -- keeps a history of writes that cannot be switched off.
 CREATE TABLE review (
-  key        BLOB PRIMARY KEY,     -- HMAC("review", pen, subject); random once the pen was closed
+  key        BLOB PRIMARY KEY,     -- HMAC("review", pen, subject)
   id         TEXT NOT NULL UNIQUE, -- random, public; another one with each new text
   subject    TEXT NOT NULL,
   state      TEXT NOT NULL CHECK (state IN ('public', 'hidden')), -- hidden: the text is held back
@@ -14,7 +14,7 @@ CREATE TABLE review (
   lang       TEXT,
   body       TEXT,
   score      BLOB,                 -- encrypted 0-100; no answer ever carries it
-  pen_enc    BLOB                  -- encrypted pen, read only to suspend it; NULL once it was closed
+  pen_enc    BLOB NOT NULL         -- encrypted pen, read only to suspend it
 ) WITHOUT ROWID;
 CREATE INDEX review_subject ON review (subject);
 

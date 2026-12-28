@@ -25,15 +25,11 @@ pub struct CourseSubject {
     pub term: String,
 }
 
-/// Japanese teacher names as the catalog prints them, each once: it lists some
-/// twice for one class.
-fn teachers(course: &Course) -> Vec<String> {
-    let names = course.names.as_ref();
+/// The teachers among a class's Japanese names, each once: the catalog lists
+/// some twice.
+fn teachers<'a>(names: impl Iterator<Item = &'a str>) -> Vec<String> {
     let mut seen = BTreeSet::new();
     names
-        .and_then(|names| names.instructor.ja.as_deref())
-        .unwrap_or(&course.instructor)
-        .split(" / ")
         .map(str::trim)
         .filter(|name| !name.is_empty() && *name != "各教員" && seen.insert(*name))
         .map(str::to_owned)
@@ -56,7 +52,14 @@ fn describe(
             .find_map(|code| index.subject(code).map(str::to_owned)),
         title: shown.unwrap_or(&course.title).to_owned(),
         title_ja: japanese.unwrap_or(&course.title).to_owned(),
-        teachers: teachers(&course),
+        teachers: teachers(
+            course
+                .names
+                .as_ref()
+                .and_then(|names| names.instructor.ja.as_deref())
+                .unwrap_or(&course.instructor)
+                .split(" / "),
+        ),
         year: course
             .offering_id
             .as_deref()
@@ -93,11 +96,7 @@ pub fn class_subject(
             .map(str::to_owned),
         title: title(language.code()).to_owned(),
         title_ja: title("ja").to_owned(),
-        teachers: names
-            .filter_map(|name| name["ja"].as_str())
-            .filter(|name| *name != "各教員")
-            .map(str::to_owned)
-            .collect(),
+        teachers: teachers(names.filter_map(|name| name["ja"].as_str())),
         year: offering["year"]
             .as_u64()
             .and_then(|year| year.try_into().ok()),

@@ -19,8 +19,7 @@ export interface PenRecord {
   ban?: { until: string; reason: string };
   /** A warning the app shows with the author's reviews before this day. */
   warning?: { until: string; reason: string };
-  /** Its owner deleted it, for good. The next night parts it from what it
-   * wrote. */
+  /** Its owner deleted it, for good. All it wrote goes the next night. */
   closed?: boolean;
 }
 

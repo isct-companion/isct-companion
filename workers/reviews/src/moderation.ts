@@ -76,14 +76,15 @@ async function suspend(
 /** Takes back a suspension that was wrong, with the warning and the strike
  * that came with it. `code` is what the app shows its author. */
 async function lift(service: Service, code: unknown): Promise<void> {
-  let pen: string;
+  let named: { pen: string; until: string };
   try {
-    pen = await service.vault.open<string>("pen", decode(String(code).trim()));
+    named = await service.vault.open("suspension", decode(String(code).trim()));
   } catch {
     throw new Refusal(400, "invalid-request");
   }
-  await changePen(service, pen, (record) => {
-    if (!record?.ban) throw new Refusal(404, "not-found");
+  await changePen(service, named.pen, (record) => {
+    // An earlier suspension's code does not lift a later one.
+    if (record?.ban?.until !== named.until) throw new Refusal(409, "changed");
     const { ban, warning: _, ...rest } = record;
     const strikes = rest.strikes - (SERIOUS.includes(ban.reason) ? 1 : 0);
     return { ...rest, strikes: Math.max(0, strikes) };
@@ -147,7 +148,6 @@ async function takeOffPublic(service: Service, row: Stored | undefined, tag: str
 /** The pen of a public review, unless it was closed: no one is left to send
  * anything back to. */
 async function author(service: Service, sealed: unknown): Promise<string | undefined> {
-  if (sealed === null) return undefined;
   const pen = await service.vault.open<string>("pen", blob(sealed));
   return (await loadPen(service, pen))?.closed ? undefined : pen;
 }

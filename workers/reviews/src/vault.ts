@@ -10,7 +10,7 @@ import {
 /** What a keyed name or a ciphertext is for. Each purpose has names of its
  * own, so a name in the bucket never equals one in the database. */
 type NamePurpose = "review" | "pen" | "stage" | "fresh" | "reads" | "pass";
-type SealPurpose = "pen" | "record" | "score" | "stage" | "key";
+type SealPurpose = "pen" | "record" | "score" | "stage" | "key" | "suspension";
 
 /** Padded texts come in steps of this size, so a length says little. */
 const PAD = 4096;

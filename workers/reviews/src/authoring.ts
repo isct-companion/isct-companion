@@ -85,12 +85,10 @@ interface Refused {
 interface Draft extends Chosen {
   subject: string;
   text: string | null;
-  /** It gives way to a review its author already has of the subject. */
-  onlyNew: boolean;
 }
 
 function draft(value: Record<string, unknown>): Draft | undefined {
-  const { subject, tags, aiDropped, year, teachers, score, text, onlyNew } =
+  const { subject, tags, aiDropped, year, teachers, score, text } =
     value;
   const strings = (list: unknown, most: number): list is string[] =>
     Array.isArray(list) &&
@@ -119,16 +117,7 @@ function draft(value: Record<string, unknown>): Draft | undefined {
   ) {
     return undefined;
   }
-  return {
-    subject,
-    tags,
-    aiDropped,
-    year,
-    teachers,
-    score,
-    text,
-    onlyNew: onlyNew === true,
-  } as Draft;
+  return { subject, tags, aiDropped, year, teachers, score, text } as Draft;
 }
 
 /** Japanese has kana, Chinese has only Han; anything else counts as
@@ -217,15 +206,10 @@ export async function submit(service: Service, pen: string, bytes: Bytes): Promi
     }
     return { ...record, quota: { [term]: used }, subjects: known };
   });
-  const take = async ({ subject, text, onlyNew, ...chosen }: Draft) => {
+  const take = async ({ subject, text, ...chosen }: Draft) => {
     const published = await stored(service, pen, subject);
-    const key = await stageKey(service.vault, pen, subject);
-    if (onlyNew) {
-      const waiting = (await service.staged<Staged>(key))?.value;
-      if (waiting ? !waiting.remove : published) return;
-    }
     await service.change<Staged>(
-      key,
+      await stageKey(service.vault, pen, subject),
       (before) => {
         // Names of the catalog, and those a person has looked at already.
         const teachers = [
@@ -329,12 +313,14 @@ export async function mine(
       reason: next?.text?.reason ?? null,
     });
   }
-  const suspended = banned(record);
+  const suspended = banned(record) ? record.ban?.until : undefined;
   return {
-    suspendedUntil: suspended ? record.ban?.until : null,
+    suspendedUntil: suspended ?? null,
     // What an author who objects passes on: a moderator can lift the suspension
-    // with it, and learns neither the pen nor what it wrote.
-    suspensionCode: suspended ? encode(await service.vault.seal("pen", pen)) : null,
+    // with it, this one only, and learns neither the pen nor what it wrote.
+    suspensionCode: suspended
+      ? encode(await service.vault.seal("suspension", { pen, until: suspended }))
+      : null,
     warning:
       record.warning && day() < record.warning.until
         ? record.warning.reason
@@ -367,8 +353,8 @@ function reviewState(
 }
 
 /** Ends a pen, for good. One write says it all, and the night does the rest
- * once no request is under way, so that a review sent at the same moment is
- * seen too. The bare record stays: its certificate, which still verifies,
+ * once no request is under way, so that a review sent at the same moment goes
+ * too. The bare record stays: its certificate, which still verifies,
  * registers the pen no more. */
 export async function close(service: Service, pen: string): Promise<void> {
   await changePen(service, pen, (record) => {

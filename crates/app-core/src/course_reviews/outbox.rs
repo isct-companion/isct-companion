@@ -17,17 +17,6 @@ pub(super) struct Waiting {
     /// Why the service refused it. It waits for its author, not for the next
     /// try.
     pub(super) refused: Option<ErrorCode>,
-    pub(super) only_new: bool,
-}
-
-/// A draft as the service takes it.
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(super) struct Sending {
-    #[serde(flatten)]
-    pub(super) draft: ReviewDraft,
-    /// It gives way to a review of its subject that is there already.
-    pub(super) only_new: bool,
 }
 
 #[derive(Clone, Default, Deserialize, Serialize)]
@@ -90,13 +79,9 @@ impl Outbox {
     }
 
     /// The drafts the next try sends.
-    pub(super) fn sendable(&self) -> Vec<Sending> {
+    pub(super) fn sendable(&self) -> Vec<ReviewDraft> {
         let waiting = self.drafts.iter().filter(|item| item.refused.is_none());
-        let sending = waiting.map(|item| Sending {
-            draft: item.draft.clone(),
-            only_new: item.only_new,
-        });
-        sending.collect()
+        waiting.map(|item| item.draft.clone()).collect()
     }
 
     pub(super) fn nothing_to_send(&self) -> bool {
@@ -104,10 +89,10 @@ impl Outbox {
     }
 
     /// Puts `draft` in line in place of an earlier one of its subject.
-    pub(super) fn put(&mut self, draft: ReviewDraft, only_new: bool) {
+    pub(super) fn put(&mut self, draft: ReviewDraft) {
         self.deletes.retain(|subject| *subject != draft.subject);
         self.drafts
             .retain(|item| item.draft.subject != draft.subject);
-        self.drafts.push(Waiting { draft, refused: None, only_new });
+        self.drafts.push(Waiting { draft, refused: None });
     }
 }

@@ -280,7 +280,7 @@ impl IdentityService {
         match self.register(&identity).await {
             Ok(()) => Ok(identity),
             Err(IdentityError::Closed) => {
-                self.leave(&identity.secret).await?;
+                self.let_go(&identity.secret).await?;
                 Err(IdentityError::NotEnrolled)
             }
             Err(error) => Err(error),
@@ -339,7 +339,7 @@ impl IdentityService {
     }
 
     /// The LMS copy as this device's identity, if there is one that was not
-    /// deleted. The deletion of one that was is finished.
+    /// deleted. The file of one that was goes.
     async fn adopt(&self) -> Result<Option<Identity>, IdentityError> {
         let found = self.copy.read().await?;
         let Some(copy) = found.contents.as_deref().and_then(LmsCopy::read) else {
@@ -347,9 +347,8 @@ impl IdentityService {
         };
         let proof = match self.certificate_of(&copy.secret).await {
             Ok(certificate) => Proof::Certified { certificate, registered: true },
-            // Its deletion may have got no further, on a device since reset.
             Err(IdentityError::Closed) => {
-                self.leave(&copy.secret).await?;
+                self.let_go(&copy.secret).await?;
                 return Ok(None);
             }
             Err(IdentityError::NotRegistered) => match copy.blinding {
@@ -377,8 +376,7 @@ impl IdentityService {
         }
         match self.certificate_of(&identity.secret).await {
             Ok(_) => {}
-            // Also where a deletion on this device got no further.
-            Err(IdentityError::Closed) => return self.leave(&identity.secret).await.map(drop),
+            Err(IdentityError::Closed) => return self.let_go(&identity.secret).await.map(drop),
             Err(error) => return Err(error),
         }
         let found = self.copy.read().await?;
@@ -508,6 +506,11 @@ impl IdentityService {
                 let other = self.adopt().await?;
                 return other.map(|_| ()).ok_or(IdentityError::Enrolled);
             }
+            // Deleted on another device: what is here belongs to that identity.
+            Err(error @ IdentityError::AccountClosed { .. }) => {
+                self.let_go(&identity.secret).await?;
+                return Err(error);
+            }
             claimed => claimed?,
         };
         // The service signs a retried claim with the key it first used.
@@ -561,9 +564,10 @@ impl IdentityService {
             .await?)
     }
 
-    /// The pen first, then the rest (`leave`). A failure leaves what follows
-    /// undone, so the person can try again, and the next look at the LMS copy
-    /// finishes it.
+    /// The account's row first, then the pen with all it wrote, then the copy at
+    /// the LMS and this device's. Each step may be done again, so after a
+    /// failure the person tries again; a closed pen always has a closed row, and
+    /// whoever finds one only lets go of it.
     async fn delete(&self) -> Result<IdentityAnswer, IdentityError> {
         let identity = self.held()?;
         // A pen the service never met could still come to it from another
@@ -572,30 +576,14 @@ impl IdentityService {
             Ok(()) | Err(IdentityError::Closed) => {}
             Err(error) => return Err(error),
         }
-        self.reviews
-            .signed::<serde_json::Value>(
-                &identity.secret.pen()?,
-                Method::POST,
-                "/v1/close",
-                Some(&json!({})),
-            )
-            .await?;
-        let copy_left = self.leave(&identity.secret).await?;
-        Ok(IdentityAnswer::Deleted { copy_left })
-    }
-
-    /// What is left to do for a closed pen: the account's row, then the copy at
-    /// the LMS and this device's. The secret goes last, since only it can close
-    /// the row. The LMS failing holds nothing up, since a closed pen is of no
-    /// use to anyone; answers whether the copy is still there.
-    async fn leave(&self, secret: &IdentitySecret) -> Result<bool, IdentityError> {
+        let nothing = json!({});
         let left = self
             .identity
             .signed::<serde_json::Value>(
-                &secret.manager()?,
+                &identity.secret.manager()?,
                 Method::POST,
                 "/v1/leave",
-                Some(&json!({})),
+                Some(&nothing),
             )
             .await;
         match left.map_err(IdentityError::from) {
@@ -603,6 +591,22 @@ impl IdentityService {
             Ok(_) | Err(IdentityError::NotEnrolled) => {}
             Err(error) => return Err(error),
         }
+        self.reviews
+            .signed::<serde_json::Value>(
+                &identity.secret.pen()?,
+                Method::POST,
+                "/v1/close",
+                Some(&nothing),
+            )
+            .await?;
+        let copy_left = self.let_go(&identity.secret).await?;
+        Ok(IdentityAnswer::Deleted { copy_left })
+    }
+
+    /// Removes a closed identity from the LMS and this device. The LMS failing
+    /// holds nothing up, since the file is of no use to anyone; answers whether
+    /// it is still there.
+    async fn let_go(&self, secret: &IdentitySecret) -> Result<bool, IdentityError> {
         let copy_left = self.delete_copy(secret).await.is_err();
         stored::erase(self.vault.as_ref())?;
         Ok(copy_left)
