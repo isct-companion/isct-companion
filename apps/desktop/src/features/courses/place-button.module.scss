@@ -1,0 +1,26 @@
+/* Quiet beside what it belongs to, in the accent while what it opens is on
+   screen. */
+.place {
+  flex: 0 0 auto;
+  padding-inline: var(--space-4);
+  color: var(--muted);
+  font-size: calc(var(--type-note-size) * var(--text));
+  font-weight: 500;
+  &:hover {
+    color: var(--ink);
+  }
+  &[aria-pressed="true"] {
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+  /* The gap belongs to the label: folded away, it leaves the icon centred. */
+  [data-position="left"] {
+    margin-inline-end: 0;
+  }
+}
+.label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin-inline-start: var(--space-3);
+}

@@ -7,6 +7,7 @@ import { openStoredFile } from "./files";
 import { useState, type ReactNode } from "react";
 import { t } from "../../i18n";
 import { FileTile, LmsIcon } from "./LmsIcon";
+import styles from "./lms.module.scss";
 import { Anchor, NavLink, Text } from "@mantine/core";
 
 /**
@@ -39,6 +40,7 @@ export function FolderRow({
   const [own, setOwn] = useState(false);
   return (
     <NavLink
+      className={styles.lmsFileRow}
       component="button"
       type="button"
       title={title}

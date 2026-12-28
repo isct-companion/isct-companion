@@ -68,6 +68,7 @@ function MaterialRow({
     );
   return (
     <NavLink
+      className={styles.lmsFileRow}
       component="button"
       type="button"
       active={selected}
@@ -188,6 +189,11 @@ export function LmsSection({
   const sectionNotes = notes.notes.filter(
     (note) => note.section === `section-${section.id}`,
   );
+  const empty =
+    !section.summaryHtml &&
+    !items.length &&
+    !section.assignmentIds.length &&
+    !sectionNotes.length;
   return (
     <section
       className={clsx(
@@ -227,6 +233,12 @@ export function LmsSection({
             )}
           </UnstyledButton>
         </Title>
+        {/* A lesson with nothing yet is its one line. */}
+        {page && empty && (
+          <Text size="sm" c="muted">
+            {t("lms.noContentInThisSection")}
+          </Text>
+        )}
         <IconButton
           label={t("lms.newNote")}
           aria-label={`${t("lms.newNote")} · ${section.title}`}
@@ -236,7 +248,7 @@ export function LmsSection({
           <LmsIcon name="plus" />
         </IconButton>
       </Group>
-      {isOpen && (
+      {isOpen && !(page && empty) && (
         <div id={`lms-panel-${section.id}`} className={styles.lmsSectionBody}>
           {section.summaryHtml && (
             <RichContent
@@ -321,14 +333,11 @@ export function LmsSection({
           })}
           {children}
           <SectionNotes section={section} notes={sectionNotes} open={open} />
-          {!section.summaryHtml &&
-            !items.length &&
-            !section.assignmentIds.length &&
-            !sectionNotes.length && (
-              <Text size="sm" c="muted" py="space4">
-                {t("lms.noContentInThisSection")}
-              </Text>
-            )}
+          {empty && (
+            <Text size="sm" c="muted" py="space4">
+              {t("lms.noContentInThisSection")}
+            </Text>
+          )}
         </div>
       )}
     </section>

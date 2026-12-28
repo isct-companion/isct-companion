@@ -4,10 +4,19 @@
   gap: var(--space-4);
   container: lmsHeader / inline-size;
 }
-/* Beside an open reader the course's name keeps its room and the buttons
-   fold to their icons. */
-@container lmsHeader (max-width: 640px) {
+/* What else the course has, beside its search. */
+.lmsCourseBar {
+  container: lmsCourseBar / inline-size;
+}
+/* Beside an open reader the course's name and the search keep their room and
+   the buttons fold to their icons. */
+@container lmsHeader (max-width: 460px) {
   .lmsWorkspaceHeader [data-place-label] {
+    display: none;
+  }
+}
+@container lmsCourseBar (max-width: 400px) {
+  .lmsCourseBar [data-place-label] {
     display: none;
   }
 }

@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { t } from "../../i18n";
 import { TitleRow } from "../../components/TitleRow";
 import styles from "./reader.module.scss";
-import { CloseButton, Group, Space, Text, Tooltip } from "@mantine/core";
+import { CloseButton, Group, Text, Tooltip } from "@mantine/core";
 
 const ToolsHost = createContext<HTMLElement | null>(null);
 
@@ -12,8 +12,9 @@ const ToolsHost = createContext<HTMLElement | null>(null);
 const siteName = (title: string) =>
   /^https?:\/\/([^/?#]+)/i.exec(title)?.[1] ?? title;
 
-/** The title row names the document; its tools share one bar below it,
- * and the reader under that owns scrolling. */
+/** The title row names the document. Its tools share one bar below it with
+ * Close, which up there would stand beside the window's own. The reader under
+ * that owns scrolling. */
 export function ReaderPane({
   title,
   titleStart,
@@ -35,22 +36,22 @@ export function ReaderPane({
       <TitleRow>
         {titleStart}
         <h2 title={title}>{siteName(title)}</h2>
-        <Space flex={1} />
+      </TitleRow>
+      <Group variant="bar" wrap="nowrap">
+        <Group
+          flex={1}
+          miw={0}
+          gap="space4"
+          justify="safe center"
+          ref={setHost}
+        />
         <Tooltip label={t("common.close")}>
           <CloseButton
             aria-label={`${t("common.close")} ${title}`}
             onClick={close}
           />
         </Tooltip>
-      </TitleRow>
-      {/* The document's own tools sit under the title row, which keeps only
-          what the pane is and how to close it (as Codex's panes do). */}
-      <Group
-        variant="bar"
-        justify="safe center"
-        className={styles.readerTools}
-        ref={setHost}
-      />
+      </Group>
       <ToolsHost.Provider value={host}>
         <div className={styles.lmsViewerBody}>{children}</div>
       </ToolsHost.Provider>

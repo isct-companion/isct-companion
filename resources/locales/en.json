@@ -231,6 +231,7 @@
   "courses.onTimetable": "On timetable",
   "courses.open": "Open",
   "courses.openInLectures": "Open in Lectures",
+  "courses.openInPastExams": "Open in Past exams",
   "courses.openLms": "Open LMS in Web",
   "courses.openWebRegistrationWithThis": "Open Kyomu Web registration with this quarter's courses queued",
   "courses.other": "Other",

@@ -1,8 +1,8 @@
 import type { ReactNode } from "react";
-import { CalendarDays, Files, FileText, Globe } from "lucide-react";
+import { FileText, Globe } from "lucide-react";
 import { PlaceButton } from "../courses/PlaceButton";
 import { TitleRow } from "../../components/TitleRow";
-import { Button, Group, Loader, Text } from "@mantine/core";
+import { Button, Group, Loader, Text, VisuallyHidden } from "@mantine/core";
 import { IconButton } from "../../components/ui";
 import { t } from "../../i18n";
 import { shownDate } from "../../lib/civil-date";
@@ -19,8 +19,7 @@ import styles from "./lms.module.scss";
 /** What Core reads for one course page. */
 const COURSE_RUNS = ["lms.course", "lms.assign"];
 
-/** The course's name and its own actions: its pages, class dates, past exams
- * and refreshing it. */
+/** The course's name, the pages it has at the school, and refreshing it. */
 export function LmsHeader({
   course,
   entry,
@@ -29,9 +28,6 @@ export function LmsHeader({
   syllabus,
   opened,
   reader: { open, openPage },
-  aligning,
-  alignDates,
-  openPastExams,
   restoreTimetable,
   lmsCourseId,
   refresh,
@@ -46,9 +42,6 @@ export function LmsHeader({
   syllabus?: string | null;
   opened?: OpenedContent;
   reader: Pick<ReturnType<typeof useLmsReader>, "open" | "openPage">;
-  aligning: boolean;
-  alignDates?: () => void;
-  openPastExams?: () => void;
   restoreTimetable?: () => void;
   lmsCourseId?: string;
   refresh?: () => void;
@@ -58,6 +51,20 @@ export function LmsHeader({
 }) {
   // A course that is not on LMS has no runs; no run has an empty scope.
   const progress = useSyncProgress(COURSE_RUNS, lmsCourseId ?? "");
+  const updating =
+    progress &&
+    [
+      updatedAt &&
+        t("lms.showingDataFromAge", { age: ageText(updatedAt, now, locale) }),
+      progress.total !== null
+        ? t("lms.updatingThisCourseDoneTotal", {
+            done: progress.done,
+            total: progress.total,
+          })
+        : t("lms.updatingThisCourse"),
+    ]
+      .filter(Boolean)
+      .join(" · ");
   const selected = opened?.id;
   const readingLms = opened?.kind === "official";
   return (
@@ -101,54 +108,23 @@ export function LmsHeader({
             }
           />
         )}
-        {alignDates && (
-          <PlaceButton
-            icon={CalendarDays}
-            label={t("lessonDates.title")}
-            pressed={aligning}
-            open={alignDates}
-          />
-        )}
-        {openPastExams && (
-          <PlaceButton
-            icon={Files}
-            label={t("examShare.title")}
-            title={t("examShare.openCourse")}
-            open={openPastExams}
-          />
-        )}
         {restoreTimetable && (
           <Button variant="subtle" onClick={restoreTimetable}>
             {t("courses.restoreHiddenLmsQuarters")}
           </Button>
         )}
-        {progress != null && (
-          // Local data stays on screen; the whole course switches when
-          // Core commits it.
-          <Group gap="space3" wrap="nowrap" role="status">
-            <Loader />
-            <Text size="xs" c="muted">
-              {updatedAt
-                ? `${t("lms.showingDataFromAge", {
-                    age: ageText(updatedAt, now, locale),
-                  })} · `
-                : null}
-              {progress.total !== null
-                ? t("lms.updatingThisCourseDoneTotal", {
-                    done: progress.done,
-                    total: progress.total,
-                  })
-                : t("lms.updatingThisCourse")}
-            </Text>
-          </Group>
-        )}
+        {/* Local data stays on screen while it is read again; the whole course
+            switches when Core commits it. The button says how far that is. */}
+        <VisuallyHidden role="status">{updating}</VisuallyHidden>
         {refresh && (
           <IconButton
-            label={t("common.refreshNow")}
-            disabled={progress != null || readingLms}
-            onClick={refresh}
+            label={updating ?? t("common.refreshNow")}
+            disabled={!updating && readingLms}
+            // Not `disabled` while it runs: its tooltip is the progress.
+            aria-disabled={updating ? true : undefined}
+            onClick={updating ? undefined : refresh}
           >
-            <LmsIcon name="refresh" />
+            {updating ? <Loader size={14} /> : <LmsIcon name="refresh" />}
           </IconButton>
         )}
       </Group>

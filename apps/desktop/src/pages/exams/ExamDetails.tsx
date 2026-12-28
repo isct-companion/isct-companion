@@ -52,6 +52,7 @@ export function ExamDetails({
                 icon={BookOpen}
                 label={t("common.lectures")}
                 title={t("courses.openInLectures")}
+                leaves
                 open={() => openLecture(courseId)}
               />
             )}

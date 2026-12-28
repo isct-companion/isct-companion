@@ -231,6 +231,7 @@
   "courses.onTimetable": "時間割に表示中",
   "courses.open": "開く",
   "courses.openInLectures": "講義で開く",
+  "courses.openInPastExams": "過去問で開く",
   "courses.openLms": "ウェブで LMS を開く",
   "courses.openWebRegistrationWithThis": "このクォーターの授業を並べて教務Webの申告を開く",
   "courses.other": "その他",

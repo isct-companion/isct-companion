@@ -14,6 +14,7 @@ import {
   Title,
 } from "@mantine/core";
 import { MoreToggle, Skeleton } from "../../components/ui";
+import { ReaderTools } from "../reader/ReaderPane";
 import { SyllabusFrame } from "./syllabus-frame";
 import styles from "./syllabus.module.scss";
 
@@ -31,8 +32,8 @@ export function Syllabus({
   embedded = false,
 }: {
   url?: string | null;
-  /** In a column whose own title names the syllabus: no heading here, and the
-   * school's page fills the column's height. */
+  /** In a reader's pane, whose title names the syllabus and whose bar takes
+   * the switch: no heading here, and the school's page fills the height. */
   embedded?: boolean;
 }) {
   // Kept from course to course: who reads the school's page reads it for all.
@@ -49,6 +50,18 @@ export function Syllabus({
   if (pending && value === undefined) return <Skeleton count={4} />;
   if (!url || !value || value.kind === "schoolPage")
     return <SyllabusFrame url={url} fill={embedded} />;
+  const choice = (
+    <SegmentedControl
+      size="xs"
+      aria-label={t("syllabus.view")}
+      value={view}
+      onChange={(next) => setView(next === "school" ? "school" : "app")}
+      data={[
+        { value: "app", label: t("syllabus.view.app") },
+        { value: "school", label: t("syllabus.view.school") },
+      ]}
+    />
+  );
   return (
     <Stack
       component="section"
@@ -58,28 +71,21 @@ export function Syllabus({
       data-syllabus
       aria-label={t("common.syllabus")}
     >
-      <Group
-        component="header"
-        justify={embedded ? "flex-end" : "space-between"}
-        gap="space4"
-        maw={720}
-      >
-        {!embedded && (
+      {embedded ? (
+        <ReaderTools>{choice}</ReaderTools>
+      ) : (
+        <Group
+          component="header"
+          justify="space-between"
+          gap="space4"
+          maw={720}
+        >
           <Title order={3} size="h2">
             {t("common.syllabus")}
           </Title>
-        )}
-        <SegmentedControl
-          size="xs"
-          aria-label={t("syllabus.view")}
-          value={view}
-          onChange={(next) => setView(next === "school" ? "school" : "app")}
-          data={[
-            { value: "app", label: t("syllabus.view.app") },
-            { value: "school", label: t("syllabus.view.school") },
-          ]}
-        />
-      </Group>
+          {choice}
+        </Group>
+      )}
       {view === "school" ? (
         <SyllabusFrame url={url} fill={embedded} />
       ) : value.kind === "structured" ? (

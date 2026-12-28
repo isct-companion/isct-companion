@@ -231,6 +231,7 @@
   "courses.onTimetable": "已在课表中",
   "courses.open": "打开",
   "courses.openInLectures": "在课堂中打开",
+  "courses.openInPastExams": "在过去问中打开",
   "courses.openLms": "在网页中打开 LMS",
   "courses.openWebRegistrationWithThis": "打开教务 Web 选课申报页，并列出本学季的课程",
   "courses.other": "其他",

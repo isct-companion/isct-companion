@@ -79,8 +79,14 @@ export function LmsAssignmentCard({
       className={clsx(styles.lmsAssignmentCard, state && styles[state])}
       data-assignment={a.id}
     >
-      <Group component="header" gap="space5" align="flex-start" wrap="nowrap">
-        <Box flex={1} miw={0}>
+      {/* The chip goes below the title before it squeezes it to a sliver. */}
+      <Group
+        component="header"
+        gap="space2"
+        justify="space-between"
+        align="flex-start"
+      >
+        <Box flex="1 1 220px" miw={0}>
           <Title order={4} size="h3">
             {hasBody && !query.trim() ? (
               <UnstyledButton

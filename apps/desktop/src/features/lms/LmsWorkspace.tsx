@@ -3,6 +3,8 @@ import styles from "./lms.module.scss";
 import { downloadLimit } from "../../lib/course-file-policy";
 import { formatJst } from "../../lib/civil-date";
 import { ExamCards } from "../exams/ExamCards";
+import { PlaceButton } from "../courses/PlaceButton";
+import { CalendarDays, Files } from "lucide-react";
 import { useResizeObserver } from "usehooks-ts";
 import type { CourseEntry } from "./course-entry";
 import { LmsHeader } from "./LmsHeader";
@@ -53,7 +55,7 @@ const FilePopover = lazy(() =>
 
 /** Names a part of the outline that is no section of the course. */
 const OutlineTitle = ({ children }: { children: string }) => (
-  <Title order={2} size="h4" c="muted" mt="space8" mb="space4">
+  <Title order={2} size="h4" c="muted" mt="space6" mb="space3" px="space4">
     {children}
   </Title>
 );
@@ -359,9 +361,6 @@ export function LmsWorkspaceBody({
             syllabus={syllabus}
             opened={opened}
             reader={reader}
-            aligning={aligning}
-            alignDates={edits && (() => setAligning(true))}
-            openPastExams={openPastExams}
             restoreTimetable={restoreTimetable}
             lmsCourseId={lmsCourseId}
             refresh={refresh}
@@ -384,7 +383,13 @@ export function LmsWorkspaceBody({
               />
             )}
             <div className={styles.lmsOutlineMain}>
-              <Group gap="space4" wrap="nowrap" px="space6" py="space5">
+              <Group
+                className={styles.lmsCourseBar}
+                gap="space2"
+                wrap="nowrap"
+                px="space6"
+                py="space5"
+              >
                 <SearchInput
                   flex={1}
                   aria-label={t("lms.searchCourseContent")}
@@ -407,6 +412,23 @@ export function LmsWorkspaceBody({
                       ? t("lms.expandAll")
                       : t("lms.collapseAll")}
                   </Button>
+                )}
+                {edits && (
+                  <PlaceButton
+                    icon={CalendarDays}
+                    label={t("lessonDates.title")}
+                    pressed={aligning}
+                    open={() => setAligning(true)}
+                  />
+                )}
+                {openPastExams && (
+                  <PlaceButton
+                    icon={Files}
+                    label={t("examShare.title")}
+                    title={t("courses.openInPastExams")}
+                    leaves
+                    open={openPastExams}
+                  />
                 )}
               </Group>
               {/* Sections without a number (一般, 連絡先 …) and the

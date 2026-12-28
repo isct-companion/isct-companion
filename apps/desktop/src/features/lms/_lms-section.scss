@@ -36,10 +36,15 @@
   animation: lmsFadeIn var(--motion-duration-slow)
     var(--motion-easing-emphasized);
   > .lmsRichContent {
-    margin-bottom: var(--space-6);
+    margin-bottom: var(--space-4);
     font-size: calc(var(--type-row-size) * var(--text));
-    line-height: 1.85;
+    line-height: 1.7;
   }
+}
+/* A file's tile, not its row's box, stands on the text's edge. */
+.lmsSectionBody > .lmsFileRow {
+  width: calc(100% + var(--space-6));
+  margin-inline-start: calc(-1 * var(--space-6));
 }
 /* Labels of nothing but pictures, side by side where there is room. */
 .lmsPictureRun {
@@ -47,7 +52,7 @@
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr));
   gap: var(--space-4);
   align-items: start;
-  padding: var(--space-8) 0;
+  padding: var(--space-5) 0;
   border-top: 1px solid var(--line);
   .lmsRichContent > * {
     margin: 0;
@@ -56,23 +61,29 @@
 /* The course is one continuous outline; each lesson starts a page, and a
    resting outline settles onto the nearest page edge (see gravityTarget). */
 .lmsLessonPage {
-  padding-bottom: var(--space-8);
-  padding-top: var(--space-11);
+  /* The number's column; the title and all under it share the next edge. */
+  --lesson-no: calc(var(--space-11) * var(--text));
+  padding-block: var(--space-5) var(--space-3);
   /* A page's heading folds nothing. */
-  .lmsSectionToggle:hover {
-    background: none;
+  .lmsSectionToggle {
+    padding-block: var(--space-2);
+    &:hover {
+      background: none;
+    }
+  }
+  .lmsSectionBody {
+    padding-inline-start: calc(var(--space-4) + var(--lesson-no));
   }
   .lmsSectionBody > .lmsRichContent:first-child {
     color: var(--muted);
     font-size: calc(var(--type-note-size) * var(--text));
-    line-height: 1.75;
+    line-height: 1.6;
   }
 }
-/* The open lesson: its number large, its plan as the title. */
+/* A lesson: its number in a column of its own, its plan as the title. */
 .lmsLessonHead {
   display: flex;
   align-items: baseline;
-  gap: var(--space-6);
   min-width: 0;
   > span:last-child {
     min-width: 0;
@@ -83,10 +94,8 @@
 }
 .lmsLessonNo {
   flex: 0 0 auto;
+  min-width: var(--lesson-no);
+  padding-inline-end: var(--space-3);
   color: var(--muted);
-  font-size: calc(var(--type-document-size) * var(--text));
-  font-weight: var(--type-document-weight);
-  line-height: 1;
-  letter-spacing: -0.04em;
   font-variant-numeric: tabular-nums;
 }

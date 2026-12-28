@@ -249,13 +249,15 @@ export function CoursePanel({
             icon={BookOpen}
             label={t("common.lectures")}
             title={t("courses.openInLectures")}
+            leaves
             open={openLecture}
           />
           {openPastExams && (
             <PlaceButton
               icon={Files}
               label={t("examShare.title")}
-              title={t("examShare.openCourse")}
+              title={t("courses.openInPastExams")}
+              leaves
               open={openPastExams}
             />
           )}
@@ -264,6 +266,7 @@ export function CoursePanel({
               icon={Globe}
               label="LMS"
               title={t("courses.openLms")}
+              leaves
               open={() => openWeb(detail.lmsUrl!)}
             />
           )}

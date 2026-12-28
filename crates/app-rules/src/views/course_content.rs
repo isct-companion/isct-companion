@@ -12,7 +12,7 @@ use crate::schedule::school_reads::SchoolReads;
 use crate::views::course_detail::{course_assignments, lms_record};
 use crate::views::lms_html::{
     lesson_summary, mark_schedule, pictures_only, preferred_language, project_html, schedule_dates,
-    LmsTextVariants,
+    unfilled_template, LmsTextVariants,
 };
 use crate::workspace::contracts::Course;
 use crate::workspace::dates::tokyo_date;
@@ -413,6 +413,7 @@ pub(crate) fn course_layout(
             .get("id")
             .and_then(|value| value.as_u64().or_else(|| value.as_str()?.parse().ok()));
         let html = text(section, "bodyHtml")
+            .filter(|html| !unfilled_template(html))
             .map(|html| project_html(html, false, language))
             .unwrap_or_default();
         lessons.push((

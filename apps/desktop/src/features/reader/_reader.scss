@@ -10,10 +10,6 @@
   animation: global(paneEnter) var(--motion-duration-slow)
     var(--motion-easing-emphasized);
 }
-/* A document without tools leaves no bar. */
-.readerTools:empty {
-  display: none;
-}
 .lmsViewerBody {
   display: flex;
   flex-direction: column;
