@@ -17,8 +17,8 @@
 <p class="meta">Pens are never shown here. A suspension ends by itself.</p>
 <div id="alarm"></div><div id="night"></div>
 <section><h2>Texts waiting <span id="n-texts"></span></h2><div id="texts"></div></section>
-<section><h2>Teachers the catalog does not know</h2><div id="teachers"></div></section>
-<section><h2>Reported or held back</h2><div id="reports"></div></section>
+<section><h2>Teachers the catalog does not know <span id="n-teachers"></span></h2><div id="teachers"></div></section>
+<section><h2>Reported or held back <span id="n-reports"></span></h2><div id="reports"></div></section>
 <section><h2>Tags from the model</h2>
   <button id="ai">Process new texts</button>
   <span id="ai-left" class="meta"></span>
@@ -50,14 +50,18 @@
 </template>
 <script>
 const $ = (id) => document.getElementById(id);
-const post = async (path, body) => {
+/** `refused` says what an unusable request means there. */
+const post = async (path, body, refused) => {
   const answer = await fetch(path, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
   });
   const result = await answer.json();
-  if (!answer.ok) alert(result.error === "changed" ? "It changed meanwhile. Read it again." : `${path}: ${result.error}`);
+  if (!answer.ok) {
+    const why = { "invalid-request": refused, changed: refused ?? "It changed meanwhile. Read it again." };
+    alert(why[result.error] ?? `${path}: ${result.error}`);
+  }
   if (result.suspendedUntil) alert(`The pen is already suspended until ${result.suspendedUntil}; that stays as it is.`);
   return result;
 };
@@ -144,7 +148,7 @@ async function load() {
   $("night").innerHTML = queue.brokenNight
     ? `<p class="alarm">The last night did not finish; what it left is done by the next one that does. ${escape(queue.brokenNight)}</p>`
     : "";
-  $("n-texts").textContent = `(${queue.texts.length})`;
+  for (const list of ["texts", "teachers", "reports"]) $(`n-${list}`).textContent = `(${queue[list].length})`;
   const beside = new Map(queue.texts.map((item) => [item, besideText(item)]));
   $("texts").replaceChildren(...queue.texts.map((item) => withTags(card(
     `<b>${name(item.subject)}</b> <span class="meta">strikes ${item.strikes} · ${escape(item.text.lang)}</span><blockquote>${escape(item.text.body)}</blockquote>`,
@@ -194,14 +198,16 @@ $("ai").onclick = async () => {
     before = answer.left;
     answer = await post("/api/ai", {});
   }
-  $("ai-left").textContent = answer.left === 0 ? "Done." : `${answer.left ?? "Some"} could not be read.`;
+  $("ai-left").textContent = answer.error ? "" : answer.left === 0 ? "Done." : `${answer.left} could not be read.`;
 };
 $("lift").onclick = async () => {
-  const { error } = await post("/api/lift", { code: $("code").value });
+  const { error } = await post("/api/lift", { code: $("code").value }, "This code names no suspension now in force.");
   $("lifted").textContent = error ? "" : "Lifted.";
 };
 async function find() {
-  const { texts } = await (await fetch(`/api/texts?subject=${encodeURIComponent($("subject").value)}`)).json();
+  const answer = await fetch(`/api/texts?subject=${encodeURIComponent($("subject").value)}`);
+  const { texts, error } = await answer.json();
+  if (!answer.ok || !texts.length) return $("found").replaceChildren(error ?? "No public text of this subject.");
   $("found").replaceChildren(...texts.map((item) => publicCard(
     `<span class="meta">${escape(item.id)} · ${escape(item.state)}</span><blockquote>${escape(item.body)}</blockquote>`,
     item,

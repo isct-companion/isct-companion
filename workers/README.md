@@ -11,8 +11,7 @@ Two Cloudflare Workers back the app's optional course reviews:
 - `reviews/`: stores reviews under pens, publishes the daily tag file, serves
   that file and comments with a daily pass, runs the nightly import, the
   moderation page and the model that suggests tags. While the night moves
-  what waited into the database, writes answer 503 and the app sends them
-  again later.
+  what waited into the database, writes answer 503 and the person tries again.
 
 The two share no database and no identifier. Logs, traces and Logpush are off
 in both `wrangler.jsonc` files; keep them off. A log line with a time would let
