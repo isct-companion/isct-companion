@@ -85,6 +85,7 @@ function searchPanel(view: EditorView): Panel {
   dom.className = styles.lmsCodeSearch!;
   dom.setAttribute("role", "search");
   const input = document.createElement("input");
+  input.className = styles.lmsCodeSearchInput!;
   input.setAttribute("main-field", "true");
   input.setAttribute("aria-label", t("lms.findInDocument"));
   input.placeholder = t("lms.findInDocument");
@@ -93,6 +94,7 @@ function searchPanel(view: EditorView): Panel {
   count.setAttribute("role", "status");
   const button = (label: string, icon: string, run: () => void) => {
     const element = document.createElement("button");
+    element.className = styles.lmsCodeSearchButton!;
     element.type = "button";
     element.title = label;
     element.setAttribute("aria-label", label);

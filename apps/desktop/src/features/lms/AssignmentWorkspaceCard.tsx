@@ -214,6 +214,7 @@ export function AssignmentWorkspaceFooter({
             />
             {workspace.zip && (
               <TextInput
+                w={200}
                 aria-label={t("lms.zipFileName")}
                 value={zipName}
                 spellCheck={false}
@@ -244,13 +245,21 @@ export function AssignmentWorkspaceFooter({
       )}
       <footer>
         {submit && draft && (
-          <Button disabled={busy} onClick={() => void prepare()}>
-            {t("lms.prepareInLMS")} <LmsIcon name="external" size={13} />
+          <Button
+            rightSection={<LmsIcon name="external" size={13} />}
+            disabled={busy}
+            onClick={() => void prepare()}
+          >
+            {t("lms.prepareInLMS")}
           </Button>
         )}
         {submit && (
-          <Button variant="subtle" onClick={() => submit()}>
-            {t("lms.viewInLMS")} <LmsIcon name="external" size={13} />
+          <Button
+            variant="subtle"
+            rightSection={<LmsIcon name="external" size={13} />}
+            onClick={() => submit()}
+          >
+            {t("lms.viewInLMS")}
           </Button>
         )}
         {view && !workspace && (

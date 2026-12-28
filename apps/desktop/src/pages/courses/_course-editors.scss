@@ -6,7 +6,7 @@
   max-width: none;
   margin: 0;
   width: 100%;
-  padding: 0 18px var(--space-8);
+  padding: 0 var(--space-card) var(--space-8);
   &.narrow {
     max-width: none;
   }
@@ -56,7 +56,7 @@
   gap: var(--space-6);
   div {
     display: grid;
-    gap: 3px;
+    gap: var(--space-1);
   }
   b {
     font-size: calc(var(--type-note-size) * var(--text));
@@ -77,38 +77,13 @@
 }
 .field {
   display: grid;
-  gap: 5px;
+  gap: var(--space-2);
   min-width: 0;
   > span {
     font-size: calc(var(--type-block-size) * var(--text));
     font-weight: 600;
     color: var(--muted);
     letter-spacing: 0.02em;
-  }
-}
-.swatches {
-  display: flex;
-  gap: var(--space-3);
-  align-items: center;
-  flex-wrap: wrap;
-  button {
-    width: 22px;
-    height: 22px;
-    border-radius: 50%;
-    border: 2px solid transparent;
-    padding: 0;
-    &.on {
-      border-color: var(--ink);
-      box-shadow: inset 0 0 0 2px var(--surface);
-    }
-  }
-  input[type="color"] {
-    width: 26px;
-    height: 26px;
-    padding: 0;
-    border-radius: 50%;
-    border: 1px dashed var(--line-strong);
-    background: none;
   }
 }
 .meetingRows {

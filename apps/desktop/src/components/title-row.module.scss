@@ -40,7 +40,7 @@
   flex: 0 0 auto;
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: var(--space-1);
   margin-inline-end: var(--space-2);
 }
 /* On macOS the first title row starts right after the traffic lights. */

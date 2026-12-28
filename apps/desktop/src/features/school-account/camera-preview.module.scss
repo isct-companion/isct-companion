@@ -1,5 +1,6 @@
 .cameraPreview {
   position: relative;
+  /* stylelint-disable-next-line color-no-hex -- the dark a camera starts from, in either theme */
   background: #101715;
   border-radius: var(--radius-surface);
   overflow: hidden;

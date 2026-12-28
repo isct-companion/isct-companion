@@ -43,6 +43,7 @@ export function LessonRail({
           <ContextMenu actions={actions(l)}>
             <UnstyledButton
               className={clsx(
+                styles.lmsLessonStop,
                 atIndex >= 0 && index <= atIndex && styles.held,
                 l.id === current && styles.current,
                 due(l) && styles.due,

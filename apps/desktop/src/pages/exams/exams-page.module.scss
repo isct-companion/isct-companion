@@ -222,24 +222,6 @@ section + section > .examListHeading {
     color: var(--muted);
     font-variant-numeric: tabular-nums;
   }
-  button {
-    display: inline-grid;
-    place-items: center;
-    width: 20px;
-    height: 20px;
-    padding: 0;
-    border: 0;
-    border-radius: 999px;
-    background: none;
-    color: var(--muted);
-    &:hover:not(:disabled) {
-      background: var(--accent-soft);
-      color: var(--accent);
-    }
-    &:disabled {
-      opacity: 0.3;
-    }
-  }
 }
 /* The files are an ordered list: their order is the PDF's page order. */
 ol.examUploadFiles {
@@ -256,7 +238,7 @@ ol.examUploadFiles {
 .examUploadTeacher {
   margin-top: var(--space-3);
   flex-wrap: nowrap;
-  > :not(button) {
+  > :global(.mantine-InputWrapper-root) {
     flex: 1;
     min-width: 0;
   }

@@ -65,7 +65,7 @@
   padding: var(--space-1) var(--space-2) var(--space-1) var(--space-5);
   border-radius: var(--radius-control);
   font-size: calc(var(--type-note-size) * var(--text));
-  input {
+  .lmsCodeSearchInput {
     width: 160px;
     padding: var(--space-2) 0;
     border: 0;
@@ -82,7 +82,7 @@
     color: var(--muted);
     white-space: nowrap;
   }
-  button {
+  .lmsCodeSearchButton {
     display: inline-grid;
     place-items: center;
     width: 24px;

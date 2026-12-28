@@ -124,6 +124,7 @@ function NumberSetting({
   return (
     <span className={styles.numberSetting}>
       <TextInput
+        classNames={{ input: styles.numberInput }}
         type="number"
         min={min}
         max={max}

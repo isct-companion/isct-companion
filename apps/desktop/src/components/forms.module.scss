@@ -33,9 +33,9 @@
 }
 [data-density="compact"] .row {
   min-height: 44px;
-  padding-block: 5px;
+  padding-block: var(--space-2);
 }
-.row > button {
+.row > :global(.mantine-Button-root) {
   justify-self: end;
 }
 .settingsBack {

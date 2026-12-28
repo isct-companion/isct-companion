@@ -17,7 +17,11 @@
     right: 0;
     display: flex;
   }
-  button {
+  :is(
+    :global(.rdp-button_previous),
+    :global(.rdp-button_next),
+    :global(.rdp-day_button)
+  ) {
     display: grid;
     place-items: center;
     width: var(--cell);
@@ -63,7 +67,7 @@
   :global(.rdp-range_end) {
     border-radius: 0 var(--radius-control) var(--radius-control) 0;
   }
-  :global(.rdp-today) button {
+  :global(.rdp-today) :global(.rdp-day_button) {
     background: var(--accent);
     color: var(--accent-ink);
     font-weight: 600;

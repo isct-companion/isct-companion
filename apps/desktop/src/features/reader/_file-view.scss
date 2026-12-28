@@ -5,6 +5,7 @@
   max-height: calc(100dvh - 220px);
   object-fit: contain;
   border-radius: var(--radius-control);
+  /* stylelint-disable-next-line color-named -- a video's own surround, in either theme */
   background: black;
   box-shadow: var(--shadow);
 }

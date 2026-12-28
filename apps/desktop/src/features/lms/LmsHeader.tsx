@@ -145,6 +145,7 @@ export function LmsHeader({
               <Tooltip label={t("common.refreshNow")}>
                 <Button
                   variant="subtle"
+                  color="muted"
                   className={styles.lmsPullRefresh}
                   aria-label={t("common.refreshNow")}
                   disabled={progress != null || readingLms}

@@ -7,13 +7,14 @@
   right: 0;
   display: flex;
   height: var(--titlebar);
-  button {
+  .windowButton {
     width: var(--caption-button);
     height: 100%;
     display: grid;
     place-items: center;
     color: var(--ink);
-    font-family: "Segoe Fluent Icons", "Segoe MDL2 Assets";
+    font-family: "Segoe Fluent Icons", "Segoe MDL2 Assets", sans-serif;
+    /* stylelint-disable-next-line declaration-property-value-disallowed-list -- the size Windows draws these glyphs at, whatever the text size */
     font-size: 10px;
     transition: background-color var(--motion-duration-fast);
     &:hover {

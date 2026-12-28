@@ -22,23 +22,19 @@
   &.selectedYear {
     border-color: color-mix(in srgb, var(--accent) 25%, var(--line));
   }
-  button {
-    appearance: none;
-    border: 0;
-    background: transparent;
-    color: var(--muted);
-    font: inherit;
-    font-size: calc(var(--type-note-size) * var(--text));
-    font-weight: 500;
-    cursor: default;
-    white-space: nowrap;
-  }
+}
+.yearQuarterYear,
+.yearQuarterChoice {
+  color: var(--muted);
+  font-size: calc(var(--type-note-size) * var(--text));
+  font-weight: 500;
+  white-space: nowrap;
 }
 .yearQuarterYear {
   display: flex;
   align-items: center;
-  gap: 7px;
-  padding: var(--space-4) 13px;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-6);
 }
 .selectedYear .yearQuarterYear {
   color: var(--ink);
@@ -79,26 +75,26 @@
 .yearQuarterStep {
   display: flex;
   align-items: center;
-  button {
+  .yearQuarterChoice {
     display: flex;
     align-items: center;
-    gap: 5px;
-    padding: 5px var(--space-4);
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-4);
     border-radius: var(--radius-control);
   }
 }
-.yearQuarterStep button:hover,
+.yearQuarterChoice:hover,
 .yearQuarterYear:hover {
   color: var(--ink);
   background: var(--accent-soft);
 }
 .yearQuarterStep {
-  button.active {
+  .yearQuarterChoice.active {
     color: var(--accent);
     background: var(--accent-soft);
     font-weight: 600;
   }
-  button i {
+  i {
     width: 5px;
     height: 5px;
     border-radius: 50%;
@@ -124,7 +120,7 @@
   height: 30px;
   cursor: default;
 }
-.yearQuarterPicker button:focus-visible {
+.yearQuarterPicker :focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }

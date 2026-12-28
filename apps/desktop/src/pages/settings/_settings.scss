@@ -69,7 +69,7 @@
   color: var(--muted);
   font-size: calc(var(--type-note-size) * var(--text));
 }
-.numberSetting input {
+.numberInput {
   width: 72px;
   text-align: right;
   font-variant-numeric: tabular-nums;
@@ -171,8 +171,7 @@
     font: inherit;
     text-align: left;
   }
-  > button {
-    cursor: default;
+  > [aria-expanded] {
     &:hover {
       background: var(--surface-2);
     }
@@ -207,8 +206,7 @@
   font: inherit;
   text-align: left;
 }
-button.calendarDay {
-  cursor: default;
+.calendarDayButton {
   &:hover,
   &.open {
     background: var(--surface-2);
@@ -359,11 +357,9 @@ button.calendarDay {
   height: min(60vh, 620px);
   min-height: 280px;
   overflow: auto;
-  font:
-    calc(var(--type-note-size) * var(--text))/1.5 ui-monospace,
-    SFMono-Regular,
-    Consolas,
-    monospace;
+  font-family: var(--mantine-font-family-monospace);
+  font-size: calc(var(--type-note-size) * var(--text));
+  line-height: 1.5;
 }
 .diagnosticLogRow {
   padding: var(--space-3) var(--space-6);

@@ -466,7 +466,11 @@ export function AcademicCalendarSettings({
                   <div className={styles.calendarDay}>{content}</div>
                 ) : (
                   <UnstyledButton
-                    className={clsx(styles.calendarDay, open && styles.open)}
+                    className={clsx(
+                      styles.calendarDay,
+                      styles.calendarDayButton,
+                      open && styles.open,
+                    )}
                     aria-expanded={open}
                     onClick={() => (open ? setEditing(null) : beginEdit(day))}
                   >

@@ -53,7 +53,7 @@
     justify-content: space-between;
     align-items: center;
     min-height: 34px;
-    margin-bottom: 5px;
+    margin-bottom: var(--space-2);
     h2 {
       font-size: calc(var(--type-row-size) * var(--text));
       letter-spacing: -0.01em;
@@ -403,7 +403,7 @@
   /* The chevron's place is kept without one, or its coming and going would
    change whether the text fits. */
   > div {
-    padding-inline-end: calc(var(--space-5) + 14px + var(--space-4));
+    padding-inline-end: calc(var(--space-5) + var(--space-7) + var(--space-4));
   }
   > .noticeToggle {
     border-radius: var(--radius-control);
@@ -444,5 +444,5 @@
   display: grid;
   gap: var(--space-3);
   padding: 0 var(--space-5) var(--space-4)
-    calc(var(--space-5) + 18px + var(--space-4));
+    calc(var(--space-5) + var(--space-card) + var(--space-4));
 }

@@ -374,6 +374,7 @@ export function Web({
             <TextInput
               ref={addressInput}
               className={styles.webAddressInput}
+              classNames={{ input: styles.webAddressField }}
               variant="unstyled"
               aria-label={t("web.currentURL")}
               spellCheck={false}

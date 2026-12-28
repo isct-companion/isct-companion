@@ -22,34 +22,13 @@
   width: 100%;
   min-width: 0;
   height: 100%;
-  button {
-    cursor: default;
-    color: inherit;
-    font: inherit;
-    &:focus-visible {
-      outline: 2px solid var(--accent);
-      outline-offset: -2px;
-    }
+  /* Rows fill their scroller, which would clip a ring outside them. */
+  :focus-visible {
+    outline-offset: -2px;
   }
   svg {
     flex: 0 0 auto;
   }
-}
-.lmsOriginal,
-.lmsOutlineTools > button {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-3);
-  border: 0;
-  border-radius: var(--radius-control);
-  background: none;
-  color: var(--accent) !important;
-  white-space: nowrap;
-  font-size: calc(var(--type-note-size) * var(--text)) !important;
-  font-weight: 500;
-}
-.lmsOutlineTools > button:hover {
-  background: var(--accent-soft);
 }
 .lmsWorkspaceBody {
   display: grid;
@@ -73,10 +52,6 @@
   > div {
     flex: 1;
     min-width: 0;
-  }
-  > button {
-    padding: var(--space-3) var(--space-4);
-    flex-shrink: 0;
   }
 }
 .lmsOutlineScroll {

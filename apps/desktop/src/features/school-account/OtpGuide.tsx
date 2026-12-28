@@ -115,8 +115,11 @@ export function OtpGuideButton({ guide }: { guide: OtpGuideId }) {
                   total: String(steps.length),
                 })}
               </Text>
-              <Group gap="space-3" className={styles.otpGuideNav}>
+              {/* Next and Done keep one width, so the button does not slide
+                  under the pointer on the last step. */}
+              <Group gap="space-3">
                 <Button
+                  miw={72}
                   variant="light"
                   size="xs"
                   disabled={index === 0}
@@ -125,6 +128,7 @@ export function OtpGuideButton({ guide }: { guide: OtpGuideId }) {
                   {t("common.back")}
                 </Button>
                 <Button
+                  miw={72}
                   ref={next}
                   size="xs"
                   data-autofocus

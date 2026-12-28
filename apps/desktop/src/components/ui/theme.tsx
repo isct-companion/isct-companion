@@ -131,6 +131,7 @@ export const theme = createTheme({
   white: "var(--surface)",
   black: "var(--ink)",
   fontFamily: "var(--font-sans)",
+  fontFamilyMonospace: 'ui-monospace, "SF Mono", Menlo, Consolas, monospace',
   fontSizes: {
     xs: type("block"),
     sm: type("note"),

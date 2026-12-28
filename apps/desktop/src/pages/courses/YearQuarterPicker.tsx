@@ -99,7 +99,10 @@ export function YearQuarterPicker({
                         role="tab"
                         aria-label={term.replace("-", " ")}
                         aria-selected={term === selected}
-                        className={clsx(term === selected && styles.active)}
+                        className={clsx(
+                          styles.yearQuarterChoice,
+                          term === selected && styles.active,
+                        )}
                         onClick={() => onSelect(term)}
                       >
                         {term.split("-")[1]}

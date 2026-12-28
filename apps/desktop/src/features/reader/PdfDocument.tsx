@@ -550,6 +550,7 @@ export function PdfDocument({
           >
             <Group variant="tools" className={styles.lmsPdfPagination}>
               <NumberInput
+                classNames={{ input: styles.lmsPdfPageInput }}
                 variant="unstyled"
                 hideControls
                 aria-label={t("lms.page")}
@@ -574,7 +575,7 @@ export function PdfDocument({
                 <Minus aria-hidden />
               </IconButton>
               <Select
-                className={styles.lmsPdfZoomSelect}
+                w={104}
                 variant="unstyled"
                 aria-label={t("lms.zoom")}
                 value={String(zoom)}
@@ -621,6 +622,7 @@ export function PdfDocument({
           }}
         >
           <TextInput
+            className={styles.lmsPdfSearchInput}
             variant="unstyled"
             autoFocus
             onKeyDown={(event) => {

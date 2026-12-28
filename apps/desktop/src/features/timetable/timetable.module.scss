@@ -137,7 +137,7 @@
     var(--surface)
   );
   color: color-mix(in srgb, var(--course) var(--course-tint-ink), var(--ink));
-  padding: var(--space-3) 7px;
+  padding: var(--space-3);
   text-align: left;
   display: flex;
   flex-direction: column;
@@ -241,7 +241,7 @@
   .ttExamTag {
     display: inline-block;
     margin-right: var(--space-2);
-    padding: 0 5px;
+    padding: 0 var(--space-2);
     border-radius: var(--radius-chip);
     background: var(--course);
     color: var(--course-on-solid);
@@ -344,7 +344,7 @@
     flex-wrap: wrap;
     align-content: center;
     gap: 1px var(--space-3);
-    padding: 5px;
+    padding: var(--space-2);
   }
 }
 .ttCalendarNotice {
@@ -385,6 +385,6 @@
 .ttFoot {
   display: grid;
   align-content: start;
-  gap: 2px;
+  gap: var(--space-1);
   overflow-y: auto;
 }

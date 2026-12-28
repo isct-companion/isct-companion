@@ -1,3 +1,4 @@
+/* stylelint-disable color-no-hex, function-disallowed-list, declaration-property-value-disallowed-list -- the icon's own colours, and the opening's size and pace */
 /* The About page, on purpose not like the rest of the app (slotledger
    approach/desktop-about-page): the first screen of isctcomp.app
    brought home. The name and what you act on sit left, in one column; the
@@ -71,7 +72,7 @@
 .aboutTagline {
   margin: clamp(var(--space-4), 2cqh, var(--space-8)) 0 0;
   color: var(--muted);
-  font-size: calc(16px * var(--text));
+  font-size: calc(var(--type-heading-size) * var(--text));
   line-height: 1.5;
 }
 .aboutUnofficial {
@@ -93,7 +94,7 @@
   gap: var(--space-7);
   /* In the line's (larger) font, so it always holds the status at its tallest. */
   min-height: 4.2em;
-  > button {
+  > :global(.mantine-Button-root) {
     flex: none;
   }
 }

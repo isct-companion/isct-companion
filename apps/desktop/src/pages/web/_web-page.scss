@@ -28,7 +28,7 @@
     height: 100%;
     border: 0;
     display: block;
-    /* A school page assumes the web's white canvas, in either theme. */
+    /* stylelint-disable-next-line color-no-hex -- a school page assumes a white canvas, in either theme */
     background: #fff;
   }
 }
@@ -41,7 +41,7 @@
   text-align: center;
   padding: var(--space-10);
   b {
-    font-size: calc(15px * var(--text));
+    font-size: calc(var(--type-heading-size) * var(--text));
   }
   p {
     color: var(--muted);
@@ -85,17 +85,8 @@
   min-width: 0;
   width: 100%;
 }
-.webToolbar input {
-  width: 100%;
-  min-width: 0;
-  height: 28px;
-  padding: 0;
-  border: 0;
-  outline: 0;
-  background: transparent;
-  color: var(--ink);
+.webAddressField {
   text-align: center;
-  font-size: calc(var(--type-note-size) * var(--text));
   &:focus {
     text-align: start;
   }

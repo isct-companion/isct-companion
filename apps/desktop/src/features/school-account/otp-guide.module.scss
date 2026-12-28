@@ -1,3 +1,4 @@
+/* stylelint-disable color-no-hex, function-disallowed-list, declaration-property-value-disallowed-list -- the marks drawn over the phone screenshots belong to the pictures, not the theme */
 @media (prefers-reduced-motion: reduce) {
   .otpGuideTap::after,
   .otpGuideShot > img.otpGuideThumb,
@@ -32,11 +33,6 @@
   > :not([data-current]) {
     visibility: hidden;
   }
-}
-/* Next and Done keep one width, so the button does not slide under the
-   pointer on the last step. */
-.otpGuideNav > button {
-  min-width: 72px;
 }
 /* A ring that keeps pulsing out of a dot, like a touch indicator in a screen
    recording. White edges keep it visible on light and dark screenshots. */

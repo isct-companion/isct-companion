@@ -35,12 +35,6 @@
   align-items: center;
   gap: var(--space-4);
 }
-.lmsWorkspaceSubmit input {
-  width: 200px;
-  height: 28px;
-  min-height: 28px;
-  font-size: calc(var(--type-note-size) * var(--text));
-}
 .lmsWorkspaceError {
   margin: var(--space-3) 0 0;
   color: var(--danger);

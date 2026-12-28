@@ -16,7 +16,7 @@
     min-height: 360px;
     border: 1px solid var(--line);
     border-radius: var(--radius-control);
-    /* The school's page assumes the web's white canvas, in either theme. */
+    /* stylelint-disable-next-line color-no-hex -- a school page assumes a white canvas, in either theme */
     background: #fff;
   }
 }

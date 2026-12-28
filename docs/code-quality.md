@@ -51,6 +51,11 @@ never the generated outputs.
   partials. Only `src/styles.scss` is global. Another area reaches an element
   through a prop or a `data-` attribute, never through its class, and two
   modules never rely on which of them loads last.
+- `yarn lint` checks both halves with Stylelint
+  (`apps/desktop/stylelint.config.js`): raw colours, radii, type sizes, spacing
+  and durations, and rules that find a control by its tag instead of a class
+  or the theme. A value with no role stays only behind a `stylelint-disable`
+  that says why.
 
 ## 3. Where logic lives
 

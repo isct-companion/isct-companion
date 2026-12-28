@@ -208,6 +208,7 @@ export function MarkdownDocument({
             {tools.map(({ label, text, command }) => (
               <Tooltip key={label} label={t(label)}>
                 <UnstyledButton
+                  className={styles.lmsMarkdownTool}
                   aria-label={t(label)}
                   disabled={!toolsReady}
                   onMouseDown={(event) => event.preventDefault()}

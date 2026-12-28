@@ -33,7 +33,7 @@
   display: flex;
   padding-inline-end: var(--space-3);
   border-inline-end: 1px solid color-mix(in srgb, var(--ink) 14%, transparent);
-  > button {
+  > [data-place] {
     color: inherit;
   }
 }

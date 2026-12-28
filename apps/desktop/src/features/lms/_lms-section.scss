@@ -12,31 +12,29 @@
     margin: 0;
     font-size: calc(var(--type-heading-size) * var(--text));
     font-weight: var(--type-heading-weight);
-    button {
-      display: flex;
-      align-items: center;
-      gap: var(--space-4);
-      width: 100%;
-      padding: var(--space-5) var(--space-4);
-      border: 0;
-      border-radius: var(--radius-control);
-      background: none;
-      text-align: left;
-      transition: background-color var(--motion-duration-base);
-      &:hover {
-        background: var(--surface-2);
-      }
-      > span {
-        flex: 1;
-        min-width: 0;
-      }
-    }
     small {
       color: var(--muted);
       font-size: calc(var(--type-block-size) * var(--text));
       font-weight: 500;
       font-variant-numeric: tabular-nums;
     }
+  }
+}
+.lmsSectionToggle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  width: 100%;
+  padding: var(--space-5) var(--space-4);
+  border-radius: var(--radius-control);
+  font: inherit;
+  transition: background-color var(--motion-duration-base);
+  &:hover {
+    background: var(--surface-2);
+  }
+  > span {
+    flex: 1;
+    min-width: 0;
   }
 }
 .lmsSectionChevron {
@@ -159,11 +157,8 @@
   letter-spacing: -0.04em;
   font-variant-numeric: tabular-nums;
 }
-.lmsLessonPage .lmsSectionHeading h3 button {
-  cursor: default;
-  &:hover {
-    background: none;
-  }
+.lmsLessonPage .lmsSectionToggle:hover {
+  background: none;
 }
 .lmsLessonPage {
   .lmsSectionHeading .lmsSectionChevron,

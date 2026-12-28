@@ -1,15 +1,13 @@
-.siteEditor textarea {
+.siteEditorSource {
   width: 100%;
   background: var(--surface-2);
   color: var(--ink);
   border: 1px solid var(--line);
   border-radius: var(--radius-control);
   padding: var(--space-5);
-  font:
-    calc(12px * var(--text))/1.5 ui-monospace,
-    SFMono-Regular,
-    Menlo,
-    monospace;
+  font-family: var(--mantine-font-family-monospace);
+  font-size: calc(var(--type-note-size) * var(--text));
+  line-height: 1.5;
   resize: vertical;
   min-height: 240px;
 }

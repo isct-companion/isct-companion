@@ -58,11 +58,13 @@
     flex: none;
     padding: var(--space-8) var(--space-4);
   }
+  /* An icon scales with its font size. */
   .emptyIcon {
-    font-size: 28px;
+    --empty-icon: 28px;
+    font-size: var(--empty-icon);
     stroke-width: 1.75;
     .emptySmall & {
-      font-size: 18px;
+      --empty-icon: 18px;
     }
     > svg {
       stroke-width: inherit;

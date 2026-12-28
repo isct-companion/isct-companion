@@ -75,7 +75,11 @@ export function LmsAssignmentCard({
         <div className={styles.lmsAssignmentTitle}>
           <h4>
             {hasBody && !query.trim() ? (
-              <UnstyledButton aria-expanded={showBody} onClick={toggleDetails}>
+              <UnstyledButton
+                className={styles.lmsAssignmentToggle}
+                aria-expanded={showBody}
+                onClick={toggleDetails}
+              >
                 {a.title}
                 <LmsIcon
                   name="chevron"
@@ -157,10 +161,10 @@ export function LmsAssignmentCard({
           {a.sourceUrl && availability !== "unavailable" && (
             <Button
               variant={done ? "subtle" : "filled"}
+              rightSection={<LmsIcon name="external" size={13} />}
               onClick={() => submit()}
             >
-              {t(done ? "lms.viewInLMS" : "common.submitInLMS")}{" "}
-              <LmsIcon name="external" size={13} />
+              {t(done ? "lms.viewInLMS" : "common.submitInLMS")}
             </Button>
           )}
         </footer>

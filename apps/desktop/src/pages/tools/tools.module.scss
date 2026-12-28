@@ -142,16 +142,6 @@
     overflow-y: auto;
     list-style: none;
   }
-  li button {
-    display: inline-grid;
-    place-items: center;
-    margin-left: var(--space-1);
-    padding: 0;
-    border: 0;
-    background: none;
-    color: inherit;
-    cursor: pointer;
-  }
   form {
     display: flex;
     gap: var(--space-3);

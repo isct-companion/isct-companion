@@ -379,6 +379,7 @@ function MatrixEditor({
                 return (
                   <TextInput
                     key={column}
+                    classNames={{ input: styles.matrixCell }}
                     ref={(element) => {
                       inputs.current[index] = element;
                     }}

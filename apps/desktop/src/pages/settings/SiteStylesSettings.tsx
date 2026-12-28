@@ -178,6 +178,7 @@ function SiteStyleEditor({
         return (
           <Textarea
             key={part}
+            classNames={{ input: styles.siteEditorSource }}
             label={label}
             aria-label={`${name} ${label}`}
             spellCheck={false}

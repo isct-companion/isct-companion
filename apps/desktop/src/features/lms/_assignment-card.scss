@@ -41,19 +41,15 @@
     font-size: calc(var(--type-row-size) * var(--text));
     font-weight: 600;
     line-height: 1.45;
-    button {
-      display: inline-flex;
-      align-items: center;
-      gap: var(--space-3);
-      padding: 0;
-      border: 0;
-      background: none;
-      font: inherit;
-      text-align: left;
-      &:hover {
-        color: var(--accent);
-      }
-    }
+  }
+}
+.lmsAssignmentToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  font: inherit;
+  &:hover {
+    color: var(--accent);
   }
 }
 .lmsAssignmentChevron {
@@ -62,7 +58,7 @@
     var(--motion-easing-emphasized);
 }
 .lmsAssignmentTitle {
-  h4 button[aria-expanded="true"] .lmsAssignmentChevron {
+  [aria-expanded="true"] .lmsAssignmentChevron {
     transform: rotate(90deg);
   }
   time {
@@ -93,8 +89,4 @@
   align-items: center;
   gap: var(--space-8);
   margin-top: var(--space-4);
-}
-.lmsAssignmentCard > footer button:disabled {
-  opacity: 0.6;
-  cursor: default;
 }

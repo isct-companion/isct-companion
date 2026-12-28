@@ -1,3 +1,4 @@
+import clsx from "clsx";
 import { useEffect, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
@@ -33,6 +34,7 @@ function CaptionButtons() {
   return (
     <div className={styles.windowControls} data-window-controls>
       <UnstyledButton
+        className={styles.windowButton}
         tabIndex={-1}
         aria-label={t("app.minimizeWindow")}
         title={t("app.minimizeWindow")}
@@ -41,6 +43,7 @@ function CaptionButtons() {
         {glyph.minimize}
       </UnstyledButton>
       <UnstyledButton
+        className={styles.windowButton}
         tabIndex={-1}
         aria-label={t(resize)}
         title={t(resize)}
@@ -50,7 +53,7 @@ function CaptionButtons() {
       </UnstyledButton>
       <UnstyledButton
         tabIndex={-1}
-        className={styles.windowClose}
+        className={clsx(styles.windowButton, styles.windowClose)}
         aria-label={t("common.close")}
         title={t("common.close")}
         // Goes through CloseRequested, so the person's choice for closing

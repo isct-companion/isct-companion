@@ -208,6 +208,7 @@ export function LmsSection({
       <div className={styles.lmsSectionHeading}>
         <h3>
           <UnstyledButton
+            className={styles.lmsSectionToggle}
             aria-expanded={isOpen}
             aria-controls={`lms-panel-${section.id}`}
             onClick={() => (paged ? undefined : toggle())}
