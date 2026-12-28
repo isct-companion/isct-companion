@@ -73,18 +73,18 @@ internal fun IdentityPage() {
     fun perform(action: IdentityAction) {
         if (running != null) return
         error = null
-        signingIn = action is IdentityAction.Enrol || action is IdentityAction.Replace
+        signingIn = action == IdentityAction.ENROL || action == IdentityAction.REPLACE
         running = scope.launch {
             try {
                 when (val answer = model.identity(action)) {
                     is IdentityAnswer.Status -> {
                         status = answer.status
-                        if (action is IdentityAction.Enrol && answer.status == IdentityStatus.READY) offerPastExams()
+                        if (action == IdentityAction.ENROL && answer.status == IdentityStatus.READY) offerPastExams()
                     }
                     is IdentityAnswer.Deleted -> {
                         deleted = true
                         copyLeft = answer.copyLeft
-                        status = (model.identity(IdentityAction.Status) as? IdentityAnswer.Status)?.status
+                        status = (model.identity(IdentityAction.STATUS) as? IdentityAnswer.Status)?.status
                     }
                 }
             } catch (cancelled: CancellationException) {
@@ -92,7 +92,7 @@ internal fun IdentityPage() {
             } catch (failure: Exception) {
                 if (failure.sdkCode != ErrorCode.CANCELLED) error = AppModel.describe(failure)
                 // A refused sign-in may have changed what this device has.
-                runCatching { model.identity(IdentityAction.Status) }.onSuccess { status = (it as? IdentityAnswer.Status)?.status }
+                runCatching { model.identity(IdentityAction.STATUS) }.onSuccess { status = (it as? IdentityAnswer.Status)?.status }
             } finally {
                 signingIn = false
                 running = null
@@ -104,11 +104,11 @@ internal fun IdentityPage() {
     fun cancelSignIn() {
         scope.launch {
             running?.cancelAndJoin()
-            perform(IdentityAction.Status)
+            perform(IdentityAction.STATUS)
         }
     }
 
-    LaunchedEffect(Unit) { perform(IdentityAction.Status) }
+    LaunchedEffect(Unit) { perform(IdentityAction.STATUS) }
     val idle = running == null
 
     Page {
@@ -120,12 +120,12 @@ internal fun IdentityPage() {
             IdentityStatus.UNAVAILABLE -> Footer(t("identity.unavailable"))
             IdentityStatus.NONE -> {
                 Footer(t("identity.intro"))
-                SignIn(signingIn, idle, ::cancelSignIn) { perform(IdentityAction.Enrol) }
+                SignIn(signingIn, idle, ::cancelSignIn) { perform(IdentityAction.ENROL) }
                 Footer(t("identity.enrolNote"))
                 Card(Modifier.padding(top = Theme.space8)) {
                     ActionRow(t("identity.lost"), enabled = idle) {
                         model.notices.confirm(t("identity.lost"), t("identity.lost"), t("identity.lostNote"), destructive = true) {
-                            perform(IdentityAction.Replace)
+                            perform(IdentityAction.REPLACE)
                         }
                     }
                 }
@@ -133,7 +133,7 @@ internal fun IdentityPage() {
             }
             IdentityStatus.ENROLLING -> {
                 Footer(t("identity.enrolling"))
-                SignIn(signingIn, idle, ::cancelSignIn) { perform(IdentityAction.Enrol) }
+                SignIn(signingIn, idle, ::cancelSignIn) { perform(IdentityAction.ENROL) }
             }
             IdentityStatus.READY -> {
                 Footer(t("identity.ready"), Theme.colors.ok)
@@ -147,7 +147,7 @@ internal fun IdentityPage() {
                             t("identity.delete"),
                             {
                                 model.notices.confirm(t("identity.delete"), t("common.delete"), t("identity.deleteNote"), destructive = true) {
-                                    perform(IdentityAction.Delete)
+                                    perform(IdentityAction.DELETE)
                                 }
                             },
                             level = ButtonLevel.Secondary, danger = true, enabled = idle,

@@ -17,7 +17,7 @@ internal suspend fun AppModel.identity(action: IdentityAction): IdentityAnswer {
         throw cancelled
     } finally {
         // A sign-in's browser is over, whichever way it ended.
-        if (action is IdentityAction.Enrol || action is IdentityAction.Replace) SignInService.stop(context)
+        if (action == IdentityAction.ENROL || action == IdentityAction.REPLACE) SignInService.stop(context)
     }
 }
 
