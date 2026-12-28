@@ -11,56 +11,28 @@ import { walk } from "./functions.mjs";
 // and shells, and files that change together. They point at places to read;
 // whether two pieces are one concept is decided by reading them (§4).
 
-// The desktop source is organised in layers. An import against this order,
-// or between two siblings of one layer, is a lead. Each rule says why.
+// Which layer may import which is ESLint's to check
+// (apps/desktop/eslint.config.js). Two siblings of one layer are read here:
+// an import between them is a lead. Each rule says why.
 const desktop = "apps/desktop/src/";
 export const isDesktopModule = (file) =>
   file.startsWith(desktop) && /\.tsx?$/.test(file);
-const desktopRules = [
-  {
-    name: "shared UI imports a page",
-    from: /^components\//,
-    to: /^pages\//,
-    why: "components/ are shared by pages and must not depend on one",
-  },
-  {
-    name: "shared UI imports a feature",
-    from: /^components\//,
-    to: /^features\//,
-    why: "components/ sit below features; code a feature shares moves into components/ or lib/",
-  },
-  {
-    name: "module below the shell imports app/",
-    from: /^(?:components|features|lib|platform|store|storage)\//,
-    to: /^app\//,
-    why: "app/ is the shell that mounts everything; a service others need belongs in platform/ or lib/",
-  },
-  {
-    name: "library imports UI or app state",
-    from: /^lib\//,
-    to: /^(?:components|features|pages|app|store)\//,
-    why: "lib/ holds plain helpers that every layer may import",
-  },
-  {
-    name: "feature imports a page",
-    from: /^features\//,
-    to: /^pages\//,
-    why: "a feature is mounted by pages, not the other way round",
-  },
+const siblingRules = [
   {
     name: "page imports another page",
-    from: /^pages\/([^/]+)\//,
-    to: /^pages\/([^/]+)\//,
-    sibling: true,
+    layer: /^pages\/([^/]+)\//,
     why: "code two pages share moves to components/, features/ or lib/",
   },
   {
     name: "feature imports another feature's internals",
-    from: /^features\/([^/]+)\//,
-    // A feature may compose another through its public index.ts.
-    to: /^features\/([^/]+)\/(?!index\.tsx?$)/,
-    sibling: true,
-    why: "a feature is used only through its index.ts; shared code moves below features",
+    layer: /^features\/([^/]+)\//,
+    // A feature with an index names there what others may use; one without
+    // offers its files.
+    allows: (to, files) => {
+      const index = `${desktop}features/${to.split("/")[1]}/index.ts`;
+      return !files.has(index) || index === desktop + to;
+    },
+    why: "a feature that has an index.ts is used only through it",
   },
 ];
 
@@ -154,11 +126,11 @@ function desktopDependencies(imports, selected) {
     const from = file.slice(desktop.length);
     for (const target of targets) {
       const to = target.slice(desktop.length);
-      for (const rule of desktopRules) {
-        const source = rule.from.exec(from);
-        const destination = rule.to.exec(to);
-        if (!source || !destination) continue;
-        if (rule.sibling && source[1] === destination[1]) continue;
+      for (const rule of siblingRules) {
+        const source = rule.layer.exec(from);
+        const destination = rule.layer.exec(to);
+        if (!source || !destination || source[1] === destination[1]) continue;
+        if (rule.allows?.(to, files)) continue;
         violations.push({ rule: rule.name, why: rule.why, file, target });
       }
     }
