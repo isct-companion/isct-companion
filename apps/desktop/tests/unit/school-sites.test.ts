@@ -9,8 +9,11 @@ import type {
 import {
   defaultTabs,
   groupTab,
+  lastVisiblePlace,
   placeTab,
+  putUnderMore,
   readTabs,
+  showInRow,
   tabsThatFit,
   takeOut,
 } from "@app/pages/web/site-tabs";
@@ -49,6 +52,30 @@ describe("site tabs in the title row", () => {
     expect(fit(50, 2)).toEqual([2]);
   });
 
+  it("brings a tab back from More to where it shows, not to where it folds again", () => {
+    const sizes = { room: 290, tabs: [100, 80, 120], more: 60, gap: 2 };
+    // Beside the first two there is room for 44 px more, and none for 60.
+    expect(lastVisiblePlace(sizes, 44, [0], true)).toBe(2);
+    expect(lastVisiblePlace(sizes, 60, [0], true)).toBe(1);
+    // Without a More button to keep, the whole row may fit.
+    expect(lastVisiblePlace({ ...sizes, room: 348 }, 42, [0], false)).toBe(3);
+
+    const away = putUnderMore(
+      { row: ["kyomu", "library", "tsubame"], more: [] },
+      "library",
+    );
+    expect(away).toEqual({ row: ["kyomu", "tsubame"], more: ["library"] });
+    expect(showInRow(away, "library", 1)).toEqual({
+      row: ["kyomu", "library", "tsubame"],
+      more: [],
+    });
+    // One that only had no room moves within the row.
+    expect(showInRow(away, "tsubame", 0)).toEqual({
+      row: ["tsubame", "kyomu"],
+      more: ["library"],
+    });
+  });
+
   it("gives every site one place, whatever this device had saved", () => {
     const saved = JSON.stringify([
       "tsubame",
@@ -60,12 +87,18 @@ describe("site tabs in the title row", () => {
     const rest = defaultTabs.filter(
       (site) => site !== "tsubame" && site !== "tokyo-portal",
     );
-    expect(readTabs(saved)).toEqual([
-      "tsubame",
-      { id: "g", name: "Portals", sites: ["tokyo-portal"] },
-      ...rest,
-    ]);
-    expect(readTabs("not JSON")).toEqual(defaultTabs);
+    const portals = { id: "g", name: "Portals", sites: ["tokyo-portal"] };
+    // A list alone is a row from before More could be arranged.
+    expect(readTabs(saved)).toEqual({
+      row: ["tsubame", portals, ...rest],
+      more: [],
+    });
+    expect(
+      readTabs(
+        JSON.stringify({ row: ["tsubame"], more: [portals, "tsubame"] }),
+      ),
+    ).toEqual({ row: ["tsubame", ...rest], more: [portals] });
+    expect(readTabs("not JSON")).toEqual({ row: [...defaultTabs], more: [] });
   });
 
   it("moves a site beside a tab, into a group and out again", () => {

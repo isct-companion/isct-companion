@@ -1759,7 +1759,7 @@ hasExam: boolean, };
 
 export type ExamCourseList = { courses: Array<ExamCourse>, };
 
-export type LectureCourse = { id: string, title: string, code: string, color: string, };
+export type LectureCourse = { id: string, title: string, code: string, instructor: string, color: string, };
 
 export type LectureMeeting = { date: string, startTime: string, 
 /**

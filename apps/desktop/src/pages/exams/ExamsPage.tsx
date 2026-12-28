@@ -494,6 +494,7 @@ export function Exams({
             pane={place === "exams" && readerPane}
             active={active && place === "exams"}
             connected={connected}
+            locale={settings?.locale ?? "en"}
             term={term}
             entry={examEntry}
             course={examCourse}

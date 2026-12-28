@@ -29,19 +29,23 @@ import {
   type NativeMenuEntry,
 } from "../../platform/native-menu";
 import {
-  defaultTabs,
+  defaultLayout,
   groupTab,
   isDefaultLayout,
   isGroup,
+  lastVisiblePlace,
   placeTab,
+  putUnderMore,
   readTabs,
   renameGroup,
+  showInRow,
   tabKey,
   tabSites,
   tabsThatFit,
   takeOut,
   ungroup,
   type SiteTab,
+  type TabLayout,
   type TabPlacement,
   type TabRowSizes,
 } from "./site-tabs";
@@ -50,6 +54,8 @@ import clsx from "clsx";
 
 /** View state of this device, never synced, like the page's zoom. */
 const LAYOUT = "isct-companion-school-site-tabs";
+/** The More button among the places a tab can be dropped. */
+const MORE = "more";
 
 const showMenu = (entries: NativeMenuEntry[], below?: Element) =>
   void popupNativeMenu(entries, below).catch(notify.error);
@@ -60,8 +66,9 @@ type Drop = { target: string; placement: TabPlacement };
 /**
  * The school sites as tabs in the window's top row, arranged by the person
  * as a browser's bookmarks bar is: tabs drag into any order, a group drops
- * its sites down, and the right-click menu groups and names them. What a
- * narrow window has no room for goes under More, less the current site.
+ * its sites down, and the right-click menu groups and names them. More holds
+ * what they drop on it, and what a narrow window has no room for, less the
+ * current site.
  * Every menu is native, because the school page is a native view over any
  * HTML one. Mantine's OverflowList folds a plain list, not one that is also
  * dragged and keeps its current tab, so the row measures itself; a folded tab
@@ -74,24 +81,41 @@ export function SiteTabs({
   site: SchoolSite;
   choose: (site: SchoolSite) => void;
 }) {
-  const [tabs, setTabs] = useLocalStorage<SiteTab[]>(LAYOUT, [...defaultTabs], {
-    deserializer: readTabs,
-  });
+  const [layout, setLayout] = useLocalStorage<TabLayout>(
+    LAYOUT,
+    defaultLayout,
+    { deserializer: readTabs },
+  );
+  const { row: tabs, more } = layout;
+  const setTabs = (change: (now: SiteTab[]) => SiteTab[]) =>
+    setLayout((now) => ({ ...now, row: change(now.row) }));
   /** The group whose name is being typed. */
   const [naming, setNaming] = useState<string>();
+  /** The tab being dragged; More shows meanwhile, to drop it on. */
+  const [dragged, setDragged] = useState<string>();
   const [drop, setDrop] = useState<Drop>();
   const row = useRef<HTMLElement>(null);
-  const sizes = useRowSizes(row, tabs, naming);
+  const moreSlot = useRef<HTMLDivElement>(null);
+  const sizes = useRowSizes(row, layout, naming);
 
-  const isKept = (tab: SiteTab) =>
-    tabSites(tab).includes(site) || tabKey(tab) === naming;
+  const keptIn = (list: readonly SiteTab[]) =>
+    list.flatMap((tab, index) =>
+      tabSites(tab).includes(site) || [naming, dragged].includes(tabKey(tab))
+        ? [index]
+        : [],
+    );
+  const moreStays = more.length > 0 || Boolean(dragged);
   const shown = sizes
     ? tabsThatFit(
-        sizes,
-        tabs.flatMap((tab, index) => (isKept(tab) ? [index] : [])),
+        { ...sizes, tabs: sizes.tabs.slice(0, tabs.length) },
+        keptIn(tabs),
+        moreStays,
       )
     : tabs.map((_, index) => index);
-  const folded = tabs.filter((_, index) => !shown.includes(index));
+  const underMore = [
+    ...tabs.filter((_, index) => !shown.includes(index)),
+    ...more,
+  ];
 
   /** The innermost target under the pointer; past the last tab, its end. */
   const landing = useEffectEvent(
@@ -104,18 +128,26 @@ export function SiteTabs({
       const last = tabs[shown.at(-1) ?? -1];
       const target = over.data.tab ?? (last && tabKey(last));
       if (typeof target !== "string" || target === moved) return undefined;
+      if (target === MORE) return { target, placement: "combine" };
       const placement =
         extractInstruction(over.data)?.operation ?? "reorder-after";
       return { target, placement };
     },
   );
+  const land = useEffectEvent((moved: string, { target, placement }: Drop) => {
+    if (target === MORE) setLayout((now) => putUnderMore(now, moved));
+    else setTabs((now) => placeTab(now, moved, placement, target));
+  });
   useEffect(() => {
     const element = row.current;
-    if (!element) return;
+    const more = moreSlot.current;
+    if (!element || !more) return;
     return combine(
       dropTargetForElements({ element }),
+      dropTargetForElements({ element: more, getData: () => ({ tab: MORE }) }),
       monitorForElements({
         canMonitor: ({ source }) => element.contains(source.element),
+        onDragStart: ({ source }) => setDragged(String(source.data.tab)),
         onDrag: ({ source, location }) => {
           const next = landing(source.data.tab, location.current.dropTargets);
           setDrop((now) =>
@@ -125,15 +157,15 @@ export function SiteTabs({
           );
         },
         onDrop: ({ source, location }) => {
+          setDragged(undefined);
           setDrop(undefined);
           const moved = source.data.tab;
           const to = landing(moved, location.current.dropTargets);
-          if (to && typeof moved === "string")
-            setTabs((now) => placeTab(now, moved, to.placement, to.target));
+          if (to && typeof moved === "string") land(moved, to);
         },
       }),
     );
-  }, [setTabs]);
+  }, []);
 
   const siteEntry = (key: SchoolSite): NativeMenuEntry => ({
     kind: "action",
@@ -148,6 +180,17 @@ export function SiteTabs({
     setTabs((now) => groupTab(now, key, { id, name }));
     setNaming(id);
   };
+
+  const restoring = (): NativeMenuEntry[] =>
+    isDefaultLayout(layout)
+      ? []
+      : [
+          {
+            kind: "action",
+            text: t("web.tabs.restoreDefault"),
+            run: () => setLayout(defaultLayout()),
+          },
+        ];
 
   const arrange = (event: MouseEvent, tab: SiteTab) => {
     event.preventDefault();
@@ -208,11 +251,13 @@ export function SiteTabs({
           placeTab(now, key, "reorder-after", tabKey(after)),
         ),
       );
-    const restoring = isDefaultLayout(tabs)
-      ? []
-      : [action(t("web.tabs.restoreDefault"), () => [...defaultTabs])];
+    moving.push({
+      kind: "action",
+      text: t("web.tabs.moveToMore"),
+      run: () => setLayout((now) => putUnderMore(now, key)),
+    });
     showMenu(
-      [grouping, moving, restoring]
+      [grouping, moving, restoring()]
         .filter((section) => section.length > 0)
         .flatMap((section, at): NativeMenuEntry[] =>
           at > 0 ? [{ kind: "separator" }, ...section] : section,
@@ -220,15 +265,58 @@ export function SiteTabs({
     );
   };
 
-  const openMore = (event: MouseEvent<HTMLElement>) =>
+  /** To the last place in the row that is on screen, so it does not come back
+   * here at once. */
+  const bringBack = (tab: SiteTab) => {
+    const key = tabKey(tab);
+    const all = [...tabs, ...more];
+    const others = tabs.filter((entry) => tabKey(entry) !== key);
+    const widthOf = (entry: SiteTab) => sizes?.tabs[all.indexOf(entry)] ?? 0;
+    const at = sizes
+      ? lastVisiblePlace(
+          { ...sizes, tabs: others.map(widthOf) },
+          widthOf(tab),
+          keptIn(others),
+          more.some((entry) => tabKey(entry) !== key),
+        )
+      : others.length;
+    setLayout((now) => showInRow(now, key, at));
+  };
+  const nameOf = (tab: SiteTab) => (isGroup(tab) ? tab.name : t(siteName[tab]));
+  // Its native menu gives nothing to drag, so the way back is an entry in it.
+  const openMore = (event: MouseEvent<HTMLElement>) => {
+    event.preventDefault();
     showMenu(
-      folded.map((tab) =>
-        isGroup(tab)
-          ? { kind: "menu", text: tab.name, entries: tab.sites.map(siteEntry) }
-          : siteEntry(tab),
-      ),
+      [
+        ...underMore.map((tab): NativeMenuEntry =>
+          isGroup(tab)
+            ? {
+                kind: "menu",
+                text: tab.name,
+                entries: tab.sites.map(siteEntry),
+              }
+            : siteEntry(tab),
+        ),
+        { kind: "separator" },
+        {
+          kind: "menu",
+          text: t("web.tabs.showInRow"),
+          entries: underMore.map((tab) => ({
+            kind: "action",
+            text: nameOf(tab),
+            run: () => bringBack(tab),
+          })),
+        },
+        ...restoring(),
+      ],
       event.currentTarget,
     );
+  };
+  // Put away, the current site is named here, as an open group names it.
+  const currentPutAway = more.some((tab) => tabSites(tab).includes(site));
+  const moreLabel = currentPutAway
+    ? `${t("web.more")} · ${t(siteName[site])}`
+    : t("web.more");
 
   const content = (tab: SiteTab) => {
     if (!isGroup(tab)) {
@@ -291,7 +379,7 @@ export function SiteTabs({
       aria-label={t("web.schoolServices")}
       ref={row}
     >
-      {tabs.map((tab, index) => {
+      {[...tabs, ...more].map((tab, index) => {
         const key = tabKey(tab);
         return (
           <TabSlot
@@ -307,15 +395,23 @@ export function SiteTabs({
         );
       })}
       <div
+        ref={moreSlot}
         className={styles.webTabSlot}
-        data-folded={folded.length ? undefined : ""}
+        data-folded={underMore.length || dragged ? undefined : ""}
+        data-drop={drop?.target === MORE ? drop.placement : undefined}
       >
         <UnstyledButton
-          className={styles.webTab}
+          className={clsx(
+            styles.webTab,
+            currentPutAway && [styles.group, styles.active],
+          )}
+          aria-current={currentPutAway ? "page" : undefined}
           aria-haspopup="menu"
+          title={moreLabel}
           onClick={openMore}
+          onContextMenu={openMore}
         >
-          <span>{t("web.more")}</span>
+          <span>{moreLabel}</span>
           <ChevronDown aria-hidden="true" />
         </UnstyledButton>
       </div>
@@ -423,7 +519,7 @@ function GroupNameInput({
  * language changes. */
 function useRowSizes(
   row: React.RefObject<HTMLElement | null>,
-  tabs: readonly SiteTab[],
+  layout: TabLayout,
   naming: string | undefined,
 ) {
   const [sizes, setSizes] = useState<TabRowSizes>();
@@ -446,6 +542,6 @@ function useRowSizes(
     const observer = new ResizeObserver(measure);
     for (const target of [element, ...slots]) observer.observe(target);
     return () => observer.disconnect();
-  }, [row, tabs, naming]);
+  }, [row, layout, naming]);
   return sizes;
 }

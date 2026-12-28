@@ -20,7 +20,7 @@ import {
 import clsx from "clsx";
 import { ContextMenu, MoreToggle, Skeleton } from "../../components/ui";
 import { type Assignment, type Workspace } from "../../lib/model";
-import { formatJst, jstClock, tokyoDate } from "../../lib/civil-date";
+import { formatJst, jstClock, monthDay, tokyoDate } from "../../lib/civil-date";
 import { type TaskView } from "../../api/core-query";
 import { CourseMark } from "../../features/courses/CourseRow";
 import styles from "./today.module.scss";
@@ -147,11 +147,7 @@ export function TodayAssignments({
           {days.map(({ day, missed, items }) => (
             <div className={styles.workDay} key={`${day}:${items[0].id}`}>
               <div className={clsx(styles.workDate, missed && styles.missed)}>
-                <b>
-                  {day
-                    ? `${Number(day.slice(5, 7))}/${Number(day.slice(8))}`
-                    : "—"}
-                </b>
+                <b>{day ? monthDay(day) : "—"}</b>
                 {day && (
                   <small>
                     {formatJst(day, data.settings.locale, { weekday: "short" })}

@@ -261,11 +261,7 @@ function LectureDeskBody({
         >
           {/* Folded, the content's title row carries these buttons. */}
           {!collapsed && (
-            <TitleRow
-              nav
-              sidebar={sidebarToggle}
-              className={styles.lectureListHeader}
-            >
+            <TitleRow nav sidebar={sidebarToggle}>
               <h1>{t("common.lectures")}</h1>
             </TitleRow>
           )}
@@ -302,74 +298,76 @@ function LectureDeskBody({
             value={query}
             onChange={setQuery}
           />
-          {mode === "assignments" && (
-            <LectureAssignments
-              data={data}
-              taskView={taskView}
-              shownTerm={allAssignments ? undefined : shownTerm}
-              search={search}
-              needle={needle}
-              entry={entry}
-              choose={choose}
-              restoreAssignment={restoreAssignment}
-            />
-          )}
-          {mode === "lectures" && listLoading && <Skeleton count={5} />}
-          {mode === "lectures" &&
-            !listLoading &&
-            shown.map((lecture) => {
-              const meeting = schedule?.nextByCourse[lecture.id];
-              const workId = taskView?.nearestByCourse[lecture.id];
-              const due = workId ? taskView?.deadlines[workId] : undefined;
-              return (
-                <CourseRow
-                  key={lecture.id}
-                  kind="lecture"
-                  title={lecture.title}
-                  meta={[
-                    lecture.code,
-                    meeting && meetingLabel(meeting, today, tomorrow),
-                    meeting?.room,
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")}
-                  color={lecture.color}
-                  now={meeting?.inClass}
-                  selected={entry?.courseId === lecture.id}
-                  trailing={
-                    due &&
-                    workId && (
-                      <Tooltip
-                        label={
-                          data.assignments.find((item) => item.id === workId)
-                            ?.title ?? t("common.assignments")
-                        }
-                      >
-                        <UnstyledButton
-                          className={styles.lectureRowDue}
-                          data-course-due
-                          onClick={() => choose(lecture.id, workId)}
+          <Stack gap="space1" className={styles.lectureRows}>
+            {mode === "assignments" && (
+              <LectureAssignments
+                data={data}
+                taskView={taskView}
+                shownTerm={allAssignments ? undefined : shownTerm}
+                search={search}
+                needle={needle}
+                entry={entry}
+                choose={choose}
+                restoreAssignment={restoreAssignment}
+              />
+            )}
+            {mode === "lectures" && listLoading && <Skeleton count={5} />}
+            {mode === "lectures" &&
+              !listLoading &&
+              shown.map((lecture) => {
+                const meeting = schedule?.nextByCourse[lecture.id];
+                const workId = taskView?.nearestByCourse[lecture.id];
+                const due = workId ? taskView?.deadlines[workId] : undefined;
+                return (
+                  <CourseRow
+                    key={lecture.id}
+                    kind="lecture"
+                    title={lecture.title}
+                    meta={[
+                      lecture.code,
+                      meeting && meetingLabel(meeting, today, tomorrow),
+                      meeting?.room,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                    color={lecture.color}
+                    now={meeting?.inClass}
+                    selected={entry?.courseId === lecture.id}
+                    trailing={
+                      due &&
+                      workId && (
+                        <Tooltip
+                          label={
+                            data.assignments.find((item) => item.id === workId)
+                              ?.title ?? t("common.assignments")
+                          }
                         >
-                          <DueChip due={due} locale={data.settings.locale} />
-                        </UnstyledButton>
-                      </Tooltip>
-                    )
-                  }
-                  onOpen={() => choose(lecture.id)}
-                />
-              );
-            })}
-          {mode === "lectures" && !listLoading && !shown.length && (
-            <EmptyState
-              size="sm"
-              icon={<BookOpen />}
-              description={t(
-                courses.length
-                  ? "lectures.noMatchingLectures"
-                  : "lectures.noLecturesOnThisQuarters",
-              )}
-            />
-          )}
+                          <UnstyledButton
+                            className={styles.lectureRowDue}
+                            data-course-due
+                            onClick={() => choose(lecture.id, workId)}
+                          >
+                            <DueChip due={due} locale={data.settings.locale} />
+                          </UnstyledButton>
+                        </Tooltip>
+                      )
+                    }
+                    onOpen={() => choose(lecture.id)}
+                  />
+                );
+              })}
+            {mode === "lectures" && !listLoading && !shown.length && (
+              <EmptyState
+                size="sm"
+                icon={<BookOpen />}
+                description={t(
+                  courses.length
+                    ? "lectures.noMatchingLectures"
+                    : "lectures.noLecturesOnThisQuarters",
+                )}
+              />
+            )}
+          </Stack>
         </nav>
         <Stack gap={0} className={styles.lectureContent}>
           {!entry && <TitleRow>{contentStart}</TitleRow>}

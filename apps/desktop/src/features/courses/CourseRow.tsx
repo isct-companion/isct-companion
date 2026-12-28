@@ -26,7 +26,7 @@ export function CourseRow({
   now,
   tone,
   trailing,
-  below,
+  expanded,
   onOpen,
 }: {
   kind: "lecture" | "exam" | "assignment" | "hidden";
@@ -41,8 +41,8 @@ export function CourseRow({
   /** How the work stands; `closed` fades a row that no longer matters. */
   tone?: "done" | "missed" | "closed";
   trailing?: ReactNode;
-  /** A button of the row's own, on a line under its text. */
-  below?: ReactNode;
+  /** Opening it unfolds what stands under it; true while that shows. */
+  expanded?: boolean;
   onOpen?: () => void;
 }) {
   const text = {
@@ -63,6 +63,7 @@ export function CourseRow({
     <Group
       className={styles.courseRow}
       gap={0}
+      wrap="nowrap"
       data-course-row={kind}
       data-selected={selected || undefined}
       data-tone={tone}
@@ -74,6 +75,7 @@ export function CourseRow({
           type="button"
           className={styles.open}
           aria-current={selected ? "true" : undefined}
+          aria-expanded={expanded}
           onClick={onOpen}
           {...text}
         />
@@ -81,7 +83,6 @@ export function CourseRow({
         <NavLink component="div" className={styles.open} {...text} />
       )}
       {trailing && <div className={styles.trailing}>{trailing}</div>}
-      {below && <div className={styles.below}>{below}</div>}
     </Group>
   );
 }

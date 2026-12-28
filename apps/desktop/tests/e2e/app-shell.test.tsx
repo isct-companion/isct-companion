@@ -786,13 +786,25 @@ describe("store failures", () => {
     // The row still says where the person is.
     await required(tab(`Rare · ${tsubame}`), "the open group");
 
-    expect(
-      JSON.parse(localStorage.getItem("isct-companion-school-site-tabs")!),
-    ).toContainEqual({
+    // Put away by hand, the group is under More, which then names the site.
+    await arrange(`Rare · ${tsubame}`);
+    await pick(i18n.t("web.tabs.moveToMore"));
+    const more = `${i18n.t("web.more")} · ${tsubame}`;
+    await required(tab(more), "More holding the open group");
+    const saved = () =>
+      JSON.parse(localStorage.getItem("isct-companion-school-site-tabs")!);
+    const rare = {
       id: expect.any(String),
       name: "Rare",
       sites: ["library", "tsubame"],
-    });
+    };
+    expect(saved().more).toEqual([rare]);
+
+    await click(await required(tab(more), "More"));
+    await pick("Rare");
+    await required(tab(`Rare · ${tsubame}`), "the group back in the row");
+    expect(saved().more).toEqual([]);
+    expect(saved().row).toContainEqual(rare);
   });
 
   it("leaves the school page for the accounts once an OTP setup is saved, and not while it runs", async () => {

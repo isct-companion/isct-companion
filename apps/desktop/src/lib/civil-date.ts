@@ -57,6 +57,10 @@ export function shownDate(civil: string): string {
   return civil.replaceAll("-", "/");
 }
 
+/** The short form a date's own place gives the year for: `7/29`. */
+export const monthDay = (civil: string) =>
+  `${Number(civil.slice(5, 7))}/${Number(civil.slice(8, 10))}`;
+
 /** Minutes since midnight in Japan time. */
 export function jstMinutes(date: Date): number {
   const parts = new Intl.DateTimeFormat("en-GB", {

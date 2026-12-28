@@ -42,28 +42,8 @@
 .row:is(:hover, :focus-within, :has([aria-current])) .rowTool {
   opacity: 1;
 }
-/* Each subject is an expansion panel; its sittings sit inside, indented,
-   each a row with a file icon and a button per document. */
-.subject {
-  border: 0;
-}
-.subjectControl {
-  border-radius: var(--radius-control);
-  &:not(:disabled):hover,
-  &[aria-expanded="true"] {
-    background: var(--surface-2);
-  }
-}
-.subjectLabel {
-  padding-block: var(--space-4);
-}
-.subjectChevron {
-  margin-inline: var(--space-5) var(--space-4);
-  color: var(--muted);
-}
-.subjectPapers {
-  padding: 0 0 0 var(--space-7);
-}
+/* A course's sittings, indented under it, each a row with a file icon and a
+   button per document. */
 .sets {
   margin-block: var(--space-2);
   padding-inline-start: var(--space-2);

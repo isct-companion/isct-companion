@@ -26,7 +26,6 @@ import type {
   ExamAccount,
   ExamAction,
   ExamAnswer,
-  ExamCourseList,
   ExamDocument,
   ExamView,
 } from "@app/generated/persistence";
@@ -629,15 +628,6 @@ describe("exams", () => {
     source: schedule,
     edited: false,
   };
-  const examCourses: ExamCourseList = {
-    courses: ["later", "friday"].map((id) => ({
-      courseId: id,
-      title: `Course ${id}`,
-      instructor: "",
-      subjectCodes: [id.toUpperCase()],
-      hasExam: id === "later",
-    })),
-  };
   /** One sitting of the course's subject, whose question opens as a file no
    * viewer shows. */
   const paperOf = (code: string): ExamDocument => ({
@@ -672,6 +662,8 @@ describe("exams", () => {
           },
         };
       case "courseSubject": {
+        // The site knows no subject by this course's code.
+        if (action.courseId === "now") return { kind: "subjects", value: [] };
         const code = action.courseId.toUpperCase();
         const document = paperOf(code);
         return {
@@ -724,7 +716,6 @@ describe("exams", () => {
             exams: [exam],
             examGroups: { upcomingKeys: ["e1"], classKeys: [], endedKeys: [] },
           }),
-          examCourses,
           taskView: lectureTasks(),
         },
         handle: (command, args) =>
@@ -738,6 +729,30 @@ describe("exams", () => {
   };
   const page = (host: ParentNode) =>
     host.querySelector<HTMLElement>("[data-exams][data-active]")!;
+
+  const sections = (host: ParentNode) =>
+    [...page(host).querySelectorAll("[data-exam-row]")].map((row) =>
+      row.getAttribute("data-exam-row"),
+    );
+
+  it("lists every course of the quarter, those without past papers behind one line at the end", async () => {
+    const { host } = await mountExams("connected", paths.pastExams());
+    const fold = await required(
+      () =>
+        [...page(host).querySelectorAll<HTMLElement>("button")].find((button) =>
+          button.textContent?.startsWith("No past exams"),
+        ),
+      "the courses without past papers",
+    );
+    // The exam to come leads and says its day at the row's end.
+    expect(sections(host)).toEqual(["exam:e1", "course:friday"]);
+    expect(page(host).querySelector("[data-exam-date]")?.textContent).toContain(
+      "11/30",
+    );
+    expect(fold.textContent).toContain("1");
+    await click(fold);
+    expect(sections(host)).toEqual(["exam:e1", "course:friday", "course:now"]);
+  }, 20_000);
 
   it("lists an exam's past papers under it, reads one beside the list, and leads on to its course and back", async () => {
     const { host, core } = await mountExams(
@@ -755,11 +770,12 @@ describe("exams", () => {
       "Past exams",
     );
     // Its papers stand under it with their number, already open.
-    const toggle = await required(
-      () => page(host).querySelector<HTMLElement>("[data-papers-count]"),
-      "the number of past papers",
+    await until(() =>
+      expect(
+        page(host).querySelector('[data-exam-row="exam:e1"] [aria-expanded]')
+          ?.textContent,
+      ).toContain("Past exams 1"),
     );
-    expect(toggle.textContent).toBe("1");
     // A commit on this device asks the partner's site for nothing.
     const asked = () =>
       core
@@ -816,7 +832,7 @@ describe("exams", () => {
     const panel = await required(
       () =>
         page(host)?.querySelector<HTMLElement>(
-          '[data-subject]:has([aria-expanded="true"])',
+          '[data-exam-row="course:friday"]:has([aria-expanded="true"])',
         ),
       "the course's papers",
     );
@@ -839,7 +855,11 @@ describe("exams", () => {
     expect(
       page(host).querySelector("[data-course-row][data-selected]")?.textContent,
     ).toContain("Final of later");
-    expect(page(host).querySelector("[data-papers-toggle]")).toBeNull();
+    // The other courses stand there too, with nothing to unfold.
+    expect(sections(host)).toEqual(["exam:e1", "course:now", "course:friday"]);
+    expect(
+      page(host).querySelector("[data-exam-row] [aria-expanded]"),
+    ).toBeNull();
     expect(
       core
         .commands("exam_share")
