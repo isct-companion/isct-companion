@@ -23,7 +23,7 @@ export function AnnouncementIcon({
   severity: AnnouncementSeverity;
 }) {
   const { Icon } = severities[severity];
-  return <Icon size={18} strokeWidth={1.75} aria-hidden />;
+  return <Icon size={18} aria-hidden />;
 }
 
 /** The whole text and, below it, where to go. */

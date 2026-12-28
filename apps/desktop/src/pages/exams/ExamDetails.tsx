@@ -3,12 +3,11 @@ import { PlaceButton } from "../../features/courses/PlaceButton";
 import { examKindLabel } from "../../features/exams/ExamCards";
 import { ExamEditor } from "../../features/exams/ExamEditor";
 import { TitleRow } from "../../components/TitleRow";
-import { EmptyState } from "@mantine/core";
+import { EmptyState, Space } from "@mantine/core";
 import { t } from "../../i18n";
 import type { ExamView } from "../../generated/persistence";
 import clsx from "clsx";
 import styles from "./exams-page.module.scss";
-import titleRow from "../../components/title-row.module.scss";
 
 /** The chosen exam's schedule and course link, beside the list. It stays
  * mounted under an open paper, so an edit in progress survives reading one. */
@@ -46,7 +45,7 @@ export function ExamDetails({
               {exam.code} · {exam.term.replace("-", " ")} ·{" "}
               {examKindLabel(exam)}
             </small>
-            <span className={titleRow.titleRowSpacer} />
+            <Space flex={1} />
             {courseId && (
               <PlaceButton
                 icon={BookOpen}

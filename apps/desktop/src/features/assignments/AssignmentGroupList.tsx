@@ -1,11 +1,9 @@
 import { useState, type ReactNode } from "react";
 import { t } from "../../i18n";
 import { EmptyState } from "@mantine/core";
-import { FoldToggle, MoreToggle } from "../../components/ui";
+import { ListSection, MoreToggle } from "../../components/ui";
 import type { Assignment } from "../../lib/model";
 import type { AssignmentGroups } from "../../generated/persistence";
-import styles from "./assignment-groups.module.scss";
-import clsx from "clsx";
 
 /**
  * Core's assignment groups in their fixed order. Pages supply the row; older
@@ -81,13 +79,10 @@ export function AssignmentGroupList({
     extra?: ReactNode,
   ) =>
     shown.length > 0 && (
-      <div className={clsx(styles.dueGroup, styles[name])} key={name}>
-        <small>
-          {label} · {items.length}
-        </small>
+      <ListSection key={name} heading={`${label} · ${items.length}`}>
         {shown.map(row)}
         {extra}
-      </div>
+      </ListSection>
     );
   const moreToggle = (folded > 0 || allUpcoming) && (
     <MoreToggle
@@ -118,28 +113,26 @@ export function AssignmentGroupList({
       {group("undated", t("common.noDeadline"), undated)}
       {group("past", pastLabel, past)}
       {earlier.length > 0 && (
-        <div className={styles.dueGroup}>
-          <MoreToggle
-            open={showEarlier}
-            count={earlier.length}
-            label={t("assignments.showCountEarlier", {
-              count: earlier.length,
-            })}
-            onToggle={() => setShowEarlier((value) => !value)}
-          />
-          {showEarlier && earlier.map(row)}
-        </div>
+        <ListSection
+          heading={
+            showEarlier
+              ? t("common.showLess")
+              : t("assignments.showCountEarlier", { count: earlier.length })
+          }
+          open={showEarlier}
+          onToggle={() => setShowEarlier((value) => !value)}
+        >
+          {earlier.map(row)}
+        </ListSection>
       )}
       {hidden.length > 0 && hiddenRow && (
-        <div className={styles.dueGroup}>
-          <FoldToggle
-            open={showHidden}
-            onToggle={() => setShowHidden((value) => !value)}
-          >
-            {t("assignments.hiddenAssignments")} · {hidden.length}
-          </FoldToggle>
-          {showHidden && hidden.map(hiddenRow)}
-        </div>
+        <ListSection
+          heading={`${t("assignments.hiddenAssignments")} · ${hidden.length}`}
+          open={showHidden}
+          onToggle={() => setShowHidden((value) => !value)}
+        >
+          {hidden.map(hiddenRow)}
+        </ListSection>
       )}
     </>
   );

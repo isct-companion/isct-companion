@@ -68,7 +68,6 @@ export function YearQuarterPicker({
                 <ChevronRight
                   className={styles.yearQuarterChevron}
                   size={12}
-                  strokeWidth={1.75}
                   aria-hidden
                 />
               )}
@@ -131,7 +130,7 @@ export function YearQuarterPicker({
           label={t("courses.addQuarter")}
           onClick={onAdd}
         >
-          <Plus size={14} strokeWidth={1.75} aria-hidden />
+          <Plus size={14} aria-hidden />
         </IconButton>
       )}
     </Group>

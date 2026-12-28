@@ -2,6 +2,7 @@ import { t, type MessageKey } from "../i18n";
 import {
   Button,
   SegmentedControl,
+  Space,
   Switch,
   UnstyledButton,
 } from "@mantine/core";
@@ -11,7 +12,6 @@ import { createContext, useContext, useId } from "react";
 import { createPortal } from "react-dom";
 import styles from "./forms.module.scss";
 import clsx from "clsx";
-import titleRow from "./title-row.module.scss";
 
 /** Where the page on screen puts its title: its column's row at the top of
  * the window. */
@@ -46,13 +46,13 @@ export function SettingsHeader({
                 className={styles.settingsBack}
                 onClick={back.open}
               >
-                <ChevronLeft size={14} strokeWidth={1.75} aria-hidden />
+                <ChevronLeft size={14} aria-hidden />
                 {t(back.title)}
               </Button>
             )}
             <h2>{t(title)}</h2>
             {help && <InfoTip label={t(title)}>{t(help)}</InfoTip>}
-            <span className={titleRow.titleRowSpacer} />
+            <Space flex={1} />
             {actions}
           </>,
           host,
@@ -174,7 +174,7 @@ export function LinkRow({
         <b>{t(title)}</b>
         {hint && <small>{hint}</small>}
       </span>
-      <ChevronRight size={16} strokeWidth={1.75} aria-hidden />
+      <ChevronRight size={16} aria-hidden />
     </UnstyledButton>
   );
 }

@@ -1,4 +1,8 @@
 @layer ui {
+  /* What a school or the system says can carry an address with no break. */
+  .noticeText {
+    overflow-wrap: anywhere;
+  }
   /* What takes a blocked view's place (CoverPanel, slotledger hhdakh): a card
      centred where the view was, tinted by who acts. */
   .cover {

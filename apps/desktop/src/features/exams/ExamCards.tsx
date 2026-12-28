@@ -1,4 +1,4 @@
-import { Button, UnstyledButton, Stack } from "@mantine/core";
+import { Button, Stack, Text, UnstyledButton } from "@mantine/core";
 import { Modal } from "../../components/ui";
 import { useState } from "react";
 import type { ExamView } from "../../generated/persistence";
@@ -7,7 +7,6 @@ import { t } from "../../i18n";
 import { shownDate } from "../../lib/civil-date";
 import styles from "./exams.module.scss";
 import clsx from "clsx";
-import courseRows from "../courses/course-rows.module.scss";
 
 /** A class the exam timetable lists in the exam period is not an exam. */
 export const examKindLabel = (exam: Pick<ExamView, "kind">) =>
@@ -68,10 +67,10 @@ export function ExamCards({
                 ? ` · ${t("exam.status.cancelled")}`
                 : ""}
               {exam.conflict && (
-                <b className={courseRows.examConflictTag}>
+                <Text span inherit c="warn" fw={700}>
                   {" · "}
                   {examConflictLabel(exam)}
-                </b>
+                </Text>
               )}
             </span>
             <Button

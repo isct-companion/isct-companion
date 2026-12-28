@@ -154,7 +154,7 @@ export function WorkspaceSidebarToggle({
         });
       }}
     >
-      <PanelLeft size={18} strokeWidth={1.75} aria-hidden />
+      <PanelLeft size={18} aria-hidden />
     </IconButton>
   );
 }

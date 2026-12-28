@@ -214,7 +214,7 @@ describe("Today's assignments", () => {
     );
     await click(all);
     await until(() => expect(window.location.hash).toContain(paths.lectures()));
-    expect(mounted.host.querySelector(".lectureRow.hidden")).toBeNull();
+    expect(mounted.host.querySelector('[data-course-row="hidden"]')).toBeNull();
     const toggle = await required(
       () =>
         [
@@ -225,7 +225,10 @@ describe("Today's assignments", () => {
       "the hidden-assignment toggle",
     );
     await click(toggle);
-    const hidden = await find<HTMLElement>(mounted.host, ".lectureRow.hidden");
+    const hidden = await find<HTMLElement>(
+      mounted.host,
+      '[data-course-row="hidden"]',
+    );
     await click(hidden.querySelector("button"));
     await until(() =>
       expect(mounted.core.intents).toContainEqual({
@@ -281,7 +284,9 @@ function lectureWorkspace(): Workspace {
 }
 
 function lectureRows(host: HTMLElement): HTMLElement[] {
-  return [...host.querySelectorAll<HTMLElement>(".lectureList .lectureRow")];
+  return [
+    ...host.querySelectorAll<HTMLElement>(".lectureList [data-course-row]"),
+  ];
 }
 
 async function readyLectureRows(host: HTMLElement): Promise<HTMLElement[]> {
@@ -532,7 +537,9 @@ describe("the lecture desk", () => {
     expect(mounted.core.intents).toEqual([]);
     await click(await assignmentModeButton(mounted.host));
     const work = () =>
-      mounted.host.querySelectorAll(".lectureList button.lectureRow").length;
+      mounted.host.querySelectorAll(
+        '.lectureList [data-course-row="assignment"] button',
+      ).length;
     await until(() => expect(work()).toBeGreaterThan(0));
     const quarter = await find<HTMLInputElement>(
       mounted.host,
@@ -545,7 +552,7 @@ describe("the lecture desk", () => {
     await chooseOption(quarter, TERM);
     const report = await find<HTMLButtonElement>(
       mounted.host,
-      ".lectureList button.lectureRow",
+      '.lectureList [data-course-row="assignment"] button',
     );
     await click(report);
     await until(() =>
@@ -577,7 +584,7 @@ describe("the lecture desk", () => {
     await readyLectureRows(mounted.host);
     await click(
       await required(
-        () => mounted.host.querySelector<HTMLElement>(".lectureRowDue"),
+        () => mounted.host.querySelector<HTMLElement>("[data-course-due]"),
         "the work due on a lecture",
       ),
     );
@@ -586,7 +593,7 @@ describe("the lecture desk", () => {
     );
     expect(lectureRows(mounted.host)).toHaveLength(3);
     expect(
-      mounted.host.querySelector('.lectureRowMain[aria-current="true"]')
+      mounted.host.querySelector('[data-course-row] [aria-current="true"]')
         ?.textContent,
     ).toContain("Course later");
   }, 20_000);
@@ -811,7 +818,9 @@ describe("exams", () => {
     expect(panel.textContent).toContain("Course friday");
     await until(() => expect(panel.textContent).toContain("2025"));
     // No other exam poses as this course's.
-    expect(page(host).querySelector(".lectureRow.selected")).toBeNull();
+    expect(
+      page(host).querySelector("[data-course-row][data-selected]"),
+    ).toBeNull();
   }, 20_000);
 
   it("shows the exams without an account, with the way to connect below", async () => {
@@ -823,7 +832,7 @@ describe("exams", () => {
     );
     // The next exam shows by itself; nothing is asked of the service.
     expect(
-      page(host).querySelector(".lectureRow.selected")?.textContent,
+      page(host).querySelector("[data-course-row][data-selected]")?.textContent,
     ).toContain("Final of later");
     expect(page(host).querySelector(".examPapersToggle")).toBeNull();
     expect(

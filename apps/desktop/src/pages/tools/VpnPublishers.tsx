@@ -57,7 +57,7 @@ export function VpnPublishers({
           color="accent"
           aria-label={t("tools.campusWifi.vpnEditPublishers")}
         >
-          <Pencil aria-hidden size={13} strokeWidth={1.75} />
+          <Pencil aria-hidden size={13} />
         </ActionIcon>
       </Popover.Target>
       <Popover.Dropdown className={styles.vpnPublishers}>

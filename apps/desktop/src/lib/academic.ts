@@ -75,6 +75,6 @@ export function assignmentRowStatus(
         : "missed"
       : submitted
         ? "done"
-        : "";
-  return { submitted, tone };
+        : undefined;
+  return { submitted, tone } as const;
 }

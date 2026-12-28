@@ -433,11 +433,9 @@ ol.examUploadFiles {
 .examPapersToggle {
   position: relative;
   z-index: 1;
-  justify-self: start;
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
-  margin-top: var(--space-1);
   padding: 0;
   border: 0;
   background: none;

@@ -204,9 +204,7 @@ export function CalendarView({
                   <Button
                     variant="tool"
                     color="ink"
-                    leftSection={
-                      <CalendarDays size={14} strokeWidth={1.75} aria-hidden />
-                    }
+                    leftSection={<CalendarDays size={14} aria-hidden />}
                     aria-haspopup="dialog"
                     aria-expanded={picking}
                     onClick={() => setPicking(!picking)}

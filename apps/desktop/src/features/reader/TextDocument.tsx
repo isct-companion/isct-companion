@@ -256,7 +256,7 @@ export function TextDocument({ value, name }: { value: string; name: string }) {
             label={t("lms.findInDocument")}
             onClick={() => editor.current && openSearchPanel(editor.current)}
           >
-            <Search size={14} strokeWidth={1.75} aria-hidden />
+            <Search size={14} aria-hidden />
           </IconButton>
         )}
         <div ref={host} />

@@ -70,7 +70,7 @@ declare module "@mantine/core" {
 
 const RevealGlyph = ({ reveal }: { reveal: boolean }) => {
   const Glyph = reveal ? EyeOff : Eye;
-  return <Glyph size={16} strokeWidth={1.75} aria-hidden />;
+  return <Glyph size={16} aria-hidden />;
 };
 
 /** Overlays stand above the page and each other in this order. */
@@ -159,6 +159,18 @@ export const theme = createTheme({
     lg: "var(--radius-panel)",
     xl: "999px",
   },
+  /* A page or document, a pane, a section, a list's part. */
+  headings: {
+    fontWeight: "600",
+    sizes: {
+      h1: { fontSize: type("title"), fontWeight: "700", lineHeight: "1.35" },
+      h2: { fontSize: type("heading"), lineHeight: "1.35" },
+      h3: { fontSize: type("row"), lineHeight: "1.35" },
+      h4: { fontSize: type("note"), lineHeight: "1.35" },
+      h5: { fontSize: type("note"), lineHeight: "1.35" },
+      h6: { fontSize: type("note"), lineHeight: "1.35" },
+    },
+  },
   lineHeights: { xs: "1.55", sm: "1.55", md: "1.55", lg: "1.55", xl: "1.55" },
   defaultRadius: "sm",
   shadows: {
@@ -208,7 +220,7 @@ export const theme = createTheme({
       }),
     },
     CloseButton: {
-      defaultProps: { icon: <X size={16} strokeWidth={1.75} aria-hidden /> },
+      defaultProps: { icon: <X size={16} aria-hidden /> },
     },
     Loader: {
       // Whoever shows it says what is loading in words.
@@ -249,14 +261,14 @@ export const theme = createTheme({
       defaultProps: {
         allowDeselect: false,
         checkIconPosition: "right",
-        rightSection: <ChevronDown size={14} strokeWidth={1.75} aria-hidden />,
+        rightSection: <ChevronDown size={14} aria-hidden />,
         maxDropdownHeight: 320,
       },
     },
     MultiSelect: {
       defaultProps: {
         checkIconPosition: "right",
-        rightSection: <ChevronDown size={14} strokeWidth={1.75} aria-hidden />,
+        rightSection: <ChevronDown size={14} aria-hidden />,
       },
     },
     Combobox: {
@@ -356,9 +368,15 @@ export const theme = createTheme({
     },
     Pill: { defaultProps: { radius: "xs" } },
     Card: { defaultProps: { radius: "md", withBorder: true } },
+    /* A row of a list that opens something: a title, one muted line under it,
+       what marks it before and a tag after. */
     NavLink: {
-      defaultProps: { color: "ink", variant: "light" },
-      classNames: { root: styles.navLink, label: styles.navLinkLabel },
+      defaultProps: { color: "ink", variant: "light", noWrap: true },
+      classNames: {
+        root: styles.navLink,
+        label: styles.navLinkLabel,
+        section: styles.navLinkSection,
+      },
     },
     Progress: { defaultProps: { radius: "xl" } },
     Collapse: {
@@ -373,7 +391,25 @@ export const theme = createTheme({
       defaultProps: { gap: "space7" },
       classNames: { root: styles.group },
     },
-    Stack: { defaultProps: { gap: "space7" } },
+    Stack: {
+      defaultProps: { gap: "space7" },
+      classNames: { root: styles.stack },
+    },
+    Alert: {
+      defaultProps: { variant: "light" },
+      classNames: { root: styles.alert, icon: styles.alertIcon },
+    },
+    // Inside a sentence, in that sentence's own type.
+    Anchor: { defaultProps: { inherit: true } },
+    Table: { defaultProps: { fz: "sm", verticalSpacing: "space3" } },
+    DataList: { defaultProps: { gap: "space3" } },
+    Accordion: {
+      defaultProps: {
+        keepMounted: false,
+        transitionDuration: 0,
+        chevronPosition: "left",
+      },
+    },
   },
 });
 

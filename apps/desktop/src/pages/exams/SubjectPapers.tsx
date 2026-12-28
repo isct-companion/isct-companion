@@ -174,7 +174,7 @@ function SetRow({
   return (
     <li className={styles.examSet} aria-current={current || undefined}>
       <div className={styles.examSetMain}>
-        <FileText size={15} strokeWidth={1.75} aria-hidden />
+        <FileText size={15} aria-hidden />
         <span className={styles.examSetYear}>{set.academicYear ?? "—"}</span>
         <span className={styles.examSetText}>
           <strong>

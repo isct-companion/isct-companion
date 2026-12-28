@@ -129,7 +129,7 @@ export function TodayAgenda({
             {detail || (exam ? "" : "—")}
           </small>
         </span>
-        {!inert && <ChevronRight size={16} strokeWidth={1.75} aria-hidden />}
+        {!inert && <ChevronRight size={16} aria-hidden />}
       </UnstyledButton>
     );
   };

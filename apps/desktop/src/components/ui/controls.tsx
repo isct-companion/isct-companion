@@ -3,6 +3,7 @@ import {
   CloseButton,
   Collapse,
   Pill,
+  Text,
   TextInput,
   type PillProps,
   type TextInputProps,
@@ -10,7 +11,7 @@ import {
 import { useDisclosure } from "@mantine/hooks";
 import clsx from "clsx";
 import { ChevronDown, ChevronRight, Search } from "lucide-react";
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { t } from "../../i18n";
 import styles from "./controls.module.scss";
 
@@ -32,11 +33,46 @@ export function FoldToggle({
       variant="subtle"
       className={clsx(styles.fold, className)}
       aria-expanded={open}
-      leftSection={<Glyph size={14} strokeWidth={1.75} aria-hidden />}
+      leftSection={<Glyph size={14} aria-hidden />}
       onClick={onToggle}
     >
       {children}
     </Button>
+  );
+}
+/** A named part of a list; `onToggle` makes its name fold the rows. */
+export function ListSection({
+  heading,
+  open = true,
+  onToggle,
+  className,
+  children,
+  ...props
+}: Omit<ComponentProps<"section">, "onToggle"> & {
+  heading: ReactNode;
+  open?: boolean;
+  onToggle?: () => void;
+}) {
+  return (
+    <section {...props} className={clsx(styles.section, className)}>
+      {onToggle ? (
+        <FoldToggle open={open} onToggle={onToggle}>
+          {heading}
+        </FoldToggle>
+      ) : (
+        <Text
+          component="h3"
+          size="sm"
+          fw={600}
+          c="muted"
+          px="space6"
+          pb="space2"
+        >
+          {heading}
+        </Text>
+      )}
+      {open && children}
+    </section>
   );
 }
 /** Rarely needed content, folded under a text button until asked for. */
@@ -131,7 +167,7 @@ export function SearchInput({
             onClick={() => onChange("")}
           />
         ) : (
-          <Search size={14} strokeWidth={1.75} aria-hidden />
+          <Search size={14} aria-hidden />
         )
       }
     />

@@ -117,7 +117,7 @@ export function SecretCopyButton({
         disabled={disabled}
         onClick={onCopy}
       >
-        <Glyph size={16} strokeWidth={1.75} aria-hidden />
+        <Glyph size={16} aria-hidden />
       </ActionIcon>
     </Tooltip>
   );
@@ -170,9 +170,9 @@ export function SavedPasswordInput({
               }
             >
               {saved.value === null ? (
-                <Eye size={16} strokeWidth={1.75} aria-hidden />
+                <Eye size={16} aria-hidden />
               ) : (
-                <EyeOff size={16} strokeWidth={1.75} aria-hidden />
+                <EyeOff size={16} aria-hidden />
               )}
             </IconButton>
             <SecretCopyButton

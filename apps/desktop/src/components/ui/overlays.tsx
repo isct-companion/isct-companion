@@ -111,7 +111,7 @@ export const MenuActions = ({ actions }: { actions: readonly MenuAction[] }) =>
         <Menu.Item
           leftSection={
             <span className={styles.menuMark}>
-              {Icon && <Icon size={14} strokeWidth={1.75} aria-hidden />}
+              {Icon && <Icon size={14} aria-hidden />}
             </span>
           }
           onClick={action.run}
@@ -183,7 +183,7 @@ export function InfoTip({
         className={styles.infoTip}
         aria-label={label}
       >
-        <CircleHelp size={15} strokeWidth={1.75} aria-hidden />
+        <CircleHelp size={15} aria-hidden />
       </ActionIcon>
     </Tooltip>
   );

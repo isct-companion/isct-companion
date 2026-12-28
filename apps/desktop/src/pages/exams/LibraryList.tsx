@@ -55,7 +55,7 @@ export function LibraryList({
             }
           }}
         >
-          <Trash2 size={15} strokeWidth={1.75} aria-hidden />
+          <Trash2 size={15} aria-hidden />
         </Button>
       </Tooltip>
     );

@@ -1,7 +1,7 @@
 import { TitleRow } from "../../components/TitleRow";
 import { useEffect, useRef } from "react";
 import { t } from "../../i18n";
-import { UnstyledButton, Paper } from "@mantine/core";
+import { Paper, Space, UnstyledButton } from "@mantine/core";
 import { ErrorBanner, useReveal } from "../../components/ui";
 import { type PersonalEvent, type Workspace } from "../../lib/model";
 import { formatJst, tokyoDate } from "../../lib/civil-date";
@@ -19,7 +19,6 @@ import { TodayNotices } from "./TodayNotices";
 import styles from "./today.module.scss";
 import clsx from "clsx";
 import frame from "../../components/page.module.scss";
-import titleRow from "../../components/title-row.module.scss";
 
 const teachingLabel = {
   teachingDay: "today.teachingDay",
@@ -97,7 +96,7 @@ export function Today({
             })}
           </span>
         </h1>
-        <span className={titleRow.titleRowSpacer} />
+        <Space flex={1} />
         <span className={styles.teachingState}>{stateLabel}</span>
       </TitleRow>
 

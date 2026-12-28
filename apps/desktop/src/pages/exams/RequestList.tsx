@@ -220,7 +220,7 @@ function RequestDetail({
         )}
         {!item.mine && item.status === "open" && (
           <Button onClick={answer}>
-            <Upload size={15} strokeWidth={1.75} aria-hidden />
+            <Upload size={15} aria-hidden />
             {t("examShare.upload.answerRequest")}
           </Button>
         )}

@@ -1,36 +1,86 @@
-import { Alert, Button, Group, Loader, Text } from "@mantine/core";
-import { CircleAlert, type LucideIcon } from "lucide-react";
-import type { ReactNode } from "react";
+import {
+  Alert,
+  Button,
+  Group,
+  Loader,
+  Text,
+  type AlertProps,
+} from "@mantine/core";
+import {
+  CircleAlert,
+  CircleCheck,
+  Info,
+  TriangleAlert,
+  type LucideIcon,
+} from "lucide-react";
+import type { ComponentProps, ReactNode } from "react";
 import { t } from "../../i18n";
 import styles from "./blocked.module.scss";
 
+const noticeLooks = {
+  neutral: { color: "muted", Icon: Info },
+  ok: { color: "ok", Icon: CircleCheck },
+  warn: { color: "warn", Icon: TriangleAlert },
+  danger: { color: "danger", Icon: CircleAlert },
+} as const;
+
 /**
- * An error that makes a page or panel unusable (slotledger
- * approach/loading-skeleton): a banner at its top with one line and one
- * "Retry". Transient results go to the toast instead.
+ * One line about the page or panel it stands in, with at most one action: the
+ * state of something, a warning, an error. It stays while it holds;
+ * the result of an action goes to the toast instead (slotledger
+ * approach/loading-skeleton).
  */
-export const ErrorBanner = ({
-  onRetry,
-  className,
+export function Notice({
+  tone,
+  action,
   title,
   children,
-}: {
+  ...props
+}: Omit<AlertProps, "title" | "color" | "icon"> &
+  Omit<ComponentProps<"div">, "color" | "ref"> & {
+    tone: keyof typeof noticeLooks;
+    /** The underlying message, for hover; the line itself stays short. */
+    title?: string;
+    /** One small button, or nothing. */
+    action?: ReactNode;
+  }) {
+  const { color, Icon } = noticeLooks[tone];
+  return (
+    <Alert
+      role={tone === "neutral" || tone === "ok" ? "status" : "alert"}
+      color={color}
+      icon={<Icon size={16} aria-hidden />}
+      {...props}
+    >
+      <Group gap="space4" wrap="nowrap">
+        <Text
+          size="sm"
+          flex={1}
+          miw={0}
+          title={title}
+          className={styles.noticeText}
+        >
+          {children}
+        </Text>
+        {action}
+      </Group>
+    </Alert>
+  );
+}
+
+/** An error that makes a page or panel unusable: one line and one "Retry". */
+export const ErrorBanner = ({
+  onRetry,
+  children,
+  ...props
+}: Omit<ComponentProps<typeof Notice>, "tone" | "action"> & {
   onRetry?: () => void;
-  className?: string;
-  /** The underlying message, for hover; the line itself stays short. */
-  title?: string;
-  children: ReactNode;
 }) => (
-  <Alert
-    className={className}
-    color="danger"
-    icon={<CircleAlert size={16} strokeWidth={1.75} aria-hidden />}
-  >
-    <Group gap="space4" wrap="nowrap">
-      <Text flex={1} truncate title={title}>
-        {children}
-      </Text>
-      {onRetry && (
+  <Notice
+    {...props}
+    tone="danger"
+    action={
+      onRetry && (
         <Button
           size="compact-xs"
           variant="outline"
@@ -39,9 +89,11 @@ export const ErrorBanner = ({
         >
           {t("common.retry")}
         </Button>
-      )}
-    </Group>
-  </Alert>
+      )
+    }
+  >
+    {children}
+  </Notice>
 );
 
 /**
@@ -75,7 +127,7 @@ export function CoverPanel({
           {busy ? (
             <Loader size={20} color={tone} />
           ) : (
-            <Icon aria-hidden size={22} strokeWidth={1.75} />
+            <Icon aria-hidden size={22} />
           )}
         </span>
         <p className={styles.coverTitle}>{title}</p>

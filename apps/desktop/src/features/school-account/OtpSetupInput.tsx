@@ -196,9 +196,9 @@ export function OtpSetupInput({
       disabled={busy || (!value.trim() && !saved) || !desktopBridge}
       leftSection={
         copied ? (
-          <Check size={14} strokeWidth={1.75} aria-hidden />
+          <Check size={14} aria-hidden />
         ) : (
-          <KeyRound size={14} strokeWidth={1.75} aria-hidden />
+          <KeyRound size={14} aria-hidden />
         )
       }
       onClick={() =>
@@ -223,7 +223,7 @@ export function OtpSetupInput({
       <Button
         variant="light"
         size="xs"
-        leftSection={<QrCode size={14} strokeWidth={1.75} aria-hidden />}
+        leftSection={<QrCode size={14} aria-hidden />}
         disabled={busy || qr.busy || otpOnly || !canShowCode || !desktopBridge}
         title={otpOnly ? t("otpEnrollment.connectBeforeExport") : undefined}
         onClick={() => void qr.show()}
@@ -241,7 +241,7 @@ export function OtpSetupInput({
     >
       {!choosing ? (
         <div className={styles.otpSaved}>
-          <Check size={16} strokeWidth={1.75} aria-hidden />
+          <Check size={16} aria-hidden />
           {saved && !read && canShowCode ? (
             <SchoolOtpCode disabled={busy} />
           ) : (
@@ -261,7 +261,7 @@ export function OtpSetupInput({
               variant="subtle"
               size="xs"
               disabled={busy}
-              leftSection={<Pencil size={14} strokeWidth={1.75} aria-hidden />}
+              leftSection={<Pencil size={14} aria-hidden />}
               onClick={() => setChanging(true)}
             >
               {t("settings.credentialImport.change")}

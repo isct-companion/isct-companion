@@ -29,14 +29,14 @@ export const railPagesFor = (platform: Platform) =>
 
 // Home orients (today and the week); Lectures is where a course is studied.
 const icons: Record<Page, ReactElement> = {
-  timetable: <CalendarDays aria-hidden strokeWidth={1.75} />,
-  home: <House aria-hidden strokeWidth={1.75} />,
-  lectures: <BookOpen aria-hidden strokeWidth={1.75} />,
-  web: <Globe aria-hidden strokeWidth={1.75} />,
-  tools: <Wrench aria-hidden strokeWidth={1.75} />,
-  pastExams: <ClipboardPen aria-hidden strokeWidth={1.75} />,
-  settings: <SlidersHorizontal aria-hidden strokeWidth={1.75} />,
-  about: <Info aria-hidden strokeWidth={1.75} />,
+  timetable: <CalendarDays aria-hidden />,
+  home: <House aria-hidden />,
+  lectures: <BookOpen aria-hidden />,
+  web: <Globe aria-hidden />,
+  tools: <Wrench aria-hidden />,
+  pastExams: <ClipboardPen aria-hidden />,
+  settings: <SlidersHorizontal aria-hidden />,
+  about: <Info aria-hidden />,
 };
 
 /** The window's left rail: the pages, then Settings, About and `children`. */

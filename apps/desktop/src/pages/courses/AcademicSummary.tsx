@@ -51,9 +51,7 @@ export function AcademicSummary({
         <Button
           size="xs"
           variant="subtle"
-          rightSection={
-            <ChevronDown size={14} strokeWidth={1.75} aria-hidden />
-          }
+          rightSection={<ChevronDown size={14} aria-hidden />}
           onClick={() => setOpened((value) => !value)}
         >
           {t("courses.academicSummary")}

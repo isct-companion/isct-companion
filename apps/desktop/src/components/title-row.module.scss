@@ -17,9 +17,6 @@
     font-weight: 650;
     color: var(--ink);
   }
-  .titleRowSpacer {
-    flex: 1;
-  }
   /* Where else the row's course or exam opens (PlaceButton): quiet beside its
    name, in the accent while what it opens is on screen. */
   [data-place] {

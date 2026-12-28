@@ -32,7 +32,7 @@ import { useScheduleQueries, useScheduleQuery } from "../../api/core-query";
 import { withRecords } from "../../api/records";
 import { LectureAssignments } from "./LectureAssignments";
 import type { LectureMeeting } from "../../generated/persistence";
-import courseRows from "../../features/courses/course-rows.module.scss";
+import { CourseRow } from "../../features/courses/CourseRow";
 import clsx from "clsx";
 import frame from "../../components/page.module.scss";
 
@@ -299,7 +299,7 @@ function LectureDeskBody({
             />
           </div>
           <SearchInput
-            className={courseRows.lectureFilter}
+            mb="space4"
             aria-label={t("common.filter")}
             placeholder={t("lectures.filter")}
             value={query}
@@ -325,49 +325,41 @@ function LectureDeskBody({
               const workId = taskView?.nearestByCourse[lecture.id];
               const due = workId ? taskView?.deadlines[workId] : undefined;
               return (
-                <div
+                <CourseRow
                   key={lecture.id}
-                  className={clsx(
-                    courseRows.lectureRow,
-                    entry?.courseId === lecture.id && courseRows.selected,
-                    meeting?.inClass && courseRows.now,
-                  )}
-                  style={{ "--course": lecture.color } as React.CSSProperties}
-                >
-                  <UnstyledButton
-                    className={courseRows.lectureRowMain}
-                    aria-current={
-                      entry?.courseId === lecture.id ? "true" : undefined
-                    }
-                    onClick={() => choose(lecture.id)}
-                  >
-                    <b>{lecture.title}</b>
-                    <small>
-                      {[
-                        lecture.code,
-                        meeting && meetingLabel(meeting, today, tomorrow),
-                        meeting?.room,
-                      ]
-                        .filter(Boolean)
-                        .join(" · ")}
-                    </small>
-                  </UnstyledButton>
-                  {due && workId && (
-                    <Tooltip
-                      label={
-                        data.assignments.find((item) => item.id === workId)
-                          ?.title ?? t("common.assignments")
-                      }
-                    >
-                      <UnstyledButton
-                        className={styles.lectureRowDue}
-                        onClick={() => choose(lecture.id, workId)}
+                  kind="lecture"
+                  title={lecture.title}
+                  meta={[
+                    lecture.code,
+                    meeting && meetingLabel(meeting, today, tomorrow),
+                    meeting?.room,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                  color={lecture.color}
+                  now={meeting?.inClass}
+                  selected={entry?.courseId === lecture.id}
+                  trailing={
+                    due &&
+                    workId && (
+                      <Tooltip
+                        label={
+                          data.assignments.find((item) => item.id === workId)
+                            ?.title ?? t("common.assignments")
+                        }
                       >
-                        <DueChip due={due} locale={data.settings.locale} />
-                      </UnstyledButton>
-                    </Tooltip>
-                  )}
-                </div>
+                        <UnstyledButton
+                          className={styles.lectureRowDue}
+                          data-course-due
+                          onClick={() => choose(lecture.id, workId)}
+                        >
+                          <DueChip due={due} locale={data.settings.locale} />
+                        </UnstyledButton>
+                      </Tooltip>
+                    )
+                  }
+                  onOpen={() => choose(lecture.id)}
+                />
               );
             })}
           {mode === "lectures" && !listLoading && !shown.length && (

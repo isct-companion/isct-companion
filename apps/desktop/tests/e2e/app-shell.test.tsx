@@ -1493,7 +1493,10 @@ describe("workspace column sizing", () => {
         );
         await click(
           await required(
-            () => app!.host.querySelector<HTMLButtonElement>(".lectureRowMain"),
+            () =>
+              app!.host.querySelector<HTMLButtonElement>(
+                "[data-course-row] button",
+              ),
             "lecture row",
           ),
         );

@@ -49,6 +49,39 @@
     color: var(--muted);
     white-space: nowrap;
   }
+  /* A pane's own bar: a hairline parts it from what it heads, or from what
+     it ends ("foot"), whose actions sit at the far end. */
+  .group:is([data-variant="bar"], [data-variant="foot"]) {
+    flex: none;
+    gap: var(--space-4);
+    min-height: var(--workspace-bar-height);
+    padding: var(--space-3) var(--space-6);
+  }
+  .group[data-variant="bar"] {
+    border-bottom: 1px solid var(--line);
+  }
+  .group[data-variant="foot"] {
+    justify-content: flex-end;
+    border-top: 1px solid var(--line);
+  }
+  /* A list laid out by one of these draws no bullets. */
+  .group,
+  .stack {
+    &:is(ul, ol) {
+      margin: 0;
+      padding: 0;
+      list-style: none;
+    }
+  }
+  /* A notice is one line in most places, so it stays low. */
+  .alert {
+    flex: none;
+    padding: var(--space-4) var(--space-6);
+  }
+  .alertIcon {
+    width: 16px;
+    margin-inline-end: var(--space-4);
+  }
   .empty {
     flex: 1;
     justify-content: center;
@@ -62,12 +95,8 @@
   .emptyIcon {
     --empty-icon: 28px;
     font-size: var(--empty-icon);
-    stroke-width: 1.75;
     .emptySmall & {
       --empty-icon: 18px;
-    }
-    > svg {
-      stroke-width: inherit;
     }
   }
   .input {
@@ -100,6 +129,14 @@
   }
   .navLinkLabel {
     font-size: inherit;
+  }
+  .navLinkSection {
+    &[data-position="left"] {
+      margin-inline-end: var(--space-4);
+    }
+    &[data-position="right"] {
+      margin-inline-start: var(--space-4);
+    }
   }
   .popover {
     max-width: calc(100vw - 24px);

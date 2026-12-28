@@ -505,7 +505,7 @@ export function UploadDialog({
                     aria-label={t("examShare.search")}
                     onClick={() => void searchSubjects()}
                   >
-                    <Search size={14} strokeWidth={1.75} aria-hidden />
+                    <Search size={14} aria-hidden />
                   </ActionIcon>
                 }
               />

@@ -117,12 +117,12 @@ export function ExamReader({
         {file.offline && <Badge>{t("examShare.offline")}</Badge>}
         {tool(
           t("common.openInDefaultApp"),
-          <SquareArrowOutUpRight size={15} strokeWidth={1.75} aria-hidden />,
+          <SquareArrowOutUpRight size={15} aria-hidden />,
           () => void openInApp(),
         )}
         {tool(
           t("examShare.download"),
-          <Download size={15} strokeWidth={1.75} aria-hidden />,
+          <Download size={15} aria-hidden />,
           () => void download(),
           { disabled: downloading },
         )}
@@ -130,16 +130,16 @@ export function ExamReader({
           tool(
             t(file.saved ? "examShare.unsave" : "examShare.save"),
             file.saved ? (
-              <BookmarkCheck size={15} strokeWidth={1.75} aria-hidden />
+              <BookmarkCheck size={15} aria-hidden />
             ) : (
-              <Bookmark size={15} strokeWidth={1.75} aria-hidden />
+              <Bookmark size={15} aria-hidden />
             ),
             () => void save(),
             { disabled: file.offline || saving, pressed: file.saved },
           )}
         {tool(
           t("examShare.report"),
-          <Flag size={15} strokeWidth={1.75} aria-hidden />,
+          <Flag size={15} aria-hidden />,
           () => void loadChoices(call).then(setReporting),
           { disabled: file.offline },
         )}

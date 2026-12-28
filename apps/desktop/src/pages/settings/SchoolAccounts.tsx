@@ -249,9 +249,9 @@ function MatrixEditor({
               }
             >
               {saved.value === null ? (
-                <Eye size={16} strokeWidth={1.75} aria-hidden />
+                <Eye size={16} aria-hidden />
               ) : (
-                <EyeOff size={16} strokeWidth={1.75} aria-hidden />
+                <EyeOff size={16} aria-hidden />
               )}
             </IconButton>
             <SecretCopyButton
@@ -269,7 +269,7 @@ function MatrixEditor({
               disabled={recognizing || disabled || cameraOpen}
               onClick={onKeepSaved}
             >
-              <Undo2 size={16} strokeWidth={1.75} aria-hidden />
+              <Undo2 size={16} aria-hidden />
             </ActionIcon>
           </Tooltip>
         )}
@@ -289,7 +289,7 @@ function MatrixEditor({
             <Button
               variant="light"
               size="xs"
-              leftSection={<Camera size={14} strokeWidth={1.75} aria-hidden />}
+              leftSection={<Camera size={14} aria-hidden />}
               disabled={recognizing || disabled || cameraOpen}
               onClick={() => {
                 setCameraOpen(true);
@@ -310,9 +310,7 @@ function MatrixEditor({
                   {...props}
                   variant="light"
                   size="xs"
-                  leftSection={
-                    <ImageUp size={14} strokeWidth={1.75} aria-hidden />
-                  }
+                  leftSection={<ImageUp size={14} aria-hidden />}
                   aria-busy={recognizing || undefined}
                   disabled={disabled || recognizing}
                 >

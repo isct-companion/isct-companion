@@ -102,7 +102,6 @@ export function LmsIcon({
     <Glyph
       className={className}
       size={size}
-      strokeWidth={1.75}
       aria-hidden="true"
       focusable="false"
     />

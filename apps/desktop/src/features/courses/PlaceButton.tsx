@@ -22,7 +22,7 @@ export function PlaceButton({
     <Button
       variant="subtle"
       data-place
-      leftSection={<Icon size={14} strokeWidth={1.75} aria-hidden />}
+      leftSection={<Icon size={14} aria-hidden />}
       aria-label={title}
       aria-pressed={pressed}
       title={title}

@@ -56,7 +56,7 @@ function Notice({ item }: { item: AnnouncementView }) {
             onClick={() => setReading((value) => !value)}
           >
             {line}
-            <Chevron size={14} strokeWidth={1.75} aria-hidden />
+            <Chevron size={14} aria-hidden />
           </UnstyledButton>
         ) : (
           <div>{line}</div>
@@ -83,7 +83,7 @@ export function TodayNotices({
   if (items.length === 0)
     return (
       <p className={clsx(styles.noticeRow, styles.none)}>
-        <Megaphone size={16} strokeWidth={1.75} aria-hidden />
+        <Megaphone size={16} aria-hidden />
         {t("today.noNotices")}
       </p>
     );

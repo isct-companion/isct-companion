@@ -1,4 +1,5 @@
 import { MantineProvider, Tooltip } from "@mantine/core";
+import { LucideProvider } from "lucide-react";
 import type { ReactNode } from "react";
 import { cssVariablesResolver, theme } from "./theme";
 
@@ -12,8 +13,8 @@ const fixedScheme = {
   clear() {},
 };
 
-/** The theme every control reads, and the app's one tooltip timing: moving
- * between controls skips the delay. */
+/** The theme every control reads, the one line width of the app's icons, and
+ * its one tooltip timing: moving between controls skips the delay. */
 export function UiProvider({ children }: { children: ReactNode }) {
   return (
     <MantineProvider
@@ -23,9 +24,11 @@ export function UiProvider({ children }: { children: ReactNode }) {
       colorSchemeManager={fixedScheme}
       withGlobalClasses={false}
     >
-      <Tooltip.Group openDelay={500} closeDelay={100}>
-        {children}
-      </Tooltip.Group>
+      <LucideProvider strokeWidth={1.75}>
+        <Tooltip.Group openDelay={500} closeDelay={100}>
+          {children}
+        </Tooltip.Group>
+      </LucideProvider>
     </MantineProvider>
   );
 }

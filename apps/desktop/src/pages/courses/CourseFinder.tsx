@@ -546,11 +546,7 @@ export function CourseFinder({
                       {s.kind === "category" && (
                         <>
                           <span>{groupName(s.label)}</span>
-                          <ChevronRight
-                            size={12}
-                            strokeWidth={1.75}
-                            aria-hidden
-                          />
+                          <ChevronRight size={12} aria-hidden />
                         </>
                       )}
                       {s.kind === "condition" && (
@@ -580,7 +576,6 @@ export function CourseFinder({
                               <Check
                                 className={styles.finderCheck}
                                 size={12}
-                                strokeWidth={1.75}
                                 aria-hidden
                               />
                             )}

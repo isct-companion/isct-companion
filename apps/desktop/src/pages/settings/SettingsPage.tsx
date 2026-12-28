@@ -346,9 +346,7 @@ function SettingsBody({
                     active={sectionParent(current) === item.id}
                     aria-current={current === item.id ? "page" : undefined}
                     label={t(item.label)}
-                    leftSection={
-                      <item.icon size={16} strokeWidth={1.75} aria-hidden />
-                    }
+                    leftSection={<item.icon size={16} aria-hidden />}
                     onClick={() => open(item.id)}
                   />
                 </Fragment>

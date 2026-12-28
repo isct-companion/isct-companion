@@ -9,7 +9,7 @@ import { TitleRow } from "../../components/TitleRow";
 import { ChevronLeft, Globe, Inbox, Library } from "lucide-react";
 import { KeptPage } from "../../components/KeptPage";
 import { PlaceButton } from "../../features/courses/PlaceButton";
-import { Button, Menu, Loader } from "@mantine/core";
+import { Button, Loader, Menu, Space } from "@mantine/core";
 import { useEntrance } from "../../hooks/use-entrance";
 import { confirmAction } from "../../components/confirm";
 import { ExternalLink } from "../../components/ExternalLink";
@@ -52,7 +52,6 @@ import {
   type Call,
 } from "./ExamList";
 import clsx from "clsx";
-import titleRow from "../../components/title-row.module.scss";
 import frame from "../../components/page.module.scss";
 
 /** What the list column shows: the exams with their past papers, or one of
@@ -347,7 +346,7 @@ export function Exams({
       aria-label={t("examShare.openOnWeb")}
       title={t("examShare.openOnWeb")}
     >
-      <Globe size={14} strokeWidth={1.75} aria-hidden />
+      <Globe size={14} aria-hidden />
       <span>{t("examShare.openOnWeb")}</span>
     </ExternalLink>
   );
@@ -358,7 +357,7 @@ export function Exams({
           <h1>
             {t(place === "exams" ? "examShare.title" : `examShare.${place}`)}
           </h1>
-          <span className={titleRow.titleRowSpacer} />
+          <Space flex={1} />
           {siteLink}
         </TitleRow>
         {place !== "exams" && (
@@ -367,7 +366,7 @@ export function Exams({
             className={styles.examBack}
             onClick={() => go("exams")}
           >
-            <ChevronLeft size={14} strokeWidth={1.75} aria-hidden />
+            <ChevronLeft size={14} aria-hidden />
             {t("examShare.title")}
           </Button>
         )}

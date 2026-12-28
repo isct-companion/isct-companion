@@ -109,7 +109,7 @@ export function CampusPrinter({
           : undefined;
   return (
     <ToolCard
-      icon={<Printer aria-hidden strokeWidth={1.75} />}
+      icon={<Printer aria-hidden />}
       title="tools.campusPrinter.campusPrinter"
       info={
         <InfoTip label={t("tools.campusPrinter.printerRulesLabel")}>

@@ -82,7 +82,7 @@ export function TodayAssignments({
         <UnstyledButton
           className={clsx(
             styles.workRow,
-            styles[tone],
+            tone && styles[tone],
             selected && styles.selected,
           )}
           style={{ "--course": course?.color } as CSSProperties}

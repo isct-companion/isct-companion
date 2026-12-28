@@ -77,7 +77,7 @@ function SiteStyleItem({
           aria-expanded={open}
           onClick={() => setOpen(!open)}
         >
-          <ChevronRight size={16} strokeWidth={1.75} aria-hidden />
+          <ChevronRight size={16} aria-hidden />
           {name}
         </UnstyledButton>
         <Switch

@@ -129,7 +129,7 @@ export function CampusWifi({ notify }: { notify: (message: string) => void }) {
           : undefined;
   return (
     <ToolCard
-      icon={<Wifi aria-hidden strokeWidth={1.75} />}
+      icon={<Wifi aria-hidden />}
       title="tools.campusWifi.campusWiFi"
       info={
         <InfoTip label={t("tools.campusWifi.wifiRulesLabel")}>

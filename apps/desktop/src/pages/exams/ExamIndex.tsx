@@ -1,12 +1,18 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
 import { CalendarClock, ChevronDown, ChevronRight } from "lucide-react";
 import { QuarterSelect } from "../../features/courses/QuarterSelect";
 import { examConflictLabel } from "../../features/exams/ExamCards";
 import { useEntrance } from "../../hooks/use-entrance";
-import { Collapse, EmptyState, UnstyledButton, Stack } from "@mantine/core";
+import {
+  Collapse,
+  EmptyState,
+  Stack,
+  Text,
+  UnstyledButton,
+} from "@mantine/core";
 import {
   ErrorBanner,
-  FoldToggle,
+  ListSection,
   SearchInput,
   Skeleton,
 } from "../../components/ui";
@@ -31,10 +37,9 @@ import {
   useSubjectSearch,
 } from "./exam-queries";
 // The list's rows and quarter are the ones Lectures draws.
-import courseRows from "../../features/courses/course-rows.module.scss";
+import { CourseRow } from "../../features/courses/CourseRow";
 import clsx from "clsx";
 import styles from "./exams-page.module.scss";
-import assignmentGroups from "../../features/assignments/assignment-groups.module.scss";
 
 export type ExamEntry = { key: string; term: TermId; request: number };
 export type ExamCourseEntry = { courseId: string; key: string };
@@ -329,46 +334,48 @@ export function ExamIndex({
     ].filter(Boolean);
     return (
       <div key={row}>
-        <div
-          className={clsx(
-            courseRows.lectureRow,
-            courseRows.exam,
-            exam.kind === "class" && courseRows.examWeekClass,
-            isSelected && courseRows.selected,
-          )}
-          style={{ "--course": exam.color } as React.CSSProperties}
-        >
-          <UnstyledButton
-            className={courseRows.lectureRowMain}
-            aria-current={isSelected ? "true" : undefined}
-            onClick={() => choose(exam)}
-          >
-            <b>{exam.title || exam.code}</b>
-            <small>
+        <CourseRow
+          kind="exam"
+          title={exam.title || exam.code}
+          meta={
+            <>
               {exam.code} · {shownDate(exam.date)}
               {exam.startTime && exam.endTime
                 ? ` · ${exam.startTime}–${exam.endTime}`
                 : ""}
-            </small>
-            {notes.length > 0 && <small>{notes.join(" · ")}</small>}
-            {exam.conflict && (
-              <small className={courseRows.examConflictTag}>
-                {examConflictLabel(exam)}
-              </small>
-            )}
-          </UnstyledButton>
-          {item && (
-            <UnstyledButton
-              className={styles.examPapersToggle}
-              {...folding(row)}
-              data-empty={count === 0 || undefined}
-            >
-              <ChevronRight size={12} strokeWidth={2} aria-hidden />
-              {t("examShare.title")}
-              {count !== undefined && <span>{count}</span>}
-            </UnstyledButton>
-          )}
-        </div>
+            </>
+          }
+          notes={
+            <>
+              {notes.length > 0 && (
+                <Text inherit truncate>
+                  {notes.join(" · ")}
+                </Text>
+              )}
+              {exam.conflict && (
+                <Text inherit truncate c="warn" fw={700}>
+                  {examConflictLabel(exam)}
+                </Text>
+              )}
+            </>
+          }
+          color={exam.color}
+          selected={isSelected}
+          trailing={
+            item && (
+              <UnstyledButton
+                className={styles.examPapersToggle}
+                {...folding(row)}
+                data-empty={count === 0 || undefined}
+              >
+                <ChevronRight size={12} aria-hidden />
+                {t("examShare.title")}
+                {count !== undefined && <span>{count}</span>}
+              </UnstyledButton>
+            )
+          }
+          onOpen={() => choose(exam)}
+        />
         {content(row)}
       </div>
     );
@@ -385,7 +392,7 @@ export function ExamIndex({
             <strong>{title}</strong>
             <small>{meta}</small>
           </span>
-          <ChevronDown size={16} strokeWidth={1.75} aria-hidden />
+          <ChevronDown size={16} aria-hidden />
         </UnstyledButton>
       </h3>
       {content(row)}
@@ -432,7 +439,7 @@ export function ExamIndex({
             }}
           />
           <SearchInput
-            className={courseRows.lectureFilter}
+            mb="space4"
             aria-label={t("common.filter")}
             placeholder={t(
               connected ? "examShare.searchAll" : "lectures.filter",
@@ -462,32 +469,32 @@ export function ExamIndex({
               {arrivedItem()}
               {upcoming.map(examItem)}
               {classes.length > 0 && (
-                <ListGroup heading={t("lectures.classesInExamWeek")}>
+                <ListSection heading={t("lectures.classesInExamWeek")}>
                   {classes.map(examItem)}
-                </ListGroup>
+                </ListSection>
               )}
               {ended.length > 0 && (
-                <ListGroup
+                <ListSection
                   heading={`${t("lectures.endedExams")} · ${ended.length}`}
                   open={endedOpen}
-                  toggle={needle ? undefined : () => setShowEnded(!showEnded)}
+                  onToggle={needle ? undefined : () => setShowEnded(!showEnded)}
                 >
                   {ended.map(examItem)}
-                </ListGroup>
+                </ListSection>
               )}
               {!needle && others.length > 0 && (
-                <ListGroup
+                <ListSection
                   heading={t("examShare.withoutExams", {
                     count: others.length,
                   })}
                   open={othersOpen}
-                  toggle={() => setShowOthers(!showOthers)}
+                  onToggle={() => setShowOthers(!showOthers)}
                 >
                   {otherItems()}
-                </ListGroup>
+                </ListSection>
               )}
               {needle && connected && (searching || !nothing) && (
-                <ListGroup heading={t("examShare.title")}>
+                <ListSection heading={t("examShare.title")}>
                   {otherItems()}
                   {subjects?.map((subject) =>
                     subjectItem(
@@ -506,7 +513,7 @@ export function ExamIndex({
                       </p>
                     )
                   )}
-                </ListGroup>
+                </ListSection>
               )}
             </div>
           )}
@@ -526,31 +533,5 @@ export function ExamIndex({
         />
       </>
     </Workspace>
-  );
-}
-
-/** A named part of the list, foldable when it has a `toggle`. */
-function ListGroup({
-  heading,
-  open = true,
-  toggle,
-  children,
-}: {
-  heading: string;
-  open?: boolean;
-  toggle?: () => void;
-  children: ReactNode;
-}) {
-  return (
-    <div className={assignmentGroups.dueGroup}>
-      {toggle ? (
-        <FoldToggle open={open} onToggle={toggle}>
-          {heading}
-        </FoldToggle>
-      ) : (
-        <small>{heading}</small>
-      )}
-      {open && children}
-    </div>
   );
 }

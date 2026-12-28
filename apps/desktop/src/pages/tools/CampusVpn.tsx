@@ -265,7 +265,7 @@ export function CampusVpn({ notify }: { notify: (message: string) => void }) {
   if (unavailable)
     return (
       <ToolCard
-        icon={<ShieldCheck aria-hidden strokeWidth={1.75} />}
+        icon={<ShieldCheck aria-hidden />}
         title="tools.campusWifi.campusVpn"
         status={t("tools.campusWifi.vpnUnavailable")}
         actions={null}
@@ -273,7 +273,7 @@ export function CampusVpn({ notify }: { notify: (message: string) => void }) {
     );
   return (
     <ToolCard
-      icon={<ShieldCheck aria-hidden strokeWidth={1.75} />}
+      icon={<ShieldCheck aria-hidden />}
       title="tools.campusWifi.campusVpn"
       info={
         <InfoTip label={t("tools.campusWifi.vpnRulesLabel")}>
@@ -305,7 +305,7 @@ export function CampusVpn({ notify }: { notify: (message: string) => void }) {
         <dl className={styles.toolCardFacts}>
           <div>
             <dt>
-              <Route aria-hidden size={14} strokeWidth={1.75} />
+              <Route aria-hidden size={14} />
             </dt>
             <dd>
               {t("tools.campusWifi.vpnRoutes", {
@@ -321,7 +321,7 @@ export function CampusVpn({ notify }: { notify: (message: string) => void }) {
           {remaining && (
             <div>
               <dt>
-                <Clock aria-hidden size={14} strokeWidth={1.75} />
+                <Clock aria-hidden size={14} />
               </dt>
               <dd>
                 {t("tools.campusWifi.vpnSessionLeft", { time: remaining })}

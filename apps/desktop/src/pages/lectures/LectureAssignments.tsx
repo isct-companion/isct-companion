@@ -1,4 +1,4 @@
-import { Button, UnstyledButton } from "@mantine/core";
+import { Button } from "@mantine/core";
 import { DueChip } from "../../features/assignments/DueChip";
 import type { Assignment, TermId, Workspace } from "../../lib/model";
 import { assignmentRowStatus, submissionLabel } from "../../lib/academic";
@@ -7,8 +7,7 @@ import { t } from "../../i18n";
 import type { CourseEntry } from "../../features/lms";
 import { type TaskView } from "../../api/core-query";
 import type { LectureSearch } from "../../generated/persistence";
-import styles from "../../features/courses/course-rows.module.scss";
-import clsx from "clsx";
+import { CourseRow } from "../../features/courses/CourseRow";
 
 export function LectureAssignments({
   data,
@@ -41,51 +40,45 @@ export function LectureAssignments({
     const state = taskView?.states?.[assignment.id];
     const { submitted, tone } = assignmentRowStatus(state, due);
     return (
-      <UnstyledButton
+      <CourseRow
         key={assignment.id}
-        className={clsx(
-          styles.lectureRow,
-          styles[tone],
-          entry?.assignmentId === assignment.id && styles.selected,
-        )}
-        aria-current={
-          entry?.assignmentId === assignment.id ? "true" : undefined
+        kind="assignment"
+        title={assignment.title}
+        meta={`${course?.title ?? "LMS"} · ${submissionLabel(assignment, t, state)}`}
+        color={course?.color}
+        tone={tone}
+        selected={entry?.assignmentId === assignment.id}
+        trailing={
+          due && (
+            <DueChip
+              due={due}
+              submitted={submitted}
+              locale={data.settings.locale}
+            />
+          )
         }
-        style={{ "--course": course?.color } as React.CSSProperties}
-        onClick={() => choose(assignment.courseId, assignment.id)}
-      >
-        <b>{assignment.title}</b>
-        <small>
-          {course?.title ?? "LMS"} · {submissionLabel(assignment, t, state)}
-        </small>
-        {due && (
-          <DueChip
-            due={due}
-            submitted={submitted}
-            locale={data.settings.locale}
-          />
-        )}
-      </UnstyledButton>
+        onOpen={() => choose(assignment.courseId, assignment.id)}
+      />
     );
   };
   const hiddenRow = (assignment: Assignment) => {
     const course = courseById.get(assignment.courseId);
     return (
-      <div
+      <CourseRow
         key={assignment.id}
-        className={clsx(styles.lectureRow, styles.hidden)}
-        style={{ "--course": course?.color } as React.CSSProperties}
-      >
-        <b>{assignment.title}</b>
-        <small>{course?.title ?? "LMS"}</small>
-        <Button
-          variant="subtle"
-          className={styles.lectureUnhide}
-          onClick={() => restoreAssignment?.(assignment.id)}
-        >
-          {t("common.restore")}
-        </Button>
-      </div>
+        kind="hidden"
+        title={assignment.title}
+        meta={course?.title ?? "LMS"}
+        color={course?.color}
+        trailing={
+          <Button
+            variant="subtle"
+            onClick={() => restoreAssignment?.(assignment.id)}
+          >
+            {t("common.restore")}
+          </Button>
+        }
+      />
     );
   };
   return (
