@@ -7,22 +7,22 @@
  * Hidden kept pages are not captured, so the source and the title never count
  * as duplicates.
  */
-const NAME = "course-zoom";
-let source: HTMLElement | null = null;
+const NAME = 'course-zoom'
+let source: HTMLElement | null = null
 
 export function zoomFrom(element: HTMLElement) {
-  clearZoom();
-  if (!("startViewTransition" in document)) return;
-  source = element;
-  element.style.viewTransitionName = NAME;
-  document.documentElement.dataset.courseZoom = "";
+  clearZoom()
+  if (!('startViewTransition' in document)) return
+  source = element
+  element.style.viewTransitionName = NAME
+  document.documentElement.dataset.courseZoom = ''
 }
 
 /** Whether the page change under way is a course zoom, in either direction. */
-export const zoomArmed = () => source !== null;
+export const zoomArmed = () => source !== null
 
 export function clearZoom() {
-  if (source) source.style.viewTransitionName = "";
-  source = null;
-  delete document.documentElement.dataset.courseZoom;
+  if (source) source.style.viewTransitionName = ''
+  source = null
+  delete document.documentElement.dataset.courseZoom
 }

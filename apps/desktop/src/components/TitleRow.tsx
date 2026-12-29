@@ -1,39 +1,38 @@
-import { useMemo, type ReactNode } from "react";
-import { ArrowLeft, ArrowRight } from "lucide-react";
-import { useLocation, useNavigate, useNavigationType } from "react-router";
-import { ActionIcon, Group, Tooltip } from "@mantine/core";
-import { t } from "@app/i18n";
-import styles from "./title-row.module.scss";
-import clsx from "clsx";
+import { useMemo, type ReactNode } from 'react'
+import { ArrowLeft, ArrowRight } from 'lucide-react'
+import { useLocation, useNavigate, useNavigationType } from 'react-router'
+import { ActionIcon, Group, Tooltip } from '@mantine/core'
+import clsx from 'clsx'
+import { t } from '@app/i18n'
+import styles from './title-row.module.scss'
 
 /** The history position react-router keeps in `history.state.idx`. */
-const historyIndex = () =>
-  (window.history.state as { idx?: number } | null)?.idx ?? 0;
+const historyIndex = () => (window.history.state as { idx?: number } | null)?.idx ?? 0
 
 /** The furthest history entry Forward can reach. The browser does not expose
  * the length of the forward stack, so it is tracked here: a push drops the
  * entries after it, going back keeps them. Module state, because every page
  * mounts its own title row. */
-let furthest = 0;
+let furthest = 0
 
 /** Whether Back and Forward have somewhere to go from the current entry. */
 function useHistoryEnds() {
-  const location = useLocation();
-  const type = useNavigationType();
+  const location = useLocation()
+  const type = useNavigationType()
   // location.key changes with every navigation, Back and Forward included.
   return useMemo(() => {
-    const index = historyIndex();
-    furthest = type === "PUSH" ? index : Math.max(furthest, index);
-    return { back: index > 0, forward: index < furthest };
+    const index = historyIndex()
+    furthest = type === 'PUSH' ? index : Math.max(furthest, index)
+    return { back: index > 0, forward: index < furthest }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [location.key, type]);
+  }, [location.key, type])
 }
 
 /** Back and Forward through the pages the person visited, as in Codex and
  * Safari: the first buttons after the traffic lights. */
 export function TitlebarNav({ sidebar }: { sidebar?: ReactNode }) {
-  const navigate = useNavigate();
-  const ends = useHistoryEnds();
+  const navigate = useNavigate()
+  const ends = useHistoryEnds()
   return (
     <Group
       className={styles.titlebarNav}
@@ -42,18 +41,18 @@ export function TitlebarNav({ sidebar }: { sidebar?: ReactNode }) {
       flex="none"
       me="space2"
     >
-      <Tooltip label={t("common.back")}>
+      <Tooltip label={t('common.back')}>
         <ActionIcon
-          aria-label={t("common.back")}
+          aria-label={t('common.back')}
           disabled={!ends.back}
           onClick={() => void navigate(-1)}
         >
           <ArrowLeft size={17} />
         </ActionIcon>
       </Tooltip>
-      <Tooltip label={t("common.forward")}>
+      <Tooltip label={t('common.forward')}>
         <ActionIcon
-          aria-label={t("common.forward")}
+          aria-label={t('common.forward')}
           disabled={!ends.forward}
           onClick={() => void navigate(1)}
         >
@@ -62,7 +61,7 @@ export function TitlebarNav({ sidebar }: { sidebar?: ReactNode }) {
       </Tooltip>
       {sidebar}
     </Group>
-  );
+  )
 }
 
 /**
@@ -79,10 +78,10 @@ export function TitleRow({
   className,
   children,
 }: {
-  nav?: boolean;
-  sidebar?: ReactNode;
-  className?: string;
-  children?: ReactNode;
+  nav?: boolean
+  sidebar?: ReactNode
+  className?: string
+  children?: ReactNode
 }) {
   return (
     <Group
@@ -99,5 +98,5 @@ export function TitleRow({
       {nav && <TitlebarNav sidebar={sidebar} />}
       {children}
     </Group>
-  );
+  )
 }

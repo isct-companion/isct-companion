@@ -20,8 +20,8 @@
 .todayPage {
   .todayHeader,
   .todayFlow > * {
-    animation: todayRise var(--motion-duration-slow)
-      var(--motion-easing-emphasized) backwards;
+    animation: todayRise var(--motion-duration-slow) var(--motion-easing-emphasized)
+      backwards;
   }
   .todayFlow > :nth-child(1) {
     animation-delay: 50ms;
@@ -44,8 +44,7 @@
   align-items: center;
   gap: var(--space-row-gap);
   padding: var(--space-row-y) var(--space-row-x);
-  border: 1px solid
-    color-mix(in srgb, var(--course) var(--course-tint-fill), transparent);
+  border: 1px solid color-mix(in srgb, var(--course) var(--course-tint-fill), transparent);
   border-radius: var(--radius-surface);
   > svg {
     color: var(--muted);
@@ -109,10 +108,10 @@
 .workRow {
   /* Time left is plain text until it presses. */
   [data-due]:not(
-    [data-due="overdue"],
-    [data-due="urgent"],
-    [data-due="soon"],
-    [data-due="done"]
+    [data-due='overdue'],
+    [data-due='urgent'],
+    [data-due='soon'],
+    [data-due='done']
   ) {
     padding: 0;
     background: none;
@@ -136,7 +135,7 @@
   border-radius: var(--radius-control);
   background: var(--state-hover);
   font-size: calc(var(--type-note-size) * var(--text));
-  &[data-severity="warning"] {
+  &[data-severity='warning'] {
     background: var(--warn-soft);
   }
   &.none {
@@ -174,7 +173,7 @@
 .noticeLine > :first-child > svg:first-child {
   color: var(--accent);
 }
-[data-severity="warning"] .noticeLine > :first-child > svg:first-child {
+[data-severity='warning'] .noticeLine > :first-child > svg:first-child {
   color: var(--warn);
 }
 /* The text starts under the title, past the icon. */

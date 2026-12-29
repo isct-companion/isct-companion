@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef } from 'react'
 
 /**
  * WebKit keeps a detached element's decoded image or media player until its
@@ -9,21 +9,21 @@ import { useEffect, useRef } from "react";
  * source back; otherwise the element would stay empty.
  */
 export function useReleaseSource<T extends HTMLImageElement | HTMLMediaElement>(
-  src: string,
+  src: string
 ) {
-  const element = useRef<T>(null);
+  const element = useRef<T>(null)
   useEffect(() => {
-    const current = element.current;
-    if (current && current.getAttribute("src") !== src) {
-      current.setAttribute("src", src);
-      if (current instanceof HTMLMediaElement) current.load();
+    const current = element.current
+    if (current && current.getAttribute('src') !== src) {
+      current.setAttribute('src', src)
+      if (current instanceof HTMLMediaElement) current.load()
     }
     return () => {
-      if (!current) return;
-      if (current instanceof HTMLMediaElement) current.pause();
-      current.removeAttribute("src");
-      if (current instanceof HTMLMediaElement) current.load();
-    };
-  }, [src]);
-  return element;
+      if (!current) return
+      if (current instanceof HTMLMediaElement) current.pause()
+      current.removeAttribute('src')
+      if (current instanceof HTMLMediaElement) current.load()
+    }
+  }, [src])
+  return element
 }

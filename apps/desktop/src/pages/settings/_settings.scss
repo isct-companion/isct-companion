@@ -29,7 +29,7 @@
     width: clamp(180px, 40cqi, 280px);
   }
 }
-[data-density="compact"] .row {
+[data-density='compact'] .row {
   min-height: 44px;
   padding-block: var(--space-2);
 }
@@ -91,7 +91,7 @@
   border-bottom: 1px solid var(--line);
   user-select: text;
 }
-.diagnosticLogRow[data-level="ERROR"] > :last-child {
+.diagnosticLogRow[data-level='ERROR'] > :last-child {
   color: var(--danger);
 }
 /* Background theme swatches: each its own light background with a surface
@@ -107,21 +107,20 @@
   border-radius: 50%;
   background: var(--swatch-bg);
   &::after {
-    content: "";
+    content: '';
     position: absolute;
     inset: 7px;
     border-radius: 50%;
     background: var(--swatch-surface);
-    box-shadow: 0 0 0 1px
-      color-mix(in srgb, var(--line-strong) 60%, transparent);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--line-strong) 60%, transparent);
   }
 }
 /* In a dark window the swatches show the dark sets. */
-:root[data-mantine-color-scheme="dark"] .themeSwatch {
+:root[data-mantine-color-scheme='dark'] .themeSwatch {
   --swatch-bg: var(--swatch-bg-dark);
   --swatch-surface: var(--swatch-surface-dark);
 }
-.themeSwatch[aria-checked="true"] {
+.themeSwatch[aria-checked='true'] {
   box-shadow:
     0 0 0 2px var(--surface),
     0 0 0 4px var(--accent);

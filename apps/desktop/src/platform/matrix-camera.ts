@@ -1,51 +1,45 @@
-import { Channel } from "@tauri-apps/api/core";
-import { invoke, nativeError } from "@app/api/native-error";
-import type { MatrixCameraSnapshot } from "@app/generated/persistence";
-import { t } from "@app/i18n";
-import { matrixCameraMetrics } from "./matrix-camera-metrics";
+import { Channel } from '@tauri-apps/api/core'
+import { invoke, nativeError } from '@app/api/native-error'
+import type { MatrixCameraSnapshot } from '@app/generated/persistence'
+import { t } from '@app/i18n'
+import { matrixCameraMetrics } from './matrix-camera-metrics'
 
 function cameraError(error: unknown): Error {
   if (error instanceof DOMException) {
     switch (error.name) {
-      case "NotAllowedError":
-        return new Error(t("settings.matrixCamera.cameraAccessWasDeniedAllow"));
-      case "NotFoundError":
-        return new Error(t("matrixCamera.noCameraFoundConnectA"));
+      case 'NotAllowedError':
+        return new Error(t('settings.matrixCamera.cameraAccessWasDeniedAllow'))
+      case 'NotFoundError':
+        return new Error(t('matrixCamera.noCameraFoundConnectA'))
       default:
-        return new Error(
-          t("settings.matrixCamera.theCameraIsUnavailableClose"),
-        );
+        return new Error(t('settings.matrixCamera.theCameraIsUnavailableClose'))
     }
   }
-  return nativeError(error);
+  return nativeError(error)
 }
 
 /** Long side of the planes the geometry loop analyses (`WORK_SIDE` in tool-matrix). */
-const ANALYSIS_SIDE = 960;
+const ANALYSIS_SIDE = 960
 /** Long side of the keyframe luma the cells are cut from. */
-const KEYFRAME_SIDE = 2200;
+const KEYFRAME_SIDE = 2200
 
 /** Rec.601 luma with the native rounding, and R-G + 128 (pink rows are positive). */
 function analysisPlanes(pixels: Uint8ClampedArray, count: number): Uint8Array {
-  const planes = new Uint8Array(count * 2);
+  const planes = new Uint8Array(count * 2)
   for (let i = 0, p = 0; i < count; i++, p += 4) {
     const r = pixels[p],
-      g = pixels[p + 1];
-    planes[i] = (19595 * r + 38470 * g + 7471 * pixels[p + 2] + 32768) >> 16;
-    planes[count + i] = Math.min(255, Math.max(0, r - g + 128));
+      g = pixels[p + 1]
+    planes[i] = (19595 * r + 38470 * g + 7471 * pixels[p + 2] + 32768) >> 16
+    planes[count + i] = Math.min(255, Math.max(0, r - g + 128))
   }
-  return planes;
+  return planes
 }
 function lumaPlane(pixels: Uint8ClampedArray, count: number): Uint8Array {
-  const luma = new Uint8Array(count);
+  const luma = new Uint8Array(count)
   for (let i = 0, p = 0; i < count; i++, p += 4)
     luma[i] =
-      (19595 * pixels[p] +
-        38470 * pixels[p + 1] +
-        7471 * pixels[p + 2] +
-        32768) >>
-      16;
-  return luma;
+      (19595 * pixels[p] + 38470 * pixels[p + 1] + 7471 * pixels[p + 2] + 32768) >> 16
+  return luma
 }
 
 /** Owns camera resources and one in-flight frame. Consensus belongs to core,
@@ -57,63 +51,61 @@ export function openMatrixCamera(
   video: HTMLVideoElement,
   display: HTMLCanvasElement,
   onSnapshot: (snapshot: MatrixCameraSnapshot) => void,
-  onError: (error: Error) => void,
+  onError: (error: Error) => void
 ): () => void {
-  let disposed = false;
-  let processing = false;
-  let cameraReleased = false;
-  let stream: MediaStream | undefined;
-  let sessionId: string | undefined;
-  let videoFrame: number | undefined;
-  const metrics = import.meta.env.ISCT_DEV_BUILD
-    ? matrixCameraMetrics()
-    : undefined;
-  let nextFrameId = 0;
-  let lastSequence = -1;
-  let keyframeInFlight = false;
+  let disposed = false
+  let processing = false
+  let cameraReleased = false
+  let stream: MediaStream | undefined
+  let sessionId: string | undefined
+  let videoFrame: number | undefined
+  const metrics = import.meta.env.ISCT_DEV_BUILD ? matrixCameraMetrics() : undefined
+  let nextFrameId = 0
+  let lastSequence = -1
+  let keyframeInFlight = false
   const stopSession = (id: string) => {
-    void invoke("stop_matrix_camera", {
+    void invoke('stop_matrix_camera', {
       sessionId: id,
       ...(metrics && { capture: metrics.capture }),
     }).catch(() => {
       // A shutting-down native host may already have dropped the session.
-    });
-  };
+    })
+  }
   const releaseCamera = () => {
-    if (cameraReleased) return;
-    cameraReleased = true;
-    if (videoFrame !== undefined) video.cancelVideoFrameCallback(videoFrame);
-    stream?.getTracks().forEach((track) => track.stop());
-    video.srcObject = null;
-    metrics?.released();
-  };
+    if (cameraReleased) return
+    cameraReleased = true
+    if (videoFrame !== undefined) video.cancelVideoFrameCallback(videoFrame)
+    stream?.getTracks().forEach((track) => track.stop())
+    video.srcObject = null
+    metrics?.released()
+  }
   const dispose = () => {
-    if (disposed) return;
-    disposed = true;
-    releaseCamera();
-    document.removeEventListener("visibilitychange", visibility);
-    if (sessionId) stopSession(sessionId);
-  };
+    if (disposed) return
+    disposed = true
+    releaseCamera()
+    document.removeEventListener('visibilitychange', visibility)
+    if (sessionId) stopSession(sessionId)
+  }
   const fail = (error: unknown) => {
-    if (disposed) return;
-    dispose();
-    onError(cameraError(error));
-  };
+    if (disposed) return
+    dispose()
+    onError(cameraError(error))
+  }
   const visibility = () => {
     if (document.hidden && !processing)
-      fail(new Error(t("settings.matrixCamera.cameraScanStoppedWhileThe")));
-  };
-  document.addEventListener("visibilitychange", visibility);
+      fail(new Error(t('settings.matrixCamera.cameraScanStoppedWhileThe')))
+  }
+  document.addEventListener('visibilitychange', visibility)
 
   void (async () => {
     if (!navigator.mediaDevices?.getUserMedia)
-      throw new Error(t("matrixCamera.cameraAccessIsUnavailableHere"));
-    const id = await invoke<string>("begin_matrix_camera");
+      throw new Error(t('matrixCamera.cameraAccessIsUnavailableHere'))
+    const id = await invoke<string>('begin_matrix_camera')
     if (disposed) {
-      stopSession(id);
-      return;
+      stopSession(id)
+      return
     }
-    sessionId = id;
+    sessionId = id
     const acquired = await navigator.mediaDevices.getUserMedia({
       audio: false,
       video: {
@@ -121,177 +113,166 @@ export function openMatrixCamera(
         height: { ideal: 1080 },
         frameRate: { ideal: 30, max: 30 },
       },
-    });
+    })
     if (disposed) {
-      acquired.getTracks().forEach((track) => track.stop());
-      return;
+      acquired.getTracks().forEach((track) => track.stop())
+      return
     }
-    stream = acquired;
+    stream = acquired
     for (const track of stream.getVideoTracks())
       track.addEventListener(
-        "ended",
-        () => fail(new Error(t("matrixCamera.theCameraDisconnectedOpenIt"))),
-        { once: true },
-      );
-    video.srcObject = stream;
-    await video.play();
-    if (disposed) return;
+        'ended',
+        () => fail(new Error(t('matrixCamera.theCameraDisconnectedOpenIt'))),
+        { once: true }
+      )
+    video.srcObject = stream
+    await video.play()
+    if (disposed) return
     // One full-resolution picture per video frame: the source of the analysis
     // planes, of a requested keyframe, and of what is displayed.
-    const full = document.createElement("canvas");
-    const small = document.createElement("canvas");
-    const fullContext = full.getContext("2d", { willReadFrequently: true });
-    const smallContext = small.getContext("2d", { willReadFrequently: true });
-    const displayContext = display.getContext("2d");
+    const full = document.createElement('canvas')
+    const small = document.createElement('canvas')
+    const fullContext = full.getContext('2d', { willReadFrequently: true })
+    const smallContext = small.getContext('2d', { willReadFrequently: true })
+    const displayContext = display.getContext('2d')
     if (!fullContext || !smallContext || !displayContext)
-      throw new Error(t("matrixCamera.cannotReadCameraFramesScan"));
-    metrics?.started();
-    let lastTime = -1;
+      throw new Error(t('matrixCamera.cannotReadCameraFramesScan'))
+    metrics?.started()
+    let lastTime = -1
     const hasNewFrame = () =>
-      video.readyState >= 2 &&
-      video.videoWidth > 0 &&
-      video.currentTime !== lastTime;
+      video.readyState >= 2 && video.videoWidth > 0 && video.currentTime !== lastTime
     /** Draw the analysed picture with the outline fitted on it. */
     const paint = (snapshot: MatrixCameraSnapshot, frameId: number) => {
       if (display.width !== full.width || display.height !== full.height) {
-        display.width = full.width;
-        display.height = full.height;
+        display.width = full.width
+        display.height = full.height
       }
-      displayContext.drawImage(full, 0, 0);
+      displayContext.drawImage(full, 0, 0)
       if (snapshot.bounds && snapshot.boundsFrameId === frameId) {
-        displayContext.beginPath();
+        displayContext.beginPath()
         snapshot.bounds.forEach((point, index) => {
           const x = point.x * full.width,
-            y = point.y * full.height;
-          if (index === 0) displayContext.moveTo(x, y);
-          else displayContext.lineTo(x, y);
-        });
-        displayContext.closePath();
-        displayContext.lineWidth = Math.max(2, full.width / 400);
-        displayContext.strokeStyle = "#ff4545";
-        displayContext.stroke();
+            y = point.y * full.height
+          if (index === 0) displayContext.moveTo(x, y)
+          else displayContext.lineTo(x, y)
+        })
+        displayContext.closePath()
+        displayContext.lineWidth = Math.max(2, full.width / 400)
+        displayContext.strokeStyle = '#ff4545'
+        displayContext.stroke()
       }
-      metrics?.painted(frameId, video.currentTime * 1000);
-    };
-    const receive = async (
-      snapshot: MatrixCameraSnapshot,
-      frameId?: number,
-    ) => {
-      if (disposed) return false;
-      if (snapshot.bounds) metrics?.outlined();
-      if (snapshot.phase === "capturing") {
-        if (processing) return false;
+      metrics?.painted(frameId, video.currentTime * 1000)
+    }
+    const receive = async (snapshot: MatrixCameraSnapshot, frameId?: number) => {
+      if (disposed) return false
+      if (snapshot.bounds) metrics?.outlined()
+      if (snapshot.phase === 'capturing') {
+        if (processing) return false
         // An older reply must not replace an outline from a newer frame.
-        if (snapshot.sequence < lastSequence) return true;
-        lastSequence = snapshot.sequence;
-        if (frameId !== undefined) paint(snapshot, frameId);
-        onSnapshot(snapshot);
-        return true;
+        if (snapshot.sequence < lastSequence) return true
+        lastSequence = snapshot.sequence
+        if (frameId !== undefined) paint(snapshot, frameId)
+        onSnapshot(snapshot)
+        return true
       }
-      processing = true;
-      releaseCamera();
-      if (snapshot.phase === "complete") {
-        dispose();
-        onSnapshot(snapshot);
-        return false;
+      processing = true
+      releaseCamera()
+      if (snapshot.phase === 'complete') {
+        dispose()
+        onSnapshot(snapshot)
+        return false
       }
-      onSnapshot(snapshot);
-      return false;
-    };
+      onSnapshot(snapshot)
+      return false
+    }
     /** Core asked for this frame's cells: send its full-resolution luma. */
     const sendKeyframe = (frameId: number, capturedMs: number) => {
-      if (keyframeInFlight) return;
-      keyframeInFlight = true;
-      const { data } = fullContext.getImageData(0, 0, full.width, full.height);
-      const luma = lumaPlane(data, full.width * full.height);
-      void invoke<MatrixCameraSnapshot>("capture_matrix_keyframe", luma, {
+      if (keyframeInFlight) return
+      keyframeInFlight = true
+      const { data } = fullContext.getImageData(0, 0, full.width, full.height)
+      const luma = lumaPlane(data, full.width * full.height)
+      void invoke<MatrixCameraSnapshot>('capture_matrix_keyframe', luma, {
         headers: {
-          "x-matrix-session": id,
-          "x-matrix-frame": String(frameId),
-          "x-matrix-width": String(full.width),
-          "x-matrix-height": String(full.height),
-          "x-matrix-captured": String(capturedMs),
+          'x-matrix-session': id,
+          'x-matrix-frame': String(frameId),
+          'x-matrix-width': String(full.width),
+          'x-matrix-height': String(full.height),
+          'x-matrix-captured': String(capturedMs),
         },
       })
         .then((snapshot) => receive(snapshot))
         .catch(fail)
         .finally(() => {
-          keyframeInFlight = false;
-        });
-    };
+          keyframeInFlight = false
+        })
+    }
     // One consumer starts with acquisition and independently reports consensus.
-    const onProgress = new Channel<MatrixCameraSnapshot>();
+    const onProgress = new Channel<MatrixCameraSnapshot>()
     onProgress.onmessage = (snapshot) => {
-      void receive(snapshot);
-    };
-    void invoke<MatrixCameraSnapshot>("process_matrix_camera", {
+      void receive(snapshot)
+    }
+    void invoke<MatrixCameraSnapshot>('process_matrix_camera', {
       sessionId: id,
       onProgress,
     })
       .then((snapshot) => receive(snapshot))
-      .catch(fail);
+      .catch(fail)
     const frame = async () => {
-      if (disposed || processing) return;
-      const started = performance.now();
+      if (disposed || processing) return
+      const started = performance.now()
       try {
         if (hasNewFrame()) {
-          lastTime = video.currentTime;
+          lastTime = video.currentTime
           const scale = Math.min(
             1,
-            KEYFRAME_SIDE / Math.max(video.videoWidth, video.videoHeight),
-          );
-          const width = Math.round(video.videoWidth * scale);
-          const height = Math.round(video.videoHeight * scale);
+            KEYFRAME_SIDE / Math.max(video.videoWidth, video.videoHeight)
+          )
+          const width = Math.round(video.videoWidth * scale)
+          const height = Math.round(video.videoHeight * scale)
           if (full.width !== width || full.height !== height) {
-            full.width = width;
-            full.height = height;
-            const reduce = Math.min(1, ANALYSIS_SIDE / Math.max(width, height));
-            small.width = Math.round(width * reduce);
-            small.height = Math.round(height * reduce);
+            full.width = width
+            full.height = height
+            const reduce = Math.min(1, ANALYSIS_SIDE / Math.max(width, height))
+            small.width = Math.round(width * reduce)
+            small.height = Math.round(height * reduce)
           }
-          fullContext.drawImage(video, 0, 0, width, height);
-          const frameId = nextFrameId++;
-          const capturedMs = performance.now();
-          smallContext.drawImage(full, 0, 0, small.width, small.height);
-          const { data } = smallContext.getImageData(
-            0,
-            0,
-            small.width,
-            small.height,
-          );
-          const planes = analysisPlanes(data, small.width * small.height);
-          const sentMs = performance.now();
+          fullContext.drawImage(video, 0, 0, width, height)
+          const frameId = nextFrameId++
+          const capturedMs = performance.now()
+          smallContext.drawImage(full, 0, 0, small.width, small.height)
+          const { data } = smallContext.getImageData(0, 0, small.width, small.height)
+          const planes = analysisPlanes(data, small.width * small.height)
+          const sentMs = performance.now()
           const snapshot = await invoke<MatrixCameraSnapshot>(
-            "track_matrix_camera_frame",
+            'track_matrix_camera_frame',
             planes,
             {
               headers: {
-                "x-matrix-session": id,
-                "x-matrix-frame": String(frameId),
-                "x-matrix-width": String(small.width),
-                "x-matrix-height": String(small.height),
-                "x-matrix-captured": String(capturedMs),
+                'x-matrix-session': id,
+                'x-matrix-frame': String(frameId),
+                'x-matrix-width': String(small.width),
+                'x-matrix-height': String(small.height),
+                'x-matrix-captured': String(capturedMs),
               },
-            },
-          );
-          if (disposed) return;
+            }
+          )
+          if (disposed) return
           metrics?.replied(
             { frameId, mediaMs: lastTime * 1000, capturedMs, sentMs },
             snapshot,
-            started,
-          );
+            started
+          )
           // The full canvas still holds this frame until the next one is drawn.
-          if (snapshot.keyframeFrameId === frameId)
-            sendKeyframe(frameId, capturedMs);
-          if (!(await receive(snapshot, frameId))) return;
+          if (snapshot.keyframeFrameId === frameId) sendKeyframe(frameId, capturedMs)
+          if (!(await receive(snapshot, frameId))) return
         }
-        if (hasNewFrame()) void frame();
-        else videoFrame = video.requestVideoFrameCallback(() => void frame());
+        if (hasNewFrame()) void frame()
+        else videoFrame = video.requestVideoFrameCallback(() => void frame())
       } catch (error) {
-        fail(error);
+        fail(error)
       }
-    };
-    void frame();
-  })().catch(fail);
-  return dispose;
+    }
+    void frame()
+  })().catch(fail)
+  return dispose
 }

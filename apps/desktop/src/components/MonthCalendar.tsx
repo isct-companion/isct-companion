@@ -1,26 +1,26 @@
-import { useSettings } from "@app/stores/settings";
-import { DayPicker } from "react-day-picker";
-import type { DayPickerLocale } from "react-day-picker/locale";
-import { enGB } from "react-day-picker/locale/en-GB";
-import { ja } from "react-day-picker/locale/ja";
-import { zhCN } from "react-day-picker/locale/zh-CN";
-import { intlLocale } from "@app/i18n/locale";
-import styles from "./month-calendar.module.scss";
+import { DayPicker } from 'react-day-picker'
+import type { DayPickerLocale } from 'react-day-picker/locale'
+import { enGB } from 'react-day-picker/locale/en-GB'
+import { ja } from 'react-day-picker/locale/ja'
+import { zhCN } from 'react-day-picker/locale/zh-CN'
+import { useSettings } from '@app/stores/settings'
+import { intlLocale } from '@app/i18n/locale'
+import styles from './month-calendar.module.scss'
 
-const LOCALES: Record<string, DayPickerLocale> = { en: enGB, ja, zh: zhCN };
+const LOCALES: Record<string, DayPickerLocale> = { en: enGB, ja, zh: zhCN }
 
 /** The picker counts in host-zone days, the app in civil dates: a date
  * keeps its year, month and day either way. */
 const hostDay = (civil: string) => {
-  const [year, month, day] = civil.split("-").map(Number);
-  return new Date(year, month - 1, day);
-};
+  const [year, month, day] = civil.split('-').map(Number)
+  return new Date(year, month - 1, day)
+}
 const civilDay = (day: Date) =>
   [
-    String(day.getFullYear()).padStart(4, "0"),
-    String(day.getMonth() + 1).padStart(2, "0"),
-    String(day.getDate()).padStart(2, "0"),
-  ].join("-");
+    String(day.getFullYear()).padStart(4, '0'),
+    String(day.getMonth() + 1).padStart(2, '0'),
+    String(day.getDate()).padStart(2, '0'),
+  ].join('-')
 
 /** One month to pick a date from, with the span now shown marked in it. The
  * system's own date picker cannot be placed, bordered or toggled, so this
@@ -31,12 +31,12 @@ export function MonthCalendar({
   today,
   onPick,
 }: {
-  from: string;
-  to: string;
-  today: string;
-  onPick: (date: string) => void;
+  from: string
+  to: string
+  today: string
+  onPick: (date: string) => void
 }) {
-  const { locale } = useSettings();
+  const { locale } = useSettings()
   return (
     <DayPicker
       className={styles.monthCalendar}
@@ -54,14 +54,14 @@ export function MonthCalendar({
       formatters={{
         formatCaption: (month) =>
           new Intl.DateTimeFormat(intlLocale(locale), {
-            year: "numeric",
-            month: "long",
+            year: 'numeric',
+            month: 'long',
           }).format(month),
         formatWeekdayName: (day) =>
           new Intl.DateTimeFormat(intlLocale(locale), {
-            weekday: "narrow",
+            weekday: 'narrow',
           }).format(day),
       }}
     />
-  );
+  )
 }

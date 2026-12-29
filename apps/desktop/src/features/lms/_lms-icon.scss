@@ -16,37 +16,37 @@
   }
   /* File-kind tints identify the document type, like course colours identify the
    course. */
-  &[data-family="pdf"] {
+  &[data-family='pdf'] {
     --tint: var(--file-pdf);
   }
-  &[data-family="image"] {
+  &[data-family='image'] {
     --tint: var(--file-image);
   }
-  &:is([data-family="video"], [data-family="audio"]) {
+  &:is([data-family='video'], [data-family='audio']) {
     --tint: var(--file-media);
   }
-  &:is([data-family="doc"], [data-family="page"]) {
+  &:is([data-family='doc'], [data-family='page']) {
     --tint: var(--file-doc);
   }
-  &[data-family="slides"] {
+  &[data-family='slides'] {
     --tint: var(--file-slides);
   }
-  &[data-family="sheet"] {
+  &[data-family='sheet'] {
     --tint: var(--file-sheet);
   }
   &:is(
-    [data-family="text"],
-    [data-family="markdown"],
-    [data-family="archive"],
-    [data-family="file"]
+    [data-family='text'],
+    [data-family='markdown'],
+    [data-family='archive'],
+    [data-family='file']
   ) {
     --tint: var(--file-text);
   }
   &:is(
-    [data-family="link"],
-    [data-family="forum"],
-    [data-family="folder"],
-    [data-family="note"]
+    [data-family='link'],
+    [data-family='forum'],
+    [data-family='folder'],
+    [data-family='note']
   ) {
     --tint: var(--accent);
   }

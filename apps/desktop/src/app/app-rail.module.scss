@@ -7,7 +7,7 @@
 }
 /* Without traffic lights (Windows keeps its caption buttons at the right)
    the rail needs no room above its pages. */
-:root:not([data-os="macos"]) .rail {
+:root:not([data-os='macos']) .rail {
   padding-top: var(--space-5);
 }
 /* Each entry is a tile: its icon over its name. A name wider than the rail
@@ -27,7 +27,7 @@
   &[data-active] {
     color: var(--accent);
   }
-  > [data-position="left"] {
+  > [data-position='left'] {
     margin: 0;
   }
   svg {

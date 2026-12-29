@@ -3,8 +3,7 @@
 .lmsViewer {
   position: relative;
   overflow: hidden;
-  animation: global(paneEnter) var(--motion-duration-slow)
-    var(--motion-easing-emphasized);
+  animation: global(paneEnter) var(--motion-duration-slow) var(--motion-easing-emphasized);
 }
 /* Mantine's own is a table, as wide as its longest line. Here it is the
    column a document stands in: as tall as the document, or just the pane for

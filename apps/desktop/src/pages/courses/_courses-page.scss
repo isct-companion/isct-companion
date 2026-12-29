@@ -6,8 +6,7 @@
 }
 .coursesSidePanel {
   z-index: 5;
-  animation: global(enter) var(--motion-duration-fast)
-    var(--motion-easing-standard);
+  animation: global(enter) var(--motion-duration-fast) var(--motion-easing-standard);
 }
 .courseFinder,
 .coursePanel {

@@ -1,24 +1,17 @@
-import {
-  createContext,
-  memo,
-  use,
-  useMemo,
-  useState,
-  type ReactNode,
-} from "react";
+import { createContext, memo, use, useMemo, useState, type ReactNode } from 'react'
 import parse, {
   attributesToProps,
   domToReact,
   Element,
   Text,
   type DOMNode,
-} from "html-react-parser";
-import { t } from "@app/i18n";
-import { extension, fileFamily } from "@app/lib/file-types";
-import { safeUrl } from "./content";
-import { CoursePicture, PictureTile, useLostPicture } from "./CoursePicture";
-import { FileTile } from "./LmsIcon";
-import styles from "./lms.module.scss";
+} from 'html-react-parser'
+import { t } from '@app/i18n'
+import { extension, fileFamily } from '@app/lib/file-types'
+import { safeUrl } from './content'
+import { CoursePicture, PictureTile, useLostPicture } from './CoursePicture'
+import { FileTile } from './LmsIcon'
+import styles from './lms.module.scss'
 
 /**
  * Links that are folders in the outline (a ZIP): `of` names the folder a
@@ -26,40 +19,40 @@ import styles from "./lms.module.scss";
  * draws it. Such a link's card is replaced in place by that folder.
  */
 export type LinkedFolders = {
-  of: (url: string, lmsFile: boolean) => string | undefined;
-  render: (url: string, title: string) => ReactNode;
-};
+  of: (url: string, lmsFile: boolean) => string | undefined
+  render: (url: string, title: string) => ReactNode
+}
 
 const Reading = createContext<{
   /** The course whose folder keeps the text's pictures. */
-  courseId: string;
-  openLink: (url: string, title: string, anchor?: globalThis.Element) => void;
-  folders?: LinkedFolders;
-} | null>(null);
+  courseId: string
+  openLink: (url: string, title: string, anchor?: globalThis.Element) => void
+  folders?: LinkedFolders
+} | null>(null)
 
-const children = (node: Element) => node.children as DOMNode[];
+const children = (node: Element) => node.children as DOMNode[]
 const textOf = (node: DOMNode): string =>
   node instanceof Text
     ? node.data
     : node instanceof Element
-      ? children(node).map(textOf).join("")
-      : "";
+      ? children(node).map(textOf).join('')
+      : ''
 const within = (node: DOMNode, name: string): Element[] =>
   !(node instanceof Element)
     ? []
     : node.name === name
       ? [node]
-      : children(node).flatMap((child) => within(child, name));
+      : children(node).flatMap((child) => within(child, name))
 
 /** The address of a link Core marked as an LMS file (`lms_html`). */
 const fileOf = (link: Element) =>
-  link.attribs.class === "lmsFile" ? safeUrl(link.attribs.href) : undefined;
+  link.attribs.class === 'lmsFile' ? safeUrl(link.attribs.href) : undefined
 
 /** A picture in the text: as wide as the text has room for, never enlarged. */
 function Picture({ node, onLost }: { node: Element; onLost: () => void }) {
-  const { courseId } = use(Reading)!;
-  const [natural, setNatural] = useState<number>();
-  const { src, ...shown } = node.attribs;
+  const { courseId } = use(Reading)!
+  const [natural, setNatural] = useState<number>()
+  const { src, ...shown } = node.attribs
   return (
     <CoursePicture
       {...attributesToProps(shown)}
@@ -70,56 +63,55 @@ function Picture({ node, onLost }: { node: Element; onLost: () => void }) {
       onLoad={(event) => setNatural(event.currentTarget.naturalWidth)}
       onLost={onLost}
     />
-  );
+  )
 }
 
 /** A link in teacher HTML: the pictures in it, an LMS file as a card or a
  * ZIP's folder row, or the link as written. A picture that cannot be loaded
  * leaves the file's card, until the LMS account signs in again. */
 function ContentLink({ node }: { node: Element }) {
-  const { courseId, openLink, folders } = use(Reading)!;
-  const [lost, onLost] = useLostPicture();
-  const url = safeUrl(node.attribs.href);
-  const pictures = within(node, "img");
+  const { courseId, openLink, folders } = use(Reading)!
+  const [lost, onLost] = useLostPicture()
+  const url = safeUrl(node.attribs.href)
+  const pictures = within(node, 'img')
   const text =
-    textOf(node).trim() ||
-    pictures.map((picture) => picture.attribs.alt).join(" ");
-  const file = fileOf(node);
-  const title = file ? text || file.split("/").pop() || t("lms.file") : text;
-  const folder = url && folders?.of(url, !!file);
+    textOf(node).trim() || pictures.map((picture) => picture.attribs.alt).join(' ')
+  const file = fileOf(node)
+  const title = file ? text || file.split('/').pop() || t('lms.file') : text
+  const folder = url && folders?.of(url, !!file)
   if (folder)
     return (
       // Keyed so another ZIP in the same place starts closed, not downloading.
       <div key={folder} className={styles.lmsLinkedFolder}>
         {folders!.render(folder, title || folder)}
       </div>
-    );
-  const card = file && (lost || !pictures.length);
+    )
+  const card = file && (lost || !pictures.length)
   return (
     <a
       {...attributesToProps(node.attribs)}
       {...(file && { className: card ? styles.lmsAttachmentCard : undefined })}
       onClick={(event) => {
-        event.preventDefault();
-        if (url) openLink(url, title || t("lms.link"), event.currentTarget);
+        event.preventDefault()
+        if (url) openLink(url, title || t('lms.link'), event.currentTarget)
       }}
     >
       {card ? (
         <>
-          {!lost && fileFamily(file) === "image" ? (
+          {!lost && fileFamily(file) === 'image' ? (
             <PictureTile source={file} courseId={courseId} />
           ) : (
             <FileTile family={fileFamily(file)} />
           )}
           <span className={styles.lmsAttachmentName}>{title}</span>
-          <small>{extension(file).toUpperCase() || "FILE"}</small>
+          <small>{extension(file).toUpperCase() || 'FILE'}</small>
         </>
       ) : lost ? (
         text
       ) : (
         domToReact(children(node), {
           replace: (inner) =>
-            inner instanceof Element && inner.name === "img" ? (
+            inner instanceof Element && inner.name === 'img' ? (
               <Picture node={inner} onLost={onLost} />
             ) : (
               replace(inner)
@@ -127,7 +119,7 @@ function ContentLink({ node }: { node: Element }) {
         })
       )}
     </a>
-  );
+  )
 }
 
 /**
@@ -136,24 +128,24 @@ function ContentLink({ node }: { node: Element }) {
  * links as cards.
  */
 function fileLinks(list: Element) {
-  const links = [];
+  const links = []
   for (const item of children(list)) {
-    if (!(item instanceof Element)) continue;
-    const [link, ...others] = within(item, "a");
-    if (item.name !== "li" || !link || others.length) return;
-    if (!fileOf(link) || within(link, "img").length) return;
-    if (textOf(item).trim() !== textOf(link).trim()) return;
-    links.push(link);
+    if (!(item instanceof Element)) continue
+    const [link, ...others] = within(item, 'a')
+    if (item.name !== 'li' || !link || others.length) return
+    if (!fileOf(link) || within(link, 'img').length) return
+    if (textOf(item).trim() !== textOf(link).trim()) return
+    links.push(link)
   }
-  return links.length ? links : undefined;
+  return links.length ? links : undefined
 }
 
 /** Teacher HTML as the desktop lays it out. Core has already made it safe
  * (`schedule::lms_html`); links are checked again when one is opened. */
 function replace(node: DOMNode) {
-  if (!(node instanceof Element)) return;
-  if (node.name === "a") return <ContentLink node={node} />;
-  const links = /^[uo]l$/.test(node.name) && fileLinks(node);
+  if (!(node instanceof Element)) return
+  if (node.name === 'a') return <ContentLink node={node} />
+  const links = /^[uo]l$/.test(node.name) && fileLinks(node)
   if (links)
     return (
       <div className={styles.lmsFileList}>
@@ -161,24 +153,24 @@ function replace(node: DOMNode) {
           <ContentLink key={index} node={link} />
         ))}
       </div>
-    );
+    )
 }
 
 export const RichContent = memo(function RichContent({
   html,
   ...reading
 }: {
-  html: string;
-  courseId: string;
-  openLink: (url: string, title: string, anchor?: globalThis.Element) => void;
-  folders?: LinkedFolders;
+  html: string
+  courseId: string
+  openLink: (url: string, title: string, anchor?: globalThis.Element) => void
+  folders?: LinkedFolders
 }) {
-  const content = useMemo(() => parse(html, { replace }), [html]);
+  const content = useMemo(() => parse(html, { replace }), [html])
   return (
     <Reading value={reading}>
       <div className={styles.lmsRichContent} data-rich-content>
         {content}
       </div>
     </Reading>
-  );
-});
+  )
+})

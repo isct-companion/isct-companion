@@ -1,4 +1,4 @@
-import { ChevronDown } from "lucide-react";
+import { ChevronDown } from 'lucide-react'
 import {
   Button,
   Group,
@@ -8,23 +8,23 @@ import {
   Text,
   Title,
   VisuallyHidden,
-} from "@mantine/core";
-import { useState } from "react";
-import { SyncRing, progressLabel } from "@app/components/PullRing";
-import type { PageProgress } from "@app/api/sync";
-import i18n, { t, intlLocale, type MessageKey } from "@app/i18n";
-import { formatTimestamp } from "@app/lib/civil-date";
-import type { GpaSummary } from "@app/lib/model";
-import type { SchoolPageAvailability } from "@app/generated/persistence";
-import { Notice } from "@app/components/ui";
+} from '@mantine/core'
+import { useState } from 'react'
+import { SyncRing, progressLabel } from '@app/components/PullRing'
+import type { PageProgress } from '@app/api/sync'
+import i18n, { t, intlLocale, type MessageKey } from '@app/i18n'
+import { formatTimestamp } from '@app/lib/civil-date'
+import type { GpaSummary } from '@app/lib/model'
+import type { SchoolPageAvailability } from '@app/generated/persistence'
+import { Notice } from '@app/components/ui'
 
-const SCOPES: { scope: GpaSummary["scope"]; label: MessageKey }[] = [
-  { scope: "all", label: "courses.all" },
-  { scope: "liberal-arts", label: "courses.liberalArts" },
-  { scope: "major", label: "courses.major" },
-];
+const SCOPES: { scope: GpaSummary['scope']; label: MessageKey }[] = [
+  { scope: 'all', label: 'courses.all' },
+  { scope: 'liberal-arts', label: 'courses.liberalArts' },
+  { scope: 'major', label: 'courses.major' },
+]
 const fixed = (value: number | undefined, digits: number) =>
-  value === undefined ? "—" : value.toFixed(digits);
+  value === undefined ? '—' : value.toFixed(digits)
 
 /** Credits and GPA behind a button: grades are rendered only once asked for. */
 export function AcademicSummary({
@@ -35,19 +35,19 @@ export function AcademicSummary({
   refresh,
   openOfficial,
 }: {
-  summaries: GpaSummary[];
-  termCredits: number;
-  progress?: PageProgress;
-  availability?: SchoolPageAvailability;
-  refresh: () => void;
-  openOfficial: () => void;
+  summaries: GpaSummary[]
+  termCredits: number
+  progress?: PageProgress
+  availability?: SchoolPageAvailability
+  refresh: () => void
+  openOfficial: () => void
 }) {
-  const all = summaries.find((item) => item.scope === "all");
-  const unavailable = availability?.state === "unavailable";
+  const all = summaries.find((item) => item.scope === 'all')
+  const unavailable = availability?.state === 'unavailable'
   const availabilityChecked = availability
     ? formatTimestamp(availability.checkedAt, intlLocale(i18n.language))
-    : undefined;
-  const [opened, setOpened] = useState(false);
+    : undefined
+  const [opened, setOpened] = useState(false)
   return (
     <Popover
       position="bottom-end"
@@ -62,7 +62,7 @@ export function AcademicSummary({
           rightSection={<ChevronDown size={14} aria-hidden />}
           onClick={() => setOpened((value) => !value)}
         >
-          {t("courses.academicSummary")}
+          {t('courses.academicSummary')}
         </Button>
       </Popover.Target>
       {/* Focus goes to the panel, not its first control, so nothing is
@@ -72,96 +72,92 @@ export function AcademicSummary({
           <Stack
             component="section"
             gap="space6"
-            aria-label={t("courses.academicSummary")}
+            aria-label={t('courses.academicSummary')}
           >
             <Title order={2} size="h3">
-              {t("courses.academicSummary")}
+              {t('courses.academicSummary')}
             </Title>
             <Group justify="space-between" align="baseline">
               <Text size="sm" c="muted">
-                {t("courses.thisQuarter")}
+                {t('courses.thisQuarter')}
               </Text>
               <Text size="xl" fw={700}>
-                {termCredits}{" "}
+                {termCredits}{' '}
                 <Text component="span" size="xs" c="muted">
-                  {t("common.creditsUnit")}
+                  {t('common.creditsUnit')}
                 </Text>
               </Text>
             </Group>
             <Text size="xs" c="muted">
-              {t("courses.creditsForMultiQuarterCourses")}
+              {t('courses.creditsForMultiQuarterCourses')}
             </Text>
             {unavailable && (
               <Notice tone="neutral">
                 <Text inherit fw={600}>
-                  {t("courses.thisGPAPageIsNot")}
+                  {t('courses.thisGPAPageIsNot')}
                 </Text>
                 <Text size="xs" c="muted">
-                  {all
-                    ? t("courses.theValuesBelowWereRetained")
-                    : availability.message}
+                  {all ? t('courses.theValuesBelowWereRetained') : availability.message}
                 </Text>
               </Notice>
             )}
             {(!unavailable || all) && (
               <Table fz="xs" horizontalSpacing="space1" tabularNums>
                 <caption>
-                  <VisuallyHidden>{t("courses.gradesFromWeb")}</VisuallyHidden>
+                  <VisuallyHidden>{t('courses.gradesFromWeb')}</VisuallyHidden>
                 </caption>
                 <Table.Thead>
                   <Table.Tr>
-                    <Table.Th scope="col">{t("courses.scope")}</Table.Th>
+                    <Table.Th scope="col">{t('courses.scope')}</Table.Th>
                     <Table.Th scope="col" ta="right">
                       GPA
                     </Table.Th>
                     <Table.Th
                       scope="col"
                       ta="right"
-                      title={t("courses.gradePointTotalHint")}
+                      title={t('courses.gradePointTotalHint')}
                     >
-                      {t("courses.gradePointTotal")}
+                      {t('courses.gradePointTotal')}
                     </Table.Th>
                     <Table.Th scope="col" ta="right">
-                      {t("courses.earned")}
+                      {t('courses.earned')}
                     </Table.Th>
                   </Table.Tr>
                 </Table.Thead>
                 <Table.Tbody>
                   {SCOPES.map(({ scope, label }) => {
-                    const row = summaries.find((item) => item.scope === scope);
+                    const row = summaries.find((item) => item.scope === scope)
                     return (
                       <Table.Tr key={scope}>
                         <Table.Th scope="row">{t(label)}</Table.Th>
                         <Table.Td ta="right">{fixed(row?.gpa, 2)}</Table.Td>
                         <Table.Td ta="right">{fixed(row?.gpt, 2)}</Table.Td>
-                        <Table.Td ta="right">
-                          {row?.earnedCredits ?? "—"}
-                        </Table.Td>
+                        <Table.Td ta="right">{row?.earnedCredits ?? '—'}</Table.Td>
                       </Table.Tr>
-                    );
+                    )
                   })}
                 </Table.Tbody>
               </Table>
             )}
             <Text size="xs" c="muted">
               {all
-                ? `${unavailable ? `${t("courses.previousFetch")}: ` : ""}${
+                ? `${unavailable ? `${t('courses.previousFetch')}: ` : ''}${
                     formatTimestamp(
                       // The row keeps the time its content last changed;
                       // the page's own check says when it was last read.
                       unavailable
                         ? all.fetchedAt
                         : (availability?.checkedAt ?? all.fetchedAt),
-                      intlLocale(i18n.language),
-                    ) ?? t("courses.notFetchedYet")
+                      intlLocale(i18n.language)
+                    ) ?? t('courses.notFetchedYet')
                   }`
                 : unavailable
-                  ? `${t("courses.checked")}: ${availabilityChecked ?? availability.checkedAt}`
-                  : t("courses.notFetchedYet")}
+                  ? `${t('courses.checked')}: ${availabilityChecked ?? availability.checkedAt}`
+                  : t('courses.notFetchedYet')}
             </Text>
             <Group component="footer" justify="space-between" gap="space4">
               <Button size="compact-xs" variant="subtle" onClick={openOfficial}>
-                {t("syncStatus.source.kyomu")} ›
+                {t('syncStatus.source.kyomu')} ›
               </Button>
               <Button
                 size="compact-xs"
@@ -174,14 +170,12 @@ export function AcademicSummary({
                 }
                 onClick={refresh}
               >
-                {progress !== null
-                  ? progressLabel(progress)
-                  : t("courses.refresh")}
+                {progress !== null ? progressLabel(progress) : t('courses.refresh')}
               </Button>
             </Group>
           </Stack>
         )}
       </Popover.Dropdown>
     </Popover>
-  );
+  )
 }

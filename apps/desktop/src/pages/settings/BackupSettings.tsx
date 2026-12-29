@@ -1,8 +1,4 @@
-import { useSettings } from "@app/stores/settings";
-import { notify } from "@app/stores/notifications";
-import type { CloudProvider } from "@app/generated/persistence";
-import { failureText } from "@app/api/native-error";
-import { useEffect, useState } from "react";
+import { useEffect, useState } from 'react'
 import {
   Button,
   FileButton,
@@ -11,32 +7,36 @@ import {
   Stack,
   Switch,
   Text,
-} from "@mantine/core";
-import { useForm } from "@mantine/form";
-import { FormActions, Notice } from "@app/components/ui";
+} from '@mantine/core'
+import { useForm } from '@mantine/form'
+import { useSettings } from '@app/stores/settings'
+import { notify } from '@app/stores/notifications'
+import type { CloudProvider } from '@app/generated/persistence'
+import { failureText } from '@app/api/native-error'
+import { FormActions, Notice } from '@app/components/ui'
 import {
   SavedPasswordInput,
   useSavedSecret,
-} from "@app/features/school-account/saved-secret";
-import { t, type MessageKey } from "@app/i18n";
-import { errorText } from "@app/lib/error-text";
-import { desktopBridge } from "@app/api/desktop-bridge";
-import { saveExportFile } from "@app/platform/save-export";
-import { workspaceActions } from "@app/stores/workspace";
-import { resolveCapabilities } from "@app/api/capabilities";
-import { confirmAction } from "@app/components/confirm";
-import { LinkRow, Row, SettingsGroup, SettingsHeader } from "./parts";
+} from '@app/features/school-account/saved-secret'
+import { t, type MessageKey } from '@app/i18n'
+import { errorText } from '@app/lib/error-text'
+import { desktopBridge } from '@app/api/desktop-bridge'
+import { saveExportFile } from '@app/platform/save-export'
+import { workspaceActions } from '@app/stores/workspace'
+import { resolveCapabilities } from '@app/api/capabilities'
+import { confirmAction } from '@app/components/confirm'
 import {
   CREDENTIAL_PASSWORD_LENGTH,
   type CredentialBackupState,
-} from "@app/generated/persistence";
-import { formatDay } from "@app/lib/civil-date";
-import { useCloudSync } from "./use-cloud-sync";
+} from '@app/generated/persistence'
+import { formatDay } from '@app/lib/civil-date'
+import { LinkRow, Row, SettingsGroup, SettingsHeader } from './parts'
+import { useCloudSync } from './use-cloud-sync'
 
 export const providerName: Record<CloudProvider, string> = {
-  icloud: "iCloud",
-  "google-drive": "Google Drive",
-};
+  icloud: 'iCloud',
+  'google-drive': 'Google Drive',
+}
 
 /**
  * Sync runs on its own (slotledger approach/cloud-upload-queue): this page only chooses the
@@ -46,67 +46,53 @@ export function BackupSettings({
   caps,
   openBackups,
 }: {
-  caps: ReturnType<typeof resolveCapabilities>;
-  openBackups: () => void;
+  caps: ReturnType<typeof resolveCapabilities>
+  openBackups: () => void
 }) {
-  const settings = useSettings();
-  const locale = settings.locale;
-  const {
-    sync,
-    syncError,
-    syncAvailable,
-    busy,
-    run,
-    enabled,
-    upToDate,
-    restoreWarning,
-  } = useCloudSync(caps);
-  const when = (iso: string) => formatDay(iso, locale, { time: true });
+  const settings = useSettings()
+  const locale = settings.locale
+  const { sync, syncError, syncAvailable, busy, run, enabled, upToDate, restoreWarning } =
+    useCloudSync(caps)
+  const when = (iso: string) => formatDay(iso, locale, { time: true })
   const setProvider = (provider: CloudProvider, enabled: boolean) =>
-    run(async () => desktopBridge.setCloudSyncProvider(provider, enabled));
+    run(async () => desktopBridge.setCloudSyncProvider(provider, enabled))
   const setAutomatic = (automatic: boolean) =>
-    run(async () => desktopBridge.setCloudSyncAutomatic(automatic));
-  const syncNow = (direction: "upload" | "pull") =>
-    run(async () => desktopBridge.syncCloudNow(direction));
+    run(async () => desktopBridge.setCloudSyncAutomatic(automatic))
+  const syncNow = (direction: 'upload' | 'pull') =>
+    run(async () => desktopBridge.syncCloudNow(direction))
 
   const exportWorkspace = () =>
-    saveExportFile(
-      "IsctCompanion.json",
-      workspaceActions.exportData,
-      notify.info,
-    );
+    saveExportFile('IsctCompanion.json', workspaceActions.exportData, notify.info)
   const importFile = async (file: File) => {
     if (
       !(await confirmAction(
-        restoreWarning(t("settings.backup.restoreThisFileOnAll")),
-        t("common.restore"),
+        restoreWarning(t('settings.backup.restoreThisFileOnAll')),
+        t('common.restore')
       ))
     )
-      return;
+      return
     try {
-      await workspaceActions.importData(await file.text());
-      notify.info(t("settings.backup.backupRestored"));
+      await workspaceActions.importData(await file.text())
+      notify.info(t('settings.backup.backupRestored'))
     } catch (error) {
       notify.info(
-        t("settings.backup.importFailedReason", {
+        t('settings.backup.importFailedReason', {
           reason: errorText(error),
-        }),
-      );
+        })
+      )
     }
-  };
-  const providers = sync?.providers ?? [];
+  }
+  const providers = sync?.providers ?? []
   // Keychain sync only helps once iCloud itself works on this device.
-  const icloud = enabled.some(
-    (item) => item.provider === "icloud" && !item.failure,
-  );
-  const drive = enabled.some((item) => item.provider === "google-drive");
-  const latest = sync?.history?.[0];
-  const needsAttention = enabled.some((item) => item.failure);
+  const icloud = enabled.some((item) => item.provider === 'icloud' && !item.failure)
+  const drive = enabled.some((item) => item.provider === 'google-drive')
+  const latest = sync?.history?.[0]
+  const needsAttention = enabled.some((item) => item.failure)
   const lastSynced = enabled
     .map((item) => item.lastSyncedAt)
     .filter((value): value is string => Boolean(value))
     .sort()
-    .at(-1);
+    .at(-1)
 
   return (
     <>
@@ -115,7 +101,7 @@ export function BackupSettings({
         title="settings.backup.sync"
         footer={
           syncAvailable && sync && !drive
-            ? t("settings.backup.loginsWithDrive")
+            ? t('settings.backup.loginsWithDrive')
             : undefined
         }
       >
@@ -124,7 +110,7 @@ export function BackupSettings({
             id="cloud"
             group
             title="settings.backup.cloudSync"
-            hint={syncError ?? t(caps["cloud-sync"].reason)}
+            hint={syncError ?? t(caps['cloud-sync'].reason)}
           />
         )}
         {syncAvailable && (
@@ -133,8 +119,8 @@ export function BackupSettings({
             title="settings.backup.syncAutomatically"
             hint={
               sync?.automatic
-                ? t("settings.backup.pullsOtherDevicesChangesWhen")
-                : t("settings.backup.uploadAndPullByHand")
+                ? t('settings.backup.pullsOtherDevicesChangesWhen')
+                : t('settings.backup.uploadAndPullByHand')
             }
           >
             <Switch
@@ -147,34 +133,34 @@ export function BackupSettings({
         {providers.map((item) => (
           <Row
             key={item.provider}
-            id={item.provider === "google-drive" ? "cloud" : "icloud"}
+            id={item.provider === 'google-drive' ? 'cloud' : 'icloud'}
             titleText={providerName[item.provider]}
             hint={
               item.failure ? (
                 <>
                   <Text inherit c="danger">
-                    {t("settings.backup.couldNotUpdateThisCloud")}
+                    {t('settings.backup.couldNotUpdateThisCloud')}
                   </Text>
                   {/* The provider's own reason (signed out, another workspace,
                       offline): without it every failure looks the same. */}
                   {failureText(item.failure)}
                   {item.lastSyncedAt && (
                     <Text inherit>
-                      {t("settings.backup.lastSyncedDate", {
+                      {t('settings.backup.lastSyncedDate', {
                         date: when(item.lastSyncedAt),
                       })}
                     </Text>
                   )}
                 </>
               ) : !item.enabled ? undefined : item.lastSyncedAt ? (
-                t("settings.backup.syncedDate", {
+                t('settings.backup.syncedDate', {
                   date: when(item.lastSyncedAt),
                 })
               ) : (
                 t(
                   sync?.automatic
-                    ? "settings.backup.waitingForTheFirstSync"
-                    : "settings.backup.notAutomatic",
+                    ? 'settings.backup.waitingForTheFirstSync'
+                    : 'settings.backup.notAutomatic'
                 )
               )
             }
@@ -194,16 +180,16 @@ export function BackupSettings({
             group
             title={
               sync?.syncing
-                ? "settings.backup.syncing"
+                ? 'settings.backup.syncing'
                 : needsAttention
-                  ? "settings.backup.syncNeedsAttention"
+                  ? 'settings.backup.syncNeedsAttention'
                   : upToDate
-                    ? "syncStatus.upToDate"
-                    : "settings.backup.savedOnThisDevice"
+                    ? 'syncStatus.upToDate'
+                    : 'settings.backup.savedOnThisDevice'
             }
             hint={
               lastSynced
-                ? t("settings.backup.lastSyncedDate", {
+                ? t('settings.backup.lastSyncedDate', {
                     date: when(lastSynced),
                   })
                 : undefined
@@ -213,16 +199,16 @@ export function BackupSettings({
               <Button
                 variant="subtle"
                 disabled={busy || sync?.syncing}
-                onClick={() => syncNow("upload")}
+                onClick={() => syncNow('upload')}
               >
-                {t("settings.backup.upload")}
+                {t('settings.backup.upload')}
               </Button>
               <Button
                 variant="subtle"
                 disabled={busy || sync?.syncing}
-                onClick={() => syncNow("pull")}
+                onClick={() => syncNow('pull')}
               >
-                {t("settings.backup.pull")}
+                {t('settings.backup.pull')}
               </Button>
             </Group>
           </Row>
@@ -233,7 +219,7 @@ export function BackupSettings({
           <LinkRow
             id="cloud-backups"
             title="settings.backup.cloudBackups"
-            hint={t("settings.backup.latestDate", {
+            hint={t('settings.backup.latestDate', {
               date: when(latest.savedAt),
             })}
             open={openBackups}
@@ -247,7 +233,7 @@ export function BackupSettings({
               id="credential-keychain"
               group
               title="settings.backup.icloudKeychain"
-              hint={t("settings.backup.schoolLoginsSyncWithICloud")}
+              hint={t('settings.backup.schoolLoginsSyncWithICloud')}
             />
           )}
           {drive && <DriveCredentialSync />}
@@ -257,17 +243,17 @@ export function BackupSettings({
         <Row id="file" group title="settings.backup.backupFile">
           <Group gap="space4" wrap="nowrap">
             <Button variant="light" onClick={() => void exportWorkspace()}>
-              {t("settings.backup.export")}
+              {t('settings.backup.export')}
             </Button>
             <FileButton
               accept="application/json,.json"
               onChange={(file) => {
-                if (file) void importFile(file);
+                if (file) void importFile(file)
               }}
             >
               {(props) => (
                 <Button variant="light" {...props}>
-                  {t("settings.backup.import")}
+                  {t('settings.backup.import')}
                 </Button>
               )}
             </FileButton>
@@ -275,22 +261,22 @@ export function BackupSettings({
         </Row>
       </SettingsGroup>
     </>
-  );
+  )
 }
 
-const NO_PASSWORDS = { current: "", password: "", confirm: "" };
+const NO_PASSWORDS = { current: '', password: '', confirm: '' }
 
 /** School logins in an encrypted Drive file. Core decides what a password does
  * and keeps it only on success; this shows the state Core reads back. */
 function DriveCredentialSync() {
   /** Null while Drive is being checked, or when it could not be reached. */
-  const [state, setState] = useState<CredentialBackupState | null>(null);
+  const [state, setState] = useState<CredentialBackupState | null>(null)
   // Password fields show only while setting up, changing or restoring.
-  const [editing, setEditing] = useState(false);
-  const saved = useSavedSecret("backup-password");
-  const restoring = state === "locked";
-  const changing = editing && state === "on";
-  const showFields = editing || restoring;
+  const [editing, setEditing] = useState(false)
+  const saved = useSavedSecret('backup-password')
+  const restoring = state === 'locked'
+  const changing = editing && state === 'on'
+  const showFields = editing || restoring
   // A backup opens with whatever password made it, which earlier versions
   // allowed shorter; only a new password meets the length Core requires. What
   // is missing keeps the main button off, so no rule needs a message.
@@ -299,113 +285,108 @@ function DriveCredentialSync() {
     validate: {
       current: (current) => changing && !current,
       password: (password) => {
-        const length = Array.from(password).length;
+        const length = Array.from(password).length
         return restoring
           ? !length
           : length < CREDENTIAL_PASSWORD_LENGTH.min ||
-              length > CREDENTIAL_PASSWORD_LENGTH.max;
+              length > CREDENTIAL_PASSWORD_LENGTH.max
       },
       confirm: (confirm, { password }) =>
         !restoring && (!confirm || confirm !== password),
     },
-  });
-  const { password, confirm } = form.values;
-  const busy = form.submitting;
+  })
+  const { password, confirm } = form.values
+  const busy = form.submitting
 
   useEffect(() => {
-    let disposed = false;
+    let disposed = false
     void desktopBridge
       .cloudCredentialSyncState()
       .then((value) => {
-        if (!disposed) setState(value);
+        if (!disposed) setState(value)
       })
-      .catch(() => undefined);
+      .catch(() => undefined)
     return () => {
-      disposed = true;
-    };
-  }, []);
+      disposed = true
+    }
+  }, [])
 
   const reset = () => {
-    saved.hide();
+    saved.hide()
     // Not `form.reset`, which would also end the run that empties them.
-    form.setValues(NO_PASSWORDS);
-    setEditing(false);
-  };
+    form.setValues(NO_PASSWORDS)
+    setEditing(false)
+  }
   /** Another device may have changed the password or deleted the copy, so the
    * state is read back after a failure too. */
   const run = async (done: MessageKey, action: () => Promise<unknown>) => {
-    form.setSubmitting(true);
+    form.setSubmitting(true)
     try {
-      await action();
-      reset();
-      notify.info(t(done));
+      await action()
+      reset()
+      notify.info(t(done))
     } catch (error) {
-      notify.error(error);
+      notify.error(error)
     }
     try {
-      const next = await desktopBridge.cloudCredentialSyncState();
-      if (next !== state) reset();
-      setState(next);
+      const next = await desktopBridge.cloudCredentialSyncState()
+      if (next !== state) reset()
+      setState(next)
     } catch {
       // Unreachable: what is shown stays.
     } finally {
-      form.setSubmitting(false);
+      form.setSubmitting(false)
     }
-  };
+  }
   const save = ({ current, password }: typeof NO_PASSWORDS) =>
     changing
-      ? run("settings.backup.passwordChanged", () =>
-          desktopBridge.changeCloudCredentialSyncPassword(current, password),
+      ? run('settings.backup.passwordChanged', () =>
+          desktopBridge.changeCloudCredentialSyncPassword(current, password)
         )
-      : run("settings.backup.loginCredentialsHaveBeenSynced", () =>
-          desktopBridge.enableCloudCredentialSync(password),
-        );
+      : run('settings.backup.loginCredentialsHaveBeenSynced', () =>
+          desktopBridge.enableCloudCredentialSync(password)
+        )
   const turnOff = async () => {
     if (
       await confirmAction(
-        t("settings.backup.turnOffCredentialSyncConfirm"),
-        t("settings.backup.turnOff"),
+        t('settings.backup.turnOffCredentialSyncConfirm'),
+        t('settings.backup.turnOff')
       )
     )
       // Only this device's key is removed; the Drive file stays unlockable.
-      await run("settings.backup.loginCredentialSyncIsDisabled", () =>
-        desktopBridge.clearCloudCredentialSyncPassword(),
-      );
-  };
+      await run('settings.backup.loginCredentialSyncIsDisabled', () =>
+        desktopBridge.clearCloudCredentialSyncPassword()
+      )
+  }
   const remove = async () => {
     if (
       await confirmAction(
-        t("settings.backup.deleteCredentialsConfirm"),
-        t("common.delete"),
+        t('settings.backup.deleteCredentialsConfirm'),
+        t('common.delete')
       )
     )
-      await run("settings.backup.loginCredentialsAreDeleted", () =>
-        desktopBridge.deleteCloudCredentialSync(),
-      );
-  };
+      await run('settings.backup.loginCredentialsAreDeleted', () =>
+        desktopBridge.deleteCloudCredentialSync()
+      )
+  }
 
   const hint: MessageKey =
     state === null
-      ? "settings.backup.checkingGoogleDrive"
+      ? 'settings.backup.checkingGoogleDrive'
       : restoring
-        ? "settings.backup.enterThePasswordSetOn"
+        ? 'settings.backup.enterThePasswordSetOn'
         : changing
-          ? "settings.backup.chooseANewPassword"
+          ? 'settings.backup.chooseANewPassword'
           : editing
-            ? "settings.backup.chooseAPassword"
-            : state === "on"
-              ? "settings.extensions.on"
-              : "settings.main.off";
+            ? 'settings.backup.chooseAPassword'
+            : state === 'on'
+              ? 'settings.extensions.on'
+              : 'settings.main.off'
   const deleteButton = (
-    <Button
-      variant="subtle"
-      color="danger"
-      disabled={busy}
-      onClick={() => void remove()}
-    >
-      {t("common.delete")}
+    <Button variant="subtle" color="danger" disabled={busy} onClick={() => void remove()}>
+      {t('common.delete')}
     </Button>
-  );
+  )
 
   return (
     <>
@@ -414,8 +395,8 @@ function DriveCredentialSync() {
         group
         title={
           restoring
-            ? "settings.backup.restoreLoginCredentials"
-            : "settings.backup.loginCredentialSync"
+            ? 'settings.backup.restoreLoginCredentials'
+            : 'settings.backup.loginCredentialSync'
         }
         hint={t(hint, CREDENTIAL_PASSWORD_LENGTH)}
       >
@@ -426,41 +407,37 @@ function DriveCredentialSync() {
               <>
                 {changing && (
                   <PasswordInput
-                    {...form.getInputProps("current")}
+                    {...form.getInputProps('current')}
                     autoComplete="current-password"
-                    placeholder={t("settings.backup.currentPassword")}
-                    aria-label={t("settings.backup.currentPassword")}
+                    placeholder={t('settings.backup.currentPassword')}
+                    aria-label={t('settings.backup.currentPassword')}
                     disabled={busy}
                   />
                 )}
                 <PasswordInput
-                  {...form.getInputProps("password")}
-                  minLength={
-                    restoring ? undefined : CREDENTIAL_PASSWORD_LENGTH.min
-                  }
-                  autoComplete={restoring ? "current-password" : "new-password"}
+                  {...form.getInputProps('password')}
+                  minLength={restoring ? undefined : CREDENTIAL_PASSWORD_LENGTH.min}
+                  autoComplete={restoring ? 'current-password' : 'new-password'}
                   placeholder={t(
                     restoring
-                      ? "settings.backup.encryptionPassword"
-                      : "settings.backup.newPassword",
+                      ? 'settings.backup.encryptionPassword'
+                      : 'settings.backup.newPassword'
                   )}
-                  aria-label={t("settings.backup.credentialEncryptionPassword")}
+                  aria-label={t('settings.backup.credentialEncryptionPassword')}
                   disabled={busy}
                 />
                 {!restoring && (
                   <PasswordInput
-                    {...form.getInputProps("confirm")}
+                    {...form.getInputProps('confirm')}
                     error={
                       confirm &&
                       confirm !== password &&
-                      t("settings.backup.theTwoPasswordsDoNot")
+                      t('settings.backup.theTwoPasswordsDoNot')
                     }
                     minLength={CREDENTIAL_PASSWORD_LENGTH.min}
                     autoComplete="new-password"
-                    placeholder={t("settings.backup.confirmPassword")}
-                    aria-label={t(
-                      "settings.backup.confirmCredentialEncryptionPassword",
-                    )}
+                    placeholder={t('settings.backup.confirmPassword')}
+                    aria-label={t('settings.backup.confirmCredentialEncryptionPassword')}
                     disabled={busy}
                   />
                 )}
@@ -471,39 +448,27 @@ function DriveCredentialSync() {
                   onCancel={restoring ? undefined : reset}
                   submit={t(
                     restoring
-                      ? "common.restore"
+                      ? 'common.restore'
                       : changing
-                        ? "common.save"
-                        : "settings.backup.turnOn",
+                        ? 'common.save'
+                        : 'settings.backup.turnOn'
                   )}
                   submitProps={{ disabled: !form.isValid() }}
                 />
               </>
             )}
-            {!showFields && state === "off" && (
-              <Button
-                variant="light"
-                disabled={busy}
-                onClick={() => setEditing(true)}
-              >
-                {t("settings.backup.setUp")}
+            {!showFields && state === 'off' && (
+              <Button variant="light" disabled={busy} onClick={() => setEditing(true)}>
+                {t('settings.backup.setUp')}
               </Button>
             )}
-            {!showFields && state === "on" && (
+            {!showFields && state === 'on' && (
               <Group justify="flex-end" gap="space4">
-                <Button
-                  variant="subtle"
-                  disabled={busy}
-                  onClick={() => setEditing(true)}
-                >
-                  {t("settings.backup.changePassword")}
+                <Button variant="subtle" disabled={busy} onClick={() => setEditing(true)}>
+                  {t('settings.backup.changePassword')}
                 </Button>
-                <Button
-                  variant="subtle"
-                  disabled={busy}
-                  onClick={() => void turnOff()}
-                >
-                  {t("settings.backup.turnOff")}
+                <Button variant="subtle" disabled={busy} onClick={() => void turnOff()}>
+                  {t('settings.backup.turnOff')}
                 </Button>
                 {deleteButton}
               </Group>
@@ -511,7 +476,7 @@ function DriveCredentialSync() {
           </Stack>
         </form>
       </Row>
-      {!showFields && state === "on" && (
+      {!showFields && state === 'on' && (
         <Row
           id="credential-sync-password"
           group
@@ -523,15 +488,15 @@ function DriveCredentialSync() {
             kept
             value=""
             autoComplete="off"
-            aria-label={t("settings.backup.encryptionPassword")}
+            aria-label={t('settings.backup.encryptionPassword')}
           />
         </Row>
       )}
       {showFields && (
         <Notice tone="warn" mt="space5" role="note">
-          {t("settings.backup.encryptedWithThisPasswordBefore")}
+          {t('settings.backup.encryptedWithThisPasswordBefore')}
         </Notice>
       )}
     </>
-  );
+  )
 }

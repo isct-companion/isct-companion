@@ -1,8 +1,8 @@
-import { paths } from "@app/lib/paths";
-import { createElement, type ComponentType } from "react";
-import { createHashRouter } from "react-router";
-import { installFakeCore, type FakeCore, type FakeCoreOptions } from "./core";
-import { mount, type Mounted } from "./render";
+import { paths } from '@app/lib/paths'
+import { createElement, type ComponentType } from 'react'
+import { createHashRouter } from 'react-router'
+import { installFakeCore, type FakeCore, type FakeCoreOptions } from './core'
+import { mount, type Mounted } from './render'
 
 /**
  * Mounts the real application over a scripted host.
@@ -16,27 +16,26 @@ import { mount, type Mounted } from "./render";
  * would freeze the first route a suite visited.
  */
 
-type AppRouter = ReturnType<typeof createHashRouter>;
-type AppProps = { router?: AppRouter };
+type AppRouter = ReturnType<typeof createHashRouter>
+type AppProps = { router?: AppRouter }
 
 export type AppOptions = {
-  route?: string;
+  route?: string
   /** Keep first-run guidance (welcome sheet, tips); suites skip it by default. */
-  guide?: boolean;
-};
+  guide?: boolean
+}
 
 export type MountedApp = Mounted & {
-  core: FakeCore;
-  router: AppRouter;
+  core: FakeCore
+  router: AppRouter
   /** Navigates the real router, then lets React settle. */
-  go(route: string): Promise<void>;
-};
+  go(route: string): Promise<void>
+}
 
-let shell: Promise<typeof import("@app/app/App")> | undefined;
-let routerModule: Promise<typeof import("react-router")> | undefined;
-let pathsModule: Promise<typeof import("@app/app/routes")> | undefined;
-let guideModule:
-  Promise<typeof import("@app/features/guide/guide")> | undefined;
+let shell: Promise<typeof import('@app/app/App')> | undefined
+let routerModule: Promise<typeof import('react-router')> | undefined
+let pathsModule: Promise<typeof import('@app/app/routes')> | undefined
+let guideModule: Promise<typeof import('@app/features/guide/guide')> | undefined
 
 /**
  * Installs the scripted host and reloads the workspace store from it without
@@ -46,65 +45,60 @@ let guideModule:
  * module scope, so a component suite that skips this step starts from the
  * previous test's revision.
  */
-export async function installComponentHost(
-  options: FakeCoreOptions,
-): Promise<FakeCore> {
-  const core = installFakeCore(options);
-  await reloadStore();
-  return core;
+export async function installComponentHost(options: FakeCoreOptions): Promise<FakeCore> {
+  const core = installFakeCore(options)
+  await reloadStore()
+  return core
 }
 
 async function reloadStore(): Promise<void> {
-  const { workspaceStore } = await import("@app/stores/workspace");
-  await workspaceStore.reload();
+  const { workspaceStore } = await import('@app/stores/workspace')
+  await workspaceStore.reload()
 }
 
 export async function mountApp(
   options: FakeCoreOptions,
-  app: AppOptions = {},
+  app: AppOptions = {}
 ): Promise<MountedApp> {
-  const core = installFakeCore(options);
-  shell ??= import("@app/app/App");
-  routerModule ??= import("react-router");
-  pathsModule ??= import("@app/app/routes");
-  guideModule ??= import("@app/features/guide/guide");
+  const core = installFakeCore(options)
+  shell ??= import('@app/app/App')
+  routerModule ??= import('react-router')
+  pathsModule ??= import('@app/app/routes')
+  guideModule ??= import('@app/features/guide/guide')
   const [
     { default: App, WorkspaceApp },
     { createHashRouter: buildRouter },
     { workspaceRoutes },
     { GUIDE_KEY, TIPS },
-  ] = await Promise.all([shell, routerModule, pathsModule, guideModule]);
+  ] = await Promise.all([shell, routerModule, pathsModule, guideModule])
 
-  await reloadStore();
+  await reloadStore()
 
   // The app is browser-stateful; a suite must not inherit the previous one.
-  localStorage.clear();
-  sessionStorage.clear();
+  localStorage.clear()
+  sessionStorage.clear()
   if (!app.guide)
-    localStorage.setItem(
-      GUIDE_KEY,
-      JSON.stringify({ welcome: true, tips: [...TIPS] }),
-    );
-  window.location.hash = app.route ?? paths.home();
+    localStorage.setItem(GUIDE_KEY, JSON.stringify({ welcome: true, tips: [...TIPS] }))
+  window.location.hash = app.route ?? paths.home()
 
-  const router = buildRouter(workspaceRoutes(WorkspaceApp));
-  const Shell = App as ComponentType<AppProps>;
-  const mounted = await mount(createElement(Shell, { router }));
+  const router = buildRouter(workspaceRoutes(WorkspaceApp))
+  const Shell = App as ComponentType<AppProps>
+  const mounted = await mount(createElement(Shell, { router }))
 
   return {
     ...mounted,
     core,
     router,
     async go(route: string) {
-      const { act } = await import("react");
+      const { act } = await import('react')
       await act(async () => {
-        await router.navigate(route);
-      });
+        await router.navigate(route)
+      })
     },
     async unmount() {
-      await mounted.unmount();
-      router.dispose();
-      delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
+      await mounted.unmount()
+      router.dispose()
+      delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__
     },
-  };
+  }
 }

@@ -1,5 +1,5 @@
-import { Eye, EyeOff, Plus, SearchX } from "lucide-react";
-import { useVirtualizer } from "@tanstack/react-virtual";
+import { Eye, EyeOff, Plus, SearchX } from 'lucide-react'
+import { useVirtualizer } from '@tanstack/react-virtual'
 import {
   Anchor,
   Badge,
@@ -13,54 +13,49 @@ import {
   NavLink,
   Stack,
   Text,
-} from "@mantine/core";
-import { Skeleton } from "@app/components/ui";
-import { useEffect, useEffectEvent, useRef, type ReactNode } from "react";
+} from '@mantine/core'
+import { useEffect, useEffectEvent, useRef, type ReactNode } from 'react'
+import { Skeleton } from '@app/components/ui'
+import { clashText, clashesWithCourse, type FinderCourse } from '@app/lib/course-query'
+import type { TermId } from '@app/lib/model'
+import { creditText } from '@app/lib/academic'
+import type { FinderRowView } from '@app/api/finder-query'
+import type { CourseEligibility } from '@app/generated/persistence'
+import { runsFor } from '@app/api/sync'
+import { useSync } from '@app/stores/sync'
+import { heldText } from '@app/features/sync/sync-text'
+import i18n, { t } from '@app/i18n'
+import { FinderSearch, Found, scheduleText } from './FinderSearch'
+import type { Finder } from './use-finder'
+import { unavailable, useFinderSelection } from './use-finder-selection'
+import styles from './courses.module.scss'
 
-import {
-  clashText,
-  clashesWithCourse,
-  type FinderCourse,
-} from "@app/lib/course-query";
-import type { TermId } from "@app/lib/model";
-import { creditText } from "@app/lib/academic";
-import type { FinderRowView } from "@app/api/finder-query";
-import type { CourseEligibility } from "@app/generated/persistence";
-import { runsFor } from "@app/api/sync";
-import { useSync } from "@app/stores/sync";
-import { heldText } from "@app/features/sync/sync-text";
-import i18n, { t } from "@app/i18n";
-import { FinderSearch, Found, scheduleText } from "./FinderSearch";
-import type { Finder } from "./use-finder";
-import { unavailable, useFinderSelection } from "./use-finder-selection";
-import styles from "./courses.module.scss";
-
-const ICON = { size: 14, "aria-hidden": true } as const;
+const ICON = { size: 14, 'aria-hidden': true } as const
 
 function eligibilityLabel(eligibility: CourseEligibility | undefined) {
   switch (eligibility?.reason) {
-    case "undergraduateFirstYearUpperLevel":
-      return t("courses.notAvailableToRegularFirst");
-    case "masterFirstSemesterHumanitiesUpperLevel":
-      return t("courses.availableToMastersStudentsFrom");
-    case "graduateCourseApprovalRequired":
-      return t("courses.courseApprovalAfterTheResearch");
-    case "leadershipWorkshopGradeRequired":
-      return t("courses.aLeadershipWorkshopGradeOf");
-    case "doctoralFirstSemesterGenerallyRestricted":
-      return t("courses.generallyUnavailableDuringTheFirst");
-    case "doctoralFirstSemesterRestricted":
-      return t("courses.notAvailableDuringTheFirst");
-    case "separateApplicationRequired":
-      return t("courses.aSeparateCourseApplicationMust");
-    case "ruleYearUnsupported":
-      return t("courses.thisRuleIsNotYet");
+    case 'undergraduateFirstYearUpperLevel':
+      return t('courses.notAvailableToRegularFirst')
+    case 'masterFirstSemesterHumanitiesUpperLevel':
+      return t('courses.availableToMastersStudentsFrom')
+    case 'graduateCourseApprovalRequired':
+      return t('courses.courseApprovalAfterTheResearch')
+    case 'leadershipWorkshopGradeRequired':
+      return t('courses.aLeadershipWorkshopGradeOf')
+    case 'doctoralFirstSemesterGenerallyRestricted':
+      return t('courses.generallyUnavailableDuringTheFirst')
+    case 'doctoralFirstSemesterRestricted':
+      return t('courses.notAvailableDuringTheFirst')
+    case 'separateApplicationRequired':
+      return t('courses.aSeparateCourseApplicationMust')
+    case 'ruleYearUnsupported':
+      return t('courses.thisRuleIsNotYet')
     default:
-      return undefined;
+      return undefined
   }
 }
 const unavailableLabel = (row: FinderRowView) =>
-  eligibilityLabel(row.eligibility) ?? t("courses.notAvailableForThisStudy");
+  eligibilityLabel(row.eligibility) ?? t('courses.notAvailableForThisStudy')
 
 /**
  * The quarter's courses, or the course search over them. Clicking a timetable
@@ -80,25 +75,25 @@ export function CourseFinder({
   openCourse,
   activeId,
 }: {
-  year: number;
-  term: TermId;
-  enabled: boolean;
-  activate: () => void;
+  year: number
+  term: TermId
+  enabled: boolean
+  activate: () => void
   /** Leaves the search for `roster`. */
-  close: () => void;
-  finder: Finder;
-  add: (courses: FinderCourse[]) => Promise<unknown>;
-  undo: (courses: FinderCourse[]) => Promise<unknown>;
-  manual: () => void;
+  close: () => void
+  finder: Finder
+  add: (courses: FinderCourse[]) => Promise<unknown>
+  undo: (courses: FinderCourse[]) => Promise<unknown>
+  manual: () => void
   /** Shows a result's syllabus details (over the timetable). */
-  openCourse?: (row: FinderRowView) => void;
+  openCourse?: (row: FinderRowView) => void
   /** The result whose details are open. */
-  activeId?: string;
+  activeId?: string
   /** What the panel shows until a search opens: the quarter's courses. */
-  roster: { summary: string; tools?: ReactNode; body: ReactNode };
+  roster: { summary: string; tools?: ReactNode; body: ReactNode }
 }) {
-  const quarter = term.slice(5);
-  const selection = useFinderSelection(finder, add, undo);
+  const quarter = term.slice(5)
+  const selection = useFinderSelection(finder, add, undo)
   const {
     error,
     selected,
@@ -114,27 +109,27 @@ export function CourseFinder({
     addCourses,
     addSelected,
     undoLast,
-  } = selection;
-  const resultsRef = useRef<HTMLDivElement>(null);
+  } = selection
+  const resultsRef = useRef<HTMLDivElement>(null)
 
   // Search is local only. Core's planner downloads the year's catalog from
   // Isct-Data (the finder's reference run of that year); the finder re-reads
   // it when it lands. It needs no school account.
-  const sync = useSync();
-  const catalogRuns = runsFor(sync, ["reference"], String(year));
-  const held = catalogRuns.flatMap((run) => (run.held ? [run.held] : []))[0];
-  const downloading = catalogRuns.some((run) => !run.failure && !run.held);
+  const sync = useSync()
+  const catalogRuns = runsFor(sync, ['reference'], String(year))
+  const held = catalogRuns.flatMap((run) => (run.held ? [run.held] : []))[0]
+  const downloading = catalogRuns.some((run) => !run.failure && !run.held)
   // A closed search keeps its conditions and shows none of them.
-  const view = enabled ? finder.page : undefined;
-  const stored = view?.stored ?? 0;
+  const view = enabled ? finder.page : undefined
+  const stored = view?.stored ?? 0
   // Only an empty year waits on the download; a stored catalog stays usable
   // while Core renews it.
-  const firstDownload = downloading && stored === 0;
-  const duplicates = view?.duplicates ?? 0;
-  const showUnavailable = finder.includeIneligible;
-  const live = view?.live ?? "";
-  const rows = finder.rows;
-  const total = view?.total ?? 0;
+  const firstDownload = downloading && stored === 0
+  const duplicates = view?.duplicates ?? 0
+  const showUnavailable = finder.includeIneligible
+  const live = view?.live ?? ''
+  const rows = finder.rows
+  const total = view?.total ?? 0
   const virtualRows = useVirtualizer({
     count: rows.length,
     getScrollElement: () => resultsRef.current,
@@ -143,48 +138,41 @@ export function CourseFinder({
     overscan: 5,
     // React Activity may reveal the list during a lifecycle commit.
     useFlushSync: false,
-  });
-  const drawn = virtualRows.getVirtualItems();
+  })
+  const drawn = virtualRows.getVirtualItems()
   // The next page is asked for once the rows drawn (`overscan` past those
   // seen) reach the end. A button offers the same to keyboard users.
-  const last = drawn.at(-1)?.index ?? -1;
-  const { loadMore } = finder;
+  const last = drawn.at(-1)?.index ?? -1
+  const { loadMore } = finder
   const reachEnd = useEffectEvent(() => {
-    if (last >= 0 && last === rows.length - 1) loadMore();
-  });
-  useEffect(() => reachEnd(), [last, rows.length, total, enabled]);
-  const conditionsKey = JSON.stringify([
-    year,
-    term,
-    finder.keys,
-    showUnavailable,
-  ]);
+    if (last >= 0 && last === rows.length - 1) loadMore()
+  })
+  useEffect(() => reachEnd(), [last, rows.length, total, enabled])
+  const conditionsKey = JSON.stringify([year, term, finder.keys, showUnavailable])
   useEffect(() => {
-    resultsRef.current?.scrollTo?.({ top: 0 });
-  }, [conditionsKey]);
-  const filteredByText = live
-    ? `· ${t("courses.finder.contains")} “${live}”`
-    : "";
+    resultsRef.current?.scrollTo?.({ top: 0 })
+  }, [conditionsKey])
+  const filteredByText = live ? `· ${t('courses.finder.contains')} “${live}”` : ''
 
   return (
     <aside className={styles.courseFinder}>
       <Group component="header" variant="bar" wrap="nowrap">
         <Stack gap={0} flex={1} miw={0}>
           <Text fw={600}>
-            {enabled ? t("courses.findCourses") : term.replace("-", " ")}
+            {enabled ? t('courses.findCourses') : term.replace('-', ' ')}
           </Text>
           <Text size="xs" c="muted" truncate>
             {!enabled
               ? roster.summary
               : firstDownload
-                ? t("courses.downloadingTheYearCourseCatalog", { year })
+                ? t('courses.downloadingTheYearCourseCatalog', { year })
                 : view
-                  ? t("courses.finder.catalogCount", { count: stored })
-                  : t("common.loading")}
+                  ? t('courses.finder.catalogCount', { count: stored })
+                  : t('common.loading')}
           </Text>
         </Stack>
         {enabled ? (
-          <CloseButton aria-label={t("common.close")} onClick={close} />
+          <CloseButton aria-label={t('common.close')} onClick={close} />
         ) : (
           roster.tools
         )}
@@ -209,9 +197,8 @@ export function CourseFinder({
             empty catalog. */}
             {view && (
               <Text size="xs" c="muted">
-                {t("courses.finder.countCourses", { count: total })}{" "}
-                {filteredByText}
-                {duplicates > 0 && ` · ${t("courses.finder.duplicatesMerged")}`}
+                {t('courses.finder.countCourses', { count: total })} {filteredByText}
+                {duplicates > 0 && ` · ${t('courses.finder.duplicatesMerged')}`}
               </Text>
             )}
             {(error || finder.error) && (
@@ -226,14 +213,12 @@ export function CourseFinder({
                   size="compact-xs"
                   variant="subtle"
                   aria-pressed={showUnavailable}
-                  leftSection={
-                    showUnavailable ? <EyeOff {...ICON} /> : <Eye {...ICON} />
-                  }
+                  leftSection={showUnavailable ? <EyeOff {...ICON} /> : <Eye {...ICON} />}
                   onClick={() => finder.showIneligible(!showUnavailable)}
                 >
                   {showUnavailable
-                    ? t("courses.hideUnavailableCourses")
-                    : t("courses.showUnavailableCourses")}
+                    ? t('courses.hideUnavailableCourses')
+                    : t('courses.showUnavailableCourses')}
                 </Button>
               )}
               <Button
@@ -242,7 +227,7 @@ export function CourseFinder({
                 leftSection={<Plus {...ICON} />}
                 onClick={manual}
               >
-                {t("courses.addManually")}
+                {t('courses.addManually')}
               </Button>
             </Group>
           </Group>
@@ -258,29 +243,28 @@ export function CourseFinder({
                 icon={<SearchX />}
                 description={
                   firstDownload
-                    ? t("courses.downloadingTheYearCourseCatalog", { year })
+                    ? t('courses.downloadingTheYearCourseCatalog', { year })
                     : stored === 0 && held
                       ? heldText(held, i18n.language)
                       : stored === 0
-                        ? t("courses.noYearCourseCatalogIs", { year })
-                        : t("courses.finder.noMatchesInQuarter", { quarter })
+                        ? t('courses.noYearCourseCatalogIs', { year })
+                        : t('courses.finder.noMatchesInQuarter', { quarter })
                 }
               />
             )}
             <Box pos="relative" h={virtualRows.getTotalSize()}>
               {drawn.map((virtualRow) => {
-                const row = rows[virtualRow.index];
-                const { course, matched } = row;
-                const isPlaced = placed(row);
-                const isSaving = saving(row);
-                const blocked = unavailable(row);
-                const eligibilityNote = eligibilityLabel(row.eligibility);
+                const row = rows[virtualRow.index]
+                const { course, matched } = row
+                const isPlaced = placed(row)
+                const isSaving = saving(row)
+                const blocked = unavailable(row)
+                const eligibilityNote = eligibilityLabel(row.eligibility)
                 const eligibilityUnknown =
-                  row.eligibility?.status === "unknown" &&
-                  Boolean(eligibilityNote);
-                const rec = row.recommended;
-                const clashes = isPlaced ? [] : row.clashes;
-                const clash = clashText(clashes);
+                  row.eligibility?.status === 'unknown' && Boolean(eligibilityNote)
+                const rec = row.recommended
+                const clashes = isPlaced ? [] : row.clashes
+                const clash = clashText(clashes)
                 return (
                   <Group
                     key={course.id}
@@ -299,7 +283,7 @@ export function CourseFinder({
                   >
                     <Checkbox
                       id={`finder-${course.id}`}
-                      aria-label={t("courses.select")}
+                      aria-label={t('courses.select')}
                       checked={selected.has(course.id)}
                       disabled={isPlaced || blocked}
                       title={blocked ? unavailableLabel(row) : undefined}
@@ -317,13 +301,13 @@ export function CourseFinder({
                         <>
                           <Text component="span" inherit ff="monospace" c="ink">
                             {course.code}
-                          </Text>{" "}
-                          · {scheduleText(course)} · {course.quarters.join(" ")}
+                          </Text>{' '}
+                          · {scheduleText(course)} · {course.quarters.join(' ')}
                           {` · ${creditText(course.credits, t)}`}
                           {matched.length > 0 && (
                             <Text component="span" inherit c="accent">
-                              {" "}
-                              · {matched.join(" / ")}
+                              {' '}
+                              · {matched.join(' / ')}
                             </Text>
                           )}
                           {(rec ||
@@ -334,21 +318,17 @@ export function CourseFinder({
                               {rec && (
                                 <Badge color="warn" data-recommended>
                                   {rec.group}
-                                  {rec.mark === "required"
-                                    ? " ◎"
+                                  {rec.mark === 'required'
+                                    ? ' ◎'
                                     : rec.mark
-                                      ? " ○"
-                                      : ` ${t("syncStatus.source.kyomu")}`}
+                                      ? ' ○'
+                                      : ` ${t('syncStatus.source.kyomu')}`}
                                 </Badge>
                               )}
                               {clashes.length > 0 && (
                                 <Badge
                                   maw="100%"
-                                  color={
-                                    clashesWithCourse(clashes)
-                                      ? "danger"
-                                      : "warn"
-                                  }
+                                  color={clashesWithCourse(clashes) ? 'danger' : 'warn'}
                                   title={clash}
                                 >
                                   {clash}
@@ -364,11 +344,7 @@ export function CourseFinder({
                                 </Badge>
                               )}
                               {eligibilityUnknown && (
-                                <Badge
-                                  maw="100%"
-                                  color="warn"
-                                  title={eligibilityNote}
-                                >
+                                <Badge maw="100%" color="warn" title={eligibilityNote}>
                                   {eligibilityNote}
                                 </Badge>
                               )}
@@ -383,13 +359,11 @@ export function CourseFinder({
                         component="span"
                         size="xs"
                         flex="none"
-                        c={isSaving ? "muted" : "ok"}
+                        c={isSaving ? 'muted' : 'ok'}
                         data-placed
                         aria-busy={isSaving}
                       >
-                        {isSaving
-                          ? t("courses.addedSaving")
-                          : t("courses.added")}
+                        {isSaving ? t('courses.addedSaving') : t('courses.added')}
                       </Text>
                     ) : (
                       <Button
@@ -400,21 +374,17 @@ export function CourseFinder({
                         title={blocked ? unavailableLabel(row) : undefined}
                         onClick={() => void addCourses([course])}
                       >
-                        {t("common.add")}
+                        {t('common.add')}
                       </Button>
                     )}
                   </Group>
-                );
+                )
               })}
             </Box>
             <Center>
               {rows.length < total && (
-                <Button
-                  variant="subtle"
-                  my="space6"
-                  onClick={() => finder.loadMore()}
-                >
-                  {t("courses.loadMoreCourses")}
+                <Button variant="subtle" my="space6" onClick={() => finder.loadMore()}>
+                  {t('courses.loadMoreCourses')}
                 </Button>
               )}
             </Center>
@@ -424,20 +394,20 @@ export function CourseFinder({
             <Text size="sm" c="muted" me="auto">
               {lastAdded ? (
                 <>
-                  {t("courses.addedCount", { count: lastAdded.length })} ·{" "}
+                  {t('courses.addedCount', { count: lastAdded.length })} ·{' '}
                   <Anchor
                     component="button"
                     type="button"
                     disabled={mutating}
                     onClick={() => void undoLast()}
                   >
-                    {t("common.undo")}
+                    {t('common.undo')}
                   </Anchor>
                 </>
               ) : chosen.length ? (
-                `${chosen.length} ${t("courses.finder.countSelected")} · ${chosenCredits} ${t("common.creditsUnit")}${chosenClashes ? ` · ${chosenClashes} ${t("courses.finder.conflicts")}` : ""}`
+                `${chosen.length} ${t('courses.finder.countSelected')} · ${chosenCredits} ${t('common.creditsUnit')}${chosenClashes ? ` · ${chosenClashes} ${t('courses.finder.conflicts')}` : ''}`
               ) : (
-                t("courses.nothingSelected")
+                t('courses.nothingSelected')
               )}
             </Text>
             <Button
@@ -445,16 +415,16 @@ export function CourseFinder({
               disabled={!chosen.length || mutating}
               onClick={clearSelected}
             >
-              {t("common.clear")}
+              {t('common.clear')}
             </Button>
             <Button disabled={!chosen.length || mutating} onClick={addSelected}>
               {chosen.length
-                ? t("courses.addCount", { count: chosen.length })
-                : t("common.add")}
+                ? t('courses.addCount', { count: chosen.length })
+                : t('common.add')}
             </Button>
           </Group>
         </>
       )}
     </aside>
-  );
+  )
 }

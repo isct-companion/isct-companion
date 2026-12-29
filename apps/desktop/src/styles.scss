@@ -1,6 +1,6 @@
-@use "./generated/design/tokens";
-@use "./generated/design/tokens.dark" as tokensDark;
-@use "./generated/design/themes";
+@use './generated/design/tokens';
+@use './generated/design/tokens.dark' as tokensDark;
+@use './generated/design/themes';
 /* Colours, radii, shadow and font come from design/tokens (yarn design:tokens). */
 /* A class not held: grey, striped and struck through; stripes mean nothing
    else. A holiday column is flat grey and draws its classes this way. Last
@@ -26,10 +26,10 @@
   --not-held-fill:
     repeating-linear-gradient(135deg, var(--line) 0 3px, transparent 3px 8px),
     color-mix(in srgb, var(--muted) 10%, var(--surface));
-  &[data-text-size="small"] {
+  &[data-text-size='small'] {
     --text: 0.92;
   }
-  &[data-text-size="large"] {
+  &[data-text-size='large'] {
     --text: 1.08;
   }
 }
@@ -77,11 +77,11 @@
   button,
   label,
   summary,
-  [role="button"],
-  [role="tab"],
-  [role="menuitem"],
-  [role="option"],
-  [role="switch"] {
+  [role='button'],
+  [role='tab'],
+  [role='menuitem'],
+  [role='option'],
+  [role='switch'] {
     -webkit-user-select: none;
     user-select: none;
   }
@@ -111,10 +111,10 @@
    links fade instead, since a layer would box their text. */
   :where(
     button:not(:disabled),
-    [role="button"]:not([aria-disabled="true"]),
-    [role="tab"],
-    [role="option"]:not([data-combobox-disabled]),
-    [role="menuitem"]:not([data-disabled]),
+    [role='button']:not([aria-disabled='true']),
+    [role='tab'],
+    [role='option']:not([data-combobox-disabled]),
+    [role='menuitem']:not([data-disabled]),
     summary
   ):active {
     box-shadow: inset 0 0 0 100vmax var(--state-press);
@@ -177,11 +177,11 @@
 }
 :lang(zh) {
   --font-sans:
-    -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei UI",
-    "Microsoft YaHei", "Noto Sans CJK SC", system-ui, sans-serif;
+    -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei UI',
+    'Microsoft YaHei', 'Noto Sans CJK SC', system-ui, sans-serif;
 }
 :lang(ja) {
   --font-sans:
-    -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Yu Gothic UI",
-    "Meiryo", "Noto Sans CJK JP", system-ui, sans-serif;
+    -apple-system, BlinkMacSystemFont, 'Hiragino Sans', 'Yu Gothic UI', 'Meiryo',
+    'Noto Sans CJK JP', system-ui, sans-serif;
 }

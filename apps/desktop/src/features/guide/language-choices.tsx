@@ -1,21 +1,21 @@
-import { t } from "@app/i18n";
-import type { Workspace } from "@app/lib/model";
-import { SegmentedControl } from "@mantine/core";
+import { SegmentedControl } from '@mantine/core'
+import { t } from '@app/i18n'
+import type { Workspace } from '@app/lib/model'
 
-type Settings = Workspace["settings"];
+type Settings = Workspace['settings']
 
 // Each language in its own script, whatever the app's language is.
-const english = { value: "en", label: "English" } as const;
-const japanese = { value: "ja", label: "日本語" } as const;
-const chinese = { value: "zh", label: "中文" } as const;
+const english = { value: 'en', label: 'English' } as const
+const japanese = { value: 'ja', label: '日本語' } as const
+const chinese = { value: 'zh', label: '中文' } as const
 
 /** The app's own language, for the welcome sheet and Settings. */
 export function AppLanguageChoice({
   value,
   onChange,
 }: {
-  value: Settings["locale"];
-  onChange: (value: Settings["locale"]) => void;
+  value: Settings['locale']
+  onChange: (value: Settings['locale']) => void
 }) {
   return (
     <SegmentedControl
@@ -23,10 +23,10 @@ export function AppLanguageChoice({
       data={[english, japanese, chinese]}
       onChange={onChange}
     />
-  );
+  )
 }
 
-type ContentLanguage = NonNullable<Settings["contentLanguage"]>;
+type ContentLanguage = NonNullable<Settings['contentLanguage']>
 
 /** The language of course names and syllabuses; the school writes only
  * English and Japanese. */
@@ -34,18 +34,14 @@ export function ContentLanguageChoice({
   value,
   onChange,
 }: {
-  value: Settings["contentLanguage"];
-  onChange: (value: ContentLanguage) => void;
+  value: Settings['contentLanguage']
+  onChange: (value: ContentLanguage) => void
 }) {
   return (
     <SegmentedControl<ContentLanguage>
-      value={value ?? "auto"}
-      data={[
-        { value: "auto", label: t("common.automatic") },
-        english,
-        japanese,
-      ]}
+      value={value ?? 'auto'}
+      data={[{ value: 'auto', label: t('common.automatic') }, english, japanese]}
       onChange={onChange}
     />
-  );
+  )
 }

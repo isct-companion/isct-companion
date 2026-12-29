@@ -1,16 +1,11 @@
-import type { ReactNode } from "react";
-import { Library, Trash2 } from "lucide-react";
-import { Badge, EmptyState } from "@mantine/core";
-import { TitleRow } from "@app/components/TitleRow";
-import {
-  ErrorBanner,
-  IconButton,
-  ListSection,
-  Skeleton,
-} from "@app/components/ui";
-import { confirmAction } from "@app/components/confirm";
-import { t } from "@app/i18n";
-import type { ExamDocument, ExamLibrary } from "@app/generated/persistence";
+import type { ReactNode } from 'react'
+import { Library, Trash2 } from 'lucide-react'
+import { Badge, EmptyState } from '@mantine/core'
+import { TitleRow } from '@app/components/TitleRow'
+import { ErrorBanner, IconButton, ListSection, Skeleton } from '@app/components/ui'
+import { confirmAction } from '@app/components/confirm'
+import { t } from '@app/i18n'
+import type { ExamDocument, ExamLibrary } from '@app/generated/persistence'
 import {
   Row,
   Rows,
@@ -20,9 +15,9 @@ import {
   subjectLabel,
   teacherLine,
   type ViewProps,
-} from "./ExamList";
-import { refreshLibrary, showLibrary } from "./exam-queries";
-import styles from "./exams-page.module.scss";
+} from './ExamList'
+import { refreshLibrary, showLibrary } from './exam-queries'
+import styles from './exams-page.module.scss'
 
 export function LibraryList({
   call,
@@ -34,37 +29,37 @@ export function LibraryList({
   failed,
   closeReader,
 }: ViewProps & {
-  library?: ExamLibrary;
-  failed: boolean;
-  closeReader: (id: string) => void;
+  library?: ExamLibrary
+  failed: boolean
+  closeReader: (id: string) => void
 }) {
-  const remove = (kind: "removeDownload" | "deleteSubmission", id: string) => {
+  const remove = (kind: 'removeDownload' | 'deleteSubmission', id: string) => {
     const label = t(
-      kind === "deleteSubmission"
-        ? "examShare.deleteSubmission"
-        : "examShare.removeDownload",
-    );
+      kind === 'deleteSubmission'
+        ? 'examShare.deleteSubmission'
+        : 'examShare.removeDownload'
+    )
     return (
       <IconButton
         label={label}
         className={styles.rowTool}
         onClick={async () => {
-          if (!(await confirmAction(label, t("common.delete")))) return;
-          const answer = await call({ kind, id });
-          if (answer?.kind === "library") {
-            closeReader(id);
-            void showLibrary(answer.value);
+          if (!(await confirmAction(label, t('common.delete')))) return
+          const answer = await call({ kind, id })
+          if (answer?.kind === 'library') {
+            closeReader(id)
+            void showLibrary(answer.value)
           }
         }}
       >
         <Trash2 size={16} aria-hidden />
       </IconButton>
-    );
-  };
+    )
+  }
   const section = (
-    key: "saved" | "downloaded" | "submitted",
+    key: 'saved' | 'downloaded' | 'submitted',
     items: ExamDocument[],
-    removal?: "removeDownload" | "deleteSubmission",
+    removal?: 'removeDownload' | 'deleteSubmission'
   ) =>
     items.length > 0 && (
       <ListSection key={key} heading={t(`examShare.${key}`)}>
@@ -81,41 +76,39 @@ export function LibraryList({
           ))}
         </Rows>
       </ListSection>
-    );
+    )
 
   const empty =
     library &&
     !library.saved.length &&
     !library.downloaded.length &&
-    !library.submitted.length;
+    !library.submitted.length
   return (
     <Workspace
-      label={t("examShare.library")}
+      label={t('examShare.library')}
       list={
         failed && !library ? (
-          <ErrorBanner onRetry={refreshLibrary}>
-            {t("examShare.loadFailed")}
-          </ErrorBanner>
+          <ErrorBanner onRetry={refreshLibrary}>{t('examShare.loadFailed')}</ErrorBanner>
         ) : !library ? (
           <Skeleton count={6} />
         ) : (
           <>
             {library.offline && (
               <ErrorBanner onRetry={refreshLibrary}>
-                {t("examShare.libraryUnavailable")}
+                {t('examShare.libraryUnavailable')}
               </ErrorBanner>
             )}
             {empty ? (
               <EmptyState
                 size="sm"
                 icon={<Library />}
-                description={t("examShare.emptyLibrary")}
+                description={t('examShare.emptyLibrary')}
               />
             ) : (
               <>
-                {section("saved", library.saved)}
-                {section("downloaded", library.downloaded, "removeDownload")}
-                {section("submitted", library.submitted, "deleteSubmission")}
+                {section('saved', library.saved)}
+                {section('downloaded', library.downloaded, 'removeDownload')}
+                {section('submitted', library.submitted, 'deleteSubmission')}
               </>
             )}
           </>
@@ -125,15 +118,12 @@ export function LibraryList({
         pane || (
           <>
             <TitleRow />
-            <EmptyState
-              icon={<Library />}
-              description={t("examShare.pickDocument")}
-            />
+            <EmptyState icon={<Library />} description={t('examShare.pickDocument')} />
           </>
         )
       }
     />
-  );
+  )
 }
 
 function DocumentRow({
@@ -143,35 +133,33 @@ function DocumentRow({
   current,
   tool,
 }: {
-  document: ExamDocument;
-  open: (id: string) => void;
-  opening?: string;
-  current?: boolean;
-  tool?: ReactNode;
+  document: ExamDocument
+  open: (id: string) => void
+  opening?: string
+  current?: boolean
+  tool?: ReactNode
 }) {
   return (
     <Row
-      title={document.subjects.map(subjectLabel).join(" / ")}
+      title={document.subjects.map(subjectLabel).join(' / ')}
       tag={
         document.role && (
-          <Badge color={document.role === "answer" ? "ok" : "muted"}>
+          <Badge color={document.role === 'answer' ? 'ok' : 'muted'}>
             {roleName(document.role, document.roleText)}
           </Badge>
         )
       }
       meta={[
-        [document.academicYear, documentOccasion(document)]
-          .filter(Boolean)
-          .join(" "),
+        [document.academicYear, documentOccasion(document)].filter(Boolean).join(' '),
         teacherLine(document),
         document.note,
       ]
         .filter(Boolean)
-        .join(" · ")}
+        .join(' · ')}
       current={current}
       pending={opening === document.id}
       onClick={() => open(document.id)}
       tool={tool}
     />
-  );
+  )
 }

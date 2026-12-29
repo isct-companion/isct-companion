@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
-import { useTimetableViews, type WorkspaceOverview } from "@app/api/core-query";
-import type { TermId } from "@app/lib/model";
+import { useEffect, useState } from 'react'
+import { useTimetableViews, type WorkspaceOverview } from '@app/api/core-query'
+import type { TermId } from '@app/lib/model'
 
 /** The quarter the planner shows and the workspace view the shell renders
  * for it: a previewed quarter reads its cached timetable while the planner
@@ -8,20 +8,16 @@ import type { TermId } from "@app/lib/model";
  * same view. */
 export function useCoursePlanningTerm(
   overview: WorkspaceOverview | undefined,
-  active: boolean,
+  active: boolean
 ) {
-  const [previewTerm, setPreviewTerm] = useState<TermId | null>(null);
-  const courseViewTerm = previewTerm ?? overview?.coursesTerm;
-  const timetableViews = useTimetableViews(overview?.allTerms ?? [], active);
-  const cachedTimetable = courseViewTerm
-    ? timetableViews.get(courseViewTerm)
-    : undefined;
+  const [previewTerm, setPreviewTerm] = useState<TermId | null>(null)
+  const courseViewTerm = previewTerm ?? overview?.coursesTerm
+  const timetableViews = useTimetableViews(overview?.allTerms ?? [], active)
+  const cachedTimetable = courseViewTerm ? timetableViews.get(courseViewTerm) : undefined
   useEffect(() => {
-    if (previewTerm === overview?.coursesTerm) setPreviewTerm(null);
-  }, [previewTerm, overview?.coursesTerm]);
+    if (previewTerm === overview?.coursesTerm) setPreviewTerm(null)
+  }, [previewTerm, overview?.coursesTerm])
 
-  const workspaceView = active
-    ? (cachedTimetable?.overview ?? overview)
-    : overview;
-  return { courseViewTerm, cachedTimetable, workspaceView, setPreviewTerm };
+  const workspaceView = active ? (cachedTimetable?.overview ?? overview) : overview
+  return { courseViewTerm, cachedTimetable, workspaceView, setPreviewTerm }
 }

@@ -31,7 +31,7 @@
    instead of against the window; no panel between is positioned, so their
    overflow does not clip it. It hangs under the title row, whose buttons and
    traffic lights stay in reach; its own title row is gone while folded. */
-  &[data-sidebar-collapsed="true"] .lectureList {
+  &[data-sidebar-collapsed='true'] .lectureList {
     position: absolute;
     z-index: 7;
     top: calc(var(--titlebar) + var(--space-3));
@@ -46,7 +46,7 @@
     visibility: hidden;
     pointer-events: none;
   }
-  &[data-sidebar-floating="true"] .lectureList {
+  &[data-sidebar-floating='true'] .lectureList {
     visibility: visible;
     pointer-events: auto;
   }

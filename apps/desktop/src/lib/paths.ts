@@ -1,21 +1,21 @@
-import type { Page, Section } from "./route-contract";
+import type { Page, Section } from './route-contract'
 
 export const routePatterns = {
-  home: "/home",
-  timetable: "/timetable",
-  lectures: "/lectures",
-  course: "/lectures/:courseId",
-  assignment: "/lectures/:courseId/assignments/:aid",
-  web: "/web",
-  tools: "/tools",
-  pastExams: "/past-exams",
-  exam: "/past-exams/exams/:examTerm/:examKey",
-  pastExamCourse: "/past-exams/course/:examCourseId",
-  settings: "/settings",
-  section: "/settings/:section",
-  about: "/about",
-} as const;
-const encode = encodeURIComponent;
+  home: '/home',
+  timetable: '/timetable',
+  lectures: '/lectures',
+  course: '/lectures/:courseId',
+  assignment: '/lectures/:courseId/assignments/:aid',
+  web: '/web',
+  tools: '/tools',
+  pastExams: '/past-exams',
+  exam: '/past-exams/exams/:examTerm/:examKey',
+  pastExamCourse: '/past-exams/course/:examCourseId',
+  settings: '/settings',
+  section: '/settings/:section',
+  about: '/about',
+} as const
+const encode = encodeURIComponent
 export const paths = {
   home: () => routePatterns.home,
   timetable: () => routePatterns.timetable,
@@ -23,7 +23,7 @@ export const paths = {
     `${routePatterns.pastExams}/exams/${encode(term)}/${encode(key)}`,
   lectures: (courseId?: string, assignmentId?: string) =>
     courseId
-      ? `${routePatterns.lectures}/${encode(courseId)}${assignmentId ? `/assignments/${encode(assignmentId)}` : ""}`
+      ? `${routePatterns.lectures}/${encode(courseId)}${assignmentId ? `/assignments/${encode(assignmentId)}` : ''}`
       : routePatterns.lectures,
   web: () => routePatterns.web,
   tools: () => routePatterns.tools,
@@ -35,4 +35,4 @@ export const paths = {
     section ? `${routePatterns.settings}/${section}` : routePatterns.settings,
   about: () => routePatterns.about,
   page: (page: Page) => paths[page](),
-};
+}

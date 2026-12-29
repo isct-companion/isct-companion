@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { Inbox, Upload } from "lucide-react";
+import { useState } from 'react'
+import { Inbox, Upload } from 'lucide-react'
 import {
   Button,
   EmptyState,
@@ -9,13 +9,13 @@ import {
   Stack,
   Text,
   Title,
-} from "@mantine/core";
-import { ScrollColumn } from "@app/components/ScrollColumn";
-import { TitleRow } from "@app/components/TitleRow";
-import { ErrorBanner, Skeleton } from "@app/components/ui";
-import { confirmAction } from "@app/components/confirm";
-import { lookup, t } from "@app/i18n";
-import type { ExamRequest } from "@app/generated/persistence";
+} from '@mantine/core'
+import { ScrollColumn } from '@app/components/ScrollColumn'
+import { TitleRow } from '@app/components/TitleRow'
+import { ErrorBanner, Skeleton } from '@app/components/ui'
+import { confirmAction } from '@app/components/confirm'
+import { lookup, t } from '@app/i18n'
+import type { ExamRequest } from '@app/generated/persistence'
 import {
   Row,
   Rows,
@@ -26,14 +26,14 @@ import {
   teacherLine,
   type OpenUpload,
   type ViewProps,
-} from "./ExamList";
-import { useExamRequests } from "./exam-queries";
-import styles from "./exams-page.module.scss";
+} from './ExamList'
+import { useExamRequests } from './exam-queries'
+import styles from './exams-page.module.scss'
 
 const requestFacts = (item: ExamRequest) =>
   [item.academicYear, occasionName(item.occasion), roleName(item.wantedRole)]
     .filter(Boolean)
-    .join(" · ");
+    .join(' · ')
 
 export function RequestList({
   call,
@@ -44,32 +44,27 @@ export function RequestList({
   closeReader,
   openUpload,
 }: ViewProps & { closeReader: () => void; openUpload: OpenUpload }) {
-  const [mine, setMine] = useState(false);
-  const [selected, setSelected] = useState<string>();
-  const { items, failed, reload, more, loadingMore, show } = useExamRequests(
-    call,
-    mine,
-  );
-  const chosen = items?.find((item) => item.id === selected);
+  const [mine, setMine] = useState(false)
+  const [selected, setSelected] = useState<string>()
+  const { items, failed, reload, more, loadingMore, show } = useExamRequests(call, mine)
+  const chosen = items?.find((item) => item.id === selected)
 
   return (
     <Workspace
-      label={t("examShare.requests")}
+      label={t('examShare.requests')}
       top={
         <SegmentedControl
-          value={mine ? "mine" : "open"}
-          onChange={(value) => setMine(value === "mine")}
+          value={mine ? 'mine' : 'open'}
+          onChange={(value) => setMine(value === 'mine')}
           data={[
-            { value: "open", label: t("examShare.openRequests") },
-            { value: "mine", label: t("examShare.myRequests") },
+            { value: 'open', label: t('examShare.openRequests') },
+            { value: 'mine', label: t('examShare.myRequests') },
           ]}
         />
       }
       list={
         failed ? (
-          <ErrorBanner onRetry={reload}>
-            {t("examShare.loadFailed")}
-          </ErrorBanner>
+          <ErrorBanner onRetry={reload}>{t('examShare.loadFailed')}</ErrorBanner>
         ) : !items ? (
           <Skeleton count={5} />
         ) : items.length ? (
@@ -80,24 +75,20 @@ export function RequestList({
                   key={item.id}
                   title={subjectLabel(item.subject)}
                   tag={
-                    item.status !== "open" && (
-                      <Badge
-                        color={item.status === "fulfilled" ? "ok" : "muted"}
-                      >
-                        {lookup(`examShare.requestStatus.${item.status}`) ??
-                          item.status}
+                    item.status !== 'open' && (
+                      <Badge color={item.status === 'fulfilled' ? 'ok' : 'muted'}>
+                        {lookup(`examShare.requestStatus.${item.status}`) ?? item.status}
                       </Badge>
                     )
                   }
                   meta={
-                    [requestFacts(item), item.description]
-                      .filter(Boolean)
-                      .join(" · ") || item.subject.code
+                    [requestFacts(item), item.description].filter(Boolean).join(' · ') ||
+                    item.subject.code
                   }
                   current={selected === item.id}
                   onClick={() => {
-                    setSelected(item.id);
-                    closeReader();
+                    setSelected(item.id)
+                    closeReader()
                   }}
                 />
               ))}
@@ -105,7 +96,7 @@ export function RequestList({
             {more && (
               <Group justify="center" py="space4">
                 <Button variant="subtle" loading={loadingMore} onClick={more}>
-                  {t("examShare.more")}
+                  {t('examShare.more')}
                 </Button>
               </Group>
             )}
@@ -113,9 +104,7 @@ export function RequestList({
         ) : (
           <EmptyState
             size="sm"
-            description={t(
-              mine ? "examShare.noMyRequests" : "examShare.noOpenRequests",
-            )}
+            description={t(mine ? 'examShare.noMyRequests' : 'examShare.noOpenRequests')}
           />
         )
       }
@@ -128,32 +117,29 @@ export function RequestList({
               opening={opening === chosen.answerExamId}
               reading={!!chosen.answerExamId && reading === chosen.answerExamId}
               view={() => chosen.answerExamId && open(chosen.answerExamId)}
-              answer={() => openUpload({ kind: "request", request: chosen })}
+              answer={() => openUpload({ kind: 'request', request: chosen })}
               setOpen={async (next) => {
                 const answer = await call({
-                  kind: "setRequestOpen",
+                  kind: 'setRequestOpen',
                   id: chosen.id,
                   open: next,
                   mine,
-                });
-                if (answer?.kind === "requests") await show(answer.value);
+                })
+                if (answer?.kind === 'requests') await show(answer.value)
               }}
               remove={async () => {
                 if (
-                  !(await confirmAction(
-                    t("examShare.deleteRequest"),
-                    t("common.delete"),
-                  ))
+                  !(await confirmAction(t('examShare.deleteRequest'), t('common.delete')))
                 )
-                  return;
+                  return
                 const answer = await call({
-                  kind: "deleteRequest",
+                  kind: 'deleteRequest',
                   id: chosen.id,
                   mine,
-                });
-                if (answer?.kind === "requests") {
-                  setSelected(undefined);
-                  await show(answer.value);
+                })
+                if (answer?.kind === 'requests') {
+                  setSelected(undefined)
+                  await show(answer.value)
                 }
               }}
             />
@@ -161,15 +147,12 @@ export function RequestList({
         ) : (
           <>
             <TitleRow />
-            <EmptyState
-              icon={<Inbox />}
-              description={t("examShare.pickRequest")}
-            />
+            <EmptyState icon={<Inbox />} description={t('examShare.pickRequest')} />
           </>
         ))
       }
     />
-  );
+  )
 }
 
 /** One request in full: what is wanted and from whom, what it is for, and
@@ -183,15 +166,15 @@ function RequestDetail({
   setOpen,
   remove,
 }: {
-  item: ExamRequest;
-  opening: boolean;
-  reading: boolean;
-  view: () => void;
-  answer: () => void;
-  setOpen: (open: boolean) => Promise<void>;
-  remove: () => Promise<void>;
+  item: ExamRequest
+  opening: boolean
+  reading: boolean
+  view: () => void
+  answer: () => void
+  setOpen: (open: boolean) => Promise<void>
+  remove: () => Promise<void>
 }) {
-  const facts = requestFacts(item);
+  const facts = requestFacts(item)
   return (
     <Stack component="article" gap="space5" maw={640} px="space11" pb="space10">
       <Stack component="header" gap="space2" align="flex-start">
@@ -203,11 +186,11 @@ function RequestDetail({
         </Title>
         <Badge
           color={
-            item.status === "fulfilled"
-              ? "ok"
-              : item.status === "open"
-                ? "accent"
-                : "muted"
+            item.status === 'fulfilled'
+              ? 'ok'
+              : item.status === 'open'
+                ? 'accent'
+                : 'muted'
           }
         >
           {lookup(`examShare.requestStatus.${item.status}`) ?? item.status}
@@ -219,45 +202,33 @@ function RequestDetail({
           {teacherLine({ teachers: item.teachers, allTeachers: false })}
         </Text>
       )}
-      {item.description && (
-        <Text className={styles.requestText}>{item.description}</Text>
-      )}
+      {item.description && <Text className={styles.requestText}>{item.description}</Text>}
       <Group gap="space4" mt="space4">
         {item.answerExamId && (
           <Button onClick={view} loading={opening} disabled={reading}>
-            {t("examShare.viewAnswer")}
+            {t('examShare.viewAnswer')}
           </Button>
         )}
-        {!item.mine && item.status === "open" && (
-          <Button
-            onClick={answer}
-            leftSection={<Upload size={14} aria-hidden />}
-          >
-            {t("examShare.upload.answerRequest")}
+        {!item.mine && item.status === 'open' && (
+          <Button onClick={answer} leftSection={<Upload size={14} aria-hidden />}>
+            {t('examShare.upload.answerRequest')}
           </Button>
         )}
         {item.mine && (
           <>
-            <Button
-              variant="light"
-              onClick={() => void setOpen(item.status !== "open")}
-            >
+            <Button variant="light" onClick={() => void setOpen(item.status !== 'open')}>
               {t(
-                item.status === "open"
-                  ? "examShare.closeRequest"
-                  : "examShare.reopenRequest",
+                item.status === 'open'
+                  ? 'examShare.closeRequest'
+                  : 'examShare.reopenRequest'
               )}
             </Button>
-            <Button
-              variant="subtle"
-              color="danger"
-              onClick={() => void remove()}
-            >
-              {t("common.delete")}
+            <Button variant="subtle" color="danger" onClick={() => void remove()}>
+              {t('common.delete')}
             </Button>
           </>
         )}
       </Group>
     </Stack>
-  );
+  )
 }

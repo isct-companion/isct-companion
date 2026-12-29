@@ -1,28 +1,16 @@
-import { useOpenSettings } from "@app/features/navigation";
-import { useEditSettings, useSettings } from "@app/stores/settings";
-import { nativeOs } from "@app/api/desktop-bridge";
-import { desktopBridge } from "@app/api/desktop-bridge";
-import {
-  Anchor,
-  Button,
-  Card,
-  Group,
-  Popover,
-  Stack,
-  Text,
-} from "@mantine/core";
-import { type ContextMenu, Modal, useForwarded } from "@app/components/ui";
-import { useAppModalOpen } from "@app/components/ui/modal-state";
-import {
-  readLocalStorageValue,
-  useHotkeys,
-  useLocalStorage,
-} from "@mantine/hooks";
-import { useLayoutEffect, useState } from "react";
-import { ExternalCue } from "@app/components/ExternalLink";
-import i18n, { t, type MessageKey } from "@app/i18n";
-import { AppLanguageChoice, ContentLanguageChoice } from "./language-choices";
-import styles from "./guide.module.scss";
+import { Anchor, Button, Card, Group, Popover, Stack, Text } from '@mantine/core'
+import { readLocalStorageValue, useHotkeys, useLocalStorage } from '@mantine/hooks'
+import { useLayoutEffect, useState } from 'react'
+import { useOpenSettings } from '@app/features/navigation'
+import { useEditSettings, useSettings } from '@app/stores/settings'
+import { nativeOs } from '@app/api/desktop-bridge'
+import { desktopBridge } from '@app/api/desktop-bridge'
+import { type ContextMenu, Modal, useForwarded } from '@app/components/ui'
+import { useAppModalOpen } from '@app/components/ui/modal-state'
+import { ExternalCue } from '@app/components/ExternalLink'
+import i18n, { t, type MessageKey } from '@app/i18n'
+import { AppLanguageChoice, ContentLanguageChoice } from './language-choices'
+import styles from './guide.module.scss'
 
 /**
  * First-run guidance: one welcome sheet, then one-time tips anchored to the
@@ -32,37 +20,37 @@ import styles from "./guide.module.scss";
  * not want. What has been seen is a per-device convenience, so it stays in
  * this window's storage and never syncs (the phone has its own tips).
  */
-export const GUIDE_KEY = "isct-companion-guide";
+export const GUIDE_KEY = 'isct-companion-guide'
 
 /** Every tip, so tests and "Show tips again" can name them all. */
-export const TIPS = ["lesson-mark", "timetable-marks"] as const;
-export type TipId = (typeof TIPS)[number];
+export const TIPS = ['lesson-mark', 'timetable-marks'] as const
+export type TipId = (typeof TIPS)[number]
 
 /** `today`: the tip that took the day's one showing, and on which day. */
 type GuideState = {
-  welcome?: boolean;
-  tips?: string[];
-  today?: { day: string; tip: string };
-};
+  welcome?: boolean
+  tips?: string[]
+  today?: { day: string; tip: string }
+}
 
 /** This device's calendar day; the guide is per device, not per campus. */
-const localDay = () => new Date().toLocaleDateString("sv");
+const localDay = () => new Date().toLocaleDateString('sv')
 
-const stored = { key: GUIDE_KEY, getInitialValueInEffect: false };
+const stored = { key: GUIDE_KEY, getInitialValueInEffect: false }
 
 function useGuide() {
-  const [guide = {}, setGuide] = useLocalStorage<GuideState>(stored);
+  const [guide = {}, setGuide] = useLocalStorage<GuideState>(stored)
   // A change starts from what is stored, not from this component's copy: that
   // is behind while its page is hidden, or when another tip just mounted.
   const update = (change: (now: GuideState) => GuideState) =>
-    setGuide(change(readLocalStorageValue<GuideState>(stored) ?? {}));
-  return [guide, update] as const;
+    setGuide(change(readLocalStorageValue<GuideState>(stored) ?? {}))
+  return [guide, update] as const
 }
 
 /** Clears what this device has seen; the welcome sheet and tips come back. */
 export function useResetGuide() {
-  const [, setGuide] = useGuide();
-  return () => setGuide(() => ({}));
+  const [, setGuide] = useGuide()
+  return () => setGuide(() => ({}))
 }
 
 /**
@@ -77,38 +65,36 @@ export function useResetGuide() {
 export function GuideTip({
   id,
   text,
-  position = "bottom",
+  position = 'bottom',
   children,
   ...forwarded
-}: Omit<React.HTMLAttributes<HTMLElement>, "children"> & {
-  id: TipId;
-  text: MessageKey;
-  position?: "top" | "bottom" | "left" | "right";
-  children: React.ComponentProps<typeof ContextMenu>["children"];
+}: Omit<React.HTMLAttributes<HTMLElement>, 'children'> & {
+  id: TipId
+  text: MessageKey
+  position?: 'top' | 'bottom' | 'left' | 'right'
+  children: React.ComponentProps<typeof ContextMenu>['children']
 }) {
-  const [guide, setGuide] = useGuide();
-  const day = localDay();
-  const due = guide.welcome === true && !guide.tips?.includes(id);
-  const free = guide.today?.day !== day || guide.today.tip === id;
-  const opened = due && free;
+  const [guide, setGuide] = useGuide()
+  const day = localDay()
+  const due = guide.welcome === true && !guide.tips?.includes(id)
+  const free = guide.today?.day !== day || guide.today.tip === id
+  const opened = due && free
   // The first tip on screen today takes the day's showing, before paint, so
   // a second one mounted with it never flashes.
   useLayoutEffect(() => {
-    if (!opened || guide.today?.day === day) return;
+    if (!opened || guide.today?.day === day) return
     setGuide((current) =>
-      current.today?.day === day
-        ? current
-        : { ...current, today: { day, tip: id } },
-    );
-  }, [opened, day, id]); // eslint-disable-line react-hooks/exhaustive-deps
+      current.today?.day === day ? current : { ...current, today: { day, tip: id } }
+    )
+  }, [opened, day, id]) // eslint-disable-line react-hooks/exhaustive-deps
   const dismiss = () =>
     setGuide((current) => ({
       ...current,
       tips: [...new Set([...(current.tips ?? []), id])],
-    }));
-  const covered = useAppModalOpen();
-  useHotkeys(opened && !covered ? [["Escape", dismiss]] : []);
-  const anchor = useForwarded(children, forwarded);
+    }))
+  const covered = useAppModalOpen()
+  useHotkeys(opened && !covered ? [['Escape', dismiss]] : [])
+  const anchor = useForwarded(children, forwarded)
   return (
     <Popover
       opened={opened}
@@ -125,60 +111,54 @@ export function GuideTip({
         <Text size="sm">{t(text)}</Text>
         <Group justify="flex-end" mt="space4">
           <Button size="compact-xs" variant="light" onClick={dismiss}>
-            {t("guide.gotIt")}
+            {t('guide.gotIt')}
           </Button>
         </Group>
       </Popover.Dropdown>
     </Popover>
-  );
+  )
 }
 
 /** The data notice in one line, its full text behind "View details". Closing
  * the sheet that shows it is the acknowledgement. */
 export function DataNoticeLine() {
-  const [details, setDetails] = useState(false);
+  const [details, setDetails] = useState(false)
   return (
     <Stack gap="space4" fz="sm" lh="sm" c="muted">
       <Text inherit>
-        {t("dataNotice.summary")}{" "}
+        {t('dataNotice.summary')}{' '}
         {!details && (
-          <Anchor
-            component="button"
-            type="button"
-            onClick={() => setDetails(true)}
-          >
-            {t("dataNotice.viewDetails")}
+          <Anchor component="button" type="button" onClick={() => setDetails(true)}>
+            {t('dataNotice.viewDetails')}
           </Anchor>
         )}
       </Text>
       {details && (
         <>
           <Text inherit>
-            {t("dataNotice.isctcompanionCollectsCalendarsExamTimetables")}
+            {t('dataNotice.isctcompanionCollectsCalendarsExamTimetables')}
           </Text>
-          <Text inherit>{t("dataNotice.muchOfThisDataIs")}</Text>
+          <Text inherit>{t('dataNotice.muchOfThisDataIs')}</Text>
           <Text inherit>
-            {t("dataNotice.ifSomethingIsWrongRight")}{" "}
+            {t('dataNotice.ifSomethingIsWrongRight')}{' '}
             <Anchor
               component="button"
               type="button"
               onClick={() =>
                 void desktopBridge
-                  ?.openFeedbackForm("data", i18n.language)
+                  ?.openFeedbackForm('data', i18n.language)
                   .catch(() => undefined)
               }
             >
-              {t("dataNotice.reportADataProblem")}
+              {t('dataNotice.reportADataProblem')}
               <ExternalCue />
             </Anchor>
           </Text>
-          <Text inherit>
-            {t("dataNotice.isctcompanionIsNotResponsibleFor")}
-          </Text>
+          <Text inherit>{t('dataNotice.isctcompanionIsNotResponsibleFor')}</Text>
         </>
       )}
     </Stack>
-  );
+  )
 }
 
 /** One way on from the welcome: what it is for, and where it leads. */
@@ -187,9 +167,9 @@ const LinkCard = ({
   action,
   onClick,
 }: {
-  title: string;
-  action: string;
-  onClick: () => void;
+  title: string
+  action: string
+  onClick: () => void
 }) => (
   <Card
     component="button"
@@ -205,27 +185,21 @@ const LinkCard = ({
       {action} ›
     </Text>
   </Card>
-);
+)
 
 /**
  * Where saved logins travel between devices: to someone about to type them,
  * that another device may have them already; once they are `saved` here, that
  * they can follow to the next one.
  */
-export function SyncPrompt({
-  saved,
-  onClick,
-}: {
-  saved?: boolean;
-  onClick: () => void;
-}) {
+export function SyncPrompt({ saved, onClick }: { saved?: boolean; onClick: () => void }) {
   return (
     <LinkCard
-      title={t(saved ? "syncPrompt.useElsewhere" : "syncPrompt.used")}
-      action={t(saved ? "syncPrompt.noRetyping" : "syncPrompt.bringOver")}
+      title={t(saved ? 'syncPrompt.useElsewhere' : 'syncPrompt.used')}
+      action={t(saved ? 'syncPrompt.noRetyping' : 'syncPrompt.bringOver')}
       onClick={onClick}
     />
-  );
+  )
 }
 
 /**
@@ -236,11 +210,11 @@ export function SyncPrompt({
  * clears it) gets the notice alone.
  */
 export function useWelcome() {
-  const [guide, setGuide] = useGuide();
+  const [guide, setGuide] = useGuide()
   return [
     guide.welcome !== true,
     () => setGuide((current) => ({ ...current, welcome: true })),
-  ] as const;
+  ] as const
 }
 
 export function WelcomeSheet({
@@ -248,69 +222,69 @@ export function WelcomeSheet({
   noticeNeeded,
   close,
 }: {
-  connected: boolean;
+  connected: boolean
   /** The data notice has not been acknowledged: the sheet carries it, and
    * closing the sheet acknowledges it. */
-  noticeNeeded: boolean;
-  close: () => void;
+  noticeNeeded: boolean
+  close: () => void
 }) {
-  const settings = useSettings();
-  const { set } = useEditSettings();
-  const openSettings = useOpenSettings();
+  const settings = useSettings()
+  const { set } = useEditSettings()
+  const openSettings = useOpenSettings()
   return (
     <Modal
       opened
       onClose={close}
-      title={t("common.welcomeToIsctCompanion")}
+      title={t('common.welcomeToIsctCompanion')}
       // Top-anchored: the language rows rewrap when the language changes,
       // and a centred sheet would slide them under the pointer.
     >
       <Stack>
         <Text size="sm" c="muted">
-          {t("common.welcomeIntro")}
+          {t('common.welcomeIntro')}
         </Text>
         <Group justify="space-between" gap="space8" wrap="nowrap">
           <Text fw={600} size="sm">
-            {t("common.appLanguage")}
+            {t('common.appLanguage')}
           </Text>
           <AppLanguageChoice
             value={settings.locale}
-            onChange={(locale) => set("locale", locale)}
+            onChange={(locale) => set('locale', locale)}
           />
         </Group>
         <Group justify="space-between" gap="space8" wrap="nowrap">
           <div>
             <Text fw={600} size="sm">
-              {t("common.courseAndSyllabusLanguage")}
+              {t('common.courseAndSyllabusLanguage')}
             </Text>
             <Text size="xs" c="muted">
-              {t("guide.canDifferFromTheApp")}
+              {t('guide.canDifferFromTheApp')}
             </Text>
           </div>
           <ContentLanguageChoice
             value={settings.contentLanguage}
-            onChange={(language) => set("contentLanguage", language)}
+            onChange={(language) => set('contentLanguage', language)}
           />
         </Group>
-        {nativeOs() === "macos" && (
+        {nativeOs() === 'macos' && (
           <Text size="xs" c="muted">
-            {t("widget.addOnMac")}
+            {t('widget.addOnMac')}
           </Text>
         )}
         {!connected && (
           <SyncPrompt
             onClick={() => {
-              close();
-              openSettings("backup");
+              close()
+              openSettings('backup')
             }}
           />
         )}
         <LinkCard
-          title={t("guide.useWithClaudeCodexOr")}
-          action={t("guide.connectAnAIAssistantOver")}
+          title={t('guide.useWithClaudeCodexOr')}
+          action={t('guide.connectAnAIAssistantOver')}
           onClick={() => {
-            close();
-            openSettings("agent");
+            close()
+            openSettings('agent')
           }}
         />
         {noticeNeeded && <DataNoticeLine />}
@@ -323,21 +297,21 @@ export function WelcomeSheet({
             data-autofocus={connected || undefined}
             onClick={close}
           >
-            {t(connected ? "common.done" : "common.later")}
+            {t(connected ? 'common.done' : 'common.later')}
           </Button>
           {!connected && (
             <Button
               data-autofocus
               onClick={() => {
-                close();
-                openSettings("accounts");
+                close()
+                openSettings('accounts')
               }}
             >
-              {t("common.connectSchoolAccounts")}
+              {t('common.connectSchoolAccounts')}
             </Button>
           )}
         </Group>
       </Stack>
     </Modal>
-  );
+  )
 }

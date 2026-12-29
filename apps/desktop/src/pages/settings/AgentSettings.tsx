@@ -1,56 +1,56 @@
-import { useEditSettings, useSettings } from "@app/stores/settings";
-import { notify } from "@app/stores/notifications";
-import { errorCode, failureText } from "@app/api/native-error";
-import { Server, ServerOff } from "lucide-react";
-import { useMutation } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
-import { t, type MessageKey } from "@app/i18n";
-import { desktopBridge } from "@app/api/desktop-bridge";
-import { queryClient } from "@app/api/query-client";
+import { Server, ServerOff } from 'lucide-react'
+import { useMutation } from '@tanstack/react-query'
+import { useEffect, useState } from 'react'
+import { Button, EmptyState, Switch, Text } from '@mantine/core'
+import { useEditSettings, useSettings } from '@app/stores/settings'
+import { notify } from '@app/stores/notifications'
+import { errorCode, failureText } from '@app/api/native-error'
+import { t, type MessageKey } from '@app/i18n'
+import { desktopBridge } from '@app/api/desktop-bridge'
+import { queryClient } from '@app/api/query-client'
 import type {
   AgentClient,
   AgentClientStatus,
   AgentConnection,
-} from "@app/api/desktop-bridge";
-import { useToolStatus } from "@app/hooks/use-tool-status";
-import { Button, EmptyState, Switch, Text } from "@mantine/core";
-import { Disclosure } from "@app/components/ui";
-import { Row, SettingsGroup, SettingsHeader } from "./parts";
-import styles from "./settings.module.scss";
+} from '@app/api/desktop-bridge'
+import { useToolStatus } from '@app/hooks/use-tool-status'
+import { Disclosure } from '@app/components/ui'
+import { Row, SettingsGroup, SettingsHeader } from './parts'
+import styles from './settings.module.scss'
 
 /** Local MCP server for AI agents (see docs/agent-access.md). */
 export function AgentSettings() {
-  const settings = useSettings();
-  const { edit } = useEditSettings();
-  const [connection, setConnection] = useState<AgentConnection>();
-  const enabled = settings.agentAccess?.enabled === true;
+  const settings = useSettings()
+  const { edit } = useEditSettings()
+  const [connection, setConnection] = useState<AgentConnection>()
+  const enabled = settings.agentAccess?.enabled === true
   // Re-read after the setting changes: the native side starts or stops the
   // listener to match it before answering.
   useEffect(() => {
-    let active = true;
-    setConnection(undefined);
+    let active = true
+    setConnection(undefined)
     void desktopBridge
       .agentConnection()
       .then((value) => {
-        if (active) setConnection(value);
+        if (active) setConnection(value)
       })
       .catch((reason: unknown) => {
         if (active)
           setConnection({
-            state: "failed",
-            failure: { code: errorCode(reason) ?? "internal", detail: "" },
-          });
-      });
+            state: 'failed',
+            failure: { code: errorCode(reason) ?? 'internal', detail: '' },
+          })
+      })
     return () => {
-      active = false;
-    };
-  }, [enabled]);
+      active = false
+    }
+  }, [enabled])
   const copy = (value: string) =>
     void navigator.clipboard
       .writeText(value)
-      .then(() => notify.info(t("settings.credentialImport.copied")))
-      .catch(() => notify.info(t("settings.otp.copyFailed")));
-  const access = settings.agentAccess;
+      .then(() => notify.info(t('settings.credentialImport.copied')))
+      .catch(() => notify.info(t('settings.otp.copyFailed')))
+  const access = settings.agentAccess
   return (
     <>
       <SettingsHeader title="settings.agent.aiAgentAccess" />
@@ -58,14 +58,14 @@ export function AgentSettings() {
         <Row
           id="mcp"
           title="settings.agent.allowLocalAgents"
-          hint={t("settings.agent.agentsCanReadSchoolData")}
+          hint={t('settings.agent.agentsCanReadSchoolData')}
         >
           <Switch
             checked={access?.enabled === true}
             onChange={({ currentTarget: { checked: enabled } }) =>
               edit((draft) => {
-                draft.agentAccess ??= { enabled: false };
-                draft.agentAccess.enabled = enabled;
+                draft.agentAccess ??= { enabled: false }
+                draft.agentAccess.enabled = enabled
               })
             }
           />
@@ -75,14 +75,14 @@ export function AgentSettings() {
           <Row
             id="lms-writes"
             title="settings.agent.allowLmsWrites"
-            hint={t("settings.agent.lmsWritesHint")}
+            hint={t('settings.agent.lmsWritesHint')}
           >
             <Switch
               checked={access.lmsWrites === true}
               onChange={({ currentTarget: { checked: lmsWrites } }) =>
                 edit((draft) => {
-                  draft.agentAccess ??= { enabled: false };
-                  draft.agentAccess.lmsWrites = lmsWrites;
+                  draft.agentAccess ??= { enabled: false }
+                  draft.agentAccess.lmsWrites = lmsWrites
                 })
               }
             />
@@ -94,33 +94,30 @@ export function AgentSettings() {
         <SettingsGroup
           title="settings.agent.connectAnAgent"
           description={
-            connection?.state === "listening"
-              ? t("settings.agent.keepTheAppOpen")
+            connection?.state === 'listening'
+              ? t('settings.agent.keepTheAppOpen')
               : undefined
           }
         >
-          {connection?.state === "listening" ? (
+          {connection?.state === 'listening' ? (
             <>
               <AssistantList />
               <Disclosure
                 className={styles.moreOptions}
-                label={t("settings.agent.otherAssistants")}
+                label={t('settings.agent.otherAssistants')}
                 keepMounted
               >
                 <Text size="sm" c="muted" mb="space4">
-                  {t("settings.agent.otherAssistantsHint")}
+                  {t('settings.agent.otherAssistantsHint')}
                 </Text>
                 <Row group titleText={connection.url}>
                   <Button variant="light" onClick={() => copy(connection.url)}>
-                    {t("settings.agent.copyURL")}
+                    {t('settings.agent.copyURL')}
                   </Button>
                 </Row>
                 <Row title="settings.agent.accessToken">
-                  <Button
-                    variant="light"
-                    onClick={() => copy(connection.token)}
-                  >
-                    {t("settings.agent.copyToken")}
+                  <Button variant="light" onClick={() => copy(connection.token)}>
+                    {t('settings.agent.copyToken')}
                   </Button>
                 </Row>
               </Disclosure>
@@ -128,67 +125,64 @@ export function AgentSettings() {
           ) : (
             <EmptyState
               size="sm"
-              icon={connection?.state === "failed" ? <ServerOff /> : <Server />}
-              role={connection?.state === "failed" ? "alert" : "status"}
+              icon={connection?.state === 'failed' ? <ServerOff /> : <Server />}
+              role={connection?.state === 'failed' ? 'alert' : 'status'}
               description={
-                connection?.state === "failed"
-                  ? `${t("settings.agent.mcpServerIsUnavailable")} ${failureText(connection.failure)}`
-                  : t("common.loading")
+                connection?.state === 'failed'
+                  ? `${t('settings.agent.mcpServerIsUnavailable')} ${failureText(connection.failure)}`
+                  : t('common.loading')
               }
             />
           )}
         </SettingsGroup>
       )}
     </>
-  );
+  )
 }
 
 const ASSISTANTS: Record<AgentClient, { name: string; done: MessageKey }> = {
-  "claude-code": { name: "Claude Code", done: "settings.agent.newSession" },
-  codex: { name: "Codex", done: "settings.agent.restart" },
-  "claude-desktop": {
-    name: "Claude Desktop",
-    done: "settings.agent.confirmInClaude",
+  'claude-code': { name: 'Claude Code', done: 'settings.agent.newSession' },
+  codex: { name: 'Codex', done: 'settings.agent.restart' },
+  'claude-desktop': {
+    name: 'Claude Desktop',
+    done: 'settings.agent.confirmInClaude',
   },
-  cursor: { name: "Cursor", done: "settings.agent.restart" },
-};
+  cursor: { name: 'Cursor', done: 'settings.agent.restart' },
+}
 
 /** The assistants on this computer, each connected or removed in one click.
  * Read again when the window regains focus: Claude Desktop finishes its
  * install, and removes it, in its own window. */
 function AssistantList() {
-  const { status, checking, check } = useToolStatus<AgentClientStatus[]>(
-    async () => desktopBridge.agentClients(),
-  );
+  const { status, checking, check } = useToolStatus<AgentClientStatus[]>(async () =>
+    desktopBridge.agentClients()
+  )
   const { mutate: change, isPending: busy } = useMutation(
     {
       mutationFn: async (change: { client: AgentClient; install: boolean }) => {
-        if (change.install)
-          await desktopBridge.installAgentClient(change.client);
-        else await desktopBridge.removeAgentClient(change.client);
+        if (change.install) await desktopBridge.installAgentClient(change.client)
+        else await desktopBridge.removeAgentClient(change.client)
       },
       onSuccess: (_, { client, install }) => {
-        const { name, done } = ASSISTANTS[client];
-        notify.info(t(install ? done : "settings.agent.removed", { name }));
+        const { name, done } = ASSISTANTS[client]
+        notify.info(t(install ? done : 'settings.agent.removed', { name }))
       },
       onError: (error) => notify.error(error),
       onSettled: () => check(),
     },
-    queryClient,
-  );
+    queryClient
+  )
   if (!status?.length)
     return (
       <EmptyState
         size="sm"
         icon={<Server />}
         role="status"
-        description={
-          checking ? t("common.loading") : t("settings.agent.noneFound")
-        }
+        description={checking ? t('common.loading') : t('settings.agent.noneFound')}
       />
-    );
+    )
   return status.map(({ client, installed, removable }) => {
-    const fixed = installed && !removable;
+    const fixed = installed && !removable
     return (
       <Row
         key={client}
@@ -196,8 +190,8 @@ function AssistantList() {
         titleText={ASSISTANTS[client].name}
         hint={
           fixed
-            ? t("settings.agent.removeInClaude")
-            : installed && t("settings.agent.installed")
+            ? t('settings.agent.removeInClaude')
+            : installed && t('settings.agent.installed')
         }
       >
         {!fixed && (
@@ -206,10 +200,10 @@ function AssistantList() {
             disabled={busy}
             onClick={() => change({ client, install: !installed })}
           >
-            {installed ? t("common.remove") : t("settings.agent.install")}
+            {installed ? t('common.remove') : t('settings.agent.install')}
           </Button>
         )}
       </Row>
-    );
-  });
+    )
+  })
 }

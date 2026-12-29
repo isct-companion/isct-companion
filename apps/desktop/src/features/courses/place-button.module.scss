@@ -9,12 +9,12 @@
   &:hover {
     color: var(--ink);
   }
-  &[aria-pressed="true"] {
+  &[aria-pressed='true'] {
     background: var(--accent-soft);
     color: var(--accent);
   }
   /* The gap belongs to the label: folded away, it leaves the icon centred. */
-  [data-position="left"] {
+  [data-position='left'] {
     margin-inline-end: 0;
   }
 }

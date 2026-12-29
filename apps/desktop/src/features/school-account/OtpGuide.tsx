@@ -1,9 +1,9 @@
-import { useRef, useState } from "react";
-import { Button, Group, Stack, Text } from "@mantine/core";
-import { Modal } from "@app/components/ui";
-import { t, type MessageKey } from "@app/i18n";
-import guides from "@repo/resources/otp-guide/otp-guide.json";
-import styles from "./otp-guide.module.scss";
+import { useRef, useState } from 'react'
+import { Button, Group, Stack, Text } from '@mantine/core'
+import { Modal } from '@app/components/ui'
+import { t, type MessageKey } from '@app/i18n'
+import guides from '@repo/resources/otp-guide/otp-guide.json'
+import styles from './otp-guide.module.scss'
 
 /**
  * Step-by-step OTP setup guides (slotledger `approach/school-second-factor-user-managed`): the
@@ -12,70 +12,61 @@ import styles from "./otp-guide.module.scss";
  * fraction of its width and height) or `screenshot` when the person should
  * capture that screen, and a caption key.
  */
-export type OtpGuideId = keyof typeof guides;
+export type OtpGuideId = keyof typeof guides
 type Step = {
-  image: string;
-  tap?: { x: number; y: number };
-  action?: "screenshot";
-  caption: string;
-};
+  image: string
+  tap?: { x: number; y: number }
+  action?: 'screenshot'
+  caption: string
+}
 
-const IMAGES = import.meta.glob<string>(
-  "../../../../resources/otp-guide/*.webp",
-  {
-    eager: true,
-    query: "?url",
-    import: "default",
-  },
-);
-const image = (name: string) =>
-  IMAGES[`../../../../resources/otp-guide/${name}`];
+const IMAGES = import.meta.glob<string>('../../../../resources/otp-guide/*.webp', {
+  eager: true,
+  query: '?url',
+  import: 'default',
+})
+const image = (name: string) => IMAGES[`../../../../resources/otp-guide/${name}`]
 
 const TITLES: Record<OtpGuideId, MessageKey> = {
-  google: "otpGuide.google.title",
-  titechApp: "otpGuide.titechApp.title",
-};
+  google: 'otpGuide.google.title',
+  titechApp: 'otpGuide.titechApp.title',
+}
 
 /** "Show steps" for an import guide. */
 export function OtpGuideButton({ guide }: { guide: OtpGuideId }) {
-  const steps = guides[guide] as Step[];
-  const [index, setIndex] = useState<number | null>(null);
-  const step = index === null ? null : steps[index];
-  const last = index === steps.length - 1;
-  const next = useRef<HTMLButtonElement>(null);
+  const steps = guides[guide] as Step[]
+  const [index, setIndex] = useState<number | null>(null)
+  const step = index === null ? null : steps[index]
+  const last = index === steps.length - 1
+  const next = useRef<HTMLButtonElement>(null)
   const go = (to: number) => {
     // Back disables itself on the first step; focus moves to Next rather
     // than falling out of the dialog.
-    if (to === 0) next.current?.focus();
-    setIndex(to);
-  };
+    if (to === 0) next.current?.focus()
+    setIndex(to)
+  }
   return (
     <>
       <Button variant="subtle" onClick={() => setIndex(0)}>
-        {t("otpGuide.showSteps")}
+        {t('otpGuide.showSteps')}
       </Button>
       {step && index !== null && (
-        <Modal
-          opened
-          centered
-          onClose={() => setIndex(null)}
-          title={t(TITLES[guide])}
-        >
+        <Modal opened centered onClose={() => setIndex(null)} title={t(TITLES[guide])}>
           {/* The arrow keys page like the phone's swipe; Next holds focus, so
               Space and Return step through without the pointer. */}
           <Stack
             gap="space5"
             align="center"
             onKeyDown={(event) => {
-              if (event.key === "ArrowRight" && !last) go(index + 1);
-              else if (event.key === "ArrowLeft" && index > 0) go(index - 1);
-              else return;
-              event.preventDefault();
+              if (event.key === 'ArrowRight' && !last) go(index + 1)
+              else if (event.key === 'ArrowLeft' && index > 0) go(index - 1)
+              else return
+              event.preventDefault()
             }}
           >
             <div className={styles.otpGuideShot} data-action={step.action}>
               <img src={image(step.image)} alt="" />
-              {step.action === "screenshot" && (
+              {step.action === 'screenshot' && (
                 <img
                   className={styles.otpGuideThumb}
                   src={image(step.image)}
@@ -110,7 +101,7 @@ export function OtpGuideButton({ guide }: { guide: OtpGuideId }) {
             </div>
             <Group justify="space-between" w="100%">
               <Text size="xs" c="muted">
-                {t("otpGuide.stepOf", {
+                {t('otpGuide.stepOf', {
                   current: String(index + 1),
                   total: String(steps.length),
                 })}
@@ -124,7 +115,7 @@ export function OtpGuideButton({ guide }: { guide: OtpGuideId }) {
                   disabled={index === 0}
                   onClick={() => go(index - 1)}
                 >
-                  {t("common.back")}
+                  {t('common.back')}
                 </Button>
                 <Button
                   miw={72}
@@ -132,7 +123,7 @@ export function OtpGuideButton({ guide }: { guide: OtpGuideId }) {
                   data-autofocus
                   onClick={() => (last ? setIndex(null) : go(index + 1))}
                 >
-                  {t(last ? "common.done" : "common.next")}
+                  {t(last ? 'common.done' : 'common.next')}
                 </Button>
               </Group>
             </Group>
@@ -140,5 +131,5 @@ export function OtpGuideButton({ guide }: { guide: OtpGuideId }) {
         </Modal>
       )}
     </>
-  );
+  )
 }

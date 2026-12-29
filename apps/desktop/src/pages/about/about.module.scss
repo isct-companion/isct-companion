@@ -17,7 +17,7 @@
   overflow: clip;
   container-type: size;
 }
-:root[data-mantine-color-scheme="dark"] .aboutCanvas {
+:root[data-mantine-color-scheme='dark'] .aboutCanvas {
   --about-butter: rgb(184 154 82 / 0.55);
 }
 /* ---------- composition ---------- */
@@ -113,7 +113,7 @@
 }
 /* The icon keeps its own colours; the panel and the yellow are dimmed, and the
    stand and line, drawn straight on the dark page, turn grey. */
-:root[data-mantine-color-scheme="dark"] .iconToy {
+:root[data-mantine-color-scheme='dark'] .iconToy {
   --toy-panel: #ebe9e3;
   --toy-cell: #d8d6d0;
   --toy-cell-hover: #c9c7c0;

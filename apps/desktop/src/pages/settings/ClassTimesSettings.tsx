@@ -1,55 +1,52 @@
-import { saveAcademicProfile } from "./save-academic-profile";
-import { notify } from "@app/stores/notifications";
-import { isNotEmpty, useForm } from "@mantine/form";
-import { t } from "@app/i18n";
-import { Button, Fieldset, Group, Stack, Text, TextInput } from "@mantine/core";
-import { FormActions } from "@app/components/ui";
-import { SettingsHeader } from "./parts";
-import {
-  DEFAULT_TEACHING_PERIODS,
-  type TeachingPeriod,
-} from "@app/generated/persistence";
-import { focusFirstError, useFormGuard } from "@app/hooks/use-submission-guard";
-import type { AcademicProfile } from "@app/lib/model";
+import { isNotEmpty, useForm } from '@mantine/form'
+import { Button, Fieldset, Group, Stack, Text, TextInput } from '@mantine/core'
+import { notify } from '@app/stores/notifications'
+import { t } from '@app/i18n'
+import { FormActions } from '@app/components/ui'
+import { DEFAULT_TEACHING_PERIODS, type TeachingPeriod } from '@app/generated/persistence'
+import { focusFirstError, useFormGuard } from '@app/hooks/use-submission-guard'
+import type { AcademicProfile } from '@app/lib/model'
+import { saveAcademicProfile } from './save-academic-profile'
+import { SettingsHeader } from './parts'
 
 /** The first column, under its heading. */
-const PERIODS_WIDTH = 60;
+const PERIODS_WIDTH = 60
 
 /** The clock times of periods 1–12, for a program that keeps its own. */
 export function ClassTimesSettings({
   profile,
   back,
 }: {
-  profile: AcademicProfile;
-  back: () => void;
+  profile: AcademicProfile
+  back: () => void
 }) {
   /** `times` is null for the official times; `shown` is the profile the edit
    * started from, absent until something is edited. */
   const form = useForm<{
-    shown?: AcademicProfile;
-    times: TeachingPeriod[] | null;
+    shown?: AcademicProfile
+    times: TeachingPeriod[] | null
   }>({
     initialValues: { shown: undefined, times: null },
     // Why a save failed stays on screen while the times are corrected.
     clearInputErrorOnChange: false,
     validate: {
       times: {
-        startTime: isNotEmpty(t("forms.required")),
-        endTime: isNotEmpty(t("forms.required")),
+        startTime: isNotEmpty(t('forms.required')),
+        endTime: isNotEmpty(t('forms.required')),
       },
     },
-  });
-  const run = useFormGuard(form);
-  const { submitting: saving } = form;
-  const { shown } = form.values;
-  const custom = shown ? form.values.times : (profile.teachingPeriods ?? null);
-  const times = custom ?? DEFAULT_TEACHING_PERIODS;
+  })
+  const run = useFormGuard(form)
+  const { submitting: saving } = form
+  const { shown } = form.values
+  const custom = shown ? form.values.times : (profile.teachingPeriods ?? null)
+  const times = custom ?? DEFAULT_TEACHING_PERIODS
   const edit = (next: TeachingPeriod[] | null) =>
-    form.setValues({ shown: shown ?? profile, times: next });
+    form.setValues({ shown: shown ?? profile, times: next })
   return (
     <>
       <SettingsHeader
-        back={{ title: "settings.academicCalendar.study", open: back }}
+        back={{ title: 'settings.academicCalendar.study', open: back }}
         title="settings.classTimes.title"
         description="settings.classTimes.setsTheClockTimesFor"
       />
@@ -58,38 +55,38 @@ export function ClassTimesSettings({
         onSubmit={form.onSubmit(
           ({ shown, times }) =>
             run(async () => {
-              if (!shown) return;
+              if (!shown) return
               await saveAcademicProfile(shown, {
                 ...shown,
                 teachingPeriods: times,
-              });
-              form.reset();
-              notify.info(t("settings.classTimes.saved"));
+              })
+              form.reset()
+              notify.info(t('settings.classTimes.saved'))
             }),
-          focusFirstError,
+          focusFirstError
         )}
       >
         <Fieldset data-setting="teaching-periods" disabled={saving}>
           <Stack gap="space3">
             <Group gap="space4" wrap="nowrap" aria-hidden>
               <Text size="sm" c="muted" w={PERIODS_WIDTH}>
-                {t("settings.classTimes.periods")}
+                {t('settings.classTimes.periods')}
               </Text>
               <Text size="sm" c="muted" flex={1}>
-                {t("common.startTime")}
+                {t('common.startTime')}
               </Text>
               <Text size="sm" c="muted" flex={1}>
-                {t("common.endTime")}
+                {t('common.endTime')}
               </Text>
             </Group>
             {times.map((slot, index) => {
-              const periods = slot.periods.join("–");
+              const periods = slot.periods.join('–')
               return (
                 <Group key={periods} gap="space4" wrap="nowrap">
                   <Text fw={500} w={PERIODS_WIDTH}>
                     {periods}
                   </Text>
-                  {(["startTime", "endTime"] as const).map((field) => (
+                  {(['startTime', 'endTime'] as const).map((field) => (
                     <TextInput
                       key={field}
                       flex={1}
@@ -98,25 +95,23 @@ export function ClassTimesSettings({
                       {...form.getInputProps(`times.${index}.${field}`)}
                       value={slot[field]}
                       aria-label={t(
-                        field === "startTime"
-                          ? "settings.classTimes.periodsStartTime"
-                          : "settings.classTimes.periodsEndTime",
-                        { periods },
+                        field === 'startTime'
+                          ? 'settings.classTimes.periodsStartTime'
+                          : 'settings.classTimes.periodsEndTime',
+                        { periods }
                       )}
                       onChange={(event) => {
-                        form.clearFieldError(`times.${index}.${field}`);
+                        form.clearFieldError(`times.${index}.${field}`)
                         edit(
                           times.map((row, at) =>
-                            at === index
-                              ? { ...row, [field]: event.target.value }
-                              : row,
-                          ),
-                        );
+                            at === index ? { ...row, [field]: event.target.value } : row
+                          )
+                        )
                       }}
                     />
                   ))}
                 </Group>
-              );
+              )
             })}
           </Stack>
         </Fieldset>
@@ -130,11 +125,11 @@ export function ClassTimesSettings({
                 variant="subtle"
                 disabled={saving}
                 onClick={() => {
-                  form.clearErrors();
-                  edit(null);
+                  form.clearErrors()
+                  edit(null)
                 }}
               >
-                {t("settings.classTimes.useOfficialTimes")}
+                {t('settings.classTimes.useOfficialTimes')}
               </Button>
             )
           }
@@ -143,5 +138,5 @@ export function ClassTimesSettings({
         />
       </form>
     </>
-  );
+  )
 }

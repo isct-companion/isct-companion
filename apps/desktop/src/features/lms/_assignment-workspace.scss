@@ -13,7 +13,7 @@
   &:hover {
     border-color: var(--lms-hover-line);
   }
-  &[data-drag="true"] {
+  &[data-drag='true'] {
     border-color: var(--accent);
     background: var(--accent-soft);
     color: var(--ink);
@@ -21,9 +21,7 @@
 }
 /* The basis, not the limits, decides when the button wraps; with the line kept for them above, it stays put as they appear. */
 .lmsHandInText {
-  min-height: calc(
-    (var(--type-note-size) + var(--type-block-size)) * var(--text) * 1.45
-  );
+  min-height: calc((var(--type-note-size) + var(--type-block-size)) * var(--text) * 1.45);
   display: grid;
   align-content: center;
   flex: 1 1 12em;

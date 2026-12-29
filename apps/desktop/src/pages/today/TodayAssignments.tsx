@@ -1,8 +1,4 @@
-import { useState, type CSSProperties } from "react";
-import { DueChip } from "@app/features/assignments/DueChip";
-import { assignmentMenu } from "@app/features/assignments/marks";
-import { submissionLabel } from "@app/lib/academic";
-import { t } from "@app/i18n";
+import { useState, type CSSProperties } from 'react'
 import {
   Box,
   Button,
@@ -12,17 +8,21 @@ import {
   Stack,
   Text,
   Title,
-} from "@mantine/core";
-import clsx from "clsx";
-import { ContextMenu, MoreToggle, Skeleton } from "@app/components/ui";
-import { type Assignment, type Workspace } from "@app/lib/model";
-import { formatJst, jstClock, monthDay, tokyoDate } from "@app/lib/civil-date";
-import { type TaskView } from "@app/api/core-query";
-import { CourseMark } from "@app/features/courses/CourseRow";
-import styles from "./today.module.scss";
+} from '@mantine/core'
+import clsx from 'clsx'
+import { DueChip } from '@app/features/assignments/DueChip'
+import { assignmentMenu } from '@app/features/assignments/marks'
+import { submissionLabel } from '@app/lib/academic'
+import { t } from '@app/i18n'
+import { ContextMenu, MoreToggle, Skeleton } from '@app/components/ui'
+import { type Assignment, type Workspace } from '@app/lib/model'
+import { formatJst, jstClock, monthDay, tokyoDate } from '@app/lib/civil-date'
+import { type TaskView } from '@app/api/core-query'
+import { CourseMark } from '@app/features/courses/CourseRow'
+import styles from './today.module.scss'
 
 /** Pieces of work shown before the rest fold. */
-const SHOWN = 12;
+const SHOWN = 12
 
 /** The work to hand in, by the day it is due: the date leads as it does in
  * the week beside it, and work due the same day shares it. Core orders it. */
@@ -34,59 +34,51 @@ export function TodayAssignments({
   openTask,
   openAssignments,
 }: {
-  data: Workspace;
-  taskView?: TaskView;
-  tasksLoading: boolean;
-  tasksReveal?: string;
+  data: Workspace
+  taskView?: TaskView
+  tasksLoading: boolean
+  tasksReveal?: string
 
-  openTask: (assignmentId: string) => void;
-  openAssignments?: () => void;
+  openTask: (assignmentId: string) => void
+  openAssignments?: () => void
 }) {
-  const [expanded, setExpanded] = useState(false);
-  const byAssignment = new Map(data.assignments.map((item) => [item.id, item]));
-  const ordered = (taskView?.todayIds ?? []).flatMap(
-    (id) => byAssignment.get(id) ?? [],
-  );
-  const shown = expanded ? ordered : ordered.slice(0, SHOWN);
+  const [expanded, setExpanded] = useState(false)
+  const byAssignment = new Map(data.assignments.map((item) => [item.id, item]))
+  const ordered = (taskView?.todayIds ?? []).flatMap((id) => byAssignment.get(id) ?? [])
+  const shown = expanded ? ordered : ordered.slice(0, SHOWN)
   // Neighbours due the same day share one date.
-  const days: { day?: string; missed: boolean; items: Assignment[] }[] = [];
+  const days: { day?: string; missed: boolean; items: Assignment[] }[] = []
   for (const assignment of shown) {
-    const due = taskView?.deadlines?.[assignment.id];
-    const day = due && tokyoDate(new Date(due.at));
-    const missed = due?.state === "overdue";
-    const last = days.at(-1);
-    if (last && last.day === day && last.missed === missed)
-      last.items.push(assignment);
-    else days.push({ day, missed, items: [assignment] });
+    const due = taskView?.deadlines?.[assignment.id]
+    const day = due && tokyoDate(new Date(due.at))
+    const missed = due?.state === 'overdue'
+    const last = days.at(-1)
+    if (last && last.day === day && last.missed === missed) last.items.push(assignment)
+    else days.push({ day, missed, items: [assignment] })
   }
   const row = (assignment: Assignment) => {
-    const course = data.courses.find((item) => item.id === assignment.courseId);
-    const due = taskView?.deadlines?.[assignment.id];
-    const state = taskView?.states?.[assignment.id];
+    const course = data.courses.find((item) => item.id === assignment.courseId)
+    const due = taskView?.deadlines?.[assignment.id]
+    const state = taskView?.states?.[assignment.id]
     // Open work is what this list is for; only another status is said.
     const status =
-      assignment.submission !== "open"
-        ? submissionLabel(assignment, t, state)
-        : undefined;
+      assignment.submission !== 'open' ? submissionLabel(assignment, t, state) : undefined
     return (
-      <ContextMenu
-        key={assignment.id}
-        actions={assignmentMenu(assignment, state)}
-      >
+      <ContextMenu key={assignment.id} actions={assignmentMenu(assignment, state)}>
         <NavLink
           component="button"
           type="button"
           className={styles.workRow}
-          style={{ "--course": course?.color } as CSSProperties}
+          style={{ '--course': course?.color } as CSSProperties}
           leftSection={<CourseMark />}
           label={assignment.title}
           description={[
-            assignment.pinned && t("common.pinned"),
-            course?.title ?? "LMS",
+            assignment.pinned && t('common.pinned'),
+            course?.title ?? 'LMS',
             status,
           ]
             .filter(Boolean)
-            .join(" · ")}
+            .join(' · ')}
           rightSection={
             due && (
               <Stack gap={0} align="flex-end">
@@ -101,32 +93,27 @@ export function TodayAssignments({
           onClick={() => openTask(assignment.id)}
         />
       </ContextMenu>
-    );
-  };
+    )
+  }
   return (
-    <Box
-      component="section"
-      pt="space10"
-      pb="space4"
-      data-today-section="assignments"
-    >
+    <Box component="section" pt="space10" pb="space4" data-today-section="assignments">
       <Group component="header" gap="space3" mb="space2">
         <Title order={2} size="h3">
-          {t("common.assignments")}
+          {t('common.assignments')}
         </Title>
         <Text component="span" size="xs" c="muted" me="auto">
-          {ordered.length || t("today.allClear")}
+          {ordered.length || t('today.allClear')}
         </Text>
         {openAssignments && (
           <Button variant="subtle" onClick={openAssignments}>
-            {t("common.allAssignments")} ›
+            {t('common.allAssignments')} ›
           </Button>
         )}
       </Group>
       {tasksLoading ? (
         <Skeleton count={3} />
       ) : ordered.length === 0 ? (
-        <EmptyState size="sm" description={t("today.nothingDueThisWeek")} />
+        <EmptyState size="sm" description={t('today.nothingDueThisWeek')} />
       ) : (
         <div className={tasksReveal}>
           {days.map(({ day, missed, items }) => (
@@ -136,10 +123,10 @@ export function TodayAssignments({
                 pt="space2"
                 className={clsx(styles.workDate, missed && styles.missed)}
               >
-                <b>{day ? monthDay(day) : "—"}</b>
+                <b>{day ? monthDay(day) : '—'}</b>
                 {day && (
                   <small>
-                    {formatJst(day, data.settings.locale, { weekday: "short" })}
+                    {formatJst(day, data.settings.locale, { weekday: 'short' })}
                   </small>
                 )}
               </Stack>
@@ -156,5 +143,5 @@ export function TodayAssignments({
         </div>
       )}
     </Box>
-  );
+  )
 }

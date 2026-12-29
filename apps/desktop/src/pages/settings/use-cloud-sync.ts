@@ -1,50 +1,49 @@
-import { notify } from "@app/stores/notifications";
-import type { CloudSyncState } from "@app/generated/persistence";
-import { useMutation } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
-import { t } from "@app/i18n";
-import { errorText } from "@app/lib/error-text";
-import { desktopBridge } from "@app/api/desktop-bridge";
-import { queryClient } from "@app/api/query-client";
-import type { resolveCapabilities } from "@app/api/capabilities";
+import { useMutation } from '@tanstack/react-query'
+import { useEffect, useState } from 'react'
+import { notify } from '@app/stores/notifications'
+import type { CloudSyncState } from '@app/generated/persistence'
+import { t } from '@app/i18n'
+import { errorText } from '@app/lib/error-text'
+import { desktopBridge } from '@app/api/desktop-bridge'
+import { queryClient } from '@app/api/query-client'
+import type { resolveCapabilities } from '@app/api/capabilities'
 
 /** Core's sync state and the one way the sync pages run an action on it. */
 export function useCloudSync(caps: ReturnType<typeof resolveCapabilities>) {
-  const [sync, setSync] = useState<CloudSyncState | null>(null);
-  const [syncError, setSyncError] = useState<string>();
-  const syncAvailable = caps["cloud-sync"].support === "supported";
+  const [sync, setSync] = useState<CloudSyncState | null>(null)
+  const [syncError, setSyncError] = useState<string>()
+  const syncAvailable = caps['cloud-sync'].support === 'supported'
 
   useEffect(() => {
-    if (!syncAvailable) return;
+    if (!syncAvailable) return
     return desktopBridge.onCloudSyncState(
       (state) => {
-        setSync(state);
-        setSyncError(undefined);
+        setSync(state)
+        setSyncError(undefined)
       },
-      (error) => setSyncError(errorText(error)),
-    );
-  }, [syncAvailable]);
+      (error) => setSyncError(errorText(error))
+    )
+  }, [syncAvailable])
 
   // A failed action shows as a toast: the button may be a scroll away from the
   // top of the page. What stays wrong shows in the provider's row.
   const { mutate: run, isPending: busy } = useMutation(
     {
-      mutationFn: (action: () => Promise<CloudSyncState | undefined>) =>
-        action(),
+      mutationFn: (action: () => Promise<CloudSyncState | undefined>) => action(),
       onSuccess: (next) => {
-        if (next) setSync(next);
+        if (next) setSync(next)
       },
       onError: (error) => notify.error(error),
     },
-    queryClient,
-  );
+    queryClient
+  )
 
-  const enabled = (sync?.providers ?? []).filter((item) => item.enabled);
-  const upToDate = sync?.uploaded ?? false;
+  const enabled = (sync?.providers ?? []).filter((item) => item.enabled)
+  const upToDate = sync?.uploaded ?? false
   // A restore is the newest edit. What this device has not uploaded is in no
   // cloud backup, so restoring over it cannot be undone from the list.
   const restoreWarning = (message: string) =>
-    upToDate ? message : `${message} ${t("settings.backup.restoreIsFinal")}`;
+    upToDate ? message : `${message} ${t('settings.backup.restoreIsFinal')}`
 
   return {
     sync,
@@ -55,5 +54,5 @@ export function useCloudSync(caps: ReturnType<typeof resolveCapabilities>) {
     enabled,
     upToDate,
     restoreWarning,
-  };
+  }
 }

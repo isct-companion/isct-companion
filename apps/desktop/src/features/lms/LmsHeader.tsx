@@ -1,23 +1,23 @@
-import type { ReactNode } from "react";
-import { FileText, Globe } from "lucide-react";
-import { PlaceButton } from "@app/features/courses/PlaceButton";
-import { TitleRow } from "@app/components/TitleRow";
-import { Button, Group, Loader, Text, VisuallyHidden } from "@mantine/core";
-import { IconButton } from "@app/components/ui";
-import { t } from "@app/i18n";
-import { shownDate } from "@app/lib/civil-date";
-import type { Course, Workspace } from "@app/lib/model";
-import { ageText } from "@app/features/sync/sync-text";
-import { LmsIcon } from "./LmsIcon";
-import { useSyncProgress } from "@app/stores/sync";
-import type { CourseEntry } from "./course-entry";
-import type { OpenedContent } from "./reading-state";
-import type { CourseView } from "./use-course-view";
-import type { useLmsReader } from "./use-lms-reader";
-import styles from "./lms.module.scss";
+import type { ReactNode } from 'react'
+import { FileText, Globe } from 'lucide-react'
+import { Button, Group, Loader, Text, VisuallyHidden } from '@mantine/core'
+import { PlaceButton } from '@app/features/courses/PlaceButton'
+import { TitleRow } from '@app/components/TitleRow'
+import { IconButton } from '@app/components/ui'
+import { t } from '@app/i18n'
+import { shownDate } from '@app/lib/civil-date'
+import type { Course, Workspace } from '@app/lib/model'
+import { ageText } from '@app/features/sync/sync-text'
+import { useSyncProgress } from '@app/stores/sync'
+import { LmsIcon } from './LmsIcon'
+import type { CourseEntry } from './course-entry'
+import type { OpenedContent } from './reading-state'
+import type { CourseView } from './use-course-view'
+import type { useLmsReader } from './use-lms-reader'
+import styles from './lms.module.scss'
 
 /** What Core reads for one course page. */
-const COURSE_RUNS = ["lms.course", "lms.assign"];
+const COURSE_RUNS = ['lms.course', 'lms.assign']
 
 /** The course's name, the pages it has at the school, and refreshing it. */
 export function LmsHeader({
@@ -35,38 +35,37 @@ export function LmsHeader({
   now,
   locale,
 }: {
-  course: Course;
-  entry: CourseEntry;
-  start?: ReactNode;
-  lmsPage?: string | null;
-  syllabus?: string | null;
-  opened?: OpenedContent;
-  reader: Pick<ReturnType<typeof useLmsReader>, "open" | "openPage">;
-  restoreTimetable?: () => void;
-  lmsCourseId?: string;
-  refresh?: () => void;
-  updatedAt?: string | null;
-  now: CourseView["now"];
-  locale: Workspace["settings"]["locale"];
+  course: Course
+  entry: CourseEntry
+  start?: ReactNode
+  lmsPage?: string | null
+  syllabus?: string | null
+  opened?: OpenedContent
+  reader: Pick<ReturnType<typeof useLmsReader>, 'open' | 'openPage'>
+  restoreTimetable?: () => void
+  lmsCourseId?: string
+  refresh?: () => void
+  updatedAt?: string | null
+  now: CourseView['now']
+  locale: Workspace['settings']['locale']
 }) {
   // A course that is not on LMS has no runs; no run has an empty scope.
-  const progress = useSyncProgress(COURSE_RUNS, lmsCourseId ?? "");
+  const progress = useSyncProgress(COURSE_RUNS, lmsCourseId ?? '')
   const updating =
     progress &&
     [
-      updatedAt &&
-        t("lms.showingDataFromAge", { age: ageText(updatedAt, now, locale) }),
+      updatedAt && t('lms.showingDataFromAge', { age: ageText(updatedAt, now, locale) }),
       progress.total !== null
-        ? t("lms.updatingThisCourseDoneTotal", {
+        ? t('lms.updatingThisCourseDoneTotal', {
             done: progress.done,
             total: progress.total,
           })
-        : t("lms.updatingThisCourse"),
+        : t('lms.updatingThisCourse'),
     ]
       .filter(Boolean)
-      .join(" · ");
-  const selected = opened?.id;
-  const readingLms = opened?.kind === "official";
+      .join(' · ')
+  const selected = opened?.id
+  const readingLms = opened?.kind === 'official'
   return (
     <TitleRow className={styles.lmsWorkspaceHeader}>
       {start}
@@ -78,7 +77,7 @@ export function LmsHeader({
       <Group gap="space1" wrap="nowrap" flex="none">
         {entry.date && (
           <Text size="sm" c="muted">
-            {shownDate(entry.date)}{" "}
+            {shownDate(entry.date)}{' '}
             {entry.startTime && `· ${entry.startTime}–${entry.endTime}`}
           </Text>
         )}
@@ -86,23 +85,21 @@ export function LmsHeader({
           <PlaceButton
             icon={Globe}
             label="LMS"
-            title={t("courses.openLms")}
+            title={t('courses.openLms')}
             pressed={selected === `official:${lmsPage}`}
-            open={() =>
-              openPage({ site: "science-lms", url: lmsPage }, course.title)
-            }
+            open={() => openPage({ site: 'science-lms', url: lmsPage }, course.title)}
           />
         )}
         {syllabus && (
           <PlaceButton
             icon={FileText}
-            label={t("common.syllabus")}
-            pressed={selected === "syllabus"}
+            label={t('common.syllabus')}
+            pressed={selected === 'syllabus'}
             open={() =>
               open({
-                id: "syllabus",
-                title: t("common.syllabus"),
-                kind: "syllabus",
+                id: 'syllabus',
+                title: t('common.syllabus'),
+                kind: 'syllabus',
                 url: syllabus,
               })
             }
@@ -110,7 +107,7 @@ export function LmsHeader({
         )}
         {restoreTimetable && (
           <Button variant="subtle" onClick={restoreTimetable}>
-            {t("courses.restoreHiddenLmsQuarters")}
+            {t('courses.restoreHiddenLmsQuarters')}
           </Button>
         )}
         {/* Local data stays on screen while it is read again; the whole course
@@ -118,7 +115,7 @@ export function LmsHeader({
         <VisuallyHidden role="status">{updating}</VisuallyHidden>
         {refresh && (
           <IconButton
-            label={updating ?? t("common.refreshNow")}
+            label={updating ?? t('common.refreshNow')}
             disabled={!updating && readingLms}
             // Not `disabled` while it runs: its tooltip is the progress.
             aria-disabled={updating ? true : undefined}
@@ -129,5 +126,5 @@ export function LmsHeader({
         )}
       </Group>
     </TitleRow>
-  );
+  )
 }

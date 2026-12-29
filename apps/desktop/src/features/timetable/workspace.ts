@@ -1,6 +1,6 @@
-import { dayNames, type Block, type DayColumn } from "./timetable";
-import type { DatedAgenda, PlanningWeek } from "@app/api/core-query";
-import { civilWeekday } from "@app/lib/civil-date";
+import type { DatedAgenda, PlanningWeek } from '@app/api/core-query'
+import { civilWeekday } from '@app/lib/civil-date'
+import { dayNames, type Block, type DayColumn } from './timetable'
 
 /**
  * Adapt Core's dated schedule read model to the timetable's display shape.
@@ -9,7 +9,7 @@ import { civilWeekday } from "@app/lib/civil-date";
  */
 export function agendaColumns(
   agendas: readonly DatedAgenda[],
-  today: string,
+  today: string
 ): DayColumn[] {
   return agendas.map((agenda, index) => ({
     label: dayNames[index % dayNames.length],
@@ -18,7 +18,7 @@ export function agendaColumns(
     noClasses: agenda.noClasses,
     isToday: agenda.date === today,
     blocks: agenda.occurrences as Block[],
-  }));
+  }))
 }
 
 /**
@@ -27,13 +27,13 @@ export function agendaColumns(
  * weekday is marked as today.
  */
 export function planningColumns(
-  view?: Pick<PlanningWeek, "days">,
-  today?: string,
+  view?: Pick<PlanningWeek, 'days'>,
+  today?: string
 ): DayColumn[] {
-  const weekday = today ? civilWeekday(today) : undefined;
+  const weekday = today ? civilWeekday(today) : undefined
   return (view?.days ?? []).map((day) => ({
-    label: dayNames[day.day - 1] ?? "",
+    label: dayNames[day.day - 1] ?? '',
     isToday: day.day === weekday,
     blocks: day.blocks as Block[],
-  }));
+  }))
 }

@@ -1,8 +1,8 @@
-import { Component, type ReactNode } from "react";
-import { t } from "@app/i18n";
-import { reportPageCrash } from "./application-errors";
-import { ErrorBanner } from "@app/components/ui";
-import styles from "./page-error.module.scss";
+import { Component, type ReactNode } from 'react'
+import { t } from '@app/i18n'
+import { ErrorBanner } from '@app/components/ui'
+import { reportPageCrash } from './application-errors'
+import styles from './page-error.module.scss'
 
 /**
  * One page failing to render shows its error here instead of blanking the
@@ -12,22 +12,18 @@ export class PageErrorBoundary extends Component<
   { name: string; children: ReactNode },
   { error?: Error }
 > {
-  state: { error?: Error } = {};
+  state: { error?: Error } = {}
   static getDerivedStateFromError(error: Error) {
-    return { error };
+    return { error }
   }
   componentDidCatch(error: Error, info: { componentStack?: string | null }) {
-    console.error(
-      `[${this.props.name}] page crashed`,
-      error,
-      info.componentStack,
-    );
+    console.error(`[${this.props.name}] page crashed`, error, info.componentStack)
     if (import.meta.env.ISCT_DEV_BUILD)
-      reportPageCrash(this.props.name, error, info.componentStack);
+      reportPageCrash(this.props.name, error, info.componentStack)
   }
   render() {
-    const { error } = this.state;
-    if (!error) return this.props.children;
+    const { error } = this.state
+    if (!error) return this.props.children
     return (
       <ErrorBanner
         className={styles.pageError}
@@ -36,8 +32,8 @@ export class PageErrorBoundary extends Component<
         title={error.message}
         onRetry={() => this.setState({ error: undefined })}
       >
-        {t("app.thisPageHitAnError")}
+        {t('app.thisPageHitAnError')}
       </ErrorBanner>
-    );
+    )
   }
 }

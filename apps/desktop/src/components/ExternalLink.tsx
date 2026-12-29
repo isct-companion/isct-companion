@@ -1,9 +1,9 @@
-import type { AnchorHTMLAttributes, MouseEvent } from "react";
-import { openExternalUrl } from "@app/platform/external-url";
+import type { AnchorHTMLAttributes, MouseEvent } from 'react'
+import { openExternalUrl } from '@app/platform/external-url'
 
 /** The one cue that a control leaves the app for the system browser. In-app
  * navigation uses "›" instead. */
-export const ExternalCue = () => <span aria-hidden>{" ↗"}</span>;
+export const ExternalCue = () => <span aria-hidden>{' ↗'}</span>
 
 /** An `<a>` that opens its `href` in the system browser. */
 export function ExternalLink({
@@ -17,11 +17,11 @@ export function ExternalLink({
       href={href}
       rel="noreferrer"
       onClick={(event: MouseEvent<HTMLAnchorElement>) => {
-        onClick?.(event);
-        if (event.defaultPrevented) return;
-        event.preventDefault();
-        void openExternalUrl(href).catch(() => undefined);
+        onClick?.(event)
+        if (event.defaultPrevented) return
+        event.preventDefault()
+        void openExternalUrl(href).catch(() => undefined)
       }}
     />
-  );
+  )
 }

@@ -13,7 +13,7 @@
     display: grid;
     place-items: center;
     color: var(--ink);
-    font-family: "Segoe Fluent Icons", "Segoe MDL2 Assets", sans-serif;
+    font-family: 'Segoe Fluent Icons', 'Segoe MDL2 Assets', sans-serif;
     /* stylelint-disable-next-line declaration-property-value-disallowed-list -- the size Windows draws these glyphs at, whatever the text size */
     font-size: 10px;
     transition: background-color var(--motion-duration-fast);

@@ -1,7 +1,3 @@
-import { notify } from "@app/stores/notifications";
-import type { SchoolWebEntry } from "@app/generated/persistence";
-import { SCHOOL_START_URLS, type SchoolSite } from "@app/generated/persistence";
-import { openExternalUrl } from "@app/platform/external-url";
 import {
   ArrowLeft,
   ChevronLeft,
@@ -13,22 +9,17 @@ import {
   Plus,
   RotateCw,
   WandSparkles,
-} from "lucide-react";
-import { useEffect, useRef, useState, type FormEvent } from "react";
-import {
-  Button,
-  EmptyState,
-  Group,
-  Stack,
-  Text,
-  TextInput,
-  Tooltip,
-} from "@mantine/core";
-import { useLocalStorage } from "@mantine/hooks";
-import { ErrorBanner, IconButton } from "@app/components/ui";
-import { ExternalCue } from "@app/components/ExternalLink";
-import { t } from "@app/i18n";
-import { SiteTabs } from "./SiteTabs";
+} from 'lucide-react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { Button, EmptyState, Group, Stack, Text, TextInput, Tooltip } from '@mantine/core'
+import { useLocalStorage } from '@mantine/hooks'
+import { notify } from '@app/stores/notifications'
+import type { SchoolWebEntry } from '@app/generated/persistence'
+import { SCHOOL_START_URLS, type SchoolSite } from '@app/generated/persistence'
+import { openExternalUrl } from '@app/platform/external-url'
+import { ErrorBanner, IconButton } from '@app/components/ui'
+import { ExternalCue } from '@app/components/ExternalLink'
+import { t } from '@app/i18n'
 import {
   boundsOf,
   followBounds,
@@ -37,39 +28,40 @@ import {
   SchoolWebNotices,
   SchoolWebPanel,
   useSchoolWebPage,
-} from "@app/features/school-web";
-import { desktopBridge } from "@app/api/desktop-bridge";
-import { siteName } from "@app/lib/school-sites";
-import { schoolWebExit } from "@app/platform/school-web-exit";
+} from '@app/features/school-web'
+import { desktopBridge } from '@app/api/desktop-bridge'
+import { siteName } from '@app/lib/school-sites'
+import { schoolWebExit } from '@app/platform/school-web-exit'
 import {
   dropSchoolWebRequest,
   requestedSchoolWeb,
-} from "@app/platform/school-web-request";
-import { errorText } from "@app/lib/error-text";
-import { useAppModalOpen } from "@app/components/ui/modal-state";
-import { TitleRow } from "@app/components/TitleRow";
-import styles from "./web.module.scss";
+} from '@app/platform/school-web-request'
+import { errorText } from '@app/lib/error-text'
+import { useAppModalOpen } from '@app/components/ui/modal-state'
+import { TitleRow } from '@app/components/TitleRow'
+import { SiteTabs } from './SiteTabs'
+import styles from './web.module.scss'
 
 const clamp = (value: number, minimum: number, maximum: number) =>
-  Math.min(maximum, Math.max(minimum, value));
+  Math.min(maximum, Math.max(minimum, value))
 
 /** This page's id as a presenter of the school views (`SchoolWebEntry`). */
-const surface = "web";
+const surface = 'web'
 /** View state the page keeps on this device, outside Core like the phones'
  * own (slotledger k3s0kr): the site shown last and the zoom. */
-const ACTIVE_SITE = "isct-companion-active-school-site";
-const ZOOM = "isct-companion-school-web-zoom";
+const ACTIVE_SITE = 'isct-companion-active-school-site'
+const ZOOM = 'isct-companion-school-web-zoom'
 
 const normalizeAddress = (raw: string) => {
-  const trimmed = raw.trim();
-  if (!trimmed) throw new Error(t("web.enterASchoolURL"));
+  const trimmed = raw.trim()
+  if (!trimmed) throw new Error(t('web.enterASchoolURL'))
   const url = new URL(
-    /^[a-z][a-z\d+.-]*:/i.test(trimmed) ? trimmed : `https://${trimmed}`,
-  );
-  if (url.protocol !== "https:" && url.protocol !== "http:")
-    throw new Error(t("web.enterAnHTTPOrHTTPS"));
-  return url.toString();
-};
+    /^[a-z][a-z\d+.-]*:/i.test(trimmed) ? trimmed : `https://${trimmed}`
+  )
+  if (url.protocol !== 'https:' && url.protocol !== 'http:')
+    throw new Error(t('web.enterAnHTTPOrHTTPS'))
+  return url.toString()
+}
 
 export function Web({
   schoolWebAvailable,
@@ -80,229 +72,215 @@ export function Web({
   active = true,
 }: {
   /** False while another page is shown; the page stays mounted (keep alive). */
-  active?: boolean;
-  schoolWebAvailable: boolean;
-  requestedUrl?: string;
-  request?: number;
-  returnLabel?: string;
-  onReturn?: () => void;
+  active?: boolean
+  schoolWebAvailable: boolean
+  requestedUrl?: string
+  request?: number
+  returnLabel?: string
+  onReturn?: () => void
 }) {
   const [site, setSite] = useState<SchoolSite>(() => {
-    if (requestedUrl) return "science-lms";
-    const saved = localStorage.getItem(ACTIVE_SITE);
-    return saved && saved in siteName
-      ? (saved as SchoolSite)
-      : "science-portal";
-  });
-  const initialUrl = requestedUrl ?? SCHOOL_START_URLS[site];
+    if (requestedUrl) return 'science-lms'
+    const saved = localStorage.getItem(ACTIVE_SITE)
+    return saved && saved in siteName ? (saved as SchoolSite) : 'science-portal'
+  })
+  const initialUrl = requestedUrl ?? SCHOOL_START_URLS[site]
   /** Progress while the page opens; a failure shows above the page. */
-  const [status, setStatus] = useState("");
-  const [failure, setFailure] = useState<{ text: string; retry: boolean }>();
+  const [status, setStatus] = useState('')
+  const [failure, setFailure] = useState<{ text: string; retry: boolean }>()
   /** Bumped by Retry: opens the site again. */
-  const [attempt, setAttempt] = useState(0);
+  const [attempt, setAttempt] = useState(0)
   /** The address outside the embedded view (before the build says it has one). */
-  const [currentUrl, setCurrentUrl] = useState(initialUrl);
-  const [address, setAddress] = useState(initialUrl);
+  const [currentUrl, setCurrentUrl] = useState(initialUrl)
+  const [address, setAddress] = useState(initialUrl)
   const [zoom, setZoom] = useLocalStorage<number>({
     key: ZOOM,
     getInitialValueInEffect: false,
-  });
-  const resolvedZoom = clamp(Number(zoom) || 1, 0.5, 2);
-  const host = useRef<HTMLDivElement>(null);
-  const addressInput = useRef<HTMLInputElement>(null);
-  const editingAddress = useRef(false);
-  const openedRequest = useRef<string | undefined>(undefined);
-  const requestKey = requestedUrl
-    ? JSON.stringify([requestedUrl, request])
-    : undefined;
-  const embedded = schoolWebAvailable;
-  const modalOpen = useAppModalOpen();
-  const page = useSchoolWebPage(embedded ? site : undefined);
-  const shownUrl = page?.url;
-  const failed = (error: unknown) =>
-    setFailure({ text: errorText(error), retry: true });
+  })
+  const resolvedZoom = clamp(Number(zoom) || 1, 0.5, 2)
+  const host = useRef<HTMLDivElement>(null)
+  const addressInput = useRef<HTMLInputElement>(null)
+  const editingAddress = useRef(false)
+  const openedRequest = useRef<string | undefined>(undefined)
+  const requestKey = requestedUrl ? JSON.stringify([requestedUrl, request]) : undefined
+  const embedded = schoolWebAvailable
+  const modalOpen = useAppModalOpen()
+  const page = useSchoolWebPage(embedded ? site : undefined)
+  const shownUrl = page?.url
+  const failed = (error: unknown) => setFailure({ text: errorText(error), retry: true })
 
   useEffect(() => {
-    if (!schoolWebAvailable) return;
+    if (!schoolWebAvailable) return
     void desktopBridge.configureSchoolWebPolicy({
       restoreAcrossRestarts: true,
       idleMinutes: 10,
-    });
-  }, [schoolWebAvailable]);
+    })
+  }, [schoolWebAvailable])
 
   useEffect(() => {
-    if (shownUrl && !editingAddress.current) setAddress(shownUrl);
-  }, [shownUrl]);
+    if (shownUrl && !editingAddress.current) setAddress(shownUrl)
+  }, [shownUrl])
 
   useEffect(() => {
     if (!editingAddress.current && addressInput.current)
-      addressInput.current.scrollLeft = 0;
-  }, [address]);
+      addressInput.current.scrollLeft = 0
+  }, [address])
 
   useEffect(() => {
-    if (!embedded || !active || modalOpen) return;
+    if (!embedded || !active || modalOpen) return
     const target =
-      requestedUrl && openedRequest.current !== requestKey
-        ? requestedUrl
-        : undefined;
+      requestedUrl && openedRequest.current !== requestKey ? requestedUrl : undefined
     // Settings asks for a site while this page is kept alive.
-    const requested = target ? undefined : requestedSchoolWeb();
+    const requested = target ? undefined : requestedSchoolWeb()
     if (requested && requested.site !== site) {
-      setSite(requested.site);
-      return;
+      setSite(requested.site)
+      return
     }
-    let cancelled = false;
-    let stopFollowing: (() => void) | undefined;
-    setStatus(t("web.opening"));
-    setFailure(undefined);
+    let cancelled = false
+    let stopFollowing: (() => void) | undefined
+    setStatus(t('web.opening'))
+    setFailure(undefined)
     void schoolWebExit
       .settled()
       .then(() => {
-        if (cancelled) return undefined;
+        if (cancelled) return undefined
         return (
           target
             ? desktopBridge.resolveSchoolUrl(target, site)
             : Promise.resolve({ site, url: undefined })
         ).then((resolved) => {
-          if (cancelled) return undefined;
+          if (cancelled) return undefined
           if (resolved.site !== site) {
-            setSite(resolved.site);
-            return undefined;
+            setSite(resolved.site)
+            return undefined
           }
-          if (requested) dropSchoolWebRequest();
+          if (requested) dropSchoolWebRequest()
           const entry: SchoolWebEntry = resolved.url
-            ? { kind: "go", url: resolved.url }
-            : (requested?.entry ?? { kind: "resume" });
+            ? { kind: 'go', url: resolved.url }
+            : (requested?.entry ?? { kind: 'resume' })
           return desktopBridge.openSchoolSite(
             resolved.site,
             boundsOf(host.current),
             surface,
-            entry,
-          );
-        });
+            entry
+          )
+        })
       })
       .then(async (state) => {
-        if (cancelled || !state) return;
-        stopFollowing = followBounds(host.current!);
-        openedRequest.current = requestKey;
-        if (!editingAddress.current) setAddress(state.url);
-        setStatus("");
-        await desktopBridge.setSchoolWebZoom(site, resolvedZoom);
+        if (cancelled || !state) return
+        stopFollowing = followBounds(host.current!)
+        openedRequest.current = requestKey
+        if (!editingAddress.current) setAddress(state.url)
+        setStatus('')
+        await desktopBridge.setSchoolWebZoom(site, resolvedZoom)
       })
       .catch((error) => {
-        if (cancelled) return;
-        setStatus("");
-        failed(error);
-      });
+        if (cancelled) return
+        setStatus('')
+        failed(error)
+      })
     return () => {
-      cancelled = true;
-      stopFollowing?.();
-      void desktopBridge.leaveSchoolWeb(surface).catch(failed);
-    };
+      cancelled = true
+      stopFollowing?.()
+      void desktopBridge.leaveSchoolWeb(surface).catch(failed)
+    }
     // Site changes intentionally reuse the resident view and its shared session.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [site, embedded, active, requestKey, modalOpen, attempt]);
+  }, [site, embedded, active, requestKey, modalOpen, attempt])
 
   /** Re-selecting the site's tab opens its start page, as on the phones: a
    * sign-out leaves the LMS view on the portal, which Reload would reopen.
    * Core closes the popups over the view first. */
   const goHome = () => {
-    if (schoolWebExit.pending) return;
-    const start = SCHOOL_START_URLS[site];
-    setAddress(start);
-    setFailure(undefined);
+    if (schoolWebExit.pending) return
+    const start = SCHOOL_START_URLS[site]
+    setAddress(start)
+    setFailure(undefined)
     void desktopBridge
       .openSchoolSite(site, boundsOf(host.current), surface, {
-        kind: "go",
+        kind: 'go',
         url: start,
       })
-      .catch(failed);
-  };
+      .catch(failed)
+  }
 
   const choose = (next: SchoolSite) => {
-    if (schoolWebExit.pending) return;
+    if (schoolWebExit.pending) return
     if (next === site && embedded) {
-      goHome();
-      return;
+      goHome()
+      return
     }
-    dropSchoolWebRequest();
-    localStorage.setItem(ACTIVE_SITE, next);
-    const nextUrl = SCHOOL_START_URLS[next];
-    setCurrentUrl(nextUrl);
-    setAddress(nextUrl);
-    setSite(next);
-  };
+    dropSchoolWebRequest()
+    localStorage.setItem(ACTIVE_SITE, next)
+    const nextUrl = SCHOOL_START_URLS[next]
+    setCurrentUrl(nextUrl)
+    setAddress(nextUrl)
+    setSite(next)
+  }
 
   const navigate = async (event: FormEvent) => {
-    event.preventDefault();
+    event.preventDefault()
     try {
-      const target = normalizeAddress(address);
-      const resolved = await desktopBridge.resolveSchoolUrl(target, site);
-      await openTarget(resolved.url, resolved.site);
+      const target = normalizeAddress(address)
+      const resolved = await desktopBridge.resolveSchoolUrl(target, site)
+      await openTarget(resolved.url, resolved.site)
     } catch (error) {
-      setStatus("");
+      setStatus('')
       setFailure({
         text: errorText(error),
         retry: false,
-      });
+      })
     }
-  };
+  }
 
   /** Shows `target` in its service's view and switches the picker to it. */
   const openTarget = async (target: string, destination: SchoolSite) => {
-    setAddress(target);
-    setStatus(t("web.opening"));
-    setFailure(undefined);
+    setAddress(target)
+    setStatus(t('web.opening'))
+    setFailure(undefined)
     if (embedded) {
-      const navigated = await desktopBridge.navigateSchoolWeb(
-        destination,
-        target,
-      );
+      const navigated = await desktopBridge.navigateSchoolWeb(destination, target)
       if (!navigated) {
-        await desktopBridge.openSchoolSite(
-          destination,
-          boundsOf(host.current),
-          surface,
-          { kind: "go", url: target },
-        );
+        await desktopBridge.openSchoolSite(destination, boundsOf(host.current), surface, {
+          kind: 'go',
+          url: target,
+        })
       }
     }
     if (destination !== site) {
-      localStorage.setItem(ACTIVE_SITE, destination);
-      setSite(destination);
+      localStorage.setItem(ACTIVE_SITE, destination)
+      setSite(destination)
     }
-    setCurrentUrl(target);
-    setStatus("");
-  };
+    setCurrentUrl(target)
+    setStatus('')
+  }
   const setPageZoom = (next: number) => {
-    const value = Math.round(clamp(next, 0.5, 2) * 10) / 10;
-    setZoom(value);
+    const value = Math.round(clamp(next, 0.5, 2) * 10) / 10
+    setZoom(value)
     if (embedded)
       void desktopBridge
         .setSchoolWebZoom(site, value)
-        .catch(() => setStatus(t("web.zoomCouldNotBeChanged")));
-  };
+        .catch(() => setStatus(t('web.zoomCouldNotBeChanged')))
+  }
 
   // The site's styles, the app's look and the person's own:
   // Core sends a switch only when there are some, and reloads the page when
   // it turns.
-  const pageStyles = embedded ? (page?.styles ?? null) : null;
-  const stylesLabel = t(
-    pageStyles ? "web.turnOffSiteStyles" : "web.turnOnSiteStyles",
-  );
+  const pageStyles = embedded ? (page?.styles ?? null) : null
+  const stylesLabel = t(pageStyles ? 'web.turnOffSiteStyles' : 'web.turnOnSiteStyles')
   const toggleStyles = () => {
-    if (pageStyles === null) return;
+    if (pageStyles === null) return
     void desktopBridge
       .setSchoolPageStyles(site, !pageStyles)
-      .catch(() => setStatus(t("web.siteStylesCouldNotBeChanged")));
-  };
+      .catch(() => setStatus(t('web.siteStylesCouldNotBeChanged')))
+  }
 
-  const targetUrl = shownUrl || currentUrl || SCHOOL_START_URLS[site];
+  const targetUrl = shownUrl || currentUrl || SCHOOL_START_URLS[site]
   const openOutside = () => {
     void openExternalUrl(targetUrl).catch(() =>
-      notify.info(t("web.couldNotOpenTheSystem")),
-    );
-  };
+      notify.info(t('web.couldNotOpenTheSystem'))
+    )
+  }
 
   return (
     <Stack
@@ -318,17 +296,13 @@ export function Web({
         <SiteTabs site={site} choose={choose} />
       </TitleRow>
       {/* The page's own tools, under the tabs. */}
-      <Group
-        component="form"
-        variant="bar"
-        onSubmit={(event) => void navigate(event)}
-      >
+      <Group component="form" variant="bar" onSubmit={(event) => void navigate(event)}>
         {(onReturn || embedded) && (
           <Group variant="tools">
             {onReturn && (
               <IconButton
                 variant="tool"
-                label={t("web.backToPage", { page: returnLabel })}
+                label={t('web.backToPage', { page: returnLabel })}
                 onClick={onReturn}
               >
                 <ArrowLeft />
@@ -356,13 +330,11 @@ export function Web({
           flex={1}
           miw={0}
           classNames={{ input: styles.webAddress }}
-          aria-label={t("web.currentURL")}
+          aria-label={t('web.currentURL')}
           spellCheck={false}
           value={address}
           // The lock means an encrypted page, so plain http shows none.
-          leftSection={
-            targetUrl.startsWith("https:") && <Lock size={14} aria-hidden />
-          }
+          leftSection={targetUrl.startsWith('https:') && <Lock size={14} aria-hidden />}
           rightSection={
             <Text size="xs" c="muted" truncate role="status">
               {status}
@@ -372,31 +344,31 @@ export function Web({
           rightSectionPointerEvents="none"
           onChange={(event) => setAddress(event.currentTarget.value)}
           onFocus={(event) => {
-            editingAddress.current = true;
-            event.currentTarget.select();
+            editingAddress.current = true
+            event.currentTarget.select()
           }}
           onBlur={() => {
-            editingAddress.current = false;
-            if (addressInput.current) addressInput.current.scrollLeft = 0;
+            editingAddress.current = false
+            if (addressInput.current) addressInput.current.scrollLeft = 0
           }}
         />
-        <Group variant="tools" role="group" aria-label={t("web.pageZoom")}>
+        <Group variant="tools" role="group" aria-label={t('web.pageZoom')}>
           <IconButton
             variant="tool"
-            label={t("common.zoomOut")}
+            label={t('common.zoomOut')}
             disabled={resolvedZoom <= 0.5}
             onClick={() => setPageZoom(resolvedZoom - 0.1)}
           >
             <Minus />
           </IconButton>
-          <Tooltip label={t("web.resetZoom")}>
+          <Tooltip label={t('web.resetZoom')}>
             <Button variant="tool" color="muted" onClick={() => setPageZoom(1)}>
               {Math.round(resolvedZoom * 100)}%
             </Button>
           </Tooltip>
           <IconButton
             variant="tool"
-            label={t("common.zoomIn")}
+            label={t('common.zoomIn')}
             disabled={resolvedZoom >= 2}
             onClick={() => setPageZoom(resolvedZoom + 0.1)}
           >
@@ -415,41 +387,35 @@ export function Web({
         )}
         <IconButton
           variant="round"
-          label={t("common.openInBrowser")}
+          label={t('common.openInBrowser')}
           onClick={openOutside}
         >
           <ExternalLink />
         </IconButton>
-        {embedded && (
-          <SchoolWebAccountCard site={site} page={page} onError={failed} />
-        )}
+        {embedded && <SchoolWebAccountCard site={site} page={page} onError={failed} />}
       </Group>
       {failure && (
         <ErrorBanner
           data-web-notice
           title={failure.text}
-          onRetry={
-            failure.retry ? () => setAttempt((count) => count + 1) : undefined
-          }
+          onRetry={failure.retry ? () => setAttempt((count) => count + 1) : undefined}
         >
           {failure.text}
         </ErrorBanner>
       )}
-      {embedded && (
-        <SchoolWebNotices site={site} page={page} onError={failed} />
-      )}
+      {embedded && <SchoolWebNotices site={site} page={page} onError={failed} />}
       <div className={styles.webHost} ref={host}>
         {embedded ? (
           <SchoolWebPanel site={site} page={page} onError={failed} />
         ) : (
           <EmptyState h="100%" icon={<Globe />} title={t(siteName[site])}>
             <Button onClick={openOutside}>
-              {t("web.openSite", { site: t(siteName[site]) })}
+              {t('web.openSite', { site: t(siteName[site]) })}
               <ExternalCue />
             </Button>
           </EmptyState>
         )}
       </div>
     </Stack>
-  );
+  )
 }

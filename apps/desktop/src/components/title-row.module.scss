@@ -13,7 +13,7 @@
   }
 }
 /* On macOS the first title row starts right after the traffic lights. */
-:root[data-os="macos"] .titlebarNav {
+:root[data-os='macos'] .titlebarNav {
   margin-inline-start: var(--space-3);
 }
 /* Room for Windows' caption buttons (WindowControls). */

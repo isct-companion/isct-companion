@@ -1,70 +1,62 @@
-import { useSettings } from "@app/stores/settings";
-import { notify } from "@app/stores/notifications";
-import type { ResetReport, ResetScope } from "@app/generated/persistence";
-import {
-  Button,
-  Checkbox,
-  List,
-  Paper,
-  Radio,
-  Stack,
-  Text,
-} from "@mantine/core";
-import { useForm } from "@mantine/form";
-import { FormActions } from "@app/components/ui";
-import { invoke } from "@app/api/native-error";
-import { useEffect, useState } from "react";
-import { intlLocale, t, type MessageKey } from "@app/i18n";
-import { desktopBridge } from "@app/api/desktop-bridge";
-import type { resolveCapabilities } from "@app/api/capabilities";
-import { workspaceActions } from "@app/stores/workspace";
-import { Row, SettingsGroup } from "./parts";
-import { confirmAction } from "@app/components/confirm";
-import { useCloudSync } from "./use-cloud-sync";
-import styles from "./settings.module.scss";
+import { Button, Checkbox, List, Paper, Radio, Stack, Text } from '@mantine/core'
+import { useForm } from '@mantine/form'
+import { useEffect, useState } from 'react'
+import { useSettings } from '@app/stores/settings'
+import { notify } from '@app/stores/notifications'
+import type { ResetReport, ResetScope } from '@app/generated/persistence'
+import { FormActions } from '@app/components/ui'
+import { invoke } from '@app/api/native-error'
+import { intlLocale, t, type MessageKey } from '@app/i18n'
+import { desktopBridge } from '@app/api/desktop-bridge'
+import type { resolveCapabilities } from '@app/api/capabilities'
+import { workspaceActions } from '@app/stores/workspace'
+import { confirmAction } from '@app/components/confirm'
+import { Row, SettingsGroup } from './parts'
+import { useCloudSync } from './use-cloud-sync'
+import styles from './settings.module.scss'
 
-type Kind = ResetScope["kind"];
-type AfterReset = "restore" | "new-device";
+type Kind = ResetScope['kind']
+type AfterReset = 'restore' | 'new-device'
 
 /** What every reset removes; the item keys live under `settings.reset.item`. */
 const ITEM_KEYS = {
-  schoolData: "settings.reset.item.schoolData",
-  catalog: "settings.reset.item.catalog",
-  references: "settings.reset.item.references",
-  syncRecords: "settings.reset.item.syncRecords",
-  lmsToken: "settings.reset.item.lmsToken",
-  webSession: "settings.reset.item.webSession",
-  downloads: "settings.reset.item.downloads",
-  userData: "settings.reset.item.userData",
-  settings: "settings.reset.item.settings",
-  logins: "settings.reset.item.logins",
-  notes: "settings.reset.item.notes",
-  courseFolder: "settings.reset.item.courseFolder",
-  cloud: "settings.reset.item.cloud",
-  logs: "settings.reset.item.logs",
-} satisfies Record<string, MessageKey>;
-type ResetItem = keyof typeof ITEM_KEYS;
-const only = (on: boolean, item: ResetItem): ResetItem[] => (on ? [item] : []);
+  schoolData: 'settings.reset.item.schoolData',
+  catalog: 'settings.reset.item.catalog',
+  references: 'settings.reset.item.references',
+  syncRecords: 'settings.reset.item.syncRecords',
+  lmsToken: 'settings.reset.item.lmsToken',
+  webSession: 'settings.reset.item.webSession',
+  downloads: 'settings.reset.item.downloads',
+  userData: 'settings.reset.item.userData',
+  settings: 'settings.reset.item.settings',
+  logins: 'settings.reset.item.logins',
+  notes: 'settings.reset.item.notes',
+  courseFolder: 'settings.reset.item.courseFolder',
+  cloud: 'settings.reset.item.cloud',
+  logs: 'settings.reset.item.logs',
+} satisfies Record<string, MessageKey>
+type ResetItem = keyof typeof ITEM_KEYS
+const only = (on: boolean, item: ResetItem): ResetItem[] => (on ? [item] : [])
 const SCHOOL_CACHES: ResetItem[] = [
-  "schoolData",
-  "catalog",
-  "references",
-  "syncRecords",
-  "lmsToken",
-];
+  'schoolData',
+  'catalog',
+  'references',
+  'syncRecords',
+  'lmsToken',
+]
 
 function formatSize(bytes: number, locale: string) {
   const [value, unit]: [number, string] =
     bytes >= 1e9
-      ? [bytes / 1e9, "gigabyte"]
+      ? [bytes / 1e9, 'gigabyte']
       : bytes >= 1e6
-        ? [bytes / 1e6, "megabyte"]
-        : [bytes / 1e3, "kilobyte"];
+        ? [bytes / 1e6, 'megabyte']
+        : [bytes / 1e3, 'kilobyte']
   return new Intl.NumberFormat(intlLocale(locale), {
-    style: "unit",
+    style: 'unit',
     unit,
     maximumFractionDigits: 1,
-  }).format(value);
+  }).format(value)
 }
 
 function Items({ title, items }: { title: MessageKey; items: ResetItem[] }) {
@@ -79,7 +71,7 @@ function Items({ title, items }: { title: MessageKey; items: ResetItem[] }) {
         ))}
       </List>
     </div>
-  );
+  )
 }
 
 /**
@@ -91,151 +83,146 @@ function Items({ title, items }: { title: MessageKey; items: ResetItem[] }) {
 export function ResetSettings({
   caps,
 }: {
-  caps: ReturnType<typeof resolveCapabilities>;
+  caps: ReturnType<typeof resolveCapabilities>
 }) {
-  const { locale } = useSettings();
+  const { locale } = useSettings()
   // Providers with cloud sync on; a full reset asks what happens to them.
-  const cloudProviders = useCloudSync(caps).enabled.map(
-    (item) => item.provider,
-  );
-  const [open, setOpen] = useState<Kind>();
+  const cloudProviders = useCloudSync(caps).enabled.map((item) => item.provider)
+  const [open, setOpen] = useState<Kind>()
   const form = useForm({
     initialValues: {
       signOutWeb: false,
       deleteDownloads: false,
       acknowledged: false,
-      after: "restore" as AfterReset,
+      after: 'restore' as AfterReset,
     },
-  });
-  const { signOutWeb, deleteDownloads, acknowledged, after } = form.values;
-  const resetting = form.submitting;
+  })
+  const { signOutWeb, deleteDownloads, acknowledged, after } = form.values
+  const resetting = form.submitting
   /** `undefined` while estimating, `null` when no estimate is available. */
-  const [preview, setPreview] = useState<ResetReport | null>();
-  const cloudOn = cloudProviders.length > 0;
+  const [preview, setPreview] = useState<ResetReport | null>()
+  const cloudOn = cloudProviders.length > 0
 
   const scopeOf = (kind: Kind): ResetScope =>
-    kind === "everything"
+    kind === 'everything'
       ? { kind }
       : {
           kind,
           sign_out_web: signOutWeb,
           delete_downloads: deleteDownloads,
-        };
+        }
 
   // Signing out frees no space, so only the downloads option re-estimates.
   useEffect(() => {
-    if (!open) return;
-    let current = true;
-    setPreview(undefined);
+    if (!open) return
+    let current = true
+    setPreview(undefined)
     const scope: ResetScope =
-      open === "everything"
+      open === 'everything'
         ? { kind: open }
         : {
             kind: open,
             sign_out_web: false,
             delete_downloads: deleteDownloads,
-          };
-    invoke<ResetReport>("reset_preview", { scope })
+          }
+    invoke<ResetReport>('reset_preview', { scope })
       .then((report) => current && setPreview(report))
-      .catch(() => current && setPreview(null));
+      .catch(() => current && setPreview(null))
     return () => {
-      current = false;
-    };
-  }, [open, deleteDownloads]);
+      current = false
+    }
+  }, [open, deleteDownloads])
 
   const show = (kind: Kind) => {
-    setOpen(kind);
-    form.reset();
-  };
+    setOpen(kind)
+    form.reset()
+  }
 
   const restoreFromCloud = async () => {
     for (const provider of cloudProviders)
-      await desktopBridge.setCloudSyncProvider(provider, true);
-    await desktopBridge.syncCloudNow("pull");
-    await workspaceActions.refreshSchool();
-  };
+      await desktopBridge.setCloudSyncProvider(provider, true)
+    await desktopBridge.syncCloudNow('pull')
+    await workspaceActions.refreshSchool()
+  }
 
   const reset = async () => {
-    if (!open) return;
-    const kind = open;
+    if (!open) return
+    const kind = open
     try {
-      await invoke<ResetReport>("reset", { scope: scopeOf(kind) });
-      await workspaceActions.refreshSchool();
-      setOpen(undefined);
-      if (kind === "everything" && cloudOn && after === "restore") {
+      await invoke<ResetReport>('reset', { scope: scopeOf(kind) })
+      await workspaceActions.refreshSchool()
+      setOpen(undefined)
+      if (kind === 'everything' && cloudOn && after === 'restore') {
         try {
-          await restoreFromCloud();
+          await restoreFromCloud()
         } catch {
-          notify.info(t("settings.reset.full.restoreFailed"));
-          return;
+          notify.info(t('settings.reset.full.restoreFailed'))
+          return
         }
       }
       notify.info(
         t(
-          kind === "everything"
-            ? "settings.reset.full.done"
-            : "settings.reset.caches.done",
-        ),
-      );
+          kind === 'everything'
+            ? 'settings.reset.full.done'
+            : 'settings.reset.caches.done'
+        )
+      )
     } catch (error) {
-      notify.error(error);
+      notify.error(error)
     }
-  };
+  }
 
   // Signing out or deleting downloads goes past what a cache clear takes, so
   // it asks once more, naming them (as iOS and Android do).
   const confirmReset = async () => {
     const extras =
-      open === "school-caches"
-        ? [
-            ...only(signOutWeb, "webSession"),
-            ...only(deleteDownloads, "downloads"),
-          ]
-        : [];
+      open === 'school-caches'
+        ? [...only(signOutWeb, 'webSession'), ...only(deleteDownloads, 'downloads')]
+        : []
     if (
       extras.length &&
       !(await confirmAction(
-        t("settings.reset.caches.alsoDeletes", {
-          items: extras.map((item) => `• ${t(ITEM_KEYS[item])}`).join("\n"),
+        t('settings.reset.caches.alsoDeletes', {
+          items: extras.map((item) => `• ${t(ITEM_KEYS[item])}`).join('\n'),
         }),
-        t("settings.reset.caches.confirm"),
-        { title: t("settings.reset.caches.title") },
+        t('settings.reset.caches.confirm'),
+        { title: t('settings.reset.caches.title') }
       ))
     )
-      return;
-    form.onSubmit(reset)();
-  };
+      return
+    form.onSubmit(reset)()
+  }
 
   const deletes: ResetItem[] =
-    open === "everything"
-      ? [...SCHOOL_CACHES, "webSession", "userData", "settings", "logins"]
+    open === 'everything'
+      ? [...SCHOOL_CACHES, 'webSession', 'userData', 'settings', 'logins']
       : [
           ...SCHOOL_CACHES,
-          ...only(signOutWeb, "webSession"),
-          ...only(deleteDownloads, "downloads"),
-        ];
+          ...only(signOutWeb, 'webSession'),
+          ...only(deleteDownloads, 'downloads'),
+        ]
   const keeps: ResetItem[] =
-    open === "everything"
-      ? ["courseFolder", "cloud", "logs"]
+    open === 'everything'
+      ? ['courseFolder', 'cloud', 'logs']
       : [
-          "userData",
-          "settings",
-          "logins",
-          "notes",
-          ...only(!signOutWeb, "webSession"),
-          ...only(!deleteDownloads, "downloads"),
-        ];
+          'userData',
+          'settings',
+          'logins',
+          'notes',
+          ...only(!signOutWeb, 'webSession'),
+          ...only(!deleteDownloads, 'downloads'),
+        ]
 
   const opener = (kind: Kind, label: MessageKey) => (
     <Button
       variant="light"
-      color={kind === "everything" ? "danger" : undefined}
+      color={kind === 'everything' ? 'danger' : undefined}
       disabled={resetting || open !== undefined}
       onClick={() => show(kind)}
     >
-      {t(resetting && open === kind ? "settings.reset.resetting" : label)}
+      {t(resetting && open === kind ? 'settings.reset.resetting' : label)}
     </Button>
-  );
+  )
 
   const panel = open && (
     <Paper
@@ -246,9 +233,9 @@ export function ResetSettings({
       mb="space5"
       role="group"
       aria-label={t(
-        open === "everything"
-          ? "settings.reset.full.title"
-          : "settings.reset.caches.title",
+        open === 'everything'
+          ? 'settings.reset.full.title'
+          : 'settings.reset.caches.title'
       )}
     >
       <Stack gap="space5">
@@ -256,58 +243,58 @@ export function ResetSettings({
         <Items title="settings.reset.keeps" items={keeps} />
         <Text size="sm">
           <Text component="span" inherit fw={600}>
-            {t("settings.reset.freed")}
-          </Text>{" "}
+            {t('settings.reset.freed')}
+          </Text>{' '}
           <span>
             {preview === undefined
-              ? t("settings.reset.estimating")
+              ? t('settings.reset.estimating')
               : preview === null
-                ? "–"
+                ? '–'
                 : formatSize(preview.freedBytes, locale)}
           </span>
         </Text>
-        {open === "school-caches" && (
+        {open === 'school-caches' && (
           <>
             <Checkbox
-              {...form.getInputProps("signOutWeb", { type: "checkbox" })}
+              {...form.getInputProps('signOutWeb', { type: 'checkbox' })}
               disabled={resetting}
-              label={t("settings.reset.caches.signOut")}
-              description={t("settings.reset.caches.signOutHint")}
+              label={t('settings.reset.caches.signOut')}
+              description={t('settings.reset.caches.signOutHint')}
             />
             <Checkbox
-              {...form.getInputProps("deleteDownloads", { type: "checkbox" })}
+              {...form.getInputProps('deleteDownloads', { type: 'checkbox' })}
               disabled={resetting}
-              label={t("settings.reset.caches.downloads")}
-              description={t("settings.reset.caches.downloadsHint")}
+              label={t('settings.reset.caches.downloads')}
+              description={t('settings.reset.caches.downloadsHint')}
             />
           </>
         )}
-        {open === "everything" && cloudOn && (
+        {open === 'everything' && cloudOn && (
           <Radio.Group
-            label={t("settings.reset.full.cloudQuestion")}
-            {...form.getInputProps("after")}
+            label={t('settings.reset.full.cloudQuestion')}
+            {...form.getInputProps('after')}
           >
             <Stack gap="space5">
               <Radio
                 value="restore"
                 disabled={resetting}
-                label={t("settings.reset.full.restore")}
-                description={t("settings.reset.full.restoreHint")}
+                label={t('settings.reset.full.restore')}
+                description={t('settings.reset.full.restoreHint')}
               />
               <Radio
                 value="new-device"
                 disabled={resetting}
-                label={t("settings.reset.full.newDevice")}
-                description={t("settings.reset.full.newDeviceHint")}
+                label={t('settings.reset.full.newDevice')}
+                description={t('settings.reset.full.newDeviceHint')}
               />
             </Stack>
           </Radio.Group>
         )}
-        {open === "everything" && (
+        {open === 'everything' && (
           <Checkbox
-            {...form.getInputProps("acknowledged", { type: "checkbox" })}
+            {...form.getInputProps('acknowledged', { type: 'checkbox' })}
             disabled={resetting}
-            label={t("settings.reset.full.acknowledge")}
+            label={t('settings.reset.full.acknowledge')}
           />
         )}
         {/* Not a `form`, so that Enter in a checkbox never resets. */}
@@ -316,21 +303,21 @@ export function ResetSettings({
           onCancel={() => setOpen(undefined)}
           submit={t(
             resetting
-              ? "settings.reset.resetting"
-              : open === "everything"
-                ? "settings.reset.full.confirm"
-                : "settings.reset.caches.confirm",
+              ? 'settings.reset.resetting'
+              : open === 'everything'
+                ? 'settings.reset.full.confirm'
+                : 'settings.reset.caches.confirm'
           )}
           submitProps={{
-            type: "button",
-            color: "danger",
-            disabled: open === "everything" && !acknowledged,
+            type: 'button',
+            color: 'danger',
+            disabled: open === 'everything' && !acknowledged,
             onClick: () => void confirmReset(),
           }}
         />
       </Stack>
     </Paper>
-  );
+  )
 
   return (
     <SettingsGroup title="settings.reset.group" tone="danger">
@@ -338,20 +325,20 @@ export function ResetSettings({
         id="clear-caches"
         group
         title="settings.reset.caches.title"
-        hint={t("settings.reset.caches.hint")}
+        hint={t('settings.reset.caches.hint')}
       >
-        {opener("school-caches", "settings.reset.caches.open")}
+        {opener('school-caches', 'settings.reset.caches.open')}
       </Row>
-      {open === "school-caches" && panel}
+      {open === 'school-caches' && panel}
       <Row
         id="full-reset"
         group
         title="settings.reset.full.title"
-        hint={t("settings.reset.full.hint")}
+        hint={t('settings.reset.full.hint')}
       >
-        {opener("everything", "settings.reset.full.open")}
+        {opener('everything', 'settings.reset.full.open')}
       </Row>
-      {open === "everything" && panel}
+      {open === 'everything' && panel}
     </SettingsGroup>
-  );
+  )
 }

@@ -1,56 +1,51 @@
-import { useEditSettings, useSettings } from "@app/stores/settings";
-import { workspaceActions } from "@app/stores/workspace";
-import { notify } from "@app/stores/notifications";
-import { refresh } from "@app/api/sync-intents";
-import { useSync } from "@app/stores/sync";
-import {
-  datasetStatusText,
-  dataStatusText,
-} from "@app/features/sync/sync-text";
-import { t, type MessageKey } from "@app/i18n";
-import type { Subscription } from "@app/lib/model";
-import { Button, Switch } from "@mantine/core";
-import { Row, SettingsGroup, SettingsHeader } from "./parts";
-import { REFERENCE_KINDS } from "@app/generated/persistence";
-import { useSubscriptionViews } from "./subscription-status";
-import { ExternalCue, ExternalLink } from "@app/components/ExternalLink";
+import { Button, Switch } from '@mantine/core'
+import { useEditSettings, useSettings } from '@app/stores/settings'
+import { workspaceActions } from '@app/stores/workspace'
+import { notify } from '@app/stores/notifications'
+import { refresh } from '@app/api/sync-intents'
+import { useSync } from '@app/stores/sync'
+import { datasetStatusText, dataStatusText } from '@app/features/sync/sync-text'
+import { t, type MessageKey } from '@app/i18n'
+import type { Subscription } from '@app/lib/model'
+import { REFERENCE_KINDS } from '@app/generated/persistence'
+import { ExternalCue, ExternalLink } from '@app/components/ExternalLink'
+import { Row, SettingsGroup, SettingsHeader } from './parts'
+import { useSubscriptionViews } from './subscription-status'
 
 const DATASETS: Record<
-  Subscription["kind"],
-  { title: MessageKey; follows: "academic" | "admission" }
+  Subscription['kind'],
+  { title: MessageKey; follows: 'academic' | 'admission' }
 > = {
   calendar: {
-    title: "settings.academicCalendar.academicCalendar",
-    follows: "academic",
+    title: 'settings.academicCalendar.academicCalendar',
+    follows: 'academic',
   },
-  departments: { title: "webRouter.studyGuide", follows: "admission" },
-  "important-dates": { title: "today.importantDates", follows: "academic" },
-  exams: { title: "settings.dataUpdates.examTimetable", follows: "academic" },
-  "class-schedules": {
-    title: "settings.dataUpdates.alternatingClassSchedules",
-    follows: "academic",
+  departments: { title: 'webRouter.studyGuide', follows: 'admission' },
+  'important-dates': { title: 'today.importantDates', follows: 'academic' },
+  exams: { title: 'settings.dataUpdates.examTimetable', follows: 'academic' },
+  'class-schedules': {
+    title: 'settings.dataUpdates.alternatingClassSchedules',
+    follows: 'academic',
   },
-};
+}
 
 /** Official reference data from the public Isct-Data collection. */
 export function DataUpdatesSettings() {
-  const settings = useSettings();
-  const { edit } = useEditSettings();
-  const sync = useSync();
-  const subscriptions = useSubscriptionViews();
-  const locale = settings.locale;
+  const settings = useSettings()
+  const { edit } = useEditSettings()
+  const sync = useSync()
+  const subscriptions = useSubscriptionViews()
+  const locale = settings.locale
   // Core decides each row's one status: the official data as a whole and
   // each dataset (`DataStatus`).
-  const references = sync.sources.find(
-    (source) => source.source === "references",
-  );
-  const busy = references?.status.state.kind === "checking";
+  const references = sync.sources.find((source) => source.source === 'references')
+  const busy = references?.status.state.kind === 'checking'
   // A computer has no mobile data plan: the switch only matters on a metered
   // link (a phone's hotspot), so it shows only while Core holds the check
   // for one. The native side reports the link to Core.
-  const state = references?.status.state;
-  const metered = state?.kind === "waiting" && state.held.kind === "cellular";
-  const checkNow = () => refresh({ kind: "references" });
+  const state = references?.status.state
+  const metered = state?.kind === 'waiting' && state.held.kind === 'cellular'
+  const checkNow = () => refresh({ kind: 'references' })
   return (
     <>
       <SettingsHeader
@@ -58,8 +53,8 @@ export function DataUpdatesSettings() {
         actions={
           <Button variant="light" disabled={busy} onClick={checkNow}>
             {busy
-              ? t("settings.academicCalendar.checking")
-              : t("settings.academicCalendar.checkNow")}
+              ? t('settings.academicCalendar.checking')
+              : t('settings.academicCalendar.checkNow')}
           </Button>
         }
       />
@@ -69,10 +64,10 @@ export function DataUpdatesSettings() {
           references
             ? dataStatusText(
                 references.status,
-                t("settings.dataUpdates.officialData"),
-                locale,
+                t('settings.dataUpdates.officialData'),
+                locale
               )
-            : t("settings.dataUpdates.notCheckedYet")
+            : t('settings.dataUpdates.notCheckedYet')
         }
         footer={
           <ExternalLink href="https://isctcomp.app/data/">
@@ -82,24 +77,21 @@ export function DataUpdatesSettings() {
         }
       >
         {REFERENCE_KINDS.map((kind) => {
-          const definition = DATASETS[kind];
-          const view = subscriptions.value?.[kind];
-          const row = sync.references.find((row) => row.kind === kind);
-          const year = row?.year;
+          const definition = DATASETS[kind]
+          const view = subscriptions.value?.[kind]
+          const row = sync.references.find((row) => row.kind === kind)
+          const year = row?.year
           const yearText =
-            year == null || row?.status.state.kind === "off"
-              ? ""
-              : definition.follows === "admission"
-                ? t("settings.dataUpdates.yearEntry", { year })
-                : t("timetable.academicYear", { year });
+            year == null || row?.status.state.kind === 'off'
+              ? ''
+              : definition.follows === 'admission'
+                ? t('settings.dataUpdates.yearEntry', { year })
+                : t('timetable.academicYear', { year })
           const hint =
             row &&
-            [
-              yearText,
-              datasetStatusText(row.status, t(definition.title), locale),
-            ]
+            [yearText, datasetStatusText(row.status, t(definition.title), locale)]
               .filter(Boolean)
-              .join(" · ");
+              .join(' · ')
           return (
             <Row key={kind} id={kind} title={definition.title} hint={hint}>
               <Switch
@@ -108,7 +100,7 @@ export function DataUpdatesSettings() {
                 onChange={({ currentTarget: { checked: enabled } }) =>
                   void workspaceActions
                     .mutate({
-                      kind: "setSubscription",
+                      kind: 'setSubscription',
                       subscriptionKind: kind,
                       enabled,
                     })
@@ -116,7 +108,7 @@ export function DataUpdatesSettings() {
                 }
               />
             </Row>
-          );
+          )
         })}
       </SettingsGroup>
       {metered && (
@@ -126,7 +118,7 @@ export function DataUpdatesSettings() {
               checked={settings.subscriptionRefresh.allowCellular}
               onChange={({ currentTarget: { checked: enabled } }) =>
                 edit((draft) => {
-                  draft.subscriptionRefresh.allowCellular = enabled;
+                  draft.subscriptionRefresh.allowCellular = enabled
                 })
               }
             />
@@ -134,16 +126,16 @@ export function DataUpdatesSettings() {
         </SettingsGroup>
       )}
     </>
-  );
+  )
 }
 
 /** Diagnostics: the file each dataset was last read from. */
 export function DataSources() {
-  const views = useSubscriptionViews().value;
+  const views = useSubscriptionViews().value
   return (
     <>
       {REFERENCE_KINDS.map((kind) => {
-        const dataUrl = views?.[kind]?.dataUrl;
+        const dataUrl = views?.[kind]?.dataUrl
         return (
           <Row key={kind} title={DATASETS[kind].title} group>
             {dataUrl ? (
@@ -155,8 +147,8 @@ export function DataSources() {
               <span>—</span>
             )}
           </Row>
-        );
+        )
       })}
     </>
-  );
+  )
 }

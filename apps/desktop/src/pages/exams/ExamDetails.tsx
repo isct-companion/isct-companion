@@ -1,13 +1,13 @@
-import { BookOpen, CalendarClock } from "lucide-react";
-import { PlaceButton } from "@app/features/courses/PlaceButton";
-import { examKindLabel } from "@app/features/exams/ExamCards";
-import { ExamEditor } from "@app/features/exams/ExamEditor";
-import { TitleRow } from "@app/components/TitleRow";
-import { Box, EmptyState, ScrollArea, Space, Stack, Text } from "@mantine/core";
-import { t } from "@app/i18n";
-import type { ExamView } from "@app/generated/persistence";
-import clsx from "clsx";
-import styles from "./exams-page.module.scss";
+import { BookOpen, CalendarClock } from 'lucide-react'
+import { Box, EmptyState, ScrollArea, Space, Stack, Text } from '@mantine/core'
+import clsx from 'clsx'
+import { PlaceButton } from '@app/features/courses/PlaceButton'
+import { examKindLabel } from '@app/features/exams/ExamCards'
+import { ExamEditor } from '@app/features/exams/ExamEditor'
+import { TitleRow } from '@app/components/TitleRow'
+import { t } from '@app/i18n'
+import type { ExamView } from '@app/generated/persistence'
+import styles from './exams-page.module.scss'
 
 /** The chosen exam's schedule and course link, beside the list. It stays
  * mounted under an open paper, so an edit in progress survives reading one. */
@@ -19,25 +19,25 @@ export function ExamDetails({
   onRemoved,
   openLecture,
 }: {
-  exam?: ExamView;
+  exam?: ExamView
   /** A paper is open in its place. */
-  hidden: boolean;
+  hidden: boolean
   /** Chosen from the list just now: only this pane moves. */
-  entering: boolean;
-  onEntered: () => void;
-  onRemoved: () => void;
-  openLecture: (courseId: string) => void;
+  entering: boolean
+  onEntered: () => void
+  onRemoved: () => void
+  openLecture: (courseId: string) => void
 }) {
-  const courseId = exam?.courseId;
+  const courseId = exam?.courseId
   return (
     <Stack
       variant="column"
       gap={0}
       className={clsx(styles.myExamDetails, entering && styles.entering)}
       hidden={hidden}
-      display={hidden ? "none" : undefined}
+      display={hidden ? 'none' : undefined}
       onAnimationEnd={(event) => {
-        if (event.target === event.currentTarget) onEntered();
+        if (event.target === event.currentTarget) onEntered()
       }}
     >
       <TitleRow>
@@ -45,15 +45,14 @@ export function ExamDetails({
           <>
             <h1>{exam.title || exam.code}</h1>
             <Text size="sm" c="muted" truncate>
-              {exam.code} · {exam.term.replace("-", " ")} ·{" "}
-              {examKindLabel(exam)}
+              {exam.code} · {exam.term.replace('-', ' ')} · {examKindLabel(exam)}
             </Text>
             <Space flex={1} />
             {courseId && (
               <PlaceButton
                 icon={BookOpen}
-                label={t("common.lectures")}
-                title={t("courses.openInLectures")}
+                label={t('common.lectures')}
+                title={t('courses.openInLectures')}
                 leaves
                 open={() => openLecture(courseId)}
               />
@@ -70,9 +69,9 @@ export function ExamDetails({
       ) : (
         <EmptyState
           icon={<CalendarClock />}
-          description={t("lectures.selectAnExamToEdit")}
+          description={t('lectures.selectAnExamToEdit')}
         />
       )}
     </Stack>
-  );
+  )
 }

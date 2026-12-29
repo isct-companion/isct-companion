@@ -1,29 +1,25 @@
-import { zoomFrom } from "@app/features/timetable/course-zoom";
-import { CalendarCheck, ChevronRight } from "lucide-react";
-import { t } from "@app/i18n";
-import { periodsLabel } from "@app/lib/periods";
-import { Badge, EmptyState, Stack, Text, UnstyledButton } from "@mantine/core";
-import { Skeleton } from "@app/components/ui";
-import { type PersonalEvent, type Workspace } from "@app/lib/model";
-import { addCivilDays as addDays, formatJst } from "@app/lib/civil-date";
-import { CourseMark } from "@app/features/courses/CourseRow";
-import courseHueStyles from "@app/features/courses/course-hue.module.scss";
-import styles from "./today.module.scss";
-import type {
-  AgendaRow,
-  AgendaStatus,
-  Occurrence,
-} from "@app/generated/persistence";
-import clsx from "clsx";
+import { CalendarCheck, ChevronRight } from 'lucide-react'
+import { Badge, EmptyState, Stack, Text, UnstyledButton } from '@mantine/core'
+import clsx from 'clsx'
+import { zoomFrom } from '@app/features/timetable/course-zoom'
+import { t } from '@app/i18n'
+import { periodsLabel } from '@app/lib/periods'
+import { Skeleton } from '@app/components/ui'
+import { type PersonalEvent, type Workspace } from '@app/lib/model'
+import { addCivilDays as addDays, formatJst } from '@app/lib/civil-date'
+import { CourseMark } from '@app/features/courses/CourseRow'
+import courseHueStyles from '@app/features/courses/course-hue.module.scss'
+import type { AgendaRow, AgendaStatus, Occurrence } from '@app/generated/persistence'
+import styles from './today.module.scss'
 
 const agendaLabel = {
-  earlier: "common.earlier",
-  now: "common.now",
-  next: "today.next",
-  later: "common.later",
-} as const satisfies Record<AgendaStatus, Parameters<typeof t>[0]>;
+  earlier: 'common.earlier',
+  now: 'common.now',
+  next: 'today.next',
+  later: 'common.later',
+} as const satisfies Record<AgendaStatus, Parameters<typeof t>[0]>
 
-const timeLabel = (value: string) => value.replace(/^0/, "");
+const timeLabel = (value: string) => value.replace(/^0/, '')
 /** The class on now, or next, as one tinted card over the work. */
 export function TodayAgenda({
   data,
@@ -35,66 +31,66 @@ export function TodayAgenda({
   openExam,
   openEvent,
 }: {
-  data: Workspace;
-  rows?: AgendaRow[];
-  nextClass?: Occurrence | null;
-  todayIso: string;
-  scheduleLoading: boolean;
+  data: Workspace
+  rows?: AgendaRow[]
+  nextClass?: Occurrence | null
+  todayIso: string
+  scheduleLoading: boolean
 
   open: (
     courseId: string,
-    tab?: "assignments",
-    context?: { date: string; startTime: string; endTime: string },
-  ) => void;
-  openExam?: (key: string, term: string) => void;
+    tab?: 'assignments',
+    context?: { date: string; startTime: string; endTime: string }
+  ) => void
+  openExam?: (key: string, term: string) => void
   /** Absent when the workspace is read-only: personal rows then do nothing,
    * so they take no press. */
-  openEvent?: (event: PersonalEvent) => void;
+  openEvent?: (event: PersonalEvent) => void
 }) {
   const openBlock = (block: Occurrence, button: HTMLButtonElement) => {
-    if (block.kind === "event") {
-      const event = data.events.find((item) => item.id === block.id);
-      if (event) openEvent?.(event);
-    } else if (block.kind === "exam") {
+    if (block.kind === 'event') {
+      const event = data.events.find((item) => item.id === block.id)
+      if (event) openEvent?.(event)
+    } else if (block.kind === 'exam') {
       // An exam opens on Lecture Desk's exam view; without its term it
       // opens its course, never a lecture under the exam's own id.
-      if (block.termId && openExam) openExam(block.key, block.termId);
+      if (block.termId && openExam) openExam(block.key, block.termId)
       else if (block.courseId)
         open(block.courseId, undefined, {
           date: block.date,
           startTime: block.startTime,
           endTime: block.endTime,
-        });
+        })
     } else {
-      if (block.kind === "course") zoomFrom(button);
+      if (block.kind === 'course') zoomFrom(button)
       open(block.id, undefined, {
         date: block.date,
         startTime: block.startTime,
         endTime: block.endTime,
-      });
+      })
     }
-  };
+  }
 
   // The time column holds only the start time (and the day, unless it is
   // today), so an exam's kind and slot go in the detail line under the title.
   const card = (block: Occurrence, state: string, day?: string) => {
-    const inert = block.kind === "event" && !openEvent;
-    const exam = block.kind === "exam";
+    const inert = block.kind === 'event' && !openEvent
+    const exam = block.kind === 'exam'
     const detail = [
       block.roomLabel || block.subtitle,
       exam ? periodsLabel(block.periods) : undefined,
       block.conflictWith?.length
-        ? t("today.overlapsCourses", {
-            courses: block.conflictWith.join(", "),
+        ? t('today.overlapsCourses', {
+            courses: block.conflictWith.join(', '),
           })
-        : "",
+        : '',
     ]
       .filter(Boolean)
-      .join(" · ");
+      .join(' · ')
     return (
       <UnstyledButton
         className={clsx(styles.dayAgendaRow, courseHueStyles.courseHue)}
-        style={{ "--course": block.color } as React.CSSProperties}
+        style={{ '--course': block.color } as React.CSSProperties}
         disabled={inert}
         onClick={(event) => openBlock(block, event.currentTarget)}
       >
@@ -112,51 +108,51 @@ export function TodayAgenda({
             component="small"
             size="xs"
             lh="normal"
-            c={block.conflict ? "danger" : "muted"}
+            c={block.conflict ? 'danger' : 'muted'}
             truncate
           >
             {exam && (
               <Badge
                 className={styles.agendaTag}
                 color="course"
-                variant={block.quiz ? "outline" : "filled"}
+                variant={block.quiz ? 'outline' : 'filled'}
               >
-                {t(block.quiz ? "common.quiz" : "common.exam")}
+                {t(block.quiz ? 'common.quiz' : 'common.exam')}
               </Badge>
             )}
-            {detail || (exam ? "" : "—")}
+            {detail || (exam ? '' : '—')}
           </Text>
         </Stack>
         {!inert && <ChevronRight size={16} aria-hidden />}
       </UnstyledButton>
-    );
-  };
-  const current = rows.find((item) => item.highlighted);
-  const lead = current?.occurrence ?? nextClass ?? undefined;
+    )
+  }
+  const current = rows.find((item) => item.highlighted)
+  const lead = current?.occurrence ?? nextClass ?? undefined
   return (
-    <section data-today-section="classes" aria-label={t("today.nextClass")}>
+    <section data-today-section="classes" aria-label={t('today.nextClass')}>
       {scheduleLoading ? (
         <Skeleton count={1} />
       ) : lead ? (
         card(
           lead,
-          t(agendaLabel[current?.status ?? "next"]),
+          t(agendaLabel[current?.status ?? 'next']),
           lead.date === todayIso
             ? undefined
             : lead.date === addDays(todayIso, 1)
-              ? t("common.tomorrow")
+              ? t('common.tomorrow')
               : formatJst(lead.date, data.settings.locale, {
                   date: true,
-                  weekday: "short",
-                }),
+                  weekday: 'short',
+                })
         )
       ) : (
         <EmptyState
           size="sm"
           icon={<CalendarCheck />}
-          description={t("widget.noClasses")}
+          description={t('widget.noClasses')}
         />
       )}
     </section>
-  );
+  )
 }

@@ -4,7 +4,8 @@ import {
   useQueries,
   useQuery,
   type InfiniteData,
-} from "@tanstack/react-query";
+} from '@tanstack/react-query'
+import { useDebouncedValue } from '@mantine/hooks'
 import type {
   ExamAction,
   ExamAnswer,
@@ -13,9 +14,8 @@ import type {
   ExamRequestPage,
   ExamSubject,
   ExamSubjectPage,
-} from "@app/generated/persistence";
-import { useDebouncedValue } from "@mantine/hooks";
-import type { Call } from "./ExamList";
+} from '@app/generated/persistence'
+import type { Call } from './ExamList'
 
 /**
  * What ScienceTokyoExam answered. It is a cache of its own beside Core's
@@ -33,13 +33,13 @@ const examClient = new QueryClient({
       refetchOnWindowFocus: false,
       refetchOnReconnect: false,
       // Core answers offline too, from what it keeps on the device.
-      networkMode: "always",
+      networkMode: 'always',
     },
   },
-});
-const LIBRARY = ["library"];
-const REQUESTS = ["requests"];
-type RequestPages = InfiniteData<ExamRequestPage, ExamRequestCursor | null>;
+})
+const LIBRARY = ['library']
+const REQUESTS = ['requests']
+type RequestPages = InfiniteData<ExamRequestPage, ExamRequestCursor | null>
 
 /** Reads every answer on screen again, and the others when they next show:
  * back in the foreground, after an upload, in another language. */
@@ -51,60 +51,52 @@ export function readExamsAgain() {
       all && {
         pages: all.pages.slice(0, 1),
         pageParams: all.pageParams.slice(0, 1),
-      },
-  );
-  void examClient.invalidateQueries();
+      }
+  )
+  void examClient.invalidateQueries()
 }
 
 /** Signing out forgets every answer, those still on their way included. */
-export const forgetExams = () => examClient.clear();
+export const forgetExams = () => examClient.clear()
 
 /** A failed or unexpected answer is the query's error. `call` tells the
  * person about it unless it is `quiet`. */
-async function ask<K extends ExamAnswer["kind"]>(
+async function ask<K extends ExamAnswer['kind']>(
   call: Call,
   action: ExamAction,
   kinds: readonly K[],
-  options?: Parameters<Call>[1],
+  options?: Parameters<Call>[1]
 ): Promise<Extract<ExamAnswer, { kind: K }>> {
-  const answer = await call(action, options);
+  const answer = await call(action, options)
   if (!answer || !kinds.includes(answer.kind as K))
-    throw new Error(`No answer to ${action.kind}.`);
-  return answer as Extract<ExamAnswer, { kind: K }>;
+    throw new Error(`No answer to ${action.kind}.`)
+  return answer as Extract<ExamAnswer, { kind: K }>
 }
 
 /** Shows what a write answered with; a read still out cannot replace it. */
 async function show<T>(queryKey: readonly unknown[], value: T) {
-  await examClient.cancelQueries({ queryKey });
-  examClient.setQueryData(queryKey, value);
+  await examClient.cancelQueries({ queryKey })
+  examClient.setQueryData(queryKey, value)
 }
 
 /** How Core opens a subject: a course by its id, so Core can put its own
  * class's teachers first, or a search hit by its code. */
-export type SubjectAction = Extract<
-  ExamAction,
-  { kind: "subject" | "courseSubject" }
->;
+export type SubjectAction = Extract<ExamAction, { kind: 'subject' | 'courseSubject' }>
 /** One subject's past papers under their row: the page, or the subjects a
  * course maps to when there are several. */
-type SubjectAnswer = { page?: ExamSubjectPage; subjects?: ExamSubject[] };
-export type SubjectPapersState = SubjectAnswer & { failed?: boolean };
+type SubjectAnswer = { page?: ExamSubjectPage; subjects?: ExamSubject[] }
+export type SubjectPapersState = SubjectAnswer & { failed?: boolean }
 /** A subject the list needs: `open` when its papers are on screen. */
-export type WantedPapers = { action: SubjectAction; open: boolean };
+export type WantedPapers = { action: SubjectAction; open: boolean }
 
-const subjectKey = (key: string) => ["subject", key];
-async function readSubject(
-  call: Call,
-  action: SubjectAction,
-): Promise<SubjectAnswer> {
+const subjectKey = (key: string) => ['subject', key]
+async function readSubject(call: Call, action: SubjectAction): Promise<SubjectAnswer> {
   // The row says when its papers did not load; a toast would repeat it for
   // every exam in the list.
-  const answer = await ask(call, action, ["subject", "subjects"], {
+  const answer = await ask(call, action, ['subject', 'subjects'], {
     quiet: true,
-  });
-  return answer.kind === "subject"
-    ? { page: answer.value }
-    : { subjects: answer.value };
+  })
+  return answer.kind === 'subject' ? { page: answer.value } : { subjects: answer.value }
 }
 
 /** The past papers the list shows, by the caller's keys. A wanted subject is
@@ -112,62 +104,59 @@ async function readSubject(
 export function useSubjectPapers(
   call: Call,
   enabled: boolean,
-  wanted: ReadonlyMap<string, WantedPapers>,
+  wanted: ReadonlyMap<string, WantedPapers>
 ) {
-  const entries = [...wanted];
+  const entries = [...wanted]
   const answers = useQueries(
     {
       queries: entries.map(([key, { action, open }]) => ({
         queryKey: subjectKey(key),
         queryFn: () => {
           // Again in the order it was opened with.
-          const page = examClient.getQueryData<SubjectAnswer>(
-            subjectKey(key),
-          )?.page;
+          const page = examClient.getQueryData<SubjectAnswer>(subjectKey(key))?.page
           return readSubject(
             call,
             page
               ? {
-                  kind: "subject",
+                  kind: 'subject',
                   code: page.subject.code,
                   classId: page.classId,
                 }
-              : action,
-          );
+              : action
+          )
         },
         enabled: (query: { state: { data?: SubjectAnswer } }) =>
           enabled && (open || !query.state.data),
       })),
     },
-    examClient,
-  );
-  const shown = new Map(entries.map(([key], index) => [key, answers[index]]));
+    examClient
+  )
+  const shown = new Map(entries.map(([key], index) => [key, answers[index]]))
   return {
     /** A row folded since keeps what it last showed. */
     papers(key: string): SubjectPapersState | undefined {
-      const answer = shown.get(key);
+      const answer = shown.get(key)
       return (
         answer?.data ??
         examClient.getQueryData<SubjectAnswer>(subjectKey(key)) ??
         (answer?.isError ? { failed: true } : undefined)
-      );
+      )
     },
     reload: (key: string) =>
       void examClient.refetchQueries({ queryKey: subjectKey(key) }),
     /** Opens one of the subjects a course maps to in the course's place. */
     async choose(key: string, code: string) {
-      await examClient.cancelQueries({ queryKey: subjectKey(key) });
+      await examClient.cancelQueries({ queryKey: subjectKey(key) })
       await examClient
         .fetchQuery({
           queryKey: subjectKey(key),
-          queryFn: () =>
-            readSubject(call, { kind: "subject", code, classId: null }),
+          queryFn: () => readSubject(call, { kind: 'subject', code, classId: null }),
           staleTime: 0,
         })
         // The subjects to choose from stay.
-        .catch(() => undefined);
+        .catch(() => undefined)
     },
-  };
+  }
 }
 
 /** The person's library, read when it shows. */
@@ -175,37 +164,33 @@ export function useExamLibrary(call: Call, visible: boolean) {
   const query = useQuery(
     {
       queryKey: LIBRARY,
-      queryFn: async () =>
-        (await ask(call, { kind: "library" }, ["library"])).value,
+      queryFn: async () => (await ask(call, { kind: 'library' }, ['library'])).value,
       enabled: visible,
     },
-    examClient,
-  );
-  return { library: query.data, failed: query.isError };
+    examClient
+  )
+  return { library: query.data, failed: query.isError }
 }
 export const refreshLibrary = () =>
-  void examClient.invalidateQueries({ queryKey: LIBRARY });
-export const showLibrary = (value: ExamLibrary) => show(LIBRARY, value);
+  void examClient.invalidateQueries({ queryKey: LIBRARY })
+export const showLibrary = (value: ExamLibrary) => show(LIBRARY, value)
 
 /** The open requests, or the person's own, page by page. */
 export function useExamRequests(call: Call, mine: boolean) {
-  const queryKey = [...REQUESTS, mine];
+  const queryKey = [...REQUESTS, mine]
   const query = useInfiniteQuery(
     {
       queryKey,
       queryFn: async ({ pageParam }) =>
-        (
-          await ask(call, { kind: "requests", mine, cursor: pageParam }, [
-            "requests",
-          ])
-        ).value,
+        (await ask(call, { kind: 'requests', mine, cursor: pageParam }, ['requests']))
+          .value,
       initialPageParam: null as ExamRequestCursor | null,
       getNextPageParam: (page) => page.cursor,
       // Others post requests: the list starts afresh each time it opens.
       gcTime: 0,
     },
-    examClient,
-  );
+    examClient
+  )
   return {
     items: query.data?.pages.flatMap((page) => page.items),
     failed: query.isError && !query.data,
@@ -215,28 +200,23 @@ export function useExamRequests(call: Call, mine: boolean) {
     /** What a change to a request answered with: the list's first page. */
     show: (page: ExamRequestPage) =>
       show<RequestPages>(queryKey, { pages: [page], pageParams: [null] }),
-  };
+  }
 }
 
 /** The subjects ScienceTokyoExam finds; undefined until it has answered for
  * this text. */
-export function useSubjectSearch(
-  needle: string,
-  connected: boolean,
-  call: Call,
-) {
-  const [debounced] = useDebouncedValue(needle, 300);
+export function useSubjectSearch(needle: string, connected: boolean, call: Call) {
+  const [debounced] = useDebouncedValue(needle, 300)
   const query = useQuery(
     {
-      queryKey: ["search", debounced],
+      queryKey: ['search', debounced],
       queryFn: async () =>
-        (await ask(call, { kind: "search", query: debounced }, ["subjects"]))
-          .value,
+        (await ask(call, { kind: 'search', query: debounced }, ['subjects'])).value,
       enabled: connected && Boolean(debounced),
       gcTime: 5 * 60_000,
     },
-    examClient,
-  );
-  if (!needle || !connected || needle !== debounced) return undefined;
-  return query.isError ? [] : query.data;
+    examClient
+  )
+  if (!needle || !connected || needle !== debounced) return undefined
+  return query.isError ? [] : query.data
 }

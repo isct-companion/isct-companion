@@ -1,12 +1,12 @@
-import { Card, Group, Text, Title } from "@mantine/core";
-import type { LucideIcon } from "lucide-react";
-import type { ReactNode } from "react";
-import { t, type MessageKey } from "@app/i18n";
+import { Card, Group, Text, Title } from '@mantine/core'
+import type { LucideIcon } from 'lucide-react'
+import type { ReactNode } from 'react'
+import { t, type MessageKey } from '@app/i18n'
 
 /** How the tool stands, as the colour of its status line (never a badge):
  * ok when it works, warn when the person has something to do, danger when
  * it failed; none for a neutral state. */
-export type ToolTone = "ok" | "accent" | "warn" | "danger";
+export type ToolTone = 'ok' | 'accent' | 'warn' | 'danger'
 
 /** One tool: what it is, how it stands now and what can be done about it. */
 export function ToolCard({
@@ -19,15 +19,15 @@ export function ToolCard({
   actions,
   children,
 }: {
-  icon: LucideIcon;
-  title: MessageKey;
+  icon: LucideIcon
+  title: MessageKey
   /** Beside the title: what a curious reader can look up, on hover. */
-  info?: ReactNode;
-  status?: ReactNode;
-  tone?: ToolTone;
-  note?: ReactNode;
-  actions?: ReactNode;
-  children?: ReactNode;
+  info?: ReactNode
+  status?: ReactNode
+  tone?: ToolTone
+  note?: ReactNode
+  actions?: ReactNode
+  children?: ReactNode
 }) {
   return (
     <Card component="article">
@@ -48,5 +48,5 @@ export function ToolCard({
         {actions}
       </Group>
     </Card>
-  );
+  )
 }

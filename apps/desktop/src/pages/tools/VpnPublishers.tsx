@@ -1,7 +1,6 @@
-import { Pencil } from "lucide-react";
-import { useForm } from "@mantine/form";
-import { useState } from "react";
-import { t } from "@app/i18n";
+import { Pencil } from 'lucide-react'
+import { useForm } from '@mantine/form'
+import { useState } from 'react'
 import {
   ActionIcon,
   Button,
@@ -11,10 +10,11 @@ import {
   Text,
   TextInput,
   Title,
-} from "@mantine/core";
-import { RemovablePill } from "@app/components/ui";
-import type { VpnStatus } from "@app/api/desktop-bridge";
-import styles from "./tools.module.scss";
+} from '@mantine/core'
+import { t } from '@app/i18n'
+import { RemovablePill } from '@app/components/ui'
+import type { VpnStatus } from '@app/api/desktop-bridge'
+import styles from './tools.module.scss'
 
 /**
  * The publisher sites the campus VPN carries, edited from a pencil beside
@@ -27,33 +27,32 @@ export function VpnPublishers({
   isDefault,
   onChange,
 }: {
-  publishers: string[];
-  isDefault: boolean;
-  onChange: (list: string[] | undefined) => Promise<VpnStatus | undefined>;
+  publishers: string[]
+  isDefault: boolean
+  onChange: (list: string[] | undefined) => Promise<VpnStatus | undefined>
 }) {
-  const [open, setOpen] = useState(false);
-  const invalid = () => t("tools.campusWifi.vpnPublisherInvalid");
+  const [open, setOpen] = useState(false)
+  const invalid = () => t('tools.campusWifi.vpnPublisherInvalid')
   const form = useForm({
-    initialValues: { host: "" },
+    initialValues: { host: '' },
     validate: { host: (host) => !host.trim() && invalid() },
-  });
-  const busy = form.submitting;
+  })
+  const busy = form.submitting
 
   const change = async (list: string[] | undefined) => {
-    form.setSubmitting(true);
+    form.setSubmitting(true)
     try {
-      return await onChange(list);
+      return await onChange(list)
     } finally {
-      form.setSubmitting(false);
+      form.setSubmitting(false)
     }
-  };
+  }
 
   const add = form.onSubmit(async ({ host }) => {
-    const next = await change([...publishers, host]);
-    if (next && (next.publishers?.length ?? 0) > publishers.length)
-      form.reset();
-    else form.setFieldError("host", invalid());
-  });
+    const next = await change([...publishers, host])
+    if (next && (next.publishers?.length ?? 0) > publishers.length) form.reset()
+    else form.setFieldError('host', invalid())
+  })
 
   return (
     <Popover opened={open} onChange={setOpen} position="bottom-end" width={300}>
@@ -61,7 +60,7 @@ export function VpnPublishers({
         <ActionIcon
           size="sm"
           color="accent"
-          aria-label={t("tools.campusWifi.vpnEditPublishers")}
+          aria-label={t('tools.campusWifi.vpnEditPublishers')}
         >
           <Pencil size={14} aria-hidden />
         </ActionIcon>
@@ -69,9 +68,9 @@ export function VpnPublishers({
       <Popover.Dropdown>
         <Stack gap="space4">
           <div>
-            <Title order={4}>{t("tools.campusWifi.vpnPublishersTitle")}</Title>
+            <Title order={4}>{t('tools.campusWifi.vpnPublishersTitle')}</Title>
             <Text size="sm" c="muted">
-              {t("tools.campusWifi.vpnPublishersHint")}
+              {t('tools.campusWifi.vpnPublishersHint')}
             </Text>
           </div>
           <Group component="ul" gap="space2" className={styles.publishers}>
@@ -80,10 +79,8 @@ export function VpnPublishers({
                 key={host}
                 component="li"
                 disabled={busy}
-                removeLabel={t("tools.campusWifi.vpnPublisherRemove", { host })}
-                onRemove={() =>
-                  void change(publishers.filter((entry) => entry !== host))
-                }
+                removeLabel={t('tools.campusWifi.vpnPublisherRemove', { host })}
+                onRemove={() => void change(publishers.filter((entry) => entry !== host))}
               >
                 {host}
               </RemovablePill>
@@ -94,13 +91,13 @@ export function VpnPublishers({
               <TextInput
                 size="xs"
                 flex={1}
-                aria-label={t("tools.campusWifi.vpnPublishersTitle")}
+                aria-label={t('tools.campusWifi.vpnPublishersTitle')}
                 placeholder="nature.com"
-                errorProps={{ role: "alert" }}
-                {...form.getInputProps("host")}
+                errorProps={{ role: 'alert' }}
+                {...form.getInputProps('host')}
               />
               <Button variant="light" type="submit" disabled={busy}>
-                {t("tools.campusWifi.vpnPublisherAdd")}
+                {t('tools.campusWifi.vpnPublisherAdd')}
               </Button>
             </Group>
           </form>
@@ -111,11 +108,11 @@ export function VpnPublishers({
               disabled={busy}
               onClick={() => void change(undefined)}
             >
-              {t("tools.campusWifi.vpnPublishersReset")}
+              {t('tools.campusWifi.vpnPublishersReset')}
             </Button>
           )}
         </Stack>
       </Popover.Dropdown>
     </Popover>
-  );
+  )
 }

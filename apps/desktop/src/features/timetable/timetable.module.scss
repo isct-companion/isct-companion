@@ -103,11 +103,7 @@
   overflow: hidden;
   border: 0;
   border-radius: var(--radius-block);
-  background: color-mix(
-    in srgb,
-    var(--course) var(--course-tint-fill),
-    var(--surface)
-  );
+  background: color-mix(in srgb, var(--course) var(--course-tint-fill), var(--surface));
   color: color-mix(in srgb, var(--course) var(--course-tint-ink), var(--ink));
   padding: var(--space-3);
   text-align: left;
@@ -118,7 +114,7 @@
     filter var(--motion-duration-fast) var(--motion-easing-standard),
     opacity var(--motion-duration-fast) var(--motion-easing-standard);
 }
-[data-density="compact"] .ttBlock {
+[data-density='compact'] .ttBlock {
   padding: var(--space-2) var(--space-3);
 }
 .ttBlock {
@@ -189,18 +185,13 @@
    outline in the course colour, no fill. */
   &.planned {
     background: var(--surface);
-    box-shadow: inset 0 0 0 1.5px
-      color-mix(in srgb, var(--course) 45%, var(--surface));
+    box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--course) 45%, var(--surface));
   }
   /* An exam is the one deeper fill, a quiz a class's fill; neither is ringed
    (a ring means the class in progress) nor striped (stripes mean the class
    is not held). Each says what it is with a tag before its title. */
   &.exam {
-    background: color-mix(
-      in srgb,
-      var(--course) var(--course-tint-exam),
-      var(--surface)
-    );
+    background: color-mix(in srgb, var(--course) var(--course-tint-exam), var(--surface));
     &.quiz {
       background: color-mix(
         in srgb,
@@ -279,7 +270,7 @@
   border-top: 2px solid var(--danger);
   pointer-events: none;
   &::before {
-    content: "";
+    content: '';
     position: absolute;
     left: -4px;
     top: -5px;

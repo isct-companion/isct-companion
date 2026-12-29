@@ -28,17 +28,17 @@
   font-weight: 700;
   font-size: calc(var(--type-row-size) * var(--text));
   line-height: 1;
-  &[data-confidence="high"] {
+  &[data-confidence='high'] {
     border-color: var(--ok);
     background: var(--ok-soft);
     color: var(--ok);
   }
-  &[data-confidence="medium"] {
+  &[data-confidence='medium'] {
     border-color: var(--warn);
     background: var(--warn-soft);
     color: var(--warn);
   }
-  &[data-confidence="low"] {
+  &[data-confidence='low'] {
     border-color: var(--danger);
     background: var(--danger-soft);
     color: var(--danger);

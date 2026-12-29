@@ -1,8 +1,8 @@
-import { Activity, useState, type ReactNode } from "react";
-import { createPortal } from "react-dom";
+import { Activity, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 
-import { PageLayerProvider, usePageLayer } from "./ui/page-layer";
-import styles from "./page.module.scss";
+import { PageLayerProvider, usePageLayer } from './ui/page-layer'
+import styles from './page.module.scss'
 
 /**
  * One retained page. `<Activity>` hides a page by hiding its own DOM, so a
@@ -22,36 +22,30 @@ export function KeptPage({
   visible,
   children,
 }: {
-  visible: boolean;
-  children: ReactNode;
+  visible: boolean
+  children: ReactNode
 }) {
-  const parent = usePageLayer();
+  const parent = usePageLayer()
   // A node that exists from the first render, so no overlay ever mounts
   // into body first and has to move. Mantine's Portal makes its node in an
   // effect, which is too late for that.
   const [layer] = useState(() => {
-    const node = document.createElement("div");
-    node.className = styles.pageLayer!;
-    return node;
-  });
-  const [attach] = useState(
-    () => (host: HTMLDivElement | null) => host?.append(layer),
-  );
+    const node = document.createElement('div')
+    node.className = styles.pageLayer!
+    return node
+  })
+  const [attach] = useState(() => (host: HTMLDivElement | null) => host?.append(layer))
   return (
     <>
-      <Activity mode={visible ? "visible" : "hidden"}>
+      <Activity mode={visible ? 'visible' : 'hidden'}>
         <PageLayerProvider layer={layer}>{children}</PageLayerProvider>
         {!parent && <div className={styles.pageLayerHost} ref={attach} />}
       </Activity>
       {parent &&
         createPortal(
-          <div
-            className={styles.pageLayerHost}
-            hidden={!visible}
-            ref={attach}
-          />,
-          parent,
+          <div className={styles.pageLayerHost} hidden={!visible} ref={attach} />,
+          parent
         )}
     </>
-  );
+  )
 }

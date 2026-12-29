@@ -2,7 +2,7 @@
 @media (prefers-reduced-motion: reduce) {
   .otpGuideTap::after,
   .otpGuideShot > img.otpGuideThumb,
-  .otpGuideShot[data-action="screenshot"]::after {
+  .otpGuideShot[data-action='screenshot']::after {
     animation: none !important;
   }
 }
@@ -44,7 +44,7 @@
   pointer-events: none;
   &::before,
   &::after {
-    content: "";
+    content: '';
     position: absolute;
     inset: 0;
     border-radius: 50%;
@@ -76,8 +76,8 @@
 .otpGuideShot {
   /* "Take a screenshot": the screen flashes, then shrinks into a thumbnail in
    the corner, the way the phone shows a capture. */
-  &[data-action="screenshot"]::after {
-    content: "";
+  &[data-action='screenshot']::after {
+    content: '';
     position: absolute;
     inset: 0;
     background: #fff;

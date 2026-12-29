@@ -17,19 +17,19 @@
     border-radius: 50%;
     background: var(--ok);
   }
-  &[data-kind="held"] > i {
+  &[data-kind='held'] > i {
     background: var(--warn);
   }
-  &[data-kind="problem"] > i {
+  &[data-kind='problem'] > i {
     background: var(--danger);
   }
-  &[data-kind="busy"] > i {
+  &[data-kind='busy'] > i {
     background: var(--accent);
     animation: schoolStatusPulse 1.5s ease-in-out infinite;
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .schoolStatusDot[data-kind="busy"] > i {
+  .schoolStatusDot[data-kind='busy'] > i {
     animation: none;
   }
 }

@@ -1,40 +1,34 @@
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  type ComponentProps,
-} from "react";
-import { schoolSessions } from "@app/api/school-session";
-import { lmsFileUrl } from "./files";
-import { FileTile } from "./LmsIcon";
-import styles from "./lms.module.scss";
+import { useCallback, useEffect, useRef, useState, type ComponentProps } from 'react'
+import { schoolSessions } from '@app/api/school-session'
+import { lmsFileUrl } from './files'
+import { FileTile } from './LmsIcon'
+import styles from './lms.module.scss'
 
-const signedIn = () => schoolSessions.get("science")?.state === "normal";
+const signedIn = () => schoolSessions.get('science')?.state === 'normal'
 
 /** Whether a picture could not be loaded, and what says so. It may be tried
  * again when the LMS account turns `normal`: a sign-in finished, or what
  * stood in its way was cleared. */
 export function useLostPicture() {
-  const [lost, setLost] = useState(false);
+  const [lost, setLost] = useState(false)
   // Outlives the effect, which stops while the page is hidden: the person
   // signs in from Settings.
-  const before = useRef(false);
+  const before = useRef(false)
   useEffect(() => {
-    if (!lost) return;
+    if (!lost) return
     const check = () => {
-      const now = signedIn();
-      if (now && !before.current) setLost(false);
-      before.current = now;
-    };
-    check();
-    return schoolSessions.subscribe(check);
-  }, [lost]);
+      const now = signedIn()
+      if (now && !before.current) setLost(false)
+      before.current = now
+    }
+    check()
+    return schoolSessions.subscribe(check)
+  }, [lost])
   const onLost = useCallback(() => {
-    before.current = signedIn();
-    setLost(true);
-  }, []);
-  return [lost, onLost] as const;
+    before.current = signedIn()
+    setLost(true)
+  }, [])
+  return [lost, onLost] as const
 }
 
 /** A picture file of a course, loaded when it comes near the screen. Core's
@@ -47,11 +41,11 @@ export function CoursePicture({
   onLoad,
   ...shown
 }: {
-  source: string;
-  courseId: string;
-  onLost: () => void;
-} & Omit<ComponentProps<"img">, "src" | "onError">) {
-  const [loading, setLoading] = useState(true);
+  source: string
+  courseId: string
+  onLost: () => void
+} & Omit<ComponentProps<'img'>, 'src' | 'onError'>) {
+  const [loading, setLoading] = useState(true)
   return (
     <img
       {...shown}
@@ -60,24 +54,18 @@ export function CoursePicture({
       decoding="async"
       src={lmsFileUrl(source, courseId)}
       onLoad={(event) => {
-        setLoading(false);
-        onLoad?.(event);
+        setLoading(false)
+        onLoad?.(event)
       }}
       onError={onLost}
     />
-  );
+  )
 }
 
 /** A picture file's tile: the picture over the file's icon, which shows until
  * the picture is loaded and when it cannot be. */
-export function PictureTile({
-  source,
-  courseId,
-}: {
-  source: string;
-  courseId: string;
-}) {
-  const [lost, onLost] = useLostPicture();
+export function PictureTile({ source, courseId }: { source: string; courseId: string }) {
+  const [lost, onLost] = useLostPicture()
   return (
     <FileTile family="image">
       {!lost && (
@@ -90,5 +78,5 @@ export function PictureTile({
         />
       )}
     </FileTile>
-  );
+  )
 }

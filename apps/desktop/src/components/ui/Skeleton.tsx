@@ -1,8 +1,8 @@
-import { Skeleton as Block } from "@mantine/core";
-import clsx from "clsx";
-import { useRef } from "react";
-import { t } from "@app/i18n";
-import styles from "./Skeleton.module.scss";
+import { Skeleton as Block } from '@mantine/core'
+import clsx from 'clsx'
+import { useRef } from 'react'
+import { t } from '@app/i18n'
+import styles from './Skeleton.module.scss'
 
 /**
  * Grey placeholders in the shape of what is coming (slotledger
@@ -11,22 +11,22 @@ import styles from "./Skeleton.module.scss";
  * content is drawn at once instead.
  */
 export function Skeleton({
-  shape = "row",
+  shape = 'row',
   count = 3,
   className,
 }: {
-  shape?: "row" | "week";
-  count?: number;
-  className?: string;
+  shape?: 'row' | 'week'
+  count?: number
+  className?: string
 }) {
   return (
     <div
       className={clsx(styles.skeleton, className)}
       data-shape={shape}
       role="status"
-      aria-label={t("common.loading")}
+      aria-label={t('common.loading')}
     >
-      {shape === "week"
+      {shape === 'week'
         ? Array.from({ length: 5 }, (_, column) => (
             <span key={column} className={styles.column}>
               {Array.from({ length: count }, (_, block) => (
@@ -43,13 +43,13 @@ export function Skeleton({
             <Block
               key={row}
               height={44}
-              width={row % 2 ? "82%" : undefined}
+              width={row % 2 ? '82%' : undefined}
               radius="md"
               animate={false}
             />
           ))}
     </div>
-  );
+  )
 }
 
 /**
@@ -57,7 +57,7 @@ export function Skeleton({
  * the content was there from the start, so cached views never flash.
  */
 export function useReveal(loading: boolean): string | undefined {
-  const shown = useRef(false);
-  if (loading) shown.current = true;
-  return !loading && shown.current ? styles.reveal : undefined;
+  const shown = useRef(false)
+  if (loading) shown.current = true
+  return !loading && shown.current ? styles.reveal : undefined
 }

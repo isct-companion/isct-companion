@@ -16,17 +16,17 @@
 .courseRow {
   position: relative;
   border-radius: var(--radius-control);
-  &:not([data-course-row="hidden"]):hover {
+  &:not([data-course-row='hidden']):hover {
     background: var(--surface-2);
   }
-  &[data-tone="done"] {
+  &[data-tone='done'] {
     background: color-mix(in srgb, var(--ok-soft) 70%, transparent);
   }
-  &[data-tone="missed"] {
+  &[data-tone='missed'] {
     background: color-mix(in srgb, var(--danger-soft) 70%, transparent);
   }
-  &[data-tone="closed"],
-  &[data-course-row="hidden"] {
+  &[data-tone='closed'],
+  &[data-course-row='hidden'] {
     .open {
       color: var(--muted);
     }
@@ -37,7 +37,7 @@
   &[data-selected] {
     background: var(--surface-3);
     /* The selected row's fill is the quiet chip's own. */
-    [data-due="normal"] {
+    [data-due='normal'] {
       background: var(--surface);
     }
   }
@@ -52,9 +52,9 @@
     background: none;
   }
 }
-.open[type="button"] {
+.open[type='button'] {
   &::after {
-    content: "";
+    content: '';
     position: absolute;
     inset: 0;
     border-radius: var(--radius-control);
@@ -77,7 +77,7 @@
 .trailing {
   flex: none;
   padding-inline-end: var(--space-5);
-  > [type="button"] {
+  > [type='button'] {
     position: relative;
     z-index: 1;
     border-radius: var(--radius-chip);

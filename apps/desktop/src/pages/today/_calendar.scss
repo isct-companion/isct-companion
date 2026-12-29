@@ -1,8 +1,8 @@
 /* Stepping weeks slides the grid in from the arrow's side (approach/
    motion-week-swipe); the first draw and a reload do not move. */
 .weekSlide {
-  animation: weekSlide var(--motion-duration-slow)
-    var(--motion-easing-emphasized) backwards;
+  animation: weekSlide var(--motion-duration-slow) var(--motion-easing-emphasized)
+    backwards;
 }
 @keyframes weekSlide {
   from {
@@ -46,11 +46,7 @@
   min-width: 0;
   padding: 1px var(--space-2);
   border-radius: var(--radius-block);
-  background: color-mix(
-    in srgb,
-    var(--course) var(--course-tint-fill),
-    var(--surface)
-  );
+  background: color-mix(in srgb, var(--course) var(--course-tint-fill), var(--surface));
   box-shadow: inset 2px 0 0 var(--course);
   color: var(--ink);
   font-size: calc(var(--type-tick-size) * var(--text));

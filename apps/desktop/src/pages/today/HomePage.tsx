@@ -1,42 +1,42 @@
-import { useOpenSettings } from "@app/features/navigation";
-import type { ComponentProps } from "react";
-import { ResizableWorkspace } from "@app/components/ResizableWorkspace";
-import { notify } from "@app/stores/notifications";
-import { Button, Group, Stack, Text } from "@mantine/core";
-import type { CourseEntry } from "@app/features/lms";
-import { t, type MessageKey } from "@app/i18n";
-import { tokyoToday } from "@app/lib/clock";
-import { courseEditors } from "@app/stores/course-editors";
-import { workspaceActions } from "@app/stores/workspace";
-import { CalendarView } from "./CalendarView";
-import { Today } from "./TodayPage";
-import { TodayRecent } from "./TodayRecent";
-import { useTodayAgenda } from "./use-today-agenda";
+import type { ComponentProps } from 'react'
+import { Button, Group, Stack, Text } from '@mantine/core'
+import { useOpenSettings } from '@app/features/navigation'
+import { ResizableWorkspace } from '@app/components/ResizableWorkspace'
+import { notify } from '@app/stores/notifications'
+import type { CourseEntry } from '@app/features/lms'
+import { t, type MessageKey } from '@app/i18n'
+import { tokyoToday } from '@app/lib/clock'
+import { courseEditors } from '@app/stores/course-editors'
+import { workspaceActions } from '@app/stores/workspace'
+import { CalendarView } from './CalendarView'
+import { Today } from './TodayPage'
+import { TodayRecent } from './TodayRecent'
+import { useTodayAgenda } from './use-today-agenda'
 
-type MarkSession = NonNullable<ComponentProps<typeof CalendarView>["mark"]>;
+type MarkSession = NonNullable<ComponentProps<typeof CalendarView>['mark']>
 
 /** What the Undo toast says after a session's mark changed. */
 const SESSION_MARKED: Record<Parameters<MarkSession>[1], MessageKey> = {
-  exam: "app.markedExam",
-  quiz: "app.markedQuiz",
-  cancelled: "app.markedCancelled",
-  class: "app.markedClass",
-};
+  exam: 'app.markedExam',
+  quiz: 'app.markedQuiz',
+  cancelled: 'app.markedCancelled',
+  class: 'app.markedClass',
+}
 
 const markSession: MarkSession = (block, mark) =>
   void workspaceActions
-    .mutate({ kind: "markSession", key: block.key, mark })
+    .mutate({ kind: 'markSession', key: block.key, mark })
     .then(
       () =>
         notify.undoable(
           t(SESSION_MARKED[mark]),
           () =>
             void workspaceActions
-              .mutate({ kind: "undoMarkSession", key: block.key })
-              .catch(notify.error),
+              .mutate({ kind: 'undoMarkSession', key: block.key })
+              .catch(notify.error)
         ),
-      notify.error,
-    );
+      notify.error
+    )
 
 /** The work beside the week, with what is new under the week. */
 export function HomePage({
@@ -48,28 +48,23 @@ export function HomePage({
   openExam,
   openAssignments,
 }: {
-  active: boolean;
+  active: boolean
   /** No school account and no course yet. */
-  needsSetup: boolean;
+  needsSetup: boolean
   openLecture: (
     courseId: string,
-    context?: Omit<CourseEntry, "courseId" | "request">,
-  ) => void;
-  openExam: (key: string, term: string) => void;
-} & Pick<
-  ComponentProps<typeof Today>,
-  "data" | "announcements" | "openAssignments"
->) {
-  const openSettings = useOpenSettings();
-  const today = tokyoToday();
-  const dashboard = useTodayAgenda(null, active);
-  const agenda = dashboard.value?.today === today ? dashboard.value : undefined;
+    context?: Omit<CourseEntry, 'courseId' | 'request'>
+  ) => void
+  openExam: (key: string, term: string) => void
+} & Pick<ComponentProps<typeof Today>, 'data' | 'announcements' | 'openAssignments'>) {
+  const openSettings = useOpenSettings()
+  const today = tokyoToday()
+  const dashboard = useTodayAgenda(null, active)
+  const agenda = dashboard.value?.today === today ? dashboard.value : undefined
   const openTask = (assignmentId: string) => {
-    const assignment = data.assignments.find(
-      (item) => item.id === assignmentId,
-    );
-    if (assignment) openLecture(assignment.courseId, { assignmentId });
-  };
+    const assignment = data.assignments.find((item) => item.id === assignmentId)
+    if (assignment) openLecture(assignment.courseId, { assignmentId })
+  }
   return (
     <Stack variant="column" gap={0} data-home-page>
       {needsSetup && (
@@ -78,14 +73,14 @@ export function HomePage({
         <Group
           component="aside"
           variant="bar"
-          aria-label={t("app.schoolAccountSetup")}
-          title={t("app.connectTokyoTechForYour")}
+          aria-label={t('app.schoolAccountSetup')}
+          title={t('app.connectTokyoTechForYour')}
         >
           <Text size="sm" c="muted">
-            {t("app.connectYourSchoolAccounts")}
+            {t('app.connectYourSchoolAccounts')}
           </Text>
-          <Button variant="subtle" onClick={() => openSettings("accounts")}>
-            {t("common.connectSchoolAccounts")} ›
+          <Button variant="subtle" onClick={() => openSettings('accounts')}>
+            {t('common.connectSchoolAccounts')} ›
           </Button>
         </Group>
       )}
@@ -104,9 +99,7 @@ export function HomePage({
           announcements={announcements}
           open={(courseId, _tab, context) => openLecture(courseId, context)}
           openExam={openExam}
-          openEvent={(event) =>
-            courseEditors.editEvent({ event, term: event.termId })
-          }
+          openEvent={(event) => courseEditors.editEvent({ event, term: event.termId })}
           openTask={openTask}
           openAssignments={openAssignments}
         />
@@ -122,7 +115,7 @@ export function HomePage({
               markSeen={(list, id) =>
                 void workspaceActions
                   .mutate({
-                    kind: "markRecentSeen",
+                    kind: 'markRecentSeen',
                     list,
                     id,
                   })
@@ -131,29 +124,28 @@ export function HomePage({
               markAllSeen={() =>
                 void workspaceActions
                   .mutate({
-                    kind: "markAllRecentSeen",
+                    kind: 'markAllRecentSeen',
                   })
                   .catch(notify.error)
               }
             />
           }
           open={(block) => {
-            if (block.kind === "exam" && block.termId)
-              openExam(block.key, block.termId);
-            else if (block.kind === "course")
+            if (block.kind === 'exam' && block.termId) openExam(block.key, block.termId)
+            else if (block.kind === 'course')
               openLecture(block.id, {
                 term: block.termId,
                 date: block.date,
                 startTime: block.startTime,
                 endTime: block.endTime,
-              });
+              })
             else {
-              const event = data.events.find((row) => row.id === block.id);
-              if (event) courseEditors.editEvent({ event, term: event.termId });
+              const event = data.events.find((row) => row.id === block.id)
+              if (event) courseEditors.editEvent({ event, term: event.termId })
             }
           }}
         />
       </ResizableWorkspace>
     </Stack>
-  );
+  )
 }

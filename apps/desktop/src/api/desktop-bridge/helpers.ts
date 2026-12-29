@@ -1,14 +1,14 @@
 /** A file saved to Downloads by any desktop source. */
-export type SavedDownload = { name: string; path: string };
+export type SavedDownload = { name: string; path: string }
 
 export type InvokeNative = (
   command: string,
-  payload?: Record<string, unknown>,
-) => Promise<unknown>;
+  payload?: Record<string, unknown>
+) => Promise<unknown>
 export type ListenNative = <T>(
   event: string,
-  callback: (payload: T) => void,
-) => Promise<() => void>;
+  callback: (payload: T) => void
+) => Promise<() => void>
 
 /** Register before reading the initial snapshot. A live event supersedes a pending read. */
 export function subscribe<T>(
@@ -18,74 +18,67 @@ export function subscribe<T>(
   callback: (payload: T) => void,
   snapshot?: () => Promise<T>,
   /** The first read failed, and no event has come since. */
-  failed?: (error: unknown) => void,
+  failed?: (error: unknown) => void
 ): () => void {
-  let disposed = false;
-  let received = false;
-  let unlisten: (() => void) | undefined;
+  let disposed = false
+  let received = false
+  let unlisten: (() => void) | undefined
   void listen<T>(event, (payload) => {
-    if (disposed) return;
-    const decoded = decode(payload);
+    if (disposed) return
+    const decoded = decode(payload)
     if (decoded !== undefined) {
-      received = true;
-      callback(decoded);
+      received = true
+      callback(decoded)
     }
   })
     .then(async (fn) => {
-      if (disposed) return quietly(fn);
-      unlisten = fn;
+      if (disposed) return quietly(fn)
+      unlisten = fn
       if (snapshot && !received) {
-        const initial = await snapshot();
-        if (!disposed && !received) callback(initial);
+        const initial = await snapshot()
+        if (!disposed && !received) callback(initial)
       }
     })
     .catch((error) => {
-      if (!disposed && !received) failed?.(error);
-    });
+      if (!disposed && !received) failed?.(error)
+    })
   return () => {
-    disposed = true;
-    if (unlisten) quietly(unlisten);
-  };
+    disposed = true
+    if (unlisten) quietly(unlisten)
+  }
 }
 
 /** Tauri's unlisten throws, or rejects, once the runtime is gone (window closing, tests). */
 export const quietly = (unlisten: () => unknown) => {
   try {
-    void Promise.resolve(unlisten()).catch(() => undefined);
+    void Promise.resolve(unlisten()).catch(() => undefined)
   } catch {
     // Already gone.
   }
-};
+}
 const requireBoolean = (command: string, value: unknown) => {
-  if (typeof value !== "boolean")
-    throw new Error(`${command} returned an invalid result.`);
-  return value;
-};
+  if (typeof value !== 'boolean')
+    throw new Error(`${command} returned an invalid result.`)
+  return value
+}
 export const requireString = (command: string, value: unknown) => {
-  if (typeof value !== "string")
-    throw new Error(`${command} returned an invalid result.`);
-  return value;
-};
+  if (typeof value !== 'string') throw new Error(`${command} returned an invalid result.`)
+  return value
+}
 const requireObject = <T>(command: string, value: unknown): T => {
-  if (!value || typeof value !== "object" || Array.isArray(value))
-    throw new Error(`${command} returned an invalid result.`);
-  return value as T;
-};
-
-export function createBridgeCommands(invoke: InvokeNative) {
-  const invokeCommand = async <T>(
-    command: string,
-    payload?: Record<string, unknown>,
-  ) => (await invoke(command, payload)) as T;
-  const result = async <T>(
-    command: string,
-    payload?: Record<string, unknown>,
-  ) => requireObject<T>(command, await invokeCommand(command, payload));
-  const booleanCommand = async (
-    command: string,
-    payload?: Record<string, unknown>,
-  ) => requireBoolean(command, await invokeCommand(command, payload));
-  return { invokeCommand, result, booleanCommand };
+  if (!value || typeof value !== 'object' || Array.isArray(value))
+    throw new Error(`${command} returned an invalid result.`)
+  return value as T
 }
 
-export type BridgeCommands = ReturnType<typeof createBridgeCommands>;
+export function createBridgeCommands(invoke: InvokeNative) {
+  const invokeCommand = async <T>(command: string, payload?: Record<string, unknown>) =>
+    (await invoke(command, payload)) as T
+  const result = async <T>(command: string, payload?: Record<string, unknown>) =>
+    requireObject<T>(command, await invokeCommand(command, payload))
+  const booleanCommand = async (command: string, payload?: Record<string, unknown>) =>
+    requireBoolean(command, await invokeCommand(command, payload))
+  return { invokeCommand, result, booleanCommand }
+}
+
+export type BridgeCommands = ReturnType<typeof createBridgeCommands>

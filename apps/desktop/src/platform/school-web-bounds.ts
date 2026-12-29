@@ -1,11 +1,7 @@
-import {
-  nativeOs,
-  type NativeOs,
-  type SchoolWebBounds,
-} from "@app/api/desktop-bridge";
+import { nativeOs, type NativeOs, type SchoolWebBounds } from '@app/api/desktop-bridge'
 
-type Rect = Pick<DOMRect, "left" | "top" | "width" | "height">;
-type Viewport = Pick<Window, "devicePixelRatio">;
+type Rect = Pick<DOMRect, 'left' | 'top' | 'width' | 'height'>
+type Viewport = Pick<Window, 'devicePixelRatio'>
 
 /**
  * On Windows the bounds are physical pixels of the client area: the DOM
@@ -24,27 +20,26 @@ type Viewport = Pick<Window, "devicePixelRatio">;
 export function schoolWebBounds(
   rect: Rect,
   viewport: Viewport,
-  os: NativeOs | undefined = nativeOs(),
+  os: NativeOs | undefined = nativeOs()
 ): SchoolWebBounds {
-  if (os !== "macos") {
+  if (os !== 'macos') {
     const scale =
-      Number.isFinite(viewport.devicePixelRatio) &&
-      viewport.devicePixelRatio > 0
+      Number.isFinite(viewport.devicePixelRatio) && viewport.devicePixelRatio > 0
         ? viewport.devicePixelRatio
-        : 1;
-    const x = Math.round(rect.left * scale);
-    const y = Math.round(rect.top * scale);
+        : 1
+    const x = Math.round(rect.left * scale)
+    const y = Math.round(rect.top * scale)
     return {
       x,
       y,
       width: Math.max(1, Math.round((rect.left + rect.width) * scale) - x),
       height: Math.max(1, Math.round((rect.top + rect.height) * scale) - y),
-    };
+    }
   }
   return {
     x: Math.round(rect.left),
     y: Math.round(rect.top),
     width: Math.max(1, Math.round(rect.width)),
     height: Math.max(1, Math.round(rect.height)),
-  };
+  }
 }

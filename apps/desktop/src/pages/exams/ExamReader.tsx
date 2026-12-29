@@ -1,27 +1,24 @@
-import { useState, type ReactNode } from "react";
+import { useState, type ReactNode } from 'react'
 import {
   Bookmark,
   BookmarkCheck,
   Download,
   Flag,
   SquareArrowOutUpRight,
-} from "lucide-react";
-import { desktopBridge } from "@app/api/desktop-bridge";
-import { notify } from "@app/stores/notifications";
-import { notifyDownload } from "@app/components/DownloadNotice";
-import { Badge, Group, Stack } from "@mantine/core";
-import { ErrorBanner, IconButton } from "@app/components/ui";
-import { FileView } from "@app/features/reader/FileView";
-import { ReaderPane, ReaderTools } from "@app/features/reader/ReaderPane";
-import type {
-  ExamChoices,
-  ExamLocalDocument,
-} from "@app/generated/persistence";
-import { t } from "@app/i18n";
-import { ReportDialog } from "./ExamDialogs";
-import { loadChoices, type Call } from "./ExamList";
-import clsx from "clsx";
-import styles from "@app/features/reader/reader.module.scss";
+} from 'lucide-react'
+import { Badge, Group, Stack } from '@mantine/core'
+import clsx from 'clsx'
+import { desktopBridge } from '@app/api/desktop-bridge'
+import { notify } from '@app/stores/notifications'
+import { notifyDownload } from '@app/components/DownloadNotice'
+import { ErrorBanner, IconButton } from '@app/components/ui'
+import { FileView } from '@app/features/reader/FileView'
+import { ReaderPane, ReaderTools } from '@app/features/reader/ReaderPane'
+import type { ExamChoices, ExamLocalDocument } from '@app/generated/persistence'
+import { t } from '@app/i18n'
+import styles from '@app/features/reader/reader.module.scss'
+import { ReportDialog } from './ExamDialogs'
+import { loadChoices, type Call } from './ExamList'
 
 /** The opened document in the shared LMS reader frame, with its own tools.
  * Every type Core accepts shows here; the system application is one of
@@ -34,68 +31,63 @@ export function ExamReader({
   onLibraryChanged,
   close,
 }: {
-  file: ExamLocalDocument;
-  title: string;
-  call: Call;
-  setFile: (update: (current: ExamLocalDocument) => ExamLocalDocument) => void;
-  onLibraryChanged: () => void;
-  close: () => void;
+  file: ExamLocalDocument
+  title: string
+  call: Call
+  setFile: (update: (current: ExamLocalDocument) => ExamLocalDocument) => void
+  onLibraryChanged: () => void
+  close: () => void
 }) {
   /** The report form's choices while it is open. */
-  const [reporting, setReporting] = useState<ExamChoices>();
-  const [saving, setSaving] = useState(false);
-  const [downloading, setDownloading] = useState(false);
-  const { document } = file;
+  const [reporting, setReporting] = useState<ExamChoices>()
+  const [saving, setSaving] = useState(false)
+  const [downloading, setDownloading] = useState(false)
+  const { document } = file
   const openInApp = async () => {
     try {
-      await desktopBridge.examOpenFile(file.path);
+      await desktopBridge.examOpenFile(file.path)
     } catch (error) {
-      notify.error(error);
+      notify.error(error)
     }
-  };
+  }
   // Keeps the opened version for offline use, then saves a copy to
   // Downloads under the name Core gives it.
   const download = async () => {
-    setDownloading(true);
+    setDownloading(true)
     try {
       if (!file.downloaded && !file.offline) {
-        const changed = await desktopBridge.examRetainFile(
-          document.id,
-          file.path,
-        );
+        const changed = await desktopBridge.examRetainFile(document.id, file.path)
         setFile((current) =>
-          current.path === file.path
-            ? { ...current, downloaded: true }
-            : current,
-        );
-        if (changed) onLibraryChanged();
+          current.path === file.path ? { ...current, downloaded: true } : current
+        )
+        if (changed) onLibraryChanged()
       }
       // This save belongs to the click, even if its reader has since closed.
-      notifyDownload(await desktopBridge.examSaveCopy(document.id, file.path));
+      notifyDownload(await desktopBridge.examSaveCopy(document.id, file.path))
     } catch (error) {
-      notify.error(error);
+      notify.error(error)
     } finally {
-      setDownloading(false);
+      setDownloading(false)
     }
-  };
+  }
   const save = async () => {
-    setSaving(true);
+    setSaving(true)
     const answer = await call({
-      kind: "save",
+      kind: 'save',
       saved: !file.saved,
       id: document.id,
-    });
-    setSaving(false);
-    if (answer?.kind === "saved") {
-      setFile((current) => ({ ...current, saved: answer.value }));
-      if (answer.value !== file.saved) onLibraryChanged();
+    })
+    setSaving(false)
+    if (answer?.kind === 'saved') {
+      setFile((current) => ({ ...current, saved: answer.value }))
+      if (answer.value !== file.saved) onLibraryChanged()
     }
-  };
+  }
   const tool = (
     label: string,
     icon: ReactNode,
     onClick: () => void,
-    { disabled = false, pressed = undefined as boolean | undefined } = {},
+    { disabled = false, pressed = undefined as boolean | undefined } = {}
   ) => (
     <IconButton
       variant="tool"
@@ -106,46 +98,43 @@ export function ExamReader({
     >
       {icon}
     </IconButton>
-  );
+  )
   const toolbar = (
     <Group variant="tools">
-      {file.offline && <Badge>{t("examShare.offline")}</Badge>}
+      {file.offline && <Badge>{t('examShare.offline')}</Badge>}
       {tool(
-        t("common.openInDefaultApp"),
+        t('common.openInDefaultApp'),
         <SquareArrowOutUpRight size={16} aria-hidden />,
-        () => void openInApp(),
+        () => void openInApp()
       )}
       {tool(
-        t("examShare.download"),
+        t('examShare.download'),
         <Download size={16} aria-hidden />,
         () => void download(),
-        { disabled: downloading },
+        { disabled: downloading }
       )}
       {file.saved !== null &&
         tool(
-          t(file.saved ? "examShare.unsave" : "examShare.save"),
+          t(file.saved ? 'examShare.unsave' : 'examShare.save'),
           file.saved ? (
             <BookmarkCheck size={16} aria-hidden />
           ) : (
             <Bookmark size={16} aria-hidden />
           ),
           () => void save(),
-          { disabled: file.offline || saving, pressed: file.saved },
+          { disabled: file.offline || saving, pressed: file.saved }
         )}
       {tool(
-        t("examShare.report"),
+        t('examShare.report'),
         <Flag size={16} aria-hidden />,
         () => void loadChoices(call).then(setReporting),
-        { disabled: file.offline },
+        { disabled: file.offline }
       )}
     </Group>
-  );
+  )
   return (
     <ReaderPane title={title} close={close}>
-      <Stack
-        gap={0}
-        className={clsx(styles.lmsDocument, styles.lmsFileDocument)}
-      >
+      <Stack gap={0} className={clsx(styles.lmsDocument, styles.lmsFileDocument)}>
         <FileView
           key={file.path}
           viewer={file.viewer}
@@ -158,9 +147,9 @@ export function ExamReader({
               <ReaderTools>{toolbar}</ReaderTools>
               <ErrorBanner>
                 {t(
-                  file.viewer === "tooLarge"
-                    ? "lms.thisTextFileExceedsThe"
-                    : "lms.thisFileTypeCantBe",
+                  file.viewer === 'tooLarge'
+                    ? 'lms.thisTextFileExceedsThe'
+                    : 'lms.thisFileTypeCantBe'
                 )}
               </ErrorBanner>
             </>
@@ -172,15 +161,13 @@ export function ExamReader({
           choices={reporting}
           close={() => setReporting(undefined)}
           submit={async (reason, detail) => {
-            if (
-              await call({ kind: "report", id: document.id, reason, detail })
-            ) {
-              setReporting(undefined);
-              notify.info(t("examShare.reported"));
+            if (await call({ kind: 'report', id: document.id, reason, detail })) {
+              setReporting(undefined)
+              notify.info(t('examShare.reported'))
             }
           }}
         />
       )}
     </ReaderPane>
-  );
+  )
 }

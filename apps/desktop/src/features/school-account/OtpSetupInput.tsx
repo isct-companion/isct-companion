@@ -1,5 +1,5 @@
-import { Check, KeyRound, Pencil, QrCode } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { Check, KeyRound, Pencil, QrCode } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
 import {
   Button,
   FileButton,
@@ -11,29 +11,25 @@ import {
   SegmentedControl,
   Stack,
   Text,
-} from "@mantine/core";
-import { Modal } from "@app/components/ui";
-import { t } from "@app/i18n";
-import { desktopBridge } from "@app/api/desktop-bridge";
-import {
-  importOtp,
-  readOtpImage,
-  type OtpImportAccount,
-} from "@app/platform/otp-import";
-import { errorCode } from "@app/api/native-error";
-import { errorText } from "@app/lib/error-text";
-import { confirmAction } from "@app/components/confirm";
-import { OtpGuideButton } from "./OtpGuide";
-import { SchoolOtpCode } from "./SchoolOtpCode";
-import { useSavedSecret, useSecretCopy } from "./saved-secret";
-import { QrCamera } from "./QrCamera";
-import styles from "./otp-setup-input.module.scss";
+} from '@mantine/core'
+import { Modal } from '@app/components/ui'
+import { t } from '@app/i18n'
+import { desktopBridge } from '@app/api/desktop-bridge'
+import { importOtp, readOtpImage, type OtpImportAccount } from '@app/platform/otp-import'
+import { errorCode } from '@app/api/native-error'
+import { errorText } from '@app/lib/error-text'
+import { confirmAction } from '@app/components/confirm'
+import { OtpGuideButton } from './OtpGuide'
+import { SchoolOtpCode } from './SchoolOtpCode'
+import { useSavedSecret, useSecretCopy } from './saved-secret'
+import { QrCamera } from './QrCamera'
+import styles from './otp-setup-input.module.scss'
 
 /** How the setup reaches the app: the app sets it up at school, or it is
  * imported from where the person already has it. */
-type OtpBranch = "help" | "import";
+type OtpBranch = 'help' | 'import'
 /** Where an imported setup comes from. */
-type OtpSource = "export" | "paste";
+type OtpSource = 'export' | 'paste'
 
 /**
  * One of the two ways to get school OTP into the app. They are mutually
@@ -47,11 +43,11 @@ function OtpPath({
   hint,
   children,
 }: {
-  value: OtpBranch;
-  current: OtpBranch;
-  title: string;
-  hint: string;
-  children: React.ReactNode;
+  value: OtpBranch
+  current: OtpBranch
+  title: string
+  hint: string
+  children: React.ReactNode
 }) {
   return (
     <Paper
@@ -85,7 +81,7 @@ function OtpPath({
         </Stack>
       )}
     </Paper>
-  );
+  )
 }
 
 export function OtpSetupInput({
@@ -98,117 +94,109 @@ export function OtpSetupInput({
   onScanState,
   openSetup,
 }: {
-  value: string;
-  saved: boolean;
-  otpOnly: boolean;
-  canShowCode: boolean;
-  disabled: boolean;
-  onChange: (value: string) => void;
-  onScanState: (scanning: boolean) => void;
-  openSetup: () => void;
+  value: string
+  saved: boolean
+  otpOnly: boolean
+  canShowCode: boolean
+  disabled: boolean
+  onChange: (value: string) => void
+  onScanState: (scanning: boolean) => void
+  openSetup: () => void
 }) {
-  const { copied, copy } = useSecretCopy();
+  const { copied, copy } = useSecretCopy()
   // The SVG holds the secret, so it lives only while the dialog is open.
-  const qr = useSavedSecret("otp-qr");
-  const [camera, setCamera] = useState(false);
-  const [reading, setReading] = useState(false);
-  const [accounts, setAccounts] = useState<OtpImportAccount[]>([]);
-  const [error, setError] = useState("");
+  const qr = useSavedSecret('otp-qr')
+  const [camera, setCamera] = useState(false)
+  const [reading, setReading] = useState(false)
+  const [accounts, setAccounts] = useState<OtpImportAccount[]>([])
+  const [error, setError] = useState('')
   // What the field holds was read: the account's name, or "" for a bare
   // secret. `null` until something is read.
-  const [label, setLabel] = useState<string | null>(null);
-  const [changing, setChanging] = useState(false);
-  const [branch, setBranch] = useState<OtpBranch>("help");
-  const [source, setSource] = useState<OtpSource>("export");
+  const [label, setLabel] = useState<string | null>(null)
+  const [changing, setChanging] = useState(false)
+  const [branch, setBranch] = useState<OtpBranch>('help')
+  const [source, setSource] = useState<OtpSource>('export')
   // A newly saved setup closes the chooser again.
-  useEffect(() => setChanging(false), [saved]);
-  const generation = useRef(0);
+  useEffect(() => setChanging(false), [saved])
+  const generation = useRef(0)
   useEffect(
     () => () => {
-      generation.current += 1;
+      generation.current += 1
     },
-    [],
-  );
+    []
+  )
   useEffect(() => {
-    onScanState(camera || reading);
-    return () => onScanState(false);
-  }, [camera, reading, onScanState]);
+    onScanState(camera || reading)
+    return () => onScanState(false)
+  }, [camera, reading, onScanState])
   // A good read from a scan, an image or a paste folds the chooser into one
   // line, like a saved setup. A typed entry read as the field loses focus
   // stays open: that blur is often the press on Connect, which must not move
   // away before the pointer comes up.
   const choose = (account: OtpImportAccount, fold = true) => {
-    onChange(account.setup);
+    onChange(account.setup)
     // What was read lands in the paste field, so Change shows it there.
-    setBranch("import");
-    setSource("paste");
-    setLabel(account.label || account.issuer);
-    setAccounts([]);
-    setError("");
-    setChanging(!fold);
-  };
+    setBranch('import')
+    setSource('paste')
+    setLabel(account.label || account.issuer)
+    setAccounts([])
+    setError('')
+    setChanging(!fold)
+  }
   // `pasted` text is a setup link or secret, not a QR code, so a payload Core
   // cannot read is worded for what the person gave.
   const load = async (source: string | File, pasted = false, fold = true) => {
-    const current = ++generation.current;
-    setError("");
+    const current = ++generation.current
+    setError('')
     // Only decoding an image takes long enough to hold Connect back; text
     // is read at once, and Connect sends the field as it is anyway.
-    if (typeof source !== "string") setReading(true);
+    if (typeof source !== 'string') setReading(true)
     try {
-      let payload: string;
+      let payload: string
       try {
-        payload =
-          typeof source === "string" ? source : await readOtpImage(source);
+        payload = typeof source === 'string' ? source : await readOtpImage(source)
       } catch (reason) {
         if (current === generation.current)
           setError(
             reason instanceof Error
               ? reason.message
-              : t("settings.otp.noQRCodeFoundChoose"),
-          );
-        return;
+              : t('settings.otp.noQRCodeFoundChoose')
+          )
+        return
       }
       try {
-        const found = await importOtp(payload);
-        if (current !== generation.current) return;
-        if (found.length === 1) choose(found[0], fold);
-        else setAccounts(found);
+        const found = await importOtp(payload)
+        if (current !== generation.current) return
+        if (found.length === 1) choose(found[0], fold)
+        else setAccounts(found)
       } catch (reason) {
-        if (current !== generation.current) return;
+        if (current !== generation.current) return
         setError(
-          pasted && errorCode(reason) === "otp-import-invalid"
-            ? t("settings.credentialImport.notASetupLinkOrSecret")
-            : errorText(reason),
-        );
+          pasted && errorCode(reason) === 'otp-import-invalid'
+            ? t('settings.credentialImport.notASetupLinkOrSecret')
+            : errorText(reason)
+        )
       }
     } finally {
-      if (current === generation.current) setReading(false);
+      if (current === generation.current) setReading(false)
     }
-  };
+  }
   // What the field holds was read and is waiting for Connect.
-  const read = label !== null && Boolean(value.trim());
+  const read = label !== null && Boolean(value.trim())
   // The chooser folds to one line once a setup is saved or read; Change
   // opens it again, to fix a wrong image or link.
-  const choosing = changing || (value.trim() ? !read : !saved);
-  const busy = disabled || reading || camera;
-  const readText = t(
-    "settings.credentialImport.readAccountReadyOnceConnected",
-    {
-      account: label || t("settings.credentialImport.otpSecret"),
-    },
-  );
+  const choosing = changing || (value.trim() ? !read : !saved)
+  const busy = disabled || reading || camera
+  const readText = t('settings.credentialImport.readAccountReadyOnceConnected', {
+    account: label || t('settings.credentialImport.otpSecret'),
+  })
   const copyButton = (
     <Button
       variant="light"
-      aria-label={t("settings.otp.copyOTPSetup")}
+      aria-label={t('settings.otp.copyOTPSetup')}
       disabled={busy || (!value.trim() && !saved)}
       leftSection={
-        copied ? (
-          <Check size={14} aria-hidden />
-        ) : (
-          <KeyRound size={14} aria-hidden />
-        )
+        copied ? <Check size={14} aria-hidden /> : <KeyRound size={14} aria-hidden />
       }
       onClick={() =>
         // What is being typed is the person's own; the saved setup is read
@@ -216,36 +204,33 @@ export function OtpSetupInput({
         void copy(() =>
           value.trim()
             ? desktopBridge.copyOtpDraft(value)
-            : desktopBridge.copySavedSecret("otp-setup"),
+            : desktopBridge.copySavedSecret('otp-setup')
         )
       }
     >
       {t(
         copied
-          ? "settings.credentialImport.copied"
-          : "settings.credentialImport.copySetup",
+          ? 'settings.credentialImport.copied'
+          : 'settings.credentialImport.copySetup'
       )}
     </Button>
-  );
+  )
   const exportButtons = (
     <Group gap="space2" wrap="nowrap" flex="none">
       <Button
         variant="light"
         leftSection={<QrCode size={14} aria-hidden />}
         disabled={busy || qr.busy || otpOnly || !canShowCode}
-        title={otpOnly ? t("otpEnrollment.connectBeforeExport") : undefined}
+        title={otpOnly ? t('otpEnrollment.connectBeforeExport') : undefined}
         onClick={() => void qr.show()}
       >
-        {t("settings.otp.showQRCode")}
+        {t('settings.otp.showQRCode')}
       </Button>
       {copyButton}
     </Group>
-  );
+  )
   return (
-    <Input.Wrapper
-      label={t("settings.main.oneTimePassword")}
-      id="school-otp-setup"
-    >
+    <Input.Wrapper label={t('settings.main.oneTimePassword')} id="school-otp-setup">
       {!choosing ? (
         <Group gap="space4" mih={34}>
           <Check size={16} color="var(--ok)" aria-hidden />
@@ -257,8 +242,8 @@ export function OtpSetupInput({
                 ? readText
                 : t(
                     otpOnly
-                      ? "otpEnrollment.savedOnDevice"
-                      : "settings.credentialImport.codesAreFilledInFor",
+                      ? 'otpEnrollment.savedOnDevice'
+                      : 'settings.credentialImport.codesAreFilledInFor'
                   )}
             </Text>
           )}
@@ -270,13 +255,13 @@ export function OtpSetupInput({
               leftSection={<Pencil size={14} aria-hidden />}
               onClick={() => setChanging(true)}
             >
-              {t("settings.credentialImport.change")}
+              {t('settings.credentialImport.change')}
             </Button>
           </Group>
         </Group>
       ) : (
         <Radio.Group
-          aria-label={t("settings.main.oneTimePassword")}
+          aria-label={t('settings.main.oneTimePassword')}
           value={branch}
           onChange={(next) => setBranch(next as OtpBranch)}
         >
@@ -284,8 +269,8 @@ export function OtpSetupInput({
             <OtpPath
               value="help"
               current={branch}
-              title={t("otpEnrollment.help")}
-              hint={t("otpEnrollment.helpHint")}
+              title={t('otpEnrollment.help')}
+              hint={t('otpEnrollment.helpHint')}
             >
               {/* Asked once, before the school page opens, whatever the school
                 has: Core then replaces an existing setup without asking again. */}
@@ -294,25 +279,25 @@ export function OtpSetupInput({
                 disabled={busy}
                 onClick={() =>
                   void confirmAction(
-                    t("otpEnrollment.confirm"),
-                    t("otpEnrollment.start"),
-                    { title: t("otpEnrollment.help"), danger: false },
+                    t('otpEnrollment.confirm'),
+                    t('otpEnrollment.start'),
+                    { title: t('otpEnrollment.help'), danger: false }
                   ).then((confirmed) => {
-                    if (!confirmed) return;
+                    if (!confirmed) return
                     // Back here the saved line shows, not this chooser.
-                    setChanging(false);
-                    openSetup();
+                    setChanging(false)
+                    openSetup()
                   })
                 }
               >
-                {t("otpEnrollment.start")}
+                {t('otpEnrollment.start')}
               </Button>
             </OtpPath>
             <OtpPath
               value="import"
               current={branch}
-              title={t("otpEnrollment.import")}
-              hint={t("otpEnrollment.importHint")}
+              title={t('otpEnrollment.import')}
+              hint={t('otpEnrollment.importHint')}
             >
               <SegmentedControl
                 size="xs"
@@ -320,21 +305,19 @@ export function OtpSetupInput({
                 onChange={(next) => setSource(next as OtpSource)}
                 data={[
                   {
-                    value: "export",
-                    label: t("settings.credentialImport.sourceAuthenticator"),
+                    value: 'export',
+                    label: t('settings.credentialImport.sourceAuthenticator'),
                   },
                   {
-                    value: "paste",
-                    label: t("settings.credentialImport.sourceTitechApp"),
+                    value: 'paste',
+                    label: t('settings.credentialImport.sourceTitechApp'),
                   },
                 ]}
               />
-              {source === "export" ? (
+              {source === 'export' ? (
                 <>
                   <Text size="xs" c="muted">
-                    {t(
-                      "settings.credentialImport.exportFromGoogleAuthenticator",
-                    )}
+                    {t('settings.credentialImport.exportFromGoogleAuthenticator')}
                   </Text>
                   <Group gap="space4">
                     <Button
@@ -342,12 +325,12 @@ export function OtpSetupInput({
                       disabled={busy}
                       onClick={() => setCamera(true)}
                     >
-                      {t("settings.credentialImport.scanQR")}
+                      {t('settings.credentialImport.scanQR')}
                     </Button>
                     <FileButton
                       accept="image/png,image/jpeg,image/webp"
                       onChange={(file) => {
-                        if (file) void load(file);
+                        if (file) void load(file)
                       }}
                     >
                       {(props) => (
@@ -357,7 +340,7 @@ export function OtpSetupInput({
                           disabled={busy}
                           loading={reading}
                         >
-                          {t("settings.otp.selectImage")}
+                          {t('settings.otp.selectImage')}
                         </Button>
                       )}
                     </FileButton>
@@ -367,7 +350,7 @@ export function OtpSetupInput({
               ) : (
                 <>
                   <Text size="xs" c="muted">
-                    {t("settings.credentialImport.pasteFromTitechApp")}
+                    {t('settings.credentialImport.pasteFromTitechApp')}
                   </Text>
                   <Group gap="space4" wrap="nowrap" w="100%">
                     <PasswordInput
@@ -375,32 +358,28 @@ export function OtpSetupInput({
                       size="xs"
                       flex={1}
                       miw={0}
-                      aria-label={t(
-                        "settings.credentialImport.setupLinkOrSecret",
-                      )}
+                      aria-label={t('settings.credentialImport.setupLinkOrSecret')}
                       value={value}
                       autoCapitalize="none"
                       autoComplete="off"
                       disabled={disabled || reading}
-                      placeholder={t(
-                        "settings.credentialImport.otpauthOrSecretKey",
-                      )}
+                      placeholder={t('settings.credentialImport.otpauthOrSecretKey')}
                       onChange={(event) => {
-                        onChange(event.target.value);
-                        setLabel(null);
-                        setError("");
+                        onChange(event.target.value)
+                        setLabel(null)
+                        setError('')
                       }}
                       // A paste or a finished entry is read at once; Connect is
                       // only for whether the school accepts it.
                       onPaste={(event) => {
-                        const text = event.clipboardData.getData("text");
-                        if (!text.trim()) return;
-                        event.preventDefault();
-                        void load(text, true);
+                        const text = event.clipboardData.getData('text')
+                        if (!text.trim()) return
+                        event.preventDefault()
+                        void load(text, true)
                       }}
                       onBlur={() => {
                         if (value.trim() && label === null && !error)
-                          void load(value, true, false);
+                          void load(value, true, false)
                       }}
                     />
                     {exportButtons}
@@ -409,7 +388,7 @@ export function OtpSetupInput({
                 </>
               )}
               <Text size="xs" c="muted">
-                {t("settings.credentialImport.readOnThisDevice")}
+                {t('settings.credentialImport.readOnThisDevice')}
               </Text>
             </OtpPath>
             {/* Opened with Change: fold back to the setup just read, or drop
@@ -418,7 +397,7 @@ export function OtpSetupInput({
               <Group gap="space3">
                 {read && (
                   <Button variant="subtle" onClick={() => setChanging(false)}>
-                    {t("settings.credentialImport.collapse")}
+                    {t('settings.credentialImport.collapse')}
                   </Button>
                 )}
                 {saved && (
@@ -426,14 +405,14 @@ export function OtpSetupInput({
                     variant="subtle"
                     color="muted"
                     onClick={() => {
-                      generation.current += 1;
-                      onChange("");
-                      setLabel(null);
-                      setError("");
-                      setChanging(false);
+                      generation.current += 1
+                      onChange('')
+                      setLabel(null)
+                      setError('')
+                      setChanging(false)
                     }}
                   >
-                    {t("settings.credentialImport.keepTheSavedSetup")}
+                    {t('settings.credentialImport.keepTheSavedSetup')}
                   </Button>
                 )}
               </Group>
@@ -455,8 +434,8 @@ export function OtpSetupInput({
         <QrCamera
           onClose={() => setCamera(false)}
           onRead={(raw) => {
-            setCamera(false);
-            void load(raw);
+            setCamera(false)
+            void load(raw)
           }}
         />
       )}
@@ -465,19 +444,17 @@ export function OtpSetupInput({
           opened
           centered
           onClose={qr.hide}
-          title={t("settings.otp.addToAnotherAuthenticator")}
+          title={t('settings.otp.addToAnotherAuthenticator')}
         >
           <Stack gap="space5" align="center">
             <img
               className={styles.otpQr}
-              alt={t("settings.otp.otpSetupQRCode")}
+              alt={t('settings.otp.otpSetupQRCode')}
               src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(qr.value)}`}
             />
-            <Text size="sm">
-              {t("settings.otp.scanThisWithAnyAuthenticator")}
-            </Text>
+            <Text size="sm">{t('settings.otp.scanThisWithAnyAuthenticator')}</Text>
             <Text size="xs" c="muted">
-              {t("settings.otp.anyoneWhoSeesThisQR")}
+              {t('settings.otp.anyoneWhoSeesThisQR')}
             </Text>
           </Stack>
         </Modal>
@@ -486,22 +463,18 @@ export function OtpSetupInput({
         <Modal
           opened
           onClose={() => setAccounts([])}
-          title={t("settings.otp.chooseYourSchoolAccount")}
+          title={t('settings.otp.chooseYourSchoolAccount')}
         >
-          <Stack gap="space4" mah={360} style={{ overflowY: "auto" }}>
+          <Stack gap="space4" mah={360} style={{ overflowY: 'auto' }}>
             {accounts.map((account, index) => (
-              <Button
-                key={index}
-                variant="light"
-                onClick={() => choose(account)}
-              >
-                {[account.issuer, account.label].filter(Boolean).join(" · ") ||
-                  t("settings.otp.accountNumber", { number: index + 1 })}
+              <Button key={index} variant="light" onClick={() => choose(account)}>
+                {[account.issuer, account.label].filter(Boolean).join(' · ') ||
+                  t('settings.otp.accountNumber', { number: index + 1 })}
               </Button>
             ))}
           </Stack>
         </Modal>
       )}
     </Input.Wrapper>
-  );
+  )
 }

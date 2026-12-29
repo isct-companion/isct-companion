@@ -6,8 +6,7 @@
 }
 /* An exam chosen from the list: only its pane moves. */
 .myExamDetails.entering {
-  animation: global(paneEnter) var(--motion-duration-slow)
-    var(--motion-easing-emphasized);
+  animation: global(paneEnter) var(--motion-duration-slow) var(--motion-easing-emphasized);
 }
 /* Row tools appear with the row, so a long list stays quiet. */
 .rowTool {

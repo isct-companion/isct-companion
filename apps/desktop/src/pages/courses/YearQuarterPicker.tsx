@@ -1,11 +1,11 @@
-import { Box, Collapse, Group, Text, Toolbar } from "@mantine/core";
-import { ChevronRight, Plus } from "lucide-react";
-import { Fragment, useEffect, useId, useRef, useState } from "react";
-import type { TermId } from "@app/lib/model";
-import { t } from "@app/i18n";
-import { IconButton } from "@app/components/ui";
-import { baseDuration } from "@app/generated/design/motion";
-import styles from "./courses.module.scss";
+import { Box, Collapse, Group, Text, Toolbar } from '@mantine/core'
+import { ChevronRight, Plus } from 'lucide-react'
+import { Fragment, useEffect, useId, useRef, useState } from 'react'
+import type { TermId } from '@app/lib/model'
+import { t } from '@app/i18n'
+import { IconButton } from '@app/components/ui'
+import { baseDuration } from '@app/generated/design/motion'
+import styles from './courses.module.scss'
 
 /**
  * Every year, one of them open on its quarters. Clicking a year opens it
@@ -22,20 +22,20 @@ export function YearQuarterPicker({
   onSelect,
   onAdd,
 }: {
-  terms: TermId[];
-  selected: TermId;
-  current: TermId;
-  onSelect: (term: TermId) => void;
-  onAdd?: () => void;
+  terms: TermId[]
+  selected: TermId
+  current: TermId
+  onSelect: (term: TermId) => void
+  onAdd?: () => void
 }) {
-  const years = [...new Set(terms.map((term) => term.split("-")[0]))].sort();
-  const [expanded, setExpanded] = useState(current.split("-")[0]);
-  const previous = useRef(selected);
-  const id = useId();
+  const years = [...new Set(terms.map((term) => term.split('-')[0]))].sort()
+  const [expanded, setExpanded] = useState(current.split('-')[0])
+  const previous = useRef(selected)
+  const id = useId()
   useEffect(() => {
-    if (selected !== previous.current) setExpanded(selected.split("-")[0]);
-    previous.current = selected;
-  }, [selected]);
+    if (selected !== previous.current) setExpanded(selected.split('-')[0])
+    previous.current = selected
+  }, [selected])
   return (
     <Toolbar
       withBorder={false}
@@ -43,11 +43,11 @@ export function YearQuarterPicker({
       loop={false}
       miw={0}
       classNames={{ root: styles.quarterPicker, toggle: styles.quarterToggle }}
-      aria-label={t("common.quarter")}
+      aria-label={t('common.quarter')}
     >
       {years.map((year) => {
-        const open = expanded === year;
-        const shown = selected.startsWith(`${year}-`);
+        const open = expanded === year
+        const shown = selected.startsWith(`${year}-`)
         return (
           <Group
             key={year}
@@ -66,14 +66,11 @@ export function YearQuarterPicker({
               onClick={() => setExpanded(year)}
               onKeyDown={(event: React.KeyboardEvent) => {
                 // Right enters an open year; on a closed one it opens it.
-                if (
-                  open ||
-                  (event.key !== "ArrowRight" && event.key !== "ArrowDown")
-                )
-                  return;
-                event.preventDefault();
-                event.stopPropagation();
-                setExpanded(year);
+                if (open || (event.key !== 'ArrowRight' && event.key !== 'ArrowDown'))
+                  return
+                event.preventDefault()
+                event.stopPropagation()
+                setExpanded(year)
               }}
             >
               {year}
@@ -83,7 +80,7 @@ export function YearQuarterPicker({
                   fz="calc(var(--type-tick-size) * var(--text))"
                   c="accent"
                 >
-                  {selected.split("-")[1]}
+                  {selected.split('-')[1]}
                 </Text>
               )}
               {!open && <ChevronRight size={12} aria-hidden />}
@@ -99,7 +96,7 @@ export function YearQuarterPicker({
                 <Toolbar.ToggleGroup
                   type="single"
                   px="space3"
-                  aria-label={`${year} · ${t("common.quarter")}`}
+                  aria-label={`${year} · ${t('common.quarter')}`}
                   value={selected}
                   // Pressing the quarter shown keeps it: one is always shown.
                   onChange={(term) => onSelect((term as TermId) ?? selected)}
@@ -124,9 +121,9 @@ export function YearQuarterPicker({
                           h={22}
                           px="space4"
                           value={term}
-                          aria-label={term.replace("-", " ")}
+                          aria-label={term.replace('-', ' ')}
                         >
-                          {term.split("-")[1]}
+                          {term.split('-')[1]}
                           {term === current && (
                             <Box
                               component="i"
@@ -134,7 +131,7 @@ export function YearQuarterPicker({
                               h={5}
                               bdrs="xl"
                               bg="accent"
-                              title={t("courses.currentQuarter")}
+                              title={t('courses.currentQuarter')}
                             />
                           )}
                         </Toolbar.ToggleItem>
@@ -144,18 +141,18 @@ export function YearQuarterPicker({
               </Group>
             </Collapse>
           </Group>
-        );
+        )
       })}
       {onAdd && (
         <IconButton
           size={30}
           bd="1px dashed var(--line)"
-          label={t("courses.addQuarter")}
+          label={t('courses.addQuarter')}
           onClick={onAdd}
         >
           <Plus size={14} aria-hidden />
         </IconButton>
       )}
     </Toolbar>
-  );
+  )
 }

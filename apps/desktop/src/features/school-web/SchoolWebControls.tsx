@@ -1,21 +1,14 @@
-import { useExpiring } from "@app/hooks/use-expiring";
-import { useOpenSettings } from "@app/features/navigation";
-import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
-import {
-  CircleAlert,
-  Clock,
-  KeyRound,
-  UserRound,
-  X,
-  type LucideIcon,
-} from "lucide-react";
-import { DownloadNotice } from "@app/components/DownloadNotice";
-import { chooseAction } from "@app/components/confirm";
-import { Button, Group, Text } from "@mantine/core";
-import { CoverPanel, IconButton, Notice } from "@app/components/ui";
-import i18n, { t, type MessageKey } from "@app/i18n";
-import { timedText } from "@app/features/sync/sync-text";
-import { desktopBridge } from "@app/api/desktop-bridge";
+import { useEffect, useEffectEvent, useState, type ReactNode } from 'react'
+import { CircleAlert, Clock, KeyRound, UserRound, X, type LucideIcon } from 'lucide-react'
+import { Button, Group, Text } from '@mantine/core'
+import { useExpiring } from '@app/hooks/use-expiring'
+import { useOpenSettings } from '@app/features/navigation'
+import { DownloadNotice } from '@app/components/DownloadNotice'
+import { chooseAction } from '@app/components/confirm'
+import { CoverPanel, IconButton, Notice } from '@app/components/ui'
+import i18n, { t, type MessageKey } from '@app/i18n'
+import { timedText } from '@app/features/sync/sync-text'
+import { desktopBridge } from '@app/api/desktop-bridge'
 import type {
   SchoolAuthProfile,
   SchoolDownloadEvent,
@@ -25,41 +18,41 @@ import type {
   SchoolSite,
   SchoolWebPage,
   SchoolWebProblem,
-} from "@app/generated/persistence";
-import { type SchoolWebNotice } from "@app/api/desktop-bridge";
-import styles from "./school-web.module.scss";
+} from '@app/generated/persistence'
+import { type SchoolWebNotice } from '@app/api/desktop-bridge'
+import styles from './school-web.module.scss'
 
 /** Core's one-time notes about the page on screen. */
-const noticeText: Record<SchoolWebNotice["kind"], MessageKey> = {
-  reopened: "web.reopenedThisPageWithoutSending",
-};
+const noticeText: Record<SchoolWebNotice['kind'], MessageKey> = {
+  reopened: 'web.reopenedThisPageWithoutSending',
+}
 
 const problemLook: Record<
   SchoolWebProblem,
-  { tone: "warn" | "danger"; icon: LucideIcon }
+  { tone: 'warn' | 'danger'; icon: LucideIcon }
 > = {
-  unreachable: { tone: "warn", icon: Clock },
-  rejected: { tone: "danger", icon: KeyRound },
-  storage: { tone: "danger", icon: CircleAlert },
-  "still-sign-in": { tone: "danger", icon: UserRound },
-};
+  unreachable: { tone: 'warn', icon: Clock },
+  rejected: { tone: 'danger', icon: KeyRound },
+  storage: { tone: 'danger', icon: CircleAlert },
+  'still-sign-in': { tone: 'danger', icon: UserRound },
+}
 
 const accountName: Record<SchoolAuthProfile, MessageKey> = {
-  science: "settings.registry.scienceTokyoAccount",
-  "tokyo-tech": "settings.registry.tokyoTechAccount",
-};
+  science: 'settings.registry.scienceTokyoAccount',
+  'tokyo-tech': 'settings.registry.tokyoTechAccount',
+}
 
 /** What the notice under the address says when a page did not load. */
 const failureText: Record<SchoolLoadFailure, MessageKey> = {
-  offline: "web.thisPageCouldNotBe",
-  "host-not-found": "web.thisPageCouldNotBeOpened",
-  unreachable: "web.thisPageCouldNotBeOpenedIts",
-  insecure: "web.thisPageCouldNotBeOpenedThe",
-  cleartext: "web.thisPageUsesAnUnencrypted",
-  other: "web.thisPageCouldNotBeOpened2",
+  offline: 'web.thisPageCouldNotBe',
+  'host-not-found': 'web.thisPageCouldNotBeOpened',
+  unreachable: 'web.thisPageCouldNotBeOpenedIts',
+  insecure: 'web.thisPageCouldNotBeOpenedThe',
+  cleartext: 'web.thisPageUsesAnUnencrypted',
+  other: 'web.thisPageCouldNotBeOpened2',
   // Core drops a cancelled load instead of reporting it.
-  cancelled: "web.thisPageCouldNotBeOpened2",
-};
+  cancelled: 'web.thisPageCouldNotBeOpened2',
+}
 
 /**
  * The lines between a surface's toolbar and the school page: the account being
@@ -76,33 +69,31 @@ export function SchoolWebNotices({
   page,
   onError,
 }: {
-  site: SchoolSite;
-  page: SchoolWebPage | undefined;
-  onError: (error: unknown) => void;
+  site: SchoolSite
+  page: SchoolWebPage | undefined
+  onError: (error: unknown) => void
 }) {
-  const [notice, showNotice] = useExpiring<SchoolWebNotice["kind"]>();
-  const [download, showDownload] = useExpiring<SchoolDownloadEvent>();
+  const [notice, showNotice] = useExpiring<SchoolWebNotice['kind']>()
+  const [download, showDownload] = useExpiring<SchoolDownloadEvent>()
   useEffect(() => {
     const disposeNotice = desktopBridge.onSchoolWebNotice((next) => {
-      if (next.site === site) showNotice(next.kind, 6000);
-    });
+      if (next.site === site) showNotice(next.kind, 6000)
+    })
     const disposeDownload = desktopBridge.onSchoolDownload((event) => {
       if (event.site === site)
-        showDownload(event, event.state === "started" ? undefined : 30_000);
-    });
+        showDownload(event, event.state === 'started' ? undefined : 30_000)
+    })
     return () => {
-      disposeNotice?.();
-      disposeDownload?.();
-      showNotice(undefined);
-      showDownload(undefined);
-    };
-  }, [site, showNotice, showDownload]);
-  const failure = page?.notice;
+      disposeNotice?.()
+      disposeDownload?.()
+      showNotice(undefined)
+      showDownload(undefined)
+    }
+  }, [site, showNotice, showDownload])
+  const failure = page?.notice
   return (
     <>
-      {page?.otp && (
-        <OtpNotice key={page.otp.id} otp={page.otp} onError={onError} />
-      )}
+      {page?.otp && <OtpNotice key={page.otp.id} otp={page.otp} onError={onError} />}
       {page?.byHand && !page.access && page.account && (
         <Notice
           data-web-notice
@@ -112,15 +103,13 @@ export function SchoolWebNotices({
               size="compact-xs"
               variant="subtle"
               color="muted"
-              onClick={() =>
-                void desktopBridge.closeSchoolWebPopup(site).catch(onError)
-              }
+              onClick={() => void desktopBridge.closeSchoolWebPopup(site).catch(onError)}
             >
-              {t("common.cancel")}
+              {t('common.cancel')}
             </Button>
           }
         >
-          {t("web.signIn.byHand", { account: t(accountName[page.account]) })}
+          {t('web.signIn.byHand', { account: t(accountName[page.account]) })}
         </Notice>
       )}
       {page && page.popups > 0 && (
@@ -131,15 +120,13 @@ export function SchoolWebNotices({
             <Button
               size="compact-xs"
               variant="subtle"
-              onClick={() =>
-                void desktopBridge.closeSchoolWebPopup(site).catch(onError)
-              }
+              onClick={() => void desktopBridge.closeSchoolWebPopup(site).catch(onError)}
             >
-              {t("web.closeWindow")}
+              {t('web.closeWindow')}
             </Button>
           }
         >
-          {t("web.popupWindow")}
+          {t('web.popupWindow')}
         </Notice>
       )}
       {failure && (
@@ -149,7 +136,7 @@ export function SchoolWebNotices({
           action={
             failure.url && (
               <>
-                {failure.reason !== "cleartext" && (
+                {failure.reason !== 'cleartext' && (
                   <Button
                     size="compact-xs"
                     variant="subtle"
@@ -159,19 +146,17 @@ export function SchoolWebNotices({
                         .catch(onError)
                     }
                   >
-                    {t("common.retry")}
+                    {t('common.retry')}
                   </Button>
                 )}
                 <Button
                   size="compact-xs"
                   variant="subtle"
                   onClick={() =>
-                    void desktopBridge
-                      ?.openExternal(failure.url!)
-                      .catch(onError)
+                    void desktopBridge?.openExternal(failure.url!).catch(onError)
                   }
                 >
-                  {t("common.openInBrowser")}
+                  {t('common.openInBrowser')}
                 </Button>
               </>
             )
@@ -187,7 +172,7 @@ export function SchoolWebNotices({
       )}
       {download && <DownloadNotice download={download} onError={onError} />}
     </>
-  );
+  )
 }
 
 /**
@@ -200,62 +185,53 @@ export function SchoolWebPanel({
   page,
   onError,
 }: {
-  site: SchoolSite;
-  page: SchoolWebPage | undefined;
-  onError: (error: unknown) => void;
+  site: SchoolSite
+  page: SchoolWebPage | undefined
+  onError: (error: unknown) => void
 }) {
-  const openSettings = useOpenSettings();
-  const access = page?.access;
-  if (!access) return null;
+  const openSettings = useOpenSettings()
+  const access = page?.access
+  if (!access) return null
   const manual = (
     <Button
       variant="subtle"
-      onClick={() =>
-        void desktopBridge.cancelSchoolWebSignIn(site).catch(onError)
-      }
+      onClick={() => void desktopBridge.cancelSchoolWebSignIn(site).catch(onError)}
     >
-      {t("web.signIn.manual")}
+      {t('web.signIn.manual')}
     </Button>
-  );
-  if (access.kind === "signing-in")
+  )
+  if (access.kind === 'signing-in')
     return (
-      <CoverPanel
-        tone="accent"
-        icon={UserRound}
-        busy
-        title={t("web.signIn.signingIn")}
-      >
+      <CoverPanel tone="accent" icon={UserRound} busy title={t('web.signIn.signingIn')}>
         {manual}
       </CoverPanel>
-    );
+    )
   return (
     <CoverPanel
       {...problemLook[access.problem]}
       title={t(access.title as MessageKey)}
       time={
         access.time
-          ? timedText("schoolSession.retryWhen", access.time, i18n.language)
+          ? timedText('schoolSession.retryWhen', access.time, i18n.language)
           : undefined
       }
     >
-      {access.action === "update-password" && (
-        <Button onClick={() => openSettings("accounts")}>
-          {t("web.signIn.updatePassword")}
+      {access.action === 'update-password' && (
+        <Button onClick={() => openSettings('accounts')}>
+          {t('web.signIn.updatePassword')}
         </Button>
       )}
-      {access.action === "retry" && (
+      {access.action === 'retry' && (
         <Button
           variant="light"
-          onClick={() =>
-            void desktopBridge.reloadSchoolWeb(site).catch(onError)
-          }
+          onClick={() => void desktopBridge.reloadSchoolWeb(site).catch(onError)}
         >
-          {t("common.retry")}
+          {t('common.retry')}
         </Button>
       )}
       {manual}
     </CoverPanel>
-  );
+  )
 }
 
 /**
@@ -268,18 +244,18 @@ export function SchoolWebAccountCard({
   page,
   onError,
 }: {
-  site: SchoolSite;
-  page: SchoolWebPage | undefined;
-  onError: (error: unknown) => void;
+  site: SchoolSite
+  page: SchoolWebPage | undefined
+  onError: (error: unknown) => void
 }) {
   // The page the card was closed on, with its site: one surface shows
   // several sites' pages in turn.
   const [closedOn, setClosedOn] = useState<{
-    site: SchoolSite;
-    url: string | null;
-  }>();
-  if (!page?.signIn || page.access || !page.account) return null;
-  const name = t(accountName[page.account]);
+    site: SchoolSite
+    url: string | null
+  }>()
+  if (!page?.signIn || page.access || !page.account) return null
+  const name = t(accountName[page.account])
   if (closedOn?.site === site && closedOn.url === page.url)
     return (
       <IconButton
@@ -287,12 +263,12 @@ export function SchoolWebAccountCard({
         color="accent"
         radius="xl"
         size="var(--workspace-control-height)"
-        label={t("web.signIn.oneTap")}
+        label={t('web.signIn.oneTap')}
         onClick={() => setClosedOn(undefined)}
       >
         <UserRound size={16} aria-hidden />
       </IconButton>
-    );
+    )
   return (
     <Group
       variant="tools"
@@ -309,95 +285,93 @@ export function SchoolWebAccountCard({
         variant="white"
         onClick={() => void desktopBridge.reloadSchoolWeb(site).catch(onError)}
       >
-        {t("web.signIn.oneTap")}
+        {t('web.signIn.oneTap')}
       </Button>
       <IconButton
         variant="tool"
-        label={t("common.close")}
+        label={t('common.close')}
         onClick={() => setClosedOn({ site, url: page.url })}
       >
         <X aria-hidden />
       </IconButton>
     </Group>
-  );
+  )
 }
 
-const otpMessages: Record<SchoolOtpEnrollment["stage"], MessageKey> = {
-  "sign-in": "otpEnrollment.signIn",
-  checking: "otpEnrollment.checking",
-  "setting-up": "otpEnrollment.settingUp",
-  saving: "otpEnrollment.saving",
-  complete: "otpEnrollment.complete",
-  "account-mismatch": "otpEnrollment.accountMismatch",
-  incomplete: "otpEnrollment.incomplete",
-  unknown: "otpEnrollment.unknown",
-  "save-failed": "otpEnrollment.saveFailed",
-};
+const otpMessages: Record<SchoolOtpEnrollment['stage'], MessageKey> = {
+  'sign-in': 'otpEnrollment.signIn',
+  checking: 'otpEnrollment.checking',
+  'setting-up': 'otpEnrollment.settingUp',
+  saving: 'otpEnrollment.saving',
+  complete: 'otpEnrollment.complete',
+  'account-mismatch': 'otpEnrollment.accountMismatch',
+  incomplete: 'otpEnrollment.incomplete',
+  unknown: 'otpEnrollment.unknown',
+  'save-failed': 'otpEnrollment.saveFailed',
+}
 
 function OtpNotice({
   otp,
   onError,
 }: {
-  otp: SchoolOtpEnrollment;
-  onError: (error: unknown) => void;
+  otp: SchoolOtpEnrollment
+  onError: (error: unknown) => void
 }) {
-  const openSettings = useOpenSettings();
+  const openSettings = useOpenSettings()
   const send = (intent: SchoolOtpIntent) =>
-    desktopBridge.schoolOtpIntent(otp.id, intent).catch(onError);
-  const active = ["sign-in", "checking", "setting-up", "saving"].includes(
-    otp.stage,
-  );
+    desktopBridge.schoolOtpIntent(otp.id, intent).catch(onError)
+  const active = ['sign-in', 'checking', 'setting-up', 'saving'].includes(otp.stage)
   // Nothing is left to do on the school's page, and the next step, adding the
   // code to another app, is in Settings. The old code no longer works, so the
   // person is told in a dialog that stays.
-  const complete = otp.stage === "complete";
+  const complete = otp.stage === 'complete'
   const finish = useEffectEvent(() => {
-    void send("stop");
-    openSettings("accounts");
+    void send('stop')
+    openSettings('accounts')
     void chooseAction(
       t(otpMessages.complete),
-      [{ id: "done", label: t("common.done") }],
-      { title: t("otpEnrollment.completeTitle") },
-    );
-  });
+      [{ id: 'done', label: t('common.done') }],
+      { title: t('otpEnrollment.completeTitle') }
+    )
+  })
   useEffect(() => {
-    if (complete) finish();
-  }, [complete]);
+    if (complete) finish()
+  }, [complete])
   return (
     // A setup under way changes the school account: it reads as more than a
     // hint, and interrupts nobody.
     <Notice
       data-web-notice
       data-otp-setup
-      tone={complete ? "ok" : active ? "warn" : "danger"}
-      role={active || complete ? "status" : "alert"}
+      tone={complete ? 'ok' : active ? 'warn' : 'danger'}
+      role={active || complete ? 'status' : 'alert'}
       action={
         <>
-          {otp.stage === "save-failed" && (
+          {otp.stage === 'save-failed' && (
             <Button
               size="compact-xs"
               variant="subtle"
-              onClick={() => void send("retry-save")}
+              onClick={() => void send('retry-save')}
             >
-              {t("otpEnrollment.retrySave")}
+              {t('otpEnrollment.retrySave')}
             </Button>
           )}
-          {otp.stage !== "saving" && (
+          {otp.stage !== 'saving' && (
             <Button
               size="compact-xs"
               variant="subtle"
               color="muted"
-              onClick={() => void send("stop")}
+              onClick={() => void send('stop')}
             >
-              {t(active ? "common.cancel" : "common.done")}
+              {t(active ? 'common.cancel' : 'common.done')}
             </Button>
           )}
         </>
       }
     >
-      {t(otpMessages[otp.stage], { account: otp.owner ?? "" })}
+      {t(otpMessages[otp.stage], { account: otp.owner ?? '' })}
     </Notice>
-  );
+  )
 }
 
 /**
@@ -411,18 +385,18 @@ export function SchoolWebNavigation({
   icons,
   onError,
 }: {
-  site: SchoolSite;
-  page: SchoolWebPage | undefined;
-  icons: { back: ReactNode; forward: ReactNode; reload: ReactNode };
-  onError: (error: unknown) => void;
+  site: SchoolSite
+  page: SchoolWebPage | undefined
+  icons: { back: ReactNode; forward: ReactNode; reload: ReactNode }
+  onError: (error: unknown) => void
 }) {
   const run = (step: (site: SchoolSite) => Promise<boolean>) =>
-    void step(site).catch(onError);
+    void step(site).catch(onError)
   return (
     <>
       <IconButton
         variant="tool"
-        label={t("common.previousPage")}
+        label={t('common.previousPage')}
         disabled={!page?.back}
         onClick={() => run(desktopBridge.schoolWebBack)}
       >
@@ -430,7 +404,7 @@ export function SchoolWebNavigation({
       </IconButton>
       <IconButton
         variant="tool"
-        label={t("common.nextPage")}
+        label={t('common.nextPage')}
         disabled={!page?.forward}
         onClick={() => run(desktopBridge.schoolWebForward)}
       >
@@ -438,11 +412,11 @@ export function SchoolWebNavigation({
       </IconButton>
       <IconButton
         variant="tool"
-        label={t("common.reload")}
+        label={t('common.reload')}
         onClick={() => run(desktopBridge.reloadSchoolWeb)}
       >
         {icons.reload}
       </IconButton>
     </>
-  );
+  )
 }

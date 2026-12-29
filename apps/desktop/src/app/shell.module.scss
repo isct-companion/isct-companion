@@ -10,7 +10,7 @@
     z-index: 200;
   }
   &::before {
-    content: "";
+    content: '';
     position: absolute;
     z-index: -1;
     inset: var(--titlebar) 0 0 var(--rail);
@@ -24,8 +24,7 @@
    its `display: none`, which restarts the animation. Without a fill mode no
    transform stays on it. Reduced motion makes it a fade (styles.scss). */
 .workspaceMain[data-page-enters] > * {
-  animation: global(pageIn) var(--motion-duration-slow)
-    var(--motion-easing-emphasized);
+  animation: global(pageIn) var(--motion-duration-slow) var(--motion-easing-emphasized);
 }
 /* Course zoom (features/timetable/course-zoom.ts): the clicked block or row
    and the course page's title share one name while paired, and the group
@@ -44,8 +43,7 @@
   display: none;
 }
 ::view-transition-old(app-page) {
-  animation: var(--motion-duration-fast) var(--motion-easing-standard) both
-    pageOut;
+  animation: var(--motion-duration-fast) var(--motion-easing-standard) both pageOut;
 }
 ::view-transition-new(app-page) {
   animation: var(--motion-duration-slow) var(--motion-easing-emphasized) both

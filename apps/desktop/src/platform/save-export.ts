@@ -1,6 +1,6 @@
-import { desktopBridge } from "@app/api/desktop-bridge";
-import { t } from "@app/i18n";
-import { errorText } from "@app/lib/error-text";
+import { desktopBridge } from '@app/api/desktop-bridge'
+import { t } from '@app/i18n'
+import { errorText } from '@app/lib/error-text'
 
 /**
  * Saves an export through the system Save dialog (the webview cancels
@@ -9,16 +9,16 @@ import { errorText } from "@app/lib/error-text";
 export async function saveExportFile(
   name: string,
   contents: () => string | Promise<string>,
-  notify: (message: string) => void,
+  notify: (message: string) => void
 ) {
   try {
     if (await desktopBridge.saveFile(name, await contents()))
-      notify(t("app.savedName", { name }));
+      notify(t('app.savedName', { name }))
   } catch (error) {
     notify(
-      t("settings.main.exportFailedReason", {
+      t('settings.main.exportFailedReason', {
         reason: errorText(error),
-      }),
-    );
+      })
+    )
   }
 }

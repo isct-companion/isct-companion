@@ -1,29 +1,26 @@
-import { ScrollColumn } from "@app/components/ScrollColumn";
-import { TitleRow } from "@app/components/TitleRow";
-import { t } from "@app/i18n";
-import { Box, Group, NavLink, Paper, Space, Stack, Text } from "@mantine/core";
-import { ErrorBanner, useReveal } from "@app/components/ui";
-import { type PersonalEvent, type Workspace } from "@app/lib/model";
-import { formatJst } from "@app/lib/civil-date";
-import { tokyoToday } from "@app/lib/clock";
-import { AnnouncementBanners } from "@app/features/announcements/AnnouncementBanners";
-import type {
-  AgendaDayKind,
-  AnnouncementView,
-} from "@app/generated/persistence";
-import type { ImportantDateView } from "@app/api/core-query";
-import { useTodayAgenda } from "./use-today-agenda";
-import { TodayAgenda } from "./TodayAgenda";
-import { TodayAssignments } from "./TodayAssignments";
-import { TodayNotices } from "./TodayNotices";
-import styles from "./today.module.scss";
+import { Box, Group, NavLink, Paper, Space, Stack, Text } from '@mantine/core'
+import { ScrollColumn } from '@app/components/ScrollColumn'
+import { TitleRow } from '@app/components/TitleRow'
+import { t } from '@app/i18n'
+import { ErrorBanner, useReveal } from '@app/components/ui'
+import { type PersonalEvent, type Workspace } from '@app/lib/model'
+import { formatJst } from '@app/lib/civil-date'
+import { tokyoToday } from '@app/lib/clock'
+import { AnnouncementBanners } from '@app/features/announcements/AnnouncementBanners'
+import type { AgendaDayKind, AnnouncementView } from '@app/generated/persistence'
+import type { ImportantDateView } from '@app/api/core-query'
+import { useTodayAgenda } from './use-today-agenda'
+import { TodayAgenda } from './TodayAgenda'
+import { TodayAssignments } from './TodayAssignments'
+import { TodayNotices } from './TodayNotices'
+import styles from './today.module.scss'
 
 const teachingLabel = {
-  teachingDay: "today.teachingDay",
-  weekend: "today.weekend",
-  examPeriod: "today.examPeriod",
-  noClasses: "today.noClasses",
-} as const satisfies Record<AgendaDayKind, Parameters<typeof t>[0]>;
+  teachingDay: 'today.teachingDay',
+  weekend: 'today.weekend',
+  examPeriod: 'today.examPeriod',
+  noClasses: 'today.noClasses',
+} as const satisfies Record<AgendaDayKind, Parameters<typeof t>[0]>
 
 export function Today({
   data,
@@ -35,38 +32,35 @@ export function Today({
   openAssignments,
   active,
 }: {
-  data: Workspace;
-  announcements?: readonly AnnouncementView[];
-  open: Parameters<typeof TodayAgenda>[0]["open"];
-  openExam?: (key: string, term: string) => void;
+  data: Workspace
+  announcements?: readonly AnnouncementView[]
+  open: Parameters<typeof TodayAgenda>[0]['open']
+  openExam?: (key: string, term: string) => void
   /** Absent when the workspace is read-only. */
-  openEvent?: (event: PersonalEvent) => void;
-  openTask: (assignmentId: string) => void;
+  openEvent?: (event: PersonalEvent) => void
+  openTask: (assignmentId: string) => void
   /** Lecture Desk's full assignment archive. */
-  openAssignments?: () => void;
-  active: boolean;
+  openAssignments?: () => void
+  active: boolean
 }) {
-  const dashboard = useTodayAgenda(null, active);
-  const todayIso = tokyoToday();
-  const agenda =
-    dashboard.value?.today === todayIso ? dashboard.value : undefined;
-  const viewDate = new Date(`${todayIso}T12:00:00+09:00`);
-  const importantDates = (agenda?.importantDates ?? []) as ImportantDateView[];
+  const dashboard = useTodayAgenda(null, active)
+  const todayIso = tokyoToday()
+  const agenda = dashboard.value?.today === todayIso ? dashboard.value : undefined
+  const viewDate = new Date(`${todayIso}T12:00:00+09:00`)
+  const importantDates = (agenda?.importantDates ?? []) as ImportantDateView[]
   // A critical announcement is a full banner on top; the rest are
   // strips over the next class.
-  const urgentNotices = announcements?.filter(
-    (item) => item.severity === "critical",
-  );
-  const notices = announcements?.filter((item) => item.severity !== "critical");
+  const urgentNotices = announcements?.filter((item) => item.severity === 'critical')
+  const notices = announcements?.filter((item) => item.severity !== 'critical')
   // A failed read with nothing cached is not an empty day: say so and offer
   // a retry instead of "nothing today".
-  const failed = !agenda && !dashboard.pending && dashboard.error;
-  const tasks = agenda?.tasks;
-  const tasksLoading = dashboard.pending && !tasks;
-  const tasksReveal = useReveal(tasksLoading);
-  const exam = agenda?.exams.find((item) => item.status !== "cancelled");
+  const failed = !agenda && !dashboard.pending && dashboard.error
+  const tasks = agenda?.tasks
+  const tasksLoading = dashboard.pending && !tasks
+  const tasksReveal = useReveal(tasksLoading)
+  const exam = agenda?.exams.find((item) => item.status !== 'cancelled')
   const stateLabel =
-    agenda?.calendarNotice || (agenda ? t(teachingLabel[agenda.dayKind]) : "");
+    agenda?.calendarNotice || (agenda ? t(teachingLabel[agenda.dayKind]) : '')
 
   return (
     <ScrollColumn
@@ -79,7 +73,7 @@ export function Today({
             })}
             <Text component="span" inherit fw={500} c="muted" ms="space4">
               {formatJst(viewDate, data.settings.locale, {
-                weekday: "long",
+                weekday: 'long',
               })}
             </Text>
           </h1>
@@ -104,13 +98,13 @@ export function Today({
             px="space6"
             py="space5"
             className={styles.importantDates}
-            aria-label={t("today.importantDates")}
+            aria-label={t('today.importantDates')}
           >
             <Group gap="space8">
               {importantDates.map((item) => (
                 <Stack gap={0} key={item.id}>
                   <Text size="sm" fw={600}>
-                    {item.label || t("today.importantDate")}
+                    {item.label || t('today.importantDate')}
                   </Text>
                   {item.startDate !== item.endDate && (
                     <Text size="xs" c="muted">
@@ -124,7 +118,7 @@ export function Today({
         )}
         {failed ? (
           <ErrorBanner onRetry={dashboard.retry} title={failed}>
-            {t("today.scheduleLoadFailed")}
+            {t('today.scheduleLoadFailed')}
           </ErrorBanner>
         ) : (
           <>
@@ -147,15 +141,15 @@ export function Today({
                 w="auto"
                 mx="-space6"
                 label={[
-                  t("today.nextExam"),
+                  t('today.nextExam'),
                   exam.title || exam.code,
                   exam.date === todayIso
-                    ? t("common.today")
+                    ? t('common.today')
                     : formatJst(exam.date, data.settings.locale, {
                         date: true,
-                        weekday: "short",
+                        weekday: 'short',
                       }),
-                ].join(" · ")}
+                ].join(' · ')}
                 onClick={() => openExam?.(exam.key, exam.term)}
               />
             )}
@@ -171,5 +165,5 @@ export function Today({
         )}
       </Box>
     </ScrollColumn>
-  );
+  )
 }

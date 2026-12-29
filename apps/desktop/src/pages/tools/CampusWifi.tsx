@@ -1,35 +1,32 @@
-import { Wifi } from "lucide-react";
-import { useState } from "react";
-import { t, type MessageKey } from "@app/i18n";
-import { desktopBridge } from "@app/api/desktop-bridge";
+import { Wifi } from 'lucide-react'
+import { useState } from 'react'
+import { Button, Progress } from '@mantine/core'
+import { t, type MessageKey } from '@app/i18n'
+import { desktopBridge } from '@app/api/desktop-bridge'
 import {
   CAMPUS_WIFI_STEPS,
   type CampusWifiOutcome,
   type CampusWifiStatus,
   type CampusWifiStep,
-} from "@app/api/desktop-bridge";
-import { Button, Progress } from "@mantine/core";
-import { InfoTip } from "@app/components/ui";
-import { confirmAction } from "@app/components/confirm";
-import { ToolCard } from "./ToolCard";
-import { useToolRun } from "./use-tool-run";
+} from '@app/api/desktop-bridge'
+import { InfoTip } from '@app/components/ui'
+import { confirmAction } from '@app/components/confirm'
+import { ToolCard } from './ToolCard'
+import { useToolRun } from './use-tool-run'
 
-const OUTCOME_TEXT: Record<
-  Exclude<CampusWifiOutcome, "science-tokyo-x">,
-  MessageKey
-> = {
-  "signed-in": "tools.campusWifi.signedInToScienceTokyo",
-  "already-online": "tools.campusWifi.alreadyConnected",
-  "needs-account": "tools.campusWifi.saveTheTokyoTechPortal",
-  rejected: "tools.campusWifi.thePortalRefusedTheTokyo",
-};
+const OUTCOME_TEXT: Record<Exclude<CampusWifiOutcome, 'science-tokyo-x'>, MessageKey> = {
+  'signed-in': 'tools.campusWifi.signedInToScienceTokyo',
+  'already-online': 'tools.campusWifi.alreadyConnected',
+  'needs-account': 'tools.campusWifi.saveTheTokyoTechPortal',
+  rejected: 'tools.campusWifi.thePortalRefusedTheTokyo',
+}
 
 const STEP_TEXT: Record<CampusWifiStep, MessageKey> = {
-  joining: "tools.campusWifi.joiningScienceTokyo",
-  "opening-portal": "tools.campusWifi.openingTheSignInPage",
-  "signing-in": "common.signingIn",
-  verifying: "tools.campusWifi.waitingForTheNetworkTo",
-};
+  joining: 'tools.campusWifi.joiningScienceTokyo',
+  'opening-portal': 'tools.campusWifi.openingTheSignInPage',
+  'signing-in': 'common.signingIn',
+  verifying: 'tools.campusWifi.waitingForTheNetworkTo',
+}
 
 /**
  * ScienceTokyo Wi-Fi: one sign-in per click, nothing in the background. The
@@ -45,52 +42,46 @@ export function CampusWifi() {
     run,
     result,
     checkAgain,
-  } = useToolRun<CampusWifiStatus>(async () =>
-    desktopBridge.campusWifiStatus(),
-  );
-  const [step, setStep] = useState<CampusWifiStep>();
-  const connected = status === "signed-in";
+  } = useToolRun<CampusWifiStatus>(async () => desktopBridge.campusWifiStatus())
+  const [step, setStep] = useState<CampusWifiStep>()
+  const connected = status === 'signed-in'
 
   /** Whether it stopped at ScienceTokyoX, for the person to decide. */
   const connect = async (leaveScienceTokyoX: boolean) => {
-    let onScienceTokyoX = false;
+    let onScienceTokyoX = false
     await run(async () => {
-      const outcome = await desktopBridge.campusWifiConnect(
-        leaveScienceTokyoX,
-        setStep,
-      );
-      onScienceTokyoX = outcome === "science-tokyo-x";
-      if (onScienceTokyoX) setStatus("science-tokyo-x");
-      if (outcome === "signed-in" || outcome === "already-online")
-        setStatus("signed-in");
-      return outcome && outcome !== "science-tokyo-x"
+      const outcome = await desktopBridge.campusWifiConnect(leaveScienceTokyoX, setStep)
+      onScienceTokyoX = outcome === 'science-tokyo-x'
+      if (onScienceTokyoX) setStatus('science-tokyo-x')
+      if (outcome === 'signed-in' || outcome === 'already-online') setStatus('signed-in')
+      return outcome && outcome !== 'science-tokyo-x'
         ? () => t(OUTCOME_TEXT[outcome])
-        : undefined;
-    });
-    setStep(undefined);
-    return onScienceTokyoX;
-  };
+        : undefined
+    })
+    setStep(undefined)
+    return onScienceTokyoX
+  }
 
   // ScienceTokyoX needs no sign-in, so leaving it is the user's call.
   const start = async () => {
-    if (!(await connect(false))) return;
+    if (!(await connect(false))) return
     if (
       await confirmAction(
-        t("tools.campusWifi.onScienceTokyoXSwitch"),
-        t("tools.campusWifi.switch"),
-        { title: t("tools.campusWifi.switchToScienceTokyo"), danger: false },
+        t('tools.campusWifi.onScienceTokyoXSwitch'),
+        t('tools.campusWifi.switch'),
+        { title: t('tools.campusWifi.switchToScienceTokyo'), danger: false }
       )
     )
-      await connect(true);
-  };
+      await connect(true)
+  }
 
   // Stages report when they start; the bar sits midway through the current one.
   const progress = step
     ? ((CAMPUS_WIFI_STEPS.indexOf(step) + 0.5) / CAMPUS_WIFI_STEPS.length) * 100
-    : 0;
+    : 0
   const hint = connecting ? (
     <>
-      {step ? t(STEP_TEXT[step]) : t("tools.campusWifi.connecting")}
+      {step ? t(STEP_TEXT[step]) : t('tools.campusWifi.connecting')}
       <Progress
         mt="space4"
         value={progress}
@@ -102,39 +93,39 @@ export function CampusWifi() {
   ) : (
     (result ??
     (checking
-      ? t("settings.academicCalendar.checking")
+      ? t('settings.academicCalendar.checking')
       : connected
-        ? t("tools.campusWifi.signedInToScienceTokyo")
-        : status === "science-tokyo-x"
-          ? t("tools.campusWifi.scienceTokyoXNoSignIn")
-          : status === "sign-in-required"
-            ? t("tools.campusWifi.signInRequired")
-            : status === "other"
-              ? t("tools.campusWifi.notOnCampusWifi")
+        ? t('tools.campusWifi.signedInToScienceTokyo')
+        : status === 'science-tokyo-x'
+          ? t('tools.campusWifi.scienceTokyoXNoSignIn')
+          : status === 'sign-in-required'
+            ? t('tools.campusWifi.signInRequired')
+            : status === 'other'
+              ? t('tools.campusWifi.notOnCampusWifi')
               : undefined))
-  );
+  )
 
   // Colour follows the state shown, never an outcome line still on screen.
   const tone =
     connecting || checking || result
       ? undefined
       : connected
-        ? "ok"
-        : status === "sign-in-required"
-          ? "warn"
-          : undefined;
+        ? 'ok'
+        : status === 'sign-in-required'
+          ? 'warn'
+          : undefined
   return (
     <ToolCard
       icon={Wifi}
       title="tools.campusWifi.campusWiFi"
       info={
-        <InfoTip label={t("tools.campusWifi.wifiRulesLabel")}>
-          {t("tools.campusWifi.wifiRules")}
+        <InfoTip label={t('tools.campusWifi.wifiRulesLabel')}>
+          {t('tools.campusWifi.wifiRules')}
         </InfoTip>
       }
       status={hint}
       tone={tone}
-      note={t("tools.campusWifi.wifiHint")}
+      note={t('tools.campusWifi.wifiHint')}
       actions={
         <>
           {checkAgain}
@@ -144,15 +135,11 @@ export function CampusWifi() {
               disabled={!status || checking || connecting}
               onClick={() => void start()}
             >
-              {t(
-                connecting
-                  ? "tools.campusWifi.connecting"
-                  : "tools.campusWifi.connect",
-              )}
+              {t(connecting ? 'tools.campusWifi.connecting' : 'tools.campusWifi.connect')}
             </Button>
           )}
         </>
       }
     />
-  );
+  )
 }

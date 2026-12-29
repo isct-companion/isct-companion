@@ -7,7 +7,7 @@
   padding: var(--space-1) 0;
   scroll-margin: 30px;
   &::before {
-    content: "";
+    content: '';
     grid-row: 1 / span 5;
     border-radius: 999px;
     background: var(--accent);
@@ -19,10 +19,10 @@
   &.missed::before {
     background: var(--danger);
   }
-  &:has([data-due="urgent"])::before {
+  &:has([data-due='urgent'])::before {
     background: var(--danger);
   }
-  &:has([data-due="soon"])::before {
+  &:has([data-due='soon'])::before {
     background: var(--warn);
   }
   > * {
@@ -40,9 +40,8 @@
 }
 .lmsAssignmentChevron {
   color: var(--muted);
-  transition: transform var(--motion-duration-base)
-    var(--motion-easing-emphasized);
-  [aria-expanded="true"] > & {
+  transition: transform var(--motion-duration-base) var(--motion-easing-emphasized);
+  [aria-expanded='true'] > & {
     transform: rotate(90deg);
   }
 }
@@ -50,6 +49,5 @@
   margin-top: var(--space-4);
   font-size: calc(var(--type-row-size) * var(--text));
   line-height: 1.75;
-  animation: lmsFadeIn var(--motion-duration-slow)
-    var(--motion-easing-emphasized);
+  animation: lmsFadeIn var(--motion-duration-slow) var(--motion-easing-emphasized);
 }

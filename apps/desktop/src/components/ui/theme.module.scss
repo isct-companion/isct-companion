@@ -10,22 +10,22 @@
   /* A button with no fill gets none for being off; its ink pales instead. */
   .button,
   .actionIcon {
-    &:is([data-variant="subtle"], [data-variant="tool"]):disabled {
+    &:is([data-variant='subtle'], [data-variant='tool']):disabled {
       background: transparent;
     }
   }
-  .button[data-variant="tool"] {
+  .button[data-variant='tool'] {
     font-variant-numeric: tabular-nums;
   }
-  .actionIcon:is([data-variant="tool"], [data-variant="round"]) {
+  .actionIcon:is([data-variant='tool'], [data-variant='round']) {
     &:not(:disabled) {
       color: var(--muted);
     }
     &:hover:not(:disabled) {
       color: var(--ink);
     }
-    &[aria-pressed="true"],
-    &[aria-expanded="true"] {
+    &[aria-pressed='true'],
+    &[aria-expanded='true'] {
       background: var(--accent-soft);
       color: var(--accent);
     }
@@ -37,7 +37,7 @@
   /* Related tools over a pane: one soft rounded pill. Not Mantine's Toolbar:
      its arrow keys reach only its own toggles, and these are actions, fields
      and a list. */
-  .group[data-variant="tools"] {
+  .group[data-variant='tools'] {
     display: inline-flex;
     flex: 0 0 auto;
     flex-wrap: nowrap;
@@ -51,22 +51,22 @@
   }
   /* A pane's own bar: a hairline parts it from what it heads, or from what
      it ends ("foot"), whose actions sit at the far end. */
-  .group:is([data-variant="bar"], [data-variant="foot"]) {
+  .group:is([data-variant='bar'], [data-variant='foot']) {
     flex: none;
     gap: var(--space-4);
     min-height: var(--workspace-bar-height);
     padding: var(--space-3) var(--space-6);
   }
-  .group[data-variant="bar"] {
+  .group[data-variant='bar'] {
     border-bottom: 1px solid var(--line);
   }
-  .group[data-variant="foot"] {
+  .group[data-variant='foot'] {
     justify-content: flex-end;
     border-top: 1px solid var(--line);
   }
   /* A page or pane: it fills what holds it, and gives way so that a part of
      it can scroll. */
-  .stack[data-variant="column"] {
+  .stack[data-variant='column'] {
     flex: 1;
     min-width: 0;
     min-height: 0;
@@ -111,12 +111,7 @@
   }
   .input {
     /* WebKit lays a date field's value at the top of a fixed-height box. */
-    &:is(
-      [type="date"],
-      [type="time"],
-      [type="datetime-local"],
-      [type="month"]
-    ) {
+    &:is([type='date'], [type='time'], [type='datetime-local'], [type='month']) {
       display: flex;
       align-items: center;
     }
@@ -141,10 +136,10 @@
     font-size: inherit;
   }
   .navLinkSection {
-    &[data-position="left"] {
+    &[data-position='left'] {
       margin-inline-end: var(--space-4);
     }
-    &[data-position="right"] {
+    &[data-position='right'] {
       margin-inline-start: var(--space-4);
     }
   }

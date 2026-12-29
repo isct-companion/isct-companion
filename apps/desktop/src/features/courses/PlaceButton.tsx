@@ -1,6 +1,6 @@
-import { ArrowUpRight, type LucideIcon } from "lucide-react";
-import { Button } from "@mantine/core";
-import styles from "./place-button.module.scss";
+import { ArrowUpRight, type LucideIcon } from 'lucide-react'
+import { Button } from '@mantine/core'
+import styles from './place-button.module.scss'
 
 /** One place a course is open at (Lectures, its past exams, LMS …), with the
  * icon that place has elsewhere. An arrow after the name says it leaves this
@@ -14,14 +14,14 @@ export function PlaceButton({
   leaves,
   open,
 }: {
-  icon: LucideIcon;
-  label: string;
-  title?: string;
+  icon: LucideIcon
+  label: string
+  title?: string
   /** Whether what it opens is on screen, for a place beside this row. */
-  pressed?: boolean;
+  pressed?: boolean
   /** It opens on another page instead of beside this row. */
-  leaves?: boolean;
-  open: () => void;
+  leaves?: boolean
+  open: () => void
 }) {
   return (
     <Button
@@ -39,5 +39,5 @@ export function PlaceButton({
         {leaves && <ArrowUpRight size={12} aria-hidden />}
       </span>
     </Button>
-  );
+  )
 }

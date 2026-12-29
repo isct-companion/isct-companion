@@ -1,67 +1,65 @@
-import { useEditSettings, useSettings } from "@app/stores/settings";
-import { notify } from "@app/stores/notifications";
-import { Button, MultiSelect, Select, Switch } from "@mantine/core";
-import { Notice } from "@app/components/ui";
-import { t } from "@app/i18n";
-import { desktopBridge } from "@app/api/desktop-bridge";
-import { resolveCapabilities } from "@app/api/capabilities";
-import type { ReminderLeadOptions } from "@app/generated/persistence";
-import { Row, SettingsGroup, SettingsHeader } from "./parts";
-import styles from "./settings.module.scss";
+import { Button, MultiSelect, Select, Switch } from '@mantine/core'
+import { useEditSettings, useSettings } from '@app/stores/settings'
+import { notify } from '@app/stores/notifications'
+import { Notice } from '@app/components/ui'
+import { t } from '@app/i18n'
+import { desktopBridge } from '@app/api/desktop-bridge'
+import { resolveCapabilities } from '@app/api/capabilities'
+import type { ReminderLeadOptions } from '@app/generated/persistence'
+import { Row, SettingsGroup, SettingsHeader } from './parts'
+import styles from './settings.module.scss'
 
 export function NotificationSettings({
   leadOptions,
   caps,
 }: {
-  leadOptions: ReminderLeadOptions;
-  caps: ReturnType<typeof resolveCapabilities>;
+  leadOptions: ReminderLeadOptions
+  caps: ReturnType<typeof resolveCapabilities>
 }) {
-  const settings = useSettings().notifications;
-  const { edit } = useEditSettings();
-  const assignmentLeads = leadOptions.assignments;
+  const settings = useSettings().notifications
+  const { edit } = useEditSettings()
+  const assignmentLeads = leadOptions.assignments
   const leadLabel = (minutes: number) =>
     minutes % 1440 === 0
       ? minutes === 1440
-        ? t("settings.notification.oneDayBefore")
-        : t("settings.notification.daysBefore", { days: minutes / 1440 })
+        ? t('settings.notification.oneDayBefore')
+        : t('settings.notification.daysBefore', { days: minutes / 1440 })
       : minutes % 60 === 0
         ? minutes === 60
-          ? t("settings.notification.oneHourBefore")
-          : t("settings.notification.hoursBefore", { hours: minutes / 60 })
-        : t("settings.notification.minutesBefore", { minutes });
-  const capability = caps["local-notifications"];
-  const allowed = settings.localPermission === "granted";
-  const canAsk = capability.support === "supported";
+          ? t('settings.notification.oneHourBefore')
+          : t('settings.notification.hoursBefore', { hours: minutes / 60 })
+        : t('settings.notification.minutesBefore', { minutes })
+  const capability = caps['local-notifications']
+  const allowed = settings.localPermission === 'granted'
+  const canAsk = capability.support === 'supported'
 
   // Asking again returns the system's real answer (and prompts only the first
   // time), so the stored permission follows System Settings.
   const requestPermission = async (
-    body = t("settings.notification.notificationsAreOn"),
-    confirmDelivery = false,
+    body = t('settings.notification.notificationsAreOn'),
+    confirmDelivery = false
   ) => {
-    if (!canAsk) return notify.info(t(capability.reason));
+    if (!canAsk) return notify.info(t(capability.reason))
     try {
-      const permission = await desktopBridge.requestNotificationPermission();
+      const permission = await desktopBridge.requestNotificationPermission()
       edit((draft) => {
-        draft.notifications.localPermission = permission;
-      });
-      if (permission === "granted") {
-        await desktopBridge.notify("IsctCompanion", body);
+        draft.notifications.localPermission = permission
+      })
+      if (permission === 'granted') {
+        await desktopBridge.notify('IsctCompanion', body)
         if (confirmDelivery)
-          notify.info(t("settings.notification.theSystemAcceptedTheTest"));
-      } else if (permission === "denied") {
-        await desktopBridge.openNotificationSettings();
-        notify.info(
-          t("settings.notification.allowIsctCompanionNotificationsInSystem"),
-        );
-      } else notify.info(t("settings.notification.notificationsAreOff"));
+          notify.info(t('settings.notification.theSystemAcceptedTheTest'))
+      } else if (permission === 'denied') {
+        await desktopBridge.openNotificationSettings()
+        notify.info(t('settings.notification.allowIsctCompanionNotificationsInSystem'))
+      } else notify.info(t('settings.notification.notificationsAreOff'))
     } catch (error) {
-      notify.error(error);
+      notify.error(error)
     }
-  };
+  }
 
   const set = (change: (notifications: typeof settings) => void) =>
-    edit((draft) => change(draft.notifications));
+    edit((draft) => change(draft.notifications))
 
   return (
     <>
@@ -74,26 +72,23 @@ export function NotificationSettings({
         !allowed && (
           <Notice
             data-setting="permission"
-            tone={settings.localPermission === "denied" ? "danger" : "warn"}
+            tone={settings.localPermission === 'denied' ? 'danger' : 'warn'}
             role="status"
             mb="space6"
             action={
-              <Button
-                size="compact-xs"
-                onClick={() => void requestPermission()}
-              >
+              <Button size="compact-xs" onClick={() => void requestPermission()}>
                 {t(
-                  settings.localPermission === "denied"
-                    ? "settings.notification.openNotificationSettings"
-                    : "settings.notification.allowNotifications",
+                  settings.localPermission === 'denied'
+                    ? 'settings.notification.openNotificationSettings'
+                    : 'settings.notification.allowNotifications'
                 )}
               </Button>
             }
           >
             {t(
-              settings.localPermission === "denied"
-                ? "settings.notification.notificationsAreBlockedInSystem"
-                : "settings.notification.notificationsAreOff",
+              settings.localPermission === 'denied'
+                ? 'settings.notification.notificationsAreBlockedInSystem'
+                : 'settings.notification.notificationsAreOff'
             )}
           </Notice>
         )
@@ -111,18 +106,18 @@ export function NotificationSettings({
           <div
             className={styles.settingsSuboptions}
             role="group"
-            aria-label={t("settings.notification.classReminders")}
+            aria-label={t('settings.notification.classReminders')}
           >
             <Row id="class-lead" title="settings.main.remindMe">
               <Select
                 value={String(settings.classLeadMinutes)}
                 onChange={(value) => {
-                  const minutes = Number(value);
-                  set((n) => (n.classLeadMinutes = minutes));
+                  const minutes = Number(value)
+                  set((n) => (n.classLeadMinutes = minutes))
                 }}
                 data={leadOptions.classes.map((minutes) => ({
                   value: String(minutes),
-                  label: t("settings.notification.minutesBefore", { minutes }),
+                  label: t('settings.notification.minutesBefore', { minutes }),
                 }))}
               />
             </Row>
@@ -131,23 +126,19 @@ export function NotificationSettings({
         <Row id="exams" title="settings.notification.examReminders">
           <Switch
             checked={settings.exams}
-            onChange={({ currentTarget: { checked } }) =>
-              set((n) => (n.exams = checked))
-            }
+            onChange={({ currentTarget: { checked } }) => set((n) => (n.exams = checked))}
           />
         </Row>
         {settings.exams && (
           <div
             className={styles.settingsSuboptions}
             role="group"
-            aria-label={t("settings.notification.examReminders")}
+            aria-label={t('settings.notification.examReminders')}
           >
             <Row id="exam-lead" title="settings.main.remindMe">
               <Select
                 value={String(settings.examLeadMinutes)}
-                onChange={(value) =>
-                  set((n) => (n.examLeadMinutes = Number(value)))
-                }
+                onChange={(value) => set((n) => (n.examLeadMinutes = Number(value)))}
                 data={leadOptions.exams.map((minutes) => ({
                   value: String(minutes),
                   label: leadLabel(minutes),
@@ -168,11 +159,11 @@ export function NotificationSettings({
           <div
             className={styles.settingsSuboptions}
             role="group"
-            aria-label={t("settings.notification.assignmentReminders")}
+            aria-label={t('settings.notification.assignmentReminders')}
           >
             <Row id="assignment-lead" title="settings.main.remindMe" group>
               <MultiSelect
-                aria-label={t("settings.notification.assignmentReminderTimes")}
+                aria-label={t('settings.notification.assignmentReminderTimes')}
                 value={settings.assignmentLeadMinutes.map(String)}
                 data={assignmentLeads.presets.map((minutes) => ({
                   value: String(minutes),
@@ -180,9 +171,9 @@ export function NotificationSettings({
                 }))}
                 maxValues={assignmentLeads.maxSelected}
                 onChange={(values) => {
-                  if (values.length < assignmentLeads.minSelected) return;
-                  const minutes = values.map(Number);
-                  set((n) => (n.assignmentLeadMinutes = minutes));
+                  if (values.length < assignmentLeads.minSelected) return
+                  const minutes = values.map(Number)
+                  set((n) => (n.assignmentLeadMinutes = minutes))
                 }}
               />
             </Row>
@@ -194,16 +185,16 @@ export function NotificationSettings({
               variant="light"
               onClick={() =>
                 void requestPermission(
-                  t("settings.notification.thisIsATestNotification"),
-                  true,
+                  t('settings.notification.thisIsATestNotification'),
+                  true
                 )
               }
             >
-              {t("settings.notification.send")}
+              {t('settings.notification.send')}
             </Button>
           </Row>
         )}
       </SettingsGroup>
     </>
-  );
+  )
 }

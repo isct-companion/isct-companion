@@ -8,24 +8,24 @@ import {
   Stack,
   Text,
   Title,
-} from "@mantine/core";
-import clsx from "clsx";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+} from '@mantine/core'
+import clsx from 'clsx'
+import { ChevronLeft, ChevronRight } from 'lucide-react'
 import {
   createContext,
   useContext,
   useId,
   type ComponentProps,
   type ReactNode,
-} from "react";
-import { createPortal } from "react-dom";
-import { FormActions, InfoTip } from "@app/components/ui";
-import { t, type MessageKey } from "@app/i18n";
-import styles from "./settings.module.scss";
+} from 'react'
+import { createPortal } from 'react-dom'
+import { FormActions, InfoTip } from '@app/components/ui'
+import { t, type MessageKey } from '@app/i18n'
+import styles from './settings.module.scss'
 
 /** Where the page on screen puts its title: its column's row at the top of
  * the window. */
-export const SettingsTitleHost = createContext<HTMLElement | null>(null);
+export const SettingsTitleHost = createContext<HTMLElement | null>(null)
 
 /** The page's title and its own controls, in the window's top row, and one
  * plain-language sentence about what the page is for. */
@@ -36,15 +36,15 @@ export function SettingsHeader({
   actions,
   back,
 }: {
-  title: MessageKey;
-  description?: MessageKey;
+  title: MessageKey
+  description?: MessageKey
   /** Explained behind a "?" beside the title. */
-  help?: MessageKey;
-  actions?: ReactNode;
+  help?: MessageKey
+  actions?: ReactNode
   /** The page this one was opened from. */
-  back?: { title: MessageKey; open: () => void };
+  back?: { title: MessageKey; open: () => void }
 }) {
-  const host = useContext(SettingsTitleHost);
+  const host = useContext(SettingsTitleHost)
   return (
     <>
       {host &&
@@ -65,7 +65,7 @@ export function SettingsHeader({
             <Space flex={1} />
             {actions}
           </>,
-          host,
+          host
         )}
       {description && (
         <Text size="sm" c="muted" mt="space4" mb="space6">
@@ -73,7 +73,7 @@ export function SettingsHeader({
         </Text>
       )}
     </>
-  );
+  )
 }
 
 /** A titled block of rows, like a grouped list in system settings. `id` makes
@@ -84,15 +84,15 @@ export function SettingsGroup({
   description,
   footer,
   children,
-  tone = "muted",
+  tone = 'muted',
 }: {
-  id?: string;
-  title?: MessageKey;
+  id?: string
+  title?: MessageKey
   /** Under the title, before the rows: how to use what follows. */
-  description?: ReactNode;
-  footer?: ReactNode;
-  children: ReactNode;
-  tone?: "muted" | "danger";
+  description?: ReactNode
+  footer?: ReactNode
+  children: ReactNode
+  tone?: 'muted' | 'danger'
 }) {
   return (
     <Box component="section" mb="spaceCard" data-setting={id}>
@@ -113,7 +113,7 @@ export function SettingsGroup({
         </Text>
       )}
     </Box>
-  );
+  )
 }
 
 /**
@@ -129,22 +129,22 @@ export function Row({
   children,
   group,
 }: {
-  id?: string;
+  id?: string
   /** A catalog key; `titleText` instead holds text that is already final
    * (a date, a brand name). */
-  title?: MessageKey;
-  titleText?: string;
-  hint?: ReactNode;
+  title?: MessageKey
+  titleText?: string
+  hint?: ReactNode
   /** The setting's control; without one the row only says something. */
-  children?: ReactNode;
-  group?: boolean;
+  children?: ReactNode
+  group?: boolean
 }) {
-  const labelId = useId();
+  const labelId = useId()
   return (
     <Group
       {...(group
-        ? { component: "div", role: "group", "aria-labelledby": labelId }
-        : { component: "label" })}
+        ? { component: 'div', role: 'group', 'aria-labelledby': labelId }
+        : { component: 'label' })}
       gap="space8"
       wrap="nowrap"
       className={styles.row}
@@ -162,7 +162,7 @@ export function Row({
       </Box>
       {children}
     </Group>
-  );
+  )
 }
 
 /** A row that opens another page: all of it is the button. */
@@ -172,10 +172,10 @@ export function LinkRow({
   hint,
   open,
 }: {
-  id?: string;
-  title: MessageKey;
-  hint?: string;
-  open: () => void;
+  id?: string
+  title: MessageKey
+  hint?: string
+  open: () => void
 }) {
   return (
     <NavLink
@@ -190,7 +190,7 @@ export function LinkRow({
       data-setting={id}
       onClick={open}
     />
-  );
+  )
 }
 
 /** The form that opens under what it edits: its fields, why it could not be
@@ -203,22 +203,16 @@ export function InlineEditor({
   onCancel,
   children,
 }: {
-  saving?: boolean;
-  error?: ReactNode;
+  saving?: boolean
+  error?: ReactNode
   /** Another way out, at the start: delete, or the official value again. */
-  secondary?: ReactNode;
-  onSubmit: ComponentProps<"form">["onSubmit"];
-  onCancel: () => void;
-  children: ReactNode;
+  secondary?: ReactNode
+  onSubmit: ComponentProps<'form'>['onSubmit']
+  onCancel: () => void
+  children: ReactNode
 }) {
   return (
-    <Paper
-      withBorder
-      className={styles.panel}
-      p="space6"
-      mt="space3"
-      mb="space5"
-    >
+    <Paper withBorder className={styles.panel} p="space6" mt="space3" mb="space5">
       {/* What is missing shows in its field, not in the webview's bubble. */}
       <form noValidate onSubmit={onSubmit}>
         <Stack gap="space5">
@@ -232,5 +226,5 @@ export function InlineEditor({
         </Stack>
       </form>
     </Paper>
-  );
+  )
 }

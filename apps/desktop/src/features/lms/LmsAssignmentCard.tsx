@@ -1,26 +1,18 @@
-import { useSettings } from "@app/stores/settings";
-import { DueChip } from "@app/features/assignments/DueChip";
-import {
-  Badge,
-  Box,
-  Button,
-  Group,
-  Text,
-  Title,
-  UnstyledButton,
-} from "@mantine/core";
-import { formatJst } from "@app/lib/civil-date";
-import { type OpenedContent } from "./reading-state";
-import { RichContent, type LinkedFolders } from "./RichContent";
-import type { Assignment } from "@app/lib/model";
-import { t } from "@app/i18n";
-import { assignmentRowStatus } from "@app/lib/academic";
-import { markAssignment } from "@app/features/assignments/marks";
-import { AssignmentWorkspaceFooter } from "./AssignmentWorkspaceCard";
-import { LmsIcon } from "./LmsIcon";
-import { type AssignmentDetail } from "@app/api/core-query";
-import styles from "./lms.module.scss";
-import clsx from "clsx";
+import { Badge, Box, Button, Group, Text, Title, UnstyledButton } from '@mantine/core'
+import clsx from 'clsx'
+import { useSettings } from '@app/stores/settings'
+import { DueChip } from '@app/features/assignments/DueChip'
+import { formatJst } from '@app/lib/civil-date'
+import type { Assignment } from '@app/lib/model'
+import { t } from '@app/i18n'
+import { assignmentRowStatus } from '@app/lib/academic'
+import { markAssignment } from '@app/features/assignments/marks'
+import { type AssignmentDetail } from '@app/api/core-query'
+import { type OpenedContent } from './reading-state'
+import { RichContent, type LinkedFolders } from './RichContent'
+import { AssignmentWorkspaceFooter } from './AssignmentWorkspaceCard'
+import { LmsIcon } from './LmsIcon'
+import styles from './lms.module.scss'
 
 /** Assignment card: state and deadline first, the teacher's text on request. */
 export function LmsAssignmentCard({
@@ -37,57 +29,50 @@ export function LmsAssignmentCard({
   openLink,
   linkedFolders,
 }: {
-  assignment: Assignment;
-  detail?: AssignmentDetail;
-  assignmentState?: AssignmentDetail["state"];
-  availability?: AssignmentDetail["handInAvailability"];
-  deadline?: AssignmentDetail["deadline"];
-  original: boolean;
-  showBody: boolean;
-  query: string;
-  toggleDetails: () => void;
-  open: (content: OpenedContent) => void;
-  openLink: (url: string, title: string, anchor?: Element) => void;
-  linkedFolders: LinkedFolders;
+  assignment: Assignment
+  detail?: AssignmentDetail
+  assignmentState?: AssignmentDetail['state']
+  availability?: AssignmentDetail['handInAvailability']
+  deadline?: AssignmentDetail['deadline']
+  original: boolean
+  showBody: boolean
+  query: string
+  toggleDetails: () => void
+  open: (content: OpenedContent) => void
+  openLink: (url: string, title: string, anchor?: Element) => void
+  linkedFolders: LinkedFolders
 }) {
-  const { locale } = useSettings();
-  const { finished, doneOffered } = assignmentRowStatus(assignmentState);
-  const marked = assignmentState === "done";
-  const due = deadline ? new Date(deadline.at) : undefined;
+  const { locale } = useSettings()
+  const { finished, doneOffered } = assignmentRowStatus(assignmentState)
+  const marked = assignmentState === 'done'
+  const due = deadline ? new Date(deadline.at) : undefined
   const state =
     assignmentState &&
     {
-      open: "open",
-      overdue: "missed",
-      closed: "missed",
-      done: "done",
-      submitted: "done",
-      graded: "graded",
-    }[assignmentState];
+      open: 'open',
+      overdue: 'missed',
+      closed: 'missed',
+      done: 'done',
+      submitted: 'done',
+      graded: 'graded',
+    }[assignmentState]
   const body =
-    (original
-      ? (detail?.originalBodyHtml ?? detail?.bodyHtml)
-      : detail?.bodyHtml) ?? "";
-  const hasBody = Boolean(body || a.details?.trim());
+    (original ? (detail?.originalBodyHtml ?? detail?.bodyHtml) : detail?.bodyHtml) ?? ''
+  const hasBody = Boolean(body || a.details?.trim())
   const submit = (preparedUrl?: string) =>
     open({
       id: `official:${a.id}`,
       title: a.title,
-      kind: "official",
+      kind: 'official',
       url: preparedUrl ?? a.sourceUrl!,
-    });
+    })
   return (
     <article
       className={clsx(styles.lmsAssignmentCard, state && styles[state])}
       data-assignment={a.id}
     >
       {/* The chip goes below the title before it squeezes it to a sliver. */}
-      <Group
-        component="header"
-        gap="space2"
-        justify="space-between"
-        align="flex-start"
-      >
+      <Group component="header" gap="space2" justify="space-between" align="flex-start">
         <Box flex="1 1 220px" miw={0}>
           <Title order={4} size="h3">
             {hasBody && !query.trim() ? (
@@ -115,10 +100,10 @@ export function LmsAssignmentCard({
               c="muted"
               dateTime={deadline?.at}
             >
-              {t("lms.due")}{" "}
+              {t('lms.due')}{' '}
               {formatJst(due, locale, {
                 date: true,
-                weekday: "short",
+                weekday: 'short',
                 time: true,
               })}
             </Text>
@@ -130,25 +115,25 @@ export function LmsAssignmentCard({
           state && (
             <Badge
               color={
-                state === "graded" || state === "done"
-                  ? "ok"
-                  : state === "missed"
-                    ? "danger"
-                    : "muted"
+                state === 'graded' || state === 'done'
+                  ? 'ok'
+                  : state === 'missed'
+                    ? 'danger'
+                    : 'muted'
               }
             >
               {t(
-                state === "graded"
-                  ? "common.graded"
+                state === 'graded'
+                  ? 'common.graded'
                   : marked
-                    ? "common.done"
-                    : state === "done"
-                      ? "common.submitted"
-                      : state === "missed"
-                        ? "lms.notSubmitted"
-                        : "common.noDeadline",
+                    ? 'common.done'
+                    : state === 'done'
+                      ? 'common.submitted'
+                      : state === 'missed'
+                        ? 'lms.notSubmitted'
+                        : 'common.noDeadline'
               )}
-              {state === "graded" && a.grade && ` ${a.grade}`}
+              {state === 'graded' && a.grade && ` ${a.grade}`}
             </Badge>
           )
         )}
@@ -175,18 +160,13 @@ export function LmsAssignmentCard({
         mark={
           // Work handed in on paper never shows as submitted on the LMS.
           doneOffered && (
-            <Button
-              variant="subtle"
-              onClick={() => markAssignment(a, "done", !marked)}
-            >
-              {t(marked ? "common.markNotDone" : "common.markDone")}
+            <Button variant="subtle" onClick={() => markAssignment(a, 'done', !marked)}>
+              {t(marked ? 'common.markNotDone' : 'common.markDone')}
             </Button>
           )
         }
-        submit={
-          a.sourceUrl && availability !== "unavailable" ? submit : undefined
-        }
+        submit={a.sourceUrl && availability !== 'unavailable' ? submit : undefined}
       />
     </article>
-  );
+  )
 }

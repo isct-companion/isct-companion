@@ -1,9 +1,4 @@
-import { tokyoToday } from "@app/lib/clock";
-import { useEntrance } from "@app/hooks/use-entrance";
-import { dayShort } from "@app/features/timetable/timetable";
-import { TitleRow, TitlebarNav } from "@app/components/TitleRow";
-import { BookOpen, ListChecks } from "lucide-react";
-import { DueChip } from "@app/features/assignments/DueChip";
+import { BookOpen, ListChecks } from 'lucide-react'
 import {
   EmptyState,
   Flex,
@@ -11,43 +6,44 @@ import {
   Stack,
   Tooltip,
   UnstyledButton,
-} from "@mantine/core";
-import { SearchInput, Skeleton } from "@app/components/ui";
-import styles from "./lectures.module.scss";
+} from '@mantine/core'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import clsx from 'clsx'
+import { tokyoToday } from '@app/lib/clock'
+import { useEntrance } from '@app/hooks/use-entrance'
+import { dayShort } from '@app/features/timetable/timetable'
+import { TitleRow, TitlebarNav } from '@app/components/TitleRow'
+import { DueChip } from '@app/features/assignments/DueChip'
+import { SearchInput, Skeleton } from '@app/components/ui'
 import {
   ResizableWorkspace,
   WorkspaceSidebarToggle,
   type WorkspaceSplitter,
-} from "@app/components/ResizableWorkspace";
-import { ScrollColumn } from "@app/components/ScrollColumn";
-import { KeptPage } from "@app/components/KeptPage";
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import type { TermId, Workspace } from "@app/lib/model";
-import { addCivilDays as addDays, civilWeekday } from "@app/lib/civil-date";
-import { QuarterSelect } from "@app/features/courses/QuarterSelect";
-import { t } from "@app/i18n";
-import type { CourseEntry } from "@app/features/lms";
-import { useClock } from "@app/hooks/use-clock";
-import { useScheduleQueries, useScheduleQuery } from "@app/api/core-query";
-import { withRecords } from "@app/api/records";
-import { LectureAssignments } from "./LectureAssignments";
-import type { LectureMeeting } from "@app/generated/persistence";
-import { CourseRow } from "@app/features/courses/CourseRow";
-import clsx from "clsx";
+} from '@app/components/ResizableWorkspace'
+import { ScrollColumn } from '@app/components/ScrollColumn'
+import { KeptPage } from '@app/components/KeptPage'
+import type { TermId, Workspace } from '@app/lib/model'
+import { addCivilDays as addDays, civilWeekday } from '@app/lib/civil-date'
+import { QuarterSelect } from '@app/features/courses/QuarterSelect'
+import { t } from '@app/i18n'
+import type { CourseEntry } from '@app/features/lms'
+import { useClock } from '@app/hooks/use-clock'
+import { useScheduleQueries, useScheduleQuery } from '@app/api/core-query'
+import { withRecords } from '@app/api/records'
+import type { LectureMeeting } from '@app/generated/persistence'
+import { CourseRow } from '@app/features/courses/CourseRow'
+import styles from './lectures.module.scss'
+import { LectureAssignments } from './LectureAssignments'
 
-function meetingLabel(
-  meeting: LectureMeeting,
-  today: string,
-  tomorrow: string,
-) {
-  if (meeting.inClass) return t("common.now");
+function meetingLabel(meeting: LectureMeeting, today: string, tomorrow: string) {
+  if (meeting.inClass) return t('common.now')
   const day =
     meeting.date === today
-      ? "common.today"
+      ? 'common.today'
       : meeting.date === tomorrow
-        ? "common.tomorrow"
-        : dayShort[civilWeekday(meeting.date) - 1];
-  return `${t(day)} ${meeting.startTime.replace(/^0/, "")}`;
+        ? 'common.tomorrow'
+        : dayShort[civilWeekday(meeting.date) - 1]
+  return `${t(day)} ${meeting.startTime.replace(/^0/, '')}`
 }
 
 function LectureDeskBody({
@@ -60,147 +56,135 @@ function LectureDeskBody({
   assignmentsRequest,
   railHovered = false,
 }: {
-  railHovered?: boolean;
-  data: Workspace;
-  term: TermId;
-  entry: CourseEntry | null;
-  select: (
-    courseId: string,
-    assignmentId?: string,
-    term?: TermId | null,
-  ) => void;
-  active: boolean;
+  railHovered?: boolean
+  data: Workspace
+  term: TermId
+  entry: CourseEntry | null
+  select: (courseId: string, assignmentId?: string, term?: TermId | null) => void
+  active: boolean
   renderWorkspace: (
     entry: CourseEntry,
     active: boolean,
-    sidebarToggle?: ReactNode,
-  ) => ReactNode;
+    sidebarToggle?: ReactNode
+  ) => ReactNode
   /** Brings a hidden assignment back to Today and this list. */
   /** Changes when Today asks for the full assignment archive. */
-  assignmentsRequest?: number;
+  assignmentsRequest?: number
 }) {
-  const splitter = useRef<WorkspaceSplitter>(null);
-  const [collapsed, setCollapsed] = useState(false);
-  const [floating, setFloating] = useState(false);
-  const [listHovered, setListHovered] = useState(false);
-  const [listFocused, setListFocused] = useState(false);
+  const splitter = useRef<WorkspaceSplitter>(null)
+  const [collapsed, setCollapsed] = useState(false)
+  const [floating, setFloating] = useState(false)
+  const [listHovered, setListHovered] = useState(false)
+  const [listFocused, setListFocused] = useState(false)
   useEffect(() => {
     if (!active || !collapsed) {
-      setFloating(false);
-      return;
+      setFloating(false)
+      return
     }
     if (railHovered || listHovered || listFocused) {
-      setFloating(true);
-      return;
+      setFloating(true)
+      return
     }
     // Bridge the gap between the rail and the floating list.
-    const timer = window.setTimeout(() => setFloating(false), 200);
-    return () => window.clearTimeout(timer);
-  }, [active, collapsed, railHovered, listHovered, listFocused]);
+    const timer = window.setTimeout(() => setFloating(false), 200)
+    return () => window.clearTimeout(timer)
+  }, [active, collapsed, railHovered, listHovered, listFocused])
   const choose = (courseId: string, assignmentId?: string) => {
-    setFloating(false);
-    setQuery("");
-    chosenHere.current = true;
-    select(courseId, assignmentId, allAssignments ? null : shownTerm);
-  };
+    setFloating(false)
+    setQuery('')
+    chosenHere.current = true
+    select(courseId, assignmentId, allAssignments ? null : shownTerm)
+  }
 
   // The quarter shown here is browsed on its own; it starts at the current one.
-  const [shownTerm, setShownTerm] = useState(term);
-  const lastTerm = useRef(term);
+  const [shownTerm, setShownTerm] = useState(term)
+  const lastTerm = useRef(term)
   useEffect(() => {
     if (lastTerm.current !== term) {
-      lastTerm.current = term;
-      setShownTerm(term);
+      lastTerm.current = term
+      setShownTerm(term)
     }
-  }, [term]);
-  const [query, setQuery] = useState("");
+  }, [term])
+  const [query, setQuery] = useState('')
   // The list shows the quarter's lectures, or all of its assignments.
-  const [mode, setMode] = useState<"lectures" | "assignments">("lectures");
-  const [allQuarters, setAllQuarters] = useState(false);
-  const allAssignments = mode === "assignments" && allQuarters;
+  const [mode, setMode] = useState<'lectures' | 'assignments'>('lectures')
+  const [allQuarters, setAllQuarters] = useState(false)
+  const allAssignments = mode === 'assignments' && allQuarters
   // Only a new request switches; a quarter change keeps the chosen mode.
   useEntrance(assignmentsRequest || undefined, () => {
-    setMode("assignments");
-    setAllQuarters(true);
-    setQuery("");
-    setShownTerm(term);
-  });
+    setMode('assignments')
+    setAllQuarters(true)
+    setQuery('')
+    setShownTerm(term)
+  })
   // A course chosen from this list enters its pane; one opened from another
   // page arrives with that page's transition instead.
-  const chosenHere = useRef(false);
+  const chosenHere = useRef(false)
   const takeChoice = () => {
-    const here = chosenHere.current;
-    chosenHere.current = false;
-    return here;
-  };
-  const [entering, setEntering] = useState<string | null>(null);
+    const here = chosenHere.current
+    chosenHere.current = false
+    return here
+  }
+  const [entering, setEntering] = useState<string | null>(null)
   const endEntrance = (event: React.AnimationEvent) => {
-    if (event.target === event.currentTarget) setEntering(null);
-  };
+    if (event.target === event.currentTarget) setEntering(null)
+  }
   // Only a new navigation selects its quarter, and its mode unless it was
   // chosen here: the work due on a lecture opens without leaving the list.
   useEntrance(entry?.request, () => {
-    if (!entry) return;
-    if (takeChoice()) setEntering(entry.courseId);
-    else setMode(entry.assignmentId ? "assignments" : "lectures");
-    setAllQuarters(entry.term === null);
-    setQuery("");
-    const course = data.courses.find((course) => course.id === entry.courseId);
-    const target = entry.term ?? course?.termId;
-    if (entry.term !== null && target) setShownTerm(target as TermId);
-  });
-  const nowIso = useClock(active);
-  const today = tokyoToday(nowIso);
-  const tomorrow = addDays(today, 1);
+    if (!entry) return
+    if (takeChoice()) setEntering(entry.courseId)
+    else setMode(entry.assignmentId ? 'assignments' : 'lectures')
+    setAllQuarters(entry.term === null)
+    setQuery('')
+    const course = data.courses.find((course) => course.id === entry.courseId)
+    const target = entry.term ?? course?.termId
+    if (entry.term !== null && target) setShownTerm(target as TermId)
+  })
+  const nowIso = useClock(active)
+  const today = tokyoToday(nowIso)
+  const tomorrow = addDays(today, 1)
   const snapshotQuery = useScheduleQueries([
-    { kind: "lectureList", term: shownTerm, now: nowIso },
-    { kind: "taskView", now: nowIso },
-  ]);
-  const snapshot = snapshotQuery.value;
+    { kind: 'lectureList', term: shownTerm, now: nowIso },
+    { kind: 'taskView', now: nowIso },
+  ])
+  const snapshot = snapshotQuery.value
   // Nothing read yet: the list draws placeholders, not "no lectures".
-  const listLoading = snapshotQuery.pending && !snapshot;
-  const schedule = snapshot?.[0];
+  const listLoading = snapshotQuery.pending && !snapshot
+  const schedule = snapshot?.[0]
   const search = useScheduleQuery(
-    { kind: "lectureSearch", term: allAssignments ? null : shownTerm, query },
-    Boolean(query.trim()),
-  ).value;
-  const taskView = snapshot?.[1];
-  const terms = schedule?.allTerms.length ? schedule.allTerms : [term];
-  const courses = schedule?.courses ?? [];
+    { kind: 'lectureSearch', term: allAssignments ? null : shownTerm, query },
+    Boolean(query.trim())
+  ).value
+  const taskView = snapshot?.[1]
+  const terms = schedule?.allTerms.length ? schedule.allTerms : [term]
+  const courses = schedule?.courses ?? []
 
   // Whether the assignment list has anything to pick, in this quarter or,
   // across quarters, in the whole record.
-  const assignmentGroups = allAssignments
-    ? taskView?.record
-    : taskView?.byTerm[shownTerm];
+  const assignmentGroups = allAssignments ? taskView?.record : taskView?.byTerm[shownTerm]
   const hasAssignments = Boolean(
     assignmentGroups &&
     Object.entries(assignmentGroups).some(
-      ([group, ids]) => group !== "hiddenIds" && ids.length > 0,
-    ),
-  );
-  const needle = query.trim().toLowerCase();
+      ([group, ids]) => group !== 'hiddenIds' && ids.length > 0
+    )
+  )
+  const needle = query.trim().toLowerCase()
   const shown = needle
     ? courses.filter((course) => search?.courseIds.includes(course.id))
-    : courses;
+    : courses
 
   // The two most recent lectures stay mounted so switching back is instant.
-  const [recent, setRecent] = useState<CourseEntry[]>([]);
+  const [recent, setRecent] = useState<CourseEntry[]>([])
   useEffect(() => {
     if (entry)
       setRecent((previous) =>
-        [
-          ...previous.filter((item) => item.courseId !== entry.courseId),
-          entry,
-        ].slice(-2),
-      );
-  }, [entry]);
+        [...previous.filter((item) => item.courseId !== entry.courseId), entry].slice(-2)
+      )
+  }, [entry])
   const retained = entry
-    ? [
-        ...recent.filter((item) => item.courseId !== entry.courseId),
-        entry,
-      ].slice(-2)
-    : recent;
+    ? [...recent.filter((item) => item.courseId !== entry.courseId), entry].slice(-2)
+    : recent
 
   const sidebarToggle = (
     <WorkspaceSidebarToggle
@@ -208,17 +192,15 @@ function LectureDeskBody({
       collapsed={collapsed}
       controls="lecture-sidebar"
       onToggle={() => {
-        setFloating(false);
-        setListFocused(false);
-        setListHovered(false);
+        setFloating(false)
+        setListFocused(false)
+        setListHovered(false)
       }}
     />
-  );
+  )
   // With the list folded away the content column is first after the rail,
   // so its title row starts with Back, Forward and the sidebar button.
-  const contentStart = collapsed ? (
-    <TitlebarNav sidebar={sidebarToggle} />
-  ) : undefined;
+  const contentStart = collapsed ? <TitlebarNav sidebar={sidebarToggle} /> : undefined
 
   return (
     <Flex
@@ -230,9 +212,9 @@ function LectureDeskBody({
       data-sidebar-collapsed={collapsed}
       data-sidebar-floating={collapsed && floating}
       onKeyDown={(event) => {
-        if (event.key === "Escape" && floating) {
-          setFloating(false);
-          setListFocused(false);
+        if (event.key === 'Escape' && floating) {
+          setFloating(false)
+          setListFocused(false)
         }
       }}
     >
@@ -251,32 +233,31 @@ function LectureDeskBody({
           component="nav"
           id="lecture-sidebar"
           className={styles.lectureList}
-          aria-label={t("common.lectures")}
+          aria-label={t('common.lectures')}
           inert={collapsed && !floating}
           onPointerEnter={() => setListHovered(true)}
           onPointerLeave={() => setListHovered(false)}
           onFocusCapture={() => setListFocused(true)}
           onBlurCapture={(event) => {
-            if (!event.currentTarget.contains(event.relatedTarget))
-              setListFocused(false);
+            if (!event.currentTarget.contains(event.relatedTarget)) setListFocused(false)
           }}
           head={
             <>
               {/* Folded, the content's title row carries these buttons. */}
               {!collapsed && (
                 <TitleRow nav sidebar={sidebarToggle}>
-                  <h1>{t("common.lectures")}</h1>
+                  <h1>{t('common.lectures')}</h1>
                 </TitleRow>
               )}
               <Stack gap={0} px="space3">
                 <QuarterSelect
-                  value={allAssignments ? "all" : shownTerm}
+                  value={allAssignments ? 'all' : shownTerm}
                   terms={terms}
-                  all={mode === "assignments"}
+                  all={mode === 'assignments'}
                   onChange={(value) => {
-                    setQuery("");
-                    setAllQuarters(value === "all");
-                    if (value !== "all") setShownTerm(value as TermId);
+                    setQuery('')
+                    setAllQuarters(value === 'all')
+                    if (value !== 'all') setShownTerm(value as TermId)
                   }}
                 />
                 <SegmentedControl
@@ -284,21 +265,21 @@ function LectureDeskBody({
                   fullWidth
                   size="xs"
                   my="space3"
-                  aria-label={t("lectures.show")}
+                  aria-label={t('lectures.show')}
                   value={mode}
                   onChange={(item) => {
-                    setMode(item as typeof mode);
-                    setQuery("");
+                    setMode(item as typeof mode)
+                    setQuery('')
                   }}
                   data={[
-                    { value: "lectures", label: t("common.lectures") },
-                    { value: "assignments", label: t("common.assignments") },
+                    { value: 'lectures', label: t('common.lectures') },
+                    { value: 'assignments', label: t('common.assignments') },
                   ]}
                 />
                 <SearchInput
                   mb="space4"
-                  aria-label={t("common.filter")}
-                  placeholder={t("lectures.filter")}
+                  aria-label={t('common.filter')}
+                  placeholder={t('lectures.filter')}
                   value={query}
                   onChange={setQuery}
                 />
@@ -307,7 +288,7 @@ function LectureDeskBody({
           }
         >
           <Stack gap="space1" px="space3" pb="space5">
-            {mode === "assignments" && (
+            {mode === 'assignments' && (
               <LectureAssignments
                 data={data}
                 taskView={taskView}
@@ -318,13 +299,13 @@ function LectureDeskBody({
                 choose={choose}
               />
             )}
-            {mode === "lectures" && listLoading && <Skeleton count={5} />}
-            {mode === "lectures" &&
+            {mode === 'lectures' && listLoading && <Skeleton count={5} />}
+            {mode === 'lectures' &&
               !listLoading &&
               shown.map((lecture) => {
-                const meeting = schedule?.nextByCourse[lecture.id];
-                const workId = taskView?.nearestByCourse[lecture.id];
-                const due = workId ? taskView?.deadlines[workId] : undefined;
+                const meeting = schedule?.nextByCourse[lecture.id]
+                const workId = taskView?.nearestByCourse[lecture.id]
+                const due = workId ? taskView?.deadlines[workId] : undefined
                 return (
                   <CourseRow
                     key={lecture.id}
@@ -336,7 +317,7 @@ function LectureDeskBody({
                       meeting?.room,
                     ]
                       .filter(Boolean)
-                      .join(" · ")}
+                      .join(' · ')}
                     color={lecture.color}
                     now={meeting?.inClass}
                     selected={entry?.courseId === lecture.id}
@@ -345,8 +326,8 @@ function LectureDeskBody({
                       workId && (
                         <Tooltip
                           label={
-                            data.assignments.find((item) => item.id === workId)
-                              ?.title ?? t("common.assignments")
+                            data.assignments.find((item) => item.id === workId)?.title ??
+                            t('common.assignments')
                           }
                         >
                           <UnstyledButton
@@ -361,16 +342,16 @@ function LectureDeskBody({
                     }
                     onOpen={() => choose(lecture.id)}
                   />
-                );
+                )
               })}
-            {mode === "lectures" && !listLoading && !shown.length && (
+            {mode === 'lectures' && !listLoading && !shown.length && (
               <EmptyState
                 size="sm"
                 icon={<BookOpen />}
                 description={t(
                   courses.length
-                    ? "lectures.noMatchingLectures"
-                    : "lectures.noLecturesOnThisQuarters",
+                    ? 'lectures.noMatchingLectures'
+                    : 'lectures.noLecturesOnThisQuarters'
                 )}
               />
             )}
@@ -379,23 +360,20 @@ function LectureDeskBody({
         <Stack variant="column" gap={0} className={styles.lectureContent}>
           {!entry && <TitleRow>{contentStart}</TitleRow>}
           {/* The list says when there is nothing to choose. */}
-          {!entry && mode === "lectures" && shown.length > 0 && (
-            <EmptyState
-              icon={<BookOpen />}
-              description={t("common.chooseACourse")}
-            />
+          {!entry && mode === 'lectures' && shown.length > 0 && (
+            <EmptyState icon={<BookOpen />} description={t('common.chooseACourse')} />
           )}
-          {!entry && mode === "assignments" && hasAssignments && (
+          {!entry && mode === 'assignments' && hasAssignments && (
             <EmptyState
               icon={<ListChecks />}
-              description={t("lectures.chooseAnAssignment")}
+              description={t('lectures.chooseAnAssignment')}
             />
           )}
           {retained.map((item) => (
             <div
               className={clsx(
                 styles.lectureSlot,
-                entering === item.courseId && styles.entering,
+                entering === item.courseId && styles.entering
               )}
               key={item.courseId}
               hidden={entry?.courseId !== item.courseId}
@@ -407,7 +385,7 @@ function LectureDeskBody({
                 {renderWorkspace(
                   item,
                   active && entry?.courseId === item.courseId,
-                  entry?.courseId === item.courseId ? contentStart : undefined,
+                  entry?.courseId === item.courseId ? contentStart : undefined
                 )}
               </KeptPage>
             </div>
@@ -415,19 +393,19 @@ function LectureDeskBody({
         </Stack>
       </ResizableWorkspace>
     </Flex>
-  );
+  )
 }
 
 /** LectureDesk with the records it shows (`api/records`). */
 export const LectureDesk = withRecords(
   [
-    "assignments",
-    "courses",
-    "materials",
-    "memberships",
-    "planItems",
-    "academicProfile",
-    "lmsCourses",
+    'assignments',
+    'courses',
+    'materials',
+    'memberships',
+    'planItems',
+    'academicProfile',
+    'lmsCourses',
   ],
-  LectureDeskBody,
-);
+  LectureDeskBody
+)

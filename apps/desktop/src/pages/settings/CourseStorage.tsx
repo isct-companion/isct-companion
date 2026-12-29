@@ -1,35 +1,31 @@
-import { errorText } from "@app/lib/error-text";
-import { useEffect, useState } from "react";
-import { t } from "@app/i18n";
-import { Button, Group, Text } from "@mantine/core";
-import { Row } from "./parts";
-import {
-  chooseStorage,
-  storageInfo,
-  type StorageInfo,
-} from "@app/api/course-storage";
+import { useEffect, useState } from 'react'
+import { Button, Group, Text } from '@mantine/core'
+import { errorText } from '@app/lib/error-text'
+import { t } from '@app/i18n'
+import { chooseStorage, storageInfo, type StorageInfo } from '@app/api/course-storage'
+import { Row } from './parts'
 
 export function CourseStorage() {
-  const [info, setInfo] = useState<StorageInfo>();
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [info, setInfo] = useState<StorageInfo>()
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
   useEffect(() => {
     void storageInfo()
       .then(setInfo)
-      .catch((e) => setError(errorText(e)));
-  }, []);
+      .catch((e) => setError(errorText(e)))
+  }, [])
   const choose = async (reset: boolean) => {
-    setBusy(true);
-    setError("");
+    setBusy(true)
+    setError('')
     try {
-      setInfo(await chooseStorage(reset));
-      dispatchEvent(new Event("course-storage-changed"));
+      setInfo(await chooseStorage(reset))
+      dispatchEvent(new Event('course-storage-changed'))
     } catch (error) {
-      setError(errorText(error));
+      setError(errorText(error))
     } finally {
-      setBusy(false);
+      setBusy(false)
     }
-  };
+  }
   return (
     <Row
       id="folder"
@@ -42,7 +38,7 @@ export function CourseStorage() {
               {info.root}
             </Text>
           )}
-          {t("settings.courseStorage.changingItOnlyAffectsNew")}
+          {t('settings.courseStorage.changingItOnlyAffectsNew')}
           {error && (
             <Text inherit c="danger" role="alert">
               {error}
@@ -53,24 +49,16 @@ export function CourseStorage() {
     >
       <Group gap="space4" justify="flex-end">
         {info?.canChoose && (
-          <Button
-            variant="light"
-            disabled={busy}
-            onClick={() => void choose(false)}
-          >
-            {t("settings.courseStorage.chooseFolder")}
+          <Button variant="light" disabled={busy} onClick={() => void choose(false)}>
+            {t('settings.courseStorage.chooseFolder')}
           </Button>
         )}
         {info?.custom && (
-          <Button
-            variant="subtle"
-            disabled={busy}
-            onClick={() => void choose(true)}
-          >
-            {t("settings.courseStorage.useDocuments")}
+          <Button variant="subtle" disabled={busy} onClick={() => void choose(true)}>
+            {t('settings.courseStorage.useDocuments')}
           </Button>
         )}
       </Group>
     </Row>
-  );
+  )
 }

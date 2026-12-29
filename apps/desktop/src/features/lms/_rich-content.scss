@@ -6,8 +6,7 @@
   height: 100%;
   object-fit: cover;
   background: var(--paper);
-  transition: opacity var(--motion-duration-slow)
-    var(--motion-easing-emphasized);
+  transition: opacity var(--motion-duration-slow) var(--motion-easing-emphasized);
   &[data-loading] {
     opacity: 0;
   }

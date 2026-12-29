@@ -1,13 +1,8 @@
-import type { MessageKey } from "@app/i18n";
-import type {
-  CoreWorkspaceCommit,
-  WorkspaceIntent,
-} from "@app/lib/workspace-intents";
-import type { FinderRequest } from "./finder-contract";
-import type { Localized } from "@app/lib/model";
-import { Channel, Resource } from "@tauri-apps/api/core";
-import { invoke } from "./native-error";
-import { listen as tauriListen } from "@tauri-apps/api/event";
+import { Channel, Resource } from '@tauri-apps/api/core'
+import { listen as tauriListen } from '@tauri-apps/api/event'
+import type { MessageKey } from '@app/i18n'
+import type { CoreWorkspaceCommit, WorkspaceIntent } from '@app/lib/workspace-intents'
+import type { Localized } from '@app/lib/model'
 import type {
   AppLastInstall,
   CoreFailure,
@@ -19,9 +14,10 @@ import type {
   SyncSnapshot,
   WorkspaceChange,
   WorkspaceChangeSource,
-} from "@app/generated/persistence";
-import { isSyncSnapshot } from "./sync";
-
+} from '@app/generated/persistence'
+import type { FinderRequest } from './finder-contract'
+import { invoke } from './native-error'
+import { isSyncSnapshot } from './sync'
 import {
   createBridgeCommands,
   quietly,
@@ -29,34 +25,21 @@ import {
   subscribe,
   type InvokeNative,
   type ListenNative,
-} from "./desktop-bridge/helpers";
+} from './desktop-bridge/helpers'
 import {
   campusToolsCommands,
   type CampusToolsBridge,
   type DesktopTool,
-} from "./desktop-bridge/campus-tools";
-import {
-  cloudSyncCommands,
-  type CloudSyncBridge,
-} from "./desktop-bridge/cloud-sync";
-import {
-  pastExamsCommands,
-  type PastExamsBridge,
-} from "./desktop-bridge/past-exams";
+} from './desktop-bridge/campus-tools'
+import { cloudSyncCommands, type CloudSyncBridge } from './desktop-bridge/cloud-sync'
+import { pastExamsCommands, type PastExamsBridge } from './desktop-bridge/past-exams'
 import {
   schoolSessionCommands,
   type SchoolSessionBridge,
-} from "./desktop-bridge/school-session";
-import {
-  schoolWebCommands,
-  type SchoolWebBridge,
-} from "./desktop-bridge/school-web";
+} from './desktop-bridge/school-session'
+import { schoolWebCommands, type SchoolWebBridge } from './desktop-bridge/school-web'
 
-export type {
-  InvokeNative,
-  ListenNative,
-  SavedDownload,
-} from "./desktop-bridge/helpers";
+export type { InvokeNative, ListenNative, SavedDownload } from './desktop-bridge/helpers'
 export {
   CAMPUS_WIFI_STEPS,
   type CampusPrinterStatus,
@@ -66,156 +49,152 @@ export {
   type DesktopTool,
   type VpnNotice,
   type VpnStatus,
-} from "./desktop-bridge/campus-tools";
+} from './desktop-bridge/campus-tools'
 export type {
   DownloadEvent,
   SchoolWebBounds,
   SchoolWebNotice,
-} from "./desktop-bridge/school-web";
+} from './desktop-bridge/school-web'
 
-export type DesktopRuntime = "tauri";
+export type DesktopRuntime = 'tauri'
 /** Rust's `std::env::consts::OS` for this build, injected at startup. */
-export type NativeOs = "macos" | "windows";
+export type NativeOs = 'macos' | 'windows'
 export type WorkspaceChangedEvent = {
-  source: WorkspaceChangeSource;
+  source: WorkspaceChangeSource
   /** What changed; answers that read one of these are fetched again. */
-  changes: WorkspaceChange[];
+  changes: WorkspaceChange[]
   /** Core's commit sequence once these commits landed; a query answer
    * with an older `seq` is stale. */
-  seq: number;
-};
+  seq: number
+}
 export const nativeOs = (): NativeOs | undefined =>
-  typeof window === "undefined"
-    ? undefined
-    : window.__ISCT_COMPANION_NATIVE_OS__;
+  typeof window === 'undefined' ? undefined : window.__ISCT_COMPANION_NATIVE_OS__
 /** The desktop tools this binary was built with (`src-tauri/build.rs`). */
 export const nativeTools = (): readonly DesktopTool[] =>
-  (typeof window === "undefined"
-    ? undefined
-    : window.__ISCT_COMPANION_TOOLS__) ?? [];
+  (typeof window === 'undefined' ? undefined : window.__ISCT_COMPANION_TOOLS__) ?? []
 /** The system material behind the window (Windows 11 Mica), when there is one. */
-export const windowMaterial = (): "mica" | undefined =>
-  typeof window === "undefined"
+export const windowMaterial = (): 'mica' | undefined =>
+  typeof window === 'undefined'
     ? undefined
-    : window.__ISCT_COMPANION_WINDOW_MATERIAL__ || undefined;
+    : window.__ISCT_COMPANION_WINDOW_MATERIAL__ || undefined
 export type LmsSection = {
-  id: number;
-  number: number;
-  title: string;
-  visible: boolean;
-  bodyHtml?: string;
-};
+  id: number
+  number: number
+  title: string
+  visible: boolean
+  bodyHtml?: string
+}
 
 /** An LMS course row as imported (`lms_courses`). */
 export type LmsCourseRecord = {
-  id: string;
-  lmsId: number;
-  offeringId?: string | null;
-  shortname: string;
-  title: Localized;
-  year?: number | null;
-  quarters: string[];
-  url: string;
-  hidden?: boolean;
-  sections?: LmsSection[];
+  id: string
+  lmsId: number
+  offeringId?: string | null
+  shortname: string
+  title: Localized
+  year?: number | null
+  quarters: string[]
+  url: string
+  hidden?: boolean
+  sections?: LmsSection[]
   /** Weekly meetings per term, read from the LMS dashboard timetable grid. */
-  timetables?: Record<string, { day: number; periods: [number, number] }[]>;
-};
+  timetables?: Record<string, { day: number; periods: [number, number] }[]>
+}
 /** Freshness of one synced key (`dataset_state`). Times are ISO strings. */
 export type KeyFreshness = {
   /** Last complete read; null before the first one or after gc. */
-  fetchedAt: string | null;
-  outcome: "complete" | "unavailable" | null;
-  message: string | null;
+  fetchedAt: string | null
+  outcome: 'complete' | 'unavailable' | null
+  message: string | null
   /** Consecutive failed reads since the last complete one. */
-  failures: number;
+  failures: number
   /** No automatic read before this time. */
-  nextEligible: string | null;
+  nextEligible: string | null
   /** Short error code of the last failed read. */
-  lastError: string | null;
-};
+  lastError: string | null
+}
 /** School-owned rows the workspace does not carry. */
 export type SchoolRecords = {
   /** Freshness per `dataset/key`, e.g. `kyomu.page/gpa`. */
-  freshness: Record<string, KeyFreshness>;
+  freshness: Record<string, KeyFreshness>
   /** Latest complete read of each 教務Web page, keyed `kyomu:<kind>`. */
-  pageAvailability: Record<string, SchoolPageAvailability>;
-  lmsCourses: LmsCourseRecord[];
+  pageAvailability: Record<string, SchoolPageAvailability>
+  lmsCourses: LmsCourseRecord[]
   registrations: {
-    id: string;
-    offeringId: string;
-    code: string;
-    title: string;
-    courseState?: string;
-    declaredOnly?: boolean;
+    id: string
+    offeringId: string
+    code: string
+    title: string
+    courseState?: string
+    declaredOnly?: boolean
     /** Rows from 科目から (`kind: "declared"`). */
-    kind?: string;
-    quarters?: number[];
-    effectiveCredits?: number;
-  }[];
+    kind?: string
+    quarters?: number[]
+    effectiveCredits?: number
+  }[]
   registrationStates: {
-    id: string;
-    state: string;
-    raw: string;
-    savedAt?: string | null;
-  }[];
-  grades: Record<string, unknown>[];
-  gpaByTerm: { id: string; cells: string[] }[];
+    id: string
+    state: string
+    raw: string
+    savedAt?: string | null
+  }[]
+  grades: Record<string, unknown>[]
+  gpaByTerm: { id: string; cells: string[] }[]
   requirements: {
-    id: string;
-    table: number;
-    category: string;
-    label: string;
-    value: string;
-  }[];
-};
+    id: string
+    table: number
+    category: string
+    label: string
+    value: string
+  }[]
+}
 export type NativeCapabilitySnapshot = {
-  schoolImport: boolean;
-  schoolWeb: boolean;
-  notifications: boolean;
-  notificationUnavailableReason?: MessageKey | null;
-  cloudSync: boolean;
-};
+  schoolImport: boolean
+  schoolWeb: boolean
+  notifications: boolean
+  notificationUnavailableReason?: MessageKey | null
+  cloudSync: boolean
+}
 /** The local MCP server: no listener or token while agent access is off. */
 export type AgentConnection =
-  | { state: "off" }
-  | { state: "listening"; url: string; token: string }
-  | { state: "failed"; failure: CoreFailure };
+  | { state: 'off' }
+  | { state: 'listening'; url: string; token: string }
+  | { state: 'failed'; failure: CoreFailure }
 /** An AI assistant this build can set up itself (`agent_clients`). */
-export type AgentClient = "claude-code" | "codex" | "claude-desktop" | "cursor";
+export type AgentClient = 'claude-code' | 'codex' | 'claude-desktop' | 'cursor'
 /** One found on this computer, and whether it has the MCP server. */
 export type AgentClientStatus = {
-  client: AgentClient;
-  installed: boolean;
-  removable: boolean;
-};
+  client: AgentClient
+  installed: boolean
+  removable: boolean
+}
 
 export interface AppUpdateStatus {
-  phase: "idle" | "current" | "available" | "downloading" | "ready" | "error";
-  version?: string | null;
+  phase: 'idle' | 'current' | 'available' | 'downloading' | 'ready' | 'error'
+  version?: string | null
   /** Why `phase` is `error`. */
-  failure?: CoreFailure | null;
-  releaseUrl: string;
-  signedUpdates: boolean;
-  progress?: { downloaded: number; total?: number | null } | null;
+  failure?: CoreFailure | null
+  releaseUrl: string
+  signedUpdates: boolean
+  progress?: { downloaded: number; total?: number | null } | null
   /** How the install attempted before this launch turned out; Core judges it. */
-  lastInstall?: AppLastInstall | null;
+  lastInstall?: AppLastInstall | null
   /** Whether Core offers this version in the update prompt. */
-  prompt?: boolean;
+  prompt?: boolean
   /** The changes the version's release notes list, for the prompt. */
-  notes?: string[];
+  notes?: string[]
 }
 export type ApplicationLog = {
-  id: number;
-  at: string;
-  level: string;
-  target: string;
-  message: string;
-};
+  id: number
+  at: string
+  level: string
+  target: string
+  message: string
+}
 export type ApplicationLogSnapshot = {
-  entries: ApplicationLog[];
-  dropped: boolean;
-};
+  entries: ApplicationLog[]
+  dropped: boolean
+}
 
 export interface DesktopBridge
   extends
@@ -226,252 +205,240 @@ export interface DesktopBridge
     CloudSyncBridge {
   watchApplicationLogs(
     receive: (page: ApplicationLogSnapshot) => void,
-    failed: () => void,
-  ): () => void;
+    failed: () => void
+  ): () => void
   /** The retained log as plain text for a bug report. */
-  exportApplicationLogs(): Promise<string>;
+  exportApplicationLogs(): Promise<string>
   /** Copies the retained log to the system clipboard from the shell. */
-  copyApplicationLogs(): Promise<boolean>;
-  recordApplicationError(message: string): Promise<void>;
+  copyApplicationLogs(): Promise<boolean>
+  recordApplicationError(message: string): Promise<void>
   /** The person's check; Core checks on its own schedule otherwise. */
-  checkAppUpdate(): Promise<void>;
+  checkAppUpdate(): Promise<void>
   /** The prompt for `version` was closed without a choice. */
-  setAppUpdateAside(version: string): Promise<void>;
+  setAppUpdateAside(version: string): Promise<void>
   /** Fetches and verifies the signed bundle of `version`, the release Core found. */
-  downloadAppUpdate(version: string): Promise<boolean>;
+  downloadAppUpdate(version: string): Promise<boolean>
   /** Every change of phase or download progress. */
-  onAppUpdateStatus(callback: (status: AppUpdateStatus) => void): () => void;
-  installAppUpdate(version?: string): Promise<void>;
+  onAppUpdateStatus(callback: (status: AppUpdateStatus) => void): () => void
+  installAppUpdate(version?: string): Promise<void>
   /** Commits one intent; answers what it changed and its commit sequence. */
-  mutateWorkspace(intent: WorkspaceIntent): Promise<CoreWorkspaceCommit>;
-  finderQuery(request: FinderRequest): Promise<FinderPage>;
+  mutateWorkspace(intent: WorkspaceIntent): Promise<CoreWorkspaceCommit>
+  finderQuery(request: FinderRequest): Promise<FinderPage>
   /** Builds the finder's catalog ahead of the first search. */
-  prepareFinder(): Promise<void>;
+  prepareFinder(): Promise<void>
   /** The structured syllabus behind a syllabus link, or why there is none. */
-  courseSyllabus(url: string): Promise<CourseSyllabus>;
+  courseSyllabus(url: string): Promise<CourseSyllabus>
   scheduleQuery(queries: readonly unknown[]): Promise<{
-    values: { kind: string; value: unknown }[];
+    values: { kind: string; value: unknown }[]
     /** The changes the values read (`WorkspaceQuery::reads`). */
-    reads: WorkspaceChange[];
+    reads: WorkspaceChange[]
     /** Core's commit sequence read before the values' data. */
-    seq: number;
+    seq: number
     /** Core's digest of each value, in order. */
-    hashes: string[];
-  }>;
-  runtime: DesktopRuntime;
+    hashes: string[]
+  }>
+  runtime: DesktopRuntime
   /** The build's operating system; see `nativeOs`. */
-  os?: NativeOs;
-  getRuntimeCapabilities(): Promise<NativeCapabilitySnapshot>;
-  openExternal(url: string): Promise<void>;
+  os?: NativeOs
+  getRuntimeCapabilities(): Promise<NativeCapabilitySnapshot>
+  openExternal(url: string): Promise<void>
   /** Opens the feedback form for `topic` in `language`, the UI language
    * shown. A report of wrong data is the same form (Core's `feedback::Topic`). */
-  openFeedbackForm(topic: "general" | "data", language: string): Promise<void>;
+  openFeedbackForm(topic: 'general' | 'data', language: string): Promise<void>
   /** Opens one of the project's pages; Core keeps their addresses. */
-  openProjectLink(link: ProjectLink): Promise<void>;
+  openProjectLink(link: ProjectLink): Promise<void>
   /** The system this build runs on, as the log and the feedback form name it. */
-  deviceDescription(): Promise<string>;
-  notify(title: string, body: string): Promise<boolean>;
-  requestNotificationPermission(): Promise<NotificationPermission>;
-  getNotificationPermission(): Promise<NotificationPermission>;
-  openNotificationSettings(): Promise<void>;
+  deviceDescription(): Promise<string>
+  notify(title: string, body: string): Promise<boolean>
+  requestNotificationPermission(): Promise<NotificationPermission>
+  getNotificationPermission(): Promise<NotificationPermission>
+  openNotificationSettings(): Promise<void>
   onWorkspaceChanged(
-    callback: (event: WorkspaceChangedEvent) => void,
-  ): Promise<() => void>;
+    callback: (event: WorkspaceChangedEvent) => void
+  ): Promise<() => void>
   /** A year's stored catalog changed; Core sends it at most every 250 ms
    * while a download lands department by department. */
   onCatalogChanged(
-    callback: (event: { year: number; version: number }) => void,
-  ): () => void;
-  syncHint(hint: SyncHint): Promise<void>;
+    callback: (event: { year: number; version: number }) => void
+  ): () => void
+  syncHint(hint: SyncHint): Promise<void>
   /** Core's sync snapshot now. */
-  syncSnapshot(): Promise<SyncSnapshot>;
+  syncSnapshot(): Promise<SyncSnapshot>
   /** The current snapshot, then every `sync-snapshot` event. */
-  onSyncSnapshot(callback: (snapshot: SyncSnapshot) => void): () => void;
+  onSyncSnapshot(callback: (snapshot: SyncSnapshot) => void): () => void
   /** Asks where to save an exported file; false when the person cancels. */
-  saveFile(name: string, contents: string): Promise<boolean>;
+  saveFile(name: string, contents: string): Promise<boolean>
   /** Local MCP server state; reconciles the listener with the setting first. */
-  agentConnection(): Promise<AgentConnection>;
-  agentClients(): Promise<AgentClientStatus[]>;
-  installAgentClient(client: AgentClient): Promise<void>;
-  removeAgentClient(client: AgentClient): Promise<void>;
+  agentConnection(): Promise<AgentConnection>
+  agentClients(): Promise<AgentClientStatus[]>
+  installAgentClient(client: AgentClient): Promise<void>
+  removeAgentClient(client: AgentClient): Promise<void>
 }
 
 export function createTauriDesktopBridge(
   invoke: InvokeNative,
-  listen: ListenNative,
+  listen: ListenNative
 ): DesktopBridge {
-  const commands = createBridgeCommands(invoke);
-  const { invokeCommand, result, booleanCommand } = commands;
+  const commands = createBridgeCommands(invoke)
+  const { invokeCommand, result, booleanCommand } = commands
   const syncSnapshot = async () => {
-    const snapshot = await invokeCommand("sync_snapshot");
+    const snapshot = await invokeCommand('sync_snapshot')
     if (!isSyncSnapshot(snapshot))
-      throw new Error("sync_snapshot returned an invalid result.");
-    return snapshot;
-  };
+      throw new Error('sync_snapshot returned an invalid result.')
+    return snapshot
+  }
   return {
-    runtime: "tauri",
+    runtime: 'tauri',
     os: nativeOs(),
-    checkAppUpdate: () => invokeCommand<void>("check_app_update"),
+    checkAppUpdate: () => invokeCommand<void>('check_app_update'),
     setAppUpdateAside: (version) =>
-      invokeCommand<void>("set_app_update_aside", { version }),
-    downloadAppUpdate: (version) =>
-      booleanCommand("download_app_update", { version }),
+      invokeCommand<void>('set_app_update_aside', { version }),
+    downloadAppUpdate: (version) => booleanCommand('download_app_update', { version }),
     onAppUpdateStatus: (callback) =>
       subscribe<AppUpdateStatus>(
         listen,
-        "app-update-status",
-        (payload) => (typeof payload?.phase === "string" ? payload : undefined),
+        'app-update-status',
+        (payload) => (typeof payload?.phase === 'string' ? payload : undefined),
         callback,
-        () => result<AppUpdateStatus>("app_update_state"),
+        () => result<AppUpdateStatus>('app_update_state')
       ),
     watchApplicationLogs: (receive, failed) => {
-      let closed = false;
+      let closed = false
       const updates = new Channel<ApplicationLogSnapshot>((page) => {
-        if (!closed) receive(page);
-      });
-      const registration = invokeCommand<number>("watch_application_logs", {
+        if (!closed) receive(page)
+      })
+      const registration = invokeCommand<number>('watch_application_logs', {
         updates,
-      });
+      })
       void registration.catch(() => {
-        if (!closed) failed();
-        closed = true;
-      });
+        if (!closed) failed()
+        closed = true
+      })
       // The view can close before the native resource ID arrives.
       return () => {
-        if (closed) return;
-        closed = true;
-        quietly(() => registration.then((id) => new Resource(id).close()));
-      };
+        if (closed) return
+        closed = true
+        quietly(() => registration.then((id) => new Resource(id).close()))
+      }
     },
     exportApplicationLogs: async () =>
       requireString(
-        "export_application_logs",
-        await invokeCommand("export_application_logs"),
+        'export_application_logs',
+        await invokeCommand('export_application_logs')
       ),
-    copyApplicationLogs: () => booleanCommand("copy_application_logs"),
+    copyApplicationLogs: () => booleanCommand('copy_application_logs'),
     recordApplicationError: (message) =>
-      invokeCommand<void>("application_error", { message }),
-    installAppUpdate: (version) =>
-      invokeCommand<void>("install_app_update", { version }),
-    mutateWorkspace: (intent) => result("commit", { intent }),
-    finderQuery: (request) => result("finder_query", { request }),
-    prepareFinder: () => invokeCommand<void>("prepare_finder"),
-    courseSyllabus: (url) =>
-      invokeCommand<CourseSyllabus>("course_syllabus", { url }),
+      invokeCommand<void>('application_error', { message }),
+    installAppUpdate: (version) => invokeCommand<void>('install_app_update', { version }),
+    mutateWorkspace: (intent) => result('commit', { intent }),
+    finderQuery: (request) => result('finder_query', { request }),
+    prepareFinder: () => invokeCommand<void>('prepare_finder'),
+    courseSyllabus: (url) => invokeCommand<CourseSyllabus>('course_syllabus', { url }),
     ...pastExamsCommands(commands, listen),
-    scheduleQuery: (queries) => result("schedule_query", { queries }),
-    getRuntimeCapabilities: () => result("runtime_capabilities"),
+    scheduleQuery: (queries) => result('schedule_query', { queries }),
+    getRuntimeCapabilities: () => result('runtime_capabilities'),
     openExternal: async (url) => {
-      await invokeCommand("open_external", { url });
+      await invokeCommand('open_external', { url })
     },
     openFeedbackForm: async (topic, language) => {
-      await invokeCommand("open_feedback_form", { topic, language });
+      await invokeCommand('open_feedback_form', { topic, language })
     },
     openProjectLink: async (link) => {
-      await invokeCommand("open_project_link", { link });
+      await invokeCommand('open_project_link', { link })
     },
-    deviceDescription: () => invokeCommand<string>("device_description"),
-    notify: (title, body) => booleanCommand("notify", { title, body }),
+    deviceDescription: () => invokeCommand<string>('device_description'),
+    notify: (title, body) => booleanCommand('notify', { title, body }),
     requestNotificationPermission: async () => {
-      const value = await invokeCommand("request_notification_permission");
+      const value = await invokeCommand('request_notification_permission')
       if (!matchesNotificationPermission(value))
-        throw new Error(
-          "request_notification_permission returned an invalid result.",
-        );
-      return value;
+        throw new Error('request_notification_permission returned an invalid result.')
+      return value
     },
     getNotificationPermission: async () => {
-      const value = await invokeCommand("notification_permission");
+      const value = await invokeCommand('notification_permission')
       if (!matchesNotificationPermission(value))
-        throw new Error("notification_permission returned an invalid result.");
-      return value;
+        throw new Error('notification_permission returned an invalid result.')
+      return value
     },
-    openNotificationSettings: () =>
-      invokeCommand<void>("open_notification_settings"),
+    openNotificationSettings: () => invokeCommand<void>('open_notification_settings'),
     onWorkspaceChanged: async (callback) => {
-      const unlisten = await listen<unknown>("workspace-changed", (event) => {
-        if (!event || typeof event !== "object") return;
-        const { source, changes, seq } = event as Record<string, unknown>;
+      const unlisten = await listen<unknown>('workspace-changed', (event) => {
+        if (!event || typeof event !== 'object') return
+        const { source, changes, seq } = event as Record<string, unknown>
         // Unknown future sources must still make the queries refetch.
         if (
-          typeof source !== "string" ||
-          typeof seq !== "number" ||
+          typeof source !== 'string' ||
+          typeof seq !== 'number' ||
           !Array.isArray(changes) ||
-          changes.some((change) => typeof change !== "string")
+          changes.some((change) => typeof change !== 'string')
         )
-          return;
+          return
         callback({
-          source: source as WorkspaceChangedEvent["source"],
+          source: source as WorkspaceChangedEvent['source'],
           changes: changes as WorkspaceChange[],
           seq,
-        });
-      });
-      return () => quietly(unlisten);
+        })
+      })
+      return () => quietly(unlisten)
     },
     onCatalogChanged: (callback) =>
       subscribe<{ year: number; version: number }>(
         listen,
-        "catalog-changed",
+        'catalog-changed',
         (payload) => {
-          if (!payload || typeof payload !== "object") return;
-          const { year, version } = payload;
+          if (!payload || typeof payload !== 'object') return
+          const { year, version } = payload
           if (Number.isSafeInteger(year) && Number.isSafeInteger(version))
-            return { year, version };
+            return { year, version }
         },
-        callback,
+        callback
       ),
     ...schoolSessionCommands(commands, listen),
     ...campusToolsCommands(commands, listen),
     ...schoolWebCommands(commands, listen),
     syncHint: async (hint) => {
-      await invokeCommand("sync_hint", { hint });
+      await invokeCommand('sync_hint', { hint })
     },
     syncSnapshot,
     onSyncSnapshot: (callback) =>
       subscribe<SyncSnapshot>(
         listen,
-        "sync-snapshot",
+        'sync-snapshot',
         (value) => (isSyncSnapshot(value) ? value : undefined),
         callback,
-        syncSnapshot,
+        syncSnapshot
       ),
 
-    saveFile: (name, contents) =>
-      booleanCommand("save_file", { name, contents }),
+    saveFile: (name, contents) => booleanCommand('save_file', { name, contents }),
     ...cloudSyncCommands(commands, listen),
-    agentConnection: () => result<AgentConnection>("agent_connection"),
-    agentClients: () => invokeCommand("agent_clients"),
-    installAgentClient: (client) =>
-      invokeCommand("install_agent_client", { client }),
-    removeAgentClient: (client) =>
-      invokeCommand("remove_agent_client", { client }),
-  };
+    agentConnection: () => result<AgentConnection>('agent_connection'),
+    agentClients: () => invokeCommand('agent_clients'),
+    installAgentClient: (client) => invokeCommand('install_agent_client', { client }),
+    removeAgentClient: (client) => invokeCommand('remove_agent_client', { client }),
+  }
 }
 
 declare global {
   interface Window {
     /** Set by the trusted native bootstrap from its compile/runtime target. */
     /** Set by the same bootstrap from the binary's compile-time OS. */
-    __ISCT_COMPANION_NATIVE_OS__?: NativeOs;
+    __ISCT_COMPANION_NATIVE_OS__?: NativeOs
     /** Set by the same bootstrap: the tools compiled into the binary. */
-    __ISCT_COMPANION_TOOLS__?: readonly DesktopTool[];
+    __ISCT_COMPANION_TOOLS__?: readonly DesktopTool[]
     /** Set by the same bootstrap: the material the native window draws. */
-    __ISCT_COMPANION_WINDOW_MATERIAL__?: "mica" | "";
+    __ISCT_COMPANION_WINDOW_MATERIAL__?: 'mica' | ''
     /** Set by the same bootstrap: how far Core's clock runs ahead of the
      * system clock (`app_core::clock::offset`), zero outside a demo build. */
-    __ISCT_COMPANION_CLOCK_OFFSET_MS__?: number;
+    __ISCT_COMPANION_CLOCK_OFFSET_MS__?: number
   }
 }
 
 /** The native side of this window. Nothing is called until a method is. */
 export const desktopBridge = createTauriDesktopBridge(
   (command, payload) => invoke<unknown>(command, payload),
-  (event, callback) =>
-    tauriListen(event, ({ payload }) => callback(payload as never)),
-);
+  (event, callback) => tauriListen(event, ({ payload }) => callback(payload as never))
+)
 
-function matchesNotificationPermission(
-  value: unknown,
-): value is NotificationPermission {
-  return value === "default" || value === "denied" || value === "granted";
+function matchesNotificationPermission(value: unknown): value is NotificationPermission {
+  return value === 'default' || value === 'denied' || value === 'granted'
 }

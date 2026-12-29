@@ -100,7 +100,7 @@ import {
   todayAgendaFor,
   repositoryRoot,
   readRepoFile,
-} from "@tests/harness";
+} from '@tests/harness'
 ```
 
 Import production code through the `@app` alias (`@app/lib/model`,

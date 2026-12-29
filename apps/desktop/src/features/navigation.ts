@@ -1,8 +1,8 @@
-import { useCallback } from "react";
-import { useNavigate, type NavigateOptions, type To } from "react-router";
-import { paths } from "@app/lib/paths";
-import type { Section } from "@app/lib/route-contract";
-import { clearZoom } from "./timetable/course-zoom";
+import { useCallback } from 'react'
+import { useNavigate, type NavigateOptions, type To } from 'react-router'
+import { paths } from '@app/lib/paths'
+import type { Section } from '@app/lib/route-contract'
+import { clearZoom } from './timetable/course-zoom'
 
 /**
  * Page changes switch at once and the new page enters by CSS
@@ -12,21 +12,21 @@ import { clearZoom } from "./timetable/course-zoom";
  * zoom that is still paired.
  */
 export function usePageNavigate() {
-  const navigate = useNavigate();
+  const navigate = useNavigate()
   return useCallback(
     (to: To, options?: NavigateOptions) => {
-      if (!options?.viewTransition) clearZoom();
-      return navigate(to, options);
+      if (!options?.viewTransition) clearZoom()
+      return navigate(to, options)
     },
-    [navigate],
-  );
+    [navigate]
+  )
 }
 
 /** Opens a section of Settings from wherever a page or a dialog offers it. */
 export function useOpenSettings() {
-  const navigate = usePageNavigate();
+  const navigate = usePageNavigate()
   return useCallback(
     (section: Section) => void navigate(paths.settings(section)),
-    [navigate],
-  );
+    [navigate]
+  )
 }

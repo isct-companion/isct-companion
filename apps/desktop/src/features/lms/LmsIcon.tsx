@@ -26,26 +26,26 @@ import {
   Upload,
   Video,
   type LucideIcon,
-} from "lucide-react";
-import type { ReactNode } from "react";
-import type { FileFamily } from "@app/lib/file-types";
-import styles from "./lms.module.scss";
+} from 'lucide-react'
+import type { ReactNode } from 'react'
+import type { FileFamily } from '@app/lib/file-types'
+import styles from './lms.module.scss'
 
 /** LMS glyphs, all from lucide (slotledger approach/press-feedback-native). */
 const glyphs: Record<
   | FileFamily
-  | "chevron"
-  | "plus"
-  | "refresh"
-  | "back"
-  | "download"
-  | "external"
-  | "open"
-  | "copy"
-  | "share"
-  | "trash"
-  | "upload"
-  | "code",
+  | 'chevron'
+  | 'plus'
+  | 'refresh'
+  | 'back'
+  | 'download'
+  | 'external'
+  | 'open'
+  | 'copy'
+  | 'share'
+  | 'trash'
+  | 'upload'
+  | 'code',
   LucideIcon
 > = {
   pdf: FileText,
@@ -76,27 +76,20 @@ const glyphs: Record<
   open: AppWindow,
   copy: Copy,
   share: Share,
-};
-export type IconName = keyof typeof glyphs;
+}
+export type IconName = keyof typeof glyphs
 
 export function LmsIcon({
   name,
   size = 16,
   className,
 }: {
-  name: IconName;
-  size?: number;
-  className?: string;
+  name: IconName
+  size?: number
+  className?: string
 }) {
-  const Glyph = glyphs[name];
-  return (
-    <Glyph
-      className={className}
-      size={size}
-      aria-hidden="true"
-      focusable="false"
-    />
-  );
+  const Glyph = glyphs[name]
+  return <Glyph className={className} size={size} aria-hidden="true" focusable="false" />
 }
 
 /** Tinted tile of a file's row, or of the card about it (`large`);
@@ -106,9 +99,9 @@ export function FileTile({
   large,
   children,
 }: {
-  family: FileFamily;
-  large?: boolean;
-  children?: ReactNode;
+  family: FileFamily
+  large?: boolean
+  children?: ReactNode
 }) {
   return (
     <span
@@ -120,5 +113,5 @@ export function FileTile({
       <LmsIcon name={family} size={large ? 20 : 16} />
       {children}
     </span>
-  );
+  )
 }

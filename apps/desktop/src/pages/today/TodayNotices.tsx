@@ -1,38 +1,38 @@
-import { useState } from "react";
-import { ChevronDown, ChevronRight, Megaphone } from "lucide-react";
+import { useState } from 'react'
+import { ChevronDown, ChevronRight, Megaphone } from 'lucide-react'
+import { Group, ScrollArea, Stack, Text, UnstyledButton } from '@mantine/core'
+import clsx from 'clsx'
 import {
   AnnouncementBody,
   AnnouncementClose,
   AnnouncementIcon,
-} from "@app/features/announcements/AnnouncementBanners";
-import { Group, ScrollArea, Stack, Text, UnstyledButton } from "@mantine/core";
-import { MoreToggle } from "@app/components/ui";
-import type { AnnouncementView } from "@app/generated/persistence";
-import { t } from "@app/i18n";
-import clsx from "clsx";
-import styles from "./today.module.scss";
+} from '@app/features/announcements/AnnouncementBanners'
+import { MoreToggle } from '@app/components/ui'
+import type { AnnouncementView } from '@app/generated/persistence'
+import { t } from '@app/i18n'
+import styles from './today.module.scss'
 
 /** How many show before the rest fold: more would push the day down. */
-const SHOWN = 2;
+const SHOWN = 2
 
-const cell = { gap: "space4", wrap: "nowrap", flex: 1, miw: 0 } as const;
+const cell = { gap: 'space4', wrap: 'nowrap', flex: 1, miw: 0 } as const
 
 /** One announcement as a strip. Most only have something to say, and say it
  * here in full; one with more text than two lines, or a link, opens in
  * place. */
 function Notice({ item }: { item: AnnouncementView }) {
-  const [clipped, setClipped] = useState(false);
-  const [reading, setReading] = useState(false);
+  const [clipped, setClipped] = useState(false)
+  const [reading, setReading] = useState(false)
   // A ref, not an effect: the strip turning into a button remounts the text,
   // and the new node has to be the one measured.
   const measured = (node: HTMLElement | null) => {
-    if (!node) return;
-    const measure = () => setClipped(node.scrollHeight > node.clientHeight);
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(node);
-    return () => observer.disconnect();
-  };
+    if (!node) return
+    const measure = () => setClipped(node.scrollHeight > node.clientHeight)
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(node)
+    return () => observer.disconnect()
+  }
   const line = (
     <>
       <AnnouncementIcon severity={item.severity} />
@@ -47,7 +47,7 @@ function Notice({ item }: { item: AnnouncementView }) {
         <b>{item.title}</b>
         {!reading && (
           <>
-            {"\u2002"}
+            {'\u2002'}
             <Text component="span" inherit c="muted">
               {item.body}
             </Text>
@@ -55,8 +55,8 @@ function Notice({ item }: { item: AnnouncementView }) {
         )}
       </Text>
     </>
-  );
-  const Chevron = reading ? ChevronDown : ChevronRight;
+  )
+  const Chevron = reading ? ChevronDown : ChevronRight
   return (
     <article className={styles.noticeRow} data-severity={item.severity}>
       <Group gap="space4" wrap="nowrap" className={styles.noticeLine}>
@@ -82,35 +82,27 @@ function Notice({ item }: { item: AnnouncementView }) {
         </Stack>
       )}
     </article>
-  );
+  )
 }
 
 /** The announcements that are not critical, over the next class. The place
  * stays when there are none, so people know where they will appear. */
-export function TodayNotices({
-  items,
-}: {
-  items: readonly AnnouncementView[];
-}) {
-  const [all, setAll] = useState(false);
+export function TodayNotices({ items }: { items: readonly AnnouncementView[] }) {
+  const [all, setAll] = useState(false)
   if (items.length === 0)
     return (
-      <Group
-        component="p"
-        {...cell}
-        className={clsx(styles.noticeRow, styles.none)}
-      >
+      <Group component="p" {...cell} className={clsx(styles.noticeRow, styles.none)}>
         <Megaphone size={16} aria-hidden />
-        {t("today.noNotices")}
+        {t('today.noNotices')}
       </Group>
-    );
+    )
   return (
     <Stack
       component="section"
       gap="space2"
       align="flex-start"
       mb="space4"
-      aria-label={t("today.notices")}
+      aria-label={t('today.notices')}
     >
       {/* However many there are, or however long the one opened, the class and
           the work stay on screen: past this height the notices scroll. */}
@@ -129,10 +121,10 @@ export function TodayNotices({
         <MoreToggle
           open={all}
           count={items.length - SHOWN}
-          label={t("announcements.more", { count: items.length - SHOWN })}
+          label={t('announcements.more', { count: items.length - SHOWN })}
           onToggle={() => setAll((value) => !value)}
         />
       )}
     </Stack>
-  );
+  )
 }

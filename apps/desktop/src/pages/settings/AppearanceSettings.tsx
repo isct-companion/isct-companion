@@ -1,43 +1,32 @@
-import {
-  useEditSettings,
-  useSettings,
-  type Settings,
-} from "@app/stores/settings";
-import { t, type MessageKey } from "@app/i18n";
-import {
-  Group,
-  Radio,
-  SegmentedControl,
-  Text,
-  TextInput,
-  Tooltip,
-} from "@mantine/core";
-import { Disclosure } from "@app/components/ui";
-import { themePreviews } from "@app/generated/design/theme-previews";
-import { Row, SettingsGroup, SettingsHeader } from "./parts";
-import styles from "./settings.module.scss";
+import { Group, Radio, SegmentedControl, Text, TextInput, Tooltip } from '@mantine/core'
+import { useEditSettings, useSettings, type Settings } from '@app/stores/settings'
+import { t, type MessageKey } from '@app/i18n'
+import { Disclosure } from '@app/components/ui'
+import { themePreviews } from '@app/generated/design/theme-previews'
+import { Row, SettingsGroup, SettingsHeader } from './parts'
+import styles from './settings.module.scss'
 
-type ThemeId = NonNullable<Settings["theme"]>;
+type ThemeId = NonNullable<Settings['theme']>
 
 const themes: { id: ThemeId; title: MessageKey }[] = [
-  { id: "warm", title: "settings.main.warm" },
-  { id: "cool", title: "settings.main.cool" },
-  { id: "paper", title: "settings.main.paper" },
-  { id: "mist", title: "settings.main.mist" },
-  { id: "moss", title: "settings.main.moss" },
-];
+  { id: 'warm', title: 'settings.main.warm' },
+  { id: 'cool', title: 'settings.main.cool' },
+  { id: 'paper', title: 'settings.main.paper' },
+  { id: 'mist', title: 'settings.main.mist' },
+  { id: 'moss', title: 'settings.main.moss' },
+]
 
 /** Five round swatches; choosing one applies and saves at once. */
 function ThemeSwatches({
   value,
   onChange,
 }: {
-  value: ThemeId;
-  onChange: (theme: ThemeId) => void;
+  value: ThemeId
+  onChange: (theme: ThemeId) => void
 }) {
   return (
     <Radio.Group
-      aria-label={t("settings.main.theme")}
+      aria-label={t('settings.main.theme')}
       value={value}
       onChange={(next) => onChange(next as ThemeId)}
     >
@@ -55,11 +44,10 @@ function ThemeSwatches({
               data-theme-value={theme.id}
               style={
                 {
-                  "--swatch-bg-light": themePreviews[theme.id].light.bg,
-                  "--swatch-surface-light":
-                    themePreviews[theme.id].light.surface,
-                  "--swatch-bg-dark": themePreviews[theme.id].dark.bg,
-                  "--swatch-surface-dark": themePreviews[theme.id].dark.surface,
+                  '--swatch-bg-light': themePreviews[theme.id].light.bg,
+                  '--swatch-surface-light': themePreviews[theme.id].light.surface,
+                  '--swatch-bg-dark': themePreviews[theme.id].dark.bg,
+                  '--swatch-surface-dark': themePreviews[theme.id].dark.surface,
                 } as React.CSSProperties
               }
             />
@@ -67,53 +55,49 @@ function ThemeSwatches({
         ))}
       </Group>
     </Radio.Group>
-  );
+  )
 }
 
 export function AppearanceSettings() {
-  const settings = useSettings();
-  const { edit, set } = useEditSettings();
+  const settings = useSettings()
+  const { edit, set } = useEditSettings()
   return (
     <>
       <SettingsHeader title="settings.appearance.appearance" />
       <SettingsGroup>
-        <Row
-          id="appearance-mode"
-          group
-          title="settings.appearance.lightAndDark"
-        >
+        <Row id="appearance-mode" group title="settings.appearance.lightAndDark">
           <SegmentedControl
             value={settings.appearance}
             data={[
-              { value: "system", label: t("common.automatic") },
-              { value: "light", label: t("settings.appearance.light") },
-              { value: "dark", label: t("settings.appearance.dark") },
+              { value: 'system', label: t('common.automatic') },
+              { value: 'light', label: t('settings.appearance.light') },
+              { value: 'dark', label: t('settings.appearance.dark') },
             ]}
-            onChange={(appearance) => set("appearance", appearance)}
+            onChange={(appearance) => set('appearance', appearance)}
           />
         </Row>
         <Row id="theme" group title="settings.main.theme">
           <ThemeSwatches
-            value={settings.theme ?? "warm"}
-            onChange={(theme) => set("theme", theme)}
+            value={settings.theme ?? 'warm'}
+            onChange={(theme) => set('theme', theme)}
           />
         </Row>
         <Row id="text-size" group title="common.textSize">
           <SegmentedControl
-            value={settings.textSize ?? "medium"}
+            value={settings.textSize ?? 'medium'}
             data={[
-              { value: "small", label: t("settings.appearance.small") },
-              { value: "medium", label: t("settings.appearance.medium") },
-              { value: "large", label: t("settings.appearance.large") },
+              { value: 'small', label: t('settings.appearance.small') },
+              { value: 'medium', label: t('settings.appearance.medium') },
+              { value: 'large', label: t('settings.appearance.large') },
             ]}
-            onChange={(textSize) => set("textSize", textSize)}
+            onChange={(textSize) => set('textSize', textSize)}
           />
         </Row>
       </SettingsGroup>
       {/* Settings search opens it to reach a row inside. */}
       <Disclosure
         className={styles.moreOptions}
-        label={t("forms.moreOptions")}
+        label={t('forms.moreOptions')}
         keepMounted
       >
         <Row id="density" group title="settings.appearance.density">
@@ -121,27 +105,27 @@ export function AppearanceSettings() {
             value={settings.density}
             data={[
               {
-                value: "comfortable",
-                label: t("settings.appearance.comfortable"),
+                value: 'comfortable',
+                label: t('settings.appearance.comfortable'),
               },
-              { value: "compact", label: t("settings.appearance.compact") },
+              { value: 'compact', label: t('settings.appearance.compact') },
             ]}
-            onChange={(density) => set("density", density)}
+            onChange={(density) => set('density', density)}
           />
         </Row>
         <Row id="background" title="settings.appearance.backgroundImage">
           <TextInput
-            value={settings.customization?.background ?? ""}
+            value={settings.customization?.background ?? ''}
             placeholder="https://…"
             onChange={(event) =>
               edit((draft) => {
                 if (draft.customization)
-                  draft.customization.background = event.target.value;
+                  draft.customization.background = event.target.value
               })
             }
           />
         </Row>
       </Disclosure>
     </>
-  );
+  )
 }

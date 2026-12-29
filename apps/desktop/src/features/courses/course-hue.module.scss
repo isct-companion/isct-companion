@@ -8,17 +8,12 @@
 @supports (color: oklch(from red l c h)) {
   .courseHue {
     --hero: oklch(
-      from var(--course, var(--muted)) var(--hero-lightness)
-        min(c, var(--hero-chroma)) h
+      from var(--course, var(--muted)) var(--hero-lightness) min(c, var(--hero-chroma)) h
     );
     background: linear-gradient(
       in oklab,
       var(--hero),
-      color-mix(
-        in oklab,
-        var(--hero) calc(var(--hero-fade) * 100%),
-        var(--surface)
-      )
+      color-mix(in oklab, var(--hero) calc(var(--hero-fade) * 100%), var(--surface))
     );
   }
 }

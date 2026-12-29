@@ -1,63 +1,63 @@
-import { useEffect, useState, type ReactNode } from "react";
-import { create } from "zustand";
-import { Button, Group, Stack, Text } from "@mantine/core";
-import { Modal } from "./ui";
-import { t } from "@app/i18n";
-import { useTranslation } from "react-i18next";
-import { useAutomaticDialogsHeld, useSurfaceBlocked } from "./ui/modal-state";
-import { useUndoAvailable } from "@app/stores/notifications";
+import { useEffect, useState, type ReactNode } from 'react'
+import { create } from 'zustand'
+import { Button, Group, Stack, Text } from '@mantine/core'
+import { useTranslation } from 'react-i18next'
+import { t } from '@app/i18n'
+import { useUndoAvailable } from '@app/stores/notifications'
+import { Modal } from './ui'
+import { useAutomaticDialogsHeld, useSurfaceBlocked } from './ui/modal-state'
 
 /** One button of a dialog; the last one is the primary action unless styled.
  * A subtle choice before it is a quiet way out, in gray. */
 export type Choice<T extends string> = {
-  id: T;
-  label: string;
-  danger?: boolean;
-  variant?: "filled" | "subtle" | "light";
-};
+  id: T
+  label: string
+  danger?: boolean
+  variant?: 'filled' | 'subtle' | 'light'
+}
 type Confirmation = {
-  message: ReactNode;
-  title?: string;
-  choices: Choice<string>[];
-  resolve: (choice: string | null) => void;
-};
+  message: ReactNode
+  title?: string
+  choices: Choice<string>[]
+  resolve: (choice: string | null) => void
+}
 export type NoticeDialog = {
-  id: string;
-  message: ReactNode;
-  title?: string;
-  choices: Choice<string>[];
-  closeOnClickOutside?: boolean;
-  closeOnEscape?: boolean;
-  onChoice: (choice: string | null) => void;
-};
+  id: string
+  message: ReactNode
+  title?: string
+  choices: Choice<string>[]
+  closeOnClickOutside?: boolean
+  closeOnEscape?: boolean
+  onChoice: (choice: string | null) => void
+}
 const useConfirmations = create<{ queue: Confirmation[] }>(() => ({
   queue: [],
-}));
+}))
 export const useConfirmationPending = () =>
-  useConfirmations((state) => state.queue.length > 0);
+  useConfirmations((state) => state.queue.length > 0)
 
 /** In-app dialog: only the confirm button resolves true. Never use
  * window.confirm: the native shell replaces it with an asynchronous API. */
 export function confirmAction(
   message: ReactNode,
   confirmLabel: string,
-  { title, danger = true }: { title?: string; danger?: boolean } = {},
+  { title, danger = true }: { title?: string; danger?: boolean } = {}
 ) {
   return chooseAction(
     message,
     [
-      { id: "cancel", label: t("common.cancel"), variant: "subtle" },
-      { id: "confirm", label: confirmLabel, danger },
+      { id: 'cancel', label: t('common.cancel'), variant: 'subtle' },
+      { id: 'confirm', label: confirmLabel, danger },
     ],
-    { title },
-  ).then((choice) => choice === "confirm");
+    { title }
+  ).then((choice) => choice === 'confirm')
 }
 /** As `confirmAction`, with buttons of its own: resolves the chosen id, or
  * null when the dialog is closed without one. */
 export function chooseAction<T extends string>(
   message: ReactNode,
   choices: Choice<T>[],
-  { title }: { title?: string } = {},
+  { title }: { title?: string } = {}
 ) {
   return new Promise<T | null>((resolve) =>
     useConfirmations.setState(({ queue }) => ({
@@ -70,8 +70,8 @@ export function chooseAction<T extends string>(
           resolve: resolve as (choice: string | null) => void,
         },
       ],
-    })),
-  );
+    }))
+  )
 }
 
 /** User confirmations come first. Automatic offers (data notice, physics group,
@@ -79,45 +79,45 @@ export function chooseAction<T extends string>(
 export function ConfirmDialogs({
   automatic = [],
 }: {
-  automatic?: readonly NoticeDialog[];
+  automatic?: readonly NoticeDialog[]
 }) {
-  useTranslation();
-  const request = useConfirmations((state) => state.queue[0]);
-  const [open, setOpen] = useState<NoticeDialog>();
-  const [offered, setOffered] = useState<ReadonlySet<string>>(() => new Set());
-  const blocked = useSurfaceBlocked();
-  const held = useAutomaticDialogsHeld();
-  const undo = useUndoAvailable();
+  useTranslation()
+  const request = useConfirmations((state) => state.queue[0])
+  const [open, setOpen] = useState<NoticeDialog>()
+  const [offered, setOffered] = useState<ReadonlySet<string>>(() => new Set())
+  const blocked = useSurfaceBlocked()
+  const held = useAutomaticDialogsHeld()
+  const undo = useUndoAvailable()
   useEffect(
     () => () => {
-      const queue = useConfirmations.getState().queue;
-      useConfirmations.setState({ queue: [] });
-      queue.forEach((item) => item.resolve(null));
+      const queue = useConfirmations.getState().queue
+      useConfirmations.setState({ queue: [] })
+      queue.forEach((item) => item.resolve(null))
     },
-    [],
-  );
-  const next = automatic.find((item) => !offered.has(item.id));
+    []
+  )
+  const next = automatic.find((item) => !offered.has(item.id))
   useEffect(() => {
     if (!open && !request && !blocked && !held && !undo && next) {
-      setOpen(next);
-      setOffered((old) => new Set(old).add(next.id));
+      setOpen(next)
+      setOffered((old) => new Set(old).add(next.id))
     }
-  }, [open, request, blocked, held, undo, next]);
+  }, [open, request, blocked, held, undo, next])
 
-  const shown = open ?? request;
-  if (!shown) return null;
+  const shown = open ?? request
+  if (!shown) return null
   const finish = (choice: string | null) => {
     if (open) {
-      setOpen(undefined);
-      open.onChoice(choice);
+      setOpen(undefined)
+      open.onChoice(choice)
     } else if (request) {
       useConfirmations.setState(({ queue }) => ({
         queue: queue.filter((item) => item !== request),
-      }));
-      request.resolve(choice);
+      }))
+      request.resolve(choice)
     }
-  };
-  const last = shown.choices.length - 1;
+  }
+  const last = shown.choices.length - 1
   return (
     <Modal
       opened
@@ -129,8 +129,8 @@ export function ConfirmDialogs({
       centered
     >
       <Stack>
-        {typeof shown.message === "string" ? (
-          <Text size="sm" style={{ whiteSpace: "pre-wrap" }}>
+        {typeof shown.message === 'string' ? (
+          <Text size="sm" style={{ whiteSpace: 'pre-wrap' }}>
             {shown.message}
           </Text>
         ) : (
@@ -140,12 +140,12 @@ export function ConfirmDialogs({
           {shown.choices.map((choice, index) => (
             <Button
               key={choice.id}
-              variant={choice.variant ?? (index === last ? undefined : "light")}
+              variant={choice.variant ?? (index === last ? undefined : 'light')}
               color={
                 choice.danger
-                  ? "danger"
-                  : index < last && choice.variant === "subtle"
-                    ? "muted"
+                  ? 'danger'
+                  : index < last && choice.variant === 'subtle'
+                    ? 'muted'
                     : undefined
               }
               onClick={() => finish(choice.id)}
@@ -156,5 +156,5 @@ export function ConfirmDialogs({
         </Group>
       </Stack>
     </Modal>
-  );
+  )
 }

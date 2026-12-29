@@ -1,53 +1,50 @@
-import { refresh } from "@app/api/sync-intents";
-import { notify } from "@app/stores/notifications";
-import type { CourseEntry } from "@app/features/lms";
-import { TitleRow } from "@app/components/TitleRow";
-import { LectureDesk } from "./LectureDesk";
-import { lazy, Suspense } from "react";
-import { workspaceActions } from "@app/stores/workspace";
-import type { Course, TermId } from "@app/lib/model";
-import { useRecords, type ShellRecords } from "@app/api/records";
-import type {
-  CoursePlacementActions,
-  SyncView,
-} from "@app/generated/persistence";
+import { lazy, Suspense } from 'react'
+import { refresh } from '@app/api/sync-intents'
+import { notify } from '@app/stores/notifications'
+import type { CourseEntry } from '@app/features/lms'
+import { TitleRow } from '@app/components/TitleRow'
+import { workspaceActions } from '@app/stores/workspace'
+import type { Course, TermId } from '@app/lib/model'
+import { useRecords, type ShellRecords } from '@app/api/records'
+import type { CoursePlacementActions, SyncView } from '@app/generated/persistence'
+import { LectureDesk } from './LectureDesk'
 
 const LmsWorkspace = lazy(() =>
-  import("@app/features/lms").then((module) => ({
+  import('@app/features/lms').then((module) => ({
     default: module.LmsWorkspace,
-  })),
-);
+  }))
+)
 
 function lmsRecordFor(schoolRecords: ShellRecords | undefined, course: Course) {
-  const records = schoolRecords?.lmsCourses ?? [];
+  const records = schoolRecords?.lmsCourses ?? []
   return (
     records.find((item) => item.lmsId === course.lmsCourseId) ??
     records.find(
       (item) =>
         (course.offeringId && item.offeringId === course.offeringId) ||
-        (course.source.provider === "lms" &&
-          String(item.lmsId) === course.source.externalId),
+        (course.source.provider === 'lms' &&
+          String(item.lmsId) === course.source.externalId)
     )
-  );
+  )
 }
 
 export function lectureOpenView(
   active: boolean,
   lectureEntry: CourseEntry | null,
-  sourceData: ShellRecords | undefined,
+  sourceData: ShellRecords | undefined
 ): SyncView | null {
   const openedCourse =
     active && lectureEntry && sourceData
       ? sourceData.courses.find((item) => item.id === lectureEntry.courseId)
-      : undefined;
-  const openedRecord = openedCourse && lmsRecordFor(sourceData, openedCourse);
+      : undefined
+  const openedRecord = openedCourse && lmsRecordFor(sourceData, openedCourse)
   return !active
     ? null
     : openedRecord
-      ? { kind: "course", lmsCourseId: openedRecord.lmsId }
+      ? { kind: 'course', lmsCourseId: openedRecord.lmsId }
       : lectureEntry
         ? null
-        : { kind: "assignments" };
+        : { kind: 'assignments' }
 }
 
 export function LectureWorkspacePage({
@@ -63,32 +60,31 @@ export function LectureWorkspacePage({
   openWeb,
   schoolWebAvailable,
 }: {
-  data: ShellRecords;
-  placements: Readonly<Record<string, CoursePlacementActions>>;
-  lectureRailHovered: boolean;
-  todayTerm: TermId;
-  retainedLecture: CourseEntry | null;
-  active: boolean;
-  assignmentsRequest?: number;
+  data: ShellRecords
+  placements: Readonly<Record<string, CoursePlacementActions>>
+  lectureRailHovered: boolean
+  todayTerm: TermId
+  retainedLecture: CourseEntry | null
+  active: boolean
+  assignmentsRequest?: number
   openLecture: (
     courseId: string,
-    context?: Omit<CourseEntry, "courseId" | "request">,
-  ) => void;
-  openPastExams: (courseId: string) => void;
-  openWeb: (url: string) => void;
-  schoolWebAvailable: boolean;
+    context?: Omit<CourseEntry, 'courseId' | 'request'>
+  ) => void
+  openPastExams: (courseId: string) => void
+  openWeb: (url: string) => void
+  schoolWebAvailable: boolean
 }) {
-  const schoolRecords = data;
+  const schoolRecords = data
   // Read apart from the shell's records: a sync marks a key read every few
   // seconds, which must not read every course again.
-  const freshness = useRecords(["freshness"])?.freshness;
+  const freshness = useRecords(['freshness'])?.freshness
   return (
     <LectureDesk
       railHovered={lectureRailHovered}
       term={todayTerm}
       entry={
-        retainedLecture &&
-        data.courses.some((c) => c.id === retainedLecture.courseId)
+        retainedLecture && data.courses.some((c) => c.id === retainedLecture.courseId)
           ? retainedLecture
           : null
       }
@@ -98,10 +94,10 @@ export function LectureWorkspacePage({
         openLecture(courseId, { assignmentId, term })
       }
       renderWorkspace={(entry, active, sidebarToggle) => {
-        const course = data.courses.find((c) => c.id === entry.courseId);
-        if (!course) return null;
-        const record = lmsRecordFor(schoolRecords, course);
-        const timetable = placements[course.id]?.timetable;
+        const course = data.courses.find((c) => c.id === entry.courseId)
+        if (!course) return null
+        const record = lmsRecordFor(schoolRecords, course)
+        const timetable = placements[course.id]?.timetable
         return (
           <Suspense
             fallback={
@@ -120,11 +116,11 @@ export function LectureWorkspacePage({
               headerStart={sidebarToggle}
               openPastExams={() => openPastExams(course.id)}
               restoreTimetable={
-                timetable?.kind === "lms" && timetable.canRestore
+                timetable?.kind === 'lms' && timetable.canRestore
                   ? () =>
                       void workspaceActions
                         .mutate({
-                          kind: "setCourseOnTimetable",
+                          kind: 'setCourseOnTimetable',
                           courseId: course.id,
                           onTimetable: true,
                         })
@@ -135,14 +131,12 @@ export function LectureWorkspacePage({
               schoolWebAvailable={schoolWebAvailable}
               refresh={
                 record
-                  ? () => refresh({ kind: "course", lmsCourseId: record.lmsId })
+                  ? () => refresh({ kind: 'course', lmsCourseId: record.lmsId })
                   : undefined
               }
               lmsCourseId={record && String(record.lmsId)}
               updatedAt={
-                record
-                  ? freshness?.[`lms.course/${record.lmsId}`]?.fetchedAt
-                  : null
+                record ? freshness?.[`lms.course/${record.lmsId}`]?.fetchedAt : null
               }
               editLessons={(intent, message, undo) =>
                 void workspaceActions
@@ -151,18 +145,15 @@ export function LectureWorkspacePage({
                     () =>
                       notify.undoable(
                         message,
-                        () =>
-                          void workspaceActions
-                            .mutate(undo)
-                            .catch(notify.error),
+                        () => void workspaceActions.mutate(undo).catch(notify.error)
                       ),
-                    notify.error,
+                    notify.error
                   )
               }
             />
           </Suspense>
-        );
+        )
       }}
     />
-  );
+  )
 }

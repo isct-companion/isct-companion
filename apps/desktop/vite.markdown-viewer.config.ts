@@ -1,6 +1,6 @@
-import { fileURLToPath } from "node:url";
-import { defineConfig, type Plugin } from "vite";
-import { woff2Only } from "../../scripts/desktop/woff2-only.mjs";
+import { fileURLToPath } from 'node:url'
+import { defineConfig, type Plugin } from 'vite'
+import { woff2Only } from '../../scripts/desktop/woff2-only.mjs'
 
 /**
  * Builds the read-only Markdown page the Android and iOS apps bundle
@@ -15,18 +15,18 @@ import { woff2Only } from "../../scripts/desktop/woff2-only.mjs";
 // The staleness test builds into a scratch folder to compare with the commit.
 const outDir =
   process.env.ISCT_MARKDOWN_VIEWER_OUT ??
-  fileURLToPath(new URL("../../resources/markdown-viewer", import.meta.url));
+  fileURLToPath(new URL('../../resources/markdown-viewer', import.meta.url))
 
 // Images load only from the page itself (data:) and the exam site, whose
 // shared notes link pictures it or its Firebase storage serves (Core's
 // `exam_share::client::Endpoint::Site`): an image from anywhere else would
 // tell its host who opened the document.
 const images = [
-  "data:",
-  "https://sciencetokyoexam.com",
-  "https://*.sciencetokyoexam.com",
-  "https://firebasestorage.googleapis.com",
-].join(" ");
+  'data:',
+  'https://sciencetokyoexam.com',
+  'https://*.sciencetokyoexam.com',
+  'https://firebasestorage.googleapis.com',
+].join(' ')
 
 const page = `<!doctype html>
 <html>
@@ -45,30 +45,30 @@ const page = `<!doctype html>
     <article id="document"></article>
   </body>
 </html>
-`;
+`
 
 const html: Plugin = {
-  name: "markdown-viewer-page",
+  name: 'markdown-viewer-page',
   generateBundle() {
     this.emitFile({
-      type: "asset",
-      fileName: "markdown-viewer.html",
+      type: 'asset',
+      fileName: 'markdown-viewer.html',
       source: page,
-    });
+    })
   },
-};
+}
 
 export default defineConfig({
-  root: fileURLToPath(new URL(".", import.meta.url)),
+  root: fileURLToPath(new URL('.', import.meta.url)),
   publicDir: false,
   // Production builds of every package (micromark ships a development one
   // with assertions), whatever NODE_ENV the build runs under.
-  mode: "production",
+  mode: 'production',
   resolve: {
     tsconfigPaths: true,
-    conditions: ["module", "browser", "production"],
+    conditions: ['module', 'browser', 'production'],
   },
-  define: { "process.env.NODE_ENV": JSON.stringify("production") },
+  define: { 'process.env.NODE_ENV': JSON.stringify('production') },
   css: { postcss: { plugins: [woff2Only] } },
   plugins: [html],
   build: {
@@ -77,11 +77,11 @@ export default defineConfig({
     assetsInlineLimit: Number.MAX_SAFE_INTEGER,
     cssCodeSplit: false,
     lib: {
-      entry: "src/features/markdown-viewer/viewer.ts",
-      name: "IsctMarkdownViewer",
-      formats: ["iife"],
-      fileName: () => "markdown-viewer.js",
-      cssFileName: "markdown-viewer",
+      entry: 'src/features/markdown-viewer/viewer.ts',
+      name: 'IsctMarkdownViewer',
+      formats: ['iife'],
+      fileName: () => 'markdown-viewer.js',
+      cssFileName: 'markdown-viewer',
     },
   },
-});
+})

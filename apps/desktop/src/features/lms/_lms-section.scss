@@ -24,7 +24,7 @@
   transition:
     transform var(--motion-duration-slow) var(--motion-easing-emphasized),
     color var(--motion-duration-base);
-  [aria-expanded="true"] > & {
+  [aria-expanded='true'] > & {
     transform: rotate(90deg);
   }
 }
@@ -33,8 +33,7 @@
 }
 .lmsSectionBody {
   padding: var(--space-1) var(--space-4) var(--space-4) var(--space-11);
-  animation: lmsFadeIn var(--motion-duration-slow)
-    var(--motion-easing-emphasized);
+  animation: lmsFadeIn var(--motion-duration-slow) var(--motion-easing-emphasized);
   > .lmsRichContent {
     margin-bottom: var(--space-4);
     font-size: calc(var(--type-row-size) * var(--text));

@@ -13,10 +13,9 @@
   z-index: 1;
   flex-basis: 1px;
   background: var(--line);
-  transition: background var(--motion-duration-fast)
-    var(--motion-easing-standard);
+  transition: background var(--motion-duration-fast) var(--motion-easing-standard);
   &::after {
-    content: "";
+    content: '';
     position: absolute;
     inset: 0 -4px;
   }

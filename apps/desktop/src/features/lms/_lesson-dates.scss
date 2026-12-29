@@ -11,11 +11,7 @@
     border-color: var(--line-strong);
   }
   &.exam {
-    background: color-mix(
-      in srgb,
-      var(--accent) var(--course-tint-exam),
-      var(--surface)
-    );
+    background: color-mix(in srgb, var(--accent) var(--course-tint-exam), var(--surface));
   }
   &.added {
     border-color: var(--accent);

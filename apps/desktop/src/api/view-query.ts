@@ -1,20 +1,16 @@
-import { errorText } from "@app/lib/error-text";
-import {
-  keepPreviousData,
-  useQuery,
-  type QueryKey,
-} from "@tanstack/react-query";
-import { freshAnswer, queryClient, type CoreAnswer } from "./query-client";
+import { keepPreviousData, useQuery, type QueryKey } from '@tanstack/react-query'
+import { errorText } from '@app/lib/error-text'
+import { freshAnswer, queryClient, type CoreAnswer } from './query-client'
 
 export type QueryState<T> = {
-  value?: T;
-  error?: string;
-  pending: boolean;
-  retry?: () => void;
-};
+  value?: T
+  error?: string
+  pending: boolean
+  retry?: () => void
+}
 
 /** A view's answer and the changes Core computed it from. */
-export type ViewAnswer<T> = CoreAnswer<T>;
+export type ViewAnswer<T> = CoreAnswer<T>
 
 /** Core's answer to `key`, cached until Core says what it read changed
  * (`query-client`). While a new key or a refresh loads, the last answer
@@ -23,7 +19,7 @@ export function useViewQuery<T>(
   key: QueryKey,
   load: () => Promise<ViewAnswer<T>>,
   enabled = true,
-  keepPrevious = true,
+  keepPrevious = true
 ): QueryState<T> {
   const query = useQuery(
     {
@@ -32,13 +28,13 @@ export function useViewQuery<T>(
       enabled,
       placeholderData: keepPrevious ? keepPreviousData : undefined,
     },
-    queryClient,
-  );
-  if (!enabled) return { pending: false };
+    queryClient
+  )
+  if (!enabled) return { pending: false }
   return {
     value: query.data?.value,
     pending: query.isFetching || query.isPlaceholderData || query.isPending,
     error: query.error ? errorText(query.error) : undefined,
     retry: () => void query.refetch(),
-  };
+  }
 }

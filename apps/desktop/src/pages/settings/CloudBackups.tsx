@@ -1,68 +1,66 @@
-import { useSettings } from "@app/stores/settings";
-import { notify } from "@app/stores/notifications";
-import { useState } from "react";
-import { chooseAction, confirmAction } from "@app/components/confirm";
-import { Row, SettingsGroup, SettingsHeader } from "./parts";
-import { Button } from "@mantine/core";
-import { t } from "@app/i18n";
-import { formatDay } from "@app/lib/civil-date";
-import type { resolveCapabilities } from "@app/api/capabilities";
-import { desktopBridge } from "@app/api/desktop-bridge";
-import { workspaceActions } from "@app/stores/workspace";
-import { providerName } from "./BackupSettings";
-import { RestoreDiff } from "./RestoreDiff";
-import { useCloudSync } from "./use-cloud-sync";
+import { useState } from 'react'
+import { Button } from '@mantine/core'
+import { useSettings } from '@app/stores/settings'
+import { notify } from '@app/stores/notifications'
+import { chooseAction, confirmAction } from '@app/components/confirm'
+import { t } from '@app/i18n'
+import { formatDay } from '@app/lib/civil-date'
+import type { resolveCapabilities } from '@app/api/capabilities'
+import { desktopBridge } from '@app/api/desktop-bridge'
+import { workspaceActions } from '@app/stores/workspace'
+import { Row, SettingsGroup, SettingsHeader } from './parts'
+import { providerName } from './BackupSettings'
+import { RestoreDiff } from './RestoreDiff'
+import { useCloudSync } from './use-cloud-sync'
 
 /** Core lists each restorable version once across all clouds, newest first. */
 export function CloudBackups({
   caps,
   back,
 }: {
-  caps: ReturnType<typeof resolveCapabilities>;
-  back: () => void;
+  caps: ReturnType<typeof resolveCapabilities>
+  back: () => void
 }) {
-  const settings = useSettings();
-  const { sync, busy, run } = useCloudSync(caps);
+  const settings = useSettings()
+  const { sync, busy, run } = useCloudSync(caps)
   /** The version being compared with this device. */
-  const [comparing, setComparing] = useState<string>();
-  const when = (iso: string) => formatDay(iso, settings.locale, { time: true });
+  const [comparing, setComparing] = useState<string>()
+  const when = (iso: string) => formatDay(iso, settings.locale, { time: true })
   const restore = ({ id, savedAt }: { id: string; savedAt: string }) =>
     run(async () => {
-      setComparing(id);
+      setComparing(id)
       const preview = await desktopBridge
         ?.previewCloudRestore?.(id)
-        .finally(() => setComparing(undefined));
-      if (!preview) return undefined;
-      const title = t("restorePreview.title", { date: when(savedAt) });
+        .finally(() => setComparing(undefined))
+      if (!preview) return undefined
+      const title = t('restorePreview.title', { date: when(savedAt) })
       if (!preview.changes.sections.length) {
         await chooseAction(
-          t("restorePreview.same"),
-          [{ id: "close", label: t("restorePreview.close") }],
-          { title },
-        );
-        return undefined;
+          t('restorePreview.same'),
+          [{ id: 'close', label: t('restorePreview.close') }],
+          { title }
+        )
+        return undefined
       }
       if (
-        !(await confirmAction(
-          <RestoreDiff preview={preview} />,
-          t("common.restore"),
-          { title },
-        ))
+        !(await confirmAction(<RestoreDiff preview={preview} />, t('common.restore'), {
+          title,
+        }))
       )
-        return undefined;
-      const next = await desktopBridge.restoreCloudVersion(id);
-      await workspaceActions.refreshSchool();
-      notify.info(t("settings.backup.restoredTheEarlierVersion"));
-      return next;
-    });
+        return undefined
+      const next = await desktopBridge.restoreCloudVersion(id)
+      await workspaceActions.refreshSchool()
+      notify.info(t('settings.backup.restoredTheEarlierVersion'))
+      return next
+    })
 
   return (
     <>
       <SettingsHeader
         title="settings.backup.cloudBackups"
-        back={{ title: "settings.main.backup", open: back }}
+        back={{ title: 'settings.main.backup', open: back }}
       />
-      <SettingsGroup footer={t("settings.backup.historyRetention")}>
+      <SettingsGroup footer={t('settings.backup.historyRetention')}>
         {(sync?.history ?? []).map((version) => (
           <Row
             key={version.id}
@@ -70,8 +68,8 @@ export function CloudBackups({
             titleText={when(version.savedAt)}
             hint={[
               version.device,
-              version.providers.map((p) => providerName[p]).join(" / "),
-            ].join(" · ")}
+              version.providers.map((p) => providerName[p]).join(' / '),
+            ].join(' · ')}
           >
             <Button
               variant="light"
@@ -79,14 +77,12 @@ export function CloudBackups({
               onClick={() => restore(version)}
             >
               {t(
-                comparing === version.id
-                  ? "restorePreview.comparing"
-                  : "common.restore",
+                comparing === version.id ? 'restorePreview.comparing' : 'common.restore'
               )}
             </Button>
           </Row>
         ))}
       </SettingsGroup>
     </>
-  );
+  )
 }

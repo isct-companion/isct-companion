@@ -1,14 +1,14 @@
-import { editedRow } from "@app/lib/workspace-intents";
-import { notify } from "@app/stores/notifications";
-import { t } from "@app/i18n";
-import { resolvedTeachingPeriods } from "@app/lib/timetable-layout";
-import { useScheduleQuery, type WorkspaceOverview } from "@app/api/core-query";
-import { tokyoToday } from "@app/lib/clock";
-import type { ShellRecords } from "@app/api/records";
-import { courseEditors, useCourseEditors } from "@app/stores/course-editors";
-import { workspaceActions } from "@app/stores/workspace";
-import { CourseEditor, EventEditor, TermDialog } from "./editors";
-import { IntensiveEditor } from "./IntensiveEditor";
+import { editedRow } from '@app/lib/workspace-intents'
+import { notify } from '@app/stores/notifications'
+import { t } from '@app/i18n'
+import { resolvedTeachingPeriods } from '@app/lib/timetable-layout'
+import { useScheduleQuery, type WorkspaceOverview } from '@app/api/core-query'
+import { tokyoToday } from '@app/lib/clock'
+import type { ShellRecords } from '@app/api/records'
+import { courseEditors, useCourseEditors } from '@app/stores/course-editors'
+import { workspaceActions } from '@app/stores/workspace'
+import { CourseEditor, EventEditor, TermDialog } from './editors'
+import { IntensiveEditor } from './IntensiveEditor'
 
 /** The course, event, intensive-dates and new-term editors. The shell mounts
  * this once; pages open an editor through `courseEditors`. */
@@ -16,80 +16,76 @@ export function CourseEditors({
   data,
   workspaceView,
 }: {
-  data: ShellRecords;
-  workspaceView: WorkspaceOverview;
+  data: ShellRecords
+  workspaceView: WorkspaceOverview
 }) {
   const {
     course: courseEditor,
     event: eventEditor,
     intensiveCourseId,
     addingTerm,
-  } = useCourseEditors();
+  } = useCourseEditors()
   const intensiveCourse = intensiveCourseId
     ? data.courses.find((item) => item.id === intensiveCourseId)
-    : undefined;
-  const editorCourse = courseEditor?.course;
-  const placement = editorCourse
-    ? workspaceView.placements[editorCourse.id]
-    : undefined;
+    : undefined
+  const editorCourse = courseEditor?.course
+  const placement = editorCourse ? workspaceView.placements[editorCourse.id] : undefined
   const canRemovePlan =
-    workspaceView.term === courseEditor?.term && placement?.canRemovePlan;
-  const owned = !editorCourse || Boolean(placement?.owned);
-  const currentTerm = workspaceView.currentTerm;
+    workspaceView.term === courseEditor?.term && placement?.canRemovePlan
+  const owned = !editorCourse || Boolean(placement?.owned)
+  const currentTerm = workspaceView.currentTerm
   // A new event starts as Core lays it out: the cell's day and periods when
   // a timetable cell asked for it, else today's weekday at 5–6限.
-  const adding = eventEditor && !eventEditor.event ? eventEditor : undefined;
+  const adding = eventEditor && !eventEditor.event ? eventEditor : undefined
   const fresh = useScheduleQuery(
     {
-      kind: "newEventDraft",
+      kind: 'newEventDraft',
       date: tokyoToday(),
       weekday: adding?.slot?.day ?? null,
       periods: adding?.slot?.periods ?? null,
     },
-    Boolean(adding),
-  );
+    Boolean(adding)
+  )
   // Without Core's answer the editor still opens, with nothing chosen.
-  const freshReady = !adding || !fresh.pending || Boolean(fresh.error);
+  const freshReady = !adding || !fresh.pending || Boolean(fresh.error)
   return (
     <>
       {intensiveCourse && (
         <IntensiveEditor
           opened
           value={data.intensiveSchedules.find(
-            (item) => item.courseId === intensiveCourse.id,
+            (item) => item.courseId === intensiveCourse.id
           )}
           close={() => courseEditors.editIntensive(null)}
           save={async (value, editing) => {
             await workspaceActions.mutate({
-              kind: "saveIntensiveSchedule",
+              kind: 'saveIntensiveSchedule',
               courseId: intensiveCourse.id,
               draft: value,
               editing,
-            });
-            courseEditors.editIntensive(null);
-            notify.info(t("app.intensiveDatesSaved"));
+            })
+            courseEditors.editIntensive(null)
+            notify.info(t('app.intensiveDatesSaved'))
           }}
         />
       )}
       {courseEditor && (
         <CourseEditor
-          key={courseEditor.course?.id ?? "new"}
+          key={courseEditor.course?.id ?? 'new'}
           course={courseEditor.course}
-          teachingPeriods={resolvedTeachingPeriods(
-            data.academicProfile.teachingPeriods,
-          )}
+          teachingPeriods={resolvedTeachingPeriods(data.academicProfile.teachingPeriods)}
           term={courseEditor.term}
           timetable={
             editorCourse
               ? (placement?.timetable ?? null)
-              : { kind: "manual", visible: true }
+              : { kind: 'manual', visible: true }
           }
           owned={owned}
           deletingPlan={canRemovePlan && !owned}
           onClose={() => courseEditors.editCourse(null)}
           onSave={async (draft) => {
             await workspaceActions.mutate({
-              kind: "saveCourse",
+              kind: 'saveCourse',
               draft: {
                 title: draft.title.trim(),
                 instructor: draft.instructor.trim(),
@@ -106,11 +102,9 @@ export function CourseEditors({
               },
               termId: editorCourse?.termId ?? courseEditor.term,
               editing: editorCourse && editedRow(editorCourse),
-            });
-            courseEditors.editCourse(null);
-            notify.info(
-              courseEditor.course ? t("app.courseSaved") : t("app.courseAdded"),
-            );
+            })
+            courseEditors.editCourse(null)
+            notify.info(courseEditor.course ? t('app.courseSaved') : t('app.courseAdded'))
           }}
           onDelete={
             editorCourse && (placement?.owned || canRemovePlan)
@@ -118,23 +112,21 @@ export function CourseEditors({
                   await workspaceActions.mutate(
                     placement?.owned
                       ? {
-                          kind: "deleteCourseBatch",
+                          kind: 'deleteCourseBatch',
                           courses: [editedRow(editorCourse)],
                         }
                       : {
-                          kind: "removeCatalogPlans",
+                          kind: 'removeCatalogPlans',
                           courseIds: [editorCourse.id],
                           termId: courseEditor.term,
-                        },
-                  );
-                  courseEditors.editCourse(null);
+                        }
+                  )
+                  courseEditors.editCourse(null)
                   notify.info(
                     t(
-                      placement?.owned
-                        ? "app.courseDeleted"
-                        : "courses.coursePlanRemoved",
-                    ),
-                  );
+                      placement?.owned ? 'app.courseDeleted' : 'courses.coursePlanRemoved'
+                    )
+                  )
                 }
               : undefined
           }
@@ -152,23 +144,23 @@ export function CourseEditors({
           onClose={() => courseEditors.editEvent(null)}
           onSave={async (draft) => {
             await workspaceActions.mutate({
-              kind: "saveEvent",
+              kind: 'saveEvent',
               draft,
               termId: eventEditor.term,
               editing: eventEditor.event && editedRow(eventEditor.event),
-            });
-            courseEditors.editEvent(null);
-            notify.info(t("app.eventSaved"));
+            })
+            courseEditors.editEvent(null)
+            notify.info(t('app.eventSaved'))
           }}
           onDelete={
             eventEditor.event
               ? async () => {
                   await workspaceActions.mutate({
-                    kind: "deleteEvent",
+                    kind: 'deleteEvent',
                     event: editedRow(eventEditor.event!),
-                  });
-                  courseEditors.editEvent(null);
-                  notify.info(t("app.eventDeleted"));
+                  })
+                  courseEditors.editEvent(null)
+                  notify.info(t('app.eventDeleted'))
                 }
               : undefined
           }
@@ -181,14 +173,14 @@ export function CourseEditors({
           onClose={() => courseEditors.addTerm(false)}
           onAdd={async (term) => {
             try {
-              await workspaceActions.mutate({ kind: "addTerm", termId: term });
-              courseEditors.addTerm(false);
+              await workspaceActions.mutate({ kind: 'addTerm', termId: term })
+              courseEditors.addTerm(false)
             } catch (error) {
-              notify.error(error);
+              notify.error(error)
             }
           }}
         />
       )}
     </>
-  );
+  )
 }

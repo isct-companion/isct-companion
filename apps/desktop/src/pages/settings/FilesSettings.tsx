@@ -1,19 +1,19 @@
-import { useEditSettings, useSettings } from "@app/stores/settings";
-import { errorText } from "@app/lib/error-text";
-import { useMutation } from "@tanstack/react-query";
-import { useState } from "react";
-import { Button, Group, NumberInput, Text } from "@mantine/core";
-import { confirmAction } from "@app/components/confirm";
-import { COURSE_FILE_POLICY } from "@app/lib/course-file-policy";
-import { Row, SettingsGroup, SettingsHeader } from "./parts";
-import { CourseStorage } from "./CourseStorage";
-import { t } from "@app/i18n";
-import { cleanWorkspaces } from "@app/api/course-storage";
-import { queryClient } from "@app/api/query-client";
+import { useMutation } from '@tanstack/react-query'
+import { useState } from 'react'
+import { Button, Group, NumberInput, Text } from '@mantine/core'
+import { useEditSettings, useSettings } from '@app/stores/settings'
+import { errorText } from '@app/lib/error-text'
+import { confirmAction } from '@app/components/confirm'
+import { COURSE_FILE_POLICY } from '@app/lib/course-file-policy'
+import { t } from '@app/i18n'
+import { cleanWorkspaces } from '@app/api/course-storage'
+import { queryClient } from '@app/api/query-client'
+import { Row, SettingsGroup, SettingsHeader } from './parts'
+import { CourseStorage } from './CourseStorage'
 
 export function FilesSettings() {
-  const settings = useSettings();
-  const { edit } = useEditSettings();
+  const settings = useSettings()
+  const { edit } = useEditSettings()
   return (
     <>
       <SettingsHeader title="settings.files.courseFiles" />
@@ -22,7 +22,7 @@ export function FilesSettings() {
         <Row
           id="auto-download"
           title="settings.files.downloadNewFilesAutomatically"
-          hint={t("settings.files.largerFilesWait")}
+          hint={t('settings.files.largerFilesWait')}
         >
           <NumberSetting
             value={
@@ -34,7 +34,7 @@ export function FilesSettings() {
             suffix=" MB"
             onChange={(value) =>
               edit((d) => {
-                d.autoDownloadLimitMb = value;
+                d.autoDownloadLimitMb = value
               })
             }
           />
@@ -43,22 +43,22 @@ export function FilesSettings() {
           id="workspaces"
           group
           title="settings.files.assignmentWorkspaces"
-          hint={t("settings.files.keptUntilYouDeleteThem")}
+          hint={t('settings.files.keptUntilYouDeleteThem')}
         >
           <CleanWorkspaces />
         </Row>
       </SettingsGroup>
     </>
-  );
+  )
 }
 
 /** Workspaces hold the student's own work, so cleanup is manual and only takes month-old ones. */
 function CleanWorkspaces() {
-  const clean = useMutation({ mutationFn: cleanWorkspaces }, queryClient);
+  const clean = useMutation({ mutationFn: cleanWorkspaces }, queryClient)
   const result = clean.error
     ? errorText(clean.error)
     : clean.data !== undefined &&
-      t("settings.files.removedCountWorkspaces", { count: clean.data });
+      t('settings.files.removedCountWorkspaces', { count: clean.data })
   return (
     <Group gap="space5" wrap="nowrap">
       {result && (
@@ -72,17 +72,17 @@ function CleanWorkspaces() {
         onClick={async () => {
           if (
             await confirmAction(
-              t("settings.files.deleteEveryWorkspaceUnchangedFor"),
-              t("common.remove"),
+              t('settings.files.deleteEveryWorkspaceUnchangedFor'),
+              t('common.remove')
             )
           )
-            clean.mutate();
+            clean.mutate()
         }}
       >
-        {t("settings.files.removeMonthOldWorkspaces")}
+        {t('settings.files.removeMonthOldWorkspaces')}
       </Button>
     </Group>
-  );
+  )
 }
 
 /** Whole-number setting, saved once the field is left or Enter is pressed;
@@ -94,25 +94,25 @@ function NumberSetting({
   suffix,
   onChange,
 }: {
-  value: number;
-  min: number;
-  max: number;
-  suffix: string;
-  onChange: (value: number) => void;
+  value: number
+  min: number
+  max: number
+  suffix: string
+  onChange: (value: number) => void
 }) {
-  const [draft, setDraft] = useState<string | number>(value);
+  const [draft, setDraft] = useState<string | number>(value)
   // A value changed elsewhere (another device, a reset) replaces the draft,
   // adjusted while rendering as React recommends for state derived from props.
-  const [shown, setShown] = useState(value);
+  const [shown, setShown] = useState(value)
   if (value !== shown) {
-    setShown(value);
-    setDraft(value);
+    setShown(value)
+    setDraft(value)
   }
   const commit = () => {
-    const next = Math.min(max, Math.max(min, Math.round(Number(draft)) || min));
-    setDraft(next);
-    if (next !== value) onChange(next);
-  };
+    const next = Math.min(max, Math.max(min, Math.round(Number(draft)) || min))
+    setDraft(next)
+    if (next !== value) onChange(next)
+  }
   return (
     <NumberInput
       w={96}
@@ -125,8 +125,8 @@ function NumberSetting({
       onChange={setDraft}
       onBlur={commit}
       onKeyDown={(event) => {
-        if (event.key === "Enter") commit();
+        if (event.key === 'Enter') commit()
       }}
     />
-  );
+  )
 }

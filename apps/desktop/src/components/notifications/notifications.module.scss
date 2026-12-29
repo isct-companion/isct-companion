@@ -15,7 +15,7 @@
   &::before {
     display: none;
   }
-  &[data-tone="error"] {
+  &[data-tone='error'] {
     border-color: var(--danger);
     background: var(--danger-soft);
     color: var(--danger);

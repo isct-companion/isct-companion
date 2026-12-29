@@ -9,9 +9,9 @@ import {
   type DrawerProps,
   type MenuProps,
   type ModalProps,
-} from "@mantine/core";
-import { useMergedRef } from "@mantine/hooks";
-import { Check, CircleHelp, type LucideIcon } from "lucide-react";
+} from '@mantine/core'
+import { useMergedRef } from '@mantine/hooks'
+import { Check, CircleHelp, type LucideIcon } from 'lucide-react'
 import {
   cloneElement,
   Fragment,
@@ -23,39 +23,37 @@ import {
   type ReactElement,
   type ReactNode,
   type Ref,
-} from "react";
-import { t } from "@app/i18n";
-import { useAppModalLayer } from "./modal-state";
-import styles from "./overlays.module.scss";
+} from 'react'
+import { t } from '@app/i18n'
+import { useAppModalLayer } from './modal-state'
+import styles from './overlays.module.scss'
 
 const focusedElement = () =>
-  document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  document.activeElement instanceof HTMLElement ? document.activeElement : null
 
 /** Gives focus back on close to what had it before opening. Mantine's own
  * `useFocusReturn` (9.9.2) looks after the dialog has committed, when a field
  * may already have taken focus, and does nothing for a dialog that is mounted
  * open or unmounted while open, as most of ours are. */
 function useFocusReturn(opened: boolean) {
-  const [origin, setOrigin] = useState(() =>
-    opened ? focusedElement() : null,
-  );
-  const [wasOpened, setWasOpened] = useState(opened);
+  const [origin, setOrigin] = useState(() => (opened ? focusedElement() : null))
+  const [wasOpened, setWasOpened] = useState(opened)
   if (opened !== wasOpened) {
-    setWasOpened(opened);
-    if (opened) setOrigin(focusedElement());
+    setWasOpened(opened)
+    if (opened) setOrigin(focusedElement())
   }
   useEffect(() => {
-    if (!opened) return;
+    if (!opened) return
     return () => {
-      if (origin?.isConnected) origin.focus({ preventScroll: true });
-    };
-  }, [opened, origin]);
+      if (origin?.isConnected) origin.focus({ preventScroll: true })
+    }
+  }, [opened, origin])
 }
 
 type DialogProps = {
   /** While what it holds is being saved, nothing closes the dialog. */
-  busy?: boolean;
-};
+  busy?: boolean
+}
 
 /** What both kinds of dialog need beyond Mantine's: the count that hides
  * native school pages under them, focus given back, a name even without a
@@ -63,58 +61,58 @@ type DialogProps = {
 function useDialog<
   P extends { opened: boolean; onClose: () => void; title?: ReactNode },
 >({ busy, ...props }: P & DialogProps) {
-  useAppModalLayer(props.opened);
-  useFocusReturn(props.opened);
+  useAppModalLayer(props.opened)
+  useFocusReturn(props.opened)
   return {
     ...props,
     onClose: () => {
-      if (!busy) props.onClose();
+      if (!busy) props.onClose()
     },
-    title: props.title || <VisuallyHidden>{t("ui.confirm")}</VisuallyHidden>,
-  };
+    title: props.title || <VisuallyHidden>{t('ui.confirm')}</VisuallyHidden>,
+  }
 }
 
 /** A dialog. Mark the field that takes focus on opening `data-autofocus`; the
  * first control does otherwise. */
 export const Modal = (props: ModalProps & DialogProps) => (
   <MantineModal {...useDialog(props)} />
-);
+)
 export const Drawer = (props: DrawerProps & DialogProps) => (
   <MantineDrawer {...useDialog(props)} />
-);
+)
 
 /** What an outer trigger (a tooltip, a context menu) hands to the component
  * it wraps, for that component to pass on to its own element. */
-type Forwarded = HTMLAttributes<HTMLElement> & { ref?: Ref<HTMLElement> };
+type Forwarded = HTMLAttributes<HTMLElement> & { ref?: Ref<HTMLElement> }
 /** `child` with an outer trigger's props; what it sets itself wins. */
 export function useForwarded(
   child: ReactElement<Forwarded>,
-  { ref, ...forwarded }: Forwarded,
+  { ref, ...forwarded }: Forwarded
 ) {
   return cloneElement(child, {
     ...forwarded,
     ...child.props,
     style: { ...forwarded.style, ...child.props.style } as CSSProperties,
     ref: useMergedRef(ref, child.props.ref),
-  });
+  })
 }
 
 /** One entry of a menu; `current` draws its checkmark. */
 export type MenuAction = {
-  label: string;
-  current?: boolean;
+  label: string
+  current?: boolean
   /** Shown in the check mark's place. */
-  icon?: LucideIcon;
+  icon?: LucideIcon
   /** Actions of one section sit together under its name; a line parts
    * sections, named or not. */
-  section?: string;
-  run: () => void;
-};
+  section?: string
+  run: () => void
+}
 /** The entries of a menu whose labels line up past a mark or an icon. */
 export const MenuActions = ({ actions }: { actions: readonly MenuAction[] }) =>
   actions.map((action, index) => {
-    const opens = index === 0 || actions[index - 1].section !== action.section;
-    const Icon = action.current ? Check : action.icon;
+    const opens = index === 0 || actions[index - 1].section !== action.section
+    const Icon = action.current ? Check : action.icon
     return (
       <Fragment key={action.label}>
         {opens && index > 0 && <Menu.Divider />}
@@ -130,22 +128,22 @@ export const MenuActions = ({ actions }: { actions: readonly MenuAction[] }) =>
           {action.label}
         </Menu.Item>
       </Fragment>
-    );
-  });
+    )
+  })
 
 /** A right-click menu on `children`, at the pointer. Without actions the
  * native menu is left alone. */
 export function ContextMenu({
   actions,
   children,
-  position = "bottom-start",
+  position = 'bottom-start',
   ...forwarded
 }: Forwarded & {
-  actions: readonly MenuAction[];
-  children: ReactElement<Forwarded>;
-  position?: MenuProps["position"];
+  actions: readonly MenuAction[]
+  children: ReactElement<Forwarded>
+  position?: MenuProps['position']
 }) {
-  const child = useForwarded(children, forwarded);
+  const child = useForwarded(children, forwarded)
   return (
     <Menu position={position} offset={0}>
       <Menu.ContextMenu disabled={!actions.length}>{child}</Menu.ContextMenu>
@@ -153,7 +151,7 @@ export function ContextMenu({
         <MenuActions actions={actions} />
       </Menu.Dropdown>
     </Menu>
-  );
+  )
 }
 
 /** An icon button, named by the tooltip it shows. */
@@ -161,25 +159,19 @@ export const IconButton = ({
   label,
   ...props
 }: ActionIconProps &
-  Omit<ComponentPropsWithRef<"button">, keyof ActionIconProps> & {
-    label: string;
+  Omit<ComponentPropsWithRef<'button'>, keyof ActionIconProps> & {
+    label: string
   }) => (
   <Tooltip label={label}>
     <ActionIcon aria-label={label} {...props} />
   </Tooltip>
-);
+)
 
 /**
  * A small "?" that explains something on hover or keyboard focus, so the
  * explanation stays out of the way of those who do not need it.
  */
-export function InfoTip({
-  label,
-  children,
-}: {
-  label: string;
-  children: ReactNode;
-}) {
+export function InfoTip({ label, children }: { label: string; children: ReactNode }) {
   return (
     <Tooltip
       label={children}
@@ -188,14 +180,9 @@ export function InfoTip({
       arrowSize={8}
       classNames={{ tooltip: styles.infoTipContent }}
     >
-      <ActionIcon
-        size="xs"
-        radius="xl"
-        className={styles.infoTip}
-        aria-label={label}
-      >
+      <ActionIcon size="xs" radius="xl" className={styles.infoTip} aria-label={label}>
         <CircleHelp size={15} aria-hidden />
       </ActionIcon>
     </Tooltip>
-  );
+  )
 }

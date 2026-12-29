@@ -1,72 +1,72 @@
-import { useSettings } from "@app/stores/settings";
+import { Group, Stack, Text, Title } from '@mantine/core'
+import { Fragment, type ReactNode } from 'react'
+import { useSettings } from '@app/stores/settings'
 import type {
   RestoreEffect,
   RestoreField,
   RestorePreview,
   RestoreText,
-} from "@app/generated/persistence";
-import { Group, Stack, Text, Title } from "@mantine/core";
-import { Fragment, type ReactNode } from "react";
-import type { BadgeColor } from "@app/components/ui";
-import { t, type MessageKey } from "@app/i18n";
-import { formatDay } from "@app/lib/civil-date";
+} from '@app/generated/persistence'
+import type { BadgeColor } from '@app/components/ui'
+import { t, type MessageKey } from '@app/i18n'
+import { formatDay } from '@app/lib/civil-date'
 
 /** The sign before an item, as a diff marks its lines. */
 const SIGNS: Record<RestoreEffect, { sign: string; color: BadgeColor }> = {
-  returned: { sign: "+", color: "ok" },
-  changed: { sign: "~", color: "accent" },
-  removed: { sign: "−", color: "danger" },
-};
+  returned: { sign: '+', color: 'ok' },
+  changed: { sign: '~', color: 'accent' },
+  removed: { sign: '−', color: 'danger' },
+}
 
 /** What restoring a version changes, as a diff: what comes back, what reads
  * differently and what goes. Core names every item and value. */
 export function RestoreDiff({ preview }: { preview: RestorePreview }) {
-  const { locale } = useSettings();
+  const { locale } = useSettings()
   const show = (value: RestoreText): ReactNode => {
     switch (value.kind) {
-      case "text":
-        return value.text;
-      case "label":
-        return t(value.key as MessageKey);
-      case "date":
-        return formatDay(value.date, locale);
-      case "color":
-        return <span style={{ color: value.color }}>●</span>;
+      case 'text':
+        return value.text
+      case 'label':
+        return t(value.key as MessageKey)
+      case 'date':
+        return formatDay(value.date, locale)
+      case 'color':
+        return <span style={{ color: value.color }}>●</span>
     }
-  };
+  }
   const side = (words: RestoreText[]) =>
     words.length
       ? words.map((word, index) => (
           <Fragment key={index}>
-            {index > 0 && " "}
+            {index > 0 && ' '}
             {show(word)}
           </Fragment>
         ))
-      : t("restorePreview.default");
+      : t('restorePreview.default')
   const field = ({ name, before, after }: RestoreField, index: number) => {
-    const values = before.length > 0 || after.length > 0;
-    if (!name && !values) return null;
+    const values = before.length > 0 || after.length > 0
+    if (!name && !values) return null
     return (
       <div key={index}>
         {name && show(name)}
         {values && (
           <>
-            {name && " "}
+            {name && ' '}
             <Text component="del" inherit c="muted" td="line-through">
               {side(before)}
             </Text>
-            {" → "}
+            {' → '}
             <Text component="ins" inherit>
               {side(after)}
             </Text>
           </>
         )}
       </div>
-    );
-  };
+    )
+  }
   return (
     <Stack gap="space4" fz="xs">
-      <Stack gap="space4" mah="50vh" style={{ overflow: "auto" }}>
+      <Stack gap="space4" mah="50vh" style={{ overflow: 'auto' }}>
         {preview.changes.sections.map(({ effect, title, items }) => (
           <section key={effect}>
             <Title order={3} size="h4" c="muted" mb="space2">
@@ -101,13 +101,13 @@ export function RestoreDiff({ preview }: { preview: RestorePreview }) {
         ))}
       </Stack>
       <Text size="sm" c="muted">
-        {t("restorePreview.everyDevice")}
+        {t('restorePreview.everyDevice')}
       </Text>
       {preview.unsaved && (
         <Text size="sm" c="danger">
-          {t("settings.backup.restoreIsFinal")}
+          {t('settings.backup.restoreIsFinal')}
         </Text>
       )}
     </Stack>
-  );
+  )
 }

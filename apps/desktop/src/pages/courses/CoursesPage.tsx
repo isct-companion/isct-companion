@@ -1,37 +1,34 @@
-import { tokyoToday } from "@app/lib/clock";
-import { primaryModifierName } from "@app/platform/shortcuts";
-import { nativeOs } from "@app/api/desktop-bridge";
-import { TitleRow } from "@app/components/TitleRow";
-import { ResizableWorkspace } from "@app/components/ResizableWorkspace";
-import { t } from "@app/i18n";
-import { useRef, type ReactNode } from "react";
-import { Badge, Button, Flex, Group, Stack, Text } from "@mantine/core";
-import { IconButton } from "@app/components/ui";
-import { useDebouncedCallback, useLocalStorage } from "@mantine/hooks";
-
-import { WeekTimetable, type Block } from "@app/features/timetable/timetable";
-
-import type { PersonalEvent, TermId, Workspace } from "@app/lib/model";
-import type { EventSlot } from "@app/stores/course-editors";
-
-import { CourseMark } from "@app/features/courses/CourseRow";
-import { planningColumns } from "@app/features/timetable/workspace";
-import { YearQuarterPicker } from "./YearQuarterPicker";
-import { RefreshCw } from "lucide-react";
-import { TimetableMenu } from "./TimetableMenu";
-import { SyncRing, progressLabel } from "@app/components/PullRing";
-import type { PageProgress } from "@app/api/sync";
-import type { WorkspaceIntent } from "@app/lib/workspace-intents";
+import { useRef, type ReactNode } from 'react'
+import { Badge, Button, Flex, Group, Stack, Text } from '@mantine/core'
+import { useDebouncedCallback, useLocalStorage } from '@mantine/hooks'
+import { RefreshCw } from 'lucide-react'
+import { tokyoToday } from '@app/lib/clock'
+import { primaryModifierName } from '@app/platform/shortcuts'
+import { nativeOs } from '@app/api/desktop-bridge'
+import { TitleRow } from '@app/components/TitleRow'
+import { ResizableWorkspace } from '@app/components/ResizableWorkspace'
+import { t } from '@app/i18n'
+import { IconButton } from '@app/components/ui'
+import { WeekTimetable, type Block } from '@app/features/timetable/timetable'
+import type { PersonalEvent, TermId, Workspace } from '@app/lib/model'
+import type { EventSlot } from '@app/stores/course-editors'
+import { CourseMark } from '@app/features/courses/CourseRow'
+import { planningColumns } from '@app/features/timetable/workspace'
+import { SyncRing, progressLabel } from '@app/components/PullRing'
+import type { PageProgress } from '@app/api/sync'
+import type { WorkspaceIntent } from '@app/lib/workspace-intents'
 import {
   useScheduleQueries,
   type PlanningWeek,
   type WorkspaceOverview,
-} from "@app/api/core-query";
-import { useClock } from "@app/hooks/use-clock";
-import { confirmAction } from "@app/components/confirm";
-import { withRecords } from "@app/api/records";
-import styles from "./courses.module.scss";
-import timetableStyles from "@app/features/timetable/timetable.module.scss";
+} from '@app/api/core-query'
+import { useClock } from '@app/hooks/use-clock'
+import { confirmAction } from '@app/components/confirm'
+import { withRecords } from '@app/api/records'
+import timetableStyles from '@app/features/timetable/timetable.module.scss'
+import { YearQuarterPicker } from './YearQuarterPicker'
+import { TimetableMenu } from './TimetableMenu'
+import styles from './courses.module.scss'
 
 /**
  * Timetable on the left; on the right the quarter's courses, or a syllabus
@@ -61,103 +58,93 @@ function CoursesBody({
   pullProgress = null,
   copyEvents,
 }: {
-  data: Workspace;
-  currentTerm: TermId;
-  term: TermId;
-  overview: WorkspaceOverview;
-  cachedPlanning?: PlanningWeek;
-  onSelectTerm: (term: TermId) => void;
-  mutate: (intent: WorkspaceIntent) => Promise<unknown>;
+  data: Workspace
+  currentTerm: TermId
+  term: TermId
+  overview: WorkspaceOverview
+  cachedPlanning?: PlanningWeek
+  onSelectTerm: (term: TermId) => void
+  mutate: (intent: WorkspaceIntent) => Promise<unknown>
   /** Shows a course's details over the search panel. */
-  open: (courseId: string) => void;
-  openEvent: (
-    event: PersonalEvent | undefined,
-    term: TermId,
-    slot?: EventSlot,
-  ) => void;
+  open: (courseId: string) => void
+  openEvent: (event: PersonalEvent | undefined, term: TermId, slot?: EventSlot) => void
   /** Copies an earlier quarter's weekly events into this one; absent when read-only. */
-  copyEvents: (from: TermId, term: TermId) => Promise<unknown>;
-  addTerm: () => void;
+  copyEvents: (from: TermId, term: TermId) => Promise<unknown>
+  addTerm: () => void
   /** The quarter's courses and the syllabus search. */
-  side?: ReactNode;
+  side?: ReactNode
   /** Course details covering that side while open. */
-  panel?: ReactNode;
+  panel?: ReactNode
   /** A search result's details covering the timetable while open. */
-  leftPanel?: ReactNode;
+  leftPanel?: ReactNode
   /** A free slot was clicked; `append` when ⌘ (macOS) or Ctrl was held. */
-  onSlot?: (day: number, from: number, to: number, append: boolean) => void;
-  activeSlots?: ReadonlySet<string>;
+  onSlot?: (day: number, from: number, to: number, append: boolean) => void
+  activeSlots?: ReadonlySet<string>
   /** The 集中 lane toggles the intensive condition. */
-  onIntensive?: (append: boolean) => void;
-  intensiveActive?: boolean;
+  onIntensive?: (append: boolean) => void
+  intensiveActive?: boolean
   /** Re-reads what the grid is drawn from: LMS quarter grids and 教務 registrations. */
-  refreshSchedule: () => void;
+  refreshSchedule: () => void
   /** 0–100 while an official pull runs, else null. */
-  pullProgress?: PageProgress;
+  pullProgress?: PageProgress
 }) {
-  const lastQuarterClick = useRef(-Infinity);
+  const lastQuarterClick = useRef(-Infinity)
   const commitTerm = useDebouncedCallback(
     (termId: TermId) => {
-      void mutate({ kind: "selectTerm", termId }).catch(() => undefined);
+      void mutate({ kind: 'selectTerm', termId }).catch(() => undefined)
     },
-    { delay: 100, flushOnUnmount: true },
-  );
+    { delay: 100, flushOnUnmount: true }
+  )
   const selectTerm = (termId: TermId) => {
-    onSelectTerm(termId);
-    const now = performance.now();
-    const first = now - lastQuarterClick.current >= 100;
-    lastQuarterClick.current = now;
-    commitTerm(termId);
+    onSelectTerm(termId)
+    const now = performance.now()
+    const first = now - lastQuarterClick.current >= 100
+    lastQuarterClick.current = now
+    commitTerm(termId)
     // Flush the first click immediately; debounce the remaining burst.
-    if (first) commitTerm.flush();
-  };
-  const terms = overview?.allTerms ?? [currentTerm];
+    if (first) commitTerm.flush()
+  }
+  const terms = overview?.allTerms ?? [currentTerm]
   const planningQuery = useScheduleQueries(
-    [{ kind: "planningWeek", term }],
-    !cachedPlanning,
-  );
+    [{ kind: 'planningWeek', term }],
+    !cachedPlanning
+  )
   const planning =
-    cachedPlanning ??
-    (planningQuery.pending ? undefined : planningQuery.value?.[0]);
+    cachedPlanning ?? (planningQuery.pending ? undefined : planningQuery.value?.[0])
   // Courses of this quarter, a 3Q–4Q course in each of its quarters.
-  const courseCount = overview?.termCourseIds.length ?? 0;
-  const events = data.events.filter((e) => e.termId === term);
-  const scheduled = planning?.courses ?? [];
+  const courseCount = overview?.termCourseIds.length ?? 0
+  const events = data.events.filter((e) => e.termId === term)
+  const scheduled = planning?.courses ?? []
   // Intensive or unpublished times have no grid cell; they get their own lane.
-  const unscheduled = scheduled.filter((course) => !course.meetings.length);
-  const conflictCount = planning?.conflictCount ?? 0;
-  const [weekLength, setWeekLength] = useLocalStorage<"5" | "7">({
-    key: "isct-companion-courses-week-length",
-    defaultValue: "5",
+  const unscheduled = scheduled.filter((course) => !course.meetings.length)
+  const conflictCount = planning?.conflictCount ?? 0
+  const [weekLength, setWeekLength] = useLocalStorage<'5' | '7'>({
+    key: 'isct-companion-courses-week-length',
+    defaultValue: '5',
     getInitialValueInEffect: false,
-  });
+  })
   // The quarter running now marks today's weekday, which shows the now line.
-  const now = useClock();
+  const now = useClock()
   const allColumns = planningColumns(
     planning,
-    term === currentTerm ? tokyoToday(now) : undefined,
-  );
+    term === currentTerm ? tokyoToday(now) : undefined
+  )
   // Five days still show a weekend day the quarter meets on (Core's
   // `weekLength`).
   const columns =
-    weekLength === "7"
-      ? allColumns
-      : allColumns.slice(0, planning?.weekLength ?? 5);
-  const removable =
-    !courseCount && !events.length && (data.terms ?? []).includes(term);
+    weekLength === '7' ? allColumns : allColumns.slice(0, planning?.weekLength ?? 5)
+  const removable = !courseCount && !events.length && (data.terms ?? []).includes(term)
   const select = (block: Block) => {
-    if (block.kind === "course") open(block.id);
+    if (block.kind === 'course') open(block.id)
     else {
-      const event = data.events.find((e) => e.id === block.id);
-      if (event) openEvent(event, event.termId);
+      const event = data.events.find((e) => e.id === block.id)
+      if (event) openEvent(event, event.termId)
     }
-  };
+  }
   return (
     <Stack variant="column" gap={0} data-quarter-page>
       <TitleRow nav>
-        <h1 title={t("courses.planCoursesForThisQuarter")}>
-          {t("common.timetable")}
-        </h1>
+        <h1 title={t('courses.planCoursesForThisQuarter')}>{t('common.timetable')}</h1>
       </TitleRow>
       {/* The quarter shown, and what is done to it now and then. What is in
           it, its credits and its registration are beside the grid. */}
@@ -175,13 +162,13 @@ function CoursesBody({
               component="button"
               color="danger"
               data-conflicts
-              title={t("courses.showTheFirstConflict")}
+              title={t('courses.showTheFirstConflict')}
               onClick={() => {
-                const first = planning?.conflicts?.[0];
-                if (first) open(first.courseId);
+                const first = planning?.conflicts?.[0]
+                if (first) open(first.courseId)
               }}
             >
-              {t("courses.conflictsCount", { count: conflictCount })}
+              {t('courses.conflictsCount', { count: conflictCount })}
             </Badge>
           )}
 
@@ -191,30 +178,28 @@ function CoursesBody({
               color="danger"
               onClick={async () => {
                 const confirmed = await confirmAction(
-                  t("courses.removeEmptyQuarterConfirm", {
-                    term: term.replace("-", " "),
+                  t('courses.removeEmptyQuarterConfirm', {
+                    term: term.replace('-', ' '),
                   }),
-                  t("common.remove"),
-                );
+                  t('common.remove')
+                )
                 if (confirmed)
-                  await mutate({ kind: "removeTerm", termId: term }).catch(
-                    () => undefined,
-                  );
+                  await mutate({ kind: 'removeTerm', termId: term }).catch(
+                    () => undefined
+                  )
               }}
             >
-              {t("courses.removeEmptyQuarter")}
+              {t('courses.removeEmptyQuarter')}
             </Button>
           )}
           {planning?.carryOver && (
             <Button
               variant="subtle"
-              onClick={() =>
-                void copyEvents(planning.carryOver!.termId as TermId, term)
-              }
+              onClick={() => void copyEvents(planning.carryOver!.termId as TermId, term)}
             >
-              {t("courses.copyCountWeeklyEventsFrom", {
+              {t('courses.copyCountWeeklyEventsFrom', {
                 count: planning.carryOver.count,
-                term: planning.carryOver.termId.replace("-", " "),
+                term: planning.carryOver.termId.replace('-', ' '),
               })}
             </Button>
           )}
@@ -224,9 +209,9 @@ function CoursesBody({
               label={
                 pullProgress !== null
                   ? progressLabel(pullProgress)
-                  : t("courses.refreshTimetable")
+                  : t('courses.refreshTimetable')
               }
-              aria-label={t("courses.refreshTimetable")}
+              aria-label={t('courses.refreshTimetable')}
               disabled={pullProgress !== null}
               onClick={refreshSchedule}
             >
@@ -257,22 +242,20 @@ function CoursesBody({
             <Group variant="bar" wrap="nowrap">
               {onIntensive ? (
                 <Button
-                  variant={intensiveActive ? "light" : "default"}
+                  variant={intensiveActive ? 'light' : 'default'}
                   size="compact-xs"
                   aria-pressed={Boolean(intensiveActive)}
-                  title={`${t("courses.findIntensiveCourses")} · ${t(
-                    "timetable.slotAppendHint",
-                    { modifier: primaryModifierName(nativeOs()) },
+                  title={`${t('courses.findIntensiveCourses')} · ${t(
+                    'timetable.slotAppendHint',
+                    { modifier: primaryModifierName(nativeOs()) }
                   )}`}
-                  onClick={(event) =>
-                    onIntensive(event.metaKey || event.ctrlKey)
-                  }
+                  onClick={(event) => onIntensive(event.metaKey || event.ctrlKey)}
                 >
-                  {t("timetable.intensiveUnscheduled")}
+                  {t('timetable.intensiveUnscheduled')}
                 </Button>
               ) : (
                 <Text size="sm" fw={600} c="muted" flex="none">
-                  {t("timetable.intensiveUnscheduled")}
+                  {t('timetable.intensiveUnscheduled')}
                 </Text>
               )}
               <Group
@@ -288,7 +271,7 @@ function CoursesBody({
                     color="ink"
                     leftSection={<CourseMark />}
                     key={course.id}
-                    style={{ "--course": course.color } as React.CSSProperties}
+                    style={{ '--course': course.color } as React.CSSProperties}
                     onClick={() => open(course.id)}
                   >
                     {course.title}
@@ -296,7 +279,7 @@ function CoursesBody({
                 ))}
                 {!unscheduled.length && (
                   <Text size="xs" c="muted">
-                    {t("courses.none")}
+                    {t('courses.none')}
                   </Text>
                 )}
               </Group>
@@ -305,13 +288,11 @@ function CoursesBody({
                 size="compact-xs"
                 ms="auto"
                 data-week-length
-                aria-pressed={weekLength === "7"}
-                title={t("courses.showTheWeekend")}
-                onClick={() => setWeekLength(weekLength === "7" ? "5" : "7")}
+                aria-pressed={weekLength === '7'}
+                title={t('courses.showTheWeekend')}
+                onClick={() => setWeekLength(weekLength === '7' ? '5' : '7')}
               >
-                {weekLength === "7"
-                  ? t("courses.sevenDays")
-                  : t("courses.fiveDays")}
+                {weekLength === '7' ? t('courses.sevenDays') : t('courses.fiveDays')}
               </Button>
             </Group>
             <WeekTimetable
@@ -320,9 +301,7 @@ function CoursesBody({
               onSelect={select}
               now={now}
               onSlot={onSlot}
-              onAddEvent={(day, periods) =>
-                openEvent(undefined, term, { day, periods })
-              }
+              onAddEvent={(day, periods) => openEvent(undefined, term, { day, periods })}
               activeSlots={activeSlots}
             />
           </section>
@@ -342,20 +321,20 @@ function CoursesBody({
         </Stack>
       </ResizableWorkspace>
     </Stack>
-  );
+  )
 }
 
 /** Courses with the records it shows (`api/records`). */
 export const Courses = withRecords(
   [
-    "assignments",
-    "courses",
-    "events",
-    "memberships",
-    "planItems",
-    "intensiveSchedules",
-    "exceptions",
-    "academicProfile",
+    'assignments',
+    'courses',
+    'events',
+    'memberships',
+    'planItems',
+    'intensiveSchedules',
+    'exceptions',
+    'academicProfile',
   ],
-  CoursesBody,
-);
+  CoursesBody
+)

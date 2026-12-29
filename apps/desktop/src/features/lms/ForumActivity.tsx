@@ -1,40 +1,37 @@
-import { useSettings } from "@app/stores/settings";
-import type { CoursePost, LessonItem } from "@app/generated/persistence";
-import { t } from "@app/i18n";
-import { formatTimestamp } from "@app/lib/civil-date";
-import type { Material } from "@app/lib/model";
-import { safeUrl } from "./content";
-import type { OpenedContent } from "./reading-state";
-import { RichContent } from "./RichContent";
-import type { ComponentProps } from "react";
-import styles from "./lms.module.scss";
-import { Anchor, Text, Title, UnstyledButton } from "@mantine/core";
-import clsx from "clsx";
+import type { ComponentProps } from 'react'
+import { Anchor, Text, Title, UnstyledButton } from '@mantine/core'
+import clsx from 'clsx'
+import { useSettings } from '@app/stores/settings'
+import type { CoursePost, LessonItem } from '@app/generated/persistence'
+import { t } from '@app/i18n'
+import { formatTimestamp } from '@app/lib/civil-date'
+import type { Material } from '@app/lib/model'
+import { safeUrl } from './content'
+import type { OpenedContent } from './reading-state'
+import { RichContent } from './RichContent'
+import styles from './lms.module.scss'
 
 function postId(item: LessonItem, post: CoursePost) {
-  return `announcement:${item.materialId}:${post.id}`;
+  return `announcement:${item.materialId}:${post.id}`
 }
 
-export function openedPost(
-  sections: { items: LessonItem[] }[],
-  opened?: OpenedContent,
-) {
-  if (opened?.kind !== "announcement") return;
+export function openedPost(sections: { items: LessonItem[] }[], opened?: OpenedContent) {
+  if (opened?.kind !== 'announcement') return
   for (const section of sections) {
     for (const item of section.items) {
-      const post = item.posts?.find((post) => postId(item, post) === opened.id);
-      if (post) return post;
+      const post = item.posts?.find((post) => postId(item, post) === opened.id)
+      if (post) return post
     }
   }
 }
 
-type Props = Omit<ComponentProps<typeof RichContent>, "html"> & {
-  material: Material;
-  item: LessonItem;
-  selected?: string;
-  searchText: (id: string) => string;
-  open: (content: OpenedContent) => void;
-};
+type Props = Omit<ComponentProps<typeof RichContent>, 'html'> & {
+  material: Material
+  item: LessonItem
+  selected?: string
+  searchText: (id: string) => string
+  open: (content: OpenedContent) => void
+}
 
 export function ForumActivity({
   material,
@@ -44,7 +41,7 @@ export function ForumActivity({
   open,
   ...rich
 }: Props) {
-  const { locale } = useSettings();
+  const { locale } = useSettings()
   return (
     <article className={styles.lmsInlineActivity}>
       {/* Its posts say what a forum is; one without any needs its name. */}
@@ -55,18 +52,16 @@ export function ForumActivity({
       )}
       {item.bodyHtml && <RichContent html={item.bodyHtml} {...rich} />}
       {item.posts?.map((post) => {
-        const id = postId(item, post);
-        const title = post.title || t("lms.announcement");
+        const id = postId(item, post)
+        const title = post.title || t('lms.announcement')
         return (
           <UnstyledButton
             className={clsx(
               styles.lmsAnnouncementCard,
-              selected === id && styles.selected,
+              selected === id && styles.selected
             )}
             key={id}
-            onClick={() =>
-              open({ id, title, kind: "announcement", url: post.sourceUrl })
-            }
+            onClick={() => open({ id, title, kind: 'announcement', url: post.sourceUrl })}
           >
             <Text component="span" size="xs" c="muted">
               {formatTimestamp(post.postedAt, locale)}
@@ -78,11 +73,11 @@ export function ForumActivity({
               {searchText(post.id).slice(0, 140)}
             </Text>
           </UnstyledButton>
-        );
+        )
       })}
       {!item.posts?.length && !item.bodyHtml && (
         <Text size="sm" c="muted">
-          {t("lms.noAnnouncementsYet")}{" "}
+          {t('lms.noAnnouncementsYet')}{' '}
           {safeUrl(material.url) && (
             <Anchor
               component="button"
@@ -91,16 +86,16 @@ export function ForumActivity({
                 open({
                   id: `official:${material.url}`,
                   title: material.title,
-                  kind: "official",
+                  kind: 'official',
                   url: material.url,
                 })
               }
             >
-              {t("common.openInLMS")}
+              {t('common.openInLMS')}
             </Anchor>
           )}
         </Text>
       )}
     </article>
-  );
+  )
 }
