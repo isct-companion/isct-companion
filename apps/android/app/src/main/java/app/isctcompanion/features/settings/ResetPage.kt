@@ -3,7 +3,6 @@ package app.isctcompanion.features.settings
 import android.text.format.Formatter
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -14,10 +13,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -37,6 +33,7 @@ import app.isctcompanion.core.AppModel
 import app.isctcompanion.core.ResetRequest
 import app.isctcompanion.design.Card
 import app.isctcompanion.design.NoticeBanner
+import app.isctcompanion.design.RadioRow
 import app.isctcompanion.design.RowDivider
 import app.isctcompanion.design.SectionLabel
 import app.isctcompanion.design.Theme
@@ -151,11 +148,11 @@ internal fun ResetPage(kind: ResetKind, onBusy: (Boolean) -> Unit, done: () -> U
         if (everything && cloudOn.isNotEmpty()) {
             SectionLabel(t("settings.reset.full.cloudQuestion"))
             Card {
-                ChoiceRow(t("settings.reset.full.restore"), t("settings.reset.full.restoreHint"), restore, !resetting) {
+                RadioRow(t("settings.reset.full.restore"), t("settings.reset.full.restoreHint"), restore, !resetting) {
                     restore = true
                 }
                 RowDivider(inset = Theme.rowX)
-                ChoiceRow(t("settings.reset.full.newDevice"), t("settings.reset.full.newDeviceHint"), !restore, !resetting) {
+                RadioRow(t("settings.reset.full.newDevice"), t("settings.reset.full.newDeviceHint"), !restore, !resetting) {
                     restore = false
                 }
             }
@@ -197,22 +194,6 @@ internal fun ResetPage(kind: ResetKind, onBusy: (Boolean) -> Unit, done: () -> U
         ) { Text(if (resetting) t("settings.reset.resetting") else confirmLabel) }
     }
 
-}
-
-@Composable
-private fun ChoiceRow(title: String, hint: String, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Theme.space4),
-        modifier = Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = Theme.space4, vertical = Theme.space4),
-    ) {
-        RadioButton(selected, onClick, enabled = enabled)
-        Column(Modifier.weight(1f)) {
-            Text(title, color = Theme.colors.ink)
-            Text(hint, style = MaterialTheme.typography.bodySmall, color = Theme.colors.muted)
-        }
-    }
 }
 
 @Composable

@@ -343,7 +343,7 @@ fun TimetableScreen() {
             go(picked)
         }
     }
-    eventForm?.let { request -> EventDialog(request) { eventForm = null } }
+    eventForm?.let { request -> EventSheet(request) { eventForm = null } }
 }
 
 private data class TimetableYearSnapshot(val calendar: TimetableYear, val revision: Long)

@@ -172,7 +172,7 @@ fun ExamSubjectScreen(entry: ExamSubjectEntry) {
     }
     val requestChoices = requesting
     if (requestChoices != null && current != null) {
-        RequestDialog(current, requestChoices, calls.busy, calls.error, dismiss = { requesting = null }) { draft ->
+        RequestSheet(current, requestChoices, calls.busy, calls.error, dismiss = { requesting = null }) { draft ->
             scope.launch {
                 if (calls.call(ExamAction.CreateRequest(draft)) != null) {
                     requesting = null

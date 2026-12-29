@@ -83,6 +83,7 @@ import app.isctcompanion.core.ExamUploadStatus
 import app.isctcompanion.core.ErrorCode
 import app.isctcompanion.core.sdkCode
 import app.isctcompanion.core.SharedInbox
+import app.isctcompanion.design.MenuField
 import app.isctcompanion.design.SectionLabel
 import app.isctcompanion.design.Theme
 import app.isctcompanion.design.t
@@ -106,8 +107,6 @@ import kotlin.math.roundToInt
 
 private val acceptedDocuments = arrayOf("application/pdf", "text/plain", "image/jpeg", "image/png", "image/webp", "image/heic", "image/heif")
 private val photoExtensions = setOf("jpg", "jpeg", "png", "webp")
-
-private const val NUMBERS_SHOWN = 10
 
 /** A picked file larger than the site takes. */
 private class TooLarge : IOException()
@@ -486,23 +485,21 @@ internal fun UploadSheet(
                 }
             }
 
-            Choices(t("examShare.upload.role"), choices.roles.map { it.role to t("examShare.role.${it.role.wire}") }, draft.role, canEdit) {
+            MenuField(t("examShare.upload.role"), choices.roles.map { it.role to t("examShare.role.${it.role.wire}") }, draft.role, canEdit) {
                 change(ExamUploadEdit.Role(it))
             }
             if (draft.role == ExamRole.OTHER) {
                 OutlinedTextField(draft.roleText, { value -> edit { it.copy(roleText = value.limit(limits.metadataText)) } }, enabled = canEdit,
                     label = { Text(t("examShare.upload.roleText")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
             }
-            val (recent, older) = years(choices)
-            Choices(
+            MenuField(
                 t("examShare.year"),
-                recent.map<UInt, Pair<UInt?, String>> { it to "$it" } + (null to t("examShare.upload.unknown")),
+                years(choices).map<UInt, Pair<UInt?, String>> { it to "$it" } + (null to t("examShare.upload.unknown")),
                 draft.academicYear, canEdit,
-                more = older.map { it to "$it" },
             ) { picked -> edit { it.copy(academicYear = picked) } }
             // A role with one occasion (notes, other) has nothing to pick: Core sets it.
             if (occasions.size > 1) {
-                Choices(
+                MenuField(
                     t("examShare.occasion"),
                     occasions.map<ExamOccasion, Pair<ExamOccasion?, String>> { it to t("examShare.occasion.${it.wire}") },
                     draft.occasion, canEdit,
@@ -518,18 +515,17 @@ internal fun UploadSheet(
                 // 0 is "no number"; Core clears the number of an occasion that takes none.
                 val numbers = listOf(0u) + (1u..numberMax).toList()
                 fun label(number: UInt) = if (number == 0u) t("examShare.upload.noNumber") else "$number"
-                Choices(
+                MenuField(
                     t("examShare.upload.occasionNumber"),
-                    numbers.take(NUMBERS_SHOWN).map { it to label(it) }, draft.occasionNumber, canEdit,
-                    more = numbers.drop(NUMBERS_SHOWN).map { it to label(it) },
+                    numbers.map { it to label(it) }, draft.occasionNumber, canEdit,
                 ) { picked -> edit { it.copy(occasionNumber = picked) } }
             }
-            Choices(t("examShare.upload.provenance"), choices.provenances.map { it to t("examShare.upload.${it.wire}") }, draft.provenance, canEdit) { picked ->
+            MenuField(t("examShare.upload.provenance"), choices.provenances.map { it to t("examShare.upload.${it.wire}") }, draft.provenance, canEdit) { picked ->
                 edit { it.copy(provenance = picked) }
             }
             val answerSources = role?.answerSources.orEmpty()
             if (answerSources.isNotEmpty()) {
-                Choices(t("examShare.upload.answerSource"), answerSources.map { it to t("examShare.upload.${it.wire}") }, draft.answerSource, canEdit) { picked ->
+                MenuField(t("examShare.upload.answerSource"), answerSources.map { it to t("examShare.upload.${it.wire}") }, draft.answerSource, canEdit) { picked ->
                     edit { it.copy(answerSource = picked) }
                 }
             }

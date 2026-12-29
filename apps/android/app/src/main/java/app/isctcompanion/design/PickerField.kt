@@ -3,8 +3,14 @@ package app.isctcompanion.design
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ArrowDropDown
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -21,11 +27,19 @@ import java.time.LocalTime
 /** A value picked elsewhere, drawn as an outlined field like the typed ones
  * beside it; a tap anywhere on it calls [pick]. */
 @Composable
-private fun PickerField(label: String, value: String, modifier: Modifier, enabled: Boolean, pick: () -> Unit) {
+private fun PickerField(
+    label: String,
+    value: String,
+    modifier: Modifier,
+    enabled: Boolean,
+    trailingIcon: (@Composable () -> Unit)? = null,
+    pick: () -> Unit,
+) {
     Box(modifier) {
         OutlinedTextField(
             value, {}, readOnly = true, singleLine = true, enabled = enabled,
             label = { Text(label) },
+            trailingIcon = trailingIcon,
             modifier = Modifier.fillMaxWidth(),
         )
         // A read-only field still takes the tap for its cursor; this layer
@@ -53,5 +67,36 @@ internal fun TimeField(label: String, time: LocalTime, modifier: Modifier = Modi
             },
             dismissButton = { TextButton({ picking = false }) { Text(t("common.cancel")) } },
         )
+    }
+}
+
+/** One of many or long choices in a form: a [PickerField] that opens their
+ * menu. A few short ones sit side by side (`Choices`). [hint] stands in the
+ * field while nothing is chosen. */
+@Composable
+internal fun <T> MenuField(
+    label: String,
+    options: List<Pair<T, String>>,
+    selected: T,
+    enabled: Boolean = true,
+    hint: String? = null,
+    choose: (T) -> Unit,
+) {
+    var open by remember { mutableStateOf(false) }
+    val chosen = options.firstOrNull { it.first == selected }?.second
+    Box {
+        PickerField(
+            label, chosen ?: hint.orEmpty(), Modifier.fillMaxWidth(), enabled,
+            trailingIcon = { Icon(Icons.Rounded.ArrowDropDown, null) },
+        ) { open = true }
+        DropdownMenu(open, { open = false }) {
+            options.forEach { (value, text) ->
+                DropdownMenuItem(
+                    text = { Text(text) },
+                    trailingIcon = { if (value == selected) Icon(Icons.Rounded.Check, null, tint = Theme.colors.accent) },
+                    onClick = { open = false; choose(value) },
+                )
+            }
+        }
     }
 }

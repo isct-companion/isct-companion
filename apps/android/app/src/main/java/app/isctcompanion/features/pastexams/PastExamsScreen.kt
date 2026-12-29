@@ -2,7 +2,6 @@ package app.isctcompanion.features.pastexams
 
 import app.isctcompanion.design.BackButton
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,15 +16,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -68,6 +63,7 @@ import app.isctcompanion.core.ExamUploadPhase
 import app.isctcompanion.core.ErrorCode
 import app.isctcompanion.core.sdkCode
 import app.isctcompanion.design.Card
+import app.isctcompanion.design.Choices
 import app.isctcompanion.design.SectionLabel
 import app.isctcompanion.design.RowChevron
 import app.isctcompanion.design.TabPage
@@ -263,15 +259,8 @@ fun PastExamsScreen(onBack: (() -> Unit)? = null) {
                         }
                     }
                 }
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = Theme.gutter, vertical = Theme.space2)) {
-                    Tab.entries.forEachIndexed { index, choice ->
-                        SegmentedButton(
-                            selected = tab == choice,
-                            onClick = { tab = choice; calls.error = null },
-                            shape = SegmentedButtonDefaults.itemShape(index, Tab.entries.size),
-                            label = { Text(t(choice.key), maxLines = 1) },
-                        )
-                    }
+                Box(Modifier.padding(horizontal = Theme.gutter, vertical = Theme.space2)) {
+                    Choices(Tab.entries.map { it to t(it.key) }, tab) { tab = it; calls.error = null }
                 }
                 when (tab) {
                     Tab.Browse -> BrowseList(calls)
@@ -484,15 +473,7 @@ private fun RequestList(calls: ExamCalls, pulls: Int) {
     val page = pages[mine]
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(Theme.gutter), verticalArrangement = Arrangement.spacedBy(Theme.space4)) {
         item {
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                listOf(false to "examShare.openRequests", true to "examShare.myRequests").forEachIndexed { index, (value, key) ->
-                    SegmentedButton(
-                        selected = mine == value, onClick = { mine = value },
-                        shape = SegmentedButtonDefaults.itemShape(index, 2),
-                        label = { Text(t(key)) },
-                    )
-                }
-            }
+            Choices(listOf(false to t("examShare.openRequests"), true to t("examShare.myRequests")), mine) { mine = it }
         }
         if (page == null) {
             if (calls.busy) item { Box(Modifier.fillMaxWidth().padding(Theme.space10), Alignment.Center) { CircularProgressIndicator() } }

@@ -3,16 +3,12 @@ package app.isctcompanion.features.settings
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -25,6 +21,7 @@ import app.isctcompanion.core.RestoreEffect
 import app.isctcompanion.core.RestoreSection
 import app.isctcompanion.core.RestorePreview
 import app.isctcompanion.core.RestoreText
+import app.isctcompanion.design.FormSheet
 import app.isctcompanion.design.Format
 import app.isctcompanion.design.Theme
 import app.isctcompanion.design.parseCourseColor
@@ -33,31 +30,27 @@ import app.isctcompanion.design.t
 /** What restoring a version changes, as a diff: what comes back, what reads
  * differently and what goes. Core names every item and value. */
 @Composable
-internal fun RestoreDiffDialog(title: String, preview: RestorePreview, dismiss: () -> Unit, restore: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = dismiss,
-        title = { Text(title) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Theme.space4)) {
-                preview.changes.sections.forEach { Items(it) }
-                Text(t("restorePreview.everyDevice"), style = MaterialTheme.typography.bodySmall, color = Theme.colors.muted)
-                if (preview.unsaved) {
-                    Text(
-                        t("settings.backup.restoreIsFinal"),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Theme.colors.danger,
-                    )
-                }
-            }
-        },
-        confirmButton = {
+internal fun RestoreDiffSheet(title: String, preview: RestorePreview, dismiss: () -> Unit, restore: () -> Unit) {
+    FormSheet(
+        title, dismiss,
+        actions = {
+            TextButton(onClick = dismiss) { Text(t("common.cancel")) }
             Button(
                 onClick = restore,
                 colors = ButtonDefaults.buttonColors(containerColor = Theme.colors.danger, contentColor = Theme.colors.surface),
             ) { Text(t("common.restore")) }
         },
-        dismissButton = { TextButton(onClick = dismiss) { Text(t("common.cancel")) } },
-    )
+    ) {
+        preview.changes.sections.forEach { Items(it) }
+        Text(t("restorePreview.everyDevice"), style = MaterialTheme.typography.bodySmall, color = Theme.colors.muted)
+        if (preview.unsaved) {
+            Text(
+                t("settings.backup.restoreIsFinal"),
+                style = MaterialTheme.typography.bodySmall,
+                color = Theme.colors.danger,
+            )
+        }
+    }
 }
 
 @Composable
