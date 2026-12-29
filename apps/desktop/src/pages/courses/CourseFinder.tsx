@@ -14,22 +14,22 @@ import {
   Stack,
   Text,
 } from "@mantine/core";
-import { Skeleton } from "../../components/ui";
+import { Skeleton } from "@app/components/ui";
 import { useEffect, useEffectEvent, useRef, type ReactNode } from "react";
 
 import {
   clashText,
   clashesWithCourse,
   type FinderCourse,
-} from "../../lib/course-query";
-import type { TermId } from "../../lib/model";
-import { creditText } from "../../lib/academic";
-import type { FinderRowView } from "../../api/finder-query";
-import type { CourseEligibility } from "../../generated/persistence";
-import { runsFor } from "../../api/sync";
-import { useSync } from "../../stores/sync";
-import { heldText } from "../../features/sync/sync-text";
-import i18n, { t } from "../../i18n";
+} from "@app/lib/course-query";
+import type { TermId } from "@app/lib/model";
+import { creditText } from "@app/lib/academic";
+import type { FinderRowView } from "@app/api/finder-query";
+import type { CourseEligibility } from "@app/generated/persistence";
+import { runsFor } from "@app/api/sync";
+import { useSync } from "@app/stores/sync";
+import { heldText } from "@app/features/sync/sync-text";
+import i18n, { t } from "@app/i18n";
 import { FinderSearch, Found, scheduleText } from "./FinderSearch";
 import type { Finder } from "./use-finder";
 import { unavailable, useFinderSelection } from "./use-finder-selection";

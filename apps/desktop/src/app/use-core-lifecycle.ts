@@ -1,7 +1,7 @@
 import { useEffect } from "react";
-import { everythingChanged } from "../api/query-client";
-import { tokyoToday } from "../lib/clock";
-import { resyncClock, subscribeClock } from "../hooks/use-clock";
+import { everythingChanged } from "@app/api/query-client";
+import { tokyoToday } from "@app/lib/clock";
+import { resyncClock, subscribeClock } from "@app/hooks/use-clock";
 
 const today = () => tokyoToday();
 

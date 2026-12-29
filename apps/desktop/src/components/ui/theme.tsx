@@ -11,7 +11,7 @@ import {
 import clsx from "clsx";
 import { ChevronDown, Eye, EyeOff, Inbox, X } from "lucide-react";
 import type { MouseEvent } from "react";
-import { t } from "../../i18n";
+import { t } from "@app/i18n";
 import styles from "./theme.module.scss";
 
 /**

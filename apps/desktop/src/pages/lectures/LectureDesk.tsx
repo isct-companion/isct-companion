@@ -1,9 +1,9 @@
-import { tokyoToday } from "../../lib/clock";
-import { useEntrance } from "../../hooks/use-entrance";
-import { dayShort } from "../../features/timetable/timetable";
-import { TitleRow, TitlebarNav } from "../../components/TitleRow";
+import { tokyoToday } from "@app/lib/clock";
+import { useEntrance } from "@app/hooks/use-entrance";
+import { dayShort } from "@app/features/timetable/timetable";
+import { TitleRow, TitlebarNav } from "@app/components/TitleRow";
 import { BookOpen, ListChecks } from "lucide-react";
-import { DueChip } from "../../features/assignments/DueChip";
+import { DueChip } from "@app/features/assignments/DueChip";
 import {
   EmptyState,
   Flex,
@@ -12,27 +12,27 @@ import {
   Tooltip,
   UnstyledButton,
 } from "@mantine/core";
-import { SearchInput, Skeleton } from "../../components/ui";
+import { SearchInput, Skeleton } from "@app/components/ui";
 import styles from "./lectures.module.scss";
 import {
   ResizableWorkspace,
   WorkspaceSidebarToggle,
   type WorkspaceSplitter,
-} from "../../components/ResizableWorkspace";
-import { ScrollColumn } from "../../components/ScrollColumn";
-import { KeptPage } from "../../components/KeptPage";
+} from "@app/components/ResizableWorkspace";
+import { ScrollColumn } from "@app/components/ScrollColumn";
+import { KeptPage } from "@app/components/KeptPage";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import type { TermId, Workspace } from "../../lib/model";
-import { addCivilDays as addDays, civilWeekday } from "../../lib/civil-date";
-import { QuarterSelect } from "../../features/courses/QuarterSelect";
-import { t } from "../../i18n";
-import type { CourseEntry } from "../../features/lms";
-import { useClock } from "../../hooks/use-clock";
-import { useScheduleQueries, useScheduleQuery } from "../../api/core-query";
-import { withRecords } from "../../api/records";
+import type { TermId, Workspace } from "@app/lib/model";
+import { addCivilDays as addDays, civilWeekday } from "@app/lib/civil-date";
+import { QuarterSelect } from "@app/features/courses/QuarterSelect";
+import { t } from "@app/i18n";
+import type { CourseEntry } from "@app/features/lms";
+import { useClock } from "@app/hooks/use-clock";
+import { useScheduleQueries, useScheduleQuery } from "@app/api/core-query";
+import { withRecords } from "@app/api/records";
 import { LectureAssignments } from "./LectureAssignments";
-import type { LectureMeeting } from "../../generated/persistence";
-import { CourseRow } from "../../features/courses/CourseRow";
+import type { LectureMeeting } from "@app/generated/persistence";
+import { CourseRow } from "@app/features/courses/CourseRow";
 import clsx from "clsx";
 
 function meetingLabel(

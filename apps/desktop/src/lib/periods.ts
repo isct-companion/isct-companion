@@ -1,4 +1,4 @@
-import { t } from "../i18n";
+import { t } from "@app/i18n";
 
 /** `3–4限`, `Periods 3–4`: Core's teaching-period pair in the UI language. */
 export function periodsLabel(

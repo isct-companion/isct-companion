@@ -17,7 +17,7 @@ import {
   IconButton,
   MenuActions,
   Modal,
-} from "../../components/ui";
+} from "@app/components/ui";
 import { CalendarDays, Redo2, Undo2, X } from "lucide-react";
 import type {
   ClassDayDraft,
@@ -25,11 +25,11 @@ import type {
   ClassLesson,
   CourseContent,
   SessionMark,
-} from "../../generated/persistence";
-import { scheduleQuery, useScheduleQuery } from "../../api/core-query";
-import type { WorkspaceIntent } from "../../lib/workspace-intents";
-import { formatJst } from "../../lib/civil-date";
-import { t, type MessageKey } from "../../i18n";
+} from "@app/generated/persistence";
+import { scheduleQuery, useScheduleQuery } from "@app/api/core-query";
+import type { WorkspaceIntent } from "@app/lib/workspace-intents";
+import { formatJst } from "@app/lib/civil-date";
+import { t, type MessageKey } from "@app/i18n";
 import styles from "./lms.module.scss";
 
 /** Sends a lesson change; the page confirms it with `message` and an Undo

@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
-import { desktopBridge } from "../../api/desktop-bridge";
-import { schoolWebExit } from "../../platform/school-web-exit";
-import type { SchoolSite, SchoolWebPage } from "../../generated/persistence";
-import { schoolWebBounds } from "../../platform/school-web-bounds";
+import { desktopBridge } from "@app/api/desktop-bridge";
+import { schoolWebExit } from "@app/platform/school-web-exit";
+import type { SchoolSite, SchoolWebPage } from "@app/generated/persistence";
+import { schoolWebBounds } from "@app/platform/school-web-bounds";
 
 /**
  * The page Core says the person sees of `site`, for every surface that shows

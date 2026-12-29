@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { Stack, Text } from "@mantine/core";
-import { ErrorBanner, Modal } from "../../components/ui";
+import { ErrorBanner, Modal } from "@app/components/ui";
 import { CameraPreview } from "./CameraPreview";
-import { t } from "../../i18n";
+import { t } from "@app/i18n";
 
 export function QrCamera({
   onClose,

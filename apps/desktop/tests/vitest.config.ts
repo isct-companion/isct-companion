@@ -19,9 +19,8 @@ const repo = fileURLToPath(new URL("../../..", import.meta.url));
 export default defineConfig({
   root: app,
   plugins: [react()],
-  resolve: {
-    alias: { "@app": `${app}/src`, "@tests": tests, "@repo": repo },
-  },
+  // `@app`, `@tests` and `@repo`, as tsconfig.json names them.
+  resolve: { tsconfigPaths: true },
   define: {
     // vite.config.ts injects these at build time; tests need the same globals.
     "import.meta.env.ISCT_DEV_BUILD": true,

@@ -1,7 +1,7 @@
-import { useSettings } from "../../stores/settings";
-import { notify } from "../../stores/notifications";
-import type { CloudProvider } from "../../generated/persistence";
-import { failureText } from "../../api/native-error";
+import { useSettings } from "@app/stores/settings";
+import { notify } from "@app/stores/notifications";
+import type { CloudProvider } from "@app/generated/persistence";
+import { failureText } from "@app/api/native-error";
 import { useEffect, useState } from "react";
 import {
   Button,
@@ -13,24 +13,24 @@ import {
   Text,
 } from "@mantine/core";
 import { useForm } from "@mantine/form";
-import { FormActions, Notice } from "../../components/ui";
+import { FormActions, Notice } from "@app/components/ui";
 import {
   SavedPasswordInput,
   useSavedSecret,
-} from "../../features/school-account/saved-secret";
-import { t, type MessageKey } from "../../i18n";
-import { errorText } from "../../lib/error-text";
-import { desktopBridge } from "../../api/desktop-bridge";
-import { saveExportFile } from "../../platform/save-export";
-import { workspaceActions } from "../../stores/workspace";
-import { resolveCapabilities } from "../../api/capabilities";
-import { confirmAction } from "../../components/confirm";
+} from "@app/features/school-account/saved-secret";
+import { t, type MessageKey } from "@app/i18n";
+import { errorText } from "@app/lib/error-text";
+import { desktopBridge } from "@app/api/desktop-bridge";
+import { saveExportFile } from "@app/platform/save-export";
+import { workspaceActions } from "@app/stores/workspace";
+import { resolveCapabilities } from "@app/api/capabilities";
+import { confirmAction } from "@app/components/confirm";
 import { LinkRow, Row, SettingsGroup, SettingsHeader } from "./parts";
 import {
   CREDENTIAL_PASSWORD_LENGTH,
   type CredentialBackupState,
-} from "../../generated/persistence";
-import { formatDay } from "../../lib/civil-date";
+} from "@app/generated/persistence";
+import { formatDay } from "@app/lib/civil-date";
 import { useCloudSync } from "./use-cloud-sync";
 
 export const providerName: Record<CloudProvider, string> = {

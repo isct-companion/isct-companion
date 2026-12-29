@@ -1,4 +1,8 @@
-import type { RetryPlan, SyncHint, SyncScope } from "../generated/persistence";
+import type {
+  RetryPlan,
+  SyncHint,
+  SyncScope,
+} from "@app/generated/persistence";
 import { desktopBridge } from "./desktop-bridge";
 
 /** Forwards a fact or intent; Core decides what follows. */

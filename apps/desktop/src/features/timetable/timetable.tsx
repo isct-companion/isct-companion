@@ -1,23 +1,23 @@
 import clsx from "clsx";
 import { MapPin } from "lucide-react";
 import type { ReactNode } from "react";
-import { primaryModifierName } from "../../platform/shortcuts";
-import { nativeOs } from "../../api/desktop-bridge";
-import { t, type MessageKey } from "../../i18n";
-import { alternationLabel } from "../../lib/alternation";
-import { periodsLabel } from "../../lib/periods";
-import type { Alternation } from "../../lib/model";
+import { primaryModifierName } from "@app/platform/shortcuts";
+import { nativeOs } from "@app/api/desktop-bridge";
+import { t, type MessageKey } from "@app/i18n";
+import { alternationLabel } from "@app/lib/alternation";
+import { periodsLabel } from "@app/lib/periods";
+import type { Alternation } from "@app/lib/model";
 import { Badge, Box, Group, Stack, Text, UnstyledButton } from "@mantine/core";
-import { ContextMenu, type MenuAction } from "../../components/ui";
-import { GuideTip } from "../guide/guide";
+import { ContextMenu, type MenuAction } from "@app/components/ui";
+import { GuideTip } from "@app/features/guide/guide";
 import { zoomFrom } from "./course-zoom";
-import { axisPosition, axisRows, nowPercent } from "../../lib/timetable-layout";
-import { jstMinutes } from "../../lib/civil-date";
+import { axisPosition, axisRows, nowPercent } from "@app/lib/timetable-layout";
+import { jstMinutes } from "@app/lib/civil-date";
 import type {
   GridSlot,
   SessionMark,
   TimetableAxis,
-} from "../../generated/persistence";
+} from "@app/generated/persistence";
 import styles from "./timetable.module.scss";
 
 export const dayNames: MessageKey[] = [

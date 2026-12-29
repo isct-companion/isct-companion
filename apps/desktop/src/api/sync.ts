@@ -1,4 +1,8 @@
-import type { RunView, SyncHeld, SyncSnapshot } from "../generated/persistence";
+import type {
+  RunView,
+  SyncHeld,
+  SyncSnapshot,
+} from "@app/generated/persistence";
 
 export const EMPTY_SYNC: SyncSnapshot = {
   generation: 0,

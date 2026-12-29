@@ -1,21 +1,21 @@
-import { notify } from "../../stores/notifications";
+import { notify } from "@app/stores/notifications";
 import { Clock, Route, ShieldCheck } from "lucide-react";
 import { useMutation } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { t, type MessageKey } from "../../i18n";
-import { desktopBridge } from "../../api/desktop-bridge";
-import { queryClient } from "../../api/query-client";
-import { wallNow } from "../../lib/clock";
-import { useClock } from "../../hooks/use-clock";
-import type { VpnStatus } from "../../api/desktop-bridge";
+import { t, type MessageKey } from "@app/i18n";
+import { desktopBridge } from "@app/api/desktop-bridge";
+import { queryClient } from "@app/api/query-client";
+import { wallNow } from "@app/lib/clock";
+import { useClock } from "@app/hooks/use-clock";
+import type { VpnStatus } from "@app/api/desktop-bridge";
 import { Button, Group, Switch, Text } from "@mantine/core";
-import { InfoTip } from "../../components/ui";
+import { InfoTip } from "@app/components/ui";
 import { VpnPublishers } from "./VpnPublishers";
-import { saveVpnOnDemand, saveVpnPublishers } from "../../stores/vpn-settings";
-import { vpnErrorText } from "../../features/campus-vpn/vpn-text";
-import { confirmAction } from "../../components/confirm";
+import { saveVpnOnDemand, saveVpnPublishers } from "@app/stores/vpn-settings";
+import { vpnErrorText } from "@app/features/campus-vpn/vpn-text";
+import { confirmAction } from "@app/components/confirm";
 import { ToolCard, type ToolTone } from "./ToolCard";
-import { jstClock } from "../../lib/civil-date";
+import { jstClock } from "@app/lib/civil-date";
 
 /** Helper states an install fixes: none yet, an older one, one the system
  * does not start or one from another copy of the app, or one that does not

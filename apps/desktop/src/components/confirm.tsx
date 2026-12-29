@@ -2,10 +2,10 @@ import { useEffect, useState, type ReactNode } from "react";
 import { create } from "zustand";
 import { Button, Group, Stack, Text } from "@mantine/core";
 import { Modal } from "./ui";
-import { t } from "../i18n";
+import { t } from "@app/i18n";
 import { useTranslation } from "react-i18next";
 import { useAutomaticDialogsHeld, useSurfaceBlocked } from "./ui/modal-state";
-import { useUndoAvailable } from "../stores/notifications";
+import { useUndoAvailable } from "@app/stores/notifications";
 
 /** One button of a dialog; the last one is the primary action unless styled.
  * A subtle choice before it is a quiet way out, in gray. */

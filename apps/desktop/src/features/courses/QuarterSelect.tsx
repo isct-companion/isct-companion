@@ -1,4 +1,4 @@
-import { t } from "../../i18n";
+import { t } from "@app/i18n";
 import { Select } from "@mantine/core";
 
 /** A list's quarter, grouped by year; `all` adds every quarter together. */

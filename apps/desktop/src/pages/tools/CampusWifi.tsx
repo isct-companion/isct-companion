@@ -1,16 +1,16 @@
 import { Wifi } from "lucide-react";
 import { useState } from "react";
-import { t, type MessageKey } from "../../i18n";
-import { desktopBridge } from "../../api/desktop-bridge";
+import { t, type MessageKey } from "@app/i18n";
+import { desktopBridge } from "@app/api/desktop-bridge";
 import {
   CAMPUS_WIFI_STEPS,
   type CampusWifiOutcome,
   type CampusWifiStatus,
   type CampusWifiStep,
-} from "../../api/desktop-bridge";
+} from "@app/api/desktop-bridge";
 import { Button, Progress } from "@mantine/core";
-import { InfoTip } from "../../components/ui";
-import { confirmAction } from "../../components/confirm";
+import { InfoTip } from "@app/components/ui";
+import { confirmAction } from "@app/components/confirm";
 import { ToolCard } from "./ToolCard";
 import { useToolRun } from "./use-tool-run";
 

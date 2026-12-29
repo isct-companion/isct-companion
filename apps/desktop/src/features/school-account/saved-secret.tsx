@@ -1,13 +1,13 @@
 import { Check, Copy, Eye, EyeOff } from "lucide-react";
 import { useEffect, useRef, useState, type ComponentProps } from "react";
-import type { SavedSecret } from "../../generated/persistence";
-import { t } from "../../i18n";
-import { desktopBridge } from "../../api/desktop-bridge";
-import { errorCode } from "../../api/native-error";
-import { notify } from "../../stores/notifications";
+import type { SavedSecret } from "@app/generated/persistence";
+import { t } from "@app/i18n";
+import { desktopBridge } from "@app/api/desktop-bridge";
+import { errorCode } from "@app/api/native-error";
+import { notify } from "@app/stores/notifications";
 import { Group, PasswordInput, type ActionIconProps } from "@mantine/core";
-import { IconButton } from "../../components/ui";
-import { useBriefFlag } from "../../hooks/use-brief-flag";
+import { IconButton } from "@app/components/ui";
+import { useBriefFlag } from "@app/hooks/use-brief-flag";
 
 const SAVED_SECRET = "••••••••";
 

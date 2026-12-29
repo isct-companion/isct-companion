@@ -2,7 +2,7 @@ import type { FakeCore } from "./core";
 import { useLayoutEffect, act, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { expect, vi } from "vitest";
-import { UiProvider } from "../../src/components/ui";
+import { UiProvider } from "@app/components/ui";
 
 /**
  * Mounting helpers.

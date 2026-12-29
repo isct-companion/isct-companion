@@ -1,7 +1,7 @@
 import { Skeleton as Block } from "@mantine/core";
 import clsx from "clsx";
 import { useRef } from "react";
-import { t } from "../../i18n";
+import { t } from "@app/i18n";
 import styles from "./Skeleton.module.scss";
 
 /**

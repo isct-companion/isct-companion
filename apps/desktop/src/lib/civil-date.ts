@@ -1,4 +1,4 @@
-import { intlLocale } from "../i18n/locale";
+import { intlLocale } from "@app/i18n/locale";
 export const JST = "Asia/Tokyo";
 
 /** Parse machine timestamps with an explicit offset, never locale date text. */

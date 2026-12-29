@@ -1,6 +1,6 @@
-import { desktopBridge } from "../api/desktop-bridge";
-import { t } from "../i18n";
-import { errorText } from "../lib/error-text";
+import { desktopBridge } from "@app/api/desktop-bridge";
+import { t } from "@app/i18n";
+import { errorText } from "@app/lib/error-text";
 
 /**
  * Saves an export through the system Save dialog (the webview cancels

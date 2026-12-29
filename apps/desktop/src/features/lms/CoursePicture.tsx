@@ -5,7 +5,7 @@ import {
   useState,
   type ComponentProps,
 } from "react";
-import { schoolSessions } from "../../api/school-session";
+import { schoolSessions } from "@app/api/school-session";
 import { lmsFileUrl } from "./files";
 import { FileTile } from "./LmsIcon";
 import styles from "./lms.module.scss";

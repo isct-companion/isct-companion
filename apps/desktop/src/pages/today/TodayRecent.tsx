@@ -1,5 +1,5 @@
 import type { CSSProperties } from "react";
-import { t } from "../../i18n";
+import { t } from "@app/i18n";
 import {
   Button,
   Group,
@@ -9,8 +9,8 @@ import {
   Text,
   Title,
 } from "@mantine/core";
-import { CourseMark } from "../../features/courses/CourseRow";
-import type { RecentItem, RecentKind } from "../../generated/persistence";
+import { CourseMark } from "@app/features/courses/CourseRow";
+import type { RecentItem, RecentKind } from "@app/generated/persistence";
 import styles from "./today.module.scss";
 
 /** The new grades and materials under the week, a row each, all in one list

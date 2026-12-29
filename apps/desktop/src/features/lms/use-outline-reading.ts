@@ -23,10 +23,10 @@ import {
   useScrollSpy,
   useWindowEvent,
 } from "@mantine/hooks";
-import type { Assignment } from "../../lib/model";
+import type { Assignment } from "@app/lib/model";
 import { gravityTarget, sectionAt, useSpringScroll } from "./spring-scroll";
 import type { Dispatch, SetStateAction } from "react";
-import type { LessonContent } from "../../generated/persistence";
+import type { LessonContent } from "@app/generated/persistence";
 
 /**
  * A section as Core lays it out (`courseContent`), keyed by its LMS section

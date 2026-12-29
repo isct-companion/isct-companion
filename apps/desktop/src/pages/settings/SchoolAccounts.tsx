@@ -1,15 +1,15 @@
-import { requestSchoolWeb } from "../../platform/school-web-request";
-import { paths } from "../../lib/paths";
-import { usePageNavigate } from "../../features/navigation";
-import { notify } from "../../stores/notifications";
-import { errorText } from "../../lib/error-text";
+import { requestSchoolWeb } from "@app/platform/school-web-request";
+import { paths } from "@app/lib/paths";
+import { usePageNavigate } from "@app/features/navigation";
+import { notify } from "@app/stores/notifications";
+import { errorText } from "@app/lib/error-text";
 import {
   sessionDetails,
   retryWaitText,
   sessionText,
   signInReason,
   signInText,
-} from "../../features/sync/sync-text";
+} from "@app/features/sync/sync-text";
 import { Camera, ImageUp, Undo2 } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
@@ -26,23 +26,23 @@ import {
   TextInput,
 } from "@mantine/core";
 import { useForm } from "@mantine/form";
-import { focusFirstError } from "../../hooks/use-submission-guard";
-import { type BadgeColor, FormActions, IconButton } from "../../components/ui";
+import { focusFirstError } from "@app/hooks/use-submission-guard";
+import { type BadgeColor, FormActions, IconButton } from "@app/components/ui";
 import {
   SavedPasswordInput,
   SavedSecretButtons,
   useSavedSecret,
-} from "../../features/school-account/saved-secret";
-import { OtpSetupInput } from "../../features/school-account/OtpSetupInput";
-import { MatrixCamera } from "../../features/school-account/MatrixCamera";
-import { useHoldAutomaticDialogs } from "../../components/ui/modal-state";
-import { confirmAction } from "../../components/confirm";
-import i18n, { t, type MessageKey } from "../../i18n";
+} from "@app/features/school-account/saved-secret";
+import { OtpSetupInput } from "@app/features/school-account/OtpSetupInput";
+import { MatrixCamera } from "@app/features/school-account/MatrixCamera";
+import { useHoldAutomaticDialogs } from "@app/components/ui/modal-state";
+import { confirmAction } from "@app/components/confirm";
+import i18n, { t, type MessageKey } from "@app/i18n";
 
-import { SyncPrompt } from "../../features/guide/guide";
-import { nativeOs } from "../../api/desktop-bridge";
-import { desktopBridge } from "../../api/desktop-bridge";
-import { errorCode } from "../../api/native-error";
+import { SyncPrompt } from "@app/features/guide/guide";
+import { nativeOs } from "@app/api/desktop-bridge";
+import { desktopBridge } from "@app/api/desktop-bridge";
+import { errorCode } from "@app/api/native-error";
 import {
   MATRIX_COLUMNS,
   MATRIX_ROWS,
@@ -50,7 +50,7 @@ import {
   normalizeMatrixText,
   parseMatrixText,
   recognizeMatrixImage,
-} from "../../platform/matrix-ocr";
+} from "@app/platform/matrix-ocr";
 import type {
   MatrixConfidence,
   SchoolAuthProfile,
@@ -59,9 +59,9 @@ import type {
   SchoolCredentials,
   SchoolSessionState,
   SchoolSite,
-} from "../../generated/persistence";
+} from "@app/generated/persistence";
 
-import { schoolSessions, useSchoolSession } from "../../api/school-session";
+import { schoolSessions, useSchoolSession } from "@app/api/school-session";
 import styles from "./settings.module.scss";
 
 const emptyStatus: SchoolCredentialStatus = {

@@ -1,6 +1,6 @@
-import { invoke } from "../../api/native-error";
-import { nativeOs, type NativeOs } from "../../api/desktop-bridge";
-import type { LocalFile, OpenedMaterial } from "../../generated/persistence";
+import { invoke } from "@app/api/native-error";
+import { nativeOs, type NativeOs } from "@app/api/desktop-bridge";
+import type { LocalFile, OpenedMaterial } from "@app/generated/persistence";
 /** Where a note lives: a section of a course; Core names the course's folder. */
 export type CourseFolder = { courseId: string; section: string };
 /** Writes to one note run one after another. */
@@ -26,7 +26,7 @@ export function lmsFileUrl(
   return `${origin}/get?${query}`;
 }
 
-export { previewKind } from "../../lib/file-types";
+export { previewKind } from "@app/lib/file-types";
 /** The notes of course `courseId` in `sections`. */
 export const listNotes = (
   courseId: string,

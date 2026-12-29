@@ -1,4 +1,4 @@
-import { t, type MessageKey } from "../i18n";
+import { t, type MessageKey } from "@app/i18n";
 import type { Alternation, ClassGroup, Turn } from "./model";
 
 const GROUP_LABELS: Record<ClassGroup, MessageKey> = {

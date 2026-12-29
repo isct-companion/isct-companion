@@ -1,6 +1,6 @@
 import { Group, NavLink, Text } from "@mantine/core";
 import type { CSSProperties, ReactNode } from "react";
-import { ContextMenu, type MenuAction } from "../../components/ui";
+import { ContextMenu, type MenuAction } from "@app/components/ui";
 import styles from "./course-row.module.scss";
 
 /** The square that says a row belongs to a course (slotledger

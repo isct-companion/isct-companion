@@ -1,4 +1,4 @@
-import { COURSE_FILE_POLICY } from "../generated/persistence";
+import { COURSE_FILE_POLICY } from "@app/generated/persistence";
 import type { Settings } from "./model";
 
 export { COURSE_FILE_POLICY };

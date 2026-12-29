@@ -10,10 +10,10 @@ import {
   Wrench,
 } from "lucide-react";
 import { AppShell, NavLink, Stack, Tooltip } from "@mantine/core";
-import { t } from "../i18n";
-import type { Page } from "../lib/route-contract";
-import { railPageOrder, shortcutHint } from "../platform/shortcuts";
-import { nativeOs, nativeTools } from "../api/desktop-bridge";
+import { t } from "@app/i18n";
+import type { Page } from "@app/lib/route-contract";
+import { railPageOrder, shortcutHint } from "@app/platform/shortcuts";
+import { nativeOs, nativeTools } from "@app/api/desktop-bridge";
 import styles from "./app-rail.module.scss";
 
 /** The rail pages this build shows: Tools only where it has any. */

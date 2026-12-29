@@ -1,23 +1,23 @@
-import { workspaceActions } from "../../stores/workspace";
-import { tokyoToday } from "../../lib/clock";
-import { notify } from "../../stores/notifications";
+import { workspaceActions } from "@app/stores/workspace";
+import { tokyoToday } from "@app/lib/clock";
+import { notify } from "@app/stores/notifications";
 import { CalendarDays } from "lucide-react";
-import { formatDay, formatJst, isCivilDate } from "../../lib/civil-date";
-import { useClock } from "../../hooks/use-clock";
-import { refresh } from "../../api/sync-intents";
-import { useSync } from "../../stores/sync";
-import { labelText } from "../../features/sync/sync-text";
-import { confirmAction } from "../../components/confirm";
+import { formatDay, formatJst, isCivilDate } from "@app/lib/civil-date";
+import { useClock } from "@app/hooks/use-clock";
+import { refresh } from "@app/api/sync-intents";
+import { useSync } from "@app/stores/sync";
+import { labelText } from "@app/features/sync/sync-text";
+import { confirmAction } from "@app/components/confirm";
 import { Fragment, useEffect, useRef, useState } from "react";
-import { t, type MessageKey } from "../../i18n";
-import type { CalendarException, Workspace } from "../../lib/model";
-import { editedRow } from "../../lib/workspace-intents";
-import type { EditedRow } from "../../generated/persistence";
+import { t, type MessageKey } from "@app/i18n";
+import type { CalendarException, Workspace } from "@app/lib/model";
+import { editedRow } from "@app/lib/workspace-intents";
+import type { EditedRow } from "@app/generated/persistence";
 import {
   useScheduleQuery,
   type CalendarDayView,
   type CalendarOrigin,
-} from "../../api/core-query";
+} from "@app/api/core-query";
 import {
   Button,
   DataList,
@@ -30,8 +30,8 @@ import {
   TextInput,
 } from "@mantine/core";
 import { isNotEmpty, useForm } from "@mantine/form";
-import { focusFirstError } from "../../hooks/use-submission-guard";
-import { Notice } from "../../components/ui";
+import { focusFirstError } from "@app/hooks/use-submission-guard";
+import { Notice } from "@app/components/ui";
 import { InlineEditor, SettingsGroup, SettingsHeader } from "./parts";
 import { QuarterSettings } from "./QuarterSettings";
 import { useSubscriptionViews } from "./subscription-status";

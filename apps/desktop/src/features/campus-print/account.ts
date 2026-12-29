@@ -1,5 +1,5 @@
-import type { PrinterAccount } from "../../generated/persistence";
-import { t, type MessageKey } from "../../i18n";
+import type { PrinterAccount } from "@app/generated/persistence";
+import { t, type MessageKey } from "@app/i18n";
 
 const ACCOUNT_TEXT: Record<
   Exclude<PrinterAccount["kind"], "ready">,

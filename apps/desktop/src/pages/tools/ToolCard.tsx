@@ -1,7 +1,7 @@
 import { Card, Group, Text, Title } from "@mantine/core";
 import type { LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
-import { t, type MessageKey } from "../../i18n";
+import { t, type MessageKey } from "@app/i18n";
 
 /** How the tool stands, as the colour of its status line (never a badge):
  * ok when it works, warn when the person has something to do, danger when

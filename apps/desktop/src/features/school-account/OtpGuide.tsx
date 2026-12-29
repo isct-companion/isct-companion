@@ -1,8 +1,8 @@
 import { useRef, useState } from "react";
 import { Button, Group, Stack, Text } from "@mantine/core";
-import { Modal } from "../../components/ui";
-import { t, type MessageKey } from "../../i18n";
-import guides from "../../../../../resources/otp-guide/otp-guide.json";
+import { Modal } from "@app/components/ui";
+import { t, type MessageKey } from "@app/i18n";
+import guides from "@repo/resources/otp-guide/otp-guide.json";
 import styles from "./otp-guide.module.scss";
 
 /**

@@ -3,7 +3,7 @@ import type {
   CloudSyncState,
   CredentialBackupState,
   RestorePreview,
-} from "../../generated/persistence";
+} from "@app/generated/persistence";
 import { subscribe, type BridgeCommands, type ListenNative } from "./helpers";
 
 export interface CloudSyncBridge {

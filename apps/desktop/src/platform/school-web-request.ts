@@ -1,5 +1,5 @@
-import type { SchoolSite, SchoolWebEntry } from "../generated/persistence";
-import { siteName } from "../lib/school-sites";
+import type { SchoolSite, SchoolWebEntry } from "@app/generated/persistence";
+import { siteName } from "@app/lib/school-sites";
 
 /** What another page asked the Web page to open: the site, and how when that
  * is not simply where it was. */

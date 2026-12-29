@@ -1,13 +1,13 @@
 import { Printer } from "lucide-react";
-import { t } from "../../i18n";
-import { desktopBridge } from "../../api/desktop-bridge";
-import { nativeOs, type CampusPrinterStatus } from "../../api/desktop-bridge";
-import { accountText } from "../../features/campus-print";
+import { t } from "@app/i18n";
+import { desktopBridge } from "@app/api/desktop-bridge";
+import { nativeOs, type CampusPrinterStatus } from "@app/api/desktop-bridge";
+import { accountText } from "@app/features/campus-print";
 import { Button } from "@mantine/core";
-import { InfoTip } from "../../components/ui";
+import { InfoTip } from "@app/components/ui";
 import { ToolCard } from "./ToolCard";
 import { useToolRun } from "./use-tool-run";
-import { useBriefFlag } from "../../hooks/use-brief-flag";
+import { useBriefFlag } from "@app/hooks/use-brief-flag";
 
 /**
  * The campus printer: Core verifies the Tokyo Tech account, tries the

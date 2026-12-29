@@ -1,13 +1,13 @@
-import { errorText } from "../../lib/error-text";
-import { ReaderMessage, ReaderTools } from "../reader/ReaderPane";
+import { errorText } from "@app/lib/error-text";
+import { ReaderMessage, ReaderTools } from "@app/features/reader/ReaderPane";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useDebouncedCallback, useWindowEvent } from "@mantine/hooks";
-import { t } from "../../i18n";
+import { t } from "@app/i18n";
 import { readNote, saveNote, moveNote, type CourseFolder } from "./files";
 import styles from "./lms.module.scss";
 import { Button, Stack, Text } from "@mantine/core";
 const MarkdownDocument = lazy(() =>
-  import("../reader/MarkdownDocument").then((m) => ({
+  import("@app/features/reader/MarkdownDocument").then((m) => ({
     default: m.MarkdownDocument,
   })),
 );

@@ -2,7 +2,7 @@ import {
   DEFAULT_TEACHING_PERIODS,
   type TeachingPeriod,
   type TimetableAxis,
-} from "../generated/persistence";
+} from "@app/generated/persistence";
 
 export type ClassSlot = {
   label: string;

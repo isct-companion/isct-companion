@@ -1,15 +1,15 @@
-import { useSettings } from "../../stores/settings";
+import { useSettings } from "@app/stores/settings";
 import type {
   RestoreEffect,
   RestoreField,
   RestorePreview,
   RestoreText,
-} from "../../generated/persistence";
+} from "@app/generated/persistence";
 import { Group, Stack, Text, Title } from "@mantine/core";
 import { Fragment, type ReactNode } from "react";
-import type { BadgeColor } from "../../components/ui";
-import { t, type MessageKey } from "../../i18n";
-import { formatDay } from "../../lib/civil-date";
+import type { BadgeColor } from "@app/components/ui";
+import { t, type MessageKey } from "@app/i18n";
+import { formatDay } from "@app/lib/civil-date";
 
 /** The sign before an item, as a diff marks its lines. */
 const SIGNS: Record<RestoreEffect, { sign: string; color: BadgeColor }> = {

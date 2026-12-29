@@ -1,6 +1,6 @@
-import { useSettings } from "../../stores/settings";
-import { notify } from "../../stores/notifications";
-import type { ResetReport, ResetScope } from "../../generated/persistence";
+import { useSettings } from "@app/stores/settings";
+import { notify } from "@app/stores/notifications";
+import type { ResetReport, ResetScope } from "@app/generated/persistence";
 import {
   Button,
   Checkbox,
@@ -11,15 +11,15 @@ import {
   Text,
 } from "@mantine/core";
 import { useForm } from "@mantine/form";
-import { FormActions } from "../../components/ui";
-import { invoke } from "../../api/native-error";
+import { FormActions } from "@app/components/ui";
+import { invoke } from "@app/api/native-error";
 import { useEffect, useState } from "react";
-import { intlLocale, t, type MessageKey } from "../../i18n";
-import { desktopBridge } from "../../api/desktop-bridge";
-import type { resolveCapabilities } from "../../api/capabilities";
-import { workspaceActions } from "../../stores/workspace";
+import { intlLocale, t, type MessageKey } from "@app/i18n";
+import { desktopBridge } from "@app/api/desktop-bridge";
+import type { resolveCapabilities } from "@app/api/capabilities";
+import { workspaceActions } from "@app/stores/workspace";
 import { Row, SettingsGroup } from "./parts";
-import { confirmAction } from "../../components/confirm";
+import { confirmAction } from "@app/components/confirm";
 import { useCloudSync } from "./use-cloud-sync";
 import styles from "./settings.module.scss";
 

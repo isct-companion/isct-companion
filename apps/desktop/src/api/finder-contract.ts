@@ -1,4 +1,4 @@
-import type { FinderRequest as CoreFinderRequest } from "../generated/persistence";
+import type { FinderRequest as CoreFinderRequest } from "@app/generated/persistence";
 
 /** Core fills every omitted field with its default (no conditions, the
  * first page of 100 rows). */

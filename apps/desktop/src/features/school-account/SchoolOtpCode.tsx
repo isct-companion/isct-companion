@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import type { SchoolOtpCode as OtpCode } from "../../generated/persistence";
-import { t } from "../../i18n";
-import { desktopBridge } from "../../api/desktop-bridge";
+import type { SchoolOtpCode as OtpCode } from "@app/generated/persistence";
+import { t } from "@app/i18n";
+import { desktopBridge } from "@app/api/desktop-bridge";
 import { SecretCopyButton, useSecretCopy } from "./saved-secret";
 import { Text, UnstyledButton, Group } from "@mantine/core";
 import styles from "./otp-setup-input.module.scss";

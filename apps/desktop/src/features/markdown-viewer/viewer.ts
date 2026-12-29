@@ -12,12 +12,12 @@
  * `isctMarkdown.show(text, look)` once it has loaded.
  */
 import "katex/dist/katex.min.css";
-import "../../generated/design/tokens.css";
-import "../../generated/design/tokens.dark.css";
+import "@app/generated/design/tokens.css";
+import "@app/generated/design/tokens.dark.css";
 import { micromark } from "micromark";
 import { gfm, gfmHtml } from "micromark-extension-gfm";
 import { math, mathHtml } from "micromark-extension-math";
-import { readableMarkdown } from "../../lib/markdown-math";
+import { readableMarkdown } from "@app/lib/markdown-math";
 import "./viewer.css";
 
 /** Colours and size from the app's theme, as CSS values. */

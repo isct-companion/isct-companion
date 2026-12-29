@@ -6,22 +6,22 @@ import {
   type ReactNode,
 } from "react";
 import { CalendarClock, ChevronDown, ChevronRight } from "lucide-react";
-import { QuarterSelect } from "../../features/courses/QuarterSelect";
-import { examConflictLabel } from "../../features/exams/ExamCards";
-import { useEntrance } from "../../hooks/use-entrance";
+import { QuarterSelect } from "@app/features/courses/QuarterSelect";
+import { examConflictLabel } from "@app/features/exams/ExamCards";
+import { useEntrance } from "@app/hooks/use-entrance";
 import { Badge, Collapse, EmptyState, Group, Stack, Text } from "@mantine/core";
 import {
   ErrorBanner,
   ListSection,
   SearchInput,
   Skeleton,
-} from "../../components/ui";
-import { t } from "../../i18n";
-import { formatJst, monthDay } from "../../lib/civil-date";
-import type { TermId } from "../../lib/model";
-import { useScheduleQuery } from "../../api/core-query";
-import { useClock } from "../../hooks/use-clock";
-import type { ExamView, LectureCourse } from "../../generated/persistence";
+} from "@app/components/ui";
+import { t } from "@app/i18n";
+import { formatJst, monthDay } from "@app/lib/civil-date";
+import type { TermId } from "@app/lib/model";
+import { useScheduleQuery } from "@app/api/core-query";
+import { useClock } from "@app/hooks/use-clock";
+import type { ExamView, LectureCourse } from "@app/generated/persistence";
 import { ExamDetails } from "./ExamDetails";
 import {
   subjectLabel,
@@ -37,7 +37,7 @@ import {
   useSubjectSearch,
 } from "./exam-queries";
 // The list's rows and quarter are the ones Lectures draws.
-import { CourseRow } from "../../features/courses/CourseRow";
+import { CourseRow } from "@app/features/courses/CourseRow";
 
 export type ExamEntry = { key: string; term: TermId; request: number };
 export type ExamCourseEntry = { courseId: string; key: string };

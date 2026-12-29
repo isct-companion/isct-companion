@@ -1,14 +1,14 @@
-import { errorText } from "../../lib/error-text";
+import { errorText } from "@app/lib/error-text";
 import { useEffect, useReducer, useRef } from "react";
 
-import { desktopBridge } from "../../api/desktop-bridge";
+import { desktopBridge } from "@app/api/desktop-bridge";
 import {
   finderQuery,
   type FinderAction,
   type FinderPage,
   type FinderRowView,
-} from "../../api/finder-query";
-import { useReadRevision } from "../../api/query-client";
+} from "@app/api/finder-query";
+import { useReadRevision } from "@app/api/query-client";
 
 const PAGE = 100;
 /** Core's largest page; a refresh keeps at most this many loaded rows. */

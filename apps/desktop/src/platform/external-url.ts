@@ -1,4 +1,4 @@
-import { desktopBridge } from "../api/desktop-bridge";
+import { desktopBridge } from "@app/api/desktop-bridge";
 
 /**
  * Opens a URL in the system browser. A plain `target="_blank"` link does

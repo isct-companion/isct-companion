@@ -1,4 +1,4 @@
-import { t } from "../i18n";
+import { t } from "@app/i18n";
 import { List, Stack, Text } from "@mantine/core";
 
 /** The update prompt's message: what is available, then the changes the

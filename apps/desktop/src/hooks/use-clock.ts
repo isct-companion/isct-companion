@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { MINUTE, minuteNow, wallNow } from "../lib/clock";
+import { MINUTE, minuteNow, wallNow } from "@app/lib/clock";
 
 // One clock for the whole shell. The snapshot is read from the wall clock on
 // every render, so no component can hold a stale minute (a page kept alive by

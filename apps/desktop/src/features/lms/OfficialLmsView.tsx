@@ -1,14 +1,14 @@
-import { openExternalUrl } from "../../platform/external-url";
-import { errorText } from "../../lib/error-text";
+import { openExternalUrl } from "@app/platform/external-url";
+import { errorText } from "@app/lib/error-text";
 import { Box, EmptyState, Group } from "@mantine/core";
-import { IconButton } from "../../components/ui";
+import { IconButton } from "@app/components/ui";
 import { Globe } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { schoolWebExit } from "../../platform/school-web-exit";
-import { desktopBridge } from "../../api/desktop-bridge";
-import { useAppModalOpen } from "../../components/ui/modal-state";
-import { ExternalCue, ExternalLink } from "../../components/ExternalLink";
-import { t } from "../../i18n";
+import { schoolWebExit } from "@app/platform/school-web-exit";
+import { desktopBridge } from "@app/api/desktop-bridge";
+import { useAppModalOpen } from "@app/components/ui/modal-state";
+import { ExternalCue, ExternalLink } from "@app/components/ExternalLink";
+import { t } from "@app/i18n";
 import {
   boundsOf,
   followBounds,
@@ -17,9 +17,9 @@ import {
   SchoolWebNotices,
   SchoolWebPanel,
   useSchoolWebPage,
-} from "../school-web";
+} from "@app/features/school-web";
 import { LmsIcon } from "./LmsIcon";
-import { ReaderMessage, ReaderTools } from "../reader/ReaderPane";
+import { ReaderMessage, ReaderTools } from "@app/features/reader/ReaderPane";
 import styles from "./lms.module.scss";
 
 /** Each mounted reader presents the LMS view as a surface of its own. */

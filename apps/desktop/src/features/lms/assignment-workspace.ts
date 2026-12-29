@@ -3,9 +3,9 @@ import type {
   CreatedWorkspace,
   HandInLimits,
   HandInView,
-} from "../../generated/persistence";
-import { t } from "../../i18n";
-import { errorCode, invoke } from "../../api/native-error";
+} from "@app/generated/persistence";
+import { t } from "@app/i18n";
+import { errorCode, invoke } from "@app/api/native-error";
 
 export const findWorkspace = (assignment: string) =>
   invoke<HandInView>("assignment_workspace", { assignment });

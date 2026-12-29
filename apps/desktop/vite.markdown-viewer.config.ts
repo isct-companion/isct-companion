@@ -64,7 +64,10 @@ export default defineConfig({
   // Production builds of every package (micromark ships a development one
   // with assertions), whatever NODE_ENV the build runs under.
   mode: "production",
-  resolve: { conditions: ["module", "browser", "production"] },
+  resolve: {
+    tsconfigPaths: true,
+    conditions: ["module", "browser", "production"],
+  },
   define: { "process.env.NODE_ENV": JSON.stringify("production") },
   css: { postcss: { plugins: [woff2Only] } },
   plugins: [html],

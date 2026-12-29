@@ -12,7 +12,7 @@ import { useDisclosure } from "@mantine/hooks";
 import clsx from "clsx";
 import { ChevronDown, ChevronRight, Search } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
-import { t } from "../../i18n";
+import { t } from "@app/i18n";
 import styles from "./controls.module.scss";
 
 /** A text button that folds and unfolds the rows under it. */

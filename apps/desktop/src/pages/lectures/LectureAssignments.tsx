@@ -1,17 +1,17 @@
 import { Button } from "@mantine/core";
-import { DueChip } from "../../features/assignments/DueChip";
-import type { Assignment, TermId, Workspace } from "../../lib/model";
+import { DueChip } from "@app/features/assignments/DueChip";
+import type { Assignment, TermId, Workspace } from "@app/lib/model";
 import {
   assignmentMenu,
   markAssignment,
-} from "../../features/assignments/marks";
-import { assignmentRowStatus, submissionLabel } from "../../lib/academic";
-import { AssignmentGroupList } from "../../features/assignments/AssignmentGroupList";
-import { t } from "../../i18n";
-import type { CourseEntry } from "../../features/lms";
-import { type TaskView } from "../../api/core-query";
-import type { LectureSearch } from "../../generated/persistence";
-import { CourseRow } from "../../features/courses/CourseRow";
+} from "@app/features/assignments/marks";
+import { assignmentRowStatus, submissionLabel } from "@app/lib/academic";
+import { AssignmentGroupList } from "@app/features/assignments/AssignmentGroupList";
+import { t } from "@app/i18n";
+import type { CourseEntry } from "@app/features/lms";
+import { type TaskView } from "@app/api/core-query";
+import type { LectureSearch } from "@app/generated/persistence";
+import { CourseRow } from "@app/features/courses/CourseRow";
 
 export function LectureAssignments({
   data,

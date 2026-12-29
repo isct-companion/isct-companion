@@ -1,37 +1,37 @@
-import { tokyoToday } from "../../lib/clock";
-import { primaryModifierName } from "../../platform/shortcuts";
-import { nativeOs } from "../../api/desktop-bridge";
-import { TitleRow } from "../../components/TitleRow";
-import { ResizableWorkspace } from "../../components/ResizableWorkspace";
-import { t } from "../../i18n";
+import { tokyoToday } from "@app/lib/clock";
+import { primaryModifierName } from "@app/platform/shortcuts";
+import { nativeOs } from "@app/api/desktop-bridge";
+import { TitleRow } from "@app/components/TitleRow";
+import { ResizableWorkspace } from "@app/components/ResizableWorkspace";
+import { t } from "@app/i18n";
 import { useRef, type ReactNode } from "react";
 import { Badge, Button, Flex, Group, Stack, Text } from "@mantine/core";
-import { IconButton } from "../../components/ui";
+import { IconButton } from "@app/components/ui";
 import { useDebouncedCallback, useLocalStorage } from "@mantine/hooks";
 
-import { WeekTimetable, type Block } from "../../features/timetable/timetable";
+import { WeekTimetable, type Block } from "@app/features/timetable/timetable";
 
-import type { PersonalEvent, TermId, Workspace } from "../../lib/model";
-import type { EventSlot } from "../../stores/course-editors";
+import type { PersonalEvent, TermId, Workspace } from "@app/lib/model";
+import type { EventSlot } from "@app/stores/course-editors";
 
-import { CourseMark } from "../../features/courses/CourseRow";
-import { planningColumns } from "../../features/timetable/workspace";
+import { CourseMark } from "@app/features/courses/CourseRow";
+import { planningColumns } from "@app/features/timetable/workspace";
 import { YearQuarterPicker } from "./YearQuarterPicker";
 import { RefreshCw } from "lucide-react";
 import { TimetableMenu } from "./TimetableMenu";
-import { SyncRing, progressLabel } from "../../components/PullRing";
-import type { PageProgress } from "../../api/sync";
-import type { WorkspaceIntent } from "../../lib/workspace-intents";
+import { SyncRing, progressLabel } from "@app/components/PullRing";
+import type { PageProgress } from "@app/api/sync";
+import type { WorkspaceIntent } from "@app/lib/workspace-intents";
 import {
   useScheduleQueries,
   type PlanningWeek,
   type WorkspaceOverview,
-} from "../../api/core-query";
-import { useClock } from "../../hooks/use-clock";
-import { confirmAction } from "../../components/confirm";
-import { withRecords } from "../../api/records";
+} from "@app/api/core-query";
+import { useClock } from "@app/hooks/use-clock";
+import { confirmAction } from "@app/components/confirm";
+import { withRecords } from "@app/api/records";
 import styles from "./courses.module.scss";
-import timetableStyles from "../../features/timetable/timetable.module.scss";
+import timetableStyles from "@app/features/timetable/timetable.module.scss";
 
 /**
  * Timetable on the left; on the right the quarter's courses, or a syllabus

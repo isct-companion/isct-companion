@@ -1,5 +1,5 @@
-import type { AppLastInstall } from "../generated/persistence";
-import { t } from "../i18n";
+import type { AppLastInstall } from "@app/generated/persistence";
+import { t } from "@app/i18n";
 
 export function lastInstallText(last: AppLastInstall) {
   switch (last.outcome) {

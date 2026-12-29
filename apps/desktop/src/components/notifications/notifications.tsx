@@ -1,14 +1,17 @@
 import { useHotkeys } from "@mantine/hooks";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { t } from "../../i18n";
-import { trackNativeModals, useSurfaceBlocked } from "../ui/modal-state";
+import { t } from "@app/i18n";
+import {
+  trackNativeModals,
+  useSurfaceBlocked,
+} from "@app/components/ui/modal-state";
 import { Affix, Button, Group, Notification } from "@mantine/core";
 import {
   closeNotice,
   useNotices,
   type Notice,
-} from "../../stores/notifications";
+} from "@app/stores/notifications";
 import styles from "./notifications.module.scss";
 
 const DURATION = 4000;

@@ -1,5 +1,5 @@
 import { createContext, use, useMemo, type ReactNode } from "react";
-import type { Workspace } from "../lib/model";
+import type { Workspace } from "@app/lib/model";
 import { notify } from "./notifications";
 import { workspaceActions } from "./workspace";
 

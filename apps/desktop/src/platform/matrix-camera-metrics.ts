@@ -2,7 +2,7 @@ import type {
   MatrixCameraSnapshot,
   MatrixCaptureMetrics,
   MatrixFrameTimeline,
-} from "../generated/persistence";
+} from "@app/generated/persistence";
 
 /** Frames kept in the capture timeline of one session (about 20 s at 30 fps). */
 const TIMELINE_LIMIT = 600;

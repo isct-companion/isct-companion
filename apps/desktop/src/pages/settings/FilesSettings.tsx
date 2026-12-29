@@ -1,15 +1,15 @@
-import { useEditSettings, useSettings } from "../../stores/settings";
-import { errorText } from "../../lib/error-text";
+import { useEditSettings, useSettings } from "@app/stores/settings";
+import { errorText } from "@app/lib/error-text";
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { Button, Group, NumberInput, Text } from "@mantine/core";
-import { confirmAction } from "../../components/confirm";
-import { COURSE_FILE_POLICY } from "../../lib/course-file-policy";
+import { confirmAction } from "@app/components/confirm";
+import { COURSE_FILE_POLICY } from "@app/lib/course-file-policy";
 import { Row, SettingsGroup, SettingsHeader } from "./parts";
 import { CourseStorage } from "./CourseStorage";
-import { t } from "../../i18n";
-import { cleanWorkspaces } from "../../api/course-storage";
-import { queryClient } from "../../api/query-client";
+import { t } from "@app/i18n";
+import { cleanWorkspaces } from "@app/api/course-storage";
+import { queryClient } from "@app/api/query-client";
 
 export function FilesSettings() {
   const settings = useSettings();

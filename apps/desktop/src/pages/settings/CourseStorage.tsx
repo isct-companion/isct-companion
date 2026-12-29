@@ -1,13 +1,13 @@
-import { errorText } from "../../lib/error-text";
+import { errorText } from "@app/lib/error-text";
 import { useEffect, useState } from "react";
-import { t } from "../../i18n";
+import { t } from "@app/i18n";
 import { Button, Group, Text } from "@mantine/core";
 import { Row } from "./parts";
 import {
   chooseStorage,
   storageInfo,
   type StorageInfo,
-} from "../../api/course-storage";
+} from "@app/api/course-storage";
 
 export function CourseStorage() {
   const [info, setInfo] = useState<StorageInfo>();

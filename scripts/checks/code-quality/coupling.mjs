@@ -60,13 +60,15 @@ const importSources = (ast) => {
     )
       sources.push(node.arguments[0].value);
   });
-  return sources.filter((source) => source.startsWith("."));
+  return sources.filter((source) => /^(?:\.|@app\/)/.test(source));
 };
 
-// Vite resolves extensionless relative imports; the candidates are matched
-// against the desktop module list.
+// Vite resolves extensionless imports, relative or through `@app`; the
+// candidates are matched against the desktop module list.
 function resolveImport(from, specifier, files) {
-  const base = posix.normalize(posix.join(posix.dirname(from), specifier));
+  const base = specifier.startsWith("@app/")
+    ? desktop + specifier.slice("@app/".length)
+    : posix.join(posix.dirname(from), specifier);
   return ["", ".ts", ".tsx", "/index.ts", "/index.tsx"]
     .map((suffix) => base + suffix)
     .find((candidate) => files.has(candidate));

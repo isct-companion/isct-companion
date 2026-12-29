@@ -2,8 +2,8 @@ import {
   useEditSettings,
   useSettings,
   type Settings,
-} from "../../stores/settings";
-import { t, type MessageKey } from "../../i18n";
+} from "@app/stores/settings";
+import { t, type MessageKey } from "@app/i18n";
 import {
   Group,
   Radio,
@@ -12,8 +12,8 @@ import {
   TextInput,
   Tooltip,
 } from "@mantine/core";
-import { Disclosure } from "../../components/ui";
-import { themePreviews } from "../../generated/design/theme-previews";
+import { Disclosure } from "@app/components/ui";
+import { themePreviews } from "@app/generated/design/theme-previews";
 import { Row, SettingsGroup, SettingsHeader } from "./parts";
 import styles from "./settings.module.scss";
 

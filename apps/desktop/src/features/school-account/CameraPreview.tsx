@@ -1,5 +1,5 @@
 import { forwardRef, type ReactNode } from "react";
-import { t } from "../../i18n";
+import { t } from "@app/i18n";
 import styles from "./camera-preview.module.scss";
 import clsx from "clsx";
 

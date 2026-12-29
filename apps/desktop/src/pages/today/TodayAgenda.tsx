@@ -1,19 +1,19 @@
-import { zoomFrom } from "../../features/timetable/course-zoom";
+import { zoomFrom } from "@app/features/timetable/course-zoom";
 import { CalendarCheck, ChevronRight } from "lucide-react";
-import { t } from "../../i18n";
-import { periodsLabel } from "../../lib/periods";
+import { t } from "@app/i18n";
+import { periodsLabel } from "@app/lib/periods";
 import { Badge, EmptyState, Stack, Text, UnstyledButton } from "@mantine/core";
-import { Skeleton } from "../../components/ui";
-import { type PersonalEvent, type Workspace } from "../../lib/model";
-import { addCivilDays as addDays, formatJst } from "../../lib/civil-date";
-import { CourseMark } from "../../features/courses/CourseRow";
-import courseHueStyles from "../../features/courses/course-hue.module.scss";
+import { Skeleton } from "@app/components/ui";
+import { type PersonalEvent, type Workspace } from "@app/lib/model";
+import { addCivilDays as addDays, formatJst } from "@app/lib/civil-date";
+import { CourseMark } from "@app/features/courses/CourseRow";
+import courseHueStyles from "@app/features/courses/course-hue.module.scss";
 import styles from "./today.module.scss";
 import type {
   AgendaRow,
   AgendaStatus,
   Occurrence,
-} from "../../generated/persistence";
+} from "@app/generated/persistence";
 import clsx from "clsx";
 
 const agendaLabel = {

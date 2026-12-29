@@ -1,9 +1,9 @@
 import { useState } from "react";
 import { Button } from "@mantine/core";
-import { useToolStatus } from "../../hooks/use-tool-status";
-import { t } from "../../i18n";
-import { errorText } from "../../lib/error-text";
-import { notify } from "../../stores/notifications";
+import { useToolStatus } from "@app/hooks/use-tool-status";
+import { t } from "@app/i18n";
+import { errorText } from "@app/lib/error-text";
+import { notify } from "@app/stores/notifications";
 
 /** A tool that has a state to check and one thing to do: `run` keeps what the
  * last press led to in `result`, until the next press or check: a function, so its

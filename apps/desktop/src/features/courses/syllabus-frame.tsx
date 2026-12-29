@@ -1,7 +1,7 @@
 import { Anchor, EmptyState, Stack } from "@mantine/core";
 import { FileText } from "lucide-react";
-import { ExternalCue, ExternalLink } from "../../components/ExternalLink";
-import { t } from "../../i18n";
+import { ExternalCue, ExternalLink } from "@app/components/ExternalLink";
+import { t } from "@app/i18n";
 import styles from "./syllabus.module.scss";
 
 /**

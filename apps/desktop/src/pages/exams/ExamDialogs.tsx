@@ -1,7 +1,7 @@
 import { ChevronLeft, ChevronRight, Search, X } from "lucide-react";
 import { useEffect, useState } from "react";
-import { desktopBridge } from "../../api/desktop-bridge";
-import { errorText } from "../../lib/error-text";
+import { desktopBridge } from "@app/api/desktop-bridge";
+import { errorText } from "@app/lib/error-text";
 import {
   ActionIcon,
   Button,
@@ -30,8 +30,8 @@ import {
   Modal,
   Notice,
   RemovablePill,
-} from "../../components/ui";
-import { lookup, t, type MessageKey } from "../../i18n";
+} from "@app/components/ui";
+import { lookup, t, type MessageKey } from "@app/i18n";
 import type {
   ExamAction,
   ExamAnswer,
@@ -48,7 +48,7 @@ import type {
   ExamUploadForm,
   ExamUploadReadiness,
   ExamUploadStatus,
-} from "../../generated/persistence";
+} from "@app/generated/persistence";
 import { Row, Rows } from "./ExamList";
 import styles from "./exams-page.module.scss";
 

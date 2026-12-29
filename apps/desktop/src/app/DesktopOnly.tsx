@@ -1,6 +1,6 @@
 import { MonitorDown } from "lucide-react";
 import { EmptyState } from "@mantine/core";
-import { t } from "../i18n";
+import { t } from "@app/i18n";
 
 /** What `yarn dev` shows in a browser, where no Core answers. */
 export const DesktopOnly = () => (

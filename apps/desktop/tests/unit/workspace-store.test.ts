@@ -43,10 +43,7 @@ import {
   type CoreAnswer,
 } from "@app/api/query-client";
 import { pageProgress, progressLine, runsFor } from "@app/api/sync";
-import {
-  createWorkspaceStore,
-  workspaceActions,
-} from "@app/stores/workspace";
+import { createWorkspaceStore, workspaceActions } from "@app/stores/workspace";
 import {
   installFakeCore,
   workspaceFixture,

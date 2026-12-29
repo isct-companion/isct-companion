@@ -2,8 +2,8 @@ import clsx from "clsx";
 import { useEffect, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
-import { t } from "../i18n";
-import { nativeOs } from "../api/desktop-bridge";
+import { t } from "@app/i18n";
+import { nativeOs } from "@app/api/desktop-bridge";
 import styles from "./window-controls.module.scss";
 import { UnstyledButton } from "@mantine/core";
 

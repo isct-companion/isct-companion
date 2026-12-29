@@ -5,10 +5,10 @@ import type {
   CalendarException,
   ImportantDate,
   TermId,
-} from "../lib/model";
+} from "@app/lib/model";
 
-import type * as Protocol from "../generated/persistence";
-import type { WorkspaceQuery } from "../generated/persistence";
+import type * as Protocol from "@app/generated/persistence";
+import type { WorkspaceQuery } from "@app/generated/persistence";
 // Fields with serde defaults may be omitted by shells; all other request fields
 // are checked against the generated Core protocol.
 type Defaulted = "options" | "scope" | "locale";

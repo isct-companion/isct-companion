@@ -1,19 +1,19 @@
-import { useSettings } from "../../stores/settings";
-import { notify } from "../../stores/notifications";
+import { useSettings } from "@app/stores/settings";
+import { notify } from "@app/stores/notifications";
 // First: a section's own rules come after the page's.
 import styles from "./settings.module.scss";
-import type { Preference } from "../../generated/persistence";
-import { TitleRow } from "../../components/TitleRow";
+import type { Preference } from "@app/generated/persistence";
+import { TitleRow } from "@app/components/TitleRow";
 import { settingsSection } from "./registry";
 import { useEffect, useMemo, useState } from "react";
 import { flushSync } from "react-dom";
-import { english, t, type MessageKey } from "../../i18n";
-import type { Section } from "../../lib/route-contract";
-import { type resolveCapabilities } from "../../api/capabilities";
-import { workspaceActions } from "../../stores/workspace";
+import { english, t, type MessageKey } from "@app/i18n";
+import type { Section } from "@app/lib/route-contract";
+import { type resolveCapabilities } from "@app/api/capabilities";
+import { workspaceActions } from "@app/stores/workspace";
 import { EmptyState, Group, NavLink, Stack, Text } from "@mantine/core";
 import { Search } from "lucide-react";
-import { SearchInput } from "../../components/ui";
+import { SearchInput } from "@app/components/ui";
 import { SettingsHeader, SettingsTitleHost } from "./parts";
 import { AcademicCalendarSettings } from "./AcademicCalendarSettings";
 import { AgentSettings } from "./AgentSettings";
@@ -38,7 +38,7 @@ import {
   type SectionContext,
   type SectionTier,
 } from "./registry";
-import { withRecords, type ShellRecords } from "../../api/records";
+import { withRecords, type ShellRecords } from "@app/api/records";
 
 type SearchResult = {
   section: Section;

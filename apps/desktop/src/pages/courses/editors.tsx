@@ -5,9 +5,9 @@ import {
   type EventProblem,
   type MeetingProblem,
   type NewEventDraft,
-} from "../../generated/persistence";
-import { t, type MessageKey } from "../../i18n";
-import { scheduleQuery } from "../../api/core-query";
+} from "@app/generated/persistence";
+import { t, type MessageKey } from "@app/i18n";
+import { scheduleQuery } from "@app/api/core-query";
 import {
   Box,
   Button,
@@ -29,29 +29,29 @@ import {
   TextInput,
 } from "@mantine/core";
 import { isNotEmpty, useForm } from "@mantine/form";
-import { Drawer, FormActions, Modal } from "../../components/ui";
-import { confirmAction } from "../../components/confirm";
+import { Drawer, FormActions, Modal } from "@app/components/ui";
+import { confirmAction } from "@app/components/confirm";
 import {
   focusField,
   focusFirstError,
   useFormGuard,
-} from "../../hooks/use-submission-guard";
+} from "@app/hooks/use-submission-guard";
 import type {
   Course,
   InstructionLanguage,
   Meeting,
   PersonalEvent,
   TermId,
-} from "../../lib/model";
+} from "@app/lib/model";
 import {
   classSlots as teachingClassSlots,
   type ClassSlot,
-} from "../../lib/timetable-layout";
+} from "@app/lib/timetable-layout";
 import type {
   CourseTimetableControl,
   TeachingPeriod,
-} from "../../generated/persistence";
-import { dayNames, dayShort } from "../../features/timetable/timetable";
+} from "@app/generated/persistence";
+import { dayNames, dayShort } from "@app/features/timetable/timetable";
 
 const palette = COURSE_PALETTE;
 

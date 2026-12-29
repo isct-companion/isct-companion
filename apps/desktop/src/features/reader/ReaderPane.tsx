@@ -1,7 +1,7 @@
 import { createContext, useContext, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { t } from "../../i18n";
-import { TitleRow } from "../../components/TitleRow";
+import { t } from "@app/i18n";
+import { TitleRow } from "@app/components/TitleRow";
 import styles from "./reader.module.scss";
 import {
   CloseButton,

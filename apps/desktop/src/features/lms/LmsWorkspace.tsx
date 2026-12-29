@@ -1,9 +1,9 @@
 // First: a part's own rules come after the workspace's.
 import styles from "./lms.module.scss";
-import { downloadLimit } from "../../lib/course-file-policy";
-import { formatJst } from "../../lib/civil-date";
-import { ExamCards } from "../exams/ExamCards";
-import { PlaceButton } from "../courses/PlaceButton";
+import { downloadLimit } from "@app/lib/course-file-policy";
+import { formatJst } from "@app/lib/civil-date";
+import { ExamCards } from "@app/features/exams/ExamCards";
+import { PlaceButton } from "@app/features/courses/PlaceButton";
 import { CalendarDays, Files } from "lucide-react";
 import { useElementSize } from "@mantine/hooks";
 import type { CourseEntry } from "./course-entry";
@@ -12,7 +12,7 @@ import { LessonRail, SectionTabs } from "./LmsOutlineNav";
 import { LmsReader } from "./LmsReader";
 import { LmsSection } from "./LmsSection";
 import { useCourseView } from "./use-course-view";
-import { ResizableWorkspace } from "../../components/ResizableWorkspace";
+import { ResizableWorkspace } from "@app/components/ResizableWorkspace";
 import {
   Button,
   EmptyState,
@@ -22,17 +22,17 @@ import {
   Text,
   Title,
 } from "@mantine/core";
-import { SearchInput } from "../../components/ui";
+import { SearchInput } from "@app/components/ui";
 import { type OpenedContent } from "./reading-state";
 import { useCourseNotes } from "./use-course-notes";
 import type { LinkedFolders } from "./RichContent";
 import { openedPost } from "./ForumActivity";
 import { FolderRow } from "./FolderRow";
 import { lazy, Suspense, useMemo, useState, type ReactNode } from "react";
-import type { Assignment, Course, Workspace } from "../../lib/model";
-import { t } from "../../i18n";
-import { listsAsFolder } from "../../lib/file-types";
-import { withRecords } from "../../api/records";
+import type { Assignment, Course, Workspace } from "@app/lib/model";
+import { t } from "@app/i18n";
+import { listsAsFolder } from "@app/lib/file-types";
+import { withRecords } from "@app/api/records";
 import {
   useOutlineReadingState,
   useOutlineReading,

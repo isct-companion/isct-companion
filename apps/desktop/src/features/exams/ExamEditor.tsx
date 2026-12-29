@@ -10,17 +10,14 @@ import {
 } from "@mantine/core";
 import { isNotEmpty, useForm } from "@mantine/form";
 import { useEffect, useRef, useState } from "react";
-import { FormActions } from "../../components/ui";
-import {
-  focusFirstError,
-  useFormGuard,
-} from "../../hooks/use-submission-guard";
-import type { ExamView } from "../../generated/persistence";
-import { useScheduleQuery } from "../../api/core-query";
-import { workspaceActions } from "../../stores/workspace";
-import { notify } from "../../stores/notifications";
-import { t } from "../../i18n";
-import { shownDate } from "../../lib/civil-date";
+import { FormActions } from "@app/components/ui";
+import { focusFirstError, useFormGuard } from "@app/hooks/use-submission-guard";
+import type { ExamView } from "@app/generated/persistence";
+import { useScheduleQuery } from "@app/api/core-query";
+import { workspaceActions } from "@app/stores/workspace";
+import { notify } from "@app/stores/notifications";
+import { t } from "@app/i18n";
+import { shownDate } from "@app/lib/civil-date";
 
 const timeRange = (start: string | null, end: string | null) =>
   start && end ? `${start}–${end}` : t("exam.timeNotAnnounced");

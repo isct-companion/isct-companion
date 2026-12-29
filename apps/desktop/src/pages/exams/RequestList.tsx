@@ -10,12 +10,12 @@ import {
   Text,
   Title,
 } from "@mantine/core";
-import { ScrollColumn } from "../../components/ScrollColumn";
-import { TitleRow } from "../../components/TitleRow";
-import { ErrorBanner, Skeleton } from "../../components/ui";
-import { confirmAction } from "../../components/confirm";
-import { lookup, t } from "../../i18n";
-import type { ExamRequest } from "../../generated/persistence";
+import { ScrollColumn } from "@app/components/ScrollColumn";
+import { TitleRow } from "@app/components/TitleRow";
+import { ErrorBanner, Skeleton } from "@app/components/ui";
+import { confirmAction } from "@app/components/confirm";
+import { lookup, t } from "@app/i18n";
+import type { ExamRequest } from "@app/generated/persistence";
 import {
   Row,
   Rows,

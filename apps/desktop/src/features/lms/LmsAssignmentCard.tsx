@@ -1,5 +1,5 @@
-import { useSettings } from "../../stores/settings";
-import { DueChip } from "../assignments/DueChip";
+import { useSettings } from "@app/stores/settings";
+import { DueChip } from "@app/features/assignments/DueChip";
 import {
   Badge,
   Box,
@@ -9,16 +9,16 @@ import {
   Title,
   UnstyledButton,
 } from "@mantine/core";
-import { formatJst } from "../../lib/civil-date";
+import { formatJst } from "@app/lib/civil-date";
 import { type OpenedContent } from "./reading-state";
 import { RichContent, type LinkedFolders } from "./RichContent";
-import type { Assignment } from "../../lib/model";
-import { t } from "../../i18n";
-import { assignmentRowStatus } from "../../lib/academic";
-import { markAssignment } from "../assignments/marks";
+import type { Assignment } from "@app/lib/model";
+import { t } from "@app/i18n";
+import { assignmentRowStatus } from "@app/lib/academic";
+import { markAssignment } from "@app/features/assignments/marks";
 import { AssignmentWorkspaceFooter } from "./AssignmentWorkspaceCard";
 import { LmsIcon } from "./LmsIcon";
-import { type AssignmentDetail } from "../../api/core-query";
+import { type AssignmentDetail } from "@app/api/core-query";
 import styles from "./lms.module.scss";
 import clsx from "clsx";
 

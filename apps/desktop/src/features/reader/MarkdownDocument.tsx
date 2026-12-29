@@ -1,6 +1,6 @@
-import { errorText } from "../../lib/error-text";
+import { errorText } from "@app/lib/error-text";
 import { ReaderTools } from "./ReaderPane";
-import { t, type MessageKey } from "../../i18n";
+import { t, type MessageKey } from "@app/i18n";
 import {
   toggleStrongCommand,
   toggleEmphasisCommand,
@@ -33,7 +33,7 @@ import "@milkdown/crepe/theme/frame.css";
 import "katex/dist/katex.min.css";
 import { Group, Text } from "@mantine/core";
 import { Bold, Code, Italic, List } from "lucide-react";
-import { IconButton } from "../../components/ui";
+import { IconButton } from "@app/components/ui";
 import styles from "./reader.module.scss";
 
 export function MarkdownDocument({

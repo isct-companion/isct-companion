@@ -8,11 +8,11 @@ import {
   Text,
 } from "@mantine/core";
 import { CalendarDays } from "lucide-react";
-import { CourseMark } from "../../features/courses/CourseRow";
-import { dayShort } from "../../features/timetable/timetable";
-import type { CourseConflict } from "../../generated/persistence";
-import { t } from "../../i18n";
-import type { Course } from "../../lib/model";
+import { CourseMark } from "@app/features/courses/CourseRow";
+import { dayShort } from "@app/features/timetable/timetable";
+import type { CourseConflict } from "@app/generated/persistence";
+import { t } from "@app/i18n";
+import type { Course } from "@app/lib/model";
 
 /** When a course meets, in the timetable's own terms: `Mon · Thu 3-4`. */
 function meets(course: Course) {

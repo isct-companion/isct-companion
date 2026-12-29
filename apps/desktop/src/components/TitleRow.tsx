@@ -2,7 +2,7 @@ import { useMemo, type ReactNode } from "react";
 import { ArrowLeft, ArrowRight } from "lucide-react";
 import { useLocation, useNavigate, useNavigationType } from "react-router";
 import { ActionIcon, Group, Tooltip } from "@mantine/core";
-import { t } from "../i18n";
+import { t } from "@app/i18n";
 import styles from "./title-row.module.scss";
 import clsx from "clsx";
 

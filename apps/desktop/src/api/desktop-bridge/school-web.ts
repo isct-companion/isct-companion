@@ -4,7 +4,7 @@ import type {
   SchoolSite,
   SchoolWebEntry,
   SchoolWebPage,
-} from "../../generated/persistence";
+} from "@app/generated/persistence";
 import {
   quietly,
   subscribe,

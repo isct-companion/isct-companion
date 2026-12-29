@@ -3,7 +3,7 @@ import type {
   ExamAction,
   ExamAnswer,
   ExamUploadFile,
-} from "../../generated/persistence";
+} from "@app/generated/persistence";
 
 import {
   subscribe,

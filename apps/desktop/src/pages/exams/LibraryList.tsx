@@ -1,16 +1,16 @@
 import type { ReactNode } from "react";
 import { Library, Trash2 } from "lucide-react";
 import { Badge, EmptyState } from "@mantine/core";
-import { TitleRow } from "../../components/TitleRow";
+import { TitleRow } from "@app/components/TitleRow";
 import {
   ErrorBanner,
   IconButton,
   ListSection,
   Skeleton,
-} from "../../components/ui";
-import { confirmAction } from "../../components/confirm";
-import { t } from "../../i18n";
-import type { ExamDocument, ExamLibrary } from "../../generated/persistence";
+} from "@app/components/ui";
+import { confirmAction } from "@app/components/confirm";
+import { t } from "@app/i18n";
+import type { ExamDocument, ExamLibrary } from "@app/generated/persistence";
 import {
   Row,
   Rows,

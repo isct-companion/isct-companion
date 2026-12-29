@@ -1,7 +1,7 @@
 import { useEffect } from "react";
-import { scheduleAnswers } from "../../api/core-query";
-import { wallNow, nowIso } from "../../lib/clock";
-import { useViewQuery } from "../../api/view-query";
+import { scheduleAnswers } from "@app/api/core-query";
+import { wallNow, nowIso } from "@app/lib/clock";
+import { useViewQuery } from "@app/api/view-query";
 
 export function useTodayAgenda(date: string | null, active: boolean) {
   const state = useViewQuery(

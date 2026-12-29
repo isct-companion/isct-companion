@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
-import { t } from "../../i18n";
+import { t } from "@app/i18n";
 import {
   Button,
   Collapse,
@@ -11,15 +11,15 @@ import {
   Text,
   Textarea,
 } from "@mantine/core";
-import { confirmAction } from "../../components/confirm";
+import { confirmAction } from "@app/components/confirm";
 import { Row, SettingsGroup, SettingsHeader } from "./parts";
-import { siteName } from "../../lib/school-sites";
-import { useScheduleQuery } from "../../api/core-query";
+import { siteName } from "@app/lib/school-sites";
+import { useScheduleQuery } from "@app/api/core-query";
 import type {
   Preference,
   SiteStyle,
   SiteStyleSource,
-} from "../../generated/persistence";
+} from "@app/generated/persistence";
 import styles from "./settings.module.scss";
 
 /** Whether the change was stored; a failure has been reported. */

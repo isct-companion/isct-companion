@@ -1,4 +1,4 @@
-import type { MessageKey } from "../i18n";
+import type { MessageKey } from "@app/i18n";
 
 export type CapabilityState = {
   support: "supported" | "unsupported" | "unknown";

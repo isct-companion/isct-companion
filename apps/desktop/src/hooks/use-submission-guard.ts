@@ -6,7 +6,7 @@ import {
   type ReactNode,
   type SyntheticEvent,
 } from "react";
-import { errorText } from "../lib/error-text";
+import { errorText } from "@app/lib/error-text";
 
 type Submission = () => Promise<unknown> | void;
 

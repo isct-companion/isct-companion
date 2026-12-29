@@ -24,7 +24,7 @@ import {
   type ReactNode,
   type Ref,
 } from "react";
-import { t } from "../../i18n";
+import { t } from "@app/i18n";
 import { useAppModalLayer } from "./modal-state";
 import styles from "./overlays.module.scss";
 

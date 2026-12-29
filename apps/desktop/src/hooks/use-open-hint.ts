@@ -1,6 +1,6 @@
 import { useEffect } from "react";
-import type { SyncView } from "../generated/persistence";
-import { sendHint } from "../api/sync-intents";
+import type { SyncView } from "@app/generated/persistence";
+import { sendHint } from "@app/api/sync-intents";
 
 /** Tells Core a view became visible. Re-sent when the view changes or is
  * shown again; Core's open threshold keeps repeats cheap. */

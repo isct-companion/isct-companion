@@ -1,19 +1,19 @@
-import { useEditSettings, useSettings } from "../../stores/settings";
-import { workspaceActions } from "../../stores/workspace";
-import { notify } from "../../stores/notifications";
-import { refresh } from "../../api/sync-intents";
-import { useSync } from "../../stores/sync";
+import { useEditSettings, useSettings } from "@app/stores/settings";
+import { workspaceActions } from "@app/stores/workspace";
+import { notify } from "@app/stores/notifications";
+import { refresh } from "@app/api/sync-intents";
+import { useSync } from "@app/stores/sync";
 import {
   datasetStatusText,
   dataStatusText,
-} from "../../features/sync/sync-text";
-import { t, type MessageKey } from "../../i18n";
-import type { Subscription } from "../../lib/model";
+} from "@app/features/sync/sync-text";
+import { t, type MessageKey } from "@app/i18n";
+import type { Subscription } from "@app/lib/model";
 import { Button, Switch } from "@mantine/core";
 import { Row, SettingsGroup, SettingsHeader } from "./parts";
-import { REFERENCE_KINDS } from "../../generated/persistence";
+import { REFERENCE_KINDS } from "@app/generated/persistence";
 import { useSubscriptionViews } from "./subscription-status";
-import { ExternalCue, ExternalLink } from "../../components/ExternalLink";
+import { ExternalCue, ExternalLink } from "@app/components/ExternalLink";
 
 const DATASETS: Record<
   Subscription["kind"],

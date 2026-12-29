@@ -1,13 +1,13 @@
 import { createElement, useEffect } from "react";
-import { notify } from "../stores/notifications";
-import { desktopBridge } from "../api/desktop-bridge";
-import type { NoticeDialog } from "../components/confirm";
-import { workspaceActions, workspaceStore } from "../stores/workspace";
-import { t } from "../i18n";
-import type { AppUpdateStatus } from "../api/desktop-bridge";
-import { useAppUpdate } from "../stores/app-update";
-import { lastInstallText } from "../lib/app-update-text";
-import { UpdateMessage } from "../components/ReleaseNotes";
+import { notify } from "@app/stores/notifications";
+import { desktopBridge } from "@app/api/desktop-bridge";
+import type { NoticeDialog } from "@app/components/confirm";
+import { workspaceActions, workspaceStore } from "@app/stores/workspace";
+import { t } from "@app/i18n";
+import type { AppUpdateStatus } from "@app/api/desktop-bridge";
+import { useAppUpdate } from "@app/stores/app-update";
+import { lastInstallText } from "@app/lib/app-update-text";
+import { UpdateMessage } from "@app/components/ReleaseNotes";
 
 let installReported = false;
 

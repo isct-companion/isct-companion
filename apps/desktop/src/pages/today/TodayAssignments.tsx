@@ -1,8 +1,8 @@
 import { useState, type CSSProperties } from "react";
-import { DueChip } from "../../features/assignments/DueChip";
-import { assignmentMenu } from "../../features/assignments/marks";
-import { submissionLabel } from "../../lib/academic";
-import { t } from "../../i18n";
+import { DueChip } from "@app/features/assignments/DueChip";
+import { assignmentMenu } from "@app/features/assignments/marks";
+import { submissionLabel } from "@app/lib/academic";
+import { t } from "@app/i18n";
 import {
   Box,
   Button,
@@ -14,11 +14,11 @@ import {
   Title,
 } from "@mantine/core";
 import clsx from "clsx";
-import { ContextMenu, MoreToggle, Skeleton } from "../../components/ui";
-import { type Assignment, type Workspace } from "../../lib/model";
-import { formatJst, jstClock, monthDay, tokyoDate } from "../../lib/civil-date";
-import { type TaskView } from "../../api/core-query";
-import { CourseMark } from "../../features/courses/CourseRow";
+import { ContextMenu, MoreToggle, Skeleton } from "@app/components/ui";
+import { type Assignment, type Workspace } from "@app/lib/model";
+import { formatJst, jstClock, monthDay, tokyoDate } from "@app/lib/civil-date";
+import { type TaskView } from "@app/api/core-query";
+import { CourseMark } from "@app/features/courses/CourseRow";
 import styles from "./today.module.scss";
 
 /** Pieces of work shown before the rest fold. */

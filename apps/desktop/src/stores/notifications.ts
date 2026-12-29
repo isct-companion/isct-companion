@@ -1,6 +1,6 @@
 import { create } from "zustand";
-import { t } from "../i18n";
-import { errorText } from "../lib/error-text";
+import { t } from "@app/i18n";
+import { errorText } from "@app/lib/error-text";
 
 export type Notice = {
   id: string;

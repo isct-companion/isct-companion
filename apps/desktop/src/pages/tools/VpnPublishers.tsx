@@ -1,7 +1,7 @@
 import { Pencil } from "lucide-react";
 import { useForm } from "@mantine/form";
 import { useState } from "react";
-import { t } from "../../i18n";
+import { t } from "@app/i18n";
 import {
   ActionIcon,
   Button,
@@ -12,8 +12,8 @@ import {
   TextInput,
   Title,
 } from "@mantine/core";
-import { RemovablePill } from "../../components/ui";
-import type { VpnStatus } from "../../api/desktop-bridge";
+import { RemovablePill } from "@app/components/ui";
+import type { VpnStatus } from "@app/api/desktop-bridge";
 import styles from "./tools.module.scss";
 
 /**

@@ -1,19 +1,16 @@
 import { saveAcademicProfile } from "./save-academic-profile";
-import { notify } from "../../stores/notifications";
+import { notify } from "@app/stores/notifications";
 import { isNotEmpty, useForm } from "@mantine/form";
 import { useState } from "react";
-import { t } from "../../i18n";
-import { confirmAction } from "../../components/confirm";
+import { t } from "@app/i18n";
+import { confirmAction } from "@app/components/confirm";
 import { InlineEditor, SettingsGroup } from "./parts";
 import { Button, Paper, SimpleGrid, Text, TextInput } from "@mantine/core";
-import type { AcademicYearConfig } from "../../generated/persistence";
-import { formatDay } from "../../lib/civil-date";
-import {
-  focusFirstError,
-  useFormGuard,
-} from "../../hooks/use-submission-guard";
-import type { AcademicProfile, Workspace } from "../../lib/model";
-import type { AcademicYearCalendar } from "../../api/core-query";
+import type { AcademicYearConfig } from "@app/generated/persistence";
+import { formatDay } from "@app/lib/civil-date";
+import { focusFirstError, useFormGuard } from "@app/hooks/use-submission-guard";
+import type { AcademicProfile, Workspace } from "@app/lib/model";
+import type { AcademicYearCalendar } from "@app/api/core-query";
 import styles from "./settings.module.scss";
 
 const QUARTERS = ["1Q", "2Q", "3Q", "4Q"] as const;

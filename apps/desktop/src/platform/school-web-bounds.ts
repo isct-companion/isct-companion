@@ -2,7 +2,7 @@ import {
   nativeOs,
   type NativeOs,
   type SchoolWebBounds,
-} from "../api/desktop-bridge";
+} from "@app/api/desktop-bridge";
 
 type Rect = Pick<DOMRect, "left" | "top" | "width" | "height">;
 type Viewport = Pick<Window, "devicePixelRatio">;

@@ -1,7 +1,7 @@
 import { useCallback } from "react";
 import { useNavigate, type NavigateOptions, type To } from "react-router";
-import { paths } from "../lib/paths";
-import type { Section } from "../lib/route-contract";
+import { paths } from "@app/lib/paths";
+import type { Section } from "@app/lib/route-contract";
 import { clearZoom } from "./timetable/course-zoom";
 
 /**

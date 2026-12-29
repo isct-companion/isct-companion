@@ -1,7 +1,7 @@
-import { t } from "../i18n";
+import { t } from "@app/i18n";
 import { Channel } from "@tauri-apps/api/core";
-import type { MatrixVote } from "../generated/persistence";
-import { invoke } from "../api/native-error";
+import type { MatrixVote } from "@app/generated/persistence";
+import { invoke } from "@app/api/native-error";
 
 export const MATRIX_ROWS = 7;
 export const MATRIX_COLUMNS = 10;

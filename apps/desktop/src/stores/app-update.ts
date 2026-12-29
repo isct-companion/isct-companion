@@ -1,7 +1,7 @@
 import { notify } from "./notifications";
 import { create } from "zustand";
-import { desktopBridge } from "../api/desktop-bridge";
-import type { AppUpdateStatus } from "../api/desktop-bridge";
+import { desktopBridge } from "@app/api/desktop-bridge";
+import type { AppUpdateStatus } from "@app/api/desktop-bridge";
 
 export const useAppUpdate = create<{
   status?: AppUpdateStatus;

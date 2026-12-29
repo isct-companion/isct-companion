@@ -6,7 +6,7 @@ import {
   type GroupProps,
 } from "@mantine/core";
 import type { ComponentProps, ReactNode } from "react";
-import { t } from "../../i18n";
+import { t } from "@app/i18n";
 
 /** How a form ends: why it could not be saved, then its buttons, Cancel
  * before the main one. */

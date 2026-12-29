@@ -1,6 +1,6 @@
 import { QueryClient } from "@tanstack/react-query";
 import { useSyncExternalStore } from "react";
-import type { WorkspaceChange } from "../generated/persistence";
+import type { WorkspaceChange } from "@app/generated/persistence";
 
 class SupersededAnswer extends Error {
   constructor() {

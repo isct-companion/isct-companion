@@ -1,9 +1,6 @@
 import { useEffect, useState } from "react";
-import {
-  useTimetableViews,
-  type WorkspaceOverview,
-} from "../../api/core-query";
-import type { TermId } from "../../lib/model";
+import { useTimetableViews, type WorkspaceOverview } from "@app/api/core-query";
+import type { TermId } from "@app/lib/model";
 
 /** The quarter the planner shows and the workspace view the shell renders
  * for it: a previewed quarter reads its cached timetable while the planner

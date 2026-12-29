@@ -1,13 +1,13 @@
 import { Box, SimpleGrid } from "@mantine/core";
 import type { ComponentType } from "react";
-import { ScrollColumn } from "../../components/ScrollColumn";
-import { TitleRow } from "../../components/TitleRow";
-import { t } from "../../i18n";
+import { ScrollColumn } from "@app/components/ScrollColumn";
+import { TitleRow } from "@app/components/TitleRow";
+import { t } from "@app/i18n";
 import { CampusPrinter } from "./CampusPrinter";
 import { CampusVpn } from "./CampusVpn";
 import { CampusWifi } from "./CampusWifi";
-import { nativeTools } from "../../api/desktop-bridge";
-import type { DesktopTool } from "../../api/desktop-bridge";
+import { nativeTools } from "@app/api/desktop-bridge";
+import type { DesktopTool } from "@app/api/desktop-bridge";
 import styles from "./tools.module.scss";
 
 const cards: Record<DesktopTool, ComponentType> = {

@@ -1,7 +1,7 @@
 import { Channel } from "@tauri-apps/api/core";
-import { invoke, nativeError } from "../api/native-error";
-import type { MatrixCameraSnapshot } from "../generated/persistence";
-import { t } from "../i18n";
+import { invoke, nativeError } from "@app/api/native-error";
+import type { MatrixCameraSnapshot } from "@app/generated/persistence";
+import { t } from "@app/i18n";
 import { matrixCameraMetrics } from "./matrix-camera-metrics";
 
 function cameraError(error: unknown): Error {

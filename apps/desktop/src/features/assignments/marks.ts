@@ -1,11 +1,11 @@
 import { CircleCheck, Eye, EyeOff, Pin } from "lucide-react";
-import type { MenuAction } from "../../components/ui";
-import type { AssignmentState } from "../../generated/persistence";
-import { t, type MessageKey } from "../../i18n";
-import { assignmentRowStatus } from "../../lib/academic";
-import type { Assignment } from "../../lib/model";
-import { notify } from "../../stores/notifications";
-import { workspaceActions } from "../../stores/workspace";
+import type { MenuAction } from "@app/components/ui";
+import type { AssignmentState } from "@app/generated/persistence";
+import { t, type MessageKey } from "@app/i18n";
+import { assignmentRowStatus } from "@app/lib/academic";
+import type { Assignment } from "@app/lib/model";
+import { notify } from "@app/stores/notifications";
+import { workspaceActions } from "@app/stores/workspace";
 
 type Mark = "hidden" | "pinned" | "done";
 /** What the notice says once a mark is on or off. */

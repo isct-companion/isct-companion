@@ -2,8 +2,8 @@ import { createElement, useMemo, type ComponentType } from "react";
 import {
   EMPTY_WORKSPACE,
   type ReminderLeadOptions,
-} from "../generated/persistence";
-import type { Workspace } from "../lib/model";
+} from "@app/generated/persistence";
+import type { Workspace } from "@app/lib/model";
 import type { SchoolRecords } from "./desktop-bridge";
 import {
   scheduleAnswers,

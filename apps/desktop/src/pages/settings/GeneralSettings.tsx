@@ -1,12 +1,12 @@
-import { useEditSettings, useSettings } from "../../stores/settings";
+import { useEditSettings, useSettings } from "@app/stores/settings";
 import { SegmentedControl, Switch } from "@mantine/core";
-import { t } from "../../i18n";
-import type { resolveCapabilities } from "../../api/capabilities";
-import { nativeOs } from "../../api/desktop-bridge";
+import { t } from "@app/i18n";
+import type { resolveCapabilities } from "@app/api/capabilities";
+import { nativeOs } from "@app/api/desktop-bridge";
 import {
   AppLanguageChoice,
   ContentLanguageChoice,
-} from "../../features/guide/language-choices";
+} from "@app/features/guide/language-choices";
 import { Row, SettingsGroup, SettingsHeader } from "./parts";
 import { ResetSettings } from "./ResetSettings";
 

@@ -1,14 +1,14 @@
-import { useSettings } from "../../stores/settings";
+import { useSettings } from "@app/stores/settings";
 import { useEffect, useState } from "react";
 import { useInViewport } from "@mantine/hooks";
-import type { TaskDeadlineView } from "../../generated/persistence";
-import { countdownText } from "../../lib/deadline-text";
-import { formatJst } from "../../lib/civil-date";
-import { t } from "../../i18n";
-import { scheduleQuery } from "../../api/core-query";
-import { wallNow, nowIso } from "../../lib/clock";
+import type { TaskDeadlineView } from "@app/generated/persistence";
+import { countdownText } from "@app/lib/deadline-text";
+import { formatJst } from "@app/lib/civil-date";
+import { t } from "@app/i18n";
+import { scheduleQuery } from "@app/api/core-query";
+import { wallNow, nowIso } from "@app/lib/clock";
 import { Badge } from "@mantine/core";
-import { type BadgeColor } from "../../components/ui";
+import { type BadgeColor } from "@app/components/ui";
 
 /** Core supplies each display and its next refresh instant. */
 export function DueChip({

@@ -1,5 +1,5 @@
 import { listenForZoom } from "./zoom-gesture";
-import { errorText } from "../../lib/error-text";
+import { errorText } from "@app/lib/error-text";
 import { Minus, Plus, Search } from "lucide-react";
 import {
   Box,
@@ -19,7 +19,7 @@ import {
   useIntersection,
   useMergedRef,
 } from "@mantine/hooks";
-import { IconButton } from "../../components/ui";
+import { IconButton } from "@app/components/ui";
 import { FindBar } from "./FindBar";
 import { ReaderMessage, ReaderTools } from "./ReaderPane";
 import {
@@ -38,7 +38,7 @@ import {
 } from "pdfjs-dist/legacy/build/pdf.mjs";
 import workerUrl from "pdfjs-dist/legacy/build/pdf.worker.min.mjs?url";
 import styles from "./reader.module.scss";
-import { t } from "../../i18n";
+import { t } from "@app/i18n";
 import {
   anchorAt,
   restoreAnchor,

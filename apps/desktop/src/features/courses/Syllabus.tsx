@@ -1,10 +1,10 @@
 import { FileText } from "lucide-react";
 import { useState, type CSSProperties, type ReactNode } from "react";
 import { useLocalStorage } from "@mantine/hooks";
-import type { SyllabusBook, SyllabusView } from "../../generated/persistence";
-import { t } from "../../i18n";
-import { courseSyllabus } from "../../api/course-syllabus";
-import { useViewQuery } from "../../api/view-query";
+import type { SyllabusBook, SyllabusView } from "@app/generated/persistence";
+import { t } from "@app/i18n";
+import { courseSyllabus } from "@app/api/course-syllabus";
+import { useViewQuery } from "@app/api/view-query";
 import {
   EmptyState,
   SegmentedControl,
@@ -13,8 +13,8 @@ import {
   Group,
   Title,
 } from "@mantine/core";
-import { MoreToggle, Skeleton } from "../../components/ui";
-import { ReaderTools } from "../reader/ReaderPane";
+import { MoreToggle, Skeleton } from "@app/components/ui";
+import { ReaderTools } from "@app/features/reader/ReaderPane";
 import { SyllabusFrame } from "./syllabus-frame";
 import styles from "./syllabus.module.scss";
 

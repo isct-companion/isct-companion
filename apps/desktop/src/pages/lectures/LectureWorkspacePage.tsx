@@ -1,19 +1,19 @@
-import { refresh } from "../../api/sync-intents";
-import { notify } from "../../stores/notifications";
-import type { CourseEntry } from "../../features/lms";
-import { TitleRow } from "../../components/TitleRow";
+import { refresh } from "@app/api/sync-intents";
+import { notify } from "@app/stores/notifications";
+import type { CourseEntry } from "@app/features/lms";
+import { TitleRow } from "@app/components/TitleRow";
 import { LectureDesk } from "./LectureDesk";
 import { lazy, Suspense } from "react";
-import { workspaceActions } from "../../stores/workspace";
-import type { Course, TermId } from "../../lib/model";
-import { useRecords, type ShellRecords } from "../../api/records";
+import { workspaceActions } from "@app/stores/workspace";
+import type { Course, TermId } from "@app/lib/model";
+import { useRecords, type ShellRecords } from "@app/api/records";
 import type {
   CoursePlacementActions,
   SyncView,
-} from "../../generated/persistence";
+} from "@app/generated/persistence";
 
 const LmsWorkspace = lazy(() =>
-  import("../../features/lms").then((module) => ({
+  import("@app/features/lms").then((module) => ({
     default: module.LmsWorkspace,
   })),
 );

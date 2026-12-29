@@ -1,21 +1,21 @@
-import { useSettings } from "../stores/settings";
+import { useSettings } from "@app/stores/settings";
 import { useEffect, useRef, useState } from "react";
-import { dataNoticeDialog } from "../features/guide/DataNotice";
-import { useWelcome, WelcomeSheet } from "../features/guide/guide";
+import { dataNoticeDialog } from "@app/features/guide/DataNotice";
+import { useWelcome, WelcomeSheet } from "@app/features/guide/guide";
 import {
   ConfirmDialogs,
   useConfirmationPending,
   type NoticeDialog,
-} from "../components/confirm";
-import { classGroupDialog } from "../pages/courses/ClassGroupPicker";
-import { notify, useUndoAvailable } from "../stores/notifications";
-import { useSurfaceBlocked } from "../components/ui/modal-state";
+} from "@app/components/confirm";
+import { classGroupDialog } from "@app/pages/courses/ClassGroupPicker";
+import { notify, useUndoAvailable } from "@app/stores/notifications";
+import { useSurfaceBlocked } from "@app/components/ui/modal-state";
 import { useDesktopUpdates } from "./use-desktop-updates";
-import { useSync } from "../stores/sync";
-import { workspaceActions } from "../stores/workspace";
-import { scheduleQuery } from "../api/core-query";
-import { tokyoToday, nowIso } from "../lib/clock";
-import type { ClassGroupChoice } from "../lib/model";
+import { useSync } from "@app/stores/sync";
+import { workspaceActions } from "@app/stores/workspace";
+import { scheduleQuery } from "@app/api/core-query";
+import { tokyoToday, nowIso } from "@app/lib/clock";
+import type { ClassGroupChoice } from "@app/lib/model";
 
 export function WorkspaceDialogs({ connected }: { connected: boolean }) {
   const settings = useSettings();

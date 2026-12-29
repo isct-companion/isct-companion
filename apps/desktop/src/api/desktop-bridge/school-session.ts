@@ -7,7 +7,7 @@ import type {
   SchoolOtpCode,
   SchoolSessionSnapshot,
   SchoolSessionState,
-} from "../../generated/persistence";
+} from "@app/generated/persistence";
 
 import {
   quietly,

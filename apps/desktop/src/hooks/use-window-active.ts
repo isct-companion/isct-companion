@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { quietly } from "../api/desktop-bridge/helpers";
+import { quietly } from "@app/api/desktop-bridge/helpers";
 
 let nativeFocus: boolean | undefined;
 const listeners = new Set<() => void>();

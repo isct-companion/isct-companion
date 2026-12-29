@@ -1,5 +1,8 @@
-import type { CountdownUnit, TaskDeadlineView } from "../generated/persistence";
-import { t, type MessageKey } from "../i18n";
+import type {
+  CountdownUnit,
+  TaskDeadlineView,
+} from "@app/generated/persistence";
+import { t, type MessageKey } from "@app/i18n";
 
 const UNIT_KEYS: Record<CountdownUnit, MessageKey> = {
   days: "format.durationDays",

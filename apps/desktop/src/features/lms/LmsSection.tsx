@@ -1,10 +1,10 @@
 import type { ReactNode } from "react";
 import { Group, NavLink, Text, Title, UnstyledButton } from "@mantine/core";
-import { Disclosure, IconButton } from "../../components/ui";
-import { t } from "../../i18n";
-import { extension, fileFamily } from "../../lib/file-types";
-import type { LessonItem, LocalFile } from "../../generated/persistence";
-import type { Material } from "../../lib/model";
+import { Disclosure, IconButton } from "@app/components/ui";
+import { t } from "@app/i18n";
+import { extension, fileFamily } from "@app/lib/file-types";
+import type { LessonItem, LocalFile } from "@app/generated/persistence";
+import type { Material } from "@app/lib/model";
 import { safeUrl } from "./content";
 import { PictureTile } from "./CoursePicture";
 import { FolderRow } from "./FolderRow";

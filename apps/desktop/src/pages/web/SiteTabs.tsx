@@ -20,7 +20,7 @@ import {
   type MouseEvent,
   type ReactNode,
 } from "react";
-import { notify } from "../../stores/notifications";
+import { notify } from "@app/stores/notifications";
 import {
   Button,
   Group,
@@ -29,13 +29,13 @@ import {
   type ButtonProps,
 } from "@mantine/core";
 import { useLocalStorage } from "@mantine/hooks";
-import type { SchoolSite } from "../../generated/persistence";
-import { t } from "../../i18n";
-import { siteName } from "../../lib/school-sites";
+import type { SchoolSite } from "@app/generated/persistence";
+import { t } from "@app/i18n";
+import { siteName } from "@app/lib/school-sites";
 import {
   popupNativeMenu,
   type NativeMenuEntry,
-} from "../../platform/native-menu";
+} from "@app/platform/native-menu";
 import {
   defaultLayout,
   groupTab,

@@ -41,6 +41,27 @@ const ownVersions = {
   message: "Import it from components/ui.",
 };
 
+// Another folder is named from the root of src, so an import reads the same
+// wherever its file sits; `./` stays for a file's own folder.
+const parentFolders = {
+  regex: "^\\.\\./",
+  message: "Import it through @app (src) or @repo (the repository).",
+};
+
+const importRule = (depth, paths) => [
+  "error",
+  {
+    paths,
+    patterns: [
+      parentFolders,
+      ...layers.slice(depth + 1).map((above) => ({
+        group: [`@app/${above}/**`],
+        message: `src/${layers[depth]} sits under src/${above} and does not import from it.`,
+      })),
+    ],
+  },
+];
+
 export default defineConfig(
   globalIgnores(["dist", "src/generated"]),
   { files: ["**/*.ts"], languageOptions: parsedAs("typescript") },
@@ -52,25 +73,17 @@ export default defineConfig(
     rules: {
       "react-hooks/rules-of-hooks": "error",
       "react-hooks/exhaustive-deps": "error",
+      "no-restricted-imports": ["error", { patterns: [parentFolders] }],
     },
   },
   ...layers.map((layer, depth) => ({
     files: [`src/${layer}/**/*.{ts,tsx}`],
-    rules: {
-      "no-restricted-imports": [
-        "error",
-        {
-          paths: [ownVersions],
-          patterns: layers.slice(depth + 1).map((above) => ({
-            group: [`**/${above}/**`],
-            message: `src/${layer} sits under src/${above} and does not import from it.`,
-          })),
-        },
-      ],
-    },
+    rules: { "no-restricted-imports": importRule(depth, [ownVersions]) },
   })),
   {
     files: ["src/components/ui/**/*.{ts,tsx}"],
-    rules: { "no-restricted-imports": "off" },
+    rules: {
+      "no-restricted-imports": importRule(layers.indexOf("components"), []),
+    },
   },
 );

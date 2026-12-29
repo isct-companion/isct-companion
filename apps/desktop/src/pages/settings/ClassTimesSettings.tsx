@@ -1,19 +1,16 @@
 import { saveAcademicProfile } from "./save-academic-profile";
-import { notify } from "../../stores/notifications";
+import { notify } from "@app/stores/notifications";
 import { isNotEmpty, useForm } from "@mantine/form";
-import { t } from "../../i18n";
+import { t } from "@app/i18n";
 import { Button, Fieldset, Group, Stack, Text, TextInput } from "@mantine/core";
-import { FormActions } from "../../components/ui";
+import { FormActions } from "@app/components/ui";
 import { SettingsHeader } from "./parts";
 import {
   DEFAULT_TEACHING_PERIODS,
   type TeachingPeriod,
-} from "../../generated/persistence";
-import {
-  focusFirstError,
-  useFormGuard,
-} from "../../hooks/use-submission-guard";
-import type { AcademicProfile } from "../../lib/model";
+} from "@app/generated/persistence";
+import { focusFirstError, useFormGuard } from "@app/hooks/use-submission-guard";
+import type { AcademicProfile } from "@app/lib/model";
 
 /** The first column, under its heading. */
 const PERIODS_WIDTH = 60;

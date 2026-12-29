@@ -1,14 +1,14 @@
 import { Button } from "@mantine/core";
 import { useState } from "react";
-import { desktopBridge } from "../api/desktop-bridge";
-import { notify } from "../stores/notifications";
+import { desktopBridge } from "@app/api/desktop-bridge";
+import { notify } from "@app/stores/notifications";
 import { Notice } from "./ui";
-import { t, type MessageKey } from "../i18n";
+import { t, type MessageKey } from "@app/i18n";
 import {
   nativeOs,
   type DownloadEvent,
   type SavedDownload,
-} from "../api/desktop-bridge";
+} from "@app/api/desktop-bridge";
 
 const messages: Record<DownloadEvent["state"], MessageKey> = {
   started: "web.downloadingName",

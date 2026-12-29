@@ -1,4 +1,4 @@
-import type { PrinterAccount } from "../../generated/persistence";
+import type { PrinterAccount } from "@app/generated/persistence";
 import { Channel } from "@tauri-apps/api/core";
 
 import { subscribe, type BridgeCommands, type ListenNative } from "./helpers";

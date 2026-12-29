@@ -1,11 +1,11 @@
 import { Button, Card, Group, Stack, Text } from "@mantine/core";
-import { Modal } from "../../components/ui";
+import { Modal } from "@app/components/ui";
 import { useState } from "react";
-import type { ExamView } from "../../generated/persistence";
+import type { ExamView } from "@app/generated/persistence";
 import { ExamEditor } from "./ExamEditor";
-import { t } from "../../i18n";
-import { shownDate } from "../../lib/civil-date";
-import { CourseMark } from "../courses/CourseRow";
+import { t } from "@app/i18n";
+import { shownDate } from "@app/lib/civil-date";
+import { CourseMark } from "@app/features/courses/CourseRow";
 
 /** A class the exam timetable lists in the exam period is not an exam. */
 export const examKindLabel = (exam: Pick<ExamView, "kind">) =>

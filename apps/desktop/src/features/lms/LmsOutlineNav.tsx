@@ -7,8 +7,8 @@ import {
   Stack,
   Tooltip,
 } from "@mantine/core";
-import { ContextMenu } from "../../components/ui";
-import { t } from "../../i18n";
+import { ContextMenu } from "@app/components/ui";
+import { t } from "@app/i18n";
 import { ACTIVITIES, type Section } from "./use-outline-reading";
 import styles from "./lms.module.scss";
 import clsx from "clsx";

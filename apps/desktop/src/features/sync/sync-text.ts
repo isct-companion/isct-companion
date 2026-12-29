@@ -13,11 +13,11 @@ import type {
   SyncHeld,
   SyncLabel,
   SyncSnapshot,
-} from "../../generated/persistence";
-import type { ProgressLine } from "../../api/sync";
-import { formatDay, formatJst } from "../../lib/civil-date";
-import { wallNow } from "../../lib/clock";
-import { lookup, relativeTimeAgo, t, type MessageKey } from "../../i18n";
+} from "@app/generated/persistence";
+import type { ProgressLine } from "@app/api/sync";
+import { formatDay, formatJst } from "@app/lib/civil-date";
+import { wallNow } from "@app/lib/clock";
+import { lookup, relativeTimeAgo, t, type MessageKey } from "@app/i18n";
 
 /** One name per `sync_state::Dataset`. */
 const DATASET_NAMES: Record<string, MessageKey> = {

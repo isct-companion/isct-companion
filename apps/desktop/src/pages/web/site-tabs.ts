@@ -1,6 +1,6 @@
 import type { Operation } from "@atlaskit/pragmatic-drag-and-drop-hitbox/list-item";
 import { reorderWithEdge } from "@atlaskit/pragmatic-drag-and-drop-hitbox/util/reorder-with-edge";
-import type { SchoolSite } from "../../generated/persistence";
+import type { SchoolSite } from "@app/generated/persistence";
 
 /** Sites under one name, opened from a drop-down like a bookmark folder. */
 export type SiteGroup = { id: string; name: string; sites: SchoolSite[] };

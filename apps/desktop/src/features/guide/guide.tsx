@@ -1,7 +1,7 @@
-import { useOpenSettings } from "../navigation";
-import { useEditSettings, useSettings } from "../../stores/settings";
-import { nativeOs } from "../../api/desktop-bridge";
-import { desktopBridge } from "../../api/desktop-bridge";
+import { useOpenSettings } from "@app/features/navigation";
+import { useEditSettings, useSettings } from "@app/stores/settings";
+import { nativeOs } from "@app/api/desktop-bridge";
+import { desktopBridge } from "@app/api/desktop-bridge";
 import {
   Anchor,
   Button,
@@ -11,16 +11,16 @@ import {
   Stack,
   Text,
 } from "@mantine/core";
-import { type ContextMenu, Modal, useForwarded } from "../../components/ui";
-import { useAppModalOpen } from "../../components/ui/modal-state";
+import { type ContextMenu, Modal, useForwarded } from "@app/components/ui";
+import { useAppModalOpen } from "@app/components/ui/modal-state";
 import {
   readLocalStorageValue,
   useHotkeys,
   useLocalStorage,
 } from "@mantine/hooks";
 import { useLayoutEffect, useState } from "react";
-import { ExternalCue } from "../../components/ExternalLink";
-import i18n, { t, type MessageKey } from "../../i18n";
+import { ExternalCue } from "@app/components/ExternalLink";
+import i18n, { t, type MessageKey } from "@app/i18n";
 import { AppLanguageChoice, ContentLanguageChoice } from "./language-choices";
 import styles from "./guide.module.scss";
 

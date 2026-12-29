@@ -1,11 +1,11 @@
-import type { SchoolWebTarget } from "../../generated/persistence";
-import { notify } from "../../stores/notifications";
+import type { SchoolWebTarget } from "@app/generated/persistence";
+import { notify } from "@app/stores/notifications";
 import { FileRow, megabytes } from "./file-row";
-import { listsAsFolder } from "../../lib/file-types";
+import { listsAsFolder } from "@app/lib/file-types";
 import { pageOf, useCourseFile, type OpenPage } from "./course-file";
 import { openStoredFile } from "./files";
 import { useState, type ReactNode } from "react";
-import { t } from "../../i18n";
+import { t } from "@app/i18n";
 import { FileTile, LmsIcon } from "./LmsIcon";
 import styles from "./lms.module.scss";
 import { Anchor, NavLink, Text } from "@mantine/core";

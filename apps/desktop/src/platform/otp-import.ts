@@ -1,6 +1,6 @@
-import type { OtpImportAccount } from "../generated/persistence";
-import { t } from "../i18n";
-import { invoke } from "../api/native-error";
+import type { OtpImportAccount } from "@app/generated/persistence";
+import { t } from "@app/i18n";
+import { invoke } from "@app/api/native-error";
 
 export type { OtpImportAccount };
 export function importOtp(payload: string): Promise<OtpImportAccount[]> {

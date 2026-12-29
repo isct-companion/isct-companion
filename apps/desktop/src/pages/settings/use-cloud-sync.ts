@@ -1,12 +1,12 @@
-import { notify } from "../../stores/notifications";
-import type { CloudSyncState } from "../../generated/persistence";
+import { notify } from "@app/stores/notifications";
+import type { CloudSyncState } from "@app/generated/persistence";
 import { useMutation } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { t } from "../../i18n";
-import { errorText } from "../../lib/error-text";
-import { desktopBridge } from "../../api/desktop-bridge";
-import { queryClient } from "../../api/query-client";
-import type { resolveCapabilities } from "../../api/capabilities";
+import { t } from "@app/i18n";
+import { errorText } from "@app/lib/error-text";
+import { desktopBridge } from "@app/api/desktop-bridge";
+import { queryClient } from "@app/api/query-client";
+import type { resolveCapabilities } from "@app/api/capabilities";
 
 /** Core's sync state and the one way the sync pages run an action on it. */
 export function useCloudSync(caps: ReturnType<typeof resolveCapabilities>) {

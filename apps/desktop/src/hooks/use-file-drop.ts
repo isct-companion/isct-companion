@@ -1,7 +1,7 @@
 import { useEffect, useEffectEvent, useState, type RefObject } from "react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { nativeOs } from "../api/desktop-bridge";
-import { quietly } from "../api/desktop-bridge/helpers";
+import { nativeOs } from "@app/api/desktop-bridge";
+import { quietly } from "@app/api/desktop-bridge/helpers";
 
 /** Whether files are held over `area`, which takes them while `enabled`. The
  * system reports a drag to the whole page by position, so what is on top there

@@ -1,5 +1,5 @@
 import { NavLink } from "@mantine/core";
-import { extension, fileFamily } from "../../lib/file-types";
+import { extension, fileFamily } from "@app/lib/file-types";
 import { FileTile } from "./LmsIcon";
 
 export const megabytes = (bytes: number) =>

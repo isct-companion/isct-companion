@@ -1,10 +1,7 @@
-import { notify } from "../../stores/notifications";
-import type { SchoolWebEntry } from "../../generated/persistence";
-import {
-  SCHOOL_START_URLS,
-  type SchoolSite,
-} from "../../generated/persistence";
-import { openExternalUrl } from "../../platform/external-url";
+import { notify } from "@app/stores/notifications";
+import type { SchoolWebEntry } from "@app/generated/persistence";
+import { SCHOOL_START_URLS, type SchoolSite } from "@app/generated/persistence";
+import { openExternalUrl } from "@app/platform/external-url";
 import {
   ArrowLeft,
   ChevronLeft,
@@ -28,9 +25,9 @@ import {
   Tooltip,
 } from "@mantine/core";
 import { useLocalStorage } from "@mantine/hooks";
-import { ErrorBanner, IconButton } from "../../components/ui";
-import { ExternalCue } from "../../components/ExternalLink";
-import { t } from "../../i18n";
+import { ErrorBanner, IconButton } from "@app/components/ui";
+import { ExternalCue } from "@app/components/ExternalLink";
+import { t } from "@app/i18n";
 import { SiteTabs } from "./SiteTabs";
 import {
   boundsOf,
@@ -40,17 +37,17 @@ import {
   SchoolWebNotices,
   SchoolWebPanel,
   useSchoolWebPage,
-} from "../../features/school-web";
-import { desktopBridge } from "../../api/desktop-bridge";
-import { siteName } from "../../lib/school-sites";
-import { schoolWebExit } from "../../platform/school-web-exit";
+} from "@app/features/school-web";
+import { desktopBridge } from "@app/api/desktop-bridge";
+import { siteName } from "@app/lib/school-sites";
+import { schoolWebExit } from "@app/platform/school-web-exit";
 import {
   dropSchoolWebRequest,
   requestedSchoolWeb,
-} from "../../platform/school-web-request";
-import { errorText } from "../../lib/error-text";
-import { useAppModalOpen } from "../../components/ui/modal-state";
-import { TitleRow } from "../../components/TitleRow";
+} from "@app/platform/school-web-request";
+import { errorText } from "@app/lib/error-text";
+import { useAppModalOpen } from "@app/components/ui/modal-state";
+import { TitleRow } from "@app/components/TitleRow";
 import styles from "./web.module.scss";
 
 const clamp = (value: number, minimum: number, maximum: number) =>

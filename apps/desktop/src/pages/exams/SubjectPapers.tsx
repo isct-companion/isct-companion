@@ -1,14 +1,14 @@
 import { useState } from "react";
 import { FileText } from "lucide-react";
 import { Box, Button, Group, Stack, Text } from "@mantine/core";
-import { ErrorBanner, FoldToggle, Skeleton } from "../../components/ui";
-import { notify } from "../../stores/notifications";
-import { t } from "../../i18n";
+import { ErrorBanner, FoldToggle, Skeleton } from "@app/components/ui";
+import { notify } from "@app/stores/notifications";
+import { t } from "@app/i18n";
 import type {
   ExamChoices,
   ExamDocument,
   ExamSet,
-} from "../../generated/persistence";
+} from "@app/generated/persistence";
 import { RequestDialog } from "./ExamDialogs";
 import {
   Row,

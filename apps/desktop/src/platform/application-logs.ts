@@ -1,8 +1,8 @@
-import { t } from "../i18n";
-import { errorText } from "../lib/error-text";
-import { desktopBridge } from "../api/desktop-bridge";
+import { t } from "@app/i18n";
+import { errorText } from "@app/lib/error-text";
+import { desktopBridge } from "@app/api/desktop-bridge";
 import { saveExportFile } from "./save-export";
-import { tokyoToday } from "../lib/clock";
+import { tokyoToday } from "@app/lib/clock";
 
 /** Saving and copying Core's redacted log, from wherever a page offers it. */
 export const applicationLogs = {

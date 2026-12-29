@@ -1,4 +1,4 @@
-import type { CourseSyllabus } from "../generated/persistence";
+import type { CourseSyllabus } from "@app/generated/persistence";
 import { desktopBridge } from "./desktop-bridge";
 import type { ViewAnswer } from "./view-query";
 

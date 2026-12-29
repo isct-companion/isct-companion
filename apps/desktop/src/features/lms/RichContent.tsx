@@ -13,8 +13,8 @@ import parse, {
   Text,
   type DOMNode,
 } from "html-react-parser";
-import { t } from "../../i18n";
-import { extension, fileFamily } from "../../lib/file-types";
+import { t } from "@app/i18n";
+import { extension, fileFamily } from "@app/lib/file-types";
 import { safeUrl } from "./content";
 import { CoursePicture, PictureTile, useLostPicture } from "./CoursePicture";
 import { FileTile } from "./LmsIcon";

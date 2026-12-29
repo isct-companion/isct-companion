@@ -1,15 +1,15 @@
-import { t } from "../i18n";
-import { desktopBridge } from "../api/desktop-bridge";
-import type { AcademicProfile, Workspace } from "../lib/model";
-import type { ClassGroup } from "../generated/persistence";
+import { t } from "@app/i18n";
+import { desktopBridge } from "@app/api/desktop-bridge";
+import type { AcademicProfile, Workspace } from "@app/lib/model";
+import type { ClassGroup } from "@app/generated/persistence";
 import type {
   CoreWorkspaceCommit,
   WorkspaceIntent,
-} from "../lib/workspace-intents";
+} from "@app/lib/workspace-intents";
 import { createStore } from "zustand/vanilla";
-import { changesCommitted, everythingChanged } from "../api/query-client";
-import { invoke } from "../api/native-error";
-import { fetchRecords } from "../api/records";
+import { changesCommitted, everythingChanged } from "@app/api/query-client";
+import { invoke } from "@app/api/native-error";
+import { fetchRecords } from "@app/api/records";
 
 /** Workspace records live in the query cache. The store tracks whether
  * Core's store opened, and keeps writes in order. */

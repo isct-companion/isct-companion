@@ -1,11 +1,11 @@
-import { useEditSettings, useSettings } from "../../stores/settings";
-import { notify } from "../../stores/notifications";
+import { useEditSettings, useSettings } from "@app/stores/settings";
+import { notify } from "@app/stores/notifications";
 import { Button, MultiSelect, Select, Switch } from "@mantine/core";
-import { Notice } from "../../components/ui";
-import { t } from "../../i18n";
-import { desktopBridge } from "../../api/desktop-bridge";
-import { resolveCapabilities } from "../../api/capabilities";
-import type { ReminderLeadOptions } from "../../generated/persistence";
+import { Notice } from "@app/components/ui";
+import { t } from "@app/i18n";
+import { desktopBridge } from "@app/api/desktop-bridge";
+import { resolveCapabilities } from "@app/api/capabilities";
+import type { ReminderLeadOptions } from "@app/generated/persistence";
 import { Row, SettingsGroup, SettingsHeader } from "./parts";
 import styles from "./settings.module.scss";
 

@@ -1,6 +1,6 @@
-import { tokyoToday } from "../../lib/clock";
+import { tokyoToday } from "@app/lib/clock";
 import { CalendarDays, ChevronLeft, ChevronRight, MapPin } from "lucide-react";
-import { TitleRow } from "../../components/TitleRow";
+import { TitleRow } from "@app/components/TitleRow";
 import { useState, type CSSProperties, type ReactNode } from "react";
 import {
   Button,
@@ -10,33 +10,33 @@ import {
   Tooltip,
   UnstyledButton,
 } from "@mantine/core";
-import { ErrorBanner, Skeleton, IconButton } from "../../components/ui";
+import { ErrorBanner, Skeleton, IconButton } from "@app/components/ui";
 import {
   CLOCK,
   WeekTimetable,
   blockHalves,
   type Block,
   type BlockAction,
-} from "../../features/timetable/timetable";
-import { agendaColumns } from "../../features/timetable/workspace";
-import { useScheduleQuery } from "../../api/core-query";
-import { useClock } from "../../hooks/use-clock";
+} from "@app/features/timetable/timetable";
+import { agendaColumns } from "@app/features/timetable/workspace";
+import { useScheduleQuery } from "@app/api/core-query";
+import { useClock } from "@app/hooks/use-clock";
 import {
   addCivilDays,
   civilWeekday,
   formatDay,
   jstClock,
   tokyoDate,
-} from "../../lib/civil-date";
-import { withoutIdleEvening } from "../../lib/timetable-layout";
-import type { Workspace } from "../../lib/model";
-import { MonthCalendar } from "../../components/MonthCalendar";
+} from "@app/lib/civil-date";
+import { withoutIdleEvening } from "@app/lib/timetable-layout";
+import type { Workspace } from "@app/lib/model";
+import { MonthCalendar } from "@app/components/MonthCalendar";
 import { ClassRoomEditor } from "./ClassRoomEditor";
 import { useTodayAgenda } from "./use-today-agenda";
-import { t } from "../../i18n";
+import { t } from "@app/i18n";
 import styles from "./today.module.scss";
 import clsx from "clsx";
-import timetable from "../../features/timetable/timetable.module.scss";
+import timetable from "@app/features/timetable/timetable.module.scss";
 
 /** Date navigation is independent of the quarter used for course planning. */
 export function CalendarView({

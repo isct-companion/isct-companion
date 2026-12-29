@@ -3,8 +3,8 @@ import {
   type InvokeArgs,
   type InvokeOptions,
 } from "@tauri-apps/api/core";
-import type { CoreFailure, ErrorCode } from "../generated/persistence";
-import { t } from "../i18n";
+import type { CoreFailure, ErrorCode } from "@app/generated/persistence";
+import { t } from "@app/i18n";
 
 /** A failure's copy, `error.<code>` in the shared catalogs. Its `detail` is
  * for the log, which native code has already written it to. */

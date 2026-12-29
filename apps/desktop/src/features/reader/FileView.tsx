@@ -1,8 +1,8 @@
 import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
-import type { Viewer } from "../../generated/persistence";
-import { t } from "../../i18n";
-import { previewOf } from "../../lib/file-types";
-import { localFileUrl } from "../../api/course-storage";
+import type { Viewer } from "@app/generated/persistence";
+import { t } from "@app/i18n";
+import { previewOf } from "@app/lib/file-types";
+import { localFileUrl } from "@app/api/course-storage";
 import { ImageView } from "./ImageView";
 import { ReaderMessage, ReaderTools } from "./ReaderPane";
 import { useReleaseSource } from "./use-release-source";

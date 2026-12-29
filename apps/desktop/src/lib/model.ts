@@ -1,7 +1,7 @@
-import { EMPTY_WORKSPACE } from "../generated/persistence";
-import type { Quarter, Workspace } from "../generated/persistence";
+import { EMPTY_WORKSPACE } from "@app/generated/persistence";
+import type { Quarter, Workspace } from "@app/generated/persistence";
 
-export type * from "../generated/persistence";
+export type * from "@app/generated/persistence";
 
 export type TermId = `${number}-${Quarter}`;
 

@@ -4,11 +4,11 @@ import {
   AnnouncementBody,
   AnnouncementClose,
   AnnouncementIcon,
-} from "../../features/announcements/AnnouncementBanners";
+} from "@app/features/announcements/AnnouncementBanners";
 import { Group, ScrollArea, Stack, Text, UnstyledButton } from "@mantine/core";
-import { MoreToggle } from "../../components/ui";
-import type { AnnouncementView } from "../../generated/persistence";
-import { t } from "../../i18n";
+import { MoreToggle } from "@app/components/ui";
+import type { AnnouncementView } from "@app/generated/persistence";
+import { t } from "@app/i18n";
 import clsx from "clsx";
 import styles from "./today.module.scss";
 

@@ -1,9 +1,9 @@
 import { useMantineColorScheme } from "@mantine/core";
 import { useEffect, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import i18n from "../i18n";
-import type { Workspace } from "../lib/model";
-import { nativeOs, windowMaterial } from "../api/desktop-bridge";
+import i18n from "@app/i18n";
+import type { Workspace } from "@app/lib/model";
+import { nativeOs, windowMaterial } from "@app/api/desktop-bridge";
 
 // The page is transparent over the window's material, so the material
 // follows the page's light/dark (styles.scss `[data-window-material]`).

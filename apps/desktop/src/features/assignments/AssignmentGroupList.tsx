@@ -1,9 +1,9 @@
 import { useState, type ReactNode } from "react";
-import { t } from "../../i18n";
+import { t } from "@app/i18n";
 import { EmptyState } from "@mantine/core";
-import { ListSection } from "../../components/ui";
-import type { Assignment } from "../../lib/model";
-import type { AssignmentGroups } from "../../generated/persistence";
+import { ListSection } from "@app/components/ui";
+import type { Assignment } from "@app/lib/model";
+import type { AssignmentGroups } from "@app/generated/persistence";
 
 /**
  * Core's assignment groups in their fixed order. Pages supply the row; older

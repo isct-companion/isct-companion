@@ -1,18 +1,18 @@
 import { Divider, Stack, Text, Title } from "@mantine/core";
-import { downloadLimit } from "../../lib/course-file-policy";
-import { ReaderMessage, ReaderPane } from "../reader/ReaderPane";
+import { downloadLimit } from "@app/lib/course-file-policy";
+import { ReaderMessage, ReaderPane } from "@app/features/reader/ReaderPane";
 import { type OpenedContent } from "./reading-state";
 import { RichContent, type LinkedFolders } from "./RichContent";
 import { lazy, Suspense, type ReactNode } from "react";
-import type { Course, Material } from "../../lib/model";
-import { t } from "../../i18n";
+import type { Course, Material } from "@app/lib/model";
+import { t } from "@app/i18n";
 import { safeUrl } from "./content";
-import { formatTimestamp } from "../../lib/civil-date";
+import { formatTimestamp } from "@app/lib/civil-date";
 import { OfficialLmsView } from "./OfficialLmsView";
-import { Syllabus } from "../courses/Syllabus";
+import { Syllabus } from "@app/features/courses/Syllabus";
 import type { useLmsReader } from "./use-lms-reader";
 import clsx from "clsx";
-import readerStyles from "../reader/reader.module.scss";
+import readerStyles from "@app/features/reader/reader.module.scss";
 
 const FilePreview = lazy(() =>
   import("./FilePreview").then((m) => ({ default: m.FilePreview })),

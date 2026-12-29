@@ -1,4 +1,4 @@
-import { errorText } from "../lib/error-text";
+import { errorText } from "@app/lib/error-text";
 import {
   keepPreviousData,
   useQuery,

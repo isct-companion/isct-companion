@@ -1,5 +1,5 @@
-import { t, type MessageKey } from "../../i18n";
-import type { VpnNotice, VpnStatus } from "../../api/desktop-bridge";
+import { t, type MessageKey } from "@app/i18n";
+import type { VpnNotice, VpnStatus } from "@app/api/desktop-bridge";
 
 /** Codes from the desktop's VPN commands, keyed as the shell reports them. */
 const VPN_ERROR_TEXT: Record<string, MessageKey> = {

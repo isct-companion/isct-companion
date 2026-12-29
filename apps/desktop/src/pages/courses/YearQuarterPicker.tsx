@@ -1,10 +1,10 @@
 import { Box, Collapse, Group, Text, Toolbar } from "@mantine/core";
 import { ChevronRight, Plus } from "lucide-react";
 import { Fragment, useEffect, useId, useRef, useState } from "react";
-import type { TermId } from "../../lib/model";
-import { t } from "../../i18n";
-import { IconButton } from "../../components/ui";
-import { baseDuration } from "../../generated/design/motion";
+import type { TermId } from "@app/lib/model";
+import { t } from "@app/i18n";
+import { IconButton } from "@app/components/ui";
+import { baseDuration } from "@app/generated/design/motion";
 import styles from "./courses.module.scss";
 
 /**

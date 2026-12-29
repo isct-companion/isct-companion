@@ -248,7 +248,9 @@ docs/                      runbooks, user pages, legal texts, LMS API and verifi
 
 The folders of `apps/desktop/src` are layers, listed from the top down. A file
 imports from its own layer and the ones under it, never from one above;
-`yarn lint` checks this. Component files are named after the component
+`yarn lint` checks this. Files of one folder import each other as `./name`;
+anything else goes through `@app/…` (`apps/desktop/src`) or `@repo/…` (the
+repository root), never `../`. Component files are named after the component
 (`TitleRow.tsx`), everything else in kebab-case, hooks as `use-<name>.ts`.
 
 The SwiftUI and Compose applications live in `apps/ios/` and `apps/android/`.

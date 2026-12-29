@@ -1,20 +1,20 @@
-import { useEditSettings, useSettings } from "../../stores/settings";
-import { notify } from "../../stores/notifications";
-import { errorCode, failureText } from "../../api/native-error";
+import { useEditSettings, useSettings } from "@app/stores/settings";
+import { notify } from "@app/stores/notifications";
+import { errorCode, failureText } from "@app/api/native-error";
 import { Server, ServerOff } from "lucide-react";
 import { useMutation } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { t, type MessageKey } from "../../i18n";
-import { desktopBridge } from "../../api/desktop-bridge";
-import { queryClient } from "../../api/query-client";
+import { t, type MessageKey } from "@app/i18n";
+import { desktopBridge } from "@app/api/desktop-bridge";
+import { queryClient } from "@app/api/query-client";
 import type {
   AgentClient,
   AgentClientStatus,
   AgentConnection,
-} from "../../api/desktop-bridge";
-import { useToolStatus } from "../../hooks/use-tool-status";
+} from "@app/api/desktop-bridge";
+import { useToolStatus } from "@app/hooks/use-tool-status";
 import { Button, EmptyState, Switch, Text } from "@mantine/core";
-import { Disclosure } from "../../components/ui";
+import { Disclosure } from "@app/components/ui";
 import { Row, SettingsGroup, SettingsHeader } from "./parts";
 import styles from "./settings.module.scss";
 

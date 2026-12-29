@@ -2,13 +2,13 @@ import { CircleAlert, Info, TriangleAlert } from "lucide-react";
 import type {
   AnnouncementSeverity,
   AnnouncementView,
-} from "../../generated/persistence";
-import { t } from "../../i18n";
-import { workspaceActions } from "../../stores/workspace";
-import { ExternalLink } from "../../components/ExternalLink";
+} from "@app/generated/persistence";
+import { t } from "@app/i18n";
+import { workspaceActions } from "@app/stores/workspace";
+import { ExternalLink } from "@app/components/ExternalLink";
 import { Alert, CloseButton, Stack, Text } from "@mantine/core";
-import { Disclosure } from "../../components/ui";
-import { notify } from "../../stores/notifications";
+import { Disclosure } from "@app/components/ui";
+import { notify } from "@app/stores/notifications";
 
 /** Each severity's tint and leading icon. */
 const severities = {

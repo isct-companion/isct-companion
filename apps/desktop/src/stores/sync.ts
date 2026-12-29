@@ -1,13 +1,13 @@
-import type { SyncSnapshot } from "../generated/persistence";
+import type { SyncSnapshot } from "@app/generated/persistence";
 import { useSyncExternalStore } from "react";
 import { useShallow } from "zustand/react/shallow";
-import { desktopBridge } from "../api/desktop-bridge";
+import { desktopBridge } from "@app/api/desktop-bridge";
 import {
   EMPTY_SYNC,
   pageProgress,
   runsFor,
   type PageProgress,
-} from "../api/sync";
+} from "@app/api/sync";
 
 // One subscription for the whole shell: every surface reads the same
 // snapshot, which the bridge seeds with `sync_snapshot` and then replaces on

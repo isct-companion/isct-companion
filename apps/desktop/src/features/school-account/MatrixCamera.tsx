@@ -1,12 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { Button, Progress, Stack, Text } from "@mantine/core";
-import { ErrorBanner, FormActions, Modal } from "../../components/ui";
-import type {
-  MatrixScanOutline,
-  MatrixVote,
-} from "../../generated/persistence";
-import { openMatrixCamera } from "../../platform/matrix-camera";
-import { t } from "../../i18n";
+import { ErrorBanner, FormActions, Modal } from "@app/components/ui";
+import type { MatrixScanOutline, MatrixVote } from "@app/generated/persistence";
+import { openMatrixCamera } from "@app/platform/matrix-camera";
+import { t } from "@app/i18n";
 import styles from "./matrix-camera.module.scss";
 import { CameraPreview } from "./CameraPreview";
 

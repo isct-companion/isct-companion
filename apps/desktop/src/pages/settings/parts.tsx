@@ -19,8 +19,8 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
-import { FormActions, InfoTip } from "../../components/ui";
-import { t, type MessageKey } from "../../i18n";
+import { FormActions, InfoTip } from "@app/components/ui";
+import { t, type MessageKey } from "@app/i18n";
 import styles from "./settings.module.scss";
 
 /** Where the page on screen puts its title: its column's row at the top of

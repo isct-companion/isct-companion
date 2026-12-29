@@ -12,17 +12,17 @@ import {
   Stack,
   Text,
 } from "@mantine/core";
-import { Modal } from "../../components/ui";
-import { t } from "../../i18n";
-import { desktopBridge } from "../../api/desktop-bridge";
+import { Modal } from "@app/components/ui";
+import { t } from "@app/i18n";
+import { desktopBridge } from "@app/api/desktop-bridge";
 import {
   importOtp,
   readOtpImage,
   type OtpImportAccount,
-} from "../../platform/otp-import";
-import { errorCode } from "../../api/native-error";
-import { errorText } from "../../lib/error-text";
-import { confirmAction } from "../../components/confirm";
+} from "@app/platform/otp-import";
+import { errorCode } from "@app/api/native-error";
+import { errorText } from "@app/lib/error-text";
+import { confirmAction } from "@app/components/confirm";
 import { OtpGuideButton } from "./OtpGuide";
 import { SchoolOtpCode } from "./SchoolOtpCode";
 import { useSavedSecret, useSecretCopy } from "./saved-secret";

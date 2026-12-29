@@ -1,5 +1,5 @@
-import type { NativeOs } from "../api/desktop-bridge";
-import type { Page } from "../lib/route-contract";
+import type { NativeOs } from "@app/api/desktop-bridge";
+import type { Page } from "@app/lib/route-contract";
 
 /** The rail's pages in shortcut order: the primary modifier with 1–6 opens
  * the page at that position. */

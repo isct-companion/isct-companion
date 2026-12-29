@@ -8,7 +8,7 @@ import {
   useState,
 } from "react";
 import { useDrag, useElementSize, useMergedRef } from "@mantine/hooks";
-import { t } from "../../i18n";
+import { t } from "@app/i18n";
 import { useReleaseSource } from "./use-release-source";
 import { ReaderTools } from "./ReaderPane";
 import styles from "./reader.module.scss";
@@ -19,7 +19,7 @@ import {
   type ZoomAnchor,
 } from "./zoom-anchor";
 import { Group, Button, Tooltip } from "@mantine/core";
-import { IconButton } from "../../components/ui";
+import { IconButton } from "@app/components/ui";
 
 const MIN = 0.25;
 const MAX = 8;

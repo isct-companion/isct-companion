@@ -6,7 +6,7 @@ import {
   type SplitterPaneSize,
   type UseSplitterReturnValue,
 } from "@mantine/hooks";
-import { t } from "../i18n";
+import { t } from "@app/i18n";
 import styles from "./resizable-workspace.module.scss";
 import { IconButton } from "./ui";
 

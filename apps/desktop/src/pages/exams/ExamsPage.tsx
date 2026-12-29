@@ -1,4 +1,4 @@
-import { useSettings } from "../../stores/settings";
+import { useSettings } from "@app/stores/settings";
 import {
   useCallback,
   useEffect,
@@ -6,10 +6,10 @@ import {
   useRef,
   useState,
 } from "react";
-import { TitleRow } from "../../components/TitleRow";
+import { TitleRow } from "@app/components/TitleRow";
 import { ChevronLeft, Globe, Inbox, Library } from "lucide-react";
-import { KeptPage } from "../../components/KeptPage";
-import { PlaceButton } from "../../features/courses/PlaceButton";
+import { KeptPage } from "@app/components/KeptPage";
+import { PlaceButton } from "@app/features/courses/PlaceButton";
 import {
   ActionIcon,
   Box,
@@ -23,14 +23,14 @@ import {
   Text,
   Tooltip,
 } from "@mantine/core";
-import { useEntrance } from "../../hooks/use-entrance";
-import { confirmAction } from "../../components/confirm";
-import { ExternalLink } from "../../components/ExternalLink";
-import { desktopBridge } from "../../api/desktop-bridge";
-import { notify } from "../../stores/notifications";
-import { errorCode } from "../../api/native-error";
-import { t } from "../../i18n";
-import type { TermId } from "../../lib/model";
+import { useEntrance } from "@app/hooks/use-entrance";
+import { confirmAction } from "@app/components/confirm";
+import { ExternalLink } from "@app/components/ExternalLink";
+import { desktopBridge } from "@app/api/desktop-bridge";
+import { notify } from "@app/stores/notifications";
+import { errorCode } from "@app/api/native-error";
+import { t } from "@app/i18n";
+import type { TermId } from "@app/lib/model";
 import type {
   ExamAccount,
   ExamAction,
@@ -41,7 +41,7 @@ import type {
   ExamUploadForm,
   ExamUploadPhase,
   ExamUploadStart,
-} from "../../generated/persistence";
+} from "@app/generated/persistence";
 import { UploadDialog, UploadProgress, UploadRecovery } from "./ExamDialogs";
 import { ExamReader } from "./ExamReader";
 import {

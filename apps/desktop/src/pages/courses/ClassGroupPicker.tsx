@@ -1,9 +1,9 @@
 import { SegmentedControl, Stack, Text } from "@mantine/core";
-import type { NoticeDialog } from "../../components/confirm";
-import { t } from "../../i18n";
-import { classGroupLabel, semesterLabel } from "../../lib/alternation";
-import { shownDate } from "../../lib/civil-date";
-import type { ClassGroup, ClassGroupChoice } from "../../lib/model";
+import type { NoticeDialog } from "@app/components/confirm";
+import { t } from "@app/i18n";
+import { classGroupLabel, semesterLabel } from "@app/lib/alternation";
+import { shownDate } from "@app/lib/civil-date";
+import type { ClassGroup, ClassGroupChoice } from "@app/lib/model";
 
 /** "2026/10/16 is the Red group's exercise", to help recognise one's group. */
 function nextHint(choice: ClassGroupChoice): string | undefined {

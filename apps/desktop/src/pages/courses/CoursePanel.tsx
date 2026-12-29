@@ -1,4 +1,4 @@
-import { tokyoToday } from "../../lib/clock";
+import { tokyoToday } from "@app/lib/clock";
 import {
   BookOpen,
   CalendarClock,
@@ -19,28 +19,28 @@ import {
   Text,
   Title,
 } from "@mantine/core";
-import { Notice } from "../../components/ui";
+import { Notice } from "@app/components/ui";
 import type { ReactNode } from "react";
 import { useWindowEvent } from "@mantine/hooks";
-import { examWhen } from "../../features/exams/ExamCards";
-import { dayShort } from "../../features/timetable/timetable";
-import { t } from "../../i18n";
-import type { Course } from "../../lib/model";
-import { creditText } from "../../lib/academic";
-import { clashText, type FinderCourse } from "../../lib/course-query";
+import { examWhen } from "@app/features/exams/ExamCards";
+import { dayShort } from "@app/features/timetable/timetable";
+import { t } from "@app/i18n";
+import type { Course } from "@app/lib/model";
+import { creditText } from "@app/lib/academic";
+import { clashText, type FinderCourse } from "@app/lib/course-query";
 import type {
   CourseConflict,
   CourseTimetableControl,
   FinderClash,
-} from "../../generated/persistence";
-import { notify } from "../../stores/notifications";
-import { useScheduleQuery } from "../../api/core-query";
-import { useClock } from "../../hooks/use-clock";
-import { workspaceActions } from "../../stores/workspace";
+} from "@app/generated/persistence";
+import { notify } from "@app/stores/notifications";
+import { useScheduleQuery } from "@app/api/core-query";
+import { useClock } from "@app/hooks/use-clock";
+import { workspaceActions } from "@app/stores/workspace";
 import { ClassGroupSwitch } from "./ClassGroupPicker";
-import { Syllabus } from "../../features/courses/Syllabus";
-import { PlaceButton } from "../../features/courses/PlaceButton";
-import courseHue from "../../features/courses/course-hue.module.scss";
+import { Syllabus } from "@app/features/courses/Syllabus";
+import { PlaceButton } from "@app/features/courses/PlaceButton";
+import courseHue from "@app/features/courses/course-hue.module.scss";
 import styles from "./courses.module.scss";
 
 const ICON = { size: 14, "aria-hidden": true } as const;

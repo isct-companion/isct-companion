@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import type { Course, PersonalEvent, TermId } from "../lib/model";
+import type { Course, PersonalEvent, TermId } from "@app/lib/model";
 
 /** Which course-planning editor is open. The shell keeps `CourseEditors`
  * mounted beside its retained pages, so an editor opened from Today shows

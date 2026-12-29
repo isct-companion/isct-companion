@@ -1,6 +1,6 @@
-import type { NoticeDialog } from "../../components/confirm";
+import type { NoticeDialog } from "@app/components/confirm";
 import { DataNoticeLine } from "./guide";
-import { t } from "../../i18n";
+import { t } from "@app/i18n";
 
 /** Shown once, before the user relies on collected school data, on a device
  * that has already seen the welcome sheet (which otherwise carries it). */

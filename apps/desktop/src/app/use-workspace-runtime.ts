@@ -1,11 +1,11 @@
-import { changesCommitted } from "../api/query-client";
+import { changesCommitted } from "@app/api/query-client";
 import { useEffect, useRef, useState } from "react";
-import type { Workspace } from "../lib/model";
-import type { NativeCapabilitySnapshot } from "../api/desktop-bridge";
-import { workspaceActions, workspaceStore } from "../stores/workspace";
-import { fetchRecords } from "../api/records";
-import { desktopBridge } from "../api/desktop-bridge";
-import { notify } from "../stores/notifications";
+import type { Workspace } from "@app/lib/model";
+import type { NativeCapabilitySnapshot } from "@app/api/desktop-bridge";
+import { workspaceActions, workspaceStore } from "@app/stores/workspace";
+import { fetchRecords } from "@app/api/records";
+import { desktopBridge } from "@app/api/desktop-bridge";
+import { notify } from "@app/stores/notifications";
 
 /** How long after launch Core starts building the course finder. */
 const FINDER_DELAY_MS = 1500;

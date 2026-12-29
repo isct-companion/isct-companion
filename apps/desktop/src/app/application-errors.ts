@@ -1,4 +1,4 @@
-import { desktopBridge } from "../api/desktop-bridge";
+import { desktopBridge } from "@app/api/desktop-bridge";
 
 function report(message: string) {
   void desktopBridge.recordApplicationError(message).catch(() => undefined);

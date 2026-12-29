@@ -1,13 +1,13 @@
 import { createElement, Fragment, type ComponentType } from "react";
 import { matchRoutes, replace, type RouteObject } from "react-router";
-import type { Course } from "../lib/model";
-import type { Page } from "../lib/route-contract";
-import { paths, routePatterns } from "../lib/paths";
+import type { Course } from "@app/lib/model";
+import type { Page } from "@app/lib/route-contract";
+import { paths, routePatterns } from "@app/lib/paths";
 import {
   isSection,
   settingsSection,
   type SectionContext,
-} from "../pages/settings/registry";
+} from "@app/pages/settings/registry";
 
 const definitions = Object.entries(routePatterns).map(([id, path]) => ({
   id,

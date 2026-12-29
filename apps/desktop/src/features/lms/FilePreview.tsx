@@ -1,7 +1,7 @@
 import type {
   MaterialFailure,
   OpenedMaterial,
-} from "../../generated/persistence";
+} from "@app/generated/persistence";
 import { byName, FileRow, megabytes } from "./file-row";
 import {
   pageOf,
@@ -9,23 +9,23 @@ import {
   type CourseFile,
   type OpenPage,
 } from "./course-file";
-import { ReaderMessage, ReaderTools } from "../reader/ReaderPane";
+import { ReaderMessage, ReaderTools } from "@app/features/reader/ReaderPane";
 import { useEffect, useLayoutEffect, useState, type Ref } from "react";
 import { assignRef } from "@mantine/hooks";
-import { notify } from "../../stores/notifications";
-import { nativeOs } from "../../api/desktop-bridge";
-import { ExternalLink } from "../../components/ExternalLink";
-import { t, type MessageKey } from "../../i18n";
+import { notify } from "@app/stores/notifications";
+import { nativeOs } from "@app/api/desktop-bridge";
+import { ExternalLink } from "@app/components/ExternalLink";
+import { t, type MessageKey } from "@app/i18n";
 import {
   downloadOnly,
   extension,
   fileFamily,
   previewOf,
   type FileFamily,
-} from "../../lib/file-types";
-import { FileView } from "../reader/FileView";
+} from "@app/lib/file-types";
+import { FileView } from "@app/features/reader/FileView";
 import { FileTile, LmsIcon, type IconName } from "./LmsIcon";
-import { openExternalUrl } from "../../platform/external-url";
+import { openExternalUrl } from "@app/platform/external-url";
 import {
   copyStoredFile,
   openMaterial,
@@ -44,7 +44,7 @@ import {
   Text,
   Title,
 } from "@mantine/core";
-import { IconButton } from "../../components/ui";
+import { IconButton } from "@app/components/ui";
 import styles from "./lms.module.scss";
 const revealLabel: MessageKey =
   nativeOs() === "macos" ? "web.showInFinder" : "web.showInFolder";

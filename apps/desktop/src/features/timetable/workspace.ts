@@ -1,6 +1,6 @@
 import { dayNames, type Block, type DayColumn } from "./timetable";
-import type { DatedAgenda, PlanningWeek } from "../../api/core-query";
-import { civilWeekday } from "../../lib/civil-date";
+import type { DatedAgenda, PlanningWeek } from "@app/api/core-query";
+import { civilWeekday } from "@app/lib/civil-date";
 
 /**
  * Adapt Core's dated schedule read model to the timetable's display shape.

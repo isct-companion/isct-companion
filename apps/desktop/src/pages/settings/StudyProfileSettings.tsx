@@ -1,18 +1,18 @@
-import { workspaceActions } from "../../stores/workspace";
-import { useEditSettings, useSettings } from "../../stores/settings";
-import { tokyoToday } from "../../lib/clock";
-import { errorText } from "../../lib/error-text";
+import { workspaceActions } from "@app/stores/workspace";
+import { useEditSettings, useSettings } from "@app/stores/settings";
+import { tokyoToday } from "@app/lib/clock";
+import { errorText } from "@app/lib/error-text";
 import { useEffect, useState } from "react";
-import { desktopBridge } from "../../api/desktop-bridge";
-import { t } from "../../i18n";
-import type { StudyEnrollment, Workspace } from "../../lib/model";
+import { desktopBridge } from "@app/api/desktop-bridge";
+import { t } from "@app/i18n";
+import type { StudyEnrollment, Workspace } from "@app/lib/model";
 import { Button, Select, Switch, Text } from "@mantine/core";
 import { LinkRow, Row, SettingsGroup, SettingsHeader } from "./parts";
-import { useScheduleQuery } from "../../api/core-query";
-import { finderQuery } from "../../api/finder-query";
-import { useViewQuery } from "../../api/view-query";
-import type { FinderDepartment } from "../../generated/persistence";
-import { useClock } from "../../hooks/use-clock";
+import { useScheduleQuery } from "@app/api/core-query";
+import { finderQuery } from "@app/api/finder-query";
+import { useViewQuery } from "@app/api/view-query";
+import type { FinderDepartment } from "@app/generated/persistence";
+import { useClock } from "@app/hooks/use-clock";
 
 type DraftEnrollment = Omit<StudyEnrollment, "admittedTerm"> & {
   admittedTerm: StudyEnrollment["admittedTerm"] | "";

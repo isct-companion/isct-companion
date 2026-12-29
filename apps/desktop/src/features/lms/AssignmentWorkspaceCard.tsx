@@ -6,15 +6,15 @@ import {
   type ReactNode,
 } from "react";
 import { useWindowEvent } from "@mantine/hooks";
-import { t } from "../../i18n";
+import { t } from "@app/i18n";
 import type {
   AssignmentState,
   AssignmentWorkspace,
   CreatedWorkspace,
   HandInView,
-} from "../../generated/persistence";
-import { confirmAction } from "../../components/confirm";
-import { useSubmissionGuard } from "../../hooks/use-submission-guard";
+} from "@app/generated/persistence";
+import { confirmAction } from "@app/components/confirm";
+import { useSubmissionGuard } from "@app/hooks/use-submission-guard";
 import {
   Box,
   Button,
@@ -25,8 +25,8 @@ import {
   Text,
   TextInput,
 } from "@mantine/core";
-import { IconButton } from "../../components/ui";
-import { wallNow } from "../../lib/clock";
+import { IconButton } from "@app/components/ui";
+import { wallNow } from "@app/lib/clock";
 import { HandInDrop } from "./HandInDrop";
 import { FileTile, LmsIcon } from "./LmsIcon";
 import {
@@ -38,7 +38,7 @@ import {
   setWorkspaceSubmission,
   workspaceMissing,
 } from "./assignment-workspace";
-import type { HandInAvailability } from "../../generated/persistence";
+import type { HandInAvailability } from "@app/generated/persistence";
 
 /**
  * Desktop assignment footer: the assignment workspace and a handoff to the official draft upload area.

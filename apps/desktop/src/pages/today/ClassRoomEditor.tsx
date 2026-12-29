@@ -7,14 +7,14 @@ import {
   TextInput,
 } from "@mantine/core";
 import { useForm } from "@mantine/form";
-import { FormActions, Modal } from "../../components/ui";
-import { dayShort, type Block } from "../../features/timetable/timetable";
-import { useFormGuard } from "../../hooks/use-submission-guard";
-import type { RoomScope, RoomSlot } from "../../generated/persistence";
-import { t } from "../../i18n";
-import { periodsLabel } from "../../lib/periods";
-import { useScheduleQuery } from "../../api/core-query";
-import { workspaceActions } from "../../stores/workspace";
+import { FormActions, Modal } from "@app/components/ui";
+import { dayShort, type Block } from "@app/features/timetable/timetable";
+import { useFormGuard } from "@app/hooks/use-submission-guard";
+import type { RoomScope, RoomSlot } from "@app/generated/persistence";
+import { t } from "@app/i18n";
+import { periodsLabel } from "@app/lib/periods";
+import { useScheduleQuery } from "@app/api/core-query";
+import { workspaceActions } from "@app/stores/workspace";
 
 /** `每周五 第 7–8 节`, or its own times for a class without periods. */
 const slotLabel = (slot: RoomSlot) =>

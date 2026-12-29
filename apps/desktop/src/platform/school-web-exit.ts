@@ -1,5 +1,5 @@
-import { t } from "../i18n";
-import { desktopBridge } from "../api/desktop-bridge";
+import { t } from "@app/i18n";
+import { desktopBridge } from "@app/api/desktop-bridge";
 
 let pending: Promise<void> | undefined;
 

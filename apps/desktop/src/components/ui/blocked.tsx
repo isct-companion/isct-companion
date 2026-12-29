@@ -14,7 +14,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
-import { t } from "../../i18n";
+import { t } from "@app/i18n";
 import styles from "./blocked.module.scss";
 
 const noticeLooks = {

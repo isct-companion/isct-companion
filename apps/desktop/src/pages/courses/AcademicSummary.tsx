@@ -10,13 +10,13 @@ import {
   VisuallyHidden,
 } from "@mantine/core";
 import { useState } from "react";
-import { SyncRing, progressLabel } from "../../components/PullRing";
-import type { PageProgress } from "../../api/sync";
-import i18n, { t, intlLocale, type MessageKey } from "../../i18n";
-import { formatTimestamp } from "../../lib/civil-date";
-import type { GpaSummary } from "../../lib/model";
-import type { SchoolPageAvailability } from "../../generated/persistence";
-import { Notice } from "../../components/ui";
+import { SyncRing, progressLabel } from "@app/components/PullRing";
+import type { PageProgress } from "@app/api/sync";
+import i18n, { t, intlLocale, type MessageKey } from "@app/i18n";
+import { formatTimestamp } from "@app/lib/civil-date";
+import type { GpaSummary } from "@app/lib/model";
+import type { SchoolPageAvailability } from "@app/generated/persistence";
+import { Notice } from "@app/components/ui";
 
 const SCOPES: { scope: GpaSummary["scope"]; label: MessageKey }[] = [
   { scope: "all", label: "courses.all" },

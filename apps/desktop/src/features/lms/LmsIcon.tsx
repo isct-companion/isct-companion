@@ -28,7 +28,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import type { ReactNode } from "react";
-import type { FileFamily } from "../../lib/file-types";
+import type { FileFamily } from "@app/lib/file-types";
 import styles from "./lms.module.scss";
 
 /** LMS glyphs, all from lucide (slotledger approach/press-feedback-native). */

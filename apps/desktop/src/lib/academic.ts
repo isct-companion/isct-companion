@@ -2,9 +2,9 @@ import type {
   AssignmentState,
   CreditSplit,
   TaskDeadlineView,
-} from "../generated/persistence";
+} from "@app/generated/persistence";
 import type { Assignment } from "./model";
-import type { MessageKey } from "../i18n";
+import type { MessageKey } from "@app/i18n";
 export { JST } from "./civil-date";
 
 /** Credits in words, "2 credits (lecture 2)", instead of the syllabus code

@@ -1,9 +1,9 @@
-import type { LocalFile } from "../../generated/persistence";
-import { errorText } from "../../lib/error-text";
+import type { LocalFile } from "@app/generated/persistence";
+import { errorText } from "@app/lib/error-text";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useWindowEvent } from "@mantine/hooks";
-import { t } from "../../i18n";
-import { notify } from "../../stores/notifications";
+import { t } from "@app/i18n";
+import { notify } from "@app/stores/notifications";
 import { listNotes, moveNote, saveNote, type CourseFolder } from "./files";
 import type { OpenedContent } from "./reading-state";
 

@@ -1,5 +1,5 @@
-import { t } from "../../i18n";
-import type { Workspace } from "../../lib/model";
+import { t } from "@app/i18n";
+import type { Workspace } from "@app/lib/model";
 import { SegmentedControl } from "@mantine/core";
 
 type Settings = Workspace["settings"];

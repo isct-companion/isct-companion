@@ -1,7 +1,7 @@
-import { errorText } from "../../lib/error-text";
+import { errorText } from "@app/lib/error-text";
 import { useState } from "react";
-import { clashesWithCourse, type FinderCourse } from "../../lib/course-query";
-import type { FinderRowView } from "../../api/finder-query";
+import { clashesWithCourse, type FinderCourse } from "@app/lib/course-query";
+import type { FinderRowView } from "@app/api/finder-query";
 import type { Finder } from "./use-finder";
 
 export const unavailable = (row: FinderRowView) =>

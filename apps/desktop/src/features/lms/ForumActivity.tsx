@@ -1,8 +1,8 @@
-import { useSettings } from "../../stores/settings";
-import type { CoursePost, LessonItem } from "../../generated/persistence";
-import { t } from "../../i18n";
-import { formatTimestamp } from "../../lib/civil-date";
-import type { Material } from "../../lib/model";
+import { useSettings } from "@app/stores/settings";
+import type { CoursePost, LessonItem } from "@app/generated/persistence";
+import { t } from "@app/i18n";
+import { formatTimestamp } from "@app/lib/civil-date";
+import type { Material } from "@app/lib/model";
 import { safeUrl } from "./content";
 import type { OpenedContent } from "./reading-state";
 import { RichContent } from "./RichContent";

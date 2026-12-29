@@ -13,7 +13,7 @@ import type {
   ExamRequestPage,
   ExamSubject,
   ExamSubjectPage,
-} from "../../generated/persistence";
+} from "@app/generated/persistence";
 import { useDebouncedValue } from "@mantine/hooks";
 import type { Call } from "./ExamList";
 

@@ -8,19 +8,19 @@ import {
   TextInput,
 } from "@mantine/core";
 import { isNotEmpty, useForm } from "@mantine/form";
-import { FormActions, Modal } from "../../components/ui";
+import { FormActions, Modal } from "@app/components/ui";
 import { useState } from "react";
-import type { IntensiveSchedule } from "../../lib/model";
-import { editedRow } from "../../lib/workspace-intents";
-import type { EditedRow } from "../../generated/persistence";
-import { scheduleQuery } from "../../api/core-query";
+import type { IntensiveSchedule } from "@app/lib/model";
+import { editedRow } from "@app/lib/workspace-intents";
+import type { EditedRow } from "@app/generated/persistence";
+import { scheduleQuery } from "@app/api/core-query";
 import {
   focusField,
   focusFirstError,
   useFormGuard,
-} from "../../hooks/use-submission-guard";
-import { t } from "../../i18n";
-import { periodsLabel } from "../../lib/periods";
+} from "@app/hooks/use-submission-guard";
+import { t } from "@app/i18n";
+import { periodsLabel } from "@app/lib/periods";
 
 export function IntensiveEditor({
   value,

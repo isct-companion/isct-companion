@@ -1,17 +1,17 @@
-import { ScrollColumn } from "../../components/ScrollColumn";
-import { TitleRow } from "../../components/TitleRow";
-import { t } from "../../i18n";
+import { ScrollColumn } from "@app/components/ScrollColumn";
+import { TitleRow } from "@app/components/TitleRow";
+import { t } from "@app/i18n";
 import { Box, Group, NavLink, Paper, Space, Stack, Text } from "@mantine/core";
-import { ErrorBanner, useReveal } from "../../components/ui";
-import { type PersonalEvent, type Workspace } from "../../lib/model";
-import { formatJst } from "../../lib/civil-date";
-import { tokyoToday } from "../../lib/clock";
-import { AnnouncementBanners } from "../../features/announcements/AnnouncementBanners";
+import { ErrorBanner, useReveal } from "@app/components/ui";
+import { type PersonalEvent, type Workspace } from "@app/lib/model";
+import { formatJst } from "@app/lib/civil-date";
+import { tokyoToday } from "@app/lib/clock";
+import { AnnouncementBanners } from "@app/features/announcements/AnnouncementBanners";
 import type {
   AgendaDayKind,
   AnnouncementView,
-} from "../../generated/persistence";
-import type { ImportantDateView } from "../../api/core-query";
+} from "@app/generated/persistence";
+import type { ImportantDateView } from "@app/api/core-query";
 import { useTodayAgenda } from "./use-today-agenda";
 import { TodayAgenda } from "./TodayAgenda";
 import { TodayAssignments } from "./TodayAssignments";

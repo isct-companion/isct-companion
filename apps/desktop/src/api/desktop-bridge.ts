@@ -1,10 +1,10 @@
-import type { MessageKey } from "../i18n";
+import type { MessageKey } from "@app/i18n";
 import type {
   CoreWorkspaceCommit,
   WorkspaceIntent,
-} from "../lib/workspace-intents";
+} from "@app/lib/workspace-intents";
 import type { FinderRequest } from "./finder-contract";
-import type { Localized } from "../lib/model";
+import type { Localized } from "@app/lib/model";
 import { Channel, Resource } from "@tauri-apps/api/core";
 import { invoke } from "./native-error";
 import { listen as tauriListen } from "@tauri-apps/api/event";
@@ -19,7 +19,7 @@ import type {
   SyncSnapshot,
   WorkspaceChange,
   WorkspaceChangeSource,
-} from "../generated/persistence";
+} from "@app/generated/persistence";
 import { isSyncSnapshot } from "./sync";
 
 import {

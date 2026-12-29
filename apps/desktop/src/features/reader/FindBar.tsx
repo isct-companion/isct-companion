@@ -1,8 +1,8 @@
 import { CloseButton, Group, Text, TextInput } from "@mantine/core";
 import { getHotkeyHandler } from "@mantine/hooks";
 import { ChevronDown, ChevronUp } from "lucide-react";
-import { IconButton } from "../../components/ui";
-import { t } from "../../i18n";
+import { IconButton } from "@app/components/ui";
+import { t } from "@app/i18n";
 import styles from "./reader.module.scss";
 
 /** Finding a word in the open document: Enter for the next match,

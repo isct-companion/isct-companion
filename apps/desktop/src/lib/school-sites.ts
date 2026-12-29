@@ -1,5 +1,5 @@
-import type { SchoolSite } from "../generated/persistence";
-import type { MessageKey } from "../i18n";
+import type { SchoolSite } from "@app/generated/persistence";
+import type { MessageKey } from "@app/i18n";
 
 /** Each site's name; its start page is Core's (`SCHOOL_START_URLS`). */
 export const siteName: Record<SchoolSite, MessageKey> = {

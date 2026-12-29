@@ -1,12 +1,12 @@
-import type { SchoolWebTarget } from "../../generated/persistence";
+import type { SchoolWebTarget } from "@app/generated/persistence";
 import { type OpenedContent } from "./reading-state";
 import { useCallback, useState } from "react";
-import type { Assignment, Material, Workspace } from "../../lib/model";
+import type { Assignment, Material, Workspace } from "@app/lib/model";
 import { safeUrl } from "./content";
-import { downloadOnly } from "../../lib/file-types";
+import { downloadOnly } from "@app/lib/file-types";
 import type { Dispatch, RefObject, SetStateAction } from "react";
 
-import type { CourseContent } from "../../api/core-query";
+import type { CourseContent } from "@app/api/core-query";
 import type { Section } from "./use-outline-reading";
 
 /** The LMS file a resource is. A `url` item's `resourceUrl` is a link,

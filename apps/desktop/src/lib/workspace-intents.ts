@@ -2,7 +2,7 @@ import type {
   EditedRow,
   WorkspaceCommit as GeneratedWorkspaceCommit,
   WorkspaceIntent as GeneratedWorkspaceIntent,
-} from "../generated/persistence";
+} from "@app/generated/persistence";
 
 export type WorkspaceIntent = GeneratedWorkspaceIntent;
 /** A committed intent: what it changed and Core's commit sequence. */

@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useBlocker, useLocation, useMatch, useParams } from "react-router";
-import { clearZoom, zoomArmed } from "../features/timetable/course-zoom";
-import { notify } from "../stores/notifications";
-import type { CourseEntry } from "../features/lms";
-import type { Course, TermId } from "../lib/model";
-import type { Page, Section } from "../lib/route-contract";
-import { desktopBridge } from "../api/desktop-bridge";
-import { hideNativeSchoolWeb } from "../platform/school-web-exit";
-import type { usePageNavigate } from "../features/navigation";
-import { paths, routePatterns } from "../lib/paths";
+import { clearZoom, zoomArmed } from "@app/features/timetable/course-zoom";
+import { notify } from "@app/stores/notifications";
+import type { CourseEntry } from "@app/features/lms";
+import type { Course, TermId } from "@app/lib/model";
+import type { Page, Section } from "@app/lib/route-contract";
+import { desktopBridge } from "@app/api/desktop-bridge";
+import { hideNativeSchoolWeb } from "@app/platform/school-web-exit";
+import type { usePageNavigate } from "@app/features/navigation";
+import { paths, routePatterns } from "@app/lib/paths";
 import { parseRoute, routeRedirect } from "./routes";
 
 /** The page the address names, what each page that stays mounted was last

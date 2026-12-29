@@ -1,4 +1,4 @@
-import type { ProjectLink } from "../../generated/persistence";
+import type { ProjectLink } from "@app/generated/persistence";
 import { useEffect, useState } from "react";
 import {
   Accordion,
@@ -11,12 +11,12 @@ import {
   Title,
 } from "@mantine/core";
 import clsx from "clsx";
-import { Modal } from "../../components/ui";
-import { ExternalCue } from "../../components/ExternalLink";
-import { notify } from "../../stores/notifications";
-import { t } from "../../i18n";
-import { applicationLogs } from "../../platform/application-logs";
-import { desktopBridge } from "../../api/desktop-bridge";
+import { Modal } from "@app/components/ui";
+import { ExternalCue } from "@app/components/ExternalLink";
+import { notify } from "@app/stores/notifications";
+import { t } from "@app/i18n";
+import { applicationLogs } from "@app/platform/application-logs";
+import { desktopBridge } from "@app/api/desktop-bridge";
 import styles from "./about.module.scss";
 
 /** The About page's secondary pages, each a dialog over it so the page itself

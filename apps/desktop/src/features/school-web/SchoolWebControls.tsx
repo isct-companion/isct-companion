@@ -1,5 +1,5 @@
-import { useExpiring } from "../../hooks/use-expiring";
-import { useOpenSettings } from "../navigation";
+import { useExpiring } from "@app/hooks/use-expiring";
+import { useOpenSettings } from "@app/features/navigation";
 import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
 import {
   CircleAlert,
@@ -9,13 +9,13 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
-import { DownloadNotice } from "../../components/DownloadNotice";
-import { chooseAction } from "../../components/confirm";
+import { DownloadNotice } from "@app/components/DownloadNotice";
+import { chooseAction } from "@app/components/confirm";
 import { Button, Group, Text } from "@mantine/core";
-import { CoverPanel, IconButton, Notice } from "../../components/ui";
-import i18n, { t, type MessageKey } from "../../i18n";
-import { timedText } from "../sync/sync-text";
-import { desktopBridge } from "../../api/desktop-bridge";
+import { CoverPanel, IconButton, Notice } from "@app/components/ui";
+import i18n, { t, type MessageKey } from "@app/i18n";
+import { timedText } from "@app/features/sync/sync-text";
+import { desktopBridge } from "@app/api/desktop-bridge";
 import type {
   SchoolAuthProfile,
   SchoolDownloadEvent,
@@ -25,8 +25,8 @@ import type {
   SchoolSite,
   SchoolWebPage,
   SchoolWebProblem,
-} from "../../generated/persistence";
-import { type SchoolWebNotice } from "../../api/desktop-bridge";
+} from "@app/generated/persistence";
+import { type SchoolWebNotice } from "@app/api/desktop-bridge";
 import styles from "./school-web.module.scss";
 
 /** Core's one-time notes about the page on screen. */

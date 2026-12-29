@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import type { MessageKey } from "../../i18n";
+import type { MessageKey } from "@app/i18n";
 import type {
   MaterialFailure,
   OpenedMaterial,
   SchoolWebTarget,
   Viewer,
-} from "../../generated/persistence";
+} from "@app/generated/persistence";
 import { openMaterial } from "./files";
 
 type View =

@@ -2,7 +2,7 @@ import type {
   SchoolAuthProfile,
   SchoolProfileSession,
   SchoolSessionSnapshot,
-} from "../generated/persistence";
+} from "@app/generated/persistence";
 import { useEffect, useSyncExternalStore } from "react";
 import type { DesktopBridge } from "./desktop-bridge";
 

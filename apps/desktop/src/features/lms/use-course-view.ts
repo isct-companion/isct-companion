@@ -1,7 +1,7 @@
 import { useMemo } from "react";
-import type { Course, Workspace } from "../../lib/model";
-import { useScheduleQueries, useScheduleQuery } from "../../api/core-query";
-import { useClock } from "../../hooks/use-clock";
+import type { Course, Workspace } from "@app/lib/model";
+import { useScheduleQueries, useScheduleQuery } from "@app/api/core-query";
+import { useClock } from "@app/hooks/use-clock";
 import type { Section } from "./use-outline-reading";
 
 export type CourseView = ReturnType<typeof useCourseView>;

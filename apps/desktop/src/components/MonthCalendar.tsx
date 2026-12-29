@@ -1,10 +1,10 @@
-import { useSettings } from "../stores/settings";
+import { useSettings } from "@app/stores/settings";
 import { DayPicker } from "react-day-picker";
 import type { DayPickerLocale } from "react-day-picker/locale";
 import { enGB } from "react-day-picker/locale/en-GB";
 import { ja } from "react-day-picker/locale/ja";
 import { zhCN } from "react-day-picker/locale/zh-CN";
-import { intlLocale } from "../i18n/locale";
+import { intlLocale } from "@app/i18n/locale";
 import styles from "./month-calendar.module.scss";
 
 const LOCALES: Record<string, DayPickerLocale> = { en: enGB, ja, zh: zhCN };

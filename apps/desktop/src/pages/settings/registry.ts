@@ -12,9 +12,9 @@ import {
   Settings2,
   type LucideIcon,
 } from "lucide-react";
-import type { Section } from "../../lib/route-contract";
-import { nativeOs } from "../../api/desktop-bridge";
-import type { MessageKey } from "../../i18n";
+import type { Section } from "@app/lib/route-contract";
+import { nativeOs } from "@app/api/desktop-bridge";
+import type { MessageKey } from "@app/i18n";
 
 /**
  * Settings follow the layered model of mature system settings: everyday

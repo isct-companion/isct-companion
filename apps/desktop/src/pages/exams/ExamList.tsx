@@ -1,6 +1,6 @@
 import { createContext, useContext, type ReactNode } from "react";
-import { ResizableWorkspace } from "../../components/ResizableWorkspace";
-import { lookup, t } from "../../i18n";
+import { ResizableWorkspace } from "@app/components/ResizableWorkspace";
+import { lookup, t } from "@app/i18n";
 import type {
   ExamAction,
   ExamAnswer,
@@ -9,9 +9,9 @@ import type {
   ExamSubject,
   ExamTeacher,
   ExamUploadStart,
-} from "../../generated/persistence";
+} from "@app/generated/persistence";
 import { Box, Group, NavLink, Stack } from "@mantine/core";
-import { ScrollColumn } from "../../components/ScrollColumn";
+import { ScrollColumn } from "@app/components/ScrollColumn";
 import styles from "./exams-page.module.scss";
 
 /** `quiet` keeps a failure from the toast: the caller shows it in place. */

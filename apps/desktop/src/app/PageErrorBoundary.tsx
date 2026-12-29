@@ -1,7 +1,7 @@
 import { Component, type ReactNode } from "react";
-import { t } from "../i18n";
+import { t } from "@app/i18n";
 import { reportPageCrash } from "./application-errors";
-import { ErrorBanner } from "../components/ui";
+import { ErrorBanner } from "@app/components/ui";
 import styles from "./page-error.module.scss";
 
 /**

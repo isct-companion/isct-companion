@@ -12,16 +12,16 @@ import {
 import { useHotkeys } from "@mantine/hooks";
 import { Check, ChevronRight } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { RemovablePill } from "../../components/ui";
-import { t, type MessageKey } from "../../i18n";
+import { RemovablePill } from "@app/components/ui";
+import { t, type MessageKey } from "@app/i18n";
 import {
   DAYS,
   LOCAL_TYPES,
   type Condition,
   type FinderCourse,
   type Suggestion,
-} from "../../lib/course-query";
-import { errorText } from "../../lib/error-text";
+} from "@app/lib/course-query";
+import { errorText } from "@app/lib/error-text";
 import type { Finder } from "./use-finder";
 import type { useFinderSelection } from "./use-finder-selection";
 

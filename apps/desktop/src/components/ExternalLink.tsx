@@ -1,5 +1,5 @@
 import type { AnchorHTMLAttributes, MouseEvent } from "react";
-import { openExternalUrl } from "../platform/external-url";
+import { openExternalUrl } from "@app/platform/external-url";
 
 /** The one cue that a control leaves the app for the system browser. In-app
  * navigation uses "›" instead. */

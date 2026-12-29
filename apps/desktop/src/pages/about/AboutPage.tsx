@@ -1,6 +1,6 @@
-import { useEditSettings, useSettings } from "../../stores/settings";
-import type { ProjectLink } from "../../generated/persistence";
-import { failureText } from "../../api/native-error";
+import { useEditSettings, useSettings } from "@app/stores/settings";
+import type { ProjectLink } from "@app/generated/persistence";
+import { failureText } from "@app/api/native-error";
 import {
   GitBranch,
   Globe,
@@ -9,17 +9,17 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useState, type ComponentProps } from "react";
-import { TitleRow } from "../../components/TitleRow";
+import { TitleRow } from "@app/components/TitleRow";
 import { Button, Group, Stack, Switch, Text, Title } from "@mantine/core";
-import { ErrorBanner, InfoTip } from "../../components/ui";
-import { ExternalCue } from "../../components/ExternalLink";
-import { openExternalUrl } from "../../platform/external-url";
-import { useResetGuide } from "../../features/guide/guide";
-import { desktopBridge } from "../../api/desktop-bridge";
-import { lastInstallText } from "../../lib/app-update-text";
-import { useAppUpdate } from "../../stores/app-update";
-import { workspaceStore } from "../../stores/workspace";
-import i18n, { t, type MessageKey } from "../../i18n";
+import { ErrorBanner, InfoTip } from "@app/components/ui";
+import { ExternalCue } from "@app/components/ExternalLink";
+import { openExternalUrl } from "@app/platform/external-url";
+import { useResetGuide } from "@app/features/guide/guide";
+import { desktopBridge } from "@app/api/desktop-bridge";
+import { lastInstallText } from "@app/lib/app-update-text";
+import { useAppUpdate } from "@app/stores/app-update";
+import { workspaceStore } from "@app/stores/workspace";
+import i18n, { t, type MessageKey } from "@app/i18n";
 import { IconToy } from "./IconToy";
 import {
   ABOUT_SHEETS,

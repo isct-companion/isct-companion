@@ -1,6 +1,6 @@
 import { useCallback, useRef, type RefObject } from "react";
 import { useCallbackRef, useScrollIntoView } from "@mantine/hooks";
-import { settle } from "../../generated/design/motion";
+import { settle } from "@app/generated/design/motion";
 
 /** The damping of the settle the phones' pages use (design/tokens
  * `motion.gesture.settle-bounce`): it springs a little past its place. */

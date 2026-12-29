@@ -4,8 +4,8 @@ export type {
   FinderAction,
   FinderPage,
   FinderRowView,
-} from "../generated/persistence";
-import type { FinderPage } from "../generated/persistence";
+} from "@app/generated/persistence";
+import type { FinderPage } from "@app/generated/persistence";
 import type { FinderRequest } from "./finder-contract";
 export type { FinderRequest } from "./finder-contract";
 

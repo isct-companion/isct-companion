@@ -1,11 +1,11 @@
 import { BookOpen, CalendarClock } from "lucide-react";
-import { PlaceButton } from "../../features/courses/PlaceButton";
-import { examKindLabel } from "../../features/exams/ExamCards";
-import { ExamEditor } from "../../features/exams/ExamEditor";
-import { TitleRow } from "../../components/TitleRow";
+import { PlaceButton } from "@app/features/courses/PlaceButton";
+import { examKindLabel } from "@app/features/exams/ExamCards";
+import { ExamEditor } from "@app/features/exams/ExamEditor";
+import { TitleRow } from "@app/components/TitleRow";
 import { Box, EmptyState, ScrollArea, Space, Stack, Text } from "@mantine/core";
-import { t } from "../../i18n";
-import type { ExamView } from "../../generated/persistence";
+import { t } from "@app/i18n";
+import type { ExamView } from "@app/generated/persistence";
 import clsx from "clsx";
 import styles from "./exams-page.module.scss";
 

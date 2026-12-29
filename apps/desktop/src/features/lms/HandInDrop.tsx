@@ -1,10 +1,10 @@
 import type {
   CreatedWorkspace,
   HandInLimits,
-} from "../../generated/persistence";
+} from "@app/generated/persistence";
 import { useCallback, useRef, useState } from "react";
-import { t } from "../../i18n";
-import { useFileDrop } from "../../hooks/use-file-drop";
+import { t } from "@app/i18n";
+import { useFileDrop } from "@app/hooks/use-file-drop";
 import { fileSize } from "./file-row";
 import { LmsIcon } from "./LmsIcon";
 import {

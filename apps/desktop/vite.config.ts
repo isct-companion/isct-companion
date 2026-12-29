@@ -57,6 +57,8 @@ export default defineConfig(({ command, mode }) => {
       thirdPartyNotices(),
       trace && interactionTrace(),
     ],
+    // `@app` and `@repo`, as tsconfig.app.json names them.
+    resolve: { tsconfigPaths: true },
     css: { postcss: { plugins: [woff2Only] } },
     base: "./",
     build: {
@@ -78,7 +80,9 @@ export default defineConfig(({ command, mode }) => {
         process.env.ISCT_APP_VERSION ??
           (command === "serve" ? developmentVersion(version) : version),
       ),
-      __GOOGLE_DRIVE_CLIENT_ID__: JSON.stringify(googleDriveClientId("desktop")),
+      __GOOGLE_DRIVE_CLIENT_ID__: JSON.stringify(
+        googleDriveClientId("desktop"),
+      ),
     },
   };
 });
