@@ -100,7 +100,7 @@ pub(super) fn present_all(
 
 /// Subject records before content language, class priority, and exam grouping
 /// are applied.
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Deserialize, Serialize)]
 pub(crate) struct SubjectRecords {
     pub(super) subject: RemoteSubject,
     pub(super) rows: Vec<ExamClass>,

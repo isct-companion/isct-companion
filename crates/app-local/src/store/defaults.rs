@@ -52,9 +52,9 @@ pub(super) fn ensure_defaults_in(transaction: &Transaction<'_>) -> Result<(), Da
 }
 
 /// The built-in reference, LMS and school refresh tasks retired: the
-/// planner reads that data on its own (`the job engine`). A stored one
-/// would show a switch and a last run that nothing behind it changes, so it
-/// is deleted.
+/// planner reads that data on its own (`the job engine`). A device on an
+/// earlier version shows a stored one with a switch that nothing behind it
+/// follows, so it is deleted.
 fn retire_builtin_refresh_tasks(
     transaction: &Transaction<'_>,
     device_id: &str,

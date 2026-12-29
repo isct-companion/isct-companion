@@ -1,12 +1,11 @@
-//! System actions for Core's past-exam files, on top of the reader's
-//! asset-protocol grant.
+//! System actions for Core's past-exam files. The page never reads one itself.
 use crate::{downloads, CommandError};
 use app_core::{exam_share::ExamError, files::stored_file};
 use std::{collections::HashSet, path::PathBuf, sync::Mutex};
 use tauri::{Manager, Webview};
 
-/// Native file grants: the asset protocol only lets the reader load a file,
-/// these let the shell open, retain or export it.
+/// The files Core opened for the page, which the shell may open, retain or
+/// export.
 #[derive(Default)]
 pub(crate) struct ExamFiles(Mutex<HashSet<PathBuf>>);
 
@@ -36,9 +35,15 @@ fn source(webview: &Webview, path: &str) -> Result<PathBuf, CommandError> {
 }
 
 #[tauri::command]
-pub(crate) fn exam_open_file(webview: Webview, path: String) -> Result<(), CommandError> {
-    let path = source(&webview, &path)?;
-    downloads::show_file(webview.app_handle(), &path, false)
+pub(crate) async fn exam_open_file(
+    webview: Webview,
+    id: String,
+    path: String,
+) -> Result<(), CommandError> {
+    let source = source(&webview, &path)?;
+    let core = crate::core_ports::core(webview.app_handle());
+    let named = core.open_exam_named(&id, &source).await?;
+    downloads::show_file(webview.app_handle(), &named, false)
 }
 
 #[tauri::command]

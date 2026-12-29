@@ -9,7 +9,7 @@ description = "IsctCompanion background plan and the jobs it runs"
 default = []
 test-support = []
 agent = ["app-infra/agent", "app-rules/agent", "app-local/agent", "app-school/agent"]
-ts = ["dep:ts-rs", "app-rules/ts", "app-school/ts"]
+ts = ["dep:ts-rs", "app-rules/ts", "app-local/ts", "app-school/ts"]
 demo = ["app-infra/demo", "app-rules/demo", "app-local/demo", "app-school/demo"]
 mobile-reminders = ["app-rules/mobile-reminders"]
 campus-map = ["app-rules/campus-map", "app-local/campus-map"]
@@ -26,7 +26,6 @@ serde_json = "1"
 thiserror = "2"
 url = "2.5"
 chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }
-rrule = "0.14"
 tokio = { version = "1", features = ["rt", "time", "sync", "macros", "fs", "io-util"] }
 tokio-util = { version = "0.7", features = ["rt"] }
 ts-rs = { version = "12", features = ["serde-compat"], optional = true }

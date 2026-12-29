@@ -12,6 +12,8 @@
   "common.clear": "クリア",
   "common.courseAndSyllabusLanguage": "授業名とシラバスの言語",
   "common.forward": "進む",
+  "common.markDone": "完了にする",
+  "common.markNotDone": "未完了に戻す",
   "common.openInDefaultApp": "既定のアプリで開く",
   "common.close": "閉じる",
   "common.connectSchoolAccounts": "学校アカウントを接続",

@@ -433,6 +433,7 @@ impl ExamShare {
             // The session ended or the run stopped; recovery resumes it.
             Err(error) => return Err(error),
         };
+        self.forget_subjects(session).await?;
         tokio::fs::remove_file(path)
             .await
             .map_err(|_| ExamError::Storage)?;

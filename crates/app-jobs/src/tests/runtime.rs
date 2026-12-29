@@ -1,5 +1,4 @@
 use super::*;
-use crate::engine::Duty;
 use crate::sync::PlanHints;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
@@ -7,47 +6,10 @@ use std::sync::{
 };
 use tokio::sync::Notify;
 
-use crate::support::{add_task, store, CountingExporter};
-
 /// A runtime with no engine behind its hints, so nothing reads the
 /// network.
 fn runtime() -> Arc<CoreRuntime> {
     Arc::new(CoreRuntime::new(PlanHints::detached()))
-}
-
-/// The person's tasks are a duty of the engine: due at once until a pass
-/// ran, then at their next occurrence, which a launch task has only once
-/// per run. A change to the tasks makes the duty due again, and the pass
-/// runs what is new; without a shell's export port nothing is due.
-#[tokio::test]
-async fn scheduled_tasks_are_due_at_their_occurrence_and_after_a_change() {
-    let store = store("scheduled");
-    let runtime = runtime();
-    add_task(&store, "first", "export", true);
-    let duty = Arc::new(crate::exports::Scheduled {
-        scheduler: runtime.scheduler(),
-        store: store.clone(),
-    });
-    assert_eq!(duty.next_due(), None, "no export port, nothing due");
-    let exporter = Arc::new(CountingExporter::default());
-    runtime.attach_exporter(exporter.clone());
-    assert!(duty
-        .next_due()
-        .is_some_and(|at| at <= app_infra::clock::now()));
-    duty.clone().run().await;
-    assert_eq!(exporter.0.load(Ordering::Relaxed), 1);
-    assert_eq!(duty.next_due(), None, "a launch task runs once per run");
-    duty.clone().run().await;
-    assert_eq!(exporter.0.load(Ordering::Relaxed), 1);
-
-    add_task(&store, "second", "export", true);
-    runtime.scheduled_tasks_changed();
-    assert!(duty
-        .next_due()
-        .is_some_and(|at| at <= app_infra::clock::now()));
-    duty.clone().run().await;
-    assert_eq!(exporter.0.load(Ordering::Relaxed), 2);
-    runtime.shutdown().await;
 }
 
 #[tokio::test]
@@ -90,22 +52,12 @@ async fn cancelling_the_caller_does_not_detach_runtime_work() {
 
 #[tokio::test]
 async fn shutdown_is_final_and_idempotent() {
-    let store = store("final-shutdown");
     let runtime = runtime();
-    add_task(&store, "first", "export", true);
-    runtime.attach_exporter(Arc::new(CountingExporter::default()));
 
     runtime.shutdown().await;
     runtime.shutdown().await;
     runtime.resume().await;
 
     assert_eq!(runtime.run(async { 42 }).await, Err(RuntimeTaskError::Stopped));
-    assert!(
-        matches!(
-            runtime.run_scheduled(&store, "first".into()).await,
-            Err(RuntimeError::NoExporter)
-        ),
-        "shutdown releases the shell's port"
-    );
     runtime.shutdown().await;
 }

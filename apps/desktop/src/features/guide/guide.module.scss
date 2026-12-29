@@ -1,0 +1,11 @@
+.linkCard {
+  gap: var(--space-1);
+  background: var(--surface-2);
+  text-align: start;
+  &:hover {
+    border-color: var(--line-strong);
+  }
+}
+.guideTip {
+  border-color: color-mix(in srgb, var(--accent) 30%, var(--line));
+}

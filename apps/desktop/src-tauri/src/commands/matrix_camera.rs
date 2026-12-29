@@ -6,10 +6,9 @@
 use crate::CommandError;
 use app_core::error::MatrixFailure;
 use std::sync::Arc;
-use tauri::{Manager, State};
+use tauri::State;
 use tool_matrix::{
-    MatrixCameraDriver, MatrixCameraSnapshot, MatrixCaptureMetrics, MatrixLuma, MatrixPlanes,
-    MatrixScanError,
+    MatrixCameraDriver, MatrixCameraSnapshot, MatrixLuma, MatrixPlanes, MatrixScanError,
 };
 
 /// The one Matrix driver of the app: camera sessions and photo scans.
@@ -138,14 +137,30 @@ pub(crate) fn begin_matrix_camera(
     crate::require_local_main(&webview)?;
     scan.0.begin().map_err(scan_failed)
 }
+#[cfg(not(debug_assertions))]
+#[tauri::command]
+pub(crate) fn stop_matrix_camera(
+    webview: tauri::Webview,
+    scan: State<'_, MatrixScan>,
+    session_id: String,
+) -> Result<(), CommandError> {
+    crate::require_local_main(&webview)?;
+    scan.0.stop(&session_id);
+    Ok(())
+}
+/// A debug build also writes the session's timings to `matrix-scan/latest.json`
+/// in the app cache; the webview measures them only in such a build
+/// (`ISCT_DEV_BUILD`).
+#[cfg(debug_assertions)]
 #[tauri::command]
 pub(crate) fn stop_matrix_camera(
     webview: tauri::Webview,
     scan: State<'_, MatrixScan>,
     session_id: String,
     app: tauri::AppHandle,
-    capture: Option<MatrixCaptureMetrics>,
+    capture: Option<tool_matrix::MatrixCaptureMetrics>,
 ) -> Result<(), CommandError> {
+    use tauri::Manager;
     crate::require_local_main(&webview)?;
     if let Some(diagnostics) = scan.0.stop(&session_id) {
         // Aggregate performance only; never serialize candidates or their letters.

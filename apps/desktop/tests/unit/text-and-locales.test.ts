@@ -1,11 +1,11 @@
-import { execFileSync } from "node:child_process";
-import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { execFileSync } from 'node:child_process'
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from 'vitest'
 
-import i18n, { lookup, relativeTimeAgo, t } from "@app/i18n";
-import { readRepoFile, repositoryRoot } from "@tests/harness";
+import i18n, { lookup, relativeTimeAgo, t } from '@app/i18n'
+import { readRepoFile, repositoryRoot } from '@tests/harness'
 
 /**
  * The three message catalogues against each other and against the keys every
@@ -13,7 +13,7 @@ import { readRepoFile, repositoryRoot } from "@tests/harness";
  */
 
 /** `<area>.<subject>.<what>`: camelCase segments, so a key never reads as a sentence. */
-const KEY_SHAPE = /^[a-z][A-Za-z0-9]*(\.[A-Za-z0-9-]+)+$/;
+const KEY_SHAPE = /^[a-z][A-Za-z0-9]*(\.[A-Za-z0-9-]+)+$/
 
 /** Keys no source spells out whole. Core rejects with a code and the shells
  * show `error.<code>`; every shell reads Core's sync label keys with `lookup`;
@@ -21,123 +21,128 @@ const KEY_SHAPE = /^[a-z][A-Za-z0-9]*(\.[A-Za-z0-9-]+)+$/;
  * are named after the API word Core passes on (role, occasion, report reason,
  * request status, and an upload's provenance and answer source). */
 const KEYS_BUILT_AT_RUNTIME = [
-  "error.",
-  "sync.run.",
-  "sync.current.",
-  "campusMap.amenity.",
-  "examShare.occasion.",
-  "examShare.requestStatus.",
-  "examShare.role.",
-  "examShare.reason.",
-  "examShare.upload.",
-];
+  'error.',
+  'sync.run.',
+  'sync.current.',
+  'campusMap.amenity.',
+  'examShare.occasion.',
+  'examShare.requestStatus.',
+  'examShare.role.',
+  'examShare.reason.',
+  'examShare.upload.',
+]
 
 /** Dotted strings in the sources that look like keys but are not: Core's
  * dataset ids, storage names, hosts and file names. */
 const NOT_KEYS = new Set([
-  "lms.enrolment",
-  "lms.deadlines",
-  "lms.course",
-  "lms.assign",
-  "lms.history",
-  "lms.s.isct.ac.jp",
-  "web.textScale",
-  "web.firstSite",
-  "guide.welcome",
-  "guide.resetTips",
-  "assignments.json",
-]);
+  'lms.enrolment',
+  'lms.deadlines',
+  'lms.course',
+  'lms.assign',
+  'lms.history',
+  'lms.s.isct.ac.jp',
+  'web.textScale',
+  'web.firstSite',
+  'guide.welcome',
+  'guide.resetTips',
+  'assignments.json',
+])
 const isNotAKey = (value: string) =>
   NOT_KEYS.has(value) ||
-  value.startsWith("app.isctcompanion") ||
-  value.startsWith("sync.");
+  value.startsWith('app.isctcompanion') ||
+  value.startsWith('sync.')
 
 const SOURCE_ROOTS = [
-  "apps/desktop/src",
-  "apps/desktop/src-tauri/src",
+  'apps/desktop/src',
+  'apps/desktop/src-tauri/src',
   // Generates the Windows host's native text from catalog keys.
-  "apps/desktop/src-tauri/build.rs",
-  "apps/ios",
-  "apps/android",
+  'apps/desktop/src-tauri/build.rs',
+  'apps/ios',
+  'apps/android',
   // The OTP guide's step list names its captions.
-  "resources/otp-guide",
-];
-const SOURCE_FILE = /\.(tsx?|rs|swift|kt)$|^resources\/otp-guide\/.*\.json$/;
+  'resources/otp-guide',
+]
+const SOURCE_FILE = /\.(tsx?|rs|swift|kt)$|^resources\/otp-guide\/.*\.json$/
 
 /** Working-tree sources that spell keys, including unstaged moves. */
 function sources(): { file: string; text: string }[] {
   const listed = execFileSync(
-    "git",
+    'git',
     [
-      "ls-files",
-      "-z",
-      "--cached",
-      "--others",
-      "--exclude-standard",
-      "--",
+      'ls-files',
+      '-z',
+      '--cached',
+      '--others',
+      '--exclude-standard',
+      '--',
       ...SOURCE_ROOTS,
     ],
-    { cwd: repositoryRoot, encoding: "utf8" },
+    { cwd: repositoryRoot, encoding: 'utf8' }
   )
-    .split("\0")
+    .split('\0')
     .filter(
       (file) =>
         SOURCE_FILE.test(file) &&
         !/\/generated\//i.test(file) &&
-        !file.includes("/tests/") &&
-        existsSync(join(repositoryRoot, file)),
-    );
+        !file.includes('/tests/') &&
+        existsSync(join(repositoryRoot, file))
+    )
   return listed.map((file) => ({
     file,
     text: stripComments(readRepoFile(file)),
-  }));
+  }))
 }
 
 /** Drops whole-line comments, so a key quoted in prose does not count as use. */
 const stripComments = (text: string) =>
   text
-    .split("\n")
+    .split('\n')
     .filter((line) => !/^\s*(\/\/|\/\*|\*)/.test(line))
-    .join("\n");
+    .join('\n')
 
 /** Every double-quoted literal with its offset, escapes undone for `\"`. */
 function* literals(text: string): Generator<[number, string, number]> {
   for (const match of text.matchAll(/"((?:[^"\\\n]|\\.)*)"/g))
-    yield [match.index, match[1]!.replace(/\\(.)/g, "$1"), match[0].length];
+    yield [match.index, match[1]!.replace(/\\(.)/g, '$1'), match[0].length]
 }
 
 /** The text of a call's first argument, opened at `open`: up to the first
  * comma outside brackets, strings skipped. */
 function firstArgument(text: string, open: number): string {
-  let depth = 0;
-  let index = open + 1;
-  const string = /"(?:[^"\\\n]|\\.)*"/y;
+  let depth = 0
+  let index = open + 1
+  const string = /"(?:[^"\\\n]|\\.)*"/y
   while (index < text.length) {
-    const char = text[index]!;
+    const char = text[index]!
     if (char === '"') {
-      string.lastIndex = index;
-      index = string.exec(text) ? string.lastIndex : index + 1;
-      continue;
+      string.lastIndex = index
+      index = string.exec(text) ? string.lastIndex : index + 1
+      continue
     }
-    if ("([{".includes(char)) depth++;
-    if (")]}".includes(char)) {
-      if (depth === 0) break;
-      depth--;
+    if ('([{'.includes(char)) depth++
+    if (')]}'.includes(char)) {
+      if (depth === 0) break
+      depth--
     }
-    if (char === "," && depth === 0) break;
-    index++;
+    if (char === ',' && depth === 0) break
+    index++
   }
-  return text.slice(open + 1, index);
+  return text.slice(open + 1, index)
 }
 
 /** How many `[` the text leaves open. */
 function opens(text: string): number {
-  let open = 0;
+  let open = 0
   for (const char of text.replace(/"(?:[^"\\\n]|\\.)*"/g, '""')) {
-    if (char === "[") open++;
-    if (char === "]") open--;
+    if (char === '[') open++
+    if (char === ']') open--
   }
-  return open;
+  return open
+}
+
+const lookupNames = (file: string) => {
+  if (file.endsWith('.rs')) return 'text'
+  return /\.tsx?$/.test(file) ? 't|lookup|english' : 't|lookup'
 }
 
 /** The literals in a source that stand for a catalog key: whatever a call to
@@ -147,101 +152,87 @@ function opens(text: string): number {
  * like a key of one of the catalog's areas, which is how a label held in a
  * table or a constant is found. */
 function usedKeys(file: string, text: string): string[] {
-  const found = new Set<string>();
-  const callee = file.endsWith(".rs")
-    ? "text"
-    : /\.tsx?$/.test(file)
-      ? "t|lookup|english"
-      : "t|lookup";
-  const calls = new RegExp(`(?<![\\w.$])(?:${callee})\\(`, "g");
+  const found = new Set<string>()
+  const callee = lookupNames(file)
+  const calls = new RegExp(`(?<![\\w.$])(?:${callee})\\(`, 'g')
   for (const call of text.matchAll(calls)) {
-    const open = call.index + call[0].length - 1;
+    const open = call.index + call[0].length - 1
     // The Rust shell passes the app first: `text(app, "key")`.
-    const body = file.endsWith(".rs")
-      ? text.slice(open + 1, text.indexOf(")", open))
-      : firstArgument(text, open);
+    const body = file.endsWith('.rs')
+      ? text.slice(open + 1, text.indexOf(')', open))
+      : firstArgument(text, open)
     for (const [at, value, length] of literals(body)) {
       // A literal inside brackets indexes a table or names a placeholder.
-      if (opens(body.slice(0, at)) > 0) continue;
-      const before = body.slice(Math.max(0, at - 3), at).trimEnd();
-      const after = body.slice(at + length, at + length + 4).trimStart();
+      if (opens(body.slice(0, at)) > 0) continue
+      const before = body.slice(Math.max(0, at - 3), at).trimEnd()
+      const after = body.slice(at + length, at + length + 4).trimStart()
       // A comparison operand is not a key either.
-      const compared = /[=!]=\s*$/.test(before) || /^[=!]=/.test(after);
-      if (!compared) found.add(value);
+      const compared = /[=!]=\s*$/.test(before) || /^[=!]=/.test(after)
+      if (!compared) found.add(value)
     }
   }
-  const areas = new Set(Object.keys(en).map((key) => key.split(".")[0]));
+  const areas = new Set(Object.keys(en).map((key) => key.split('.')[0]))
   for (const [, value] of literals(text))
-    if (KEY_SHAPE.test(value) && areas.has(value.split(".")[0]!))
-      found.add(value);
-  return [...found];
+    if (KEY_SHAPE.test(value) && areas.has(value.split('.')[0]!)) found.add(value)
+  return [...found]
 }
 
 /** The harness has no placeholder extractor, so this suite owns one. */
 function placeholders(text: string): string[] {
-  return [...text.matchAll(/{{[^}]+}}/g)].map((match) => match[0]).sort();
+  return [...text.matchAll(/{{[^}]+}}/g)].map((match) => match[0]).sort()
 }
 
-const groups = ["", ".common", ".widget", ".share"] as const;
+const groups = ['', '.common', '.widget', '.share'] as const
 function readGroup(language: string, group: string): Record<string, string> {
-  return JSON.parse(readRepoFile(`resources/locales/${language}${group}.json`));
+  return JSON.parse(readRepoFile(`resources/locales/${language}${group}.json`))
 }
 
 function loadLocale(language: string): Record<string, string> {
-  return Object.assign(
-    {},
-    ...groups.map((group) => readGroup(language, group)),
-  );
+  return Object.assign({}, ...groups.map((group) => readGroup(language, group)))
 }
 
-const en = loadLocale("en");
-const ja = loadLocale("ja");
-const zh = loadLocale("zh");
+const en = loadLocale('en')
+const ja = loadLocale('ja')
+const zh = loadLocale('zh')
 
-describe("Chinese translation catalogue", () => {
-  const keys = Object.keys(en);
+describe('Chinese translation catalogue', () => {
+  const keys = Object.keys(en)
 
-  it("ships the same keys for each feature in all three languages", () => {
+  it('ships the same keys for each feature in all three languages', () => {
     const owner: Record<string, string> = {
-      common: ".common",
-      widget: ".widget",
-      shareViewController: ".share",
-    };
+      common: '.common',
+      widget: '.widget',
+      shareViewController: '.share',
+    }
     for (const group of groups) {
       const expected = keys
-        .filter((key) => (owner[key.split(".")[0]!] ?? "") === group)
-        .sort();
-      for (const language of ["en", "ja", "zh"]) {
-        expect(Object.keys(readGroup(language, group)).sort()).toEqual(
-          expected,
-        );
+        .filter((key) => (owner[key.split('.')[0]!] ?? '') === group)
+        .sort()
+      for (const language of ['en', 'ja', 'zh']) {
+        expect(Object.keys(readGroup(language, group)).sort()).toEqual(expected)
       }
     }
-  });
+  })
 
-  it("names every key <area>.<subject>.<what> instead of by its English text", () => {
-    expect(keys.filter((key) => !KEY_SHAPE.test(key))).toEqual([]);
-  });
+  it('names every key <area>.<subject>.<what> instead of by its English text', () => {
+    expect(keys.filter((key) => !KEY_SHAPE.test(key))).toEqual([])
+  })
 
-  it("leaves no value empty and keeps every interpolation placeholder in all three", () => {
+  it('leaves no value empty and keeps every interpolation placeholder in all three', () => {
     for (const key of keys) {
       for (const [language, catalog] of [
-        ["en", en],
-        ["ja", ja],
-        ["zh", zh],
+        ['en', en],
+        ['ja', ja],
+        ['zh', zh],
       ] as const) {
-        expect(catalog[key]!.trim(), `${language} ${key}`).not.toBe("");
+        expect(catalog[key]!.trim(), `${language} ${key}`).not.toBe('')
       }
-      expect(placeholders(ja[key]!), `ja ${key}`).toEqual(
-        placeholders(en[key]!),
-      );
-      expect(placeholders(zh[key]!), `zh ${key}`).toEqual(
-        placeholders(en[key]!),
-      );
+      expect(placeholders(ja[key]!), `ja ${key}`).toEqual(placeholders(en[key]!))
+      expect(placeholders(zh[key]!), `zh ${key}`).toEqual(placeholders(en[key]!))
     }
-  });
+  })
 
-  it("defines every key the desktop, iOS, Android and desktop-shell sources use", () => {
+  it('defines every key the desktop, iOS, Android and desktop-shell sources use', () => {
     const undefinedKeys = sources().flatMap(({ file, text }) =>
       usedKeys(file, text)
         .filter(
@@ -249,49 +240,44 @@ describe("Chinese translation catalogue", () => {
             !(key in en) &&
             !isNotAKey(key) &&
             // `error.$code` and `error.\(code)` are built from Core's code.
-            !(
-              KEYS_BUILT_AT_RUNTIME.some((p) => key.startsWith(p)) &&
-              /[$(]/.test(key)
-            ),
+            !(KEYS_BUILT_AT_RUNTIME.some((p) => key.startsWith(p)) && /[$(]/.test(key))
         )
-        .map((key) => `${file}: ${key}`),
-    );
-    expect(undefinedKeys).toEqual([]);
-  });
+        .map((key) => `${file}: ${key}`)
+    )
+    expect(undefinedKeys).toEqual([])
+  })
 
-  it("states a data age in the largest whole unit and leaves the first minute to the caller", () => {
-    const now = "2026-10-17T12:00:00Z";
-    expect(relativeTimeAgo("2026-10-17T11:59:30Z", now, "en")).toBeNull();
-    expect(relativeTimeAgo("2026-10-17T11:48:00Z", now, "en")).toBe(
-      "12 minutes ago",
-    );
-    expect(relativeTimeAgo("2026-10-17T09:10:00Z", now, "zh")).toBe("2小时前");
-    expect(relativeTimeAgo("2026-10-16T08:00:00Z", now, "ja")).toBe("昨日");
-    expect(relativeTimeAgo("not a time", now, "en")).toBeNull();
-  });
-});
+  it('states a data age in the largest whole unit and leaves the first minute to the caller', () => {
+    const now = '2026-10-17T12:00:00Z'
+    expect(relativeTimeAgo('2026-10-17T11:59:30Z', now, 'en')).toBeNull()
+    expect(relativeTimeAgo('2026-10-17T11:48:00Z', now, 'en')).toBe('12 minutes ago')
+    expect(relativeTimeAgo('2026-10-17T09:10:00Z', now, 'zh')).toBe('2小时前')
+    expect(relativeTimeAgo('2026-10-16T08:00:00Z', now, 'ja')).toBe('昨日')
+    expect(relativeTimeAgo('not a time', now, 'en')).toBeNull()
+  })
+})
 
-describe("live translation lookups", () => {
+describe('live translation lookups', () => {
   afterEach(() => {
-    void i18n.changeLanguage("en");
-  });
+    void i18n.changeLanguage('en')
+  })
 
-  it("translates through the live instance and interpolates stored values", async () => {
-    await i18n.changeLanguage("zh");
-    expect(t("common.today")).toBe("今天");
-    expect(t("lms.countFiles", { count: 3 })).toBe("3 个文件");
-  });
+  it('translates through the live instance and interpolates stored values', async () => {
+    await i18n.changeLanguage('zh')
+    expect(t('common.today')).toBe('今天')
+    expect(t('lms.countFiles', { count: 3 })).toBe('3 个文件')
+  })
 
-  it("reads the English catalogue for a key the selected language lacks", async () => {
-    await i18n.changeLanguage("zh");
-    const zhCatalog = i18n.getResourceBundle("zh", "translation");
-    const saved = zhCatalog["common.today"];
-    delete zhCatalog["common.today"];
+  it('reads the English catalogue for a key the selected language lacks', async () => {
+    await i18n.changeLanguage('zh')
+    const zhCatalog = i18n.getResourceBundle('zh', 'translation')
+    const saved = zhCatalog['common.today']
+    delete zhCatalog['common.today']
     try {
-      expect(t("common.today")).toBe("Today");
+      expect(t('common.today')).toBe('Today')
     } finally {
-      zhCatalog["common.today"] = saved;
+      zhCatalog['common.today'] = saved
     }
-    expect(lookup("not.a.key")).toBeUndefined();
-  });
-});
+    expect(lookup('not.a.key')).toBeUndefined()
+  })
+})

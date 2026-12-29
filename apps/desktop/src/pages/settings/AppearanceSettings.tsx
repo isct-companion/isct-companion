@@ -1,142 +1,136 @@
-import { t, type MessageKey } from "../../i18n";
-import type { Workspace } from "../../lib/model";
-import { Tooltip, UiInput } from "../../components/ui";
-import { themePreviews } from "../../generated/design/theme-previews";
-import {
-  Choice,
-  MoreOptions,
-  Row,
-  SettingsGroup,
-  SettingsHeader,
-} from "../../components/forms";
+import type { CSSProperties } from 'react'
+import { Group, Radio, SegmentedControl, Text, TextInput, Tooltip } from '@mantine/core'
+import { useEditSettings, useSettings, type Settings } from '@app/stores/settings'
+import { t, type MessageKey } from '@app/i18n'
+import { Disclosure } from '@app/components/ui'
+import { themePreviews } from '@app/generated/design/theme-previews'
+import { Row, SettingsGroup, SettingsHeader } from './parts'
+import styles from './settings.module.scss'
 
-type Settings = Workspace["settings"];
-type ThemeId = NonNullable<Settings["theme"]>;
+type ThemeId = NonNullable<Settings['theme']>
 
-const themes: { id: ThemeId; title: MessageKey }[] = [
-  { id: "warm", title: "settings.main.warm" },
-  { id: "cool", title: "settings.main.cool" },
-  { id: "paper", title: "settings.main.paper" },
-  { id: "mist", title: "settings.main.mist" },
-  { id: "moss", title: "settings.main.moss" },
-];
+const THEME_NAMES: Record<ThemeId, MessageKey> = {
+  warm: 'settings.main.warm',
+  cool: 'settings.main.cool',
+  paper: 'settings.main.paper',
+  mist: 'settings.main.mist',
+  moss: 'settings.main.moss',
+}
+const THEMES = Object.keys(THEME_NAMES) as ThemeId[]
 
-/** Five round swatches; choosing one applies and saves at once. */
-function ThemeSwatches({
-  value,
-  onChange,
-}: {
-  value: ThemeId;
-  onChange: (theme: ThemeId) => void;
-}) {
-  return (
-    <div
-      className="themeSwatches"
-      role="radiogroup"
-      aria-label={t("settings.main.theme")}
-    >
-      {themes.map((theme) => (
-        <Tooltip key={theme.id} label={t(theme.title)}>
-          <button
-            type="button"
-            role="radio"
-            aria-checked={value === theme.id}
-            aria-label={t(theme.title)}
-            className="themeSwatch"
-            data-theme-value={theme.id}
-            style={
-              {
-                "--swatch-bg-light": themePreviews[theme.id].light.bg,
-                "--swatch-surface-light": themePreviews[theme.id].light.surface,
-                "--swatch-bg-dark": themePreviews[theme.id].dark.bg,
-                "--swatch-surface-dark": themePreviews[theme.id].dark.surface,
-              } as React.CSSProperties
-            }
-            onClick={() => onChange(theme.id)}
-          />
-        </Tooltip>
-      ))}
-    </div>
-  );
+const swatchColors = (theme: ThemeId) => {
+  const { light, dark } = themePreviews[theme]
+  return {
+    '--swatch-bg-light': light.bg,
+    '--swatch-surface-light': light.surface,
+    '--swatch-bg-dark': dark.bg,
+    '--swatch-surface-dark': dark.surface,
+  } as CSSProperties
 }
 
-export function AppearanceSettings({
-  data,
-  update,
-}: {
-  data: Workspace;
-  update: (f: (d: Workspace) => Workspace) => void;
-}) {
-  const set = <K extends keyof Settings>(key: K, value: Settings[K]) =>
-    update((draft) => {
-      draft.settings[key] = value;
-      return draft;
-    });
+interface ThemeSwatchesProps {
+  value: ThemeId
+  onChange: (theme: ThemeId) => void
+}
+
+/** Five round swatches; choosing one applies and saves at once. */
+function ThemeSwatches({ value, onChange }: ThemeSwatchesProps) {
+  return (
+    <Radio.Group
+      aria-label={t('settings.main.theme')}
+      value={value}
+      onChange={(next) => onChange(next as ThemeId)}
+    >
+      <Group gap="space5" wrap="nowrap">
+        {/* The five differ only slightly, so the chosen one is also named. */}
+        <Text size="sm" c="muted" me="space2" aria-hidden>
+          {t(THEME_NAMES[value])}
+        </Text>
+        {THEMES.map((theme) => (
+          <Tooltip key={theme} label={t(THEME_NAMES[theme])}>
+            <Radio.Card
+              value={theme}
+              aria-label={t(THEME_NAMES[theme])}
+              className={styles.themeSwatch}
+              data-theme-value={theme}
+              style={swatchColors(theme)}
+            />
+          </Tooltip>
+        ))}
+      </Group>
+    </Radio.Group>
+  )
+}
+
+export function AppearanceSettings() {
+  const settings = useSettings()
+  const { edit, set } = useEditSettings()
+
+  const setBackground = (background: string) =>
+    edit((draft) => {
+      if (draft.customization) draft.customization.background = background
+    })
+
   return (
     <>
       <SettingsHeader title="settings.appearance.appearance" />
       <SettingsGroup>
-        <Row
-          id="appearance-mode"
-          group
-          title="settings.appearance.lightAndDark"
-        >
-          <Choice
-            value={data.settings.appearance}
-            options={[
-              { value: "system", label: t("common.automatic") },
-              { value: "light", label: t("settings.appearance.light") },
-              { value: "dark", label: t("settings.appearance.dark") },
+        <Row id="appearance-mode" group title="settings.appearance.lightAndDark">
+          <SegmentedControl
+            value={settings.appearance}
+            data={[
+              { value: 'system', label: t('common.automatic') },
+              { value: 'light', label: t('settings.appearance.light') },
+              { value: 'dark', label: t('settings.appearance.dark') },
             ]}
-            onChange={(appearance) => set("appearance", appearance)}
+            onChange={(appearance) => set('appearance', appearance)}
           />
         </Row>
         <Row id="theme" group title="settings.main.theme">
           <ThemeSwatches
-            value={data.settings.theme ?? "warm"}
-            onChange={(theme) => set("theme", theme)}
+            value={settings.theme ?? 'warm'}
+            onChange={(theme) => set('theme', theme)}
           />
         </Row>
         <Row id="text-size" group title="common.textSize">
-          <Choice
-            value={data.settings.textSize ?? "medium"}
-            options={[
-              { value: "small", label: t("settings.appearance.small") },
-              { value: "medium", label: t("settings.appearance.medium") },
-              { value: "large", label: t("settings.appearance.large") },
+          <SegmentedControl
+            value={settings.textSize ?? 'medium'}
+            data={[
+              { value: 'small', label: t('settings.appearance.small') },
+              { value: 'medium', label: t('settings.appearance.medium') },
+              { value: 'large', label: t('settings.appearance.large') },
             ]}
-            onChange={(textSize) => set("textSize", textSize)}
+            onChange={(textSize) => set('textSize', textSize)}
           />
         </Row>
       </SettingsGroup>
-      <MoreOptions>
+      {/* Settings search opens it to reach a row inside. */}
+      <Disclosure
+        className={styles.moreOptions}
+        label={t('forms.moreOptions')}
+        keepMounted
+      >
         <Row id="density" group title="settings.appearance.density">
-          <Choice
-            value={data.settings.density}
-            options={[
+          <SegmentedControl
+            value={settings.density}
+            data={[
               {
-                value: "comfortable",
-                label: t("settings.appearance.comfortable"),
+                value: 'comfortable',
+                label: t('settings.appearance.comfortable'),
               },
-              { value: "compact", label: t("settings.appearance.compact") },
+              { value: 'compact', label: t('settings.appearance.compact') },
             ]}
-            onChange={(density) => set("density", density)}
+            onChange={(density) => set('density', density)}
           />
         </Row>
         <Row id="background" title="settings.appearance.backgroundImage">
-          <UiInput
-            value={data.settings.customization?.background ?? ""}
+          <TextInput
+            value={settings.customization?.background ?? ''}
             placeholder="https://…"
-            onChange={(event) =>
-              update((draft) => {
-                if (draft.settings.customization)
-                  draft.settings.customization.background = event.target.value;
-                return draft;
-              })
-            }
+            onChange={(event) => setBackground(event.target.value)}
           />
         </Row>
-      </MoreOptions>
+      </Disclosure>
     </>
-  );
+  )
 }

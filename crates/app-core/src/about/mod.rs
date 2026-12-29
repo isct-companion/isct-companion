@@ -8,6 +8,7 @@ use serde::Deserialize;
 
 /// A page the About page opens in the browser.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "kebab-case")]
 pub enum ProjectLink {
     /// isctcomp.app.

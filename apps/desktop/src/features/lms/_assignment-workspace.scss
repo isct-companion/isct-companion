@@ -1,0 +1,33 @@
+/* A plain block: as a grid, WebKit keeps its old height when a narrower pane wraps the row. */
+.lmsHandInDrop {
+  max-width: 520px;
+  margin-top: var(--space-5);
+  padding: var(--space-5) var(--space-6);
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius-surface);
+  background: var(--surface-2);
+  color: var(--muted);
+  transition:
+    border-color var(--motion-duration-fast),
+    background-color var(--motion-duration-fast);
+  &:hover {
+    border-color: var(--lms-hover-line);
+  }
+  &[data-drag='true'] {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+    color: var(--ink);
+  }
+}
+/* The basis, not the limits, decides when the button wraps; with the line kept for them above, it stays put as they appear. */
+.lmsHandInText {
+  min-height: calc((var(--type-note-size) + var(--type-block-size)) * var(--text) * 1.45);
+  display: grid;
+  align-content: center;
+  flex: 1 1 12em;
+  min-width: 0;
+  gap: var(--space-1);
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}

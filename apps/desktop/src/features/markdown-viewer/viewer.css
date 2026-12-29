@@ -22,9 +22,9 @@ body {
   font:
     var(--md-size) / 1.75 -apple-system,
     BlinkMacSystemFont,
-    "Hiragino Sans",
-    "Noto Sans CJK JP",
-    "Noto Sans JP",
+    'Hiragino Sans',
+    'Noto Sans CJK JP',
+    'Noto Sans JP',
     Roboto,
     sans-serif;
   overflow-wrap: anywhere;
@@ -72,7 +72,7 @@ ol {
 li + li {
   margin-top: 0.2em;
 }
-li > input[type="checkbox"] {
+li > input[type='checkbox'] {
   margin: 0 0.4em 0 -1.3em;
 }
 a {
@@ -96,7 +96,7 @@ code {
     0.9em / 1.5 ui-monospace,
     SFMono-Regular,
     Menlo,
-    "Roboto Mono",
+    'Roboto Mono',
     monospace;
 }
 pre {

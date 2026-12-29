@@ -1,0 +1,70 @@
+/* Stepping weeks slides the grid in from the arrow's side (approach/
+   motion-week-swipe); the first draw and a reload do not move. */
+.weekSlide {
+  animation: weekSlide var(--motion-duration-slow) var(--motion-easing-emphasized)
+    backwards;
+}
+@keyframes weekSlide {
+  from {
+    opacity: 0;
+    transform: translate3d(calc(var(--slide, 0) * 24px), 0, 0);
+  }
+}
+/* After the plain one: the later of two keyframes of a name wins. */
+@media (prefers-reduced-motion: reduce) {
+  @keyframes weekSlide {
+    from {
+      opacity: 0;
+    }
+  }
+}
+.calendarWorkspace {
+  .ttCard {
+    /* A week sliding in must not show a scrollbar for its way there. */
+    overflow: hidden auto;
+  }
+  /* Today's week: the whole day. A row is 40px while the new items under it
+   have height left to give; then it shrinks to 28px, where a class still
+   shows two lines of title and its room. Height nobody needs is the week's.
+     Not a ScrollArea: these heights divide the scroller's own, and a
+     ScrollArea's content is as tall as what is in it. */
+  &:has([data-compact]) {
+    overflow: hidden auto;
+  }
+  .ttCard:has([data-compact]) {
+    /* The work due shows four and a half lines, then scrolls. */
+    --due: calc(min(var(--due-rows), 4.5) * 24px * var(--text));
+    --around: calc(var(--space-11) + var(--due));
+    flex: 1 1 calc(var(--axis-rows) * 40px * var(--text) + var(--around));
+    min-height: calc(var(--axis-rows) * 28px * var(--text) + var(--around));
+  }
+}
+/* Filled as deep as an exam: like one, it is a time not to miss. */
+.ttDueItem {
+  --course: var(--muted);
+  display: flex;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-block);
+  background: color-mix(in srgb, var(--course) var(--course-tint-exam), var(--surface));
+  color: var(--ink);
+  font-size: calc(var(--type-block-size) * var(--text));
+  font-weight: var(--type-block-weight);
+  &:hover {
+    filter: brightness(0.97);
+  }
+  > time {
+    flex: none;
+    font-variant-numeric: tabular-nums;
+  }
+  > span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  &.late > time {
+    color: var(--danger);
+  }
+}

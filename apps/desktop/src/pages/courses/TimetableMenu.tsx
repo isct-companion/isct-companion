@@ -1,0 +1,70 @@
+import { useState } from 'react'
+import { Ellipsis } from 'lucide-react'
+import { Menu } from '@mantine/core'
+import { IconButton } from '@app/components/ui'
+import { notify } from '@app/stores/notifications'
+import type { CalendarExportScope } from '@app/generated/persistence'
+import { t } from '@app/i18n'
+import type { TermId } from '@app/lib/model'
+import { scheduleQuery } from '@app/api/core-query'
+import { saveExportFile } from '@app/platform/save-export'
+import { nowIso } from '@app/lib/clock'
+
+interface TimetableMenuProps {
+  term: TermId
+  /** The quarter has dates, so its classes can be exported. */
+  available: boolean
+  addEvent: () => void
+}
+
+/** What is done to a quarter now and then: a weekly event, an export. */
+export function TimetableMenu({ term, available, addEvent }: TimetableMenuProps) {
+  const [exporting, setExporting] = useState(false)
+  const canExport = available && !exporting
+
+  const exportQuarter = async (scope: CalendarExportScope) => {
+    if (!canExport) return
+    setExporting(true)
+    const suffix = scope === 'courses-and-events' ? '-with-events' : ''
+    try {
+      await saveExportFile(
+        `IsctCompanion-${term}${suffix}.ics`,
+        () =>
+          scheduleQuery({
+            kind: 'quarterIcs',
+            term,
+            scope,
+            generatedAt: nowIso(),
+          }),
+        notify.info
+      )
+    } finally {
+      setExporting(false)
+    }
+  }
+
+  return (
+    <Menu position="bottom-end">
+      <Menu.Target>
+        <IconButton variant="tool" label={t('web.more')} loading={exporting}>
+          <Ellipsis aria-hidden />
+        </IconButton>
+      </Menu.Target>
+      <Menu.Dropdown>
+        <Menu.Item onClick={addEvent}>{t('courses.weeklyEvent')}</Menu.Item>
+        <Menu.Label>
+          {t('common.exportICS')} · {term.replace('-', ' ')}
+        </Menu.Label>
+        <Menu.Item disabled={!canExport} onClick={() => void exportQuarter('courses')}>
+          {t('common.coursesOnly')}
+        </Menu.Item>
+        <Menu.Item
+          disabled={!canExport}
+          onClick={() => void exportQuarter('courses-and-events')}
+        >
+          {t('common.coursesWeeklyEvents')}
+        </Menu.Item>
+      </Menu.Dropdown>
+    </Menu>
+  )
+}

@@ -5,6 +5,7 @@ use app_rules::error::CoreFailure;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(rename = "CloudSyncState"))]
 #[serde(rename_all = "camelCase")]
 pub struct SyncState {
     pub syncing: bool,
@@ -27,6 +28,7 @@ pub struct SyncState {
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "kebab-case")]
 pub enum CloudProvider {
     GoogleDrive,
@@ -34,6 +36,7 @@ pub enum CloudProvider {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(rename = "CloudProviderState"))]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderState {
     pub provider: CloudProvider,
@@ -52,13 +55,17 @@ pub struct ProviderState {
 
 /// A cloud copy's backup format and the one this build reads and writes.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct FormatMismatch {
+    #[cfg_attr(feature = "ts", ts(type = "number"))]
     pub found: u64,
+    #[cfg_attr(feature = "ts", ts(type = "number"))]
     pub supported: u64,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(rename = "CloudTask"))]
 #[serde(rename_all = "camelCase")]
 pub struct Task {
     pub id: String,
@@ -69,6 +76,7 @@ pub struct Task {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(rename = "CloudDirection"))]
 #[serde(rename_all = "lowercase")]
 pub enum Direction {
     Upload,
@@ -76,17 +84,20 @@ pub enum Direction {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(rename = "CloudDelivery"))]
 #[serde(rename_all = "camelCase")]
 pub struct Delivery {
     pub provider: CloudProvider,
     pub status: DeliveryStatus,
     pub attempts: u32,
+    #[cfg_attr(feature = "ts", ts(type = "number"))]
     pub retry_at: i64,
     #[serde(default)]
     pub failure: Option<CoreFailure>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(rename = "CloudDeliveryStatus"))]
 #[serde(rename_all = "lowercase")]
 pub enum DeliveryStatus {
     Pending,
@@ -95,6 +106,7 @@ pub enum DeliveryStatus {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct CloudVersion {
     pub id: String,
@@ -106,6 +118,7 @@ pub struct CloudVersion {
 /// One row of the restore list: a recovery point every cloud holding it
 /// shares, so the same one on iCloud and Google Drive is listed once.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct CloudHistoryEntry {
     /// Restores this version (from the newest cloud copy that listed it).
@@ -119,6 +132,7 @@ pub struct CloudHistoryEntry {
 
 /// What restoring a version would do, for the person to decide on.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct RestorePreview {
     pub changes: RestoreChanges,

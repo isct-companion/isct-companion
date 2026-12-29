@@ -1,1 +1,1 @@
-export { accountText } from "./account";
+export { accountText } from './account'

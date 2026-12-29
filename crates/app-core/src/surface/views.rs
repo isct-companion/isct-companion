@@ -9,6 +9,7 @@ pub use app_rules::{
     views::{
         lms_html::lms_blocks,
         query::WorkspaceQuery,
+        syllabus::CourseSyllabus,
         widgets::{WidgetDestination, WidgetKind},
     },
     workspace::periods::default_teaching_periods,

@@ -45,7 +45,7 @@ internal class CloudBackup(
         refreshWorkspace()
     }
 
-    /** The current workspace as a backup file (the desktop's Export…). */
+    /** The current workspace as a backup file (the desktop's Export). */
     suspend fun export(): String? {
         val session = session() ?: throw sessionClosed()
         return (session.exportBackup().value() as? OperationResult.Text)?.value

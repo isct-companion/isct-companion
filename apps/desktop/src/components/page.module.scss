@@ -1,0 +1,10 @@
+/* A retained page's overlay layer (KeptPage.tsx) takes no space; its
+   popovers and modals position themselves against the viewport. */
+.pageLayerHost,
+.pageLayer {
+  display: contents;
+}
+/* A nested view's layer, hidden with its view (KeptPage). */
+.pageLayerHost[hidden] {
+  display: none;
+}

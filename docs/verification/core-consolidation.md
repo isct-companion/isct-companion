@@ -24,7 +24,7 @@ the whole-workspace snapshot has been replaced by per-view queries on SQLite
 Tauri supplies platform handles and transport. Frontend state is a disposable
 snapshot/read-model cache, editable forms and presentation state. School session
 hooks forward lifecycle facts and cache versioned native events. Civil-date UI
-helpers navigate/display dates; browser preview seeds are read-only. These do
+helpers navigate/display dates. These do
 not form a second domain state machine.
 
 Workspace snapshots include school rows in one read transaction. Mutations

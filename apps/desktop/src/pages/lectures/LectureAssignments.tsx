@@ -1,103 +1,90 @@
-import { DueChip } from "../../components/DueChip";
-import type { Assignment, TermId, Workspace } from "../../lib/model";
-import { assignmentRowStatus, submissionLabel } from "../../lib/academic";
-import { AssignmentGroupList } from "../../components/assignments/AssignmentGroupList";
-import { t } from "../../i18n";
-import type { CourseEntry } from "../../features/lms";
-import { type TaskView } from "../../platform/core-query";
-import type { LectureSearch } from "../../generated/persistence";
+import { Button } from '@mantine/core'
+import { assignmentRowStatus, submissionLabel } from '@app/lib/academic'
+import { AssignmentGroupList } from '@app/features/assignments/AssignmentGroupList'
+import { DueChip } from '@app/features/assignments/DueChip'
+import { assignmentMenu, markAssignment } from '@app/features/assignments/marks'
+import { CourseRow } from '@app/features/courses/CourseRow'
+import { t } from '@app/i18n'
+import type { Assignment } from '@app/lib/model'
+import { useSharedRecords } from '@app/stores/shared-records'
+import type { LectureListState } from './use-lecture-list'
 
-export function LectureAssignments({
-  data,
-  taskView,
-  shownTerm,
-  search,
-  needle,
-  entry,
-  choose,
-  restoreAssignment,
-}: {
-  data: Workspace;
-  taskView?: TaskView;
-  shownTerm?: TermId;
-  search?: LectureSearch;
-  needle: string;
-  entry: CourseEntry | null;
-  choose: (courseId: string, assignmentId?: string) => void;
-  restoreAssignment?: (assignmentId: string) => void;
-}) {
-  const groups = shownTerm ? taskView?.byTerm[shownTerm] : taskView?.record;
-  const byAssignment = new Map(data.assignments.map((item) => [item.id, item]));
-  const courseById = new Map(data.courses.map((course) => [course.id, course]));
-  const matchesWork = (assignment: Assignment) => {
-    return Boolean(search?.assignmentIds.includes(assignment.id));
-  };
+const emptyText = ({ searching, shownTerm }: LectureListState) => {
+  if (searching) return t('lectures.noMatchingAssignments')
+  return t(shownTerm ? 'lectures.noAssignmentsThisQuarter' : 'lectures.noAssignments')
+}
+
+interface LectureAssignmentsProps {
+  list: LectureListState
+  /** The assignment open beside the list. */
+  selected?: string
+  choose: (courseId: string, assignmentId?: string) => void
+}
+
+/** The quarter's assignments, or every quarter's. */
+export function LectureAssignments({ list, selected, choose }: LectureAssignmentsProps) {
+  const { assignments, courses } = useSharedRecords()
+  const { taskView, foundAssignments } = list
+  const byAssignment = new Map(assignments.map((item) => [item.id, item]))
+  const courseById = new Map(courses.map((course) => [course.id, course]))
+
   const workRow = (assignment: Assignment) => {
-    const course = courseById.get(assignment.courseId);
-    const due = taskView?.deadlines?.[assignment.id];
-    const state = taskView?.states?.[assignment.id];
-    const { submitted, tone } = assignmentRowStatus(state, due);
+    const course = courseById.get(assignment.courseId)
+    const due = taskView?.deadlines[assignment.id]
+    const state = taskView?.states[assignment.id]
+    const { finished, tone } = assignmentRowStatus(state, due)
+    const finishedText = t(state === 'done' ? 'common.done' : 'common.submitted')
     return (
-      <button
-        type="button"
+      <CourseRow
         key={assignment.id}
-        className={`lectureRow${tone}${entry?.assignmentId === assignment.id ? " selected" : ""}`}
-        aria-current={
-          entry?.assignmentId === assignment.id ? "true" : undefined
+        kind="assignment"
+        title={assignment.title}
+        meta={`${course?.title ?? 'LMS'} · ${submissionLabel(assignment, t, state)}`}
+        color={course?.color}
+        tone={tone}
+        selected={selected === assignment.id}
+        actions={assignmentMenu(assignment, state)}
+        trailing={
+          due && <DueChip due={due} finished={finished ? finishedText : undefined} />
         }
-        style={{ "--course": course?.color } as React.CSSProperties}
-        onClick={() => choose(assignment.courseId, assignment.id)}
-      >
-        <b>{assignment.title}</b>
-        <small>
-          {course?.title ?? "LMS"} · {submissionLabel(assignment, t, state)}
-        </small>
-        {due && (
-          <DueChip
-            due={due}
-            submitted={submitted}
-            locale={data.settings.locale}
-          />
-        )}
-      </button>
-    );
-  };
+        onOpen={() => choose(assignment.courseId, assignment.id)}
+      />
+    )
+  }
   const hiddenRow = (assignment: Assignment) => {
-    const course = courseById.get(assignment.courseId);
+    const course = courseById.get(assignment.courseId)
     return (
-      <div
+      <CourseRow
         key={assignment.id}
-        className="lectureRow hidden"
-        style={{ "--course": course?.color } as React.CSSProperties}
-      >
-        <b>{assignment.title}</b>
-        <small>{course?.title ?? "LMS"}</small>
-        <button
-          type="button"
-          className="textButton"
-          onClick={() => restoreAssignment?.(assignment.id)}
-        >
-          {t("common.restore")}
-        </button>
-      </div>
-    );
-  };
+        kind="hidden"
+        title={assignment.title}
+        meta={course?.title ?? 'LMS'}
+        color={course?.color}
+        trailing={
+          <Button
+            variant="subtle"
+            onClick={() => markAssignment(assignment, 'hidden', false)}
+          >
+            {t('common.restore')}
+          </Button>
+        }
+      />
+    )
+  }
   return (
     <AssignmentGroupList
-      key={shownTerm}
-      groups={groups}
+      key={list.shownTerm}
+      groups={list.assignmentGroups}
       assignments={byAssignment}
       row={workRow}
-      hiddenRow={restoreAssignment ? hiddenRow : undefined}
-      matches={needle ? matchesWork : undefined}
-      pastLabel={t("lectures.pastDeadline")}
-      empty={t(
-        needle
-          ? "lectures.noMatchingAssignments"
-          : shownTerm
-            ? "lectures.noAssignmentsThisQuarter"
-            : "lectures.noAssignments",
-      )}
+      hiddenRow={hiddenRow}
+      matches={
+        list.searching
+          ? (assignment) => Boolean(foundAssignments?.includes(assignment.id))
+          : undefined
+      }
+      pastLabel={t('lectures.pastDeadline')}
+      empty={emptyText(list)}
     />
-  );
+  )
 }

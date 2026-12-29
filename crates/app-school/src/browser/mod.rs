@@ -24,6 +24,7 @@ use app_rules::school::site::SchoolSite;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct SchoolWebTarget {
     pub site: SchoolSite,
@@ -57,6 +58,7 @@ pub type SchoolWebEvents = std::sync::Arc<dyn Fn(SchoolWebEvent) + Send + Sync>;
 /// Why a web operation (signing a view in, on an App link or on Reload at
 /// the sign-in page) stopped.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "kebab-case")]
 pub enum SchoolWebProblem {
     /// The school could not be reached (offline, the network, maintenance,
@@ -73,6 +75,7 @@ pub enum SchoolWebProblem {
 
 /// What the panel over a stopped sign-in offers beside "Sign in manually".
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "kebab-case")]
 pub enum SchoolWebAction {
     /// The App's Reload.
@@ -83,6 +86,7 @@ pub enum SchoolWebAction {
 
 /// The sign-in state of the visit in front of a site.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum SchoolWebAccess {
     /// Core is signing the view in: the view is covered by its panel, and
@@ -97,6 +101,7 @@ pub enum SchoolWebAccess {
         /// The locale key of the panel's title.
         title: String,
         /// Nobody signs the account in before then.
+        #[cfg_attr(feature = "ts", ts(type = "string | null"))]
         time: Option<chrono::DateTime<chrono::Utc>>,
         action: Option<SchoolWebAction>,
     },
@@ -106,14 +111,17 @@ pub enum SchoolWebAccess {
 /// open over the view, the view's own otherwise. Every surface that shows the
 /// view renders this, and only this, for its address and controls.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct SchoolWebPage {
     pub site: SchoolSite,
     /// Grows with every change; a surface keeps the newest it has seen.
+    #[cfg_attr(feature = "ts", ts(type = "number"))]
     pub revision: u64,
     /// `None` until the view has a page.
     pub url: Option<String>,
     /// Popups open over the view.
+    #[cfg_attr(feature = "ts", ts(type = "number"))]
     pub popups: usize,
     /// Whether the app's Back does something: step back, or close a popup
     /// at the start of its history. When it does not, Core sends nothing.
@@ -146,6 +154,7 @@ pub struct SchoolWebPage {
 /// How a surface brings a site's view on screen. Every open records the
 /// surface as the site's presenter.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum SchoolWebEntry {
     /// As the person left it, popups included; the restored or start page

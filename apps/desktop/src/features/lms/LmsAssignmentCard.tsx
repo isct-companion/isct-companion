@@ -1,173 +1,143 @@
-import { DueChip } from "../../components/DueChip";
-import { Tag } from "../../components/ui";
-import { formatJst } from "../../lib/civil-date";
-import { type OpenedContent } from "./reading-state";
-import { RichContent, type LinkedFolders } from "./RichContent";
-import type { Assignment } from "../../lib/model";
-import { t } from "../../i18n";
-import { AssignmentWorkspaceFooter } from "./AssignmentWorkspaceCard";
-import { LmsIcon } from "./LmsIcon";
-import { type AssignmentDetail } from "../../platform/core-query";
+import { Badge, Box, Button, Group, Text, Title, UnstyledButton } from '@mantine/core'
+import clsx from 'clsx'
+import type { BadgeColor } from '@app/components/ui'
+import { DueChip } from '@app/features/assignments/DueChip'
+import { markAssignment } from '@app/features/assignments/marks'
+import type { AssignmentState } from '@app/generated/persistence'
+import { t, type MessageKey } from '@app/i18n'
+import { assignmentRowStatus } from '@app/lib/academic'
+import { formatJst } from '@app/lib/civil-date'
+import type { Assignment } from '@app/lib/model'
+import { useSettings } from '@app/stores/settings'
+import { AssignmentWorkspaceFooter } from './AssignmentWorkspaceCard'
+import { useCoursePage } from './course-page'
+import { CourseText } from './CourseText'
+import { LmsIcon } from './LmsIcon'
+import styles from './lms.module.scss'
+
+interface StateLook {
+  /** Its class on the card. */
+  look: 'open' | 'missed' | 'done' | 'graded'
+  color: BadgeColor
+  label: MessageKey
+}
+
+const STATES: Record<AssignmentState, StateLook> = {
+  open: { look: 'open', color: 'muted', label: 'common.noDeadline' },
+  overdue: { look: 'missed', color: 'danger', label: 'lms.notSubmitted' },
+  closed: { look: 'missed', color: 'danger', label: 'lms.notSubmitted' },
+  done: { look: 'done', color: 'ok', label: 'common.done' },
+  submitted: { look: 'done', color: 'ok', label: 'common.submitted' },
+  graded: { look: 'graded', color: 'ok', label: 'common.graded' },
+}
+
+interface LmsAssignmentCardProps {
+  assignment: Assignment
+  /** Whether the teacher's text shows. */
+  showBody: boolean
+  /** Shows or hides that text; left out while a search shows it. */
+  toggleBody?: () => void
+}
 
 /** Assignment card: state and deadline first, the teacher's text on request. */
 export function LmsAssignmentCard({
   assignment: a,
-  detail,
-  assignmentState,
-  availability,
-  deadline,
-  original,
   showBody,
-  query,
-  toggleDetails,
-  locale,
-  open,
-  openLink,
-  linkedFolders,
-  workspaces,
-}: {
-  assignment: Assignment;
-  detail?: AssignmentDetail;
-  assignmentState?: AssignmentDetail["state"];
-  availability?: AssignmentDetail["handInAvailability"];
-  deadline?: AssignmentDetail["deadline"];
-  original: boolean;
-  showBody: boolean;
-  query: string;
-  toggleDetails: () => void;
-  locale: string;
-  open: (content: OpenedContent) => void;
-  openLink: (url: string, title: string, anchor?: Element) => void;
-  linkedFolders: LinkedFolders;
-  workspaces: boolean;
-}) {
-  const done = assignmentState === "submitted" || assignmentState === "graded";
-  const due = deadline ? new Date(deadline.at) : undefined;
-  const state =
-    assignmentState &&
-    {
-      open: "open",
-      overdue: "missed",
-      closed: "missed",
-      submitted: "done",
-      graded: "graded",
-    }[assignmentState];
-  const body =
-    (original
-      ? (detail?.originalBodyHtml ?? detail?.bodyHtml)
-      : detail?.bodyHtml) ?? "";
-  const hasBody = Boolean(body || a.details?.trim());
+  toggleBody,
+}: LmsAssignmentCardProps) {
+  const { locale } = useSettings()
+  const { view, reader, original } = useCoursePage()
+  const { taskView } = view
+  const detail = view.details.get(a.id)
+  const state = taskView?.states?.[a.id] ?? detail?.state
+  const availability = taskView?.handInAvailability?.[a.id] ?? detail?.handInAvailability
+  const deadline = detail?.deadline ?? taskView?.deadlines?.[a.id]
+  const { finished, doneOffered } = assignmentRowStatus(state)
+  const marked = state === 'done'
+  const shown = state && STATES[state]
+  const body = (original ? detail?.originalBodyHtml : null) ?? detail?.bodyHtml ?? ''
+  const hasBody = Boolean(body || a.details?.trim())
   const submit = (preparedUrl?: string) =>
-    open({
+    reader.open({
       id: `official:${a.id}`,
       title: a.title,
-      kind: "official",
-      url: preparedUrl ?? a.sourceUrl!,
-    });
+      kind: 'official',
+      url: preparedUrl ?? a.sourceUrl,
+    })
   return (
     <article
-      className={`lmsAssignmentCard ${state ?? ""}`}
+      className={clsx(styles.lmsAssignmentCard, shown && styles[shown.look])}
       data-assignment={a.id}
     >
-      <header>
-        <div className="lmsAssignmentTitle">
-          <h4>
-            {hasBody && !query.trim() ? (
-              <button
-                type="button"
+      {/* The chip goes below the title before it squeezes it to a sliver. */}
+      <Group component="header" gap="space2" justify="space-between" align="flex-start">
+        <Box flex="1 1 220px" miw={0}>
+          <Title order={4} size="h3">
+            {hasBody && toggleBody ? (
+              <UnstyledButton
+                className={styles.lmsAssignmentToggle}
                 aria-expanded={showBody}
-                onClick={toggleDetails}
+                onClick={toggleBody}
               >
                 {a.title}
                 <LmsIcon
                   name="chevron"
                   size={12}
-                  className="lmsAssignmentChevron"
+                  className={styles.lmsAssignmentChevron}
                 />
-              </button>
+              </UnstyledButton>
             ) : (
               a.title
             )}
-          </h4>
-          {due && (
-            <time dateTime={deadline?.at}>
-              {t("lms.due")}{" "}
-              {formatJst(due, locale, {
+          </Title>
+          {deadline && (
+            <Text
+              component="time"
+              display="block"
+              size="sm"
+              c="muted"
+              dateTime={deadline.at}
+            >
+              {t('lms.due')}{' '}
+              {formatJst(deadline.at, locale, {
                 date: true,
-                weekday: "short",
+                weekday: 'short',
                 time: true,
               })}
-            </time>
+            </Text>
           )}
-        </div>
-        {deadline && !done ? (
-          <DueChip due={deadline} locale={locale} />
+        </Box>
+        {deadline && !finished ? (
+          <DueChip due={deadline} />
         ) : (
-          state && (
-            <Tag
-              tone={
-                state === "graded" || state === "done"
-                  ? "ok"
-                  : state === "missed"
-                    ? "danger"
-                    : "neutral"
-              }
-              className={`lmsAssignmentState ${state}`}
-            >
-              {t(
-                state === "graded"
-                  ? "common.graded"
-                  : state === "done"
-                    ? "common.submitted"
-                    : state === "missed"
-                      ? "lms.notSubmitted"
-                      : "common.noDeadline",
-              )}
-              {state === "graded" && a.grade && (
-                <span className="lmsAssignmentGrade">{a.grade}</span>
-              )}
-            </Tag>
+          shown && (
+            <Badge color={shown.color}>
+              {t(shown.label)}
+              {state === 'graded' && a.grade && ` ${a.grade}`}
+            </Badge>
           )
         )}
-      </header>
+      </Group>
       {showBody && hasBody && (
-        <div className="lmsAssignmentBody">
-          {body ? (
-            <RichContent
-              html={body}
-              courseId={a.courseId}
-              openLink={openLink}
-              folders={linkedFolders}
-            />
-          ) : (
-            <p>{a.details}</p>
-          )}
+        <div className={styles.lmsAssignmentBody}>
+          {body ? <CourseText html={body} /> : <p>{a.details}</p>}
         </div>
       )}
-      {workspaces ? (
-        <AssignmentWorkspaceFooter
-          assignment={a}
-          state={assignmentState}
-          availability={availability}
-          dueAt={deadline?.at}
-          submit={
-            a.sourceUrl && availability !== "unavailable" ? submit : undefined
-          }
-        />
-      ) : (
-        <footer>
-          {a.sourceUrl && availability !== "unavailable" && (
-            <button
-              type="button"
-              className={done ? "lmsTextLink" : "lmsSubmit"}
-              onClick={() => submit()}
-            >
-              {t(done ? "lms.viewInLMS" : "common.submitInLMS")}{" "}
-              <LmsIcon name="external" size={13} />
-            </button>
-          )}
-        </footer>
-      )}
+      <AssignmentWorkspaceFooter
+        assignment={a}
+        state={state}
+        availability={availability}
+        dueAt={deadline?.at}
+        mark={
+          // Work handed in on paper never shows as submitted on the LMS.
+          doneOffered && (
+            <Button variant="subtle" onClick={() => markAssignment(a, 'done', !marked)}>
+              {t(marked ? 'common.markNotDone' : 'common.markDone')}
+            </Button>
+          )
+        }
+        submit={a.sourceUrl && availability !== 'unavailable' ? submit : undefined}
+      />
     </article>
-  );
+  )
 }

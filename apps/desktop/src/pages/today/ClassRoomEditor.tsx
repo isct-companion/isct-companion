@@ -1,162 +1,122 @@
-import { useState } from "react";
-import {
-  Button,
-  Group,
-  Modal,
-  SegmentedControl,
-  Stack,
-  TextInput,
-} from "../../components/ui";
-import { dayShort, type Block } from "../../components/timetable/timetable";
-import { useSubmissionGuard } from "../../components/use-submission-guard";
-import type {
-  ClassRoom,
-  RoomScope,
-  RoomSlot,
-} from "../../generated/persistence";
-import { t } from "../../i18n";
-import { periodsLabel } from "../../lib/periods";
-import { useScheduleQuery } from "../../platform/core-query";
-import { workspaceActions } from "../../store/workspace";
+import { Anchor, Button, SegmentedControl, Stack, Text, TextInput } from '@mantine/core'
+import { useForm } from '@mantine/form'
+import { FormActions, Modal } from '@app/components/ui'
+import type { Block } from '@app/features/timetable/block'
+import { dayShort } from '@app/features/timetable/timetable'
+import { useFormGuard } from '@app/hooks/use-submission-guard'
+import type { RoomScope, RoomSlot } from '@app/generated/persistence'
+import { t } from '@app/i18n'
+import { periodsLabel } from '@app/lib/periods'
+import { useScheduleQuery } from '@app/api/core-query'
+import { sessionActions } from '@app/stores/session-actions'
 
 /** `每周五 第 7–8 节`, or its own times for a class without periods. */
 const slotLabel = (slot: RoomSlot) =>
-  t("timetable.everyWeekAt", {
+  t('timetable.everyWeekAt', {
     day: t(dayShort[slot.day - 1]),
     time: periodsLabel(slot.periods) ?? `${slot.startTime}–${slot.endTime}`,
-  });
+  })
 
-const scopeLabel = (scope: RoomScope, slot: RoomSlot | null) =>
-  scope === "course"
-    ? t("timetable.everyClass")
-    : scope === "slot" && slot
-      ? slotLabel(slot)
-      : t("timetable.thisLessonOnly");
+const scopeLabel = (scope: RoomScope, slot: RoomSlot | null) => {
+  if (scope === 'course') return t('timetable.everyClass')
+  return scope === 'slot' && slot ? slotLabel(slot) : t('timetable.thisLessonOnly')
+}
+
+interface ClassRoomEditorProps {
+  block: Block
+  close: () => void
+}
 
 /** The room of one class, for the classes Core's `ClassRoom` offers. An empty
  * room follows the school, or the weekly room. */
-export function ClassRoomEditor({
-  block,
-  close,
-}: {
-  block: Block;
-  close: () => void;
-}) {
-  const { busy, error, run } = useSubmissionGuard();
-  const form = useScheduleQuery<ClassRoom>({
-    kind: "classRoom",
-    key: block.key,
-  }).value;
-  // What the person changed; the rest stays as the form opened.
-  const [edit, setEdit] = useState<{ room?: string; scope?: RoomScope }>({});
-  const room = edit.room ?? form?.room ?? "";
-  const scope = edit.scope ?? form?.scope ?? "once";
+export function ClassRoomEditor({ block, close }: ClassRoomEditorProps) {
+  const answer = useScheduleQuery({ kind: 'classRoom', key: block.key }).value
+  // What the person changed; the rest follows Core's answer.
+  const form = useForm<{ room?: string; scope?: RoomScope }>({
+    initialValues: { room: undefined, scope: undefined },
+  })
+  const run = useFormGuard(form)
+  const busy = form.submitting
+  const room = form.values.room ?? answer?.room ?? ''
+  const scope = form.values.scope ?? answer?.scope ?? 'once'
   const save = (room: string, scope: RoomScope) =>
-    void run(async () => {
-      await workspaceActions.mutate({
-        kind: "setClassRoom",
-        key: block.key,
-        room,
-        scope,
-      });
-      close();
-    });
-  const school = form?.schoolRoom;
+    run(async () => {
+      await sessionActions.setRoom(block.key, room, scope)
+      close()
+    })
+  const school = answer?.schoolRoom
   return (
     <Modal
       opened
-      onClose={() => !busy && close()}
-      closeOnClickOutside={!busy}
-      closeOnEscape={!busy}
-      title={`${t("timetable.changeRoom")} · ${block.title}`}
+      busy={busy}
+      onClose={close}
+      title={`${t('timetable.changeRoom')} · ${block.title}`}
       size="sm"
     >
-      {form && (
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            save(room, scope);
-          }}
-        >
-          <Stack aria-busy={busy}>
-            {form.conflict && (
-              <p role="status">
-                {t("courses.roomChangedBySchool", {
-                  room: form.conflict.room,
-                  school: form.conflict.schoolRoom,
-                })}
-              </p>
-            )}
-            {!form.conflict && (
+      {answer && (
+        <form aria-busy={busy} onSubmit={form.onSubmit(() => save(room, scope))}>
+          <Stack>
+            {answer.conflict ? (
+              <>
+                <Text role="status">
+                  {t('courses.roomChangedBySchool', {
+                    room: answer.conflict.room,
+                    school: answer.conflict.schoolRoom,
+                  })}
+                </Text>
+                <FormActions
+                  error={form.errors.root}
+                  busy={busy}
+                  cancel={
+                    <Button
+                      variant="light"
+                      disabled={busy}
+                      onClick={() => void save(answer.room, 'slot')}
+                    >
+                      {t('exam.keepMine')}
+                    </Button>
+                  }
+                  submit={t('exam.usePublished')}
+                  submitProps={{ type: 'button', onClick: () => void save('', 'slot') }}
+                />
+              </>
+            ) : (
               <>
                 <TextInput
-                  autoFocus
-                  label={t("common.room")}
+                  data-autofocus
+                  label={t('common.room')}
+                  {...form.getInputProps('room')}
                   value={room}
                   description={
                     school && (
                       // The school's room goes into the field.
-                      <button
+                      <Anchor
+                        component="button"
                         type="button"
-                        className="textButton"
-                        onClick={() => setEdit({ ...edit, room: school })}
+                        onClick={() => form.setFieldValue('room', school)}
                       >
-                        {t("exam.sourceValue", { value: school })}
-                      </button>
+                        {t('exam.sourceValue', { value: school })}
+                      </Anchor>
                     )
                   }
-                  onChange={(event) =>
-                    setEdit({ ...edit, room: event.currentTarget.value })
-                  }
                 />
-                {form.scopes.length > 1 && (
+                {answer.scopes.length > 1 && (
                   <SegmentedControl
-                    aria-label={t("timetable.changeRoom")}
+                    aria-label={t('timetable.changeRoom')}
+                    {...form.getInputProps('scope')}
                     value={scope}
-                    onChange={(value) =>
-                      setEdit({ ...edit, scope: value as RoomScope })
-                    }
-                    data={form.scopes.map((value) => ({
+                    data={answer.scopes.map((value) => ({
                       value,
-                      label: scopeLabel(value, form.slot),
+                      label: scopeLabel(value, answer.slot),
                     }))}
                   />
                 )}
+                <FormActions error={form.errors.root} busy={busy} onCancel={close} />
               </>
             )}
-            {error && (
-              <p className="formError" role="alert">
-                {error}
-              </p>
-            )}
-            <Group justify="flex-end">
-              {form.conflict ? (
-                <>
-                  <Button
-                    variant="default"
-                    disabled={busy}
-                    onClick={() => save(form.room, "slot")}
-                  >
-                    {t("exam.keepMine")}
-                  </Button>
-                  <Button disabled={busy} onClick={() => save("", "slot")}>
-                    {t("exam.usePublished")}
-                  </Button>
-                </>
-              ) : (
-                <>
-                  <Button variant="default" disabled={busy} onClick={close}>
-                    {t("common.cancel")}
-                  </Button>
-                  <Button type="submit" disabled={busy}>
-                    {t("common.save")}
-                  </Button>
-                </>
-              )}
-            </Group>
           </Stack>
         </form>
       )}
     </Modal>
-  );
+  )
 }

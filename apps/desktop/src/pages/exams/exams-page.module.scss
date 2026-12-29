@@ -1,0 +1,44 @@
+/* A course chosen from the list: only its pane moves. */
+.courseDetails.entering {
+  animation: global(paneEnter) var(--motion-duration-slow) var(--motion-easing-emphasized);
+}
+/* The list's courses, one card each. */
+.courseCard {
+  margin-block-end: var(--space-3);
+  /* The row in it takes the fill of a hover and of the chosen one. */
+  background: none;
+  &:has([data-selected]) {
+    border-color: var(--accent);
+  }
+}
+/* A course's sittings, each a row with a file icon and a button per
+   document. */
+.sets {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-surface);
+}
+.set {
+  padding: var(--space-4) var(--space-6);
+  + .set {
+    border-block-start: 1px solid var(--line);
+  }
+}
+/* A picked file, drawn as the pills of the fields under it: Mantine's own
+   takes no buttons but its remove button, and a page also moves. */
+.uploadFile {
+  max-width: 100%;
+  padding-inline: var(--space-4) var(--space-1);
+  border-radius: var(--radius-chip);
+  background: var(--surface-3);
+  font-size: calc(var(--type-note-size) * var(--text));
+  font-variant-numeric: tabular-nums;
+}
+/* What a request asks for, in the person's own words and lines. */
+.requestText {
+  padding: var(--space-6) var(--space-7);
+  border-radius: var(--radius-control);
+  background: var(--surface-2);
+  line-height: 1.7;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

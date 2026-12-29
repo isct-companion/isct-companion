@@ -46,6 +46,8 @@ const TABLES: &[(&str, &[WorkspaceChange], Owner)] = &[
     ("room_changes", &[Courses], Owner::Cache),
     // Read models name courses', exams' and offerings' rooms with it.
     ("room_table", &[Courses, Exams, Finder], Owner::Cache),
+    // Read by the page that asked for the file, which waits for it.
+    ("syllabus_files", &[], Owner::Cache),
     ("academic_calendar", &[Calendar], Owner::Cache),
     ("important_dates", &[Calendar], Owner::Cache),
     ("class_schedules", &[Calendar], Owner::Cache),

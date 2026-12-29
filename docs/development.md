@@ -4,7 +4,7 @@ IsctCompanion is a local-first desktop workspace for Science Tokyo schedules,
 courses, LMS content and school portals. React renders the interface; the
 shared Rust Core owns SQLite, domain rules and mutations, school sessions,
 credentials, imports, files, scheduling and cloud synchronization. Tauri supplies
-native platform adapters and the desktop MCP transport. The browser build is a read-only preview.
+native platform adapters and the desktop MCP transport.
 
 ## Development
 
@@ -14,7 +14,7 @@ Tauri.
 ```sh
 corepack enable
 yarn install --immutable
-TAURI_ENV_TARGET_TRIPLE=aarch64-apple-darwin yarn dev  # browser preview on port 4173
+TAURI_ENV_TARGET_TRIPLE=aarch64-apple-darwin yarn dev  # the frontend's dev server alone (port 4173); a browser only shows a pointer to the app
 yarn desktop:dev     # native app with the Rust backend
 ```
 
@@ -24,6 +24,7 @@ Production checks and builds:
 node crates/app-core/tests/fixtures/fetch-isct-data.mjs  # verify pinned test inputs
 yarn test                              # unit + e2e suites
 yarn test:types                        # typecheck the tests
+yarn lint                              # ESLint (hooks, folder layers) and Stylelint (tokens, module styles)
 yarn backend:test                      # Rust workspace tests
 TAURI_ENV_TARGET_TRIPLE=aarch64-apple-darwin yarn build  # frontend alone, for one target
 yarn backend:check
@@ -180,6 +181,11 @@ folder into the development one by hand if you need its courses, deleting
 `course-files-root.json` from the copy. Turn on Google Drive only with a test
 Google account: the development app uses the same Drive app folder.
 
+Development and debug builds carry the package version marked `dev` (for
+example `1.4.3-dev`), the same from one build to the next. Core's build script
+reruns when the version changes, so a fixed version lets a rebuild that only
+touches the frontend or the Tauri shell reuse the compiled Core crates.
+
 On macOS both `yarn desktop:dev` and the standalone development bundle from
 `yarn desktop:build --debug --bundles app` sign with the same Apple Development
 identity (a Personal Team works), which keeps their Keychain access stable
@@ -196,9 +202,7 @@ Settings → Accounts, or use `yarn desktop:build --debug --no-bundle` to compil
 without creating an app bundle.
 
 Use the same target, debug flag and signing environment when packaging an
-existing binary with `yarn tauri bundle`. For a debug build, also reuse the
-`ISCT_DEV_VERSION` printed by the first build so the bundle version matches
-the version compiled into the app. For a debug build with the release
+existing binary with `yarn tauri bundle`. For a debug build with the release
 identity, see [macOS signing](desktop-release.md#apple-developer-signing-and-notarization).
 
 A debug binary started any other way (such as `cargo run`) would use the
@@ -210,11 +214,16 @@ release app's data and credentials, so it refuses to start.
 apps/desktop/
   src/                     React application and disposable view caches
     app/                   application composition, routes and lifecycle
-    pages/                 desktop screens
-    features/              feature UI and document viewers
-    platform/              Tauri client, query hooks and platform presentation
-    lib/                   desktop presentation helpers and preview fixtures
-    generated/             contracts generated from Rust
+    pages/                 one folder per screen
+    features/              one folder per subject (courses, exams, lms, reader),
+                           the UI and view logic several screens share
+    components/            UI that knows no subject; ui/ is the theme and controls
+    hooks/                 shared React hooks
+    stores/                shell state that several places read
+    platform/              what the OS or window does: menus, camera, save dialog
+    api/                   the bridge to Core, its queries and their cache
+    lib/                   pure functions
+    generated/             contracts generated from Rust and the design tokens
   src-tauri/               Tauri host, native ports, commands and HTTP MCP
   tests/                   every frontend test: harness, unit, e2e and live
   public/                  desktop web assets
@@ -236,6 +245,13 @@ config/                    cross-platform build configuration (OAuth clients)
 scripts/                   desktop, bindings, checks, data and shared build tools
 docs/                      runbooks, user pages, legal texts, LMS API and verification evidence
 ```
+
+The folders of `apps/desktop/src` are layers, listed from the top down. A file
+imports from its own layer and the ones under it, never from one above;
+`yarn lint` checks this. Files of one folder import each other as `./name`;
+anything else goes through `@app/…` (`apps/desktop/src`) or `@repo/…` (the
+repository root), never `../`. Component files are named after the component
+(`TitleRow.tsx`), everything else in kebab-case, hooks as `use-<name>.ts`.
 
 The SwiftUI and Compose applications live in `apps/ios/` and `apps/android/`.
 Swift/Kotlin SDK packages live under `bindings/`, backed by the shared Rust

@@ -25,12 +25,13 @@ const ENTRIES: &[(Place, Names, Names)] = &[
     (Is("query"), &["schedule_query"], &["schedule_query"]),
     (Is("commit"), &["commit"], &["commit"]),
     (Is("courses.search"), &["finder_query"], &["finder_query"]),
+    // The phones open the school's page until their course page shows this.
+    (Is("courses.syllabus"), &["course_syllabus"], &[]),
     (Is("backup.export"), &["export_backup"], &["export_backup"]),
     (Is("sync.status"), &["sync_snapshot"], &["sync_snapshot"]),
     (Is("reset-preview"), &["reset_preview"], &["reset_preview"]),
 
     (Planned("backup.import"), &["import_backup"], &["import_backup"]),
-    (Planned("backup.run-scheduled"), &["run_scheduled_task"], &[]),
     (Planned("reset"), &["reset"], &["reset"]),
     (Planned("sync.refresh"), &["sync_hint"], &["sync_hint"]),
     (Is("accounts.status"), &["school_credential_status", "school_session_snapshot"], &["credential_status", "school_session"]),

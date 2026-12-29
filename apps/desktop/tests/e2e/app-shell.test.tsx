@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { act, useState } from "react";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { act, useState } from 'react'
+import { afterEach, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest'
 import {
   advance,
   buttonByText,
@@ -28,6 +28,7 @@ import {
   SCHEDULE_READS,
   applySettings,
   required,
+  segmentByText,
   shellQueries,
   mountHook,
   syncSnapshot,
@@ -35,12 +36,12 @@ import {
   find,
   deferred,
   press,
-} from "@tests/harness";
-import { paths } from "@app/app/routes";
-import { notify } from "@app/components/notifications/notify";
-import i18n from "@app/i18n";
-import type { Workspace } from "@app/lib/model";
-import type { FinderAction, FinderPage } from "@app/generated/persistence";
+} from '@tests/harness'
+import { paths } from '@app/lib/paths'
+import { notify } from '@app/stores/notifications'
+import i18n from '@app/i18n'
+import type { Workspace } from '@app/lib/model'
+import type { FinderAction, FinderPage } from '@app/generated/persistence'
 
 /**
  * The whole shell over a scripted Core: hash routing, page retention, keyboard
@@ -55,50 +56,46 @@ import type { FinderAction, FinderPage } from "@app/generated/persistence";
  * and the hook consumers.
  */
 
-const placed = offering("202602421", "CSC.T252", "Placed");
-const clashing = offering("202600009", "CSC.T999", "Clashing");
-const placedCourse = courseFor(placed);
-const clashingCourse = courseFor(clashing);
+const placed = offering('202602421', 'CSC.T252', 'Placed')
+const clashing = offering('202600009', 'CSC.T999', 'Clashing')
+const placedCourse = courseFor(placed)
+const clashingCourse = courseFor(clashing)
 
 /**
- * The store and query modules capture the Tauri bridge the first time they
- * load, so a scripted host must already be installed when this suite imports
- * them. A static import would run before any test and bind the browser-preview
- * service, which is exactly what `mountApp`'s ordering rule protects against.
+ * Imported once a scripted host is installed, so nothing they do on loading
+ * meets a window without one.
  */
-let coreQuery: typeof import("@app/platform/core-query");
-let finderOwner: typeof import("@app/pages/courses/useFinder");
-let storeModule: typeof import("@app/store/workspace");
+let coreQuery: typeof import('@app/api/core-query')
+let finderOwner: typeof import('@app/pages/courses/use-finder')
+let storeModule: typeof import('@app/stores/workspace')
 
 beforeAll(async () => {
-  installFakeCore({ workspace: workspaceFixture() });
-  coreQuery = await import("@app/platform/core-query");
-  finderOwner = await import("@app/pages/courses/useFinder");
-  storeModule = await import("@app/store/workspace");
+  installFakeCore({ workspace: workspaceFixture() })
+  coreQuery = await import('@app/api/core-query')
+  finderOwner = await import('@app/pages/courses/use-finder')
+  storeModule = await import('@app/stores/workspace')
   // Warm the shell's module graph too, so the first mounted test does not pay
   // the whole transform cost inside its own timeout.
   await Promise.all([
-    import("@app/app/App"),
-    import("@app/app/routes"),
-    import("react-router"),
-  ]);
-});
+    import('@app/app/App'),
+    import('@app/app/routes'),
+    import('react-router'),
+  ])
+})
 
-let app: MountedApp | undefined;
-let probe: Mounted | undefined;
-let consoleWatch: ReturnType<typeof watchConsoleErrors> | undefined;
+let app: MountedApp | undefined
+let probe: Mounted | undefined
+let consoleWatch: ReturnType<typeof watchConsoleErrors> | undefined
 
 afterEach(async () => {
-  await probe?.unmount();
-  probe = undefined;
-  await app?.unmount();
-  app = undefined;
-  consoleWatch?.restore();
-  consoleWatch = undefined;
-  await i18n.changeLanguage("en");
-  delete (window as unknown as Record<string, unknown>)
-    .__ISCT_COMPANION_NATIVE_TARGET__;
-});
+  await probe?.unmount()
+  probe = undefined
+  await app?.unmount()
+  app = undefined
+  consoleWatch?.restore()
+  consoleWatch = undefined
+  await i18n.changeLanguage('en')
+})
 
 /* ------------------------------------------------------------------ *
  * A navigable shell over the scripted host.
@@ -108,9 +105,8 @@ const CAPABILITIES = {
   schoolImport: true,
   schoolWeb: true,
   notifications: false,
-  backgroundSchedule: false,
   cloudSync: false,
-};
+}
 
 /** The finder page Core returns when nothing is stored, placed or searched. */
 const emptyFinder = (request: Record<string, unknown>): FinderPage => ({
@@ -121,7 +117,7 @@ const emptyFinder = (request: Record<string, unknown>): FinderPage => ({
   factors: [],
   duplicates: 0,
   keys: (request.keys as string[] | undefined) ?? [],
-  live: String(request.input ?? ""),
+  live: String(request.input ?? ''),
   suggestions: [],
   total: 0,
   offset: 0,
@@ -137,149 +133,147 @@ const emptyFinder = (request: Record<string, unknown>): FinderPage => ({
   otherQuarterCodes: [],
   ineligibleCodes: [],
   catalogVersion: 0,
-  contentRevision: "",
+  contentRevision: '',
   reads: FINDER_READS,
   seq: 0,
-});
+})
 
 function shellOptions(
-  options: Partial<FakeCoreOptions> & { workspace: Workspace },
+  options: Partial<FakeCoreOptions> & { workspace: Workspace }
 ): FakeCoreOptions {
   return {
     capabilities: CAPABILITIES,
     queries: { ...shellQueries, taskView: emptyTaskView() },
 
     ...options,
-  };
+  }
 }
 
 /* ------------------------------------------------------------------ *
  * Shell navigation.
  * ------------------------------------------------------------------ */
 
-describe("shell navigation", () => {
-  it("keeps valid deep links and replaces unknown, unsupported and deleted-course routes", async () => {
-    consoleWatch = watchConsoleErrors();
+describe('shell navigation', () => {
+  it('keeps valid deep links and replaces unknown, unsupported and deleted-course routes', async () => {
+    consoleWatch = watchConsoleErrors()
     const workspace = workspaceFixture({
       courses: [placedCourse],
       planItems: [planItemFor(placedCourse)],
-    });
-    const options = shellOptions({ workspace });
-    app = await mountApp(options, { route: paths.timetable() });
-    const { core, router } = app;
+    })
+    const options = shellOptions({ workspace })
+    app = await mountApp(options, { route: paths.timetable() })
+    const { core, router } = app
     await until(() =>
-      expect(app!.host.querySelector(".timetableMain")).not.toBeNull(),
-    );
-    expect(window.location.hash).toBe(`#${paths.timetable()}`);
+      expect(app!.host.querySelector('main[data-page="timetable"]')).not.toBeNull()
+    )
+    expect(window.location.hash).toBe(`#${paths.timetable()}`)
 
     const visit = async (route: string, lands: string) => {
-      await app!.go(route);
-      await advance(20);
-      await until(() => expect(window.location.hash).toBe(`#${lands}`));
+      await app!.go(route)
+      await advance(20)
+      await until(() => expect(window.location.hash).toBe(`#${lands}`))
       // A replaced route leaves no entry for Back to return to.
-      expect(router.state.historyAction, route).toBe(
-        lands === route ? "PUSH" : "REPLACE",
-      );
-    };
+      expect(router.state.historyAction, route).toBe(lands === route ? 'PUSH' : 'REPLACE')
+    }
     // Course files are a desktop page, so this build keeps it.
-    await visit(paths.settings("files"), paths.settings("files"));
-    await visit(
-      paths.lectures(placedCourse.id),
-      paths.lectures(placedCourse.id),
-    );
-    await visit("/settings/not-a-section", paths.settings("general"));
-    // A developer-tier page stays closed until Developer options are on.
-    await visit(paths.settings("diagnostics"), paths.settings("general"));
-    await visit("/decidedly-not-a-route", paths.home());
+    await visit(paths.settings('files'), paths.settings('files'))
+    await visit(paths.lectures(placedCourse.id), paths.lectures(placedCourse.id))
+    await visit('/settings/not-a-section', paths.settings('general'))
+    // Developer options were a page once; its old address opens Settings.
+    await visit('/settings/developer', paths.settings('general'))
+    await visit('/decidedly-not-a-route', paths.home())
 
     // A lecture naming a deleted course falls back to the lecture list.
     await act(async () => {
-      core.publish(workspaceFixture({ courses: [] }));
-      await storeModule.workspaceStore.reload();
-    });
-    await visit(paths.lectures(placedCourse.id), paths.lectures());
+      core.publish(workspaceFixture({ courses: [] }))
+      await storeModule.workspaceStore.reload()
+    })
+    await visit(paths.lectures(placedCourse.id), paths.lectures())
 
-    consoleWatch.expectClean();
-    consoleWatch.restore();
-    consoleWatch = undefined;
-  }, 20_000);
+    consoleWatch.expectClean()
+    consoleWatch.restore()
+    consoleWatch = undefined
+  }, 20_000)
 
-  it("replaces a desktop settings section a preview build lacks", async () => {
-    // The native bootstrap injects the build target; a preview build without
-    // desktop file settings must not leave the person on an unknown page.
-    (
-      window as unknown as Record<string, unknown>
-    ).__ISCT_COMPANION_NATIVE_TARGET__ = "browser-preview";
-    app = await mountApp(shellOptions({ workspace: workspaceFixture() }), {
-      route: paths.settings("files"),
-    });
-    await until(() =>
-      expect(window.location.hash).toBe(`#${paths.settings("general")}`),
-    );
-    expect(app.router.state.historyAction).toBe("REPLACE");
-  }, 20_000);
-
-  it("returns each page to where it was left when switching pages", async () => {
-    const workspace = workspaceFixture({ courses: [placedCourse] });
+  it('returns each page to where it was left when switching pages', async () => {
+    const workspace = workspaceFixture({ courses: [placedCourse] })
     app = await mountApp(shellOptions({ workspace }), {
       route: paths.lectures(placedCourse.id),
-    });
-    const { host } = app;
+    })
+    const { host } = app
     await until(() =>
-      expect(host.querySelector(".lecturesMain")).not.toBeNull(),
-    );
+      expect(host.querySelector('main[data-page="lectures"]')).not.toBeNull()
+    )
 
     const rail = (label: string) =>
-      [...host.querySelectorAll<HTMLButtonElement>(".rail button")].find(
-        (button) => button.textContent?.includes(label),
-      )!;
+      [...host.querySelectorAll<HTMLButtonElement>('.rail button')].find((button) =>
+        button.textContent?.includes(label)
+      )!
 
-    await click(rail("Settings"));
+    await click(rail('Settings'))
+    await until(() => expect(window.location.hash).toBe(`#${paths.settings('general')}`))
+    await app.go(paths.settings('appearance'))
+    await click(rail('Lectures'))
     await until(() =>
-      expect(window.location.hash).toBe(`#${paths.settings("general")}`),
-    );
-    await app.go(paths.settings("appearance"));
-    await click(rail("Lectures"));
+      expect(window.location.hash).toBe(`#${paths.lectures(placedCourse.id)}`)
+    )
+    await click(rail('Settings'))
     await until(() =>
-      expect(window.location.hash).toBe(`#${paths.lectures(placedCourse.id)}`),
-    );
-    await click(rail("Settings"));
-    await until(() =>
-      expect(window.location.hash).toBe(`#${paths.settings("appearance")}`),
-    );
-  }, 20_000);
+      expect(window.location.hash).toBe(`#${paths.settings('appearance')}`)
+    )
+  }, 20_000)
 
-  it("retains settings disclosure, scroll and controls while the page is hidden", async () => {
+  it("shows the controls in the chosen light or dark, or the system's", async () => {
+    const workspace = workspaceFixture()
+    workspace.settings.appearance = 'dark'
+    app = await mountApp(shellOptions({ workspace, apply: applySettings }), {
+      route: paths.settings('appearance'),
+    })
+    const scheme = () => document.documentElement.dataset.mantineColorScheme
+    await until(() => expect(scheme()).toBe('dark'))
+    const choose = async (value: string) =>
+      click(
+        await find<HTMLInputElement>(app!.host, `input[type="radio"][value="${value}"]`)
+      )
+    await choose('light')
+    await until(() => expect(scheme()).toBe('light'))
+    await choose('dark')
+    await until(() => expect(scheme()).toBe('dark'))
+    // The harness's system is light.
+    await choose('system')
+    await until(() => expect(scheme()).toBe('light'))
+  }, 20_000)
+
+  it('retains settings disclosure, scroll and controls while the page is hidden', async () => {
     app = await mountApp(
       shellOptions({
         workspace: workspaceFixture(),
       }),
-      { route: paths.settings("appearance") },
-    );
-    const { host } = app;
-    const disclosure = await find<HTMLDetailsElement>(
-      host,
-      ".settingsPane details",
-    );
-    disclosure.open = true;
-    const pane = await find<HTMLElement>(host, ".settingsPane");
-    pane.scrollTop = 164;
+      { route: paths.settings('appearance') }
+    )
+    const { host } = app
+    const more = () =>
+      host.querySelector<HTMLElement>('.settingsPane .moreOptions button')
+    await click(await required(more, 'the folded options'))
+    const disclosure = more()
+    const pane = await find<HTMLElement>(host, '.settingsPane')
+    pane.scrollTop = 164
     const textSize = await find<HTMLInputElement>(
       host,
-      'button[data-value="large"]',
-    );
+      'input[type="radio"][value="large"]'
+    )
 
-    await app.go(paths.home());
-    await app.go(paths.settings("appearance"));
+    await app.go(paths.home())
+    await app.go(paths.settings('appearance'))
 
-    expect(host.querySelector('button[data-value="large"]')).toBe(textSize);
-    expect(host.querySelector(".settingsPane details")).toBe(disclosure);
-    expect(disclosure.open).toBe(true);
-    expect(pane.scrollTop).toBe(164);
-  }, 20_000);
+    expect(host.querySelector('input[type="radio"][value="large"]')).toBe(textSize)
+    expect(more()).toBe(disclosure)
+    expect(disclosure?.getAttribute('aria-expanded')).toBe('true')
+    expect(pane.scrollTop).toBe(164)
+  }, 20_000)
 
-  it("retains lecture filter, scroll and chosen quarter while the page is hidden", async () => {
-    const workspace = workspaceFixture({ courses: [placedCourse] });
+  it('retains lecture filter, scroll and chosen quarter while the page is hidden', async () => {
+    const workspace = workspaceFixture({ courses: [placedCourse] })
     app = await mountApp(
       shellOptions({
         workspace,
@@ -287,41 +281,38 @@ describe("shell navigation", () => {
           ...shellQueries,
           lectureList: (_query: unknown, core: FakeCore) => ({
             ...lectureListFor(core.workspace),
-            allTerms: ["2026-3Q", "2026-2Q"],
+            allTerms: ['2026-3Q', '2026-2Q'],
           }),
         },
       }),
-      { route: paths.lectures(placedCourse.id) },
-    );
-    const { host } = app;
-    const filter = await find<HTMLInputElement>(
-      host,
-      'input[aria-label="Filter"]',
-    );
+      { route: paths.lectures(placedCourse.id) }
+    )
+    const { host } = app
+    const filter = await find<HTMLInputElement>(host, 'input[aria-label="Filter"]')
     const term = await find<HTMLInputElement>(
       host,
-      '.lectureTerm [role="combobox"]',
-    );
+      '[data-quarter-select] [role="combobox"]'
+    )
     // A quarter change clears the filter, so the filter is typed after it.
-    await typeInto(filter, "algebra");
-    await chooseOption(term, "2026-2Q");
-    expect(filter.value).toBe("");
-    await typeInto(filter, "graph");
-    const list = await find<HTMLElement>(host, ".lectureList");
-    list.scrollTop = 128;
+    await typeInto(filter, 'algebra')
+    await chooseOption(term, '2026-2Q')
+    expect(filter.value).toBe('')
+    await typeInto(filter, 'graph')
+    const list = await find<HTMLElement>(host, '.lectureList [data-scrollarea-viewport]')
+    list.scrollTop = 128
 
-    await app.go(paths.home());
-    await app.go(paths.lectures(placedCourse.id));
+    await app.go(paths.home())
+    await app.go(paths.lectures(placedCourse.id))
 
-    expect(host.querySelector('input[aria-label="Filter"]')).toBe(filter);
-    expect(filter.value).toBe("graph");
-    expect(host.querySelector(".lectureList")).toBe(list);
-    expect(list.scrollTop).toBe(128);
+    expect(host.querySelector('input[aria-label="Filter"]')).toBe(filter)
+    expect(filter.value).toBe('graph')
+    expect(host.querySelector('.lectureList [data-scrollarea-viewport]')).toBe(list)
+    expect(list.scrollTop).toBe(128)
     // The same picker node: the quarter chosen above was never reset.
-    expect(host.querySelector('.lectureTerm [role="combobox"]')).toBe(term);
-  }, 20_000);
+    expect(host.querySelector('[data-quarter-select] [role="combobox"]')).toBe(term)
+  }, 20_000)
 
-  it("hides an open menu with its page and brings it back still working", async () => {
+  it('hides an open menu with its page and brings it back still working', async () => {
     // Overlays used to portal to body, where Activity cannot hide them: an
     // open menu stayed over the next page and, with its effects disconnected,
     // could not close until its page returned.
@@ -332,147 +323,143 @@ describe("shell navigation", () => {
           planItems: [planItemFor(placedCourse)],
         }),
       }),
-      { route: paths.timetable() },
-    );
+      { route: paths.timetable() }
+    )
     const shortcut = (key: string) =>
       act(async () => {
         window.dispatchEvent(
-          new KeyboardEvent("keydown", {
+          new KeyboardEvent('keydown', {
             key,
             metaKey: true,
             cancelable: true,
-          }),
-        );
-      });
-    // Radix unmounts a closed dropdown, so only ancestors say
+          })
+        )
+      })
+    // Mantine unmounts a closed dropdown, so only ancestors say
     // whether the page took it away.
     const hiddenWithPage = (node: Element) => {
       for (let el = node.parentElement; el; el = el.parentElement)
-        if (el.style.display === "none") return true;
-      return false;
-    };
+        if (el.style.display === 'none') return true
+      return false
+    }
 
     await click(
       await required(() => {
-        const button = buttonByText(app!.host, i18n.t("common.exportICS"));
-        return button && !button.disabled ? button : undefined;
-      }, "the timetable export button"),
-    );
-    const menu = await find(document, '[role="menu"]');
-    expect(hiddenWithPage(menu)).toBe(false);
+        const page = app!.host.querySelector('[data-timetable-bar]')
+        return page?.querySelector<HTMLButtonElement>('[aria-label="More"]')
+      }, "the timetable's More button")
+    )
+    const menu = await find(document, '[role="menu"]')
+    expect(hiddenWithPage(menu)).toBe(false)
 
-    await shortcut("1");
-    await until(() => expect(window.location.hash).toBe(`#${paths.home()}`));
-    expect(menu.isConnected).toBe(true);
-    expect(hiddenWithPage(menu)).toBe(true);
+    await shortcut('1')
+    await until(() => expect(window.location.hash).toBe(`#${paths.home()}`))
+    expect(menu.isConnected).toBe(true)
+    expect(hiddenWithPage(menu)).toBe(true)
 
-    await shortcut("2");
-    await until(() =>
-      expect(window.location.hash).toBe(`#${paths.timetable()}`),
-    );
-    expect(hiddenWithPage(menu)).toBe(false);
+    await shortcut('2')
+    await until(() => expect(window.location.hash).toBe(`#${paths.timetable()}`))
+    expect(hiddenWithPage(menu)).toBe(false)
     // Its effects are back, so it closes like any open menu.
-    await press(menu, "Escape");
-    await until(() =>
-      expect(document.querySelector('[role="menu"]')).toBeNull(),
-    );
-  }, 20_000);
+    await press(menu, 'Escape')
+    await until(() => expect(document.querySelector('[role="menu"]')).toBeNull())
+  }, 20_000)
 
-  it("holds navigation away from a page that owns the native view until hiding it succeeds", async () => {
-    let hide: "ok" | "fail" | "hold" = "ok";
-    let releaseHide!: () => void;
+  it('holds navigation away from a page that owns the native view until hiding it succeeds', async () => {
+    let hide: 'ok' | 'fail' | 'hold' = 'ok'
+    let releaseHide!: () => void
     const held = new Promise<boolean>((resolve) => {
-      releaseHide = () => resolve(true);
-    });
+      releaseHide = () => resolve(true)
+    })
     app = await mountApp(
       shellOptions({
         workspace: workspaceFixture({ courses: [placedCourse] }),
         handle: (command) => {
-          if (command === "hide_school_web" && hide === "fail")
-            throw new Error("Native hide failed");
-          if (command === "hide_school_web" && hide === "hold") return held;
+          if (command === 'hide_school_web' && hide === 'fail')
+            throw new Error('Native hide failed')
+          if (command === 'hide_school_web' && hide === 'hold') return held
         },
       }),
-      { route: paths.home() },
-    );
-    const { core } = app;
-    const hides = () => core.commands("hide_school_web").length;
-    const opens = () => core.commands("open_school_site").length;
+      { route: paths.home() }
+    )
+    const { core } = app
+    const hides = () => core.commands('hide_school_web').length
+    const opens = () => core.commands('open_school_site').length
     const back = () =>
       act(async () => {
-        window.history.back();
-        await new Promise((resolve) => setTimeout(resolve, 40));
-      });
+        window.history.back()
+        await new Promise((resolve) => setTimeout(resolve, 40))
+      })
 
-    await app.go(paths.web());
-    await until(() => expect(opens()).toBeGreaterThan(0));
+    await app.go(paths.web())
+    await until(() => expect(opens()).toBeGreaterThan(0))
 
     // Back while hiding fails puts the Web page's URL back.
-    hide = "fail";
-    let tried = hides();
-    await back();
-    await until(() => expect(hides()).toBeGreaterThan(tried));
-    await advance(50);
-    expect(window.location.hash).toBe(`#${paths.web()}`);
+    hide = 'fail'
+    let tried = hides()
+    await back()
+    await until(() => expect(hides()).toBeGreaterThan(tried))
+    await advance(50)
+    expect(window.location.hash).toBe(`#${paths.web()}`)
 
-    hide = "ok";
-    await back();
-    await until(() => expect(window.location.hash).toBe(`#${paths.home()}`));
+    hide = 'ok'
+    await back()
+    await until(() => expect(window.location.hash).toBe(`#${paths.home()}`))
 
     // Leaving while hiding is still in flight waits for it.
-    const opened = opens();
-    await app.go(paths.web());
-    await until(() => expect(opens()).toBeGreaterThan(opened));
-    hide = "hold";
-    await app.go(paths.home());
-    expect(window.location.hash).toBe(`#${paths.web()}`);
-    hide = "ok";
+    const opened = opens()
+    await app.go(paths.web())
+    await until(() => expect(opens()).toBeGreaterThan(opened))
+    hide = 'hold'
+    await app.go(paths.home())
+    expect(window.location.hash).toBe(`#${paths.web()}`)
+    hide = 'ok'
     await act(async () => {
-      releaseHide();
-      await held;
-    });
-    await until(() => expect(window.location.hash).toBe(`#${paths.home()}`));
+      releaseHide()
+      await held
+    })
+    await until(() => expect(window.location.hash).toBe(`#${paths.home()}`))
 
     // An open lecture's reader owns the native view as well.
-    await app.go(paths.lectures(placedCourse.id));
+    await app.go(paths.lectures(placedCourse.id))
     await until(() =>
-      expect(
-        app!.host.querySelector(".lectureSlot:not([hidden])"),
-      ).not.toBeNull(),
-    );
-    hide = "fail";
-    tried = hides();
-    await app.go(paths.home());
-    await until(() => expect(hides()).toBeGreaterThan(tried));
-    await advance(50);
-    expect(window.location.hash).toBe(`#${paths.lectures(placedCourse.id)}`);
-  }, 20_000);
-});
+      expect(app!.host.querySelector('.lectureSlot:not([hidden])')).not.toBeNull()
+    )
+    hide = 'fail'
+    tried = hides()
+    await app.go(paths.home())
+    await until(() => expect(hides()).toBeGreaterThan(tried))
+    await advance(50)
+    expect(window.location.hash).toBe(`#${paths.lectures(placedCourse.id)}`)
+  }, 20_000)
+})
 
 /* ------------------------------------------------------------------ *
  * Keyboard shortcuts.
  * ------------------------------------------------------------------ */
 
-describe("keyboard shortcuts", () => {
-  it("routes ⌘1–6 to the rail pages and ⌘, to the section left in Settings", async () => {
+describe('keyboard shortcuts', () => {
+  it('routes ⌘1–6 to the rail pages and ⌘, to the section left in Settings', async () => {
     app = await mountApp(
       shellOptions({
         workspace: workspaceFixture({ courses: [placedCourse] }),
       }),
-      { route: paths.settings("appearance") },
-    );
-    const { host, router } = app;
+      { route: paths.settings('appearance') }
+    )
+    const { host, router } = app
 
     const study = await required(
       () =>
         [
-          ...host.querySelectorAll<HTMLButtonElement>(".settingsNav button"),
-        ].find((button) => button.textContent?.trim() === "Study"),
-      "the Study settings entry",
-    );
-    await click(study);
-    expect(window.location.hash).toBe(`#${paths.settings("study")}`);
-    expect(router.state.historyAction).toBe("REPLACE");
+          ...host.querySelectorAll<HTMLButtonElement>(
+            'nav[aria-label="Settings sections"] button'
+          ),
+        ].find((button) => button.textContent?.trim() === 'Study'),
+      'the Study settings entry'
+    )
+    await click(study)
+    expect(window.location.hash).toBe(`#${paths.settings('study')}`)
+    expect(router.state.historyAction).toBe('REPLACE')
 
     for (const [index, target] of [
       paths.home(),
@@ -482,76 +469,71 @@ describe("keyboard shortcuts", () => {
       paths.tools(),
       paths.pastExams(),
       // ⌘, returns to the section left above.
-      paths.settings("study"),
+      paths.settings('study'),
     ].entries()) {
       await act(async () => {
         window.dispatchEvent(
-          new KeyboardEvent("keydown", {
-            key: index === 6 ? "," : String(index + 1),
+          new KeyboardEvent('keydown', {
+            key: index === 6 ? ',' : String(index + 1),
             metaKey: true,
             cancelable: true,
-          }),
-        );
-      });
-      await until(() => expect(window.location.hash).toBe(`#${target}`));
+          })
+        )
+      })
+      await until(() => expect(window.location.hash).toBe(`#${target}`))
     }
-  }, 20_000);
-});
+  }, 20_000)
+})
 
 /* ------------------------------------------------------------------ *
  * Native listener ordering.
  * ------------------------------------------------------------------ */
 
-describe("native listener ordering", () => {
-  it("adopts a change committed while its native subscription was still registering", async () => {
-    const { promise: registered, resolve: register } = deferred();
+describe('native listener ordering', () => {
+  it('adopts a change committed while its native subscription was still registering', async () => {
+    const { promise: registered, resolve: register } = deferred()
     app = await mountApp(
       shellOptions({
         workspace: workspaceFixture({ courses: [placedCourse] }),
         handle: (command, args) => {
-          if (
-            command === "plugin:event|listen" &&
-            args.event === "workspace-changed"
-          )
-            return registered.then(() => 1);
+          if (command === 'plugin:event|listen' && args.event === 'workspace-changed')
+            return registered.then(() => 1)
         },
       }),
-      { route: paths.lectures(placedCourse.id) },
-    );
-    const { core } = app;
+      { route: paths.lectures(placedCourse.id) }
+    )
+    const { core } = app
     await until(() =>
       expect(
         core.calls.some(
           (call) =>
-            call.command === "plugin:event|listen" &&
-            call.args.event === "workspace-changed",
-        ),
-      ).toBe(true),
-    );
+            call.command === 'plugin:event|listen' &&
+            call.args.event === 'workspace-changed'
+        )
+      ).toBe(true)
+    )
 
-    expect(window.location.hash).toBe(`#${paths.lectures(placedCourse.id)}`);
+    expect(window.location.hash).toBe(`#${paths.lectures(placedCourse.id)}`)
 
     // Another writer commits before the subscription exists, so no event
     // will ever name it: only a read after registration can see it.
-    core.publish(workspaceFixture());
+    core.publish(workspaceFixture())
     await act(async () => {
-      register();
-      await registered;
-    });
-    await until(() =>
-      expect(window.location.hash).toBe(`#${paths.lectures()}`),
-    );
-  }, 20_000);
+      register()
+      await registered
+    })
+    await until(() => expect(window.location.hash).toBe(`#${paths.lectures()}`))
+  }, 20_000)
 
-  it("asks Core again for the timetable when a school change names what it shows", async () => {
+  it('asks Core again for the timetable when a school change names what it shows', async () => {
     // The course ids each answer was built from, newest last.
-    const answered: string[][] = [];
+    const answered: string[][] = []
     const recorded =
       (build: (workspace: Workspace) => Record<string, unknown>) =>
       (_query: unknown, core: FakeCore) => {
-        answered.push(core.workspace.courses.map((course) => course.id));
-        return build(core.workspace);
-      };
+        answered.push(core.workspace.courses.map((course) => course.id))
+        return build(core.workspace)
+      }
     app = await mountApp(
       shellOptions({
         workspace: workspaceFixture({ courses: [placedCourse] }),
@@ -562,35 +544,35 @@ describe("native listener ordering", () => {
           planningWeek: recorded((workspace) => planningWeekFor(workspace)),
         },
       }),
-      { route: paths.timetable() },
-    );
-    const { core } = app;
-    await until(() => expect(answered).toContainEqual([placedCourse.id]));
+      { route: paths.timetable() }
+    )
+    const { core } = app
+    await until(() => expect(answered).toContainEqual([placedCourse.id]))
 
     await act(async () => {
-      core.publish(workspaceFixture({ courses: [clashingCourse] }));
-      core.emit("workspace-changed", {
+      core.publish(workspaceFixture({ courses: [clashingCourse] }))
+      core.emit('workspace-changed', {
         seq: core.commit().seq,
-        source: "school-pull",
-        changes: ["courses", "freshness"],
-      });
-    });
+        source: 'school-pull',
+        changes: ['courses', 'freshness'],
+      })
+    })
 
-    await until(() => expect(answered.at(-1)).toEqual([clashingCourse.id]));
-  }, 20_000);
-});
+    await until(() => expect(answered.at(-1)).toEqual([clashingCourse.id]))
+  }, 20_000)
+})
 
 /* ------------------------------------------------------------------ *
  * Web-page residency.
  * ------------------------------------------------------------------ */
 
-describe("web-page residency", () => {
-  it("opens a requested school URL, keeps the page resident while hidden and resumes it", async () => {
-    const url = "https://lms.s.isct.ac.jp/course/view.php?id=12";
+describe('web-page residency', () => {
+  it('opens a requested school URL, keeps the page resident while hidden and resumes it', async () => {
+    const url = 'https://lms.s.isct.ac.jp/course/view.php?id=12'
     const course = courseFor(
-      offering("202602421", "CSC.T252", "Placed", { id: "lms-12" }),
-      { source: { provider: "lms", externalId: "12" }, url },
-    );
+      offering('202602421', 'CSC.T252', 'Placed', { id: 'lms-12' }),
+      { source: { provider: 'lms', externalId: '12' }, url }
+    )
     app = await mountApp(
       shellOptions({
         workspace: workspaceFixture({
@@ -607,118 +589,203 @@ describe("web-page residency", () => {
           },
         },
       }),
-      { route: paths.timetable() },
-    );
-    const { core, host } = app;
-    const opened = () => core.commands("open_school_site");
+      { route: paths.timetable() }
+    )
+    const { core, host } = app
+    const opened = () => core.commands('open_school_site')
 
     // An explicit link opens its own URL.
-    await click(await find<HTMLButtonElement>(host, ".ttBlock.course"));
+    await click(await find<HTMLButtonElement>(host, '.ttBlock.course'))
     await click(
-      await find<HTMLButtonElement>(host, ".coursePanel .officialLink button"),
-    );
-    await until(() =>
-      expect(opened().at(-1)?.args.entry).toEqual({ kind: "go", url }),
-    );
-    expect(window.location.hash).toBe(`#${paths.web()}`);
+      await find<HTMLButtonElement>(
+        host,
+        '.coursePanel button[aria-label="Open LMS in Web"]'
+      )
+    )
+    await until(() => expect(opened().at(-1)?.args.entry).toEqual({ kind: 'go', url }))
+    expect(window.location.hash).toBe(`#${paths.web()}`)
 
-    const address = await find<HTMLInputElement>(
-      host,
-      '[aria-label="Page address"]',
-    );
-    await typeInto(address, "https://portal.isct.ac.jp/typed");
-    const hides = core.commands("hide_school_web").length;
-    await app.go(paths.home());
+    const address = await find<HTMLInputElement>(host, '[aria-label="Page address"]')
+    await typeInto(address, 'https://portal.isct.ac.jp/typed')
+    const hides = core.commands('hide_school_web').length
+    await app.go(paths.home())
     await until(() =>
-      expect(core.commands("hide_school_web").length).toBeGreaterThan(hides),
-    );
+      expect(core.commands('hide_school_web').length).toBeGreaterThan(hides)
+    )
     // The page is hidden, not destroyed: same node, same typed address.
-    expect(host.querySelector('[aria-label="Page address"]')).toBe(address);
-    expect(address.value).toBe("https://portal.isct.ac.jp/typed");
+    expect(host.querySelector('[aria-label="Page address"]')).toBe(address)
+    expect(address.value).toBe('https://portal.isct.ac.jp/typed')
 
     // An ordinary return re-shows the resident session without a new URL.
-    const before = opened().length;
-    await app.go(paths.web());
-    await until(() => expect(opened().length).toBeGreaterThan(before));
-    expect(opened().at(-1)?.args.entry).toEqual({ kind: "resume" });
-    expect(host.querySelector('[aria-label="Page address"]')).toBe(address);
+    const before = opened().length
+    await app.go(paths.web())
+    await until(() => expect(opened().length).toBeGreaterThan(before))
+    expect(opened().at(-1)?.args.entry).toEqual({ kind: 'resume' })
+    expect(host.querySelector('[aria-label="Page address"]')).toBe(address)
 
     // A typed address reaches the native view verbatim.
-    const search =
-      "https://www.google.com/search?q=linear%20algebra&hl=ja#results";
-    await typeInto(address, search);
+    const search = 'https://www.google.com/search?q=linear%20algebra&hl=ja#results'
+    await typeInto(address, search)
     await act(async () =>
       address
-        .closest("form")!
-        .dispatchEvent(
-          new Event("submit", { bubbles: true, cancelable: true }),
-        ),
-    );
+        .closest('form')!
+        .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    )
     await until(() =>
-      expect(core.commands("navigate_school_web").at(-1)?.args.url).toBe(
-        search,
-      ),
-    );
-  }, 20_000);
-});
+      expect(core.commands('navigate_school_web').at(-1)?.args.url).toBe(search)
+    )
+  }, 20_000)
+})
 
 /* ------------------------------------------------------------------ *
  * Page and store failures.
  * ------------------------------------------------------------------ */
 
-it("forwards a caught render error with its page and both stacks to native diagnostics", async () => {
-  const core = installFakeCore({ workspace: workspaceFixture() });
-  const { PageErrorBoundary } = await import("@app/app/PageErrorBoundary");
-  consoleWatch = watchConsoleErrors();
+it('forwards a caught render error with its page and both stacks to native diagnostics', async () => {
+  const core = installFakeCore({ workspace: workspaceFixture() })
+  const { PageErrorBoundary } = await import('@app/app/PageErrorBoundary')
+  consoleWatch = watchConsoleErrors()
   function readTodayValue(): never {
-    throw new Error(`missing course ${"x".repeat(2048)}`);
+    throw new Error(`missing course ${'x'.repeat(2048)}`)
   }
   function TodayView() {
-    return readTodayValue();
+    return readTodayValue()
   }
   function TodayPage() {
-    return <TodayView />;
+    return <TodayView />
   }
   probe = await mount(
     <PageErrorBoundary name="home">
       <TodayPage />
-    </PageErrorBoundary>,
-  );
-  const message = core.commands("application_error")[0]?.args.message;
+    </PageErrorBoundary>
+  )
+  const message = core.commands('application_error')[0]?.args.message
   // The prefix docs/agent-access.md tells agents to look for; a bare "home"
   // would also match a CI runner's /home/ paths in the stack.
-  expect(message).toMatch(/^\[home\] page crashed/);
-  expect(message).toContain("missing course");
-  expect(message).toContain("readTodayValue"); // JavaScript frame
-  expect(message).toContain("TodayPage"); // React ancestor outside that call stack
-  expect(String(message).length).toBeLessThanOrEqual(2048);
-});
+  expect(message).toMatch(/^\[home\] page crashed/)
+  expect(message).toContain('missing course')
+  expect(message).toContain('readTodayValue') // JavaScript frame
+  expect(message).toContain('TodayPage') // React ancestor outside that call stack
+  expect(String(message).length).toBeLessThanOrEqual(2048)
+})
 
-describe("store failures", () => {
-  it("opens the site Settings asked for once, then follows the tabs", async () => {
+describe('store failures', () => {
+  it('opens the site Settings asked for once, then follows the tabs', async () => {
     app = await mountApp(shellOptions({ workspace: workspaceFixture() }), {
       route: paths.home(),
-    });
-    const { core, host } = app;
-    const opened = () => core.commands("open_school_site").at(-1)?.args.site;
+    })
+    const { core, host } = app
+    const opened = () => core.commands('open_school_site').at(-1)?.args.site
     // As Settings' "Open school site" leaves it.
-    sessionStorage.setItem("isct-companion-active-school-site", "tokyo-portal");
-    await app.go(paths.web());
-    await until(() => expect(opened()).toBe("tokyo-portal"));
+    sessionStorage.setItem('isct-companion-active-school-site', 'tokyo-portal')
+    await app.go(paths.web())
+    await until(() => expect(opened()).toBe('tokyo-portal'))
 
-    const lms = i18n.t("web.site.scienceLms");
-    const tab = () =>
-      host.querySelector<HTMLButtonElement>(`.webTab[title="${lms}"]`);
-    await click(await required(tab, "the LMS tab"));
-    await until(() => expect(opened()).toBe("science-lms"));
-    expect(tab()?.getAttribute("aria-current")).toBe("page");
-  });
+    const lms = i18n.t('web.site.scienceLms')
+    const tab = () => host.querySelector<HTMLButtonElement>(`.webTab[title="${lms}"]`)
+    await click(await required(tab, 'the LMS tab'))
+    await until(() => expect(opened()).toBe('science-lms'))
+    expect(tab()?.getAttribute('aria-current')).toBe('page')
+  })
 
-  it("leaves the school page for the accounts once an OTP setup is saved, and not while it runs", async () => {
+  it('drags the site tabs into order and puts away or removes one from its menu', async () => {
+    // The menus are native; each item's action is the channel the app hands
+    // Tauri, called here as Tauri would.
+    type MenuCall = {
+      options: { text?: string }
+      handler: { onmessage: (message: unknown) => void }
+    }
+    let menu: MenuCall[] = []
+    let rid = 0
+    const options = shellOptions({
+      workspace: workspaceFixture(),
+      handle: (command, args) => {
+        if (command === 'plugin:menu|new') {
+          menu.push(args as MenuCall)
+          return [++rid, `menu-${rid}`]
+        }
+        if (command === 'plugin:menu|popup') return null
+        return undefined
+      },
+    })
+    // jsdom lays nothing out: every tab's place is 100 px wide.
+    const rect = vi
+      .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockImplementation(function (this: HTMLElement) {
+        const slots = [...(this.closest('nav')?.children ?? [])]
+        const at = slots.indexOf(this)
+        return at < 0 ? new DOMRect(0, 0, 2000, 30) : new DOMRect(at * 100, 0, 100, 30)
+      })
+    onTestFinished(() => rect.mockRestore())
+    app = await mountApp(options, { route: paths.web() })
+    const { core, host } = app
+    const row = () =>
+      [...host.querySelectorAll('.webTabSlot:not([data-folded]) .webTab')].map(
+        (tab) => tab.textContent
+      )
+    const tab = (name: string) => () =>
+      host.querySelector<HTMLButtonElement>(`.webTab[title="${name}"]`)
+    const pick = async (name: string, text: string) => {
+      const target = await required(tab(name), name)
+      await act(async () =>
+        target.dispatchEvent(
+          new MouseEvent('contextmenu', { bubbles: true, cancelable: true })
+        )
+      )
+      const item = () => menu.find((entry) => entry.options.text === text)
+      await until(() => expect(item(), text).toBeDefined())
+      await act(async () => item()!.handler.onmessage(text))
+      menu = []
+    }
+    const point = (target: EventTarget, type: string, clientX: number) =>
+      act(async () => {
+        target.dispatchEvent(
+          new PointerEvent(type, {
+            bubbles: true,
+            cancelable: true,
+            isPrimary: true,
+            button: 0,
+            clientX,
+            clientY: 15,
+          })
+        )
+        // dnd-kit measures and answers a move in the frames after it.
+        await new Promise((resolve) => setTimeout(resolve, 50))
+      })
+
+    await required(tab(i18n.t('web.site.library')), 'the site tabs')
+    const [first, second, third] = row()
+    const grabbed = tab(third!)()!
+    await point(grabbed, 'pointerdown', 250)
+    await point(document, 'pointermove', 200)
+    await point(document, 'pointermove', 20)
+    await point(document, 'pointerup', 20)
+    expect(row().slice(0, 3)).toEqual([third, first, second])
+
+    const library = i18n.t('web.site.library')
+    await pick(library, i18n.t('web.tabs.moveToMore'))
+    expect(row()).not.toContain(library)
+    expect(row()).toContain(i18n.t('web.more'))
+
+    // Removing the open site opens the first one left.
+    const open = host.querySelector('.webTab[aria-current]')!.textContent
+    await pick(open, i18n.t('common.remove'))
+    expect(tab(open)()).toBeNull()
+    await until(() =>
+      expect(host.querySelector('.webTab[aria-current]')?.textContent).toBe(row()[0])
+    )
+    expect(core.commands('open_school_site').length).toBeGreaterThan(1)
+
+    await pick(row()[0]!, i18n.t('web.tabs.restoreDefault'))
+    expect(row().slice(0, 3)).toEqual([first, second, third])
+    expect(row()).toEqual(expect.arrayContaining([library, open]))
+  })
+
+  it('leaves the school page for the accounts once an OTP setup is saved, and not while it runs', async () => {
     const page = (stage: string, revision: number) => ({
-      site: "science-portal",
+      site: 'science-portal',
       revision,
-      url: "https://isct.ex-tic.com/idm/user/mfa_setting/",
+      url: 'https://isct.ex-tic.com/idm/user/mfa_setting/',
       popups: 0,
       back: false,
       forward: false,
@@ -726,115 +793,107 @@ describe("store failures", () => {
       access: null,
       signIn: false,
       byHand: false,
-      account: "science",
-      otp: { id: 7, stage, owner: "student" },
+      account: 'science',
+      otp: { id: 7, stage, owner: 'student' },
       styles: null,
-    });
+    })
     app = await mountApp(
       shellOptions({
         workspace: workspaceFixture(),
         handle: (command) => {
-          if (command === "school_web_page") return page("setting-up", 1);
-          if (command === "school_otp_intent") return true;
+          if (command === 'school_web_page') return page('setting-up', 1)
+          if (command === 'school_otp_intent') return true
         },
       }),
-      { route: paths.web() },
-    );
-    const { core, host } = app;
-    const notice = () => host.querySelector(".otpEnrollmentNotice");
-    await required(notice, "the setup's line");
-    expect(window.location.hash).toBe(`#${paths.web()}`);
-    expect(core.commands("school_otp_intent")).toHaveLength(0);
+      { route: paths.web() }
+    )
+    const { core, host } = app
+    const notice = () => host.querySelector('[data-otp-setup]')
+    await required(notice, "the setup's line")
+    expect(window.location.hash).toBe(`#${paths.web()}`)
+    expect(core.commands('school_otp_intent')).toHaveLength(0)
 
     await act(async () => {
-      core.emit("school-web-page", page("complete", 2));
-    });
-    await until(() =>
-      expect(window.location.hash).toBe(`#${paths.settings("accounts")}`),
-    );
-    expect(core.commands("school_otp_intent").at(-1)?.args).toEqual({
+      core.emit('school-web-page', page('complete', 2))
+    })
+    await until(() => expect(window.location.hash).toBe(`#${paths.settings('accounts')}`))
+    expect(core.commands('school_otp_intent').at(-1)?.args).toEqual({
       id: 7,
-      intent: "stop",
-    });
-    const dialog = await find(document, "[role=dialog]");
-    expect(dialog.textContent).toContain(i18n.t("otpEnrollment.complete"));
-  });
+      intent: 'stop',
+    })
+    const dialog = await find(document, '[role=dialog]')
+    expect(dialog.textContent).toContain(i18n.t('otpEnrollment.complete'))
+  })
 
-  it("keeps the page after a failed write and ties Retry and Undo to their own operations", async () => {
+  it('keeps the page after a failed write and ties Retry and Undo to their own operations', async () => {
     app = await mountApp(
       shellOptions({
         workspace: workspaceFixture(),
         handle: (command) => {
-          if (command === "commit") throw new Error("Disk is full");
+          if (command === 'commit') throw new Error('Disk is full')
         },
       }),
-      { route: paths.settings("general") },
-    );
-    const { host, core } = app;
+      { route: paths.settings('general') }
+    )
+    const { host, core } = app
 
     await click(
-      await find<HTMLInputElement>(
-        host,
-        '[data-setting="bilingual"] [role="switch"]',
-      ),
-    );
+      await find<HTMLInputElement>(host, '[data-setting="bilingual"] [role="switch"]')
+    )
     await until(() =>
-      expect(core.calls.some((call) => call.command === "commit")).toBe(true),
-    );
-    await advance(50);
+      expect(core.calls.some((call) => call.command === 'commit')).toBe(true)
+    )
+    await advance(50)
     // The failure is a notice; the page never falls into its error boundary.
-    expect(host.querySelector(".pageError")).toBeNull();
+    expect(host.querySelector('.pageError')).toBeNull()
 
     const action = (label: string) =>
-      Array.from(document.querySelectorAll<HTMLButtonElement>("button")).find(
-        (button) => button.textContent === label,
-      );
-    const retried: string[] = [];
+      Array.from(document.querySelectorAll<HTMLButtonElement>('button')).find(
+        (button) => button.textContent === label
+      )
+    const retried: string[] = []
     await act(async () => {
-      notify.error(new Error("Disk is full"), () => retried.push("write"));
-    });
-    await click(await required(() => action("Retry saving"), "the retry"));
-    expect(retried).toEqual(["write"]);
+      notify.error(new Error('Disk is full'), () => retried.push('write'))
+    })
+    await click(await required(() => action('Retry saving'), 'the retry'))
+    expect(retried).toEqual(['write'])
 
-    const restored: string[] = [];
-    const { confirmAction } = await import("@app/components/confirm");
+    const restored: string[] = []
+    const { confirmAction } = await import('@app/components/confirm')
     await act(async () => {
-      notify.undoable("Removed the first exam", () => {
-        restored.push("first");
-      });
-      notify.undoable("Removed the second exam", () => {
-        restored.push("second");
-      });
-      notify.info("Another operation finished");
-    });
-    await required(() => action("Undo"), "the first undo");
+      notify.undoable('Removed the first exam', () => {
+        restored.push('first')
+      })
+      notify.undoable('Removed the second exam', () => {
+        restored.push('second')
+      })
+      notify.info('Another operation finished')
+    })
+    await required(() => action('Undo'), 'the first undo')
     // A confirmation in between neither runs nor drops a pending Undo.
-    let confirmed: Promise<boolean> | undefined;
+    let confirmed: Promise<boolean> | undefined
     await act(async () => {
-      confirmed = confirmAction("Delete this item?", "Delete");
-    });
-    await click(await required(() => action("Cancel"), "confirmation cancel"));
-    expect(await confirmed).toBe(false);
-    await click(await required(() => action("Undo"), "the first undo"));
-    await click(await required(() => action("Undo"), "the second undo"));
-    expect(restored).toEqual(["first", "second"]);
-  }, 20_000);
+      confirmed = confirmAction('Delete this item?', 'Delete')
+    })
+    await click(await required(() => action('Cancel'), 'confirmation cancel'))
+    expect(await confirmed).toBe(false)
+    await click(await required(() => action('Undo'), 'the first undo'))
+    await click(await required(() => action('Undo'), 'the second undo'))
+    expect(restored).toEqual(['first', 'second'])
+  }, 20_000)
 
-  it("shows announcements as alerts on Today, never as a dialog, and closes only the closable ones", async () => {
+  it('says announcements over the next class on Today, never in a dialog, opens only one with a link, and closes only the closable ones', async () => {
     const alert = (id: string, title: string, closable: boolean) => ({
       id,
-      severity: "warning" as const,
+      severity: 'warning' as const,
       title,
       body: `${title} body`,
       closable,
-      action: null,
-    });
+      action: closable ? { url: 'https://isctcomp.app', label: 'Read on' } : null,
+    })
     let feed = {
-      items: [
-        alert("a", "Closable alert", true),
-        alert("b", "Fixed alert", false),
-      ],
-    };
+      items: [alert('a', 'Closable alert', true), alert('b', 'Fixed alert', false)],
+    }
     app = await mountApp(
       shellOptions({
         workspace: workspaceFixture(),
@@ -843,95 +902,107 @@ describe("store failures", () => {
           announcements: () => feed,
         },
       }),
-      { route: paths.home() },
-    );
-    const { core } = app;
+      { route: paths.home() }
+    )
+    const { core } = app
     const banner = (title: string) =>
-      [...document.querySelectorAll<HTMLElement>(".uiAlert")].find((node) =>
-        node.textContent?.includes(title),
-      );
+      [
+        ...document.querySelectorAll<HTMLElement>(
+          'section[aria-label="Notices"] article'
+        ),
+      ].find((node) => node.textContent?.includes(title))
     const closable = await until(() => {
-      expect(banner("Closable alert")).toBeDefined();
-      return banner("Closable alert")!;
-    });
+      expect(banner('Closable alert')).toBeDefined()
+      return banner('Closable alert')!
+    })
+    // One that only says something says it whole, with nothing to press.
+    expect(banner('Fixed alert')?.textContent).toContain('Fixed alert body')
+    expect(banner('Fixed alert')?.querySelector('button')).toBeNull()
+    // One with somewhere to go opens in place.
+    expect(closable.querySelector('a')).toBeNull()
+    await click(closable.querySelector<HTMLElement>('[aria-expanded]'))
+    expect(closable.querySelector('a')?.textContent).toBe('Read on')
     // The person closes an alert where it is; nothing opens over the page.
-    expect(document.querySelector('[role="dialog"]')).toBeNull();
-    expect(
-      banner("Fixed alert")?.querySelector('button[aria-label="Close"]'),
-    ).toBeNull();
-    await click(
-      closable.querySelector<HTMLButtonElement>('button[aria-label="Close"]'),
-    );
+    expect(document.querySelector('[role="dialog"]')).toBeNull()
+    await click(closable.querySelector<HTMLButtonElement>('button[aria-label="Close"]'))
     await until(() =>
-      expect(core.intents).toEqual([{ kind: "dismissAnnouncement", id: "a" }]),
-    );
+      expect(core.intents).toEqual([{ kind: 'dismissAnnouncement', id: 'a' }])
+    )
     // Core's next view leaves the closed alert out.
-    feed = { items: [alert("b", "Fixed alert", false)] };
+    feed = { items: [alert('b', 'Fixed alert', false)] }
     await act(async () => {
-      core.emit("workspace-changed", {
+      core.emit('workspace-changed', {
         seq: core.commit().seq,
-        source: "reference-pull",
-        changes: ["announcements"],
-      });
-    });
-    await until(() => expect(banner("Closable alert")).toBeUndefined());
-    expect(banner("Fixed alert")).toBeDefined();
-  }, 20_000);
-});
+        source: 'reference-pull',
+        changes: ['announcements'],
+      })
+    })
+    await until(() => expect(banner('Closable alert')).toBeUndefined())
+    expect(banner('Fixed alert')).toBeDefined()
+    // With none left the place stays and says so.
+    feed = { items: [] }
+    await act(async () => {
+      core.emit('workspace-changed', {
+        seq: core.commit().seq,
+        source: 'reference-pull',
+        changes: ['announcements'],
+      })
+    })
+    await until(() =>
+      expect(document.querySelector('p.noticeRow')?.textContent).toBe('No new notices')
+    )
+  }, 20_000)
+})
 
 /* ------------------------------------------------------------------ *
  * Chinese UI.
  * ------------------------------------------------------------------ */
 
-describe("Chinese UI", () => {
-  it("loads Chinese and saves an edit without touching the explicit school-content language", async () => {
-    const workspace = workspaceFixture();
-    workspace.settings.locale = "zh";
-    workspace.settings.contentLanguage = "en";
-    workspace.settings.theme = "paper";
+describe('Chinese UI', () => {
+  it('loads Chinese and saves an edit without touching the explicit school-content language', async () => {
+    const workspace = workspaceFixture()
+    workspace.settings.locale = 'zh'
+    workspace.settings.contentLanguage = 'en'
+    workspace.settings.theme = 'paper'
     app = await mountApp(
       shellOptions({
         workspace,
         apply: applySettings,
       }),
-      { route: paths.settings("appearance") },
-    );
-    const { host, core } = app;
+      { route: paths.settings('appearance') }
+    )
+    const { host, core } = app
 
-    await until(() => expect(document.documentElement.lang).toBe("zh"));
-    await click(
-      await find(host, '[data-setting="theme"] [data-theme-value="moss"]'),
-    );
-    await until(() => expect(core.workspace.settings.theme).toBe("moss"));
+    await until(() => expect(document.documentElement.lang).toBe('zh'))
+    await click(await find(host, '[data-setting="theme"] [data-theme-value="moss"]'))
+    await until(() => expect(core.workspace.settings.theme).toBe('moss'))
     expect(core.workspace.settings).toMatchObject({
-      locale: "zh",
-      contentLanguage: "en",
-    });
-  }, 20_000);
-});
+      locale: 'zh',
+      contentLanguage: 'en',
+    })
+  }, 20_000)
+})
 
 /* ------------------------------------------------------------------ *
  * Query-cache guarantees that live inside React hooks.
  * ------------------------------------------------------------------ */
 
-type Overviewish = { term?: string; courses?: { id: string }[] };
-
 async function schedule(term: string) {
   const hook = await mountHook(() => {
-    const [current, select] = useState(term);
-    const state = coreQuery.useScheduleQuery<Overviewish>({
-      kind: "workspaceOverview",
+    const [current, select] = useState(term)
+    const state = coreQuery.useScheduleQuery({
+      kind: 'workspaceOverview',
       term: current,
-    });
-    return { ...state, select };
-  });
-  probe = hook;
-  return hook.read;
+    })
+    return { ...state, select }
+  })
+  probe = hook
+  return hook.read
 }
 
 async function finder(term: string) {
   const hook = await mountHook(() => {
-    const [current, select] = useState(term);
+    const [current, select] = useState(term)
     return {
       ...finderOwner.useFinder({
         year: 2026,
@@ -941,21 +1012,21 @@ async function finder(term: string) {
         defaultKeys: [],
       }),
       select,
-    };
-  });
-  probe = hook;
-  return hook.read;
+    }
+  })
+  probe = hook
+  return hook.read
 }
 
 /** Core's key contract for one finder action: read keys, apply, return keys. */
 function finderAnswer(request: Record<string, unknown>): FinderPage {
-  const keys = [...((request.keys as string[] | undefined) ?? [])];
-  const action = request.action as FinderAction | null | undefined;
-  if (action?.kind === "toggleTime") {
-    if (action.append) keys.push(action.key);
-    else keys.splice(0, keys.length, action.key);
+  const keys = [...((request.keys as string[] | undefined) ?? [])]
+  const action = request.action as FinderAction | null | undefined
+  if (action?.kind === 'toggleTime') {
+    if (action.append) keys.push(action.key)
+    else keys.splice(0, keys.length, action.key)
   }
-  return { ...emptyFinder(request), keys };
+  return { ...emptyFinder(request), keys }
 }
 
 function scheduleAnswer(kind: string, value: unknown) {
@@ -965,339 +1036,299 @@ function scheduleAnswer(kind: string, value: unknown) {
     seq: 0,
     // Core's digest of the value; the content itself stands in.
     hashes: [JSON.stringify(value)],
-  };
+  }
 }
 
-describe("schedule query caches", () => {
-  it("reads every view again when the store reloads", async () => {
+describe('schedule query caches', () => {
+  it('reads every view again when the store reloads', async () => {
     const core = installFakeCore({
       workspace: workspaceFixture({ courses: [placedCourse] }),
       queries: {
         workspaceOverview: (_q: unknown, live: FakeCore) =>
-          overviewFor(live.workspace, { term: "cache-revision" }),
+          overviewFor(live.workspace, { term: 'cache-revision' }),
       },
-    });
+    })
     await act(async () => {
-      await storeModule.workspaceStore.reload();
-    });
-    const read = await schedule("cache-revision");
+      await storeModule.workspaceStore.reload()
+    })
+    const read = await schedule('cache-revision')
     await until(() =>
-      expect(read().value?.courses?.map((c) => c.id)).toEqual([
-        placedCourse.id,
-      ]),
-    );
+      expect(read().value?.courses?.map((c) => c.id)).toEqual([placedCourse.id])
+    )
 
     await act(async () => {
-      core.publish(workspaceFixture({ courses: [clashingCourse] }));
-      await storeModule.workspaceStore.reload();
-    });
+      core.publish(workspaceFixture({ courses: [clashingCourse] }))
+      await storeModule.workspaceStore.reload()
+    })
     await until(() =>
-      expect(read().value?.courses?.map((c) => c.id)).toEqual([
-        clashingCourse.id,
-      ]),
-    );
-  }, 20_000);
+      expect(read().value?.courses?.map((c) => c.id)).toEqual([clashingCourse.id])
+    )
+  }, 20_000)
 
-  it("reads every view again on a new Tokyo day, not on a plain return to front", async () => {
-    app = await mountApp(shellOptions({ workspace: workspaceFixture() }));
+  it('reads every view again on a new Tokyo day, not on a plain return to front', async () => {
+    app = await mountApp(shellOptions({ workspace: workspaceFixture() }))
     // The overview depends on the day but its key names none.
     const overviews = () =>
       app!.core.calls.filter(
         ({ command, args }) =>
-          command === "schedule_query" &&
+          command === 'schedule_query' &&
           (args.queries as { kind: string; term?: string }[]).some(
-            ({ kind, term }) => kind === "workspaceOverview" && term === "",
-          ),
-      ).length;
-    const comeBack = () =>
-      act(async () => window.dispatchEvent(new Event("focus")));
-    await until(() => expect(overviews()).toBeGreaterThan(0));
-    await advance(50);
-    const before = overviews();
+            ({ kind, term }) => kind === 'workspaceOverview' && term === ''
+          )
+      ).length
+    const comeBack = () => act(async () => window.dispatchEvent(new Event('focus')))
+    await until(() => expect(overviews()).toBeGreaterThan(0))
+    await advance(50)
+    const before = overviews()
 
-    await comeBack();
-    await advance(50);
-    expect(overviews()).toBe(before);
+    await comeBack()
+    await advance(50)
+    expect(overviews()).toBe(before)
 
-    window.__ISCT_COMPANION_CLOCK_OFFSET_MS__ = 24 * 60 * 60_000;
+    window.__ISCT_COMPANION_CLOCK_OFFSET_MS__ = 24 * 60 * 60_000
     try {
-      await comeBack();
-      await until(() => expect(overviews()).toBeGreaterThan(before));
-      await advance(50);
-      const nextDay = overviews();
-      await comeBack();
-      await advance(50);
-      expect(overviews()).toBe(nextDay);
+      await comeBack()
+      await until(() => expect(overviews()).toBeGreaterThan(before))
+      await advance(50)
+      const nextDay = overviews()
+      await comeBack()
+      await advance(50)
+      expect(overviews()).toBe(nextDay)
     } finally {
-      delete window.__ISCT_COMPANION_CLOCK_OFFSET_MS__;
+      delete window.__ISCT_COMPANION_CLOCK_OFFSET_MS__
     }
-  });
+  })
 
   it("keeps the last complete answer while a new quarter loads and ignores an abandoned quarter's late answer", async () => {
-    const { promise: gate, resolve: release } = deferred();
+    const { promise: gate, resolve: release } = deferred()
     installFakeCore({
       workspace: workspaceFixture({ courses: [placedCourse] }),
       commands: {
         schedule_query: (args, live) => {
-          const term = (args.queries as { term: string }[])[0].term;
+          const term = (args.queries as { term: string }[])[0].term
           const answer = () =>
-            scheduleAnswer(
-              "workspaceOverview",
-              overviewFor(live.workspace, { term }),
-            );
-          return term === "slow-quarter" ? gate.then(answer) : answer();
+            scheduleAnswer('workspaceOverview', overviewFor(live.workspace, { term }))
+          return term === 'slow-quarter' ? gate.then(answer) : answer()
         },
       },
-    });
-    const read = await schedule("retained-quarter");
-    await until(() => expect(read().value?.term).toBe("retained-quarter"));
+    })
+    const read = await schedule('retained-quarter')
+    await until(() => expect(read().value?.term).toBe('retained-quarter'))
 
     await act(async () => {
-      read().select("slow-quarter");
-    });
+      read().select('slow-quarter')
+    })
     expect(read()).toMatchObject({
-      value: { term: "retained-quarter" },
+      value: { term: 'retained-quarter' },
       pending: true,
-    });
+    })
 
     // Leave the slow quarter before it answers.
     await act(async () => {
-      read().select("quick-quarter");
-    });
-    await until(() => expect(read().value?.term).toBe("quick-quarter"));
+      read().select('quick-quarter')
+    })
+    await until(() => expect(read().value?.term).toBe('quick-quarter'))
     await act(async () => {
-      release();
-      await gate;
-    });
+      release()
+      await gate
+    })
     expect(read()).toMatchObject({
-      value: { term: "quick-quarter" },
+      value: { term: 'quick-quarter' },
       pending: false,
-    });
-  }, 20_000);
+    })
+  }, 20_000)
 
-  it("retry reads again without a remount and clears the error", async () => {
-    let failed = false;
+  it('retry reads again without a remount and clears the error', async () => {
+    let failed = false
     installFakeCore({
       workspace: workspaceFixture({ courses: [placedCourse] }),
       handle: (command, args, live) => {
-        if (command === "schedule_query") {
-          const term = (args.queries as { term?: string }[])[0]?.term;
-          if (term === "retry-quarter" && !failed) {
-            failed = true;
-            throw new Error("Core refused the read");
+        if (command === 'schedule_query') {
+          const term = (args.queries as { term?: string }[])[0]?.term
+          if (term === 'retry-quarter' && !failed) {
+            failed = true
+            throw new Error('Core refused the read')
           }
-          if (term === "retry-quarter")
+          if (term === 'retry-quarter')
             return scheduleAnswer(
-              "workspaceOverview",
-              overviewFor(live.workspace, { term: "retry-quarter" }),
-            );
+              'workspaceOverview',
+              overviewFor(live.workspace, { term: 'retry-quarter' })
+            )
         }
-        return undefined;
+        return undefined
       },
-    });
-    const read = await schedule("retry-quarter");
-    await until(() => expect(read().error).toBe("Core refused the read"));
+    })
+    const read = await schedule('retry-quarter')
+    await until(() => expect(read().error).toBe('Core refused the read'))
 
     await act(async () => {
-      read().retry?.();
-    });
-    await until(() => expect(read().value?.term).toBe("retry-quarter"));
-    expect(read().error ?? "").toBe("");
-    expect(read().pending).toBe(false);
-  }, 20_000);
-});
+      read().retry?.()
+    })
+    await until(() => expect(read().value?.term).toBe('retry-quarter'))
+    expect(read().error ?? '').toBe('')
+    expect(read().pending).toBe(false)
+  }, 20_000)
+})
 
-describe("the finder owner", () => {
-  it("shows the latest typed search when an older one answers last", async () => {
-    const { promise: old, resolve: releaseOld } = deferred();
+describe('the finder owner', () => {
+  it('shows the latest typed search when an older one answers last', async () => {
+    const { promise: old, resolve: releaseOld } = deferred()
     installFakeCore({
       workspace: workspaceFixture(),
       finder: (request) =>
-        request.input === "late"
+        request.input === 'late'
           ? old.then(() => finderAnswer(request))
           : finderAnswer(request),
-    });
-    const read = await finder("finder-latest");
+    })
+    const read = await finder('finder-latest')
     await act(async () => {
-      read().type("late");
-    });
+      read().type('late')
+    })
     await act(async () => {
-      read().type("quick");
-    });
-    await until(() => expect(read().page?.live).toBe("quick"));
+      read().type('quick')
+    })
+    await until(() => expect(read().page?.live).toBe('quick'))
     await act(async () => {
-      releaseOld();
-      await old;
-    });
-    expect(read().page?.live).toBe("quick");
-  }, 20_000);
+      releaseOld()
+      await old
+    })
+    expect(read().page?.live).toBe('quick')
+  }, 20_000)
 
-  it("feeds each action the keys Core returned for the previous one, starting from a replaced set", async () => {
+  it('feeds each action the keys Core returned for the previous one, starting from a replaced set', async () => {
     installFakeCore({
       workspace: workspaceFixture(),
       finder: finderAnswer,
-    });
-    const read = await finder("queue");
-    const keys = () => read().keys.join(",");
+    })
+    const read = await finder('queue')
+    const keys = () => read().keys.join(',')
 
     await act(async () => {
-      read().replace(["X"]);
-    });
-    expect(keys()).toBe("X");
+      read().replace(['X'])
+    })
+    expect(keys()).toBe('X')
     await act(async () => {
-      read().toggleTime("B", true);
-    });
-    await until(() => expect(keys()).toBe("X,B"));
+      read().toggleTime('B', true)
+    })
+    await until(() => expect(keys()).toBe('X,B'))
 
     // Two actions in one tick: the second must start from the first's answer.
     await act(async () => {
-      read().toggleTime("A", false);
-      read().toggleTime("B", true);
-    });
-    await until(() => expect(keys()).toBe("A,B"));
-  }, 20_000);
+      read().toggleTime('A', false)
+      read().toggleTime('B', true)
+    })
+    await until(() => expect(keys()).toBe('A,B'))
+  }, 20_000)
 
-  it("starts a new session on a term change and drops in-flight and queued actions", async () => {
-    let holdAnswer = true;
-    const { promise: pending, resolve: releaseAnswer } = deferred();
+  it('starts a new session on a term change and drops in-flight and queued actions', async () => {
+    let holdAnswer = true
+    const { promise: pending, resolve: releaseAnswer } = deferred()
     const core = installFakeCore({
       workspace: workspaceFixture(),
       finder: (incoming) =>
-        incoming.term === "queue-late" && incoming.action && holdAnswer
+        incoming.term === 'queue-late' && incoming.action && holdAnswer
           ? pending.then(() => finderAnswer(incoming))
           : finderAnswer(incoming),
-    });
-    const read = await finder("queue-late");
+    })
+    const read = await finder('queue-late')
 
     await act(async () => {
-      read().toggleTime("A", false);
-      read().toggleTime("B", true);
-    });
+      read().toggleTime('A', false)
+      read().toggleTime('B', true)
+    })
     await act(async () => {
-      read().select("queue-next");
-    });
-    holdAnswer = false;
+      read().select('queue-next')
+    })
+    holdAnswer = false
     await act(async () => {
-      releaseAnswer();
-      await pending;
-    });
+      releaseAnswer()
+      await pending
+    })
     // The old answer was dropped: the keys were never touched.
-    expect(read().keys.join(",")).toBe("");
+    expect(read().keys.join(',')).toBe('')
 
     await act(async () => {
-      read().toggleTime("B", true);
-    });
-    await until(() => expect(read().keys.join(",")).toBe("B"));
+      read().toggleTime('B', true)
+    })
+    await until(() => expect(read().keys.join(',')).toBe('B'))
     // Core was asked about the new term.
-    expect(core.commands("finder_query").at(-1)?.args.request).toMatchObject({
-      term: "queue-next",
-    });
-  }, 20_000);
-});
+    expect(core.commands('finder_query').at(-1)?.args.request).toMatchObject({
+      term: 'queue-next',
+    })
+  }, 20_000)
+})
 
-describe("First school connection", () => {
-  it("offers account setup on an empty Home and opens the account page", async () => {
+describe('First school connection', () => {
+  it('offers account setup on an empty Home and opens the account page', async () => {
     app = await mountApp(shellOptions({ workspace: workspaceFixture() }), {
       route: paths.home(),
-    });
+    })
     const setup = await required(
       () => app!.host.querySelector('[aria-label="School account setup"]'),
-      "the school account setup prompt",
-    );
-    await click(setup.querySelector("button"));
-    await until(() =>
-      expect(window.location.hash).toBe(`#${paths.settings("accounts")}`),
-    );
-  });
+      'the school account setup prompt'
+    )
+    await click(setup.querySelector('button'))
+    await until(() => expect(window.location.hash).toBe(`#${paths.settings('accounts')}`))
+  })
 
-  it("greets a first launch, applies the chosen language live and stays closed", async () => {
-    const workspace = workspaceFixture();
-    delete workspace.settings.dataNoticeAcknowledgedAt;
+  it('greets a first launch, applies the chosen language live and stays closed', async () => {
+    const workspace = workspaceFixture()
+    delete workspace.settings.dataNoticeAcknowledgedAt
     const options = shellOptions({
       workspace,
       apply: applySettings,
-    });
-    app = await mountApp(options, { route: paths.home(), guide: true });
+    })
+    app = await mountApp(options, { route: paths.home(), guide: true })
     const button = (root: ParentNode, label: string) =>
-      [...root.querySelectorAll("button")].find(
-        (candidate) => candidate.textContent === label,
-      );
-    const sheet = await find<HTMLElement>(document, '[role="dialog"]');
-    await click(button(sheet, "日本語"));
-    await until(() => expect(app!.core.workspace.settings.locale).toBe("ja"));
+      [...root.querySelectorAll('button')].find(
+        (candidate) => candidate.textContent === label
+      )
+    const sheet = await find<HTMLElement>(document, '[role="dialog"]')
+    await click(segmentByText(sheet, '日本語'))
+    await until(() => expect(app!.core.workspace.settings.locale).toBe('ja'))
     // The UI language does not decide the school-content language.
-    expect(app.core.workspace.settings.contentLanguage ?? "auto").toBe("auto");
+    expect(app.core.workspace.settings.contentLanguage ?? 'auto').toBe('auto')
 
     // The sheet follows the choice at once: its own Later is now Japanese.
-    await click(await required(() => button(sheet, "あとで"), "Later"));
+    await click(await required(() => button(sheet, 'あとで'), 'Later'))
     // The next window on this device opens straight to the page.
     await until(() =>
       expect(
-        JSON.parse(localStorage.getItem("isct-companion-guide") ?? "{}"),
-      ).toMatchObject({ welcome: true }),
-    );
+        JSON.parse(localStorage.getItem('isct-companion-guide') ?? '{}')
+      ).toMatchObject({ welcome: true })
+    )
     // Leaving the sheet is the data notice's acknowledgement.
     await until(() =>
       expect(app!.core.workspace.settings.dataNoticeAcknowledgedAt).toEqual(
-        expect.any(String),
-      ),
-    );
+        expect.any(String)
+      )
+    )
 
     // "Show welcome and tips again" reopens the live welcome sheet directly.
-    await app.go(paths.about());
+    await app.go(paths.about())
     await click(
       await required(
-        () =>
-          app!.host.querySelector<HTMLButtonElement>('[data-setting="guide"]'),
-        "the welcome reset button",
-      ),
-    );
-    const reopened = await find<HTMLElement>(document, '[role="dialog"]');
-    await click(await required(() => button(reopened, "あとで"), "Later"));
-    await until(() =>
-      expect(document.querySelector('[role="dialog"]')).toBeNull(),
-    );
-  });
-});
+        () => app!.host.querySelector<HTMLButtonElement>('[data-setting="guide"]'),
+        'the welcome reset button'
+      )
+    )
+    const reopened = await find<HTMLElement>(document, '[role="dialog"]')
+    await click(await required(() => button(reopened, 'あとで'), 'Later'))
+    await until(() => expect(document.querySelector('[role="dialog"]')).toBeNull())
+  })
+})
 
-describe("workspace column sizing", () => {
-  it("preserves collapsed state and content and reveals the lecture sidebar from the rail", async () => {
-    const { ResizableWorkspace } =
-      await import("@app/components/ResizableWorkspace");
+describe('workspace column sizing', () => {
+  it('preserves collapsed state and content and reveals the lecture sidebar from the rail', async () => {
+    const { ResizableWorkspace } = await import('@app/components/ResizableWorkspace')
     // jsdom has no layout engine; give the real splitter a measured 1000px workspace.
     const width = vi
-      .spyOn(HTMLElement.prototype, "offsetWidth", "get")
-      .mockImplementation(function (this: HTMLElement) {
-        return this.matches("[data-separator]")
-          ? 20
-          : this.matches("[data-panel]")
-            ? 490
-            : 1000;
-      });
-    const height = vi
-      .spyOn(HTMLElement.prototype, "offsetHeight", "get")
-      .mockReturnValue(600);
+      .spyOn(HTMLElement.prototype, 'offsetWidth', 'get')
+      .mockReturnValue(1000)
     const rect = vi
-      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
-      .mockImplementation(function (this: HTMLElement) {
-        if (this.matches('[data-panel][id$="-first"]'))
-          return new DOMRect(0, 0, 392, 600);
-        if (this.matches('[data-panel][id$="-second"]'))
-          return new DOMRect(412, 0, 588, 600);
-        if (this.matches("[data-separator]"))
-          return new DOMRect(392, 0, 20, 600);
-        return new DOMRect(0, 0, 1000, 600);
-      });
-    const left = vi
-      .spyOn(HTMLElement.prototype, "offsetLeft", "get")
-      .mockImplementation(function (this: HTMLElement) {
-        return this.matches('[data-panel][id$="-second"]')
-          ? 412
-          : this.matches("[data-separator]")
-            ? 392
-            : 0;
-      });
-    const browserObserver = window.ResizeObserver;
+      .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockReturnValue(new DOMRect(0, 0, 1000, 600))
+    const browserObserver = window.ResizeObserver
     window.ResizeObserver = class implements ResizeObserver {
       constructor(private callback: ResizeObserverCallback) {}
       observe(target: Element) {
@@ -1310,146 +1341,153 @@ describe("workspace column sizing", () => {
                 borderBoxSize: [{ inlineSize: 1000, blockSize: 600 }],
               } as unknown as ResizeObserverEntry,
             ],
-            this,
-          ),
-        );
+            this
+          )
+        )
       }
       unobserve() {}
       disconnect() {}
-    };
-    localStorage.clear();
-    function Workbench({ enabled = true }: { enabled?: boolean }) {
-      const [collapsed, setCollapsed] = useState(false);
+    }
+    localStorage.clear()
+    function Workbench({
+      enabled = true,
+      firstSize = '40%',
+    }: {
+      enabled?: boolean
+      firstSize?: number | `${number}%`
+    }) {
+      const [collapsed, setCollapsed] = useState(false)
       return (
         <ResizableWorkspace
           id="test-columns"
           firstCollapsible
           onFirstCollapse={setCollapsed}
           enabled={enabled}
-          firstSize="40%"
+          firstSize={firstSize}
           firstMin="20%"
           secondMin="30%"
         >
           <textarea aria-label="Draft" defaultValue="Unsaved draft" />
-          <p data-pane={collapsed ? "collapsed" : "expanded"}>Reading pane</p>
+          <p data-pane={collapsed ? 'collapsed' : 'expanded'}>Reading pane</p>
         </ResizableWorkspace>
-      );
+      )
     }
     try {
-      probe = await mount(<Workbench />);
+      probe = await mount(<Workbench />)
       const separator = () =>
-        probe!.host.querySelector<HTMLElement>('[role="separator"]')!;
+        probe!.host.querySelector<HTMLElement>('[role="separator"]')!
       const pane = () =>
-        probe!.host.querySelector("[data-pane]")?.getAttribute("data-pane");
+        probe!.host.querySelector('[data-pane]')?.getAttribute('data-pane')
       await act(async () =>
         separator().dispatchEvent(
-          new KeyboardEvent("keydown", { key: "Home", bubbles: true }),
-        ),
-      );
-      expect(pane()).toBe("collapsed");
-      await probe.unmount();
-      probe = await mount(<Workbench />);
-      expect(Number(separator().getAttribute("aria-valuenow"))).toBe(0);
+          new KeyboardEvent('keydown', { key: 'Home', bubbles: true })
+        )
+      )
+      expect(pane()).toBe('collapsed')
+      await probe.unmount()
+      probe = await mount(<Workbench />)
+      expect(Number(separator().getAttribute('aria-valuenow'))).toBe(0)
       await act(async () =>
         separator().dispatchEvent(
-          new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }),
-        ),
-      );
-      expect(Number(separator().getAttribute("aria-valuenow"))).toBeGreaterThan(
-        0,
-      );
-      expect(pane()).toBe("expanded");
-      const expanded = Number(separator().getAttribute("aria-valuenow"));
-      const draft = probe.host.querySelector("textarea")!;
-      await typeInto(draft, "Still writing");
-      await act(async () => probe!.root.render(<Workbench enabled={false} />));
-      expect(probe.host.querySelector("textarea")).toBe(draft);
-      expect(draft.value).toBe("Still writing");
-      await act(async () => probe!.root.render(<Workbench />));
-      expect(probe.host.querySelector("textarea")).toBe(draft);
-      expect(Number(separator().getAttribute("aria-valuenow"))).toBe(expanded);
-      await probe.unmount();
-      probe = await mount(<Workbench />);
-      expect(Number(separator().getAttribute("aria-valuenow"))).toBe(expanded);
-      await probe.unmount();
-      probe = undefined;
-      const matchMedia = vi
-        .spyOn(window, "matchMedia")
-        .mockImplementation((query) => ({
-          matches: query === "(min-width: 769px)",
-          media: query,
-          onchange: null,
-          addEventListener() {},
-          removeEventListener() {},
-          addListener() {},
-          removeListener() {},
-          dispatchEvent: () => false,
-        }));
+          new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })
+        )
+      )
+      expect(Number(separator().getAttribute('aria-valuenow'))).toBeGreaterThan(0)
+      expect(pane()).toBe('expanded')
+      const expanded = Number(separator().getAttribute('aria-valuenow'))
+      const draft = probe.host.querySelector('textarea')!
+      await typeInto(draft, 'Still writing')
+      await act(async () => probe!.root.render(<Workbench enabled={false} />))
+      expect(probe.host.querySelector('textarea')).toBe(draft)
+      expect(draft.value).toBe('Still writing')
+      await act(async () => probe!.root.render(<Workbench />))
+      expect(probe.host.querySelector('textarea')).toBe(draft)
+      expect(Number(separator().getAttribute('aria-valuenow'))).toBe(expanded)
+      await probe.unmount()
+      probe = await mount(<Workbench />)
+      expect(Number(separator().getAttribute('aria-valuenow'))).toBe(expanded)
+      await probe.unmount()
+      // A layout saved in percent, before Mantine's Splitter, is taken over
+      // once, in pixels for a pane that keeps them. A double click resets.
+      const oldKey = 'react-resizable-panels:workspace:test-columns'
+      localStorage.setItem(
+        oldKey,
+        JSON.stringify({ 'test-columns-first': 30, 'test-columns-second': 70 })
+      )
+      probe = await mount(<Workbench firstSize={320} />)
+      expect(separator().getAttribute('aria-valuenow')).toBe('300')
+      expect(localStorage.getItem(oldKey)).toBeNull()
+      await probe.unmount()
+      probe = await mount(<Workbench firstSize={320} />)
+      expect(separator().getAttribute('aria-valuenow')).toBe('300')
+      await act(async () =>
+        separator().dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
+      )
+      expect(separator().getAttribute('aria-valuenow')).toBe('320')
+      await probe.unmount()
+      probe = undefined
+      const matchMedia = vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({
+        matches: query === '(min-width: 769px)',
+        media: query,
+        onchange: null,
+        addEventListener() {},
+        removeEventListener() {},
+        addListener() {},
+        removeListener() {},
+        dispatchEvent: () => false,
+      }))
       try {
         app = await mountApp(
           shellOptions({
             workspace: workspaceFixture({ courses: [placedCourse] }),
           }),
-          { route: paths.lectures() },
-        );
+          { route: paths.lectures() }
+        )
         await click(
           await required(
-            () => app!.host.querySelector<HTMLButtonElement>(".lectureRow"),
-            "lecture row",
-          ),
-        );
+            () => app!.host.querySelector<HTMLButtonElement>('[data-course-row] button'),
+            'lecture row'
+          )
+        )
         const toggle = () =>
-          app!.host.querySelector<HTMLButtonElement>(
-            '[aria-label="Toggle sidebar"]',
-          )!;
-        await required(toggle, "sidebar toggle");
-        const list = app.host.querySelector<HTMLElement>("#lecture-sidebar")!;
-        const filter = list.querySelector<HTMLInputElement>(
-          'input[type="search"]',
-        )!;
-        await typeInto(filter, "Keep this filter");
-        await click(toggle());
-        await until(() =>
-          expect(toggle().getAttribute("aria-expanded")).toBe("false"),
-        );
-        expect(list.hasAttribute("inert")).toBe(true);
-        const rail = buttonByText(
-          app.host.querySelector(".rail")!,
-          "Lectures",
-        )!;
+          app!.host.querySelector<HTMLButtonElement>('[aria-label="Toggle sidebar"]')!
+        await required(toggle, 'sidebar toggle')
+        const list = app.host.querySelector<HTMLElement>('#lecture-sidebar')!
+        const filter = list.querySelector<HTMLInputElement>('input[type="search"]')!
+        await typeInto(filter, 'Keep this filter')
+        await click(toggle())
+        await until(() => expect(toggle().getAttribute('aria-expanded')).toBe('false'))
+        expect(list.hasAttribute('inert')).toBe(true)
+        const rail = buttonByText(app.host.querySelector('.rail')!, 'Lectures')!
         // Hovering Lectures in the rail floats the folded list out, usable.
         await act(async () =>
-          rail.dispatchEvent(new Event("pointerover", { bubbles: true })),
-        );
-        expect(list.hasAttribute("inert")).toBe(false);
+          rail.dispatchEvent(new Event('pointerover', { bubbles: true }))
+        )
+        expect(list.hasAttribute('inert')).toBe(false)
         await act(async () =>
-          rail.dispatchEvent(new Event("pointerout", { bubbles: true })),
-        );
-        await advance(250);
-        expect(list.hasAttribute("inert")).toBe(true);
-        await click(toggle());
-        await until(() =>
-          expect(toggle().getAttribute("aria-expanded")).toBe("true"),
-        );
-        expect(app.host.querySelector("#lecture-sidebar")).toBe(list);
-        expect(filter.value).toBe("Keep this filter");
+          rail.dispatchEvent(new Event('pointerout', { bubbles: true }))
+        )
+        await advance(250)
+        expect(list.hasAttribute('inert')).toBe(true)
+        await click(toggle())
+        await until(() => expect(toggle().getAttribute('aria-expanded')).toBe('true'))
+        expect(app.host.querySelector('#lecture-sidebar')).toBe(list)
+        expect(filter.value).toBe('Keep this filter')
       } finally {
-        await app?.unmount();
-        app = undefined;
-        matchMedia.mockRestore();
+        await app?.unmount()
+        app = undefined
+        matchMedia.mockRestore()
       }
     } finally {
-      await probe?.unmount();
-      probe = undefined;
-      width.mockRestore();
-      height.mockRestore();
-      rect.mockRestore();
-      left.mockRestore();
-      window.ResizeObserver = browserObserver;
-      localStorage.clear();
+      await probe?.unmount()
+      probe = undefined
+      width.mockRestore()
+      rect.mockRestore()
+      window.ResizeObserver = browserObserver
+      localStorage.clear()
     }
-  });
-});
+  })
+})
 
 it("sends Core the hints the rail's status menu, an opened page and a page refresh ask for", async () => {
   // The rail's dot opens a native menu (the school view sits above HTML).
@@ -1458,24 +1496,24 @@ it("sends Core the hints the rail's status menu, an opened page and a page refre
   // menu shows and how it reads is DESKTOP-SYNC-STATUS; the row choice is
   // unit-tested beside `progressLine`.
   type MenuCall = {
-    kind: string;
-    options: { text?: string; enabled?: boolean };
-    handler: { onmessage: (message: unknown) => void };
-  };
-  let menus: MenuCall[] = [];
-  let rid = 0;
+    kind: string
+    options: { text?: string; enabled?: boolean }
+    handler: { onmessage: (message: unknown) => void }
+  }
+  let menus: MenuCall[] = []
+  let rid = 0
   app = await mountApp(
     shellOptions({
       workspace: workspaceFixture(),
       handle: (command, args) => {
-        if (command === "plugin:menu|new") {
-          menus.push(args as MenuCall);
-          return [++rid, `menu-${rid}`];
+        if (command === 'plugin:menu|new') {
+          menus.push(args as MenuCall)
+          return [++rid, `menu-${rid}`]
         }
-        if (command === "plugin:menu|popup") return null;
+        if (command === 'plugin:menu|popup') return null
       },
-    }),
-  );
+    })
+  )
   const source = (name: string) => ({
     source: name,
     lastUpdated: null,
@@ -1485,89 +1523,74 @@ it("sends Core the hints the rail's status menu, an opened page and a page refre
     retry: null as unknown,
     session: null,
     maintenance: null,
-  });
-  let generation = 1;
-  const emitRuns = (runs: unknown[], sources = [source("lms")]) =>
-    emit(
-      app!.core,
-      "sync-snapshot",
-      syncSnapshot(++generation, runs, "run", sources),
-    );
-  const hints = () =>
-    app!.core.commands("sync_hint").map((call) => call.args.hint);
+  })
+  let generation = 1
+  const emitRuns = (runs: unknown[], sources = [source('lms')]) =>
+    emit(app!.core, 'sync-snapshot', syncSnapshot(++generation, runs, 'run', sources))
+  const hints = () => app!.core.commands('sync_hint').map((call) => call.args.hint)
   /** Opens the menu and returns its items. */
   const openMenu = async () => {
-    menus = [];
-    await click(app!.host.querySelector(".schoolStatusDot"));
-    await until(() =>
-      expect(menus.some((menu) => menu.kind === "Menu")).toBe(true),
-    );
-    return menus.filter((menu) => menu.kind === "MenuItem");
-  };
+    menus = []
+    await click(app!.host.querySelector('.schoolStatusDot'))
+    await until(() => expect(menus.some((menu) => menu.kind === 'Menu')).toBe(true))
+    return menus.filter((menu) => menu.kind === 'MenuItem')
+  }
   const choose = async (
     items: MenuCall[],
     what: string,
-    matches: (text: string) => boolean,
+    matches: (text: string) => boolean
   ) => {
-    const item = items.find((entry) => matches(entry.options.text ?? ""));
-    expect(item?.options.enabled, what).toBe(true);
-    await act(async () =>
-      item!.handler.onmessage(`menu-${item!.options.text}`),
-    );
-  };
-  const retry = (text: string) => text.startsWith("Retry · ");
-  await until(() =>
-    expect(app!.core.listenerCount("sync-snapshot")).toBeGreaterThan(0),
-  );
+    const item = items.find((entry) => matches(entry.options.text ?? ''))
+    expect(item?.options.enabled, what).toBe(true)
+    await act(async () => item!.handler.onmessage(`menu-${item!.options.text}`))
+  }
+  const retry = (text: string) => text.startsWith('Retry · ')
+  await until(() => expect(app!.core.listenerCount('sync-snapshot')).toBeGreaterThan(0))
 
   // A failed run's Retry asks for its own scope; Refresh now for everything.
   await emitRuns([
     {
-      run: "grades",
-      dataset: "kyomu.page",
-      label: { key: "sync.dataset.lms.course", args: {} },
-      priority: "visible",
+      run: 'grades',
+      dataset: 'kyomu.page',
+      label: { key: 'sync.dataset.lms.course', args: {} },
+      priority: 'visible',
       done: 0,
       total: null,
       current: null,
-      scope: "grades",
+      scope: 'grades',
       held: null,
       failure: {
-        kind: "timeout",
-        reason: { key: "syncStatus.failure.timedOut", args: {} },
+        kind: 'timeout',
+        reason: { key: 'syncStatus.failure.timedOut', args: {} },
         keysFailed: 1,
         retryAt: null,
         detail: null,
       },
-      retry: { scopes: [{ kind: "site", site: "kyomu" }] },
+      retry: { scopes: [{ kind: 'site', site: 'kyomu' }] },
     },
-  ]);
-  await choose(await openMenu(), "the failed run's Retry", retry);
-  await choose(
-    await openMenu(),
-    "Refresh now",
-    (text) => text === "Refresh now",
-  );
+  ])
+  await choose(await openMenu(), "the failed run's Retry", retry)
+  await choose(await openMenu(), 'Refresh now', (text) => text === 'Refresh now')
   await until(() =>
     expect(hints()).toEqual(
       expect.arrayContaining([
-        { kind: "refresh", scope: { kind: "site", site: "kyomu" } },
-        { kind: "refresh", scope: { kind: "everything" } },
-      ]),
-    ),
-  );
+        { kind: 'refresh', scope: { kind: 'site', site: 'kyomu' } },
+        { kind: 'refresh', scope: { kind: 'everything' } },
+      ])
+    )
+  )
 
   // A source's persisted failure retries every scope it names.
   await emitRuns(
     [],
     [
       {
-        ...source("catalog"),
+        ...source('catalog'),
         failure: {
-          kind: "http-503",
+          kind: 'http-503',
           reason: {
-            key: "syncStatus.failure.serverFailed",
-            args: { status: "503" },
+            key: 'syncStatus.failure.serverFailed',
+            args: { status: '503' },
           },
           keysFailed: 2,
           retryAt: null,
@@ -1575,44 +1598,42 @@ it("sends Core the hints the rail's status menu, an opened page and a page refre
         },
         retry: {
           scopes: [
-            { kind: "catalog", year: 2024 },
-            { kind: "catalog", year: 2026 },
+            { kind: 'catalog', year: 2024 },
+            { kind: 'catalog', year: 2026 },
           ],
         },
       },
-    ],
-  );
-  await choose(await openMenu(), "the catalog failure's Retry", retry);
+    ]
+  )
+  await choose(await openMenu(), "the catalog failure's Retry", retry)
   await until(() =>
     expect(hints()).toEqual(
       expect.arrayContaining([
-        { kind: "refresh", scope: { kind: "catalog", year: 2024 } },
-        { kind: "refresh", scope: { kind: "catalog", year: 2026 } },
-      ]),
-    ),
-  );
+        { kind: 'refresh', scope: { kind: 'catalog', year: 2024 } },
+        { kind: 'refresh', scope: { kind: 'catalog', year: 2026 } },
+      ])
+    )
+  )
 
   // Opening a page and its own refresh tell Core what is in view.
-  await app.go(paths.timetable());
+  await app.go(paths.timetable())
   await until(() =>
     expect(hints()).toContainEqual({
-      kind: "open",
-      view: { kind: "timetable" },
-    }),
-  );
+      kind: 'open',
+      view: { kind: 'timetable' },
+    })
+  )
   await click(
     await required(
       () =>
-        [...app!.host.querySelectorAll<HTMLButtonElement>("button")].find(
-          (button) => button.textContent?.trim() === "Refresh timetable",
-        ),
-      "the timetable refresh action",
-    ),
-  );
+        app!.host.querySelector<HTMLButtonElement>('[aria-label="Refresh timetable"]'),
+      'the timetable refresh action'
+    )
+  )
   await until(() =>
     expect(hints()).toContainEqual({
-      kind: "refresh",
-      scope: { kind: "timetable" },
-    }),
-  );
-});
+      kind: 'refresh',
+      scope: { kind: 'timetable' },
+    })
+  )
+})

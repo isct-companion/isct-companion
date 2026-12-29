@@ -54,9 +54,6 @@ pub use app_rules::schedule::reminders::{content::NotificationContent, Notificat
 /// The home-screen widgets' storage.
 pub use crate::widgets::{WidgetError, WidgetPort};
 
-/// Where a scheduled export writes.
-pub use app_jobs::exports::ScheduledExporter;
-
 /// The device's check that its owner is there.
 pub use crate::saved_secrets::{OwnerCheck, OwnerCheckError};
 

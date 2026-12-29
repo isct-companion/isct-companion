@@ -1,0 +1,23 @@
+/* The two sides of the timetable. What opens over one covers it. */
+.coursesLeft,
+.coursesSide {
+  /* The panel rises in; clipped here, it cannot flash the pane's scrollbar. */
+  overflow: clip;
+}
+.coursesSidePanel {
+  z-index: 5;
+  animation: global(enter) var(--motion-duration-fast) var(--motion-easing-standard);
+}
+.courseFinder,
+.coursePanel {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+/* The courses with no cell in the grid, on one line. */
+.intensiveCourses {
+  overflow-x: auto;
+}

@@ -12,7 +12,7 @@ pub enum BackupError {
     Data(#[from] DataError),
     #[error("{0}")]
     Invalid(String),
-    #[error("scheduled export exceeds the 32 MiB safety limit")]
+    #[error("backup exceeds the 32 MiB safety limit")]
     TooLarge,
     #[error(transparent)]
     Json(#[from] serde_json::Error),

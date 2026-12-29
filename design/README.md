@@ -27,7 +27,7 @@ Tokens use the [W3C Design Tokens (DTCG) format](https://www.designtokens.org/tr
 
 | Output | Consumer |
 |---|---|
-| `apps/desktop/src/generated/design/tokens.css` | `styles.css` imports it; names are the public CSS variables (`--bg`, `--accent`, `--radius-chip`, …) that per-site CSS relies on |
+| `apps/desktop/src/generated/design/tokens.css` | `styles.scss` loads it; names are the public CSS variables (`--bg`, `--accent`, `--radius-chip`, …) that per-site CSS relies on |
 | `apps/desktop/src/generated/design/tokens.dark.css` | Dark theme: chosen (`data-appearance="dark"`) or following the system |
 | `crates/app-rules/src/workspace/course_palette.rs` | `display_color` in the rules, included by `colors.rs` |
 | `bindings/apple-widgets/Sources/IsctWidgets/IsctTokens*.swift` | SwiftUI shell and Apple Widgets (light constants + dark colours) |
@@ -75,7 +75,7 @@ disagree, slotledger wins. The notes below only say how the tokens are meant.
 ## Desktop workspaces
 
 The shared workspace treatment lives in
-`apps/desktop/src/components/workspace-chrome.css`; `ResizableWorkspace` owns
+`apps/desktop/src/features/reader/_reader.scss`; `ResizableWorkspace` owns
 column sizing and local layout persistence. Web and course readers share
 `workspacePane`; readers head it with `workspaceToolPanel`, Web with its address toolbar.
 Keep the outer panel rounder than its controls, use one quiet border, and reserve the accent for interaction.

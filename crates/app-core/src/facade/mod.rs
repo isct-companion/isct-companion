@@ -28,7 +28,6 @@ use crate::{
 use app_infra::tasks::RuntimeTaskError;
 use app_jobs::{
     cloud::CloudServices,
-    exports::ScheduledExporter,
     public::updates::UpdateChecks,
     reminders::{NotificationSink, ReminderService},
     runtime::CoreRuntime,
@@ -97,7 +96,6 @@ pub struct Core {
 /// The shell's ports for Core's deadline duties (`Core::attach_ports`).
 #[derive(Default)]
 pub struct PlatformPorts {
-    pub exporter: Option<Arc<dyn ScheduledExporter>>,
     pub notifications: Option<Arc<dyn NotificationSink>>,
     pub cloud: Option<CloudServices>,
 }
@@ -123,12 +121,9 @@ impl Core {
         Self::build(store, auth, Some(events))
     }
 
-    /// The shell's ports for the deadline duties, attached once: the
-    /// scheduled-export port, direct local notifications and the cloud providers.
+    /// The shell's ports for the deadline duties, attached once: direct
+    /// local notifications and the cloud providers.
     pub fn attach_ports(&self, ports: PlatformPorts) {
-        if let Some(exporter) = ports.exporter {
-            self.runtime.attach_exporter(exporter);
-        }
         if let Some(notifications) = ports.notifications {
             self.reminders.attach(notifications);
         }

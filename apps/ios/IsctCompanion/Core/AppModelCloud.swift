@@ -55,7 +55,7 @@ final class CloudBackup {
         await refreshWorkspace()
     }
 
-    /// The current workspace as a backup file (the desktop's Export…).
+    /// The current workspace as a backup file (the desktop's Export).
     func export() async throws -> String? {
         guard let session = session() else { throw SdkError.closed }
         guard case let .text(value) = try await session.exportBackup().value() else { return nil }
