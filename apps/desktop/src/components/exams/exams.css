@@ -134,6 +134,7 @@
   color: var(--muted);
   font-size: calc(var(--type-note-size) * var(--text));
 }
+.lectureExamDetails > .uiAlert,
 .lectureExamDetails .examEditor {
   max-width: 560px;
 }

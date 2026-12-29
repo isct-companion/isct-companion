@@ -1,17 +1,9 @@
 import { TriangleAlert } from "lucide-react";
-import { useEffect, useState } from "react";
-import { ConflictChoice } from "../../components/ConflictChoice";
-import { confirmAction } from "../../components/confirm";
-import {
-  Alert,
-  Button,
-  Group,
-  Modal,
-  Stack,
-  Tag,
-  Text,
-} from "../../components/ui";
-import { useSubmissionGuard } from "../../components/use-submission-guard";
+import { useCallback, useEffect, useState } from "react";
+import { Alert, Button, Group, Modal, Stack, Tag, Text } from "./ui";
+import { ConflictChoice } from "./ConflictChoice";
+import { confirmAction } from "./confirm";
+import { useSubmissionGuard } from "./use-submission-guard";
 import type {
   ReviewLesson,
   SessionDecision,
@@ -19,11 +11,12 @@ import type {
   SessionIssue,
   SessionMark,
   SessionReview,
-} from "../../generated/persistence";
-import { t, type MessageKey } from "../../i18n";
-import { formatDay } from "../../lib/civil-date";
-import { errorCode } from "../../platform/native-error";
-import { workspaceActions } from "../../store/workspace";
+} from "../generated/persistence";
+import { t, type MessageKey } from "../i18n";
+import { formatDay } from "../lib/civil-date";
+import { useScheduleQuery } from "../platform/core-query";
+import { errorCode } from "../platform/native-error";
+import { workspaceActions } from "../store/workspace";
 
 const issueText = {
   fields: "sessionReview.fields",
@@ -66,9 +59,41 @@ const lessonText = (lesson: ReviewLesson, locale: string) =>
 const sameLesson = (a: ReviewLesson, b: ReviewLesson | null) =>
   a.date === b?.date && a.startTime === b.startTime && a.endTime === b.endTime;
 
-/** Today's line while class changes wait for the person; it leaves with the
+/** The class changes that wait for the person, for a page that shows or
+ * makes them: a line to place while any waits, the dialog that settles them,
+ * and `open` for the one a timetable block names. */
+export function useSessionReviews(enabled: boolean, locale: string) {
+  const waiting = useScheduleQuery<SessionReview[]>(
+    { kind: "sessionReviews" },
+    enabled,
+  );
+  // The review being decided: one a block opened by its id, or the list.
+  const [reviewing, setReviewing] = useState<{ id?: string }>();
+  const close = useCallback(() => setReviewing(undefined), []);
+  const reviews = waiting.value;
+  return {
+    open: (id: string) => setReviewing({ id }),
+    notice: reviews?.length ? (
+      <SessionReviewNotice
+        count={reviews.length}
+        open={() => setReviewing({})}
+      />
+    ) : undefined,
+    dialog: reviewing && reviews && (
+      <SessionReviewDialog
+        reviews={reviews}
+        opened={reviewing.id}
+        locale={locale}
+        pending={waiting.pending}
+        close={close}
+      />
+    ),
+  };
+}
+
+/** The line while class changes wait for the person; it leaves with the
  * last of them, so it has no close button. */
-export function SessionReviewNotice({
+function SessionReviewNotice({
   count,
   open,
 }: {
@@ -92,7 +117,7 @@ export function SessionReviewNotice({
 
 /** The changes that wait, and the one chosen. `opened` names the review a
  * timetable block opened; the dialog then closes once that one is settled. */
-export function SessionReviewDialog({
+function SessionReviewDialog({
   reviews,
   opened,
   locale,

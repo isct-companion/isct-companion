@@ -141,12 +141,16 @@ export function LectureExamDetails({
   entering,
   endEntrance,
   sidebarToggle,
+  notice,
   onRemoved,
 }: {
   selectedExam?: LectureList["exams"][number];
   entering: string | null;
   endEntrance: (event: React.AnimationEvent) => void;
   sidebarToggle: ReactNode;
+  /** Class changes that wait: an exam moved onto another class leaves the
+   * list until the person decides, and this says where it went. */
+  notice?: ReactNode;
   onRemoved: () => void;
 }) {
   return (
@@ -166,6 +170,7 @@ export function LectureExamDetails({
           </>
         )}
       </TitleRow>
+      {notice}
       {selectedExam ? (
         <ExamEditor
           key={selectedExam.key}

@@ -13,6 +13,7 @@ import {
   ResizableWorkspace,
   WorkspaceSidebarToggle,
 } from "../../components/ResizableWorkspace";
+import { useSessionReviews } from "../../components/SessionReviews";
 import { KeptPage } from "../../app/KeptPage";
 import { usePanelRef } from "react-resizable-panels";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -207,6 +208,11 @@ function LectureDeskBody({
     mode === "exams"
       ? schedule?.exams?.find((exam) => exam.key === examKey)
       : undefined;
+
+  const reviews = useSessionReviews(
+    active && mode === "exams",
+    data.settings.locale,
+  );
 
   // Whether the assignment list has anything to pick, in this quarter or,
   // across quarters, in the whole record.
@@ -430,6 +436,7 @@ function LectureDeskBody({
               entering={entering}
               endEntrance={endEntrance}
               sidebarToggle={contentStart}
+              notice={reviews.notice}
               onRemoved={() => setExamSelection(null)}
             />
           )}
@@ -479,6 +486,7 @@ function LectureDeskBody({
           </div>
         </div>
       </ResizableWorkspace>
+      {reviews.dialog}
     </div>
   );
 }
