@@ -1,11 +1,8 @@
 import { Channel } from "@tauri-apps/api/core";
 import { invoke, nativeError } from "../api/native-error";
-import type {
-  MatrixCameraSnapshot,
-  MatrixCaptureMetrics,
-  MatrixFrameTimeline,
-} from "../generated/persistence";
+import type { MatrixCameraSnapshot } from "../generated/persistence";
 import { t } from "../i18n";
+import { matrixCameraMetrics } from "./matrix-camera-metrics";
 
 function cameraError(error: unknown): Error {
   if (error instanceof DOMException) {
@@ -23,8 +20,6 @@ function cameraError(error: unknown): Error {
   return nativeError(error);
 }
 
-/** Frames kept in the capture timeline of one session (about 20 s at 30 fps). */
-const TIMELINE_LIMIT = 600;
 /** Long side of the planes the geometry loop analyses (`WORK_SIDE` in tool-matrix). */
 const ANALYSIS_SIDE = 960;
 /** Long side of the keyframe luma the cells are cut from. */
@@ -57,8 +52,7 @@ function lumaPlane(pixels: Uint8ClampedArray, count: number): Uint8Array {
  * geometry to the native tracker. Cleanup also handles permission/IPC promises
  * that resolve after unmount. Every analysed frame gets an id and is drawn on
  * `display` together with the outline fitted on that same frame, so the box
- * never lags the picture under it. The timeline pairs each frame's capture,
- * IPC reply and paint (see matrix_track_report). */
+ * never lags the picture under it. */
 export function openMatrixCamera(
   video: HTMLVideoElement,
   display: HTMLCanvasElement,
@@ -71,20 +65,17 @@ export function openMatrixCamera(
   let stream: MediaStream | undefined;
   let sessionId: string | undefined;
   let videoFrame: number | undefined;
-  let captureStarted: number | undefined;
-  let firstOutlineAt: number | undefined;
-  const capture: MatrixCaptureMetrics = {
-    elapsedMs: 0,
-    trackedMs: null,
-    frames: 0,
-    frameMs: [],
-    timeline: [],
-  };
+  const metrics = import.meta.env.ISCT_DEV_BUILD
+    ? matrixCameraMetrics()
+    : undefined;
   let nextFrameId = 0;
   let lastSequence = -1;
   let keyframeInFlight = false;
   const stopSession = (id: string) => {
-    void invoke("stop_matrix_camera", { sessionId: id, capture }).catch(() => {
+    void invoke("stop_matrix_camera", {
+      sessionId: id,
+      ...(metrics && { capture: metrics.capture }),
+    }).catch(() => {
       // A shutting-down native host may already have dropped the session.
     });
   };
@@ -94,10 +85,7 @@ export function openMatrixCamera(
     if (videoFrame !== undefined) video.cancelVideoFrameCallback(videoFrame);
     stream?.getTracks().forEach((track) => track.stop());
     video.srcObject = null;
-    capture.elapsedMs =
-      captureStarted === undefined ? 0 : performance.now() - captureStarted;
-    capture.trackedMs =
-      firstOutlineAt === undefined ? null : performance.now() - firstOutlineAt;
+    metrics?.released();
   };
   const dispose = () => {
     if (disposed) return;
@@ -157,23 +145,20 @@ export function openMatrixCamera(
     const displayContext = display.getContext("2d");
     if (!fullContext || !smallContext || !displayContext)
       throw new Error(t("matrixCamera.cannotReadCameraFramesScan"));
-    captureStarted = performance.now();
+    metrics?.started();
     let lastTime = -1;
     const hasNewFrame = () =>
       video.readyState >= 2 &&
       video.videoWidth > 0 &&
       video.currentTime !== lastTime;
     /** Draw the analysed picture with the outline fitted on it. */
-    const paint = (
-      snapshot: MatrixCameraSnapshot,
-      entry: MatrixFrameTimeline,
-    ) => {
+    const paint = (snapshot: MatrixCameraSnapshot, frameId: number) => {
       if (display.width !== full.width || display.height !== full.height) {
         display.width = full.width;
         display.height = full.height;
       }
       displayContext.drawImage(full, 0, 0);
-      if (snapshot.bounds && snapshot.boundsFrameId === entry.frameId) {
+      if (snapshot.bounds && snapshot.boundsFrameId === frameId) {
         displayContext.beginPath();
         snapshot.bounds.forEach((point, index) => {
           const x = point.x * full.width,
@@ -186,22 +171,20 @@ export function openMatrixCamera(
         displayContext.strokeStyle = "#ff4545";
         displayContext.stroke();
       }
-      entry.paintedMs = performance.now();
-      entry.paintedMediaMs = entry.mediaMs;
-      entry.liveMediaMs = video.currentTime * 1000;
+      metrics?.painted(frameId, video.currentTime * 1000);
     };
     const receive = async (
       snapshot: MatrixCameraSnapshot,
-      entry?: MatrixFrameTimeline,
+      frameId?: number,
     ) => {
       if (disposed) return false;
-      if (snapshot.bounds) firstOutlineAt ??= performance.now();
+      if (snapshot.bounds) metrics?.outlined();
       if (snapshot.phase === "capturing") {
         if (processing) return false;
         // An older reply must not replace an outline from a newer frame.
         if (snapshot.sequence < lastSequence) return true;
         lastSequence = snapshot.sequence;
-        if (entry) paint(snapshot, entry);
+        if (frameId !== undefined) paint(snapshot, frameId);
         onSnapshot(snapshot);
         return true;
       }
@@ -245,7 +228,7 @@ export function openMatrixCamera(
       sessionId: id,
       onProgress,
     })
-      .then(receive)
+      .then((snapshot) => receive(snapshot))
       .catch(fail);
     const frame = async () => {
       if (disposed || processing) return;
@@ -292,27 +275,15 @@ export function openMatrixCamera(
             },
           );
           if (disposed) return;
-          const entry: MatrixFrameTimeline = {
-            frameId,
-            mediaMs: lastTime * 1000,
-            capturedMs,
-            sentMs,
-            respondedMs: performance.now(),
-            sequence: snapshot.sequence,
-            boundsFrameId: snapshot.boundsFrameId,
-            paintedMs: null,
-            paintedMediaMs: null,
-            liveMediaMs: null,
-          };
-          if (capture.timeline.length < TIMELINE_LIMIT)
-            capture.timeline.push(entry);
-          capture.frames += 1;
-          capture.frameMs.push(performance.now() - started);
-          if (capture.frameMs.length > 128) capture.frameMs.shift();
+          metrics?.replied(
+            { frameId, mediaMs: lastTime * 1000, capturedMs, sentMs },
+            snapshot,
+            started,
+          );
           // The full canvas still holds this frame until the next one is drawn.
           if (snapshot.keyframeFrameId === frameId)
             sendKeyframe(frameId, capturedMs);
-          if (!(await receive(snapshot, entry))) return;
+          if (!(await receive(snapshot, frameId))) return;
         }
         if (hasNewFrame()) void frame();
         else videoFrame = video.requestVideoFrameCallback(() => void frame());

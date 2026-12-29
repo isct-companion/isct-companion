@@ -1679,11 +1679,12 @@ on an iPhone and a CI-built APK on an arm64 Android phone.
    must keep the same cell order. If processing produces no readable
    letters, it must show a retryable error without reopening the stopped
    camera or returning to a 70/70 capture loop.
-   Inspect matrix-scan/latest.json under the app cache for elapsed session
+   Repeat in a debug build, the only one that writes it, and inspect
+   matrix-scan/latest.json under the app cache for elapsed session
    time and overlapping OCR busy time, per-cell candidate and qualified-vote
-   counts. Use an optimized build and move the framed card continuously:
+   counts. In the packaged app move the framed card continuously:
    the red outline must update at least 15 times per second (30 preferred).
-   Check frameMs and frames/elapsedMs alongside the visible tracking;
+   In the debug build check frameMs and frames/elapsedMs alongside the visible tracking;
    a smoothly interpolated stale outline does not count as a new detection.
    Compare all 70 letters with the real card, including Q tails near row
    boundaries. Repeat under warm and cool lighting and with faint row
@@ -1700,7 +1701,7 @@ on an iPhone and a CI-built APK on an arm64 Android phone.
    Include a white card background and modest hand movement, then shake
    the card for two seconds before holding it steady; the session must
    still finish within ten seconds of starting.
-   After closing each session, inspect core.keyframes,
+   Do the same in a debug build; after closing each session, inspect core.keyframes,
    core.admissionRejections, core.blurRejections and core.glareRejections
    in matrix-scan/latest.json (blurRejections must count the shaken
    frames), then compare all accepted letters with the card.
@@ -1960,7 +1961,7 @@ tested in crates/app-school/src/tests/school__session__auth__matrix.rs.
 
 **Preconditions**
 
-A debug or optimized desktop build with OCR on an Apple Silicon Mac or a
+A debug desktop build with OCR on an Apple Silicon Mac or a
 supported Windows PC, a built-in or USB camera, and a disposable or own
 Matrix card. For the recording step, a new empty local directory.
 
