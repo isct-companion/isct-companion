@@ -2,6 +2,17 @@ import { ArrowUpRight, type LucideIcon } from 'lucide-react'
 import { Button } from '@mantine/core'
 import styles from './place-button.module.scss'
 
+interface PlaceButtonProps {
+  icon: LucideIcon
+  label: string
+  title?: string
+  /** Whether what it opens is on screen, for a place beside this row. */
+  pressed?: boolean
+  /** It opens on another page instead of beside this row. */
+  leaves?: boolean
+  open: () => void
+}
+
 /** One place a course is open at (Lectures, its past exams, LMS …), with the
  * icon that place has elsewhere. An arrow after the name says it leaves this
  * page. Where the row is narrow, its own CSS hides `data-place-label` and
@@ -13,16 +24,7 @@ export function PlaceButton({
   pressed,
   leaves,
   open,
-}: {
-  icon: LucideIcon
-  label: string
-  title?: string
-  /** Whether what it opens is on screen, for a place beside this row. */
-  pressed?: boolean
-  /** It opens on another page instead of beside this row. */
-  leaves?: boolean
-  open: () => void
-}) {
+}: PlaceButtonProps) {
   return (
     <Button
       variant="subtle"

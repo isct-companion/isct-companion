@@ -23,34 +23,44 @@ export type LinkedFolders = {
   render: (url: string, title: string) => ReactNode
 }
 
-const Reading = createContext<{
+interface ReadingContext {
   /** The course whose folder keeps the text's pictures. */
   courseId: string
   openLink: (url: string, title: string, anchor?: globalThis.Element) => void
   folders?: LinkedFolders
-} | null>(null)
+}
+
+const Reading = createContext<ReadingContext | null>(null)
+
+function useReading(): ReadingContext {
+  const reading = use(Reading)
+  if (!reading) throw new Error('useReading outside RichContent')
+  return reading
+}
 
 const children = (node: Element) => node.children as DOMNode[]
-const textOf = (node: DOMNode): string =>
-  node instanceof Text
-    ? node.data
-    : node instanceof Element
-      ? children(node).map(textOf).join('')
-      : ''
-const within = (node: DOMNode, name: string): Element[] =>
-  !(node instanceof Element)
-    ? []
-    : node.name === name
-      ? [node]
-      : children(node).flatMap((child) => within(child, name))
+const textOf = (node: DOMNode): string => {
+  if (node instanceof Text) return node.data
+  return node instanceof Element ? children(node).map(textOf).join('') : ''
+}
+const within = (node: DOMNode, name: string): Element[] => {
+  if (!(node instanceof Element)) return []
+  if (node.name === name) return [node]
+  return children(node).flatMap((child) => within(child, name))
+}
 
 /** The address of a link Core marked as an LMS file (`lms_html`). */
 const fileOf = (link: Element) =>
   link.attribs.class === 'lmsFile' ? safeUrl(link.attribs.href) : undefined
 
+interface PictureProps {
+  node: Element
+  onLost: () => void
+}
+
 /** A picture in the text: as wide as the text has room for, never enlarged. */
-function Picture({ node, onLost }: { node: Element; onLost: () => void }) {
-  const { courseId } = use(Reading)!
+function Picture({ node, onLost }: PictureProps) {
+  const { courseId } = useReading()
   const [natural, setNatural] = useState<number>()
   const { src, ...shown } = node.attribs
   return (
@@ -66,11 +76,15 @@ function Picture({ node, onLost }: { node: Element; onLost: () => void }) {
   )
 }
 
+interface ContentLinkProps {
+  node: Element
+}
+
 /** A link in teacher HTML: the pictures in it, an LMS file as a card or a
  * ZIP's folder row, or the link as written. A picture that cannot be loaded
  * leaves the file's card, until the LMS account signs in again. */
-function ContentLink({ node }: { node: Element }) {
-  const { courseId, openLink, folders } = use(Reading)!
+function ContentLink({ node }: ContentLinkProps) {
+  const { courseId, openLink, folders } = useReading()
   const [lost, onLost] = useLostPicture()
   const url = safeUrl(node.attribs.href)
   const pictures = within(node, 'img')
@@ -79,14 +93,25 @@ function ContentLink({ node }: { node: Element }) {
   const file = fileOf(node)
   const title = file ? text || file.split('/').pop() || t('lms.file') : text
   const folder = url && folders?.of(url, !!file)
-  if (folder)
+  if (folders && folder)
     return (
       // Keyed so another ZIP in the same place starts closed, not downloading.
       <div key={folder} className={styles.lmsLinkedFolder}>
-        {folders!.render(folder, title || folder)}
+        {folders.render(folder, title || folder)}
       </div>
     )
   const card = file && (lost || !pictures.length)
+  const asWritten = () =>
+    lost
+      ? text
+      : domToReact(children(node), {
+          replace: (inner) =>
+            inner instanceof Element && inner.name === 'img' ? (
+              <Picture node={inner} onLost={onLost} />
+            ) : (
+              replace(inner)
+            ),
+        })
   return (
     <a
       {...attributesToProps(node.attribs)}
@@ -106,17 +131,8 @@ function ContentLink({ node }: { node: Element }) {
           <span className={styles.lmsAttachmentName}>{title}</span>
           <small>{extension(file).toUpperCase() || 'FILE'}</small>
         </>
-      ) : lost ? (
-        text
       ) : (
-        domToReact(children(node), {
-          replace: (inner) =>
-            inner instanceof Element && inner.name === 'img' ? (
-              <Picture node={inner} onLost={onLost} />
-            ) : (
-              replace(inner)
-            ),
-        })
+        asWritten()
       )}
     </a>
   )
@@ -127,7 +143,7 @@ function ContentLink({ node }: { node: Element }) {
  * other word in it is the teacher's, so that list stays as written with its
  * links as cards.
  */
-function fileLinks(list: Element) {
+const fileLinks = (list: Element) => {
   const links = []
   for (const item of children(list)) {
     if (!(item instanceof Element)) continue
@@ -156,15 +172,14 @@ function replace(node: DOMNode) {
     )
 }
 
+interface RichContentProps extends ReadingContext {
+  html: string
+}
+
 export const RichContent = memo(function RichContent({
   html,
   ...reading
-}: {
-  html: string
-  courseId: string
-  openLink: (url: string, title: string, anchor?: globalThis.Element) => void
-  folders?: LinkedFolders
-}) {
+}: RichContentProps) {
   const content = useMemo(() => parse(html, { replace }), [html])
   return (
     <Reading value={reading}>

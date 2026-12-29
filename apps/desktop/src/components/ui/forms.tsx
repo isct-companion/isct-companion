@@ -2,18 +2,7 @@ import { Button, Group, Text, type ButtonProps, type GroupProps } from '@mantine
 import type { ComponentProps, ReactNode } from 'react'
 import { t } from '@app/i18n'
 
-/** How a form ends: why it could not be saved, then its buttons, Cancel
- * before the main one. */
-export function FormActions({
-  error,
-  start,
-  cancel,
-  onCancel,
-  submit = t('common.save'),
-  submitProps,
-  busy,
-  mt,
-}: {
+interface FormActionsProps {
   error?: ReactNode
   /** At the far end from the main button: what deletes or resets. */
   start?: ReactNode
@@ -26,7 +15,20 @@ export function FormActions({
   /** While it saves, neither button does anything. */
   busy?: boolean
   mt?: GroupProps['mt']
-}) {
+}
+
+/** How a form ends: why it could not be saved, then its buttons, Cancel
+ * before the main one. */
+export function FormActions({
+  error,
+  start,
+  cancel,
+  onCancel,
+  submit = t('common.save'),
+  submitProps,
+  busy,
+  mt,
+}: FormActionsProps) {
   return (
     <>
       {error && (

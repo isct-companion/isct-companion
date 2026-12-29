@@ -66,7 +66,7 @@ const tokenHighlightStyle = HighlightStyle.define(
 /** Matches counted for the find bar; past this the count reads as "999+". */
 const COUNT_LIMIT = 999
 
-function matchCount(state: EditorState) {
+const matchCount = (state: EditorState) => {
   const query = getSearchQuery(state)
   if (!query.valid) return 0
   let count = 0
@@ -78,9 +78,43 @@ function matchCount(state: EditorState) {
   return count
 }
 
+const matchStatus = (term: string, count: number) => {
+  if (!term) return ''
+  if (!count) return t('lms.noMatches')
+  return count > COUNT_LIMIT ? `${COUNT_LIMIT}+` : String(count)
+}
+
+const editorTheme = EditorView.theme({
+  '&': {
+    backgroundColor: 'transparent',
+    color: 'var(--ink)',
+    fontSize: 'calc(var(--type-row-size) * var(--text))',
+  },
+  '.cm-content': {
+    fontFamily: 'var(--mantine-font-family-monospace)',
+    padding: 'var(--space-9) 0',
+  },
+  '.cm-line': { padding: '0 var(--space-10) 0 var(--space-8)' },
+  '.cm-gutters': {
+    backgroundColor: 'transparent',
+    border: 'none',
+    color: 'var(--muted)',
+    padding: '0 var(--space-4)',
+  },
+  '.cm-activeLineGutter': { backgroundColor: 'transparent' },
+  '.cm-scroller': {
+    overflow: 'auto',
+    fontFamily: 'var(--mantine-font-family-monospace)',
+    lineHeight: '1.85',
+  },
+  '.cm-selectionBackground, &.cm-focused .cm-selectionBackground': {
+    backgroundColor: 'var(--accent-soft)',
+  },
+})
+
 /** The highlighting for a file's name (a path inside a ZIP, an upload's
  * name). */
-export function textLanguage(name: string) {
+export const textLanguage = (name: string) => {
   const path = name.toLowerCase()
   if (/\.(c|h|cpp|cc|cxx|hpp)$/.test(path)) return { name: 'C / C++', extension: cpp() }
   if (/\.java$/.test(path)) return { name: 'Java', extension: java() }
@@ -88,7 +122,13 @@ export function textLanguage(name: string) {
   if (/\.r$/.test(path)) return { name: 'R', extension: StreamLanguage.define(r) }
   return { name: t('lms.plainText'), extension: [] }
 }
-export function TextDocument({ value, name }: { value: string; name: string }) {
+
+interface TextDocumentProps {
+  value: string
+  name: string
+}
+
+export function TextDocument({ value, name }: TextDocumentProps) {
   const host = useRef<HTMLDivElement>(null)
   const editor = useRef<EditorView | null>(null)
   /** Where CodeMirror keeps its search panel while that is open: the find bar
@@ -151,33 +191,7 @@ export function TextDocument({ value, name }: { value: string; name: string }) {
             'aria-label': t('lms.codeDocument', { language: language.name }),
             tabindex: '0',
           }),
-          EditorView.theme({
-            '&': {
-              backgroundColor: 'transparent',
-              color: 'var(--ink)',
-              fontSize: 'calc(var(--type-row-size) * var(--text))',
-            },
-            '.cm-content': {
-              fontFamily: 'var(--mantine-font-family-monospace)',
-              padding: 'var(--space-9) 0',
-            },
-            '.cm-line': { padding: '0 var(--space-10) 0 var(--space-8)' },
-            '.cm-gutters': {
-              backgroundColor: 'transparent',
-              border: 'none',
-              color: 'var(--muted)',
-              padding: '0 var(--space-4)',
-            },
-            '.cm-activeLineGutter': { backgroundColor: 'transparent' },
-            '.cm-scroller': {
-              overflow: 'auto',
-              fontFamily: 'var(--mantine-font-family-monospace)',
-              lineHeight: '1.85',
-            },
-            '.cm-selectionBackground, &.cm-focused .cm-selectionBackground': {
-              backgroundColor: 'var(--accent-soft)',
-            },
-          }),
+          editorTheme,
         ],
       }),
     })
@@ -218,15 +232,7 @@ export function TextDocument({ value, name }: { value: string; name: string }) {
         createPortal(
           <FindBar
             term={found.term}
-            status={
-              !found.term
-                ? ''
-                : found.count === 0
-                  ? t('lms.noMatches')
-                  : found.count > COUNT_LIMIT
-                    ? `${COUNT_LIMIT}+`
-                    : String(found.count)
-            }
+            status={matchStatus(found.term, found.count)}
             disabled={!found.term}
             onTerm={(search) =>
               editor.current?.dispatch({

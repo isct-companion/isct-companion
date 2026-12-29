@@ -112,26 +112,19 @@ export type SectionContext = {
 }
 
 /** Whether a page exists on this platform at all. */
-export function sectionSupported(id: Section, context: SectionContext) {
-  return id !== 'extensions' || context.extensionsAvailable
-}
+export const sectionSupported = (id: Section, context: SectionContext) =>
+  id !== 'extensions' || context.extensionsAvailable
 
-export function visibleSections(context: SectionContext) {
-  return SECTIONS.filter((section) => sectionSupported(section.id, context))
-}
+export const visibleSections = (context: SectionContext) =>
+  SECTIONS.filter((section) => sectionSupported(section.id, context))
 
-export function sectionLabel(id: Section) {
-  return (
-    SECTIONS.find((section) => section.id === id)?.label ??
-    NESTED[id]?.label ??
-    'common.settings'
-  )
-}
+export const sectionLabel = (id: Section): MessageKey =>
+  SECTIONS.find((section) => section.id === id)?.label ??
+  NESTED[id]?.label ??
+  'common.settings'
 
 /** The sidebar entry a page belongs to; nested pages highlight their parent. */
-export function sectionParent(id: Section) {
-  return NESTED[id]?.parent ?? id
-}
+export const sectionParent = (id: Section) => NESTED[id]?.parent ?? id
 
 /**
  * Searchable settings. `id` matches the `Row id` on the page; `terms` are
@@ -410,34 +403,16 @@ export const SETTING_ENTRIES: SettingEntry[] = [
   },
 ]
 
-const sections = new Set<string>([
-  'general',
-  'accounts',
-  'study',
-  'notifications',
-  'calendar',
-  'class-times',
-  'appearance',
-  'files',
-  'backup',
-  'cloud-backups',
-  'sources',
-  'agent',
-  'extensions',
-  'diagnostics',
+const SECTION_IDS = new Set<string>([
+  ...SECTIONS.map((section) => section.id),
+  ...Object.keys(NESTED),
 ])
-export function isSection(value: string | undefined): value is Section {
-  return value !== undefined && sections.has(value)
-}
-export function settingsSection(
+
+export const isSection = (value: string | undefined): value is Section =>
+  value !== undefined && SECTION_IDS.has(value)
+
+/** The section an address names, or General where this platform lacks it. */
+export const settingsSection = (
   value: string | undefined,
   context: SectionContext
-): Section {
-  if (
-    isSection(value) &&
-    sectionSupported(value, context) &&
-    visibleSections(context).some((item) => item.id === sectionParent(value))
-  )
-    return value
-  return 'general'
-}
+): Section => (isSection(value) && sectionSupported(value, context) ? value : 'general')

@@ -7,11 +7,9 @@ const GROUP_LABELS: Record<ClassGroup, MessageKey> = {
 }
 
 /** "Red group" / "White group", localized. */
-export function classGroupLabel(group: ClassGroup): string {
-  return t(GROUP_LABELS[group])
-}
+export const classGroupLabel = (group: ClassGroup): string => t(GROUP_LABELS[group])
 
-function turnLabel(turn: Turn, session?: Alternation['session']): string {
+const turnLabel = (turn: Turn, session?: Alternation['session']): string => {
   if (turn !== 'all') return classGroupLabel(turn)
   if (session === 'orientation') return t('alternation.orientationBothGroups')
   if (session === 'exam') return t('alternation.examBothGroups')
@@ -19,7 +17,7 @@ function turnLabel(turn: Turn, session?: Alternation['session']): string {
 }
 
 /** The short tag a 物理学演習・実験 block carries on the timetable. */
-export function alternationLabel(alternation: Alternation): string {
+export const alternationLabel = (alternation: Alternation): string => {
   if (!alternation.scheduled) return t('alternation.alternateWeeksScheduleNotListed')
   if (alternation.session === 'no-class') return t('common.noClass')
   if (!alternation.turn) {
@@ -33,8 +31,5 @@ export function alternationLabel(alternation: Alternation): string {
 }
 
 /** A semester's quarter ids from Core, as "2026 3Q–4Q". */
-export function semesterLabel(terms: readonly string[]): string {
-  return terms
-    .map((term, index) => (index ? term.slice(5) : term.replace('-', ' ')))
-    .join('–')
-}
+export const semesterLabel = (terms: readonly string[]): string =>
+  terms.map((term, index) => (index ? term.slice(5) : term.replace('-', ' '))).join('–')

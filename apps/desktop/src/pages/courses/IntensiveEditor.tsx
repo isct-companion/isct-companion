@@ -11,8 +11,6 @@ import { isNotEmpty, useForm } from '@mantine/form'
 import { useState } from 'react'
 import { FormActions, Modal } from '@app/components/ui'
 import type { IntensiveSchedule } from '@app/lib/model'
-import { editedRow } from '@app/lib/workspace-intents'
-import type { EditedRow } from '@app/generated/persistence'
 import { scheduleQuery } from '@app/api/core-query'
 import {
   focusField,
@@ -21,30 +19,27 @@ import {
 } from '@app/hooks/use-submission-guard'
 import { t } from '@app/i18n'
 import { periodsLabel } from '@app/lib/periods'
+import { courseActions } from '@app/stores/course-actions'
+import { courseEditors } from '@app/stores/course-editors'
+import { notify } from '@app/stores/notifications'
 
-export function IntensiveEditor({
-  value,
-  opened,
-  close,
-  save,
-}: {
-  value?: IntensiveSchedule
-  opened: boolean
-  close: () => void
-  /** `editing` is the schedule as the editor opened on it, if any. */
-  save: (
-    value: Pick<IntensiveSchedule, 'from' | 'to' | 'periods' | 'days' | 'room'>,
-    editing: EditedRow | undefined
-  ) => Promise<unknown> | void
-}) {
-  const [editing] = useState(() => value && editedRow(value))
+interface IntensiveEditorProps {
+  courseId: string
+  /** Absent until dates are first set. */
+  schedule?: IntensiveSchedule
+}
+
+/** The days of a course without a weekly slot. */
+export function IntensiveEditor({ courseId, schedule }: IntensiveEditorProps) {
+  // The schedule as the editor opened on it, which Core checks the save against.
+  const [edited] = useState(schedule)
   const form = useForm({
     initialValues: {
-      from: value?.from ?? '',
-      to: value?.to ?? '',
-      first: value?.periods[0] ?? 1,
-      last: value?.periods[1] ?? 6,
-      days: value?.days ?? [],
+      from: schedule?.from ?? '',
+      to: schedule?.to ?? '',
+      first: schedule?.periods[0] ?? 1,
+      last: schedule?.periods[1] ?? 6,
+      days: schedule?.days ?? [],
     },
     // Core reads no date from an empty field.
     validate: {
@@ -54,6 +49,14 @@ export function IntensiveEditor({
   })
   const run = useFormGuard(form)
   const { from, to, first, last, days } = form.values
+
+  const close = () => courseEditors.editIntensive(null)
+  const save = async ({ from, to, first, last, days }: typeof form.values) => {
+    const draft = { from, to, days, periods: [first, last] as [number, number] }
+    await courseActions.saveIntensiveDates(courseId, draft, edited)
+    close()
+    notify.info(t('app.intensiveDatesSaved'))
+  }
   const quickSet = async (button: HTMLButtonElement) => {
     const missing = (['from', 'to'] as const).filter(
       (field) => form.validateField(field).hasError
@@ -63,13 +66,13 @@ export function IntensiveEditor({
       return
     }
     try {
-      const value = await scheduleQuery({
+      const everyDay = await scheduleQuery({
         kind: 'intensiveDays',
         from,
         to,
         periods: [first, last],
       })
-      form.setFieldValue('days', value)
+      form.setFieldValue('days', everyDay)
       form.clearErrors()
     } catch (cause) {
       form.setFieldError(
@@ -80,7 +83,7 @@ export function IntensiveEditor({
   }
   return (
     <Modal
-      opened={opened}
+      opened
       busy={form.submitting}
       onClose={close}
       title={t('courses.intensiveDates')}
@@ -89,11 +92,7 @@ export function IntensiveEditor({
       <form
         noValidate
         aria-busy={form.submitting}
-        onSubmit={form.onSubmit(
-          ({ from, to, first, last, days }) =>
-            run(() => save({ from, to, periods: [first, last], days }, editing)),
-          focusFirstError
-        )}
+        onSubmit={form.onSubmit((values) => run(() => save(values)), focusFirstError)}
       >
         <Stack>
           <SimpleGrid cols={2} spacing="space6">

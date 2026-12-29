@@ -89,19 +89,21 @@ export function useSavedSecret(secret: SavedSecret) {
   }
 }
 
+interface SecretCopyButtonProps {
+  copied: boolean
+  disabled: boolean
+  onCopy: () => void
+  label?: string
+  size?: ActionIconProps['size']
+}
+
 export function SecretCopyButton({
   copied,
   disabled,
   onCopy,
   label = t('settings.schoolAccounts.copy'),
   size,
-}: {
-  copied: boolean
-  disabled: boolean
-  onCopy: () => void
-  label?: string
-  size?: ActionIconProps['size']
-}) {
+}: SecretCopyButtonProps) {
   const shown = copied ? t('settings.credentialImport.copied') : label
   const Glyph = copied ? Check : Copy
   return (
@@ -111,19 +113,21 @@ export function SecretCopyButton({
   )
 }
 
+interface SavedSecretButtonsProps {
+  saved: ReturnType<typeof useSavedSecret>
+  disabled?: boolean
+  /** The eye's name while the secret is hidden, and while it is shown. */
+  show?: string
+  hide?: string
+}
+
 /** The eye and the copy button of a saved secret. */
 export function SavedSecretButtons({
   saved,
   disabled = false,
   show = t('common.showPassword'),
   hide = t('common.hidePassword'),
-}: {
-  saved: ReturnType<typeof useSavedSecret>
-  disabled?: boolean
-  /** The eye's name while the secret is hidden, and while it is shown. */
-  show?: string
-  hide?: string
-}) {
+}: SavedSecretButtonsProps) {
   const hidden = saved.value === null
   const Glyph = hidden ? Eye : EyeOff
   const off = disabled || saved.busy
@@ -147,6 +151,16 @@ export function SavedSecretButtons({
   )
 }
 
+interface SavedPasswordInputProps extends Omit<
+  ComponentProps<typeof PasswordInput>,
+  'value' | 'onChange' | 'placeholder' | 'visible' | 'onVisibilityChange'
+> {
+  saved: ReturnType<typeof useSavedSecret>
+  kept: boolean
+  value: string
+  onEdit?: (value: string) => void
+}
+
 /** A password field with a saved password behind it. While `kept` and empty it
  * stands for the saved one: the eye and the copy button then reach that, and
  * the first edit replaces it. */
@@ -156,15 +170,7 @@ export function SavedPasswordInput({
   value,
   onEdit,
   ...props
-}: {
-  saved: ReturnType<typeof useSavedSecret>
-  kept: boolean
-  value: string
-  onEdit?: (value: string) => void
-} & Omit<
-  ComponentProps<typeof PasswordInput>,
-  'value' | 'onChange' | 'placeholder' | 'visible' | 'onVisibilityChange'
->) {
+}: SavedPasswordInputProps) {
   const [typedShown, setTypedShown] = useState(false)
   const standing = kept && !value
   return (

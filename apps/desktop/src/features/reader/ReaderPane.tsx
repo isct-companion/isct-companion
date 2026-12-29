@@ -11,20 +11,17 @@ const ToolsHost = createContext<HTMLElement | null>(null)
  * stands in the bar below. */
 const siteName = (title: string) => /^https?:\/\/([^/?#]+)/i.exec(title)?.[1] ?? title
 
-/** The title row names the document. Its tools share one bar below it with
- * Close, which up there would stand beside the window's own. The reader under
- * that owns scrolling. */
-export function ReaderPane({
-  title,
-  titleStart,
-  close,
-  children,
-}: {
+interface ReaderPaneProps {
   title: string
   titleStart?: ReactNode
   close: () => void
   children: ReactNode
-}) {
+}
+
+/** The title row names the document. Its tools share one bar below it with
+ * Close, which up there would stand beside the window's own. The reader under
+ * that owns scrolling. */
+export function ReaderPane({ title, titleStart, close, children }: ReaderPaneProps) {
   const [host, setHost] = useState<HTMLElement | null>(null)
   return (
     <Stack
@@ -55,21 +52,24 @@ export function ReaderPane({
   )
 }
 
+interface ReaderToolsProps {
+  children: ReactNode
+}
+
 /** What a document adds to the pane's bar. Outside a pane it stands in
  * place. */
-export function ReaderTools({ children }: { children: ReactNode }) {
+export function ReaderTools({ children }: ReaderToolsProps) {
   const host = useContext(ToolsHost)
   return host ? createPortal(children, host) : children
 }
 
-/** The one line in a document's place, such as while it loads. */
-export const ReaderMessage = ({
-  role,
-  children,
-}: {
+interface ReaderMessageProps {
   role?: 'status'
   children: ReactNode
-}) => (
+}
+
+/** The one line in a document's place, such as while it loads. */
+export const ReaderMessage = ({ role, children }: ReaderMessageProps) => (
   <Text size="sm" c="muted" ta="center" px="space9" py={40} role={role}>
     {children}
   </Text>

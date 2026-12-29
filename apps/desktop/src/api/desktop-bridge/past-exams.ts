@@ -4,7 +4,6 @@ import type {
   ExamAnswer,
   ExamUploadFile,
 } from '@app/generated/persistence'
-
 import {
   subscribe,
   type BridgeCommands,
@@ -27,39 +26,36 @@ export interface PastExamsBridge {
   examSaveCopy(id: string, path: string): Promise<SavedDownload>
 }
 
-export function pastExamsCommands(
+export const pastExamsCommands = (
   { result, invokeCommand, booleanCommand }: BridgeCommands,
   listen: ListenNative
-): PastExamsBridge {
-  return {
-    examShare: (action) => result('exam_share', { action }),
-    onExamAccount: (callback) =>
-      subscribe<ExamAccount>(
-        listen,
-        'exam-account',
-        (payload) =>
-          payload && typeof payload.status === 'string' ? payload : undefined,
-        callback
-      ),
-    examUploadPickFiles: async (title) => {
-      const command = 'exam_upload_pick_files'
-      const files = await invokeCommand<ExamUploadFile[] | null>(command, {
-        title,
-      })
-      if (files === null) return null
-      if (
-        !Array.isArray(files) ||
-        !files.every(
-          (file) => typeof file?.path === 'string' && typeof file.name === 'string'
-        )
-      ) {
-        throw new Error(`${command} returned an invalid result.`)
-      }
-      return files
-    },
-    examUploadClearFiles: () => invokeCommand('exam_upload_clear_files'),
-    examOpenFile: (path) => invokeCommand('exam_open_file', { path }),
-    examRetainFile: (id, path) => booleanCommand('exam_retain_file', { id, path }),
-    examSaveCopy: (id, path) => result('exam_save_copy', { id, path }),
-  }
-}
+): PastExamsBridge => ({
+  examShare: (action) => result('exam_share', { action }),
+  onExamAccount: (callback) =>
+    subscribe<ExamAccount>(
+      listen,
+      'exam-account',
+      (payload) => (payload && typeof payload.status === 'string' ? payload : undefined),
+      callback
+    ),
+  examUploadPickFiles: async (title) => {
+    const command = 'exam_upload_pick_files'
+    const files = await invokeCommand<ExamUploadFile[] | null>(command, {
+      title,
+    })
+    if (files === null) return null
+    if (
+      !Array.isArray(files) ||
+      !files.every(
+        (file) => typeof file?.path === 'string' && typeof file.name === 'string'
+      )
+    ) {
+      throw new Error(`${command} returned an invalid result.`)
+    }
+    return files
+  },
+  examUploadClearFiles: () => invokeCommand('exam_upload_clear_files'),
+  examOpenFile: (path) => invokeCommand('exam_open_file', { path }),
+  examRetainFile: (id, path) => booleanCommand('exam_retain_file', { id, path }),
+  examSaveCopy: (id, path) => result('exam_save_copy', { id, path }),
+})

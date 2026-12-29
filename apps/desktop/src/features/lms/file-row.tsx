@@ -11,19 +11,17 @@ export const fileSize = (bytes: number) =>
 /** A path inside a ZIP or a folder's file name, as a URL `file-types` reads. */
 export const byName = (name: string) => `https://file.invalid/${encodeURIComponent(name)}`
 
+interface FileRowProps {
+  name: string
+  bytes?: number
+  onOpen: (row: HTMLElement) => void
+}
+
 /**
  * A file listed in a folder or a ZIP: its name over its folder inside the
  * ZIP, its type and size. Names carry the extension; folder URLs may not.
  */
-export function FileRow({
-  name,
-  bytes,
-  onOpen,
-}: {
-  name: string
-  bytes?: number
-  onOpen: (row: HTMLElement) => void
-}) {
+export function FileRow({ name, bytes, onOpen }: FileRowProps) {
   const slash = name.lastIndexOf('/')
   return (
     <NavLink

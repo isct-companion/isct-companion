@@ -14,22 +14,18 @@ const MIN = 0.25
 const MAX = 8
 const clamp = (value: number) => Math.min(MAX, Math.max(MIN, value))
 
-/**
- * One image reader for course files and past exams: fits the width, scrolls
- * natively like the PDF reader, zooms with pinch, Ctrl-wheel, double-click
- * or its buttons around the pointer, and pans by dragging. Written
- * here rather than with a pan-zoom library because those turn the wheel into
- * zoom, and a tall phone scan has to scroll like a page.
- */
-export function ImageView({
-  src,
-  title,
-  onBroken,
-}: {
+interface ImageViewProps {
   src: string
   title: string
   onBroken?: () => void
-}) {
+}
+
+/**
+ * An image that fits the width, scrolls like the PDF reader, zooms around the
+ * pointer and pans by dragging. Written here because pan-zoom libraries turn
+ * the wheel into zoom, and a tall phone scan has to scroll like a page.
+ */
+export function ImageView({ src, title, onBroken }: ImageViewProps) {
   const stage = useRef<HTMLDivElement>(null)
   const image = useReleaseSource<HTMLImageElement>(src)
   const [natural, setNatural] = useState<{ width: number; height: number }>()

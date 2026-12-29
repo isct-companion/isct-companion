@@ -67,7 +67,11 @@ declare module '@mantine/core' {
   }
 }
 
-const RevealGlyph = ({ reveal }: { reveal: boolean }) => {
+interface RevealGlyphProps {
+  reveal: boolean
+}
+
+const RevealGlyph = ({ reveal }: RevealGlyphProps) => {
   const Glyph = reveal ? EyeOff : Eye
   return <Glyph size={16} aria-hidden />
 }
@@ -92,16 +96,15 @@ const courseColors = (variant: string) => {
   const mix = (share: string, base: string) =>
     `color-mix(in srgb, var(--course) var(${share}), var(${base}))`
   const ink = mix('--course-tint-ink', '--ink')
-  const solid = variant === 'filled'
-  const background = solid
-    ? 'var(--course)'
-    : variant === 'outline'
-      ? 'transparent'
-      : mix('--course-tint-fill', '--surface')
+  const grounds: Record<string, string> = {
+    filled: 'var(--course)',
+    outline: 'transparent',
+  }
+  const background = grounds[variant] ?? mix('--course-tint-fill', '--surface')
   return {
     background,
     hover: background,
-    color: solid ? 'var(--course-on-solid)' : ink,
+    color: variant === 'filled' ? 'var(--course-on-solid)' : ink,
     border: `1px solid ${variant === 'outline' ? ink : 'transparent'}`,
   }
 }

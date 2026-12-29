@@ -2,31 +2,31 @@ import { GitBranch, Globe, Heart, MessageSquareText, type LucideIcon } from 'luc
 import { useState, type ComponentProps } from 'react'
 import { Button, Group, Stack, Switch, Text, Title } from '@mantine/core'
 import { useEditSettings, useSettings } from '@app/stores/settings'
-import type { ProjectLink } from '@app/generated/persistence'
-import { failureText } from '@app/api/native-error'
 import { TitleRow } from '@app/components/TitleRow'
-import { ErrorBanner, InfoTip } from '@app/components/ui'
+import { InfoTip } from '@app/components/ui'
 import { ExternalCue } from '@app/components/ExternalLink'
-import { openExternalUrl } from '@app/platform/external-url'
 import { useResetGuide } from '@app/features/guide/guide'
 import { desktopBridge } from '@app/api/desktop-bridge'
-import { lastInstallText } from '@app/lib/app-update-text'
 import { useAppUpdate } from '@app/stores/app-update'
-import { workspaceStore } from '@app/stores/workspace'
-import i18n, { t, type MessageKey } from '@app/i18n'
+import i18n, { t } from '@app/i18n'
+import { AppUpdate } from './AppUpdate'
 import { IconToy } from './IconToy'
 import {
   ABOUT_SHEETS,
   AboutSheetDialog,
+  openLink,
   sheetTitle,
   type AboutSheet,
 } from './AboutSheets'
 import styles from './about.module.scss'
 
-/** Opens one of the project's pages (Core keeps the addresses) in the
- * system browser. */
-const browse = (link: ProjectLink) => () =>
-  void desktopBridge.openProjectLink(link).catch(() => undefined)
+interface LinkChipProps extends Omit<ComponentProps<'button'>, 'color'> {
+  id: string
+  label: string
+  icon: LucideIcon
+  external?: boolean
+  tone?: 'accent' | 'danger'
+}
 
 /** A chip that opens a page, marked when that page is in the system browser. */
 function LinkChip({
@@ -36,13 +36,7 @@ function LinkChip({
   external,
   tone = 'accent',
   ...props
-}: Omit<ComponentProps<'button'>, 'color'> & {
-  id: string
-  label: string
-  icon: LucideIcon
-  external?: boolean
-  tone?: 'accent' | 'danger'
-}) {
+}: LinkChipProps) {
   return (
     <Button
       {...props}
@@ -61,12 +55,6 @@ function LinkChip({
  * (`-dev.<time>+<commit>`) is left to the technical details. */
 const releaseVersion = (version: string) => version.split(/[-+]/)[0]
 
-const PHASE_COLOR: Record<string, 'accent' | 'danger' | undefined> = {
-  available: 'accent',
-  ready: 'accent',
-  error: 'danger',
-}
-
 /** The app itself: its name and version, what it is and that it is
  * unofficial, updates, where it lives and how to support it; where its data
  * comes from, privacy, licenses and the technical details open over it. A
@@ -74,29 +62,16 @@ const PHASE_COLOR: Record<string, 'accent' | 'danger' | undefined> = {
 export function About() {
   const settings = useSettings()
   const { set } = useEditSettings()
-  const { status, pending, check, download } = useAppUpdate()
+  const { status, download } = useAppUpdate()
   const resetGuide = useResetGuide()
   const [sheet, setSheet] = useState<AboutSheet | null>(null)
-  // Idle has no status line: the button beside it already says it.
-  const labels = {
-    checking: 'settings.about.checkingForUpdates',
-    current: 'settings.about.youreUpToDate',
-    available: 'settings.about.updateAvailable',
-    downloading: 'settings.about.downloadingUpdate',
-    ready: 'settings.about.updateReadyToInstall',
-    error: 'settings.about.updateCheckFailed',
-  } satisfies Record<string, MessageKey>
-  const phase =
-    pending && (!status || ['idle', 'current', 'error'].includes(status.phase))
-      ? 'checking'
-      : (status?.phase ?? 'idle')
-  const megabytes = (bytes: number) => (bytes / 1024 / 1024).toFixed(1)
-  const progress =
-    status?.phase === 'downloading' && status.progress
-      ? ` · ${megabytes(status.progress.downloaded)}${
-          status.progress.total ? ` / ${megabytes(status.progress.total)}` : ''
-        } MB`
-      : ''
+  const setAutomatic = (on: boolean) => {
+    set('automaticAppUpdates', on)
+    // Turned on with a release already found: fetch it now rather than at
+    // Core's next check.
+    if (on && status?.phase === 'available' && status.version)
+      void download(status.version)
+  }
   return (
     <Stack variant="column" gap={0}>
       <TitleRow nav />
@@ -116,88 +91,20 @@ export function About() {
               {t('about.unofficial')}
             </Text>
 
-            <Group
-              wrap="nowrap"
-              className={styles.aboutUpdate}
-              data-setting="updates"
-              role="group"
-              aria-label={t('settings.about.appUpdates')}
-            >
-              {status?.phase === 'available' ? (
-                <Button
-                  onClick={() => {
-                    if (status.signedUpdates && status.version)
-                      void download(status.version)
-                    else void openExternalUrl(status.releaseUrl).catch(() => undefined)
-                  }}
-                >
-                  {t(
-                    status.signedUpdates
-                      ? 'settings.about.downloadUpdate'
-                      : 'settings.about.downloadFromReleases'
-                  )}
-                  {!status.signedUpdates && <ExternalCue />}
-                </Button>
-              ) : status?.phase === 'ready' ? (
-                <Button
-                  onClick={async () => {
-                    await workspaceStore.flush()
-                    await desktopBridge.installAppUpdate()
-                  }}
-                >
-                  {t('settings.about.installAndQuit')}
-                </Button>
-              ) : (
-                <Button variant="light" disabled={pending} onClick={() => void check()}>
-                  {t('settings.about.checkForUpdates')}
-                </Button>
-              )}
-              <Text
-                size="sm"
-                lh={1.4}
-                c={PHASE_COLOR[phase] ?? 'muted'}
-                flex={1}
-                miw={0}
-                className={styles.aboutStatus}
-                role="status"
-                data-phase={phase}
-              >
-                {phase !== 'idle' && t(labels[phase])}
-                {status?.version ? ` · ${status.version}` : ''}
-                {progress}
-                {status?.phase === 'error' && status.failure
-                  ? ` · ${failureText(status.failure)}`
-                  : ''}
-              </Text>
-            </Group>
-            {status?.lastInstall && status.lastInstall.outcome !== 'installed' && (
-              <ErrorBanner
-                onRetry={() => void (status.version ? download(status.version) : check())}
-              >
-                {lastInstallText(status.lastInstall)}
-              </ErrorBanner>
-            )}
+            <AppUpdate />
             <Group mt="space7">
               <Switch
                 wrapperProps={{ 'data-setting': 'update-checks' }}
                 label={t('appUpdate.checkAutomatically')}
                 checked={settings.appUpdateChecks ?? true}
-                onChange={({ currentTarget: { checked: value } }) =>
-                  set('appUpdateChecks', value)
-                }
+                onChange={(event) => set('appUpdateChecks', event.currentTarget.checked)}
               />
               <Group gap="space2" data-setting="automatic-updates">
                 <Switch
                   label={t('settings.about.automaticUpdates')}
                   checked={settings.automaticAppUpdates ?? false}
                   disabled={!status?.signedUpdates}
-                  onChange={({ currentTarget: { checked: value } }) => {
-                    set('automaticAppUpdates', value)
-                    // Turned on with a release already found: fetch it now
-                    // rather than at Core's next check.
-                    if (value && status?.phase === 'available' && status.version)
-                      void download(status.version)
-                  }}
+                  onChange={(event) => setAutomatic(event.currentTarget.checked)}
                 />
                 <InfoTip label={t('settings.about.automaticUpdates')}>
                   {t('settings.about.downloadInTheBackgroundAnd')}
@@ -235,14 +142,14 @@ export function About() {
                 label={t('about.website')}
                 icon={Globe}
                 external
-                onClick={browse('website')}
+                onClick={openLink('website')}
               />
               <LinkChip
                 id="github"
                 label={t('about.source')}
                 icon={GitBranch}
                 external
-                onClick={browse('source')}
+                onClick={openLink('source')}
               />
               <LinkChip
                 id="feedback"
@@ -258,7 +165,7 @@ export function About() {
                 icon={Heart}
                 tone="danger"
                 external
-                onClick={browse('sponsor')}
+                onClick={openLink('sponsor')}
               />
             </Group>
             {/* The pages a student rarely needs, as quiet text links: the

@@ -9,10 +9,15 @@ import styles from './notifications.module.scss'
 
 const DURATION = 4000
 
+interface NoticeToastProps {
+  notice: Notice
+  blocked: boolean
+}
+
 /** Keeps a single remaining-time countdown across hover/focus and modal/window
  * blocks, so Undo (and feedback) only consume time while visible and usable.
  * Mantine's `useTimeout` starts over each time instead of going on. */
-function NoticeToast({ notice, blocked }: { notice: Notice; blocked: boolean }) {
+function NoticeToast({ notice, blocked }: NoticeToastProps) {
   const remaining = useRef(DURATION)
   const [paused, setPaused] = useState(false)
   useEffect(() => {

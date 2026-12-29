@@ -10,7 +10,7 @@ import {
   Wrench,
 } from 'lucide-react'
 import { AppShell, NavLink, Stack, Tooltip } from '@mantine/core'
-import { t } from '@app/i18n'
+import { t, type MessageKey } from '@app/i18n'
 import type { Page } from '@app/lib/route-contract'
 import { railPageOrder, shortcutHint } from '@app/platform/shortcuts'
 import { nativeOs, nativeTools } from '@app/api/desktop-bridge'
@@ -32,30 +32,34 @@ const icons: Record<Page, ReactElement> = {
   about: <Info aria-hidden />,
 }
 
-/** The window's left rail: the pages, then Settings, About and `children`. */
-export function AppRail({
-  page,
-  navigation,
-  open,
-  setLecturesHovered,
-  children,
-}: {
+const names: Record<Page, MessageKey> = {
+  home: 'common.today',
+  timetable: 'common.timetable',
+  lectures: 'common.lectures',
+  web: 'common.web',
+  tools: 'common.tools',
+  // Named for what people would not expect to find here; the exams
+  // themselves also show on Today and in the timetable.
+  pastExams: 'examShare.title',
+  settings: 'common.settings',
+  about: 'settings.main.about',
+}
+
+interface AppRailProps {
   page: Page
-  /** What each page is called. */
-  navigation: Record<Page, string>
   open: (page: Page) => void
   setLecturesHovered: (hovered: boolean) => void
   children: ReactNode
-}) {
+}
+
+/** The window's left rail: the pages, then Settings, About and `children`. */
+export function AppRail({ page, open, setLecturesHovered, children }: AppRailProps) {
   const link = (p: Page) => {
+    const name = t(names[p])
     const hint = shortcutHint(p, nativeOs())
     const hovered = p === 'lectures' ? setLecturesHovered : undefined
     return (
-      <Tooltip
-        key={p}
-        position="right"
-        label={hint ? `${navigation[p]} (${hint})` : navigation[p]}
-      >
+      <Tooltip key={p} position="right" label={hint ? `${name} (${hint})` : name}>
         <NavLink
           component="button"
           className={styles.railLink}
@@ -63,7 +67,7 @@ export function AppRail({
           noWrap={false}
           active={page === p}
           aria-current={page === p ? 'page' : undefined}
-          label={navigation[p]}
+          label={name}
           leftSection={icons[p]}
           onClick={() => open(p)}
           onPointerEnter={() => hovered?.(true)}

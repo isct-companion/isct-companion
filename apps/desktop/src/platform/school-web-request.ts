@@ -11,13 +11,13 @@ export type SchoolWebRequest = { site: SchoolSite; entry?: SchoolWebEntry }
 const SITE = 'isct-companion-active-school-site'
 const ENTRY = 'isct-companion-school-entry'
 
-export function requestSchoolWeb({ site, entry }: SchoolWebRequest) {
+export const requestSchoolWeb = ({ site, entry }: SchoolWebRequest) => {
   sessionStorage.setItem(SITE, site)
   if (entry) sessionStorage.setItem(ENTRY, JSON.stringify(entry))
   else sessionStorage.removeItem(ENTRY)
 }
 
-export function requestedSchoolWeb(): SchoolWebRequest | undefined {
+export const requestedSchoolWeb = (): SchoolWebRequest | undefined => {
   const site = sessionStorage.getItem(SITE)
   if (!site || !(site in siteName)) return undefined
   const entry = sessionStorage.getItem(ENTRY)
@@ -27,7 +27,7 @@ export function requestedSchoolWeb(): SchoolWebRequest | undefined {
   }
 }
 
-export function dropSchoolWebRequest() {
+export const dropSchoolWebRequest = () => {
   sessionStorage.removeItem(SITE)
   sessionStorage.removeItem(ENTRY)
 }

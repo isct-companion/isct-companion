@@ -1,4 +1,11 @@
-import { useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react'
+import {
+  useLayoutEffect,
+  useRef,
+  type KeyboardEvent,
+  type MouseEvent,
+  type ReactNode,
+  type RefObject,
+} from 'react'
 import { PanelLeft } from 'lucide-react'
 import { Splitter } from '@mantine/core'
 import {
@@ -26,7 +33,7 @@ const isFolded = (size: SplitterPaneSize) => parseFloat(String(size)) === 0
 
 /** The layout kept before the desktop split panes with Mantine, two shares in
  * percent by pane id. Read once, then removed. */
-function takeOldLayout(id: string) {
+const takeOldLayout = (id: string) => {
   const key = `react-resizable-panels:workspace:${id}`
   const saved = localStorage.getItem(key)
   if (!saved) return
@@ -35,6 +42,21 @@ function takeOldLayout(id: string) {
   const shares = [layout[`${id}-first`], layout[`${id}-second`]]
   if (shares.every((share) => typeof share === 'number'))
     return shares as [number, number]
+}
+
+interface ResizableWorkspaceProps {
+  id: string
+  enabled: boolean
+  children: [ReactNode, ReactNode]
+  firstSize?: Size
+  secondSize?: Size
+  firstMin?: Size
+  secondMin?: Size
+  firstMax?: Size
+  secondMax?: Size
+  firstCollapsible?: boolean
+  splitterRef?: RefObject<WorkspaceSplitter | null>
+  onFirstCollapse?: (collapsed: boolean) => void
 }
 
 /** Two panes and the line between them, on Mantine's Splitter. The layout
@@ -52,20 +74,7 @@ export function ResizableWorkspace({
   secondMax = firstCollapsible ? '100%' : '80%',
   splitterRef,
   onFirstCollapse,
-}: {
-  id: string
-  enabled: boolean
-  children: [ReactNode, ReactNode]
-  firstSize?: Size
-  secondSize?: Size
-  firstMin?: Size
-  secondMin?: Size
-  firstMax?: Size
-  secondMax?: Size
-  firstCollapsible?: boolean
-  splitterRef?: RefObject<WorkspaceSplitter | null>
-  onFirstCollapse?: (collapsed: boolean) => void
-}) {
+}: ResizableWorkspaceProps) {
   const root = useRef<HTMLDivElement>(null)
   const ownSplitter = useRef<WorkspaceSplitter>(null)
   const splitter = splitterRef ?? ownSplitter
@@ -96,6 +105,19 @@ export function ResizableWorkspace({
     )
   }, [id, enabled, firstSize, secondSize, setSizes])
   useLayoutEffect(() => onFirstCollapse?.(collapsed), [collapsed, onFirstCollapse])
+
+  /** Home, or Left at the smallest width, folds a pane that can fold; Mantine
+   * stops at its minimum. */
+  const foldByKey = (event: KeyboardEvent<HTMLElement>) => {
+    if (!firstCollapsible || collapsed) return
+    const handle = event.currentTarget
+    const value = (name: string) => Number(handle.getAttribute(name))
+    const atMin = value('aria-valuenow') <= value('aria-valuemin')
+    if (event.key !== 'Home' && !(event.key === 'ArrowLeft' && atMin)) return
+    event.preventDefault()
+    event.stopPropagation()
+    splitter.current?.collapse(0)
+  }
 
   // The Splitter holds its limits while it is dragged; these also hold them
   // when the window resizes.
@@ -136,18 +158,7 @@ export function ResizableWorkspace({
         // A drag goes on over a frame and past the window's edge.
         onPointerDown: (event) => event.currentTarget.setPointerCapture(event.pointerId),
         onDoubleClick: () => setSizes([...defaults]),
-        // Home, or Left at the smallest width, folds a pane that can fold;
-        // Mantine stops at its minimum.
-        onKeyDownCapture: (event) => {
-          if (!firstCollapsible || collapsed) return
-          const handle = event.currentTarget
-          const value = (name: string) => Number(handle.getAttribute(name))
-          const atMin = value('aria-valuenow') <= value('aria-valuemin')
-          if (event.key !== 'Home' && !(event.key === 'ArrowLeft' && atMin)) return
-          event.preventDefault()
-          event.stopPropagation()
-          splitter.current?.collapse(0)
-        },
+        onKeyDownCapture: foldByKey,
       })}
     >
       <Splitter.Pane
@@ -176,6 +187,30 @@ export function ResizableWorkspace({
   )
 }
 
+/** The button moves between the sidebar and the content, so a press from the
+ * keyboard hands its focus to the one now shown. */
+const focusVisibleToggle = (controls: string, wasCollapsed: boolean) => {
+  if (document.activeElement !== document.body) return
+  const sidebar = document.getElementById(controls)
+  if (!sidebar) return
+  const toggles = document.querySelectorAll<HTMLButtonElement>(
+    `button[aria-controls="${CSS.escape(controls)}"]`
+  )
+  for (const toggle of toggles) {
+    if (sidebar.contains(toggle) !== wasCollapsed) continue
+    toggle.focus({ preventScroll: true })
+    if (document.activeElement === toggle) break
+  }
+}
+
+interface WorkspaceSidebarToggleProps {
+  splitter: RefObject<WorkspaceSplitter | null>
+  collapsed: boolean
+  /** The id of the first pane's content. */
+  controls: string
+  onToggle?: () => void
+}
+
 /** The button that folds a collapsible first pane away and back, as a Mac
  * app's sidebar button does. */
 export function WorkspaceSidebarToggle({
@@ -183,43 +218,23 @@ export function WorkspaceSidebarToggle({
   collapsed,
   controls,
   onToggle,
-}: {
-  splitter: RefObject<WorkspaceSplitter | null>
-  collapsed: boolean
-  /** The id of the first pane's content. */
-  controls: string
-  onToggle?: () => void
-}) {
+}: WorkspaceSidebarToggleProps) {
+  const toggle = (event: MouseEvent) => {
+    onToggle?.()
+    splitter.current?.toggleCollapse(0)
+    if (event.detail !== 0) return
+    requestAnimationFrame(() => {
+      focusVisibleToggle(controls, collapsed)
+      // Resizing a narrow reader can move the control again after paint.
+      requestAnimationFrame(() => focusVisibleToggle(controls, collapsed))
+    })
+  }
   return (
     <IconButton
       label={t('common.toggleSidebar')}
       aria-expanded={!collapsed}
       aria-controls={controls}
-      onClick={(event) => {
-        onToggle?.()
-        splitter.current?.toggleCollapse(0)
-        if (event.detail !== 0) return
-        // The button itself moves between the sidebar and the content, so a
-        // press from the keyboard hands its focus to the one now shown.
-        const focusVisibleToggle = () => {
-          if (document.activeElement !== document.body) return
-          const sidebar = document.getElementById(controls)
-          if (!sidebar) return
-          const toggles = document.querySelectorAll<HTMLButtonElement>(
-            `button[aria-controls="${CSS.escape(controls)}"]`
-          )
-          for (const toggle of toggles) {
-            if (sidebar.contains(toggle) !== collapsed) continue
-            toggle.focus({ preventScroll: true })
-            if (document.activeElement === toggle) break
-          }
-        }
-        requestAnimationFrame(() => {
-          focusVisibleToggle()
-          // Resizing a narrow reader can move the control again after paint.
-          requestAnimationFrame(focusVisibleToggle)
-        })
-      }}
+      onClick={toggle}
     >
       <PanelLeft size={17} aria-hidden />
     </IconButton>

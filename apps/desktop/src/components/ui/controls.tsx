@@ -15,18 +15,15 @@ import type { ComponentProps, ReactNode } from 'react'
 import { t } from '@app/i18n'
 import styles from './controls.module.scss'
 
-/** A text button that folds and unfolds the rows under it. */
-export function FoldToggle({
-  open,
-  onToggle,
-  className,
-  children,
-}: {
+interface FoldToggleProps {
   open: boolean
   onToggle: () => void
   className?: string
   children: ReactNode
-}) {
+}
+
+/** A text button that folds and unfolds the rows under it. */
+export function FoldToggle({ open, onToggle, className, children }: FoldToggleProps) {
   const Glyph = open ? ChevronDown : ChevronRight
   return (
     <Button
@@ -40,6 +37,13 @@ export function FoldToggle({
     </Button>
   )
 }
+
+interface ListSectionProps extends Omit<ComponentProps<'section'>, 'onToggle'> {
+  heading: ReactNode
+  open?: boolean
+  onToggle?: () => void
+}
+
 /** A named part of a list; `onToggle` makes its name fold the rows. */
 export function ListSection({
   heading,
@@ -48,11 +52,7 @@ export function ListSection({
   className,
   children,
   ...props
-}: Omit<ComponentProps<'section'>, 'onToggle'> & {
-  heading: ReactNode
-  open?: boolean
-  onToggle?: () => void
-}) {
+}: ListSectionProps) {
   return (
     <section {...props} className={clsx(styles.section, className)}>
       {onToggle ? (
@@ -68,19 +68,17 @@ export function ListSection({
     </section>
   )
 }
-/** Rarely needed content, folded under a text button until asked for. */
-export function Disclosure({
-  label,
-  className,
-  keepMounted,
-  children,
-}: {
+
+interface DisclosureProps {
   label: ReactNode
   className?: string
   /** Keeps what is folded in the page, for whoever looks it up there. */
   keepMounted?: boolean
   children: ReactNode
-}) {
+}
+
+/** Rarely needed content, folded under a text button until asked for. */
+export function Disclosure({ label, className, keepMounted, children }: DisclosureProps) {
   const [open, { toggle }] = useDisclosure(false)
   return (
     <div className={className} data-disclosure>
@@ -93,21 +91,18 @@ export function Disclosure({
     </div>
   )
 }
-/** The button under a list that shows its first rows: "N more" (or
- * `label`) folded, "Show less" open. */
-export function MoreToggle({
-  open,
-  count,
-  label,
-  className,
-  onToggle,
-}: {
+
+interface MoreToggleProps {
   open: boolean
   count: number
   label?: string
   className?: string
   onToggle: () => void
-}) {
+}
+
+/** The button under a list that shows its first rows: "N more" (or
+ * `label`) folded, "Show less" open. */
+export function MoreToggle({ open, count, label, className, onToggle }: MoreToggleProps) {
   return (
     <Button
       variant="subtle"
@@ -120,6 +115,15 @@ export function MoreToggle({
   )
 }
 
+interface SearchInputProps extends Omit<
+  TextInputProps,
+  'value' | 'onChange' | 'type' | 'rightSection' | 'classNames'
+> {
+  value: string
+  onChange: (value: string) => void
+  classNames?: { input?: string }
+}
+
 /** The one search field: a magnifier while empty, a clear button once typed
  * in, and Escape clears it too. */
 export function SearchInput({
@@ -128,11 +132,7 @@ export function SearchInput({
   onKeyDown,
   classNames,
   ...props
-}: Omit<TextInputProps, 'value' | 'onChange' | 'type' | 'rightSection' | 'classNames'> & {
-  value: string
-  onChange: (value: string) => void
-  classNames?: { input?: string }
-}) {
+}: SearchInputProps) {
   return (
     <TextInput
       {...props}
@@ -162,6 +162,15 @@ export function SearchInput({
   )
 }
 
+interface RemovablePillProps extends Omit<
+  PillProps,
+  'withRemoveButton' | 'removeButtonProps' | 'disabled'
+> {
+  component?: 'li'
+  removeLabel: string
+  disabled?: boolean
+}
+
 /** A chosen entry with a button that takes it out. Mantine leaves that button
  * out of the tab order, for inputs whose Backspace does the same; here it is
  * often the only way. */
@@ -169,11 +178,7 @@ export const RemovablePill = ({
   removeLabel,
   disabled,
   ...props
-}: Omit<PillProps, 'withRemoveButton' | 'removeButtonProps' | 'disabled'> & {
-  component?: 'li'
-  removeLabel: string
-  disabled?: boolean
-}) => (
+}: RemovablePillProps) => (
   <Pill
     {...props}
     withRemoveButton

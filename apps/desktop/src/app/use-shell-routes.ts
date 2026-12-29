@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useBlocker, useLocation, useMatch, useParams } from 'react-router'
+import { useBlocker, useLocation, useParams } from 'react-router'
 import { clearZoom, zoomArmed } from '@app/features/timetable/course-zoom'
 import { notify } from '@app/stores/notifications'
 import type { CourseEntry } from '@app/features/lms'
@@ -8,8 +8,43 @@ import type { Page, Section } from '@app/lib/route-contract'
 import { desktopBridge } from '@app/api/desktop-bridge'
 import { hideNativeSchoolWeb } from '@app/platform/school-web-exit'
 import type { usePageNavigate } from '@app/features/navigation'
-import { paths, routePatterns } from '@app/lib/paths'
+import { paths } from '@app/lib/paths'
 import { parseRoute, routeRedirect } from './routes'
+
+/** Hides the native school view before a page that may show one is left, and
+ * one left over from before this page loaded. */
+function useLeaveSchoolWeb(page: Page, courseId: string | undefined) {
+  const blocker = useBlocker(
+    ({ nextLocation }) =>
+      (page === 'web' || (page === 'lectures' && Boolean(courseId))) &&
+      parseRoute(nextLocation.pathname).page !== page
+  )
+  useEffect(() => {
+    if (blocker.state !== 'blocked') return
+    let cancelled = false
+    void hideNativeSchoolWeb()
+      .then(() => {
+        if (cancelled) return
+        if (page === 'web') {
+          void desktopBridge.setKyomuGuide([]).catch(() => undefined)
+        }
+        blocker.proceed()
+      })
+      .catch((error) => {
+        if (cancelled) return
+        notify.error(error)
+        blocker.reset()
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [blocker, page])
+  useEffect(() => {
+    if (page !== 'web' && !courseId) void hideNativeSchoolWeb().catch(notify.error)
+    // Once, for a view left over from before this page loaded.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+}
 
 /** The page the address names, what each page that stays mounted was last
  * opened on, and leaving a page that shows a school site. `courses` is
@@ -20,28 +55,7 @@ export function useShellRoutes(
 ) {
   const location = useLocation()
   const params = useParams()
-  const timetableMatch = useMatch(routePatterns.timetable)
-  const lecturesMatch = useMatch(`${routePatterns.lectures}/*`)
-  const webMatch = useMatch(`${routePatterns.web}/*`)
-  const toolsMatch = useMatch(routePatterns.tools)
-  const pastExamsMatch = useMatch(`${routePatterns.pastExams}/*`)
-  const settingsMatch = useMatch(`${routePatterns.settings}/*`)
-  const aboutMatch = useMatch(routePatterns.about)
-  const page: Page = timetableMatch
-    ? 'timetable'
-    : lecturesMatch
-      ? 'lectures'
-      : webMatch
-        ? 'web'
-        : toolsMatch
-          ? 'tools'
-          : pastExamsMatch
-            ? 'pastExams'
-            : settingsMatch
-              ? 'settings'
-              : aboutMatch
-                ? 'about'
-                : 'home'
+  const { page } = parseRoute(location.pathname)
   const section = (params.section ?? 'general') as Section
   // Whether the shown page entered is settled as it takes over, so ending a
   // zoom later does not start its entrance; the first page just appears.
@@ -52,8 +66,6 @@ export function useShellRoutes(
       mounted: [...new Set([...shown.mounted, page])],
       enters: !zoomArmed(),
     })
-  const pageRef = useRef<Page>(page)
-  pageRef.current = page
   // Switching pages returns to where each page was left (open lecture,
   // settings section); the course drawer query is not carried.
   const pageLocations = useRef<Partial<Record<Page, string>>>({})
@@ -126,31 +138,7 @@ export function useShellRoutes(
         }
       : null
   }
-  const blocker = useBlocker(
-    ({ nextLocation }) =>
-      (page === 'web' || (page === 'lectures' && Boolean(params.courseId))) &&
-      parseRoute(nextLocation.pathname).page !== page
-  )
-  useEffect(() => {
-    if (blocker.state !== 'blocked') return
-    let cancelled = false
-    void hideNativeSchoolWeb()
-      .then(() => {
-        if (cancelled) return
-        if (page === 'web') {
-          void desktopBridge.setKyomuGuide([]).catch(() => undefined)
-        }
-        blocker.proceed()
-      })
-      .catch((error) => {
-        if (cancelled) return
-        notify.error(error)
-        blocker.reset()
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [blocker, page])
+  useLeaveSchoolWeb(page, params.courseId)
   useEffect(() => {
     if (!courses) return
     const target = routeRedirect(location.pathname + location.search, {
@@ -158,20 +146,12 @@ export function useShellRoutes(
     })
     if (target) void navigate(target, { replace: true })
   }, [location.pathname, location.search, courses, navigate])
-  useEffect(() => {
-    if (pageRef.current !== 'web' && !params.courseId)
-      void hideNativeSchoolWeb().catch(notify.error)
-    // Once, for a view left over from before this page loaded.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
   return {
     page,
     location,
     mountedPages: shown.mounted,
     /** The shown page plays its entrance; a course zoom replaces it. */
     pageEnters: shown.enters,
-    /** The course the address names; null on the list of courses. */
-    lectureEntry,
     /** What each kept page shows, visible or not. */
     kept: renderedRoutes.current,
     pagePath,

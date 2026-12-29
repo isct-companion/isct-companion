@@ -1,58 +1,52 @@
-import { AppShell, Center } from '@mantine/core'
 // First: a page's own rules come after the shell's.
-import styles from './shell.module.scss'
+import { AppShell, Center } from '@mantine/core'
+import { createHashRouter, RouterProvider } from 'react-router'
+import { useTranslation } from 'react-i18next'
+import { useEffect, useState, type ReactNode } from 'react'
 import { refresh } from '@app/api/sync-intents'
-import { WorkspaceDialogs } from './WorkspaceDialogs'
-import { AppRail, railPages } from './AppRail'
 import { useOpenHint } from '@app/hooks/use-open-hint'
-import { useShellRoutes } from './use-shell-routes'
-import { useWidgetRoutes } from './use-widget-routes'
-import { useOpenPage, usePageNavigate } from '@app/features/navigation'
+import { usePageNavigate } from '@app/features/navigation'
 import { SettingsProvider } from '@app/stores/settings'
-import { SchoolStatusDot } from './SchoolStatus'
-import { useCoreLifecycle } from './use-core-lifecycle'
-import { useWorkspaceRuntime } from './use-workspace-runtime'
-import { useAppearance } from './use-appearance'
 import { useScheduleQuery } from '@app/api/core-query'
 import { Notifications } from '@app/components/notifications/notifications'
-import { createHashRouter, RouterProvider } from 'react-router'
-import { paths } from '@app/lib/paths'
-import { workspaceRoutes } from './routes'
 import { notify } from '@app/stores/notifications'
 import { ErrorBanner } from '@app/components/ui'
-import { t } from '@app/i18n'
-import { useTranslation } from 'react-i18next'
 import { desktopBridge } from '@app/api/desktop-bridge'
-import { nativeOs } from '@app/api/desktop-bridge'
-import { shortcutPage } from '@app/platform/shortcuts'
-import { type Page } from '@app/lib/route-contract'
+import type { Page } from '@app/lib/route-contract'
 import { HomePage } from '@app/pages/today/HomePage'
-import {
-  LectureWorkspacePage,
-  lectureOpenView,
-} from '@app/pages/lectures/LectureWorkspacePage'
+import { LectureWorkspacePage } from '@app/pages/lectures/LectureWorkspacePage'
 import { useCoursePlanningTerm } from '@app/pages/courses/use-course-planning-term'
 import { CoursePlanningPage } from '@app/pages/courses/CoursePlanningPage'
 import { CourseEditors } from '@app/pages/courses/CourseEditors'
 import { Web } from '@app/pages/web/WebPage'
 import { Settings } from '@app/pages/settings/SettingsPage'
-import { saveVpnOnDemand } from '@app/stores/vpn-settings'
-import { vpnNoticeText } from '@app/features/campus-vpn/vpn-text'
 import { About } from '@app/pages/about/AboutPage'
 import { Tools } from '@app/pages/tools/ToolsPage'
 import { Exams } from '@app/pages/exams/ExamsPage'
-import { useEffect, useState } from 'react'
 import { workspaceStore } from '@app/stores/workspace'
 import { useWorkspace } from '@app/stores/use-workspace'
 import { resolveCapabilities } from '@app/api/capabilities'
+import { useRuntimeCapabilities } from '@app/api/runtime-capabilities'
 import { useSchoolSession } from '@app/api/school-session'
 import type { SchoolProfileSession } from '@app/generated/persistence'
-import { listenForApplicationErrors } from './application-errors'
-import { PageErrorBoundary } from './PageErrorBoundary'
 import { KeptPage } from '@app/components/KeptPage'
 import { useAppModalOpen } from '@app/components/ui/modal-state'
 import { SharedRecordsProvider, useLoadSharedRecords } from '@app/stores/shared-records'
 import { useWebRequest, webRequest } from '@app/stores/web-request'
+import styles from './shell.module.scss'
+import { WorkspaceDialogs } from './WorkspaceDialogs'
+import { AppRail } from './AppRail'
+import { useShellRoutes } from './use-shell-routes'
+import { useWidgetRoutes } from './use-widget-routes'
+import { SchoolStatusDot } from './SchoolStatus'
+import { useCoreLifecycle } from './use-core-lifecycle'
+import { useWorkspaceRuntime } from './use-workspace-runtime'
+import { useAppearance } from './use-appearance'
+import { workspaceRoutes } from './routes'
+import { listenForApplicationErrors } from './application-errors'
+import { PageErrorBoundary } from './PageErrorBoundary'
+import { usePageShortcuts } from './use-page-shortcuts'
+import { useVpnNotices } from './use-vpn-notices'
 
 /** Credentials are saved and the school has not turned them down. */
 const connectedSession = (session: SchoolProfileSession | undefined) =>
@@ -65,65 +59,34 @@ export function WorkspaceApp() {
   useTranslation()
   const scienceSession = useSchoolSession(desktopBridge, 'science')
   const tokyoTechSession = useSchoolSession(desktopBridge, 'tokyo-tech')
-  // The shell reads only the records it renders itself; each page asks
-  // Core for its own (`api/records`).
   const storeReady = useWorkspace((state) => state.status === 'ready')
   const storeError = useWorkspace((state) => state.error)
   const data = useLoadSharedRecords(storeReady)
-  const { value: announcements } = useScheduleQuery(
-    { kind: 'announcements' },
-    Boolean(data)
-  )
   const overview = useScheduleQuery(
     { kind: 'workspaceOverview', term: '' },
     Boolean(data)
   )
   const [lectureRailHovered, setLectureRailHovered] = useState(false)
-  // Today's "All assignments" asks Lecture Desk for the quarter's list.
-  const [assignmentsRequest, setAssignmentsRequest] = useState<number>()
   const navigate = usePageNavigate()
-  useWidgetRoutes(storeReady, navigate, setAssignmentsRequest)
-  const { openLecture, openExam, openPastExams, openWeb } = useOpenPage()
+  useWidgetRoutes(storeReady, navigate)
   const routes = useShellRoutes(navigate, data?.courses)
-  const { page, location, lectureEntry, kept, pagePath } = routes
+  const { page, location, kept, pagePath } = routes
   const planningTerm = useCoursePlanningTerm(overview.value, page === 'timetable')
   useEffect(listenForApplicationErrors, [])
-  // Campus VPN reminders come whichever page is open; the system
-  // notification is worded in the UI language.
-  useEffect(
-    () =>
-      desktopBridge.onVpnNotice((notice) => {
-        const [title, body] = vpnNoticeText(notice)
-        void desktopBridge.notify(title, body).catch(() => undefined)
-        // Retrying cannot fix it; the next launch must not try again.
-        if (notice.kind === 'demandStopped') void saveVpnOnDemand(false)
-      }),
-    []
-  )
+  useVpnNotices()
   const requestedPage = useWebRequest((state) => state.request)
   useCoreLifecycle()
-  const { nativeCapabilities, nativeCapabilitiesReady } = useWorkspaceRuntime(
-    data?.deviceId
-  )
+  useWorkspaceRuntime(data?.deviceId)
+  const capabilities = useRuntimeCapabilities()
   const languageReady = useAppearance(data?.settings)
   const loaded = Boolean(data)
   useEffect(() => {
     if (storeError && loaded) notify.error(storeError, () => void workspaceStore.reload())
   }, [storeError, loaded])
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => {
-      const next = shortcutPage(e, nativeOs(), railPages())
-      if (!next) return
-      e.preventDefault()
-      void navigate(pagePath(next))
-    }
-    addEventListener('keydown', key)
-    return () => removeEventListener('keydown', key)
-  }, [navigate, pagePath])
+  usePageShortcuts(navigate, pagePath)
   // Each visible view tells Core once; Core's open threshold decides what
   // is read. A page shown again sends its view again.
   useOpenHint(page === 'home' ? { kind: 'today' } : null)
-  useOpenHint(lectureOpenView(page === 'lectures', lectureEntry, data))
   useOpenHint(page === 'timetable' ? { kind: 'timetable' } : null)
   useOpenHint(page === 'timetable' ? { kind: 'grades' } : null)
   const workspaceView = planningTerm.workspaceView
@@ -147,30 +110,15 @@ export function WorkspaceApp() {
   const caps = resolveCapabilities(
     data.syncStatus.state === 'idle' && Boolean(data.syncStatus.lastSyncedAt),
     data.settings.notifications.localPermission,
-    {
-      native: nativeCapabilities,
-      noBackendPush: true,
-    }
+    { native: capabilities.native, noBackendPush: true }
   )
-  const navigation = {
-    home: t('common.today'),
-    timetable: t('common.timetable'),
-    lectures: t('common.lectures'),
-    web: t('common.web'),
-    tools: t('common.tools'),
-    // Named for what people would not expect to find here; the exams
-    // themselves also show on Today and in the timetable.
-    pastExams: t('examShare.title'),
-    settings: t('common.settings'),
-    about: t('settings.main.about'),
-  }
   const todayTerm = workspaceView.todayTerm
   const navigatePage = (next: Page) => {
     if (next === 'web') webRequest.clear()
     void navigate(pagePath(next))
   }
 
-  const keep = (name: Page, node: React.ReactNode) =>
+  const keep = (name: Page, node: ReactNode) =>
     routes.mountedPages.includes(name) && (
       <KeptPage visible={page === name} key={name}>
         <PageErrorBoundary name={name}>{node}</PageErrorBoundary>
@@ -181,81 +129,40 @@ export function WorkspaceApp() {
       quarter={planningTerm}
       active={page === 'timetable'}
       locationKey={location.key}
-      overview={overview.value}
-      data={data}
-      workspaceView={workspaceView}
-      openWeb={openWeb}
-      openPastExams={openPastExams}
-      openLecture={openLecture}
+      overview={workspaceView}
     />
   )
   const lecturesPage = (
     <LectureWorkspacePage
-      data={data}
-      placements={workspaceView.placements}
-      lectureRailHovered={lectureRailHovered}
-      todayTerm={todayTerm}
-      retainedLecture={kept.lectureEntry}
       active={page === 'lectures'}
-      assignmentsRequest={assignmentsRequest}
-      openLecture={openLecture}
-      openPastExams={openPastExams}
-      openWeb={(url) => openWeb(url, 'lectures')}
-      schoolWebAvailable={nativeCapabilities?.schoolWeb === true}
+      todayTerm={todayTerm}
+      lecture={kept.lectureEntry}
+      railHovered={lectureRailHovered}
     />
   )
   const showSchoolSetup =
     !data.importStatus.timetableReviewedAt &&
     !data.courses.length &&
     !connectedSession(tokyoTechSession)
-  const homePage = (
-    <HomePage
-      data={data}
-      active={page === 'home'}
-      needsSetup={showSchoolSetup}
-      announcements={announcements?.items}
-      openLecture={openLecture}
-      openExam={openExam}
-      openAssignments={() => {
-        setAssignmentsRequest(Date.now())
-        void navigate(paths.lectures())
-      }}
-    />
-  )
+  const homePage = <HomePage needsSetup={showSchoolSetup} />
   const webPage = (
     <Web
       key={requestedPage?.url ?? 'web'}
       active={page === 'web'}
-      schoolWebAvailable={nativeCapabilities?.schoolWeb === true}
-      requestedUrl={requestedPage?.url}
-      request={requestedPage?.at}
-      returnLabel={requestedPage ? navigation[requestedPage.from] : undefined}
-      onReturn={
-        requestedPage
-          ? () => {
-              webRequest.clear()
-              void navigate(pagePath(requestedPage.from))
-            }
-          : undefined
-      }
+      openPage={navigatePage}
     />
   )
   const aboutPage = <About />
   const toolsPage = <Tools />
   const settingsPage = (
-    <Settings
-      caps={caps}
-      capabilitiesReady={nativeCapabilitiesReady}
-      section={kept.section}
-      setSection={(next) => void navigate(paths.settings(next), { replace: true })}
-    />
+    <Settings caps={caps} capabilitiesReady={capabilities.ready} section={kept.section} />
   )
   const overlays = (
     <>
       <WorkspaceDialogs
         connected={connectedSession(scienceSession) || connectedSession(tokyoTechSession)}
       />
-      <CourseEditors data={data} workspaceView={workspaceView} />
+      <CourseEditors overview={workspaceView} />
     </>
   )
   return (
@@ -270,7 +177,6 @@ export function WorkspaceApp() {
         >
           <AppRail
             page={page}
-            navigation={navigation}
             open={navigatePage}
             setLecturesHovered={setLectureRailHovered}
           >
@@ -298,11 +204,8 @@ export function WorkspaceApp() {
               'pastExams',
               <Exams
                 active={page === 'pastExams'}
-                term={todayTerm}
                 examEntry={kept.examEntry}
                 examCourse={kept.pastExamCourse}
-                openExam={openExam}
-                openLecture={openLecture}
               />
             )}
             {keep('settings', settingsPage)}
@@ -326,11 +229,11 @@ const getDefaultRouter = () => {
   return defaultRouter
 }
 
-export default function App({
-  router: providedRouter,
-}: {
+interface AppProps {
   router?: ReturnType<typeof createHashRouter>
-} = {}) {
+}
+
+export default function App({ router: providedRouter }: AppProps = {}) {
   // Router construction installs history listeners; reuse it through StrictMode renders.
   const [router] = useState(() => providedRouter ?? getDefaultRouter())
   return (

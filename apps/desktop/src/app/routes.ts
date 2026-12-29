@@ -9,32 +9,33 @@ import {
   type SectionContext,
 } from '@app/pages/settings/registry'
 
+type RouteId = keyof typeof routePatterns
+
 const definitions = Object.entries(routePatterns).map(([id, path]) => ({
   id,
   path,
 }))
-export function parseRoute(location: string) {
+const pageOf: Record<RouteId, Page> = {
+  home: 'home',
+  timetable: 'timetable',
+  lectures: 'lectures',
+  course: 'lectures',
+  assignment: 'lectures',
+  web: 'web',
+  tools: 'tools',
+  pastExams: 'pastExams',
+  exam: 'pastExams',
+  pastExamCourse: 'pastExams',
+  settings: 'settings',
+  section: 'settings',
+  about: 'about',
+}
+
+export const parseRoute = (location: string) => {
   const [pathname] = location.replace(/^#/, '').split('?')
   const match = matchRoutes(definitions, pathname)?.at(-1)
-  const id = match?.route.id
-  const page: Page =
-    id === 'timetable'
-      ? 'timetable'
-      : id === 'course' || id === 'assignment' || id === 'lectures'
-        ? 'lectures'
-        : id === 'settings' || id === 'section'
-          ? 'settings'
-          : id === 'web'
-            ? 'web'
-            : id === 'tools'
-              ? 'tools'
-              : id === 'pastExams' || id === 'pastExamCourse' || id === 'exam'
-                ? 'pastExams'
-                : id === 'about'
-                  ? 'about'
-                  : 'home'
   return {
-    page,
+    page: match ? pageOf[match.route.id as RouteId] : 'home',
     matched: Boolean(match),
     section: match?.params.section,
     courseId: match?.params.courseId,
@@ -45,40 +46,38 @@ export function parseRoute(location: string) {
   }
 }
 
+interface RedirectOptions {
+  context?: SectionContext
+  courses?: Pick<Course, 'id'>[]
+}
+
+const redirectTarget = (
+  route: ReturnType<typeof parseRoute>,
+  { context, courses }: RedirectOptions
+) => {
+  if (!route.matched) return paths.home()
+  if (route.page === 'settings') {
+    const shown =
+      isSection(route.section) &&
+      (!context || settingsSection(route.section, context) === route.section)
+    return shown ? undefined : paths.settings('general')
+  }
+  const courseId = route.courseId ?? route.examCourseId
+  if (!courseId || !courses || courses.some((course) => course.id === courseId))
+    return undefined
+  return route.examCourseId ? paths.pastExams() : paths.lectures()
+}
+
 /** Runtime validation waits for courses/capabilities; redirects always replace history. */
-export function routeRedirect(
-  location: string,
-  options: {
-    context?: SectionContext
-    courses?: Pick<Course, 'id'>[]
-  } = {}
-) {
-  const route = parseRoute(location)
-  let target: string | undefined
-  if (!route.matched) target = paths.home()
-  else if (route.page === 'settings' && !isSection(route.section))
-    target = paths.settings('general')
-  else if (
-    route.page === 'settings' &&
-    options.context &&
-    settingsSection(route.section, options.context) !== route.section
-  )
-    target = paths.settings('general')
-  else if (
-    (route.courseId || route.examCourseId) &&
-    options.courses &&
-    !options.courses.some(
-      (course) => course.id === (route.courseId ?? route.examCourseId)
-    )
-  )
-    target = route.examCourseId ? paths.pastExams() : paths.lectures()
-  return target
-    ? target + (location.includes('?') ? `?${location.split('?')[1]}` : '')
-    : undefined
+export const routeRedirect = (location: string, options: RedirectOptions = {}) => {
+  const target = redirectTarget(parseRoute(location), options)
+  if (!target) return undefined
+  const query = location.split('?')[1]
+  return query === undefined ? target : `${target}?${query}`
 }
 
 /** Shared data route table. The layout owns Activities instead of rendering an Outlet. */
-export function workspaceRoutes(Layout: ComponentType): RouteObject[] {
+export const workspaceRoutes = (Layout: ComponentType): RouteObject[] => {
   const toHome: RouteObject['loader'] = ({ request }) =>
     replace(paths.home() + new URL(request.url).search)
   return [

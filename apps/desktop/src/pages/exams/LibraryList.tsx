@@ -1,121 +1,36 @@
-import type { ReactNode } from 'react'
 import { Library, Trash2 } from 'lucide-react'
 import { Badge, EmptyState } from '@mantine/core'
 import { TitleRow } from '@app/components/TitleRow'
-import { ErrorBanner, IconButton, ListSection, Skeleton } from '@app/components/ui'
 import { confirmAction } from '@app/components/confirm'
+import { ErrorBanner, IconButton, ListSection, Skeleton } from '@app/components/ui'
+import type { ExamDocument } from '@app/generated/persistence'
 import { t } from '@app/i18n'
-import type { ExamDocument, ExamLibrary } from '@app/generated/persistence'
-import {
-  Row,
-  Rows,
-  Workspace,
-  documentOccasion,
-  roleName,
-  subjectLabel,
-  teacherLine,
-  type ViewProps,
-} from './ExamList'
-import { refreshLibrary, showLibrary } from './exam-queries'
+import { pastExamActions } from '@app/stores/exam-actions'
+import { Row, Rows, Workspace } from './ExamList'
+import { ExamReader } from './ExamReader'
+import { documentOccasion, roleName, subjectNames, teacherLine } from './exam-labels'
+import { refreshLibrary, showLibrary, useExamLibrary } from './exam-queries'
+import { useExamsPage } from './exams-page-context'
 import styles from './exams-page.module.scss'
 
-export function LibraryList({
-  call,
-  open,
-  opening,
-  reading,
-  pane,
-  library,
-  failed,
-  closeReader,
-}: ViewProps & {
-  library?: ExamLibrary
-  failed: boolean
-  closeReader: (id: string) => void
-}) {
-  const remove = (kind: 'removeDownload' | 'deleteSubmission', id: string) => {
-    const label = t(
-      kind === 'deleteSubmission'
-        ? 'examShare.deleteSubmission'
-        : 'examShare.removeDownload'
-    )
-    return (
-      <IconButton
-        label={label}
-        className={styles.rowTool}
-        onClick={async () => {
-          if (!(await confirmAction(label, t('common.delete')))) return
-          const answer = await call({ kind, id })
-          if (answer?.kind === 'library') {
-            closeReader(id)
-            void showLibrary(answer.value)
-          }
-        }}
-      >
-        <Trash2 size={16} aria-hidden />
-      </IconButton>
-    )
-  }
-  const section = (
-    key: 'saved' | 'downloaded' | 'submitted',
-    items: ExamDocument[],
-    removal?: 'removeDownload' | 'deleteSubmission'
-  ) =>
-    items.length > 0 && (
-      <ListSection key={key} heading={t(`examShare.${key}`)}>
-        <Rows>
-          {items.map((document) => (
-            <DocumentRow
-              key={document.id}
-              document={document}
-              open={open}
-              opening={opening}
-              current={reading === document.id}
-              tool={removal && remove(removal, document.id)}
-            />
-          ))}
-        </Rows>
-      </ListSection>
-    )
+type Removal = 'removeDownload' | 'deleteSubmission'
+/** The library's groups in their order, and what removes a document of one. */
+const SECTIONS: { key: 'saved' | 'downloaded' | 'submitted'; removal?: Removal }[] = [
+  { key: 'saved' },
+  { key: 'downloaded', removal: 'removeDownload' },
+  { key: 'submitted', removal: 'deleteSubmission' },
+]
 
-  const empty =
-    library &&
-    !library.saved.length &&
-    !library.downloaded.length &&
-    !library.submitted.length
+export function LibraryList() {
+  const { reader } = useExamsPage()
   return (
     <Workspace
-      label={t('examShare.library')}
-      list={
-        failed && !library ? (
-          <ErrorBanner onRetry={refreshLibrary}>{t('examShare.loadFailed')}</ErrorBanner>
-        ) : !library ? (
-          <Skeleton count={6} />
-        ) : (
-          <>
-            {library.offline && (
-              <ErrorBanner onRetry={refreshLibrary}>
-                {t('examShare.libraryUnavailable')}
-              </ErrorBanner>
-            )}
-            {empty ? (
-              <EmptyState
-                size="sm"
-                icon={<Library />}
-                description={t('examShare.emptyLibrary')}
-              />
-            ) : (
-              <>
-                {section('saved', library.saved)}
-                {section('downloaded', library.downloaded, 'removeDownload')}
-                {section('submitted', library.submitted, 'deleteSubmission')}
-              </>
-            )}
-          </>
-        )
-      }
+      place="library"
+      list={<LibrarySections />}
       detail={
-        pane || (
+        reader.shown ? (
+          <ExamReader />
+        ) : (
           <>
             <TitleRow />
             <EmptyState icon={<Library />} description={t('examShare.pickDocument')} />
@@ -126,40 +41,95 @@ export function LibraryList({
   )
 }
 
-function DocumentRow({
-  document,
-  open,
-  opening,
-  current,
-  tool,
-}: {
+function LibrarySections() {
+  const { library, failed } = useExamLibrary()
+  if (!library)
+    return failed ? (
+      <ErrorBanner onRetry={refreshLibrary}>{t('examShare.loadFailed')}</ErrorBanner>
+    ) : (
+      <Skeleton count={6} />
+    )
+  const sections = SECTIONS.map((section) => ({
+    ...section,
+    documents: library[section.key],
+  })).filter(({ documents }) => documents.length > 0)
+  return (
+    <>
+      {library.offline && (
+        <ErrorBanner onRetry={refreshLibrary}>
+          {t('examShare.libraryUnavailable')}
+        </ErrorBanner>
+      )}
+      {!sections.length && (
+        <EmptyState
+          size="sm"
+          icon={<Library />}
+          description={t('examShare.emptyLibrary')}
+        />
+      )}
+      {sections.map(({ key, removal, documents }) => (
+        <ListSection key={key} heading={t(`examShare.${key}`)}>
+          <Rows>
+            {documents.map((document) => (
+              <DocumentRow key={document.id} document={document} removal={removal} />
+            ))}
+          </Rows>
+        </ListSection>
+      ))}
+    </>
+  )
+}
+
+interface DocumentRowProps {
   document: ExamDocument
-  open: (id: string) => void
-  opening?: string
-  current?: boolean
-  tool?: ReactNode
-}) {
+  removal?: Removal
+}
+
+function DocumentRow({ document, removal }: DocumentRowProps) {
+  const { reader } = useExamsPage()
+  const { id, role } = document
+  const facts = [
+    [document.academicYear, documentOccasion(document)].filter(Boolean).join(' '),
+    teacherLine(document),
+    document.note,
+  ]
   return (
     <Row
-      title={document.subjects.map(subjectLabel).join(' / ')}
+      title={subjectNames(document)}
       tag={
-        document.role && (
-          <Badge color={document.role === 'answer' ? 'ok' : 'muted'}>
-            {roleName(document.role, document.roleText)}
+        role && (
+          <Badge color={role === 'answer' ? 'ok' : 'muted'}>
+            {roleName(role, document.roleText)}
           </Badge>
         )
       }
-      meta={[
-        [document.academicYear, documentOccasion(document)].filter(Boolean).join(' '),
-        teacherLine(document),
-        document.note,
-      ]
-        .filter(Boolean)
-        .join(' · ')}
-      current={current}
-      pending={opening === document.id}
-      onClick={() => open(document.id)}
-      tool={tool}
+      meta={facts.filter(Boolean).join(' · ')}
+      current={reader.reading === id}
+      pending={reader.opening === id}
+      onClick={() => void reader.open(id)}
+      tool={removal && <RemoveButton id={id} removal={removal} />}
     />
+  )
+}
+
+interface RemoveButtonProps {
+  id: string
+  removal: Removal
+}
+
+function RemoveButton({ id, removal }: RemoveButtonProps) {
+  const { reader } = useExamsPage()
+  const label = t(`examShare.${removal}`)
+  const remove = async () => {
+    if (!(await confirmAction(label, t('common.delete')))) return
+    const library = await pastExamActions[removal](id)
+    if (!library) return
+    if (reader.reading === id) reader.close()
+    void showLibrary(library)
+  }
+  return (
+    <IconButton label={label} className={styles.rowTool} onClick={() => void remove()}>
+      <Trash2 size={16} aria-hidden />
+    </IconButton>
   )
 }

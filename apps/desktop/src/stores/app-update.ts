@@ -1,14 +1,15 @@
 import { create } from 'zustand'
-import { desktopBridge } from '@app/api/desktop-bridge'
-import type { AppUpdateStatus } from '@app/api/desktop-bridge'
+import { desktopBridge, type AppUpdateStatus } from '@app/api/desktop-bridge'
 import { notify } from './notifications'
 
-export const useAppUpdate = create<{
+interface AppUpdateState {
   status?: AppUpdateStatus
   pending: boolean
   check: () => Promise<void>
   download: (version: string) => Promise<boolean>
-}>((set, get) => {
+}
+
+export const useAppUpdate = create<AppUpdateState>((set, get) => {
   const run = async <T>(command: () => Promise<T> | undefined) => {
     if (get().pending) return
     set({ pending: true })

@@ -1,4 +1,4 @@
-import { createElement, useMemo, type ComponentType } from 'react'
+import { useMemo } from 'react'
 import { isCancelledError } from '@tanstack/react-query'
 import { EMPTY_WORKSPACE, type ReminderLeadOptions } from '@app/generated/persistence'
 import type { Workspace } from '@app/lib/model'
@@ -31,9 +31,9 @@ const complete = (answer: RecordsAnswer): ShellRecords => ({
 
 /** Core's records for `fields` now, from the query cache when it holds a
  * current answer; for an edit that starts from what is stored. */
-export async function fetchRecords(
+export const fetchRecords = async (
   fields: readonly RecordField[]
-): Promise<ShellRecords> {
+): Promise<ShellRecords> => {
   const query = recordsQuery(fields)
   for (;;) {
     try {
@@ -63,18 +63,4 @@ export function useRecords(
 ): ShellRecords | undefined {
   const answer = useScheduleQuery(recordsQuery(fields), enabled).value
   return useMemo(() => answer && complete(answer), [answer])
-}
-
-/** `Body` fed with its own records instead of the shell's: it renders once
- * Core answered for `fields`. */
-export function withRecords<P extends { data: Workspace }>(
-  fields: readonly RecordField[],
-  Body: ComponentType<P>
-): ComponentType<Omit<P, 'data'>> {
-  function WithRecords(props: Omit<P, 'data'>) {
-    const data = useRecords(fields)
-    return data ? createElement(Body, { ...props, data } as unknown as P) : null
-  }
-  WithRecords.displayName = `WithRecords(${Body.displayName ?? Body.name})`
-  return WithRecords
 }

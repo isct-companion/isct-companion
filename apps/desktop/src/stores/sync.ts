@@ -11,7 +11,7 @@ let latest: SyncSnapshot = EMPTY_SYNC
 const listeners = new Set<() => void>()
 let dispose: (() => void) | undefined
 
-function subscribe(listener: () => void) {
+const subscribe = (listener: () => void) => {
   listeners.add(listener)
   dispose ??= desktopBridge.onSyncSnapshot((snapshot) => {
     latest = snapshot

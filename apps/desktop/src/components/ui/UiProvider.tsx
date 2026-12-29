@@ -13,9 +13,13 @@ const coreKeepsScheme = {
   clear() {},
 }
 
+interface UiProviderProps {
+  children: ReactNode
+}
+
 /** The theme every control reads, the one line width of the app's icons, and
  * its one tooltip timing: moving between controls skips the delay. */
-export function UiProvider({ children }: { children: ReactNode }) {
+export function UiProvider({ children }: UiProviderProps) {
   return (
     <MantineProvider
       theme={theme}

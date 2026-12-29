@@ -43,7 +43,7 @@ const familyOf: Record<FileKind, FileFamily> = {
 
 /** What the reader shows for a viewer Core chose, or undefined for a file
  * another app opens. */
-export function previewOf(viewer: Viewer): PreviewKind | undefined {
+export const previewOf = (viewer: Viewer): PreviewKind | undefined => {
   switch (viewer) {
     case 'pdf':
     case 'markdown':
@@ -65,7 +65,7 @@ const ENTRY_MARK = '#entry='
  * the page, not a file, so it says nothing about the file's type. */
 const PAGE_SCRIPTS = new Set(['php', 'asp', 'aspx', 'jsp', 'cgi'])
 
-export function extension(url: string): string {
+export const extension = (url: string): string => {
   let path: string
   const entry = url.indexOf(ENTRY_MARK)
   try {
@@ -82,7 +82,7 @@ export function extension(url: string): string {
   return PAGE_SCRIPTS.has(ext) ? '' : ext
 }
 
-export function fileFamily(url: string, module?: string): FileFamily {
+export const fileFamily = (url: string, module?: string): FileFamily => {
   const kind = kinds.get(extension(url))?.kind
   if (kind) return familyOf[kind]
   if (module === 'folder') return 'folder'
@@ -93,7 +93,7 @@ export function fileFamily(url: string, module?: string): FileFamily {
 }
 
 /** In-app preview this address will have, or undefined to download it. */
-export function previewKind(url: string): PreviewKind | undefined {
+export const previewKind = (url: string): PreviewKind | undefined => {
   const entry = kinds.get(extension(url))
   if (!entry) return undefined
   // Core lists a ZIP's files (`Material::Archive`); a ZIP inside a ZIP

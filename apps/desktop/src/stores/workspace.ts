@@ -27,12 +27,8 @@ type WorkspaceService = {
   mutate(intent: WorkspaceIntent): Promise<CoreWorkspaceCommit>
 }
 
-export function createWorkspaceStore(service: WorkspaceService) {
-  const state = createStore<WorkspaceState>(() =>
-    Object.freeze({
-      status: 'idle',
-    })
-  )
+export const createWorkspaceStore = (service: WorkspaceService) => {
+  const state = createStore<WorkspaceState>(() => Object.freeze({ status: 'idle' }))
   let loading: Promise<void> | undefined
   let writes: Promise<unknown> = Promise.resolve()
   const publish = (next: WorkspaceState) => {
@@ -43,11 +39,7 @@ export function createWorkspaceStore(service: WorkspaceService) {
   const reload = () => {
     // Queued behind preceding writes, so the answers read include them.
     const operation = writes.then(() => {
-      publish({
-        ...state.getState(),
-        status: 'ready',
-        error: undefined,
-      })
+      publish({ status: 'ready' })
       everythingChanged()
     })
     writes = operation.catch(() => undefined)
@@ -81,22 +73,14 @@ export function createWorkspaceStore(service: WorkspaceService) {
     initialize() {
       if (state.getState().status === 'ready') return Promise.resolve()
       if (loading) return loading
-      publish({ ...state.getState(), status: 'loading', error: undefined })
+      publish({ status: 'loading' })
       loading = service
         .open()
         .then(() => {
-          publish({
-            ...state.getState(),
-            status: 'ready',
-            error: undefined,
-          })
+          publish({ status: 'ready' })
         })
         .catch(() => {
-          publish({
-            ...state.getState(),
-            status: 'error',
-            error: t('workspace.workspaceCouldNotBeOpened'),
-          })
+          publish({ status: 'error', error: t('workspace.workspaceCouldNotBeOpened') })
         })
         .finally(() => {
           loading = undefined
@@ -130,29 +114,23 @@ export const workspaceStore = {
 
 export const workspaceActions = {
   /** Read every answer in use again. */
-  refreshSchool() {
-    return internalWorkspaceStore.reload()
-  },
-  mutate(intent: WorkspaceIntent) {
-    return internalWorkspaceStore.mutate(intent)
-  },
-  editAcademicProfile(shown: AcademicProfile, edited: AcademicProfile) {
-    return internalWorkspaceStore.mutate({
+  refreshSchool: () => internalWorkspaceStore.reload(),
+  mutate: (intent: WorkspaceIntent) => internalWorkspaceStore.mutate(intent),
+  editAcademicProfile: (shown: AcademicProfile, edited: AcademicProfile) =>
+    internalWorkspaceStore.mutate({
       kind: 'editAcademicProfile',
       shown,
       edited,
-    })
-  },
-  setStudyProfile(
+    }),
+  setStudyProfile: (
     admissionYear: number | undefined,
     studyEnrollments: Workspace['academicProfile']['studyEnrollments']
-  ) {
-    return internalWorkspaceStore.mutate({
+  ) =>
+    internalWorkspaceStore.mutate({
       kind: 'setStudyProfile',
       admissionYear: admissionYear ?? null,
       studyEnrollments: studyEnrollments ?? [],
-    })
-  },
+    }),
   /** A settings form's edit. `shown` is the settings the form rendered:
    * Core stores only the fields the edit changed from them, and refuses a
    * changed field that is no longer stored as the form showed it. */
@@ -170,20 +148,18 @@ export const workspaceActions = {
   },
   /** Sets the named settings no form showed (an answer to a prompt, an OS
    * fact). Core merges nested fields into what is stored. */
-  setSettings(fields: SettingsFields) {
-    return internalWorkspaceStore.mutate({
+  setSettings: (fields: SettingsFields) =>
+    internalWorkspaceStore.mutate({
       kind: 'updateSettings',
       edited: fields as Partial<Workspace['settings']>,
-    })
-  },
+    }),
   /** The red/white group of a semester's 物理学演習・実験 ("2026-3Q4Q"). */
-  setClassGroup(semester: string, group: ClassGroup | null) {
-    return internalWorkspaceStore.mutate({
+  setClassGroup: (semester: string, group: ClassGroup | null) =>
+    internalWorkspaceStore.mutate({
       kind: 'setClassGroup',
       semester,
       group,
-    })
-  },
+    }),
   exportData: () => invoke<string>('export_backup'),
   async importData(document: string) {
     await invoke<void>('import_backup', { document })

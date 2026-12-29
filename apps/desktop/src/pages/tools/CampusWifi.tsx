@@ -2,16 +2,16 @@ import { Wifi } from 'lucide-react'
 import { useState } from 'react'
 import { Button, Progress } from '@mantine/core'
 import { t, type MessageKey } from '@app/i18n'
-import { desktopBridge } from '@app/api/desktop-bridge'
 import {
   CAMPUS_WIFI_STEPS,
+  desktopBridge,
   type CampusWifiOutcome,
   type CampusWifiStatus,
   type CampusWifiStep,
 } from '@app/api/desktop-bridge'
 import { InfoTip } from '@app/components/ui'
 import { confirmAction } from '@app/components/confirm'
-import { ToolCard } from './ToolCard'
+import { ToolCard, type ToolTone } from './ToolCard'
 import { useToolRun } from './use-tool-run'
 
 const OUTCOME_TEXT: Record<Exclude<CampusWifiOutcome, 'science-tokyo-x'>, MessageKey> = {
@@ -28,6 +28,18 @@ const STEP_TEXT: Record<CampusWifiStep, MessageKey> = {
   verifying: 'tools.campusWifi.waitingForTheNetworkTo',
 }
 
+const STATUS_TEXT: Record<CampusWifiStatus, MessageKey> = {
+  'signed-in': 'tools.campusWifi.signedInToScienceTokyo',
+  'science-tokyo-x': 'tools.campusWifi.scienceTokyoXNoSignIn',
+  'sign-in-required': 'tools.campusWifi.signInRequired',
+  other: 'tools.campusWifi.notOnCampusWifi',
+}
+
+const STATUS_TONE: Partial<Record<CampusWifiStatus, ToolTone>> = {
+  'signed-in': 'ok',
+  'sign-in-required': 'warn',
+}
+
 /**
  * ScienceTokyo Wi-Fi: one sign-in per click, nothing in the background. The
  * Wi-Fi state is read each time the page or the window is shown again, and
@@ -42,7 +54,7 @@ export function CampusWifi() {
     run,
     result,
     checkAgain,
-  } = useToolRun<CampusWifiStatus>(async () => desktopBridge.campusWifiStatus())
+  } = useToolRun<CampusWifiStatus>(desktopBridge.campusWifiStatus)
   const [step, setStep] = useState<CampusWifiStep>()
   const connected = status === 'signed-in'
 
@@ -65,55 +77,23 @@ export function CampusWifi() {
   // ScienceTokyoX needs no sign-in, so leaving it is the user's call.
   const start = async () => {
     if (!(await connect(false))) return
-    if (
-      await confirmAction(
-        t('tools.campusWifi.onScienceTokyoXSwitch'),
-        t('tools.campusWifi.switch'),
-        { title: t('tools.campusWifi.switchToScienceTokyo'), danger: false }
-      )
+    const leave = await confirmAction(
+      t('tools.campusWifi.onScienceTokyoXSwitch'),
+      t('tools.campusWifi.switch'),
+      { title: t('tools.campusWifi.switchToScienceTokyo'), danger: false }
     )
-      await connect(true)
+    if (leave) await connect(true)
   }
 
   // Stages report when they start; the bar sits midway through the current one.
   const progress = step
     ? ((CAMPUS_WIFI_STEPS.indexOf(step) + 0.5) / CAMPUS_WIFI_STEPS.length) * 100
     : 0
-  const hint = connecting ? (
-    <>
-      {step ? t(STEP_TEXT[step]) : t('tools.campusWifi.connecting')}
-      <Progress
-        mt="space4"
-        value={progress}
-        size="sm"
-        animated
-        transitionDuration={300}
-      />
-    </>
-  ) : (
-    (result ??
-    (checking
-      ? t('settings.academicCalendar.checking')
-      : connected
-        ? t('tools.campusWifi.signedInToScienceTokyo')
-        : status === 'science-tokyo-x'
-          ? t('tools.campusWifi.scienceTokyoXNoSignIn')
-          : status === 'sign-in-required'
-            ? t('tools.campusWifi.signInRequired')
-            : status === 'other'
-              ? t('tools.campusWifi.notOnCampusWifi')
-              : undefined))
-  )
-
+  const line = checking
+    ? t('settings.academicCalendar.checking')
+    : status && t(STATUS_TEXT[status])
   // Colour follows the state shown, never an outcome line still on screen.
-  const tone =
-    connecting || checking || result
-      ? undefined
-      : connected
-        ? 'ok'
-        : status === 'sign-in-required'
-          ? 'warn'
-          : undefined
+  const settled = !connecting && !checking && !result
   return (
     <ToolCard
       icon={Wifi}
@@ -123,8 +103,23 @@ export function CampusWifi() {
           {t('tools.campusWifi.wifiRules')}
         </InfoTip>
       }
-      status={hint}
-      tone={tone}
+      status={
+        connecting ? (
+          <>
+            {t(step ? STEP_TEXT[step] : 'tools.campusWifi.connecting')}
+            <Progress
+              mt="space4"
+              value={progress}
+              size="sm"
+              animated
+              transitionDuration={300}
+            />
+          </>
+        ) : (
+          (result ?? line)
+        )
+      }
+      tone={settled && status ? STATUS_TONE[status] : undefined}
       note={t('tools.campusWifi.wifiHint')}
       actions={
         <>

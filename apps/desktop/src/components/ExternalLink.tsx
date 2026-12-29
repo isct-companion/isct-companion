@@ -5,12 +5,12 @@ import { openExternalUrl } from '@app/platform/external-url'
  * navigation uses "›" instead. */
 export const ExternalCue = () => <span aria-hidden>{' ↗'}</span>
 
+interface ExternalLinkProps extends AnchorHTMLAttributes<HTMLAnchorElement> {
+  href: string
+}
+
 /** An `<a>` that opens its `href` in the system browser. */
-export function ExternalLink({
-  href,
-  onClick,
-  ...props
-}: AnchorHTMLAttributes<HTMLAnchorElement> & { href: string }) {
+export function ExternalLink({ href, onClick, ...props }: ExternalLinkProps) {
   return (
     <a
       {...props}

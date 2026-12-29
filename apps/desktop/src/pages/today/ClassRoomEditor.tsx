@@ -1,13 +1,14 @@
 import { Anchor, Button, SegmentedControl, Stack, Text, TextInput } from '@mantine/core'
 import { useForm } from '@mantine/form'
 import { FormActions, Modal } from '@app/components/ui'
-import { dayShort, type Block } from '@app/features/timetable/timetable'
+import type { Block } from '@app/features/timetable/block'
+import { dayShort } from '@app/features/timetable/timetable'
 import { useFormGuard } from '@app/hooks/use-submission-guard'
 import type { RoomScope, RoomSlot } from '@app/generated/persistence'
 import { t } from '@app/i18n'
 import { periodsLabel } from '@app/lib/periods'
 import { useScheduleQuery } from '@app/api/core-query'
-import { workspaceActions } from '@app/stores/workspace'
+import { sessionActions } from '@app/stores/session-actions'
 
 /** `每周五 第 7–8 节`, or its own times for a class without periods. */
 const slotLabel = (slot: RoomSlot) =>
@@ -16,20 +17,20 @@ const slotLabel = (slot: RoomSlot) =>
     time: periodsLabel(slot.periods) ?? `${slot.startTime}–${slot.endTime}`,
   })
 
-const scopeLabel = (scope: RoomScope, slot: RoomSlot | null) =>
-  scope === 'course'
-    ? t('timetable.everyClass')
-    : scope === 'slot' && slot
-      ? slotLabel(slot)
-      : t('timetable.thisLessonOnly')
+const scopeLabel = (scope: RoomScope, slot: RoomSlot | null) => {
+  if (scope === 'course') return t('timetable.everyClass')
+  return scope === 'slot' && slot ? slotLabel(slot) : t('timetable.thisLessonOnly')
+}
+
+interface ClassRoomEditorProps {
+  block: Block
+  close: () => void
+}
 
 /** The room of one class, for the classes Core's `ClassRoom` offers. An empty
  * room follows the school, or the weekly room. */
-export function ClassRoomEditor({ block, close }: { block: Block; close: () => void }) {
-  const answer = useScheduleQuery({
-    kind: 'classRoom',
-    key: block.key,
-  }).value
+export function ClassRoomEditor({ block, close }: ClassRoomEditorProps) {
+  const answer = useScheduleQuery({ kind: 'classRoom', key: block.key }).value
   // What the person changed; the rest follows Core's answer.
   const form = useForm<{ room?: string; scope?: RoomScope }>({
     initialValues: { room: undefined, scope: undefined },
@@ -40,12 +41,7 @@ export function ClassRoomEditor({ block, close }: { block: Block; close: () => v
   const scope = form.values.scope ?? answer?.scope ?? 'once'
   const save = (room: string, scope: RoomScope) =>
     run(async () => {
-      await workspaceActions.mutate({
-        kind: 'setClassRoom',
-        key: block.key,
-        room,
-        scope,
-      })
+      await sessionActions.setRoom(block.key, room, scope)
       close()
     })
   const school = answer?.schoolRoom
@@ -60,15 +56,31 @@ export function ClassRoomEditor({ block, close }: { block: Block; close: () => v
       {answer && (
         <form aria-busy={busy} onSubmit={form.onSubmit(() => save(room, scope))}>
           <Stack>
-            {answer.conflict && (
-              <Text role="status">
-                {t('courses.roomChangedBySchool', {
-                  room: answer.conflict.room,
-                  school: answer.conflict.schoolRoom,
-                })}
-              </Text>
-            )}
-            {!answer.conflict && (
+            {answer.conflict ? (
+              <>
+                <Text role="status">
+                  {t('courses.roomChangedBySchool', {
+                    room: answer.conflict.room,
+                    school: answer.conflict.schoolRoom,
+                  })}
+                </Text>
+                <FormActions
+                  error={form.errors.root}
+                  busy={busy}
+                  cancel={
+                    <Button
+                      variant="light"
+                      disabled={busy}
+                      onClick={() => void save(answer.room, 'slot')}
+                    >
+                      {t('exam.keepMine')}
+                    </Button>
+                  }
+                  submit={t('exam.usePublished')}
+                  submitProps={{ type: 'button', onClick: () => void save('', 'slot') }}
+                />
+              </>
+            ) : (
               <>
                 <TextInput
                   data-autofocus
@@ -99,29 +111,8 @@ export function ClassRoomEditor({ block, close }: { block: Block; close: () => v
                     }))}
                   />
                 )}
+                <FormActions error={form.errors.root} busy={busy} onCancel={close} />
               </>
-            )}
-            {answer.conflict ? (
-              <FormActions
-                error={form.errors.root}
-                busy={busy}
-                cancel={
-                  <Button
-                    variant="light"
-                    disabled={busy}
-                    onClick={() => void save(answer.room, 'slot')}
-                  >
-                    {t('exam.keepMine')}
-                  </Button>
-                }
-                submit={t('exam.usePublished')}
-                submitProps={{
-                  type: 'button',
-                  onClick: () => void save('', 'slot'),
-                }}
-              />
-            ) : (
-              <FormActions error={form.errors.root} busy={busy} onCancel={close} />
             )}
           </Stack>
         </form>

@@ -17,10 +17,14 @@ const SHOWN = 2
 
 const cell = { gap: 'space4', wrap: 'nowrap', flex: 1, miw: 0 } as const
 
+interface NoticeProps {
+  item: AnnouncementView
+}
+
 /** One announcement as a strip. Most only have something to say, and say it
  * here in full; one with more text than two lines, or a link, opens in
  * place. */
-function Notice({ item }: { item: AnnouncementView }) {
+function Notice({ item }: NoticeProps) {
   const [clipped, setClipped] = useState(false)
   const [reading, setReading] = useState(false)
   // A ref, not an effect: the strip turning into a button remounts the text,
@@ -85,9 +89,13 @@ function Notice({ item }: { item: AnnouncementView }) {
   )
 }
 
+interface TodayNoticesProps {
+  items: readonly AnnouncementView[]
+}
+
 /** The announcements that are not critical, over the next class. The place
  * stays when there are none, so people know where they will appear. */
-export function TodayNotices({ items }: { items: readonly AnnouncementView[] }) {
+export function TodayNotices({ items }: TodayNoticesProps) {
   const [all, setAll] = useState(false)
   if (items.length === 0)
     return (

@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useRef, useState, type KeyboardEvent } from 'react'
 import { Button, Group, Stack, Text } from '@mantine/core'
 import { Modal } from '@app/components/ui'
 import { t, type MessageKey } from '@app/i18n'
@@ -6,8 +6,8 @@ import guides from '@repo/resources/otp-guide/otp-guide.json'
 import styles from './otp-guide.module.scss'
 
 /**
- * Step-by-step OTP setup guides (slotledger `approach/school-second-factor-user-managed`): the
- * same screenshots and step list as the phone apps, from
+ * Step-by-step OTP setup guides (slotledger
+ * `approach/school-second-factor-user-managed`): the same screenshots and step list as the phone apps, from
  * `resources/otp-guide`. Each step is a screenshot, where to tap on it (as a
  * fraction of its width and height) or `screenshot` when the person should
  * capture that screen, and a caption key.
@@ -32,8 +32,12 @@ const TITLES: Record<OtpGuideId, MessageKey> = {
   titechApp: 'otpGuide.titechApp.title',
 }
 
+interface OtpGuideButtonProps {
+  guide: OtpGuideId
+}
+
 /** "Show steps" for an import guide. */
-export function OtpGuideButton({ guide }: { guide: OtpGuideId }) {
+export function OtpGuideButton({ guide }: OtpGuideButtonProps) {
   const steps = guides[guide] as Step[]
   const [index, setIndex] = useState<number | null>(null)
   const step = index === null ? null : steps[index]
@@ -45,6 +49,14 @@ export function OtpGuideButton({ guide }: { guide: OtpGuideId }) {
     if (to === 0) next.current?.focus()
     setIndex(to)
   }
+  /** The arrow keys page like the phone's swipe. */
+  const page = (event: KeyboardEvent) => {
+    if (index === null) return
+    if (event.key === 'ArrowRight' && !last) go(index + 1)
+    else if (event.key === 'ArrowLeft' && index > 0) go(index - 1)
+    else return
+    event.preventDefault()
+  }
   return (
     <>
       <Button variant="subtle" onClick={() => setIndex(0)}>
@@ -52,18 +64,7 @@ export function OtpGuideButton({ guide }: { guide: OtpGuideId }) {
       </Button>
       {step && index !== null && (
         <Modal opened centered onClose={() => setIndex(null)} title={t(TITLES[guide])}>
-          {/* The arrow keys page like the phone's swipe; Next holds focus, so
-              Space and Return step through without the pointer. */}
-          <Stack
-            gap="space5"
-            align="center"
-            onKeyDown={(event) => {
-              if (event.key === 'ArrowRight' && !last) go(index + 1)
-              else if (event.key === 'ArrowLeft' && index > 0) go(index - 1)
-              else return
-              event.preventDefault()
-            }}
-          >
+          <Stack gap="space5" align="center" onKeyDown={page}>
             <div className={styles.otpGuideShot} data-action={step.action}>
               <img src={image(step.image)} alt="" />
               {step.action === 'screenshot' && (
@@ -106,8 +107,9 @@ export function OtpGuideButton({ guide }: { guide: OtpGuideId }) {
                   total: String(steps.length),
                 })}
               </Text>
-              {/* Next and Done keep one width, so the button does not slide
-                  under the pointer on the last step. */}
+              {/* Next holds focus, so Space and Return step through. It keeps
+                  one width with Done, so it does not slide under the pointer
+                  on the last step. */}
               <Group gap="space3">
                 <Button
                   miw={72}

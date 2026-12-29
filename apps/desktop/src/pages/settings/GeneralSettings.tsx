@@ -1,7 +1,6 @@
 import { SegmentedControl, Switch } from '@mantine/core'
 import { useEditSettings, useSettings } from '@app/stores/settings'
 import { t } from '@app/i18n'
-import type { resolveCapabilities } from '@app/api/capabilities'
 import { nativeOs } from '@app/api/desktop-bridge'
 import {
   AppLanguageChoice,
@@ -15,11 +14,7 @@ import { ResetSettings } from './ResetSettings'
  * resetting the app, which belong to no one feature. Appearance keeps only how
  * the app looks.
  */
-export function GeneralSettings({
-  caps,
-}: {
-  caps: ReturnType<typeof resolveCapabilities>
-}) {
+export function GeneralSettings() {
   const settings = useSettings()
   const { set } = useEditSettings()
   // Only the macOS and Windows shells keep running after the window closes.
@@ -73,7 +68,7 @@ export function GeneralSettings({
           </Row>
         </SettingsGroup>
       )}
-      <ResetSettings caps={caps} />
+      <ResetSettings />
     </>
   )
 }

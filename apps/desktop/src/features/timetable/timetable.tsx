@@ -1,19 +1,15 @@
 import clsx from 'clsx'
-import { MapPin } from 'lucide-react'
-import type { ReactNode } from 'react'
-import { Badge, Box, Group, Stack, Text, UnstyledButton } from '@mantine/core'
+import type { CSSProperties, ReactNode } from 'react'
+import { Box, Group, Stack, Text, UnstyledButton } from '@mantine/core'
 import { primaryModifierName } from '@app/platform/shortcuts'
 import { nativeOs } from '@app/api/desktop-bridge'
 import { t, type MessageKey } from '@app/i18n'
-import { alternationLabel } from '@app/lib/alternation'
-import { periodsLabel } from '@app/lib/periods'
-import type { Alternation } from '@app/lib/model'
-import { ContextMenu, type MenuAction } from '@app/components/ui'
-import { GuideTip } from '@app/features/guide/guide'
-import { axisPosition, axisRows, nowPercent } from '@app/lib/timetable-layout'
+import { ContextMenu } from '@app/components/ui'
+import { axisRows, nowPercent } from '@app/lib/timetable-layout'
 import { jstMinutes } from '@app/lib/civil-date'
-import type { GridSlot, SessionMark, TimetableAxis } from '@app/generated/persistence'
-import { zoomFrom } from './course-zoom'
+import type { TimetableAxis } from '@app/generated/persistence'
+import { blockHalves, type Block, type BlockAction, type BlockHalf } from './block'
+import { TimetableBlock } from './TimetableBlock'
 import styles from './timetable.module.scss'
 
 export const dayNames: MessageKey[] = [
@@ -42,45 +38,7 @@ export const CLOCK = /^\d{1,2}:\d{2}$/
 // Classes run Monday to Saturday; Sunday has no teaching slots to pick.
 const SLOT_DAYS = 6
 
-export type Block = {
-  key: string
-  id: string
-  kind: 'course' | 'event' | 'exam'
-  date?: string
-  termId?: string
-  title: string
-  subtitle?: string
-  roomLabel: string
-  startTime: string
-  endTime: string
-  color: string
-  conflict?: boolean
-  dim?: boolean
-  cancelled?: boolean
-  periods?: [number, number]
-  conflictWith?: string[]
-  overridden?: boolean
-  alternation?: Alternation
-  /** An exam block the user marked as a quiz. */
-  quiz?: boolean
-  /** The published exam changed after the user corrected it. */
-  sourceChanged?: boolean
-  roomEditable?: boolean
-  /** Core's usual rooms of the course, set on an exam held elsewhere. */
-  usualRoom?: string | null
-  /** A course only planned for the block's quarter: drawn as an outline. */
-  planned?: boolean | null
-  /** Core's place for the block on the period grid (`GridSlot`). */
-  grid?: GridSlot | null
-  /** Core's current mark for the session menu; absent when it takes none. */
-  mark?: SessionMark | null
-}
-
-/** One entry of a block's right-click menu; `current` when the block
- * already is what the action sets. */
-export type BlockAction = MenuAction
-
-export type DayColumn = {
+export interface DayColumn {
   label: MessageKey
   date?: string
   isToday?: boolean
@@ -89,47 +47,21 @@ export type DayColumn = {
   blocks: Block[]
 }
 
-/**
- * A shared 演習・実験 block as its two courses, exercise on the left, so
- * each half names and opens its own course. Other blocks stay whole.
- */
-export function blockHalves(block: Block): { block: Block; side?: 'left' | 'right' }[] {
-  const pair = block.alternation?.pair
-  if (pair?.length !== 2) return [{ block }]
-  return pair.map((course, index) => ({
-    block: {
-      ...block,
-      key: `${block.key}:${course.courseId}`,
-      id: course.courseId,
-      title: course.title,
-      subtitle: course.code,
-      roomLabel: course.roomLabel,
-      color: course.color,
-      startTime: course.startTime,
-      endTime: course.endTime,
-    },
-    side: index ? 'right' : 'left',
-  }))
-}
+type AxisRow = ReturnType<typeof axisRows>[number]
 
-export function WeekTimetable({
-  days,
-  axis,
-  onSelect,
-  leadKeys,
-  foot,
-  compact,
-  now,
-  onSlot,
-  onAddEvent,
-  activeSlots,
-  actionsFor,
-  zoom,
-}: {
+/** The part of the day a row of the axis takes. */
+const rowSpan = (row: AxisRow) => ({
+  top: `${row.topPercent}%`,
+  height: `${row.heightPercent}%`,
+})
+
+const hasTimes = ({ block }: BlockHalf) =>
+  CLOCK.test(block.startTime) && CLOCK.test(block.endTime)
+
+interface WeekTimetableProps {
   days: DayColumn[]
   axis?: TimetableAxis
   onSelect?: (block: Block) => void
-
   /** The class on now, or next, by its blocks' keys: drawn outlined in its
    * course's colour so the eye finds it in the week. */
   leadKeys?: ReadonlySet<string>
@@ -153,29 +85,49 @@ export function WeekTimetable({
   /** A click on a class opens its course page, so the block morphs into
    * that page's title (`course-zoom`). */
   zoom?: boolean
-}) {
+}
+
+export function WeekTimetable({
+  days,
+  axis,
+  onSelect,
+  leadKeys,
+  foot,
+  compact,
+  now,
+  onSlot,
+  onAddEvent,
+  activeSlots,
+  actionsFor,
+  zoom,
+}: WeekTimetableProps) {
   const rows = axis ? axisRows(axis) : []
+  const slots = rows.flatMap(({ periods, ...row }) =>
+    periods ? [{ ...row, periods }] : []
+  )
   const nowOffset = now && axis ? nowPercent(axis, jstMinutes(new Date(now))) : undefined
   const noticed = days.some((column) => column.calendarNotice)
+  // A block without readable times is left out rather than breaking the page.
+  const columns = days.map((column, index) => ({
+    column,
+    day: index + 1,
+    blocks: column.blocks.flatMap(blockHalves).filter(hasTimes),
+  }))
   // The right-click marks are invisible until someone is told: the tip
   // points at the first class drawn that has them.
-  const tipBlock = actionsFor
-    ? days
-        .flatMap((column) => column.blocks.flatMap(blockHalves))
-        .find(
-          ({ block }) =>
-            CLOCK.test(block.startTime) &&
-            CLOCK.test(block.endTime) &&
-            actionsFor(block).length > 0
-        )?.block.key
-    : undefined
+  const tipKey =
+    actionsFor &&
+    columns
+      .flatMap(({ blocks }) => blocks)
+      .find(({ block }) => actionsFor(block).length > 0)?.block.key
+
   return (
     <Stack
       variant="column"
       gap={0}
       className={clsx(styles.tt, noticed && styles.hasCalendarNotice)}
       data-compact={compact || undefined}
-      style={{ '--days': days.length } as React.CSSProperties}
+      style={{ '--days': days.length } as CSSProperties}
     >
       <div
         className={styles.ttGrid}
@@ -184,271 +136,64 @@ export function WeekTimetable({
       >
         <div className={styles.ttCorner} />
         {days.map((column) => (
-          <Group
-            justify="center"
-            gap="space3"
-            wrap={noticed ? 'wrap' : 'nowrap'}
-            p={noticed ? 'space2' : undefined}
-            c="muted"
-            className={clsx(styles.ttHead, column.noClasses && styles.noClasses)}
-            key={column.label}
-          >
-            {/* Today is the filled date and the now line; the column itself
-                stays plain. A planning week has no dates: its weekday name
-                carries today. */}
-            <Text
-              component="b"
-              size="sm"
-              fw={600}
-              c={column.isToday && !column.date ? 'accent' : 'ink'}
-            >
-              {t(dayShort[dayNames.indexOf(column.label)])}
-            </Text>
-            {column.date && (
-              <Text
-                component="small"
-                size="xs"
-                px={column.isToday ? 'space3' : undefined}
-                bdrs="xl"
-                className={clsx(column.isToday && styles.today)}
-                title={column.date}
-              >
-                {Number(column.date.slice(-2))}
-              </Text>
-            )}
-            {column.calendarNotice && (
-              <Text
-                component="span"
-                fz="calc(var(--type-tick-size) * var(--text))"
-                lh={1.4}
-                ta="center"
-                truncate
-                flex="0 0 100%"
-                miw={0}
-                title={column.calendarNotice}
-              >
-                {column.calendarNotice}
-              </Text>
-            )}
-          </Group>
+          <DayHead key={column.label} column={column} noticed={noticed} />
         ))}
         <div className={styles.ttAxis}>
-          {rows.map((period) => (
+          {rows.map((row) => (
             <div
-              className={clsx(period.isBreak && styles.lunch)}
-              key={period.label}
-              style={{
-                top: `${period.topPercent}%`,
-                height: `${period.heightPercent}%`,
-              }}
+              className={clsx(row.isBreak && styles.lunch)}
+              key={row.label}
+              style={rowSpan(row)}
             >
-              <b>{period.isBreak ? t('timetable.breakBand') : period.label}</b>
+              <b>{row.isBreak ? t('timetable.breakBand') : row.label}</b>
               {/* Start over end, like a printed timetable: the column is
                   too narrow for one "08:50–10:30" line. */}
-              <small>{period.start}</small>
-              <small>{period.end}</small>
+              <small>{row.start}</small>
+              <small>{row.end}</small>
             </div>
           ))}
         </div>
-        {days.map((column, dayIndex) => (
+        {columns.map(({ column, day, blocks }) => (
           <div
             className={clsx(styles.ttCol, column.noClasses && styles.noClasses)}
             key={column.label}
           >
             {onSlot &&
-              dayIndex < SLOT_DAYS &&
-              rows
-                .filter((period) => !period.isBreak)
-                .map((period) => {
-                  const [from, to] = period.periods as readonly [number, number]
-                  const active = activeSlots?.has(`${dayIndex + 1}:${from}-${to}`)
-                  return (
-                    <ContextMenu
-                      key={`slot-${period.label}`}
-                      actions={
-                        onAddEvent
-                          ? [
-                              {
-                                label: t('timetable.addWeeklyEventHere'),
-                                run: () => onAddEvent(dayIndex + 1, [from, to]),
-                              },
-                            ]
-                          : []
-                      }
-                    >
-                      <UnstyledButton
-                        className={clsx(styles.ttSlot, active && styles.active)}
-                        aria-pressed={Boolean(active)}
-                        aria-label={`${t(column.label)} ${period.label}`}
-                        title={`${t('timetable.findCoursesAtThisTime')} · ${t(
-                          'timetable.slotAppendHint',
-                          { modifier: primaryModifierName(nativeOs()) }
-                        )}`}
-                        // The selection fills the same cell a class there fills.
-                        style={{
-                          top: `${period.topPercent}%`,
-                          height: `${period.heightPercent}%`,
-                        }}
-                        onClick={(event) =>
-                          onSlot(dayIndex + 1, from, to, event.metaKey || event.ctrlKey)
-                        }
-                      />
-                    </ContextMenu>
-                  )
-                })}
-            {rows.map((period) => (
+              day <= SLOT_DAYS &&
+              slots.map((row) => {
+                const [from, to] = row.periods
+                return (
+                  <TeachingSlot
+                    key={row.label}
+                    label={`${t(column.label)} ${row.label}`}
+                    span={rowSpan(row)}
+                    active={Boolean(activeSlots?.has(`${day}:${from}-${to}`))}
+                    pick={(append) => onSlot(day, from, to, append)}
+                    addEvent={onAddEvent && (() => onAddEvent(day, [from, to]))}
+                  />
+                )
+              })}
+            {rows.map((row) => (
               <i
-                className={period.isBreak ? styles.ttLunch : styles.ttRule}
-                key={period.label}
-                style={{
-                  top: `${period.topPercent}%`,
-                  height: period.isBreak ? `${period.heightPercent}%` : undefined,
-                }}
+                className={row.isBreak ? styles.ttLunch : styles.ttRule}
+                key={row.label}
+                style={row.isBreak ? rowSpan(row) : { top: rowSpan(row).top }}
               />
             ))}
-            {column.blocks.flatMap(blockHalves).map(({ block, side }) => {
-              // A block without readable times is left out rather than breaking the page.
-              if (!axis || !CLOCK.test(block.startTime) || !CLOCK.test(block.endTime))
-                return null
-              // Core snaps a block timed inside periods to the periods it
-              // touches and gives overlapping blocks side-by-side lanes.
-              const grid = block.grid
-              const position = axisPosition(
-                axis,
-                grid?.startTime ?? block.startTime,
-                grid?.endTime ?? block.endTime
-              )
-              const lanes = grid && grid.lanes > 1 ? grid : undefined
-              const snapped =
-                grid &&
-                (grid.startTime !== block.startTime || grid.endTime !== block.endTime)
-              const cancelled = block.cancelled
-              const exam = block.kind === 'exam' && !cancelled
-              const compactNotice = Boolean(snapped && block.usualRoom)
-              const roomNotice = block.usualRoom
-                ? t('timetable.notTheUsualRoom', { room: block.usualRoom })
-                : undefined
-              const times = `${block.startTime}–${block.endTime}`
-              const summary = [
-                block.title,
-                block.subtitle,
-                snapped ? times : (periodsLabel(block.periods) ?? times),
-                block.roomLabel,
-                roomNotice,
-                block.sourceChanged && t('exam.thePublishedTimetableChangedAfter'),
-              ]
-                .filter(Boolean)
-                .join(' · ')
-              // The block's own title explains the mark: one hint per block,
-              // none nested inside it.
-              const sourceChanged = block.sourceChanged && (
-                <span className={styles.ttSourceChanged}>!</span>
-              )
-              const button = (
-                <UnstyledButton
-                  className={clsx(
-                    styles.ttBlock,
-                    styles[block.kind],
-                    block.dim && styles.dim,
-                    block.planned && styles.planned,
-                    cancelled && styles.cancelled,
-                    block.quiz && styles.quiz,
-                    compactNotice && styles.ttBlockCompactNotice,
-
-                    leadKeys?.has(block.key) && styles.lead
-                  )}
-                  style={
-                    {
-                      '--course': block.color,
-                      // A 2px gutter keeps the card off the row rules.
-                      top: `calc(${position.topPercent}% + 2px)`,
-                      height: `calc(${position.heightPercent}% - 4px)`,
-                      ...(side === 'left' && { right: 'calc(50% + 1px)' }),
-                      ...(side === 'right' && { left: 'calc(50% + 1px)' }),
-                      // Overlapping blocks share the column, 1px apart.
-                      ...(lanes && {
-                        left: `calc(${(lanes.lane / lanes.lanes) * 100}% + 1px)`,
-                        right: `calc(${((lanes.lanes - lanes.lane - 1) / lanes.lanes) * 100}% + 1px)`,
-                      }),
-                    } as React.CSSProperties
-                  }
-                  title={summary}
-                  aria-label={
-                    compactNotice
-                      ? [
-                          t(block.quiz ? 'common.quiz' : 'common.exam'),
-                          summary,
-                          block.sourceChanged && t('common.timetableChanged'),
-                        ]
-                          .filter(Boolean)
-                          .join(' · ')
-                      : undefined
-                  }
-                  onClick={(event) => {
-                    if (zoom && block.kind === 'course') zoomFrom(event.currentTarget)
-                    onSelect?.(block)
-                  }}
-                >
-                  {/* An exam or quiz says so before its title, so a short
-                    block still reads as one. */}
-                  {exam ? (
-                    <b>
-                      <span className={styles.ttExamTag}>
-                        {t(block.quiz ? 'common.quiz' : 'common.exam')}
-                      </span>
-                      {sourceChanged}
-                      {compactNotice && (
-                        <MapPin className={styles.ttRoomNotice} aria-hidden />
-                      )}
-                      {block.title}
-                    </b>
-                  ) : (
-                    <b>
-                      {sourceChanged}
-                      {block.title}
-                    </b>
-                  )}
-                  {/* An exam can need its actual times and a room notice together. */}
-                  {cancelled ? (
-                    <small className={styles.ttRoom}>{t('common.noClass')}</small>
-                  ) : snapped ? (
-                    <small className={styles.ttRoom}>{times}</small>
-                  ) : (
-                    !block.usualRoom &&
-                    block.roomLabel && (
-                      <small className={styles.ttRoom}>{block.roomLabel}</small>
-                    )
-                  )}
-                  {roomNotice && !compactNotice && (
-                    <Badge
-                      color="warn"
-                      className={clsx(styles.ttRoom, styles.ttRoomElsewhere)}
-                    >
-                      {block.roomLabel}
-                    </Badge>
-                  )}
-                  {block.alternation && (
-                    <small className={styles.ttAlternation}>
-                      {alternationLabel(block.alternation)}
-                    </small>
-                  )}
-                  {block.subtitle && !compactNotice && (
-                    <span className={styles.ttCode}>{block.subtitle}</span>
-                  )}
-                </UnstyledButton>
-              )
-              return (
-                <ContextMenu key={block.key} actions={actionsFor?.(block) ?? []}>
-                  {block.key === tipBlock ? (
-                    <GuideTip id="timetable-marks" text="timetable.rightClickAClassTo">
-                      {button}
-                    </GuideTip>
-                  ) : (
-                    button
-                  )}
-                </ContextMenu>
-              )
-            })}
+            {axis &&
+              blocks.map(({ block, side }) => (
+                <TimetableBlock
+                  key={block.key}
+                  block={block}
+                  side={side}
+                  axis={axis}
+                  lead={leadKeys?.has(block.key)}
+                  zoom={zoom}
+                  actions={actionsFor?.(block)}
+                  tip={block.key === tipKey}
+                  onSelect={onSelect}
+                />
+              ))}
             {column.isToday && nowOffset !== undefined && (
               <i className={styles.ttNow} style={{ top: `${nowOffset}%` }} />
             )}
@@ -480,5 +225,89 @@ export function WeekTimetable({
         )}
       </div>
     </Stack>
+  )
+}
+
+interface DayHeadProps {
+  column: DayColumn
+  /** Some day of the week has a notice, which takes a second line. */
+  noticed: boolean
+}
+
+/** Today is the filled date and the now line; the column itself stays plain.
+ * A planning week has no dates: its weekday name carries today. */
+function DayHead({ column, noticed }: DayHeadProps) {
+  const { label, date, isToday, calendarNotice, noClasses } = column
+  return (
+    <Group
+      justify="center"
+      gap="space3"
+      wrap={noticed ? 'wrap' : 'nowrap'}
+      p={noticed ? 'space2' : undefined}
+      c="muted"
+      className={clsx(styles.ttHead, noClasses && styles.noClasses)}
+    >
+      <Text component="b" size="sm" fw={600} c={isToday && !date ? 'accent' : 'ink'}>
+        {t(dayShort[dayNames.indexOf(label)])}
+      </Text>
+      {date && (
+        <Text
+          component="small"
+          size="xs"
+          px={isToday ? 'space3' : undefined}
+          bdrs="xl"
+          className={clsx(isToday && styles.today)}
+          title={date}
+        >
+          {Number(date.slice(-2))}
+        </Text>
+      )}
+      {calendarNotice && (
+        <Text
+          component="span"
+          fz="calc(var(--type-tick-size) * var(--text))"
+          lh={1.4}
+          ta="center"
+          truncate
+          flex="0 0 100%"
+          miw={0}
+          title={calendarNotice}
+        >
+          {calendarNotice}
+        </Text>
+      )}
+    </Group>
+  )
+}
+
+interface TeachingSlotProps {
+  label: string
+  /** The same cell a class there fills. */
+  span: ReturnType<typeof rowSpan>
+  active: boolean
+  pick: (append: boolean) => void
+  addEvent?: () => void
+}
+
+/** The free area of one teaching slot: a click looks for courses then. */
+function TeachingSlot({ label, span, active, pick, addEvent }: TeachingSlotProps) {
+  const append = t('timetable.slotAppendHint', {
+    modifier: primaryModifierName(nativeOs()),
+  })
+  return (
+    <ContextMenu
+      actions={
+        addEvent ? [{ label: t('timetable.addWeeklyEventHere'), run: addEvent }] : []
+      }
+    >
+      <UnstyledButton
+        className={clsx(styles.ttSlot, active && styles.active)}
+        aria-pressed={active}
+        aria-label={label}
+        title={`${t('timetable.findCoursesAtThisTime')} · ${append}`}
+        style={span}
+        onClick={(event) => pick(event.metaKey || event.ctrlKey)}
+      />
+    </ContextMenu>
   )
 }

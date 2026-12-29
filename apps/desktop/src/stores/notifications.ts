@@ -15,16 +15,15 @@ export type Notice = {
 export const useNotices = create<{ items: Notice[] }>(() => ({ items: [] }))
 let revision = 0
 
-const notifications = {
-  show(notice: Omit<Notice, 'revision'>) {
-    const entry = { ...notice, revision: ++revision }
-    useNotices.setState(({ items }) => ({
-      items: [...items.filter((item) => item.id !== entry.id), entry],
-    }))
-  },
+/** A notice replaces the one with its id. */
+const addNotice = (notice: Omit<Notice, 'revision'>) => {
+  const entry = { ...notice, revision: ++revision }
+  useNotices.setState(({ items }) => ({
+    items: [...items.filter((item) => item.id !== entry.id), entry],
+  }))
 }
 
-export function closeNotice(notice: Notice) {
+export const closeNotice = (notice: Notice) => {
   const { items } = useNotices.getState()
   if (!items.includes(notice)) return false
   useNotices.setState({ items: items.filter((item) => item !== notice) })
@@ -36,14 +35,14 @@ export const useUndoAvailable = () =>
 
 type Action = { label: string; run: () => void }
 const show = (message: string, action?: Action, tone?: 'error') =>
-  notifications.show({ id: 'workspace-notice', message, action, tone })
+  addNotice({ id: 'workspace-notice', message, action, tone })
 
 let undoOperation = 0
 
 export const notify = {
   info: (message: string, action?: Action) => show(message, action),
   undoable: (message: string, undo: () => void) =>
-    notifications.show({
+    addNotice({
       id: `undo-${++undoOperation}`,
       message,
       undo: true,

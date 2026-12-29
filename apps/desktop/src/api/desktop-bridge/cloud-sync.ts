@@ -30,37 +30,35 @@ export interface CloudSyncBridge {
   deleteCloudCredentialSync(): Promise<boolean>
 }
 
-export function cloudSyncCommands(
+export const cloudSyncCommands = (
   { result, invokeCommand, booleanCommand }: BridgeCommands,
   listen: ListenNative
-): CloudSyncBridge {
-  return {
-    setCloudSyncProvider: (provider, enabled) =>
-      result<CloudSyncState>('set_cloud_enabled', { provider, enabled }),
-    syncCloudNow: (direction) => result<CloudSyncState>('sync_cloud', { direction }),
-    setCloudSyncAutomatic: (automatic) =>
-      result<CloudSyncState>('set_cloud_automatic', { automatic }),
-    previewCloudRestore: (id) => result<RestorePreview>('preview_cloud_restore', { id }),
-    restoreCloudVersion: (id) => result<CloudSyncState>('restore_cloud', { id }),
-    onCloudSyncState: (callback, failed) =>
-      subscribe<CloudSyncState>(
-        listen,
-        'cloud-sync-state',
-        (payload) => (payload && Array.isArray(payload.providers) ? payload : undefined),
-        callback,
-        () => result<CloudSyncState>('cloud_state'),
-        failed
-      ),
-    cloudCredentialSyncState: () =>
-      invokeCommand<CredentialBackupState>('credential_backup_state'),
-    enableCloudCredentialSync: (password) =>
-      booleanCommand('enable_credential_backup', { password }),
-    changeCloudCredentialSyncPassword: (current, password) =>
-      booleanCommand('change_credential_backup_password', {
-        current,
-        password,
-      }),
-    clearCloudCredentialSyncPassword: () => booleanCommand('disable_credential_backup'),
-    deleteCloudCredentialSync: () => booleanCommand('delete_credential_backup'),
-  }
-}
+): CloudSyncBridge => ({
+  setCloudSyncProvider: (provider, enabled) =>
+    result<CloudSyncState>('set_cloud_enabled', { provider, enabled }),
+  syncCloudNow: (direction) => result<CloudSyncState>('sync_cloud', { direction }),
+  setCloudSyncAutomatic: (automatic) =>
+    result<CloudSyncState>('set_cloud_automatic', { automatic }),
+  previewCloudRestore: (id) => result<RestorePreview>('preview_cloud_restore', { id }),
+  restoreCloudVersion: (id) => result<CloudSyncState>('restore_cloud', { id }),
+  onCloudSyncState: (callback, failed) =>
+    subscribe<CloudSyncState>(
+      listen,
+      'cloud-sync-state',
+      (payload) => (payload && Array.isArray(payload.providers) ? payload : undefined),
+      callback,
+      () => result<CloudSyncState>('cloud_state'),
+      failed
+    ),
+  cloudCredentialSyncState: () =>
+    invokeCommand<CredentialBackupState>('credential_backup_state'),
+  enableCloudCredentialSync: (password) =>
+    booleanCommand('enable_credential_backup', { password }),
+  changeCloudCredentialSyncPassword: (current, password) =>
+    booleanCommand('change_credential_backup_password', {
+      current,
+      password,
+    }),
+  clearCloudCredentialSyncPassword: () => booleanCommand('disable_credential_backup'),
+  deleteCloudCredentialSync: () => booleanCommand('delete_credential_backup'),
+})

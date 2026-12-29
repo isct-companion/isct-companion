@@ -1,4 +1,3 @@
-import type { ComponentProps } from 'react'
 import { Anchor, Text, Title, UnstyledButton } from '@mantine/core'
 import clsx from 'clsx'
 import { useSettings } from '@app/stores/settings'
@@ -7,41 +6,36 @@ import { t } from '@app/i18n'
 import { formatTimestamp } from '@app/lib/civil-date'
 import type { Material } from '@app/lib/model'
 import { safeUrl } from './content'
+import { useCoursePage } from './course-page'
+import { CourseText } from './CourseText'
 import type { OpenedContent } from './reading-state'
-import { RichContent } from './RichContent'
 import styles from './lms.module.scss'
 
-function postId(item: LessonItem, post: CoursePost) {
-  return `announcement:${item.materialId}:${post.id}`
-}
+const postId = (item: LessonItem, post: CoursePost) =>
+  `announcement:${item.materialId}:${post.id}`
 
-export function openedPost(sections: { items: LessonItem[] }[], opened?: OpenedContent) {
-  if (opened?.kind !== 'announcement') return
-  for (const section of sections) {
-    for (const item of section.items) {
-      const post = item.posts?.find((post) => postId(item, post) === opened.id)
-      if (post) return post
-    }
+/** The post the reader shows, among the course's sections. */
+export const openedPost = (
+  sections: { items: LessonItem[] }[],
+  opened: OpenedContent
+) => {
+  for (const item of sections.flatMap((section) => section.items)) {
+    const post = item.posts?.find((post) => postId(item, post) === opened.id)
+    if (post) return post
   }
 }
 
-type Props = Omit<ComponentProps<typeof RichContent>, 'html'> & {
+interface ForumActivityProps {
   material: Material
   item: LessonItem
-  selected?: string
-  searchText: (id: string) => string
-  open: (content: OpenedContent) => void
 }
 
-export function ForumActivity({
-  material,
-  item,
-  selected,
-  searchText,
-  open,
-  ...rich
-}: Props) {
+/** A forum in its lesson: its text and its announcements, each opened in the
+ * reader. */
+export function ForumActivity({ material, item }: ForumActivityProps) {
   const { locale } = useSettings()
+  const { view, reader } = useCoursePage()
+  const { url } = material
   return (
     <article className={styles.lmsInlineActivity}>
       {/* Its posts say what a forum is; one without any needs its name. */}
@@ -50,7 +44,7 @@ export function ForumActivity({
           {material.title}
         </Title>
       )}
-      {item.bodyHtml && <RichContent html={item.bodyHtml} {...rich} />}
+      {item.bodyHtml && <CourseText html={item.bodyHtml} />}
       {item.posts?.map((post) => {
         const id = postId(item, post)
         const title = post.title || t('lms.announcement')
@@ -58,10 +52,12 @@ export function ForumActivity({
           <UnstyledButton
             className={clsx(
               styles.lmsAnnouncementCard,
-              selected === id && styles.selected
+              reader.opened?.id === id && styles.selected
             )}
             key={id}
-            onClick={() => open({ id, title, kind: 'announcement', url: post.sourceUrl })}
+            onClick={() =>
+              reader.open({ id, title, kind: 'announcement', url: post.sourceUrl })
+            }
           >
             <Text component="span" size="xs" c="muted">
               {formatTimestamp(post.postedAt, locale)}
@@ -70,7 +66,7 @@ export function ForumActivity({
               {title}
             </Text>
             <Text component="span" size="md" c="muted" lineClamp={2}>
-              {searchText(post.id).slice(0, 140)}
+              {view.searchText(post.id).slice(0, 140)}
             </Text>
           </UnstyledButton>
         )
@@ -78,18 +74,11 @@ export function ForumActivity({
       {!item.posts?.length && !item.bodyHtml && (
         <Text size="sm" c="muted">
           {t('lms.noAnnouncementsYet')}{' '}
-          {safeUrl(material.url) && (
+          {url && safeUrl(url) && (
             <Anchor
               component="button"
               type="button"
-              onClick={() =>
-                open({
-                  id: `official:${material.url}`,
-                  title: material.title,
-                  kind: 'official',
-                  url: material.url,
-                })
-              }
+              onClick={() => reader.openWebPage(url, material.title)}
             >
               {t('common.openInLMS')}
             </Anchor>

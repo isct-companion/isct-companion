@@ -22,6 +22,7 @@ import {
   createBridgeCommands,
   quietly,
   requireString,
+  requireValid,
   subscribe,
   type InvokeNative,
   type ListenNative,
@@ -275,18 +276,19 @@ export interface DesktopBridge
   removeAgentClient(client: AgentClient): Promise<void>
 }
 
-export function createTauriDesktopBridge(
+const isNotificationPermission = (value: unknown): value is NotificationPermission =>
+  value === 'default' || value === 'denied' || value === 'granted'
+
+export const createTauriDesktopBridge = (
   invoke: InvokeNative,
   listen: ListenNative
-): DesktopBridge {
+): DesktopBridge => {
   const commands = createBridgeCommands(invoke)
   const { invokeCommand, result, booleanCommand } = commands
-  const syncSnapshot = async () => {
-    const snapshot = await invokeCommand('sync_snapshot')
-    if (!isSyncSnapshot(snapshot))
-      throw new Error('sync_snapshot returned an invalid result.')
-    return snapshot
-  }
+  const syncSnapshot = async () =>
+    requireValid('sync_snapshot', await invokeCommand('sync_snapshot'), isSyncSnapshot)
+  const notificationPermission = async (command: string) =>
+    requireValid(command, await invokeCommand(command), isNotificationPermission)
   return {
     runtime: 'tauri',
     os: nativeOs(),
@@ -337,29 +339,15 @@ export function createTauriDesktopBridge(
     ...pastExamsCommands(commands, listen),
     scheduleQuery: (queries) => result('schedule_query', { queries }),
     getRuntimeCapabilities: () => result('runtime_capabilities'),
-    openExternal: async (url) => {
-      await invokeCommand('open_external', { url })
-    },
-    openFeedbackForm: async (topic, language) => {
-      await invokeCommand('open_feedback_form', { topic, language })
-    },
-    openProjectLink: async (link) => {
-      await invokeCommand('open_project_link', { link })
-    },
+    openExternal: (url) => invokeCommand<void>('open_external', { url }),
+    openFeedbackForm: (topic, language) =>
+      invokeCommand<void>('open_feedback_form', { topic, language }),
+    openProjectLink: (link) => invokeCommand<void>('open_project_link', { link }),
     deviceDescription: () => invokeCommand<string>('device_description'),
     notify: (title, body) => booleanCommand('notify', { title, body }),
-    requestNotificationPermission: async () => {
-      const value = await invokeCommand('request_notification_permission')
-      if (!matchesNotificationPermission(value))
-        throw new Error('request_notification_permission returned an invalid result.')
-      return value
-    },
-    getNotificationPermission: async () => {
-      const value = await invokeCommand('notification_permission')
-      if (!matchesNotificationPermission(value))
-        throw new Error('notification_permission returned an invalid result.')
-      return value
-    },
+    requestNotificationPermission: () =>
+      notificationPermission('request_notification_permission'),
+    getNotificationPermission: () => notificationPermission('notification_permission'),
     openNotificationSettings: () => invokeCommand<void>('open_notification_settings'),
     onWorkspaceChanged: async (callback) => {
       const unlisten = await listen<unknown>('workspace-changed', (event) => {
@@ -396,9 +384,7 @@ export function createTauriDesktopBridge(
     ...schoolSessionCommands(commands, listen),
     ...campusToolsCommands(commands, listen),
     ...schoolWebCommands(commands, listen),
-    syncHint: async (hint) => {
-      await invokeCommand('sync_hint', { hint })
-    },
+    syncHint: (hint) => invokeCommand<void>('sync_hint', { hint }),
     syncSnapshot,
     onSyncSnapshot: (callback) =>
       subscribe<SyncSnapshot>(
@@ -408,7 +394,6 @@ export function createTauriDesktopBridge(
         callback,
         syncSnapshot
       ),
-
     saveFile: (name, contents) => booleanCommand('save_file', { name, contents }),
     ...cloudSyncCommands(commands, listen),
     agentConnection: () => result<AgentConnection>('agent_connection'),
@@ -420,8 +405,7 @@ export function createTauriDesktopBridge(
 
 declare global {
   interface Window {
-    /** Set by the trusted native bootstrap from its compile/runtime target. */
-    /** Set by the same bootstrap from the binary's compile-time OS. */
+    /** Set by the trusted native bootstrap from the binary's compile-time OS. */
     __ISCT_COMPANION_NATIVE_OS__?: NativeOs
     /** Set by the same bootstrap: the tools compiled into the binary. */
     __ISCT_COMPANION_TOOLS__?: readonly DesktopTool[]
@@ -438,7 +422,3 @@ export const desktopBridge = createTauriDesktopBridge(
   (command, payload) => invoke<unknown>(command, payload),
   (event, callback) => tauriListen(event, ({ payload }) => callback(payload as never))
 )
-
-function matchesNotificationPermission(value: unknown): value is NotificationPermission {
-  return value === 'default' || value === 'denied' || value === 'granted'
-}

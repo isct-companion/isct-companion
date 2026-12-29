@@ -2,6 +2,7 @@ import { useCallback, useMemo } from 'react'
 import { useNavigate, type NavigateOptions, type To } from 'react-router'
 import { paths } from '@app/lib/paths'
 import type { Section } from '@app/lib/route-contract'
+import { assignmentsRequest } from '@app/stores/assignments-request'
 import { webRequest, type WebRequest } from '@app/stores/web-request'
 import type { CourseEntry } from './lms/course-entry'
 import { clearZoom, zoomArmed } from './timetable/course-zoom'
@@ -57,6 +58,11 @@ export function useOpenPage() {
       /** Another lecture from within Lecture Desk, where only its pane enters. */
       switchLecture: (courseId: string, context?: LectureContext) =>
         openCourse(courseId, context, false),
+      /** Every quarter's assignments on Lecture Desk. */
+      openAssignments: () => {
+        assignmentsRequest.open()
+        void navigate(paths.lectures())
+      },
       openExam: (key: string, term: string) =>
         void navigate(paths.exam(key, term), { state: { lectureRequest: Date.now() } }),
       openPastExams: (courseId: string) =>

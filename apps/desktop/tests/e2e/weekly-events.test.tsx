@@ -19,6 +19,7 @@ import { paths } from '@app/lib/paths'
 import { tokyoDate } from '@app/lib/civil-date'
 import type { PersonalEvent, Workspace } from '@app/lib/model'
 import type { WorkspaceIntent } from '@app/lib/workspace-intents'
+import { courseEditors } from '@app/stores/course-editors'
 
 /* ------------------------------------------------------------------ *
  * Fixtures.
@@ -267,5 +268,45 @@ describe('The weekly event editor', () => {
     await click(modalButton('Save'))
     await until(() => expect(core.intentsOf('saveEvent')).toHaveLength(1))
     await until(() => expect(modal()).toBeNull())
+  }, 40_000)
+
+  // A refused save has every answer read again, the new event's day and times
+  // included; the form open on them must not start over.
+  it('keeps what was typed for a new event when its save is refused', async () => {
+    const drafts = { asked: 0 }
+    app = await mountApp(
+      {
+        workspace: eventWorkspace(),
+        queries: {
+          ...eventQueries,
+          newEventDraft: () => ({ days: [1], startTime: '14:15', endTime: '15:55' }),
+        },
+        handle: (command, args) => {
+          if (command === 'commit') throw new Error('Core rejected the save')
+          const [query] = (args.queries ?? []) as { kind: string }[]
+          if (command !== 'schedule_query' || query?.kind !== 'newEventDraft')
+            return undefined
+          drafts.asked += 1
+          // The second answer stays out, as a slow read does.
+          return drafts.asked > 1 ? new Promise(() => {}) : undefined
+        },
+      },
+      { route: paths.timetable() }
+    )
+    act(() => courseEditors.editEvent({ term: event.termId }))
+    const title = await until(() => {
+      const input = modal()?.querySelector<HTMLInputElement>('input[required]')
+      if (!input) throw new Error('The event editor did not open.')
+      return input
+    })
+    await typeInto(title, 'Club practice')
+    await click(await enabledSave())
+
+    await until(() => expect(drafts.asked).toBe(2))
+    expect(modal()?.querySelector<HTMLInputElement>('input[required]')?.value).toBe(
+      'Club practice'
+    )
+    expect(modal()?.querySelector('[role="alert"]')?.textContent).toBeTruthy()
+    act(() => courseEditors.editEvent(null))
   }, 40_000)
 })

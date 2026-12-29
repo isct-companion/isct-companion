@@ -18,56 +18,63 @@ export type CapabilityRuntime = {
   }
   noBackendPush: true
 }
-export function resolveCapabilities(
+
+const permissionReadiness = {
+  granted: 'ready',
+  denied: 'temporarily-unavailable',
+  default: 'needs-permission',
+} as const satisfies Record<NotificationPermission, CapabilityState['readiness']>
+
+const notificationState = (
+  native: CapabilityRuntime['native'],
+  permission: NotificationPermission
+): CapabilityState =>
+  native?.notifications
+    ? {
+        support: 'supported',
+        readiness: permissionReadiness[permission],
+        reason:
+          permission === 'denied'
+            ? 'capabilities.permissionIsBlockedInSystem'
+            : 'capabilities.permissionIsRequestedOnlyWhen',
+      }
+    : {
+        support: 'unsupported',
+        readiness: 'temporarily-unavailable',
+        reason:
+          native?.notificationUnavailableReason ??
+          'capabilities.notificationsAreUnavailableInThis',
+      }
+
+const cloudReadiness = (available: boolean, configured: boolean) => {
+  if (!available) return 'temporarily-unavailable'
+  return configured ? 'ready' : 'needs-configuration'
+}
+
+export const resolveCapabilities = (
   cloudConfigured = false,
   notificationPermission: NotificationPermission = typeof Notification === 'undefined'
     ? 'denied'
     : Notification.permission,
   runtime?: CapabilityRuntime
-): Record<CapabilityId, CapabilityState> {
+): Record<CapabilityId, CapabilityState> => {
   const native = runtime?.native
-  const nativeAvailable = (key: keyof NonNullable<CapabilityRuntime['native']>) =>
-    native?.[key] === true
-  const notifications = nativeAvailable('notifications')
+  const cloudSync = native?.cloudSync === true
   return {
-    'local-notifications': notifications
-      ? {
-          support: 'supported',
-          readiness:
-            notificationPermission === 'granted'
-              ? 'ready'
-              : notificationPermission === 'denied'
-                ? 'temporarily-unavailable'
-                : 'needs-permission',
-          reason:
-            notificationPermission === 'denied'
-              ? 'capabilities.permissionIsBlockedInSystem'
-              : 'capabilities.permissionIsRequestedOnlyWhen',
-        }
-      : {
-          support: 'unsupported',
-          readiness: 'temporarily-unavailable',
-          reason:
-            native?.notificationUnavailableReason ??
-            'capabilities.notificationsAreUnavailableInThis',
-        },
+    'local-notifications': notificationState(native, notificationPermission),
     'remote-push': {
       support: 'unsupported',
       readiness: 'needs-configuration',
       reason: 'capabilities.remotePushNeedsAPush',
     },
     'cloud-sync': {
-      support: nativeAvailable('cloudSync') ? 'supported' : 'unknown',
-      readiness: !nativeAvailable('cloudSync')
-        ? 'temporarily-unavailable'
-        : cloudConfigured
-          ? 'ready'
-          : 'needs-configuration',
+      support: cloudSync ? 'supported' : 'unknown',
+      readiness: cloudReadiness(cloudSync, cloudConfigured),
       reason: cloudConfigured
         ? 'capabilities.oauthSetupIsPresentSign'
         : 'capabilities.addYourOwnGoogleOr',
     },
-    'site-customization': nativeAvailable('schoolWeb')
+    'site-customization': native?.schoolWeb
       ? {
           support: 'supported',
           readiness: 'needs-permission',

@@ -1,115 +1,32 @@
 import { CalendarDays } from 'lucide-react'
-import { Fragment, useEffect, useRef, useState } from 'react'
-import {
-  Button,
-  DataList,
-  EmptyState,
-  NavLink,
-  Select,
-  SimpleGrid,
-  Stack,
-  Text,
-  TextInput,
-} from '@mantine/core'
-import { isNotEmpty, useForm } from '@mantine/form'
-import { workspaceActions } from '@app/stores/workspace'
-import { tokyoToday } from '@app/lib/clock'
-import { notify } from '@app/stores/notifications'
-import { formatDay, formatJst, isCivilDate } from '@app/lib/civil-date'
-import { useClock } from '@app/hooks/use-clock'
+import { useState } from 'react'
+import { Button, DataList, EmptyState, Select, Text } from '@mantine/core'
+import { useScheduleQuery, type ImportantDateView } from '@app/api/core-query'
 import { refresh } from '@app/api/sync-intents'
-import { useSync } from '@app/stores/sync'
-import { labelText } from '@app/features/sync/sync-text'
-import { confirmAction } from '@app/components/confirm'
-import { t, type MessageKey } from '@app/i18n'
-import type { CalendarException, Workspace } from '@app/lib/model'
-import { editedRow } from '@app/lib/workspace-intents'
-import type { EditedRow } from '@app/generated/persistence'
-import {
-  useScheduleQuery,
-  type CalendarDayView,
-  type CalendarOrigin,
-} from '@app/api/core-query'
-import { focusFirstError } from '@app/hooks/use-submission-guard'
 import { Notice } from '@app/components/ui'
-import { InlineEditor, SettingsGroup, SettingsHeader } from './parts'
+import { labelText } from '@app/features/sync/sync-text'
+import { useClock } from '@app/hooks/use-clock'
+import { t } from '@app/i18n'
+import { formatDay } from '@app/lib/civil-date'
+import { tokyoToday } from '@app/lib/clock'
+import { useSettings } from '@app/stores/settings'
+import { useSharedRecords } from '@app/stores/shared-records'
+import { useSync } from '@app/stores/sync'
+import { ClassDays } from './ClassDays'
+import { SettingsGroup, SettingsHeader } from './parts'
 import { QuarterSettings } from './QuarterSettings'
+import { useSettingsPage } from './settings-page'
 import { useSubscriptionViews } from './subscription-status'
 
-type Draft = Pick<CalendarException, 'date' | 'type' | 'replacementDay' | 'label'>
-/** What the form edits: `row` is the exception as the editor opened on it,
- * absent for a new one. */
-type Editing = { row?: EditedRow; fixedDate?: boolean }
-const blank: Draft = {
-  date: '',
-  type: 'no-class',
-  replacementDay: undefined,
-  label: '',
-}
-
-function weekdayName(day: number, locale: Workspace['settings']['locale']) {
-  // 2024-01-01 was a Monday; day 1 = Monday … 7 = Sunday.
-  return formatJst(new Date(Date.UTC(2024, 0, day)), locale, {
-    weekday: 'long',
-  })
-}
-
-function describe(
-  day: { type: string; replacementDay?: number },
-  locale: Workspace['settings']['locale']
-) {
-  if (day.type === 'replacement')
-    return t('settings.academicCalendar.weekdayTimetable', {
-      weekday: weekdayName(day.replacementDay || 1, locale),
-    })
-  if (day.type === 'holiday') return t('common.holiday')
-  if (day.type === 'break') return t('settings.academicCalendar.break')
-  return t('settings.academicCalendar.noClasses')
-}
-
-/** Official rows need no mark; only personal and estimated ones say so. */
-const ORIGIN_NOTE: Partial<Record<CalendarOrigin, MessageKey>> = {
-  changed: 'settings.academicCalendar.changedByYou',
-  own: 'settings.academicCalendar.addedByYou',
-  estimated: 'settings.academicCalendar.estimated',
-}
-
-export function AcademicCalendarSettings({
-  data,
-  back,
-}: {
-  data: Workspace
-  back: () => void
-}) {
-  const sync = useSync()
-  const now = useClock()
-  const locale = data.settings.locale
+export function AcademicCalendarSettings() {
+  const { selectedTerm } = useSharedRecords()
+  const { openSection } = useSettingsPage()
+  const today = tokyoToday(useClock())
   const subscription = useSubscriptionViews().value?.calendar
-  const followedYear = subscription?.year ?? Number(data.selectedTerm.slice(0, 4))
-  const [year, setYear] = useState(Number(data.selectedTerm.slice(0, 4)))
-  const initializedYear = useRef(false)
-  useEffect(() => {
-    if (initializedYear.current || subscription?.year == null) return
-    initializedYear.current = true
-    setYear(subscription.year)
-  }, [subscription?.year])
-  const [editing, setEditing] = useState<Editing | null>(null)
-  const form = useForm<Draft>({
-    initialValues: blank,
-    validate: {
-      // The calendar editor has always rejected years below 0100.
-      date: (date) => (!isCivilDate(date) || date < '0100-01-01') && t('forms.required'),
-      replacementDay: (day, { type }) =>
-        type === 'replacement' && !day && t('forms.required'),
-      label: isNotEmpty(t('forms.required')),
-    },
-  })
-  const draft = form.values
-  const [showPast, setShowPast] = useState(false)
-  const view = useScheduleQuery({
-    kind: 'academicYear',
-    year,
-  }).value ?? {
+  const [chosenYear, setChosenYear] = useState<number>()
+  const followedYear = subscription?.year ?? Number(selectedTerm.slice(0, 4))
+  const year = chosenYear ?? followedYear
+  const calendar = useScheduleQuery({ kind: 'academicYear', year }).value ?? {
     year,
     quarters: [],
     days: [],
@@ -118,333 +35,132 @@ export function AcademicCalendarSettings({
   }
   const yearIndex = useScheduleQuery({
     kind: 'academicYears',
-    date: tokyoToday(now),
+    date: today,
     selectedYear: year,
   }).value
+
   const years = [...new Set(yearIndex?.years ?? [followedYear, year])].sort(
     (a, b) => b - a
   )
-
-  // Core decides the calendar's status; the button follows its check.
-  const calendar = sync.references.find((row) => row.kind === 'calendar')
-  const state = calendar?.status.state ?? { kind: 'never-checked' as const }
-  const busy = state.kind === 'checking'
-  const checkNow = () => refresh({ kind: 'references' })
-  const checkButton = year === followedYear && (
-    <Button variant="subtle" size="compact-xs" disabled={busy} onClick={checkNow}>
-      {busy
-        ? t('settings.academicCalendar.checking')
-        : t('settings.academicCalendar.checkNow')}
-    </Button>
-  )
-  // Only problems are worth a line; a healthy official calendar says nothing.
-  const status =
-    year !== followedYear ? (
-      !view.published && (
-        <Notice tone="neutral" mb="space6">
-          {t('settings.academicCalendar.noOfficialCalendarSavedFor', { year })}
-        </Notice>
-      )
-    ) : state.kind === 'failed' ? (
-      <Notice tone="danger" role="status" mb="space6" action={checkButton}>
-        {t('settings.academicCalendar.couldNotUpdateTheOfficial')}{' '}
-        <Text component="span" size="xs" c="muted">
-          {labelText(state.failure.reason)}
-        </Text>
-      </Notice>
-    ) : (
-      !view.published &&
-      state.kind !== 'off' && (
-        <Notice tone="warn" role="status" mb="space6" action={checkButton}>
-          {state.kind === 'current'
-            ? t('settings.academicCalendar.theOfficialCalendarForYear', {
-                year,
-              })
-            : t('settings.academicCalendar.theOfficialCalendarHasNot')}
-        </Notice>
-      )
-    )
-
-  const save = async (draft: Draft) => {
-    if (!editing) return
-    const values = {
-      ...draft,
-      label: draft.label.trim(),
-      replacementDay: draft.type === 'replacement' ? draft.replacementDay : undefined,
-    }
-    try {
-      await workspaceActions.mutate({
-        kind: 'saveCalendarException',
-        draft: values,
-        editing: editing.row,
-      })
-      setEditing(null)
-      notify.info(t('settings.academicCalendar.calendarSaved'))
-    } catch (error) {
-      notify.error(error)
-    }
-  }
-  const remove = async (exception: EditedRow, revertsChange: boolean) => {
-    if (!editing) return
-    const { date, label } = draft
-    const confirmed = await confirmAction(
-      revertsChange
-        ? t('settings.academicCalendar.useOfficialConfirm', { date })
-        : t('settings.academicCalendar.deleteDayConfirm', { date, label }),
-      revertsChange ? t('settings.academicCalendar.useOfficial') : t('common.delete')
-    )
-    if (!confirmed) return
-    try {
-      await workspaceActions.mutate({
-        kind: 'deleteCalendarException',
-        exception,
-      })
-      setEditing(null)
-    } catch (error) {
-      notify.error(error)
-    }
-  }
-  const open = (next: Editing, values: Draft) => {
-    form.setValues(values)
-    setEditing(next)
-  }
-  const beginEdit = ({ exception, ...day }: CalendarDayView) =>
-    exception
-      ? open(
-          { row: editedRow(exception), fixedDate: day.origin === 'changed' },
-          {
-            date: day.date,
-            type: exception.type,
-            replacementDay: exception.replacementDay,
-            label: exception.label,
-          }
-        )
-      : open(
-          { fixedDate: true },
-          {
-            date: day.date,
-            type: day.type === 'holiday' ? 'no-class' : day.type,
-            replacementDay: day.replacementDay,
-            label: day.label,
-          }
-        )
-
-  const editingException = editing?.row
-    ? view.days.find((day) => day.exception?.id === editing.row?.id)
-    : undefined
-  const revertsChange = editingException?.origin === 'changed'
-  const editor = editing && (
-    <InlineEditor
-      saving={form.submitting}
-      onSubmit={form.onSubmit(save, focusFirstError)}
-      onCancel={() => setEditing(null)}
-      secondary={
-        editing.row &&
-        editingException && (
-          <Button
-            variant="subtle"
-            color={revertsChange ? undefined : 'danger'}
-            disabled={form.submitting}
-            onClick={() => void remove(editing.row!, revertsChange)}
-          >
-            {revertsChange
-              ? t('settings.academicCalendar.useOfficial')
-              : t('common.delete')}
-          </Button>
-        )
-      }
-    >
-      <SimpleGrid cols={2} spacing="space6" verticalSpacing="space5">
-        <TextInput
-          label={t('common.date')}
-          required
-          type="date"
-          disabled={editing.fixedDate}
-          {...form.getInputProps('date')}
-        />
-        <Select
-          label={t('settings.academicCalendar.whatHappens')}
-          {...form.getInputProps('type')}
-          onChange={(value) => {
-            const type = value as Draft['type']
-            form.setValues({
-              type,
-              replacementDay:
-                type === 'replacement' ? draft.replacementDay || 1 : undefined,
-            })
-          }}
-          data={[
-            {
-              value: 'no-class',
-              label: t('settings.academicCalendar.noClasses'),
-            },
-            {
-              value: 'replacement',
-              label: t('settings.academicCalendar.anotherDaysTimetable'),
-            },
-            { value: 'break', label: t('settings.academicCalendar.break') },
-          ]}
-        />
-        {draft.type === 'replacement' && (
-          <Select
-            label={t('settings.academicCalendar.useTheTimetableOf')}
-            {...form.getInputProps('replacementDay')}
-            value={String(draft.replacementDay ?? '')}
-            onChange={(value) => form.setFieldValue('replacementDay', Number(value))}
-            data={[1, 2, 3, 4, 5, 6].map((day) => ({
-              value: String(day),
-              label: weekdayName(day, locale),
-            }))}
-          />
-        )}
-      </SimpleGrid>
-      <TextInput
-        label={t('settings.academicCalendar.name')}
-        required
-        placeholder={t('settings.academicCalendar.exampleName')}
-        {...form.getInputProps('label')}
-      />
-    </InlineEditor>
-  )
-
-  const today = tokyoToday(now)
-  const past = view.days.filter((day) => day.date < today)
-  const days = showPast ? view.days : view.days.slice(past.length)
-  const editingKey = (day: CalendarDayView) =>
-    editing !== null &&
-    (day.exception
-      ? editing.row?.id === day.exception.id
-      : !editing.row && editing.fixedDate && draft.date === day.date)
+  const yearOptions = years.map((item) => ({
+    value: String(item),
+    label: t('timetable.academicYear', { year: item }),
+  }))
 
   return (
     <>
       <SettingsHeader
-        back={{ title: 'settings.academicCalendar.study', open: back }}
+        back={{
+          title: 'settings.academicCalendar.study',
+          open: () => openSection('study'),
+        }}
         title="settings.academicCalendar.academicCalendar"
         actions={
           years.length > 1 && (
             <Select
               aria-label={t('common.academicYear')}
               value={String(year)}
-              onChange={(value) => {
-                setYear(Number(value))
-                setEditing(null)
-                setShowPast(false)
-              }}
-              data={years.map((item) => ({
-                value: String(item),
-                label: t('timetable.academicYear', { year: item }),
-              }))}
+              onChange={(value) => setChosenYear(Number(value))}
+              data={yearOptions}
             />
           )
         }
       />
-      {status}
-      <QuarterSettings
-        key={year}
-        view={view}
-        profile={data.academicProfile}
-        locale={locale}
+      <CalendarStatus
+        year={year}
+        followed={year === followedYear}
+        published={calendar.published}
       />
-      <SettingsGroup id="days" title="settings.academicCalendar.classDays">
-        <Button
-          variant="subtle"
-          mb="space2"
-          disabled={editing !== null && !editing.row && !editing.fixedDate}
-          onClick={() => open({}, blank)}
-        >
-          ＋ {t('settings.academicCalendar.addADay')}
-        </Button>
-        {editing !== null && !editing.row && !editing.fixedDate && editor}
-        <Stack gap={0}>
-          {view.days.length === 0 && (
-            <EmptyState
-              size="sm"
-              icon={<CalendarDays />}
-              description={t('settings.academicCalendar.noHolidaysOrMakeUp')}
-            />
-          )}
-          {past.length > 0 && (
-            <Button
-              variant="subtle"
-              mr="auto"
-              mb="space2"
-              onClick={() => setShowPast((value) => !value)}
-            >
-              {showPast
-                ? t('settings.academicCalendar.hidePastDays')
-                : t('settings.academicCalendar.showPastDays')}
-            </Button>
-          )}
-          {days.map((day) => {
-            const open = editingKey(day)
-            const note = ORIGIN_NOTE[day.origin]
-            const row = {
-              leftSection: (
-                <Text
-                  component="time"
-                  dateTime={day.date}
-                  display="block"
-                  w={112}
-                  size="sm"
-                  lh="inherit"
-                  c="muted"
-                  style={{ fontVariantNumeric: 'tabular-nums' }}
-                >
-                  {formatDay(day.date, locale, { weekday: 'short' })}
-                </Text>
-              ),
-              label: day.label,
-              description: [
-                describe(day, locale),
-                note && t(note),
-                day.official &&
-                  t('settings.academicCalendar.officialLabel', {
-                    label: day.official.label,
-                  }),
-              ]
-                .filter(Boolean)
-                .join(' · '),
-            }
-            return (
-              <Fragment key={day.date}>
-                <NavLink
-                  component="button"
-                  {...row}
-                  active={open}
-                  aria-expanded={open}
-                  onClick={() => (open ? setEditing(null) : beginEdit(day))}
-                />
-                {open && editor}
-              </Fragment>
-            )
-          })}
-        </Stack>
-      </SettingsGroup>
-      <SettingsGroup id="important-dates" title="today.importantDates">
-        {view.importantDates.length === 0 ? (
-          <EmptyState
-            size="sm"
-            icon={<CalendarDays />}
-            description={t('settings.academicCalendar.noImportantDatesForThis')}
-          />
-        ) : (
-          <DataList>
-            {view.importantDates.map((row) => (
-              <DataList.Item key={row.id}>
-                <DataList.ItemLabel>
-                  <time dateTime={row.startDate}>
-                    {formatDay(row.startDate, locale)}
-                    {row.endDate !== row.startDate &&
-                      ` – ${formatDay(row.endDate, locale)}`}
-                  </time>
-                </DataList.ItemLabel>
-                <DataList.ItemValue>{row.label || row.category}</DataList.ItemValue>
-              </DataList.Item>
-            ))}
-          </DataList>
-        )}
-      </SettingsGroup>
+      <QuarterSettings key={`quarters-${year}`} calendar={calendar} />
+      <ClassDays key={`days-${year}`} days={calendar.days} />
+      <ImportantDates dates={calendar.importantDates} />
     </>
+  )
+}
+
+interface CalendarStatusProps {
+  year: number
+  /** The official data covers this year. */
+  followed: boolean
+  published: boolean
+}
+
+/** Only problems are worth a line; a healthy official calendar says nothing. */
+function CalendarStatus({ year, followed, published }: CalendarStatusProps) {
+  // Core decides the calendar's status; the button follows its check.
+  const { references } = useSync()
+  const state = references.find((row) => row.kind === 'calendar')?.status.state
+
+  if (!followed)
+    return (
+      !published && (
+        <Notice tone="neutral" mb="space6">
+          {t('settings.academicCalendar.noOfficialCalendarSavedFor', { year })}
+        </Notice>
+      )
+    )
+
+  const checking = state?.kind === 'checking'
+  const checkButton = (
+    <Button
+      variant="subtle"
+      size="compact-xs"
+      disabled={checking}
+      onClick={() => refresh({ kind: 'references' })}
+    >
+      {checking
+        ? t('settings.academicCalendar.checking')
+        : t('settings.academicCalendar.checkNow')}
+    </Button>
+  )
+  if (state?.kind === 'failed')
+    return (
+      <Notice tone="danger" role="status" mb="space6" action={checkButton}>
+        {t('settings.academicCalendar.couldNotUpdateTheOfficial')}{' '}
+        <Text component="span" size="xs" c="muted">
+          {labelText(state.failure.reason)}
+        </Text>
+      </Notice>
+    )
+  if (published || state?.kind === 'off') return null
+  return (
+    <Notice tone="warn" role="status" mb="space6" action={checkButton}>
+      {state?.kind === 'current'
+        ? t('settings.academicCalendar.theOfficialCalendarForYear', { year })
+        : t('settings.academicCalendar.theOfficialCalendarHasNot')}
+    </Notice>
+  )
+}
+
+interface ImportantDatesProps {
+  dates: ImportantDateView[]
+}
+
+function ImportantDates({ dates }: ImportantDatesProps) {
+  const { locale } = useSettings()
+  return (
+    <SettingsGroup id="important-dates" title="today.importantDates">
+      {dates.length === 0 ? (
+        <EmptyState
+          size="sm"
+          icon={<CalendarDays />}
+          description={t('settings.academicCalendar.noImportantDatesForThis')}
+        />
+      ) : (
+        <DataList>
+          {dates.map(({ id, startDate, endDate, label, category }) => (
+            <DataList.Item key={id}>
+              <DataList.ItemLabel>
+                <time dateTime={startDate}>
+                  {formatDay(startDate, locale)}
+                  {endDate !== startDate && ` – ${formatDay(endDate, locale)}`}
+                </time>
+              </DataList.ItemLabel>
+              <DataList.ItemValue>{label || category}</DataList.ItemValue>
+            </DataList.Item>
+          ))}
+        </DataList>
+      )}
+    </SettingsGroup>
   )
 }

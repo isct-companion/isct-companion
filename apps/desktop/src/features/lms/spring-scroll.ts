@@ -15,12 +15,11 @@ const SPRING_SECONDS = 10 / (DAMPING * SOFTEST * NATURAL)
 
 /** The slow length's spring, softer for longer distances, so a long jump
  * never looks frantic. */
-export function stiffnessFor(distance: number) {
-  return NATURAL * Math.min(1, Math.max(SOFTEST, Math.sqrt(520 / Math.max(1, distance))))
-}
+export const stiffnessFor = (distance: number) =>
+  NATURAL * Math.min(1, Math.max(SOFTEST, Math.sqrt(520 / Math.max(1, distance))))
 
 /** How much of its way a spring set off from rest has gone after `seconds`. */
-export function springAt(seconds: number, stiffness: number) {
+export const springAt = (seconds: number, stiffness: number) => {
   const swing = Math.sqrt(1 - DAMPING * DAMPING)
   const phase = swing * stiffness * seconds
   return (
@@ -99,11 +98,11 @@ export function useSpringScroll(host: RefObject<HTMLElement | null>, onEnd: () =
  * whose top has reached the upper third. Without the first rule, a lesson
  * shorter than that third would give way to the next one as soon as it opens.
  */
-export function sectionAt(
+export const sectionAt = (
   top: number,
   height: number,
   tops: number[]
-): number | undefined {
+): number | undefined => {
   const opened = tops.findIndex((start) => Math.abs(start - top) <= 2)
   if (opened >= 0) return opened
   const reached = tops.filter((start) => start <= top + height / 3).length
@@ -121,12 +120,12 @@ export const GRAVITY = { nearTop: 0.2, beyondTop: 0.15, nearBottom: 0.2 }
  * end near the bottom, so a section shorter than the outline shows from its
  * beginning; otherwise the nearer pull wins. `undefined` when nothing pulls.
  */
-export function gravityTarget(
+export const gravityTarget = (
   top: number,
   height: number,
   tops: number[],
   scrollHeight = Infinity
-): { section: number; alignment: Alignment; top: number } | undefined {
+): { section: number; alignment: Alignment; top: number } | undefined => {
   type Pull = { away: number; section: number; to: number }
   const nearest = (pulls: Pull[]) =>
     pulls.sort((left, right) => left.away - right.away)[0]

@@ -40,7 +40,7 @@ export const isDefaultLayout = ({ row, more }: TabLayout) =>
  * end, and anything unreadable is the default. A list alone is a row saved
  * before More could be arranged.
  */
-export function readTabs(saved = ''): TabLayout {
+export const readTabs = (saved = ''): TabLayout => {
   let stored: unknown
   try {
     stored = JSON.parse(saved)
@@ -79,19 +79,23 @@ export const putUnderMore = ({ row, more }: TabLayout, key: string): TabLayout =
 
 /** Brings a tab from under More to a place in the row, whether it was put
  * away or had no room. */
-export function showInRow({ row, more }: TabLayout, key: string, at: number): TabLayout {
+export const showInRow = (
+  { row, more }: TabLayout,
+  key: string,
+  at: number
+): TabLayout => {
   const others = (tabs: SiteTab[]) => tabs.filter((tab) => tabKey(tab) !== key)
   const tab = [...row, ...more].filter((entry) => tabKey(entry) === key)
   return { row: others(row).toSpliced(at, 0, ...tab), more: others(more) }
 }
 
 /** Moves a tab or a group next to another, or a site into a group. */
-export function placeTab(
+export const placeTab = (
   tabs: readonly SiteTab[],
   moved: string,
   placement: Operation,
   target: string
-): SiteTab[] {
+): SiteTab[] => {
   const startIndex = tabs.findIndex((entry) => tabKey(entry) === moved)
   const tab = tabs[startIndex]
   if (!tab || moved === target) return [...tabs]
@@ -151,11 +155,11 @@ export type TabRowSizes = {
  * whatever the room, and a shorter tab never jumps ahead of one that did not
  * fit. `always` is a More button that shows whatever the room.
  */
-export function tabsThatFit(
+export const tabsThatFit = (
   { room, tabs, more, gap }: TabRowSizes,
   kept: readonly number[],
   always = false
-): number[] {
+): number[] => {
   const all = tabs.map((_, index) => index)
   const whole = tabs.reduce((sum, width) => sum + width + gap, -gap)
   if (!always && whole <= room) return all
@@ -170,12 +174,12 @@ export function tabsThatFit(
 }
 
 /** The last place in the row where one more tab of this width is on screen. */
-export function lastVisiblePlace(
+export const lastVisiblePlace = (
   sizes: TabRowSizes,
   width: number,
   kept: readonly number[],
   always: boolean
-): number {
+): number => {
   const shows = (at: number) =>
     tabsThatFit(
       { ...sizes, tabs: sizes.tabs.toSpliced(at, 0, width) },

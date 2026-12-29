@@ -140,6 +140,11 @@ function opens(text: string): number {
   return open
 }
 
+const lookupNames = (file: string) => {
+  if (file.endsWith('.rs')) return 'text'
+  return /\.tsx?$/.test(file) ? 't|lookup|english' : 't|lookup'
+}
+
 /** The literals in a source that stand for a catalog key: whatever a call to
  * the lookup function is given (`t` and `lookup`, `english` in TypeScript,
  * `text` in the Rust shell; Swift and Kotlin placeholder names such as
@@ -148,11 +153,7 @@ function opens(text: string): number {
  * table or a constant is found. */
 function usedKeys(file: string, text: string): string[] {
   const found = new Set<string>()
-  const callee = file.endsWith('.rs')
-    ? 'text'
-    : /\.tsx?$/.test(file)
-      ? 't|lookup|english'
-      : 't|lookup'
+  const callee = lookupNames(file)
   const calls = new RegExp(`(?<![\\w.$])(?:${callee})\\(`, 'g')
   for (const call of text.matchAll(calls)) {
     const open = call.index + call[0].length - 1

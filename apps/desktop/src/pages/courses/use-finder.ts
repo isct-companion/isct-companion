@@ -20,7 +20,7 @@ const MOST = 1000
  * paste) run in order so each starts from the keys Core returned for the
  * previous one, and a key replacement drops the actions still in flight.
  */
-export type Finder = {
+export interface Finder {
   /** Core's keys for the current conditions. */
   keys: string[]
   /** Conditions committed here and not yet confirmed by Core. */
@@ -48,7 +48,7 @@ export type Finder = {
   loadMore(): void
 }
 
-type State = {
+interface State {
   identity: string
   term: string
   keys: string[]
@@ -73,13 +73,7 @@ type State = {
   slots: Set<string> | null
 }
 
-export function useFinder({
-  year,
-  term,
-  session,
-  enabled,
-  defaultKeys,
-}: {
+interface FinderOptions {
   year: number
   term: string
   /** A new session (a route visit, a term) starts with no input or page. */
@@ -87,7 +81,15 @@ export function useFinder({
   enabled: boolean
   /** The conditions a newly opened term starts with. */
   defaultKeys: string[]
-}): Finder {
+}
+
+export function useFinder({
+  year,
+  term,
+  session,
+  enabled,
+  defaultKeys,
+}: FinderOptions): Finder {
   const [, render] = useReducer((count: number) => count + 1, 0)
   const live = useRef({ year, term, enabled })
   live.current = { year, term, enabled }

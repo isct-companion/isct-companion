@@ -45,7 +45,7 @@ async function item(
  * HTML would hide under them; the system's own menu floats over every view
  * (Tauri's menu API, so no menu code of our own).
  */
-export async function popupNativeMenu(entries: NativeMenuEntry[], below?: Element) {
+export const popupNativeMenu = async (entries: NativeMenuEntry[], below?: Element) => {
   const menu = await Menu.new({ items: await build(entries) })
   const button = below?.getBoundingClientRect()
   await menu.popup(button && new LogicalPosition(button.left, button.bottom))

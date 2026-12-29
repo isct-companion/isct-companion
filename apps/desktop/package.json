@@ -64,7 +64,7 @@
     "dev": "vite --host 0.0.0.0",
     "build": "tsc -b && vite build",
     "preview": "vite preview --host 0.0.0.0",
-    "lint": "eslint . && stylelint \"src/**/*.{css,scss}\"",
+    "lint": "prettier --check . && eslint . && stylelint \"src/**/*.{css,scss}\"",
     "format": "prettier --write src tests eslint.config.js stylelint.config.js vite.config.ts"
   }
 }

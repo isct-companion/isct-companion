@@ -16,6 +16,12 @@ import {
 } from '@app/features/sync/sync-text'
 import styles from './school-status.module.scss'
 
+interface SchoolStatusDotProps {
+  scienceSession: SchoolProfileSession | undefined
+  tokyoTechSession: SchoolProfileSession | undefined
+  refresh: () => void
+}
+
 /** The school status at the very foot of the rail: one dot whose colour
  * says whether the school sites are connected, updating, paused or need the
  * person. It opens a native menu (`statusMenu`) with each account, what is
@@ -24,11 +30,7 @@ export function SchoolStatusDot({
   scienceSession,
   tokyoTechSession,
   refresh,
-}: {
-  scienceSession: SchoolProfileSession | undefined
-  tokyoTechSession: SchoolProfileSession | undefined
-  refresh: () => void
-}) {
+}: SchoolStatusDotProps) {
   const { locale } = useSettings()
   const snapshot = useSync()
   const line = progressLine(snapshot)

@@ -1,49 +1,48 @@
 import { useCallback, useState } from 'react'
-import type { Dispatch, RefObject, SetStateAction } from 'react'
 import type { SchoolWebTarget } from '@app/generated/persistence'
-import type { Assignment, Material, Workspace } from '@app/lib/model'
+import { useOpenPage } from '@app/features/navigation'
 import { downloadOnly } from '@app/lib/file-types'
-import type { CourseContent } from '@app/api/core-query'
-import { type OpenedContent } from './reading-state'
+import type { Assignment, Material } from '@app/lib/model'
+import { useSharedRecords } from '@app/stores/shared-records'
 import { safeUrl } from './content'
-import type { Section } from './use-outline-reading'
+import type { OpenedContent } from './reading-state'
+import type { OutlineReading, OutlineState } from './use-outline-reading'
 
 /** The LMS file a resource is. A `url` item's `resourceUrl` is a link,
  * whatever its name ends in. */
 export const resourceFile = (m?: Material) =>
   m?.module === 'resource' ? m.resourceUrl : undefined
 
-export function useLmsReader({
-  data,
-  outline,
-  recordPosition,
-  setOpened,
-  setViewing,
-  revealAssignment,
-  openWeb,
-  setArchiveItems,
-  setOpenFolders,
-  opened,
-  materials,
-  content,
-  sections,
-  original,
-}: {
-  data: Pick<Workspace, 'materials' | 'assignments'>
-  outline: RefObject<HTMLDivElement | null>
-  recordPosition: (host: HTMLDivElement) => void
-  setOpened: Dispatch<SetStateAction<OpenedContent | undefined>>
-  setViewing: Dispatch<SetStateAction<boolean>>
-  revealAssignment: (id: string) => void
-  openWeb?: (url: string) => void
-  setArchiveItems: Dispatch<SetStateAction<string[]>>
-  setOpenFolders: Dispatch<SetStateAction<string[]>>
-  opened?: OpenedContent
-  materials: Map<string, Material>
-  content?: CourseContent | null
-  sections: Section[]
-  original: boolean
-}) {
+const including = (list: string[], id: string) =>
+  list.includes(id) ? list : [...list, id]
+
+export const toggled = (list: string[], id: string) =>
+  list.includes(id) ? list.filter((item) => item !== id) : [...list, id]
+
+/** The item whose file card is open over the outline. */
+export interface FileMenu {
+  url: string
+  title: string
+  anchor: Element
+}
+
+export type LmsReaderState = ReturnType<typeof useLmsReader>
+
+/** Opens what the outline names: in the reader beside it, as a card over it,
+ * or in place. `materials` are every course's, since a text may link to
+ * another course. */
+export function useLmsReader(
+  { outline, opened, setOpened, setViewing }: OutlineState,
+  { recordPosition, revealAssignment }: OutlineReading,
+  materials: Material[]
+) {
+  const { assignments } = useSharedRecords()
+  const { openWeb } = useOpenPage()
+  const [fileMenu, setFileMenu] = useState<FileMenu>()
+  const [openFolders, setOpenFolders] = useState<string[]>([])
+  /** Items Core answered as a ZIP though their address did not say so. */
+  const [archiveItems, setArchiveItems] = useState<string[]>([])
+
   const open = useCallback(
     (content: OpenedContent) => {
       if (outline.current) recordPosition(outline.current)
@@ -52,12 +51,11 @@ export function useLmsReader({
     },
     [outline, recordPosition, setOpened, setViewing]
   )
-  const [fileMenu, setFileMenu] = useState<{
-    url: string
-    title: string
-    anchor: Element
-  }>()
-  const closeFileMenu = useCallback(() => setFileMenu(undefined), [])
+  const close = () => {
+    if (outline.current) recordPosition(outline.current)
+    setOpened(undefined)
+    setViewing(false)
+  }
   /**
    * Files the app cannot preview open as a popover at the clicked item, so the
    * reading pane is only used for content. Returns false for previewable ones.
@@ -75,26 +73,23 @@ export function useLmsReader({
     [open]
   )
   /**
+   * A page in the reader's web view: the LMS, and pages outside the school
+   * sites, where a link out of an LMS page lands as well.
+   */
+  const openWebPage = (url: string, title: string) =>
+    open({ id: `official:${url}`, title, kind: 'official', url })
+  /**
    * A school page Core named: the LMS in the reader's signed-in view, the
    * syllabus in its frame, any other school site on the Web page (the reader
    * lets the item go, so coming back does not open it there again).
    */
   const openPage = ({ site, url }: SchoolWebTarget, title: string) => {
-    if (site === 'science-lms')
-      open({ id: `official:${url}`, title, kind: 'official', url })
-    else if (site === 'syllabus')
-      open({ id: `syllabus:${url}`, title, kind: 'syllabus', url })
-    else {
-      closeContent()
-      openWeb?.(url)
-    }
+    if (site === 'science-lms') return openWebPage(url, title)
+    if (site === 'syllabus')
+      return open({ id: `syllabus:${url}`, title, kind: 'syllabus', url })
+    close()
+    openWeb(url, 'lectures')
   }
-  /**
-   * A page outside the school sites, in the reader's web view: the LMS view,
-   * where a link out of an LMS page lands as well.
-   */
-  const openWebPage = (url: string, title: string) =>
-    open({ id: `official:${url}`, title, kind: 'official', url })
   const openAssignment = useCallback(
     (a: Assignment) => {
       setViewing(false)
@@ -104,61 +99,46 @@ export function useLmsReader({
   )
   /** The course item a link points at, by its page or its file. */
   const materialAt = useCallback(
-    (url: string) => data.materials.find((m) => m.url === url || m.resourceUrl === url),
-    [data.materials]
+    (url: string) => materials.find((m) => m.url === url || m.resourceUrl === url),
+    [materials]
   )
   const openLink = useCallback(
     (url: string, title: string, anchor?: Element) => {
       const material = materialAt(url)
       if (material) return openMaterial(material, anchor)
-      const assignment = data.assignments.find((a) => a.sourceUrl === url)
+      const assignment = assignments.find((a) => a.sourceUrl === url)
       if (assignment) return openAssignment(assignment)
       if (showFileMenu(url, title, anchor)) return
       open({ id: `link:${url}`, title, kind: 'link', url })
     },
-    [materialAt, data.assignments, openMaterial, openAssignment, open]
+    [materialAt, assignments, openMaterial, openAssignment, open]
   )
   /**
    * Core answered a ZIP for an item the reader opened: its row becomes a
    * folder and opens, and the reader closes. False for anything without a
    * row (a link), which the reader lists itself.
    */
-  const archiveInOutline = (item: { id: string; kind: string }) => {
-    if (item.kind === 'material') {
-      setArchiveItems((list) => (list.includes(item.id) ? list : [...list, item.id]))
-      setOpenFolders((list) => (list.includes(item.id) ? list : [...list, item.id]))
-      closeContent()
-      return true
-    }
-    return false
+  const archiveInOutline = ({ id, kind }: OpenedContent) => {
+    if (kind !== 'material') return false
+    setArchiveItems((list) => including(list, id))
+    setOpenFolders((list) => including(list, id))
+    close()
+    return true
   }
-  const closeContent = () => {
-    if (outline.current) recordPosition(outline.current)
-    setOpened(undefined)
-    setViewing(false)
-  }
-
-  const material = opened?.kind === 'material' ? materials.get(opened.id) : undefined
-  const readerHtml = material ? content?.materialReaderHtml?.[material.id] : undefined
-  const materialBody = readerHtml
-    ? original
-      ? (readerHtml.original ?? readerHtml.preferred)
-      : readerHtml.preferred
-    : sections
-        .flatMap((section) => section.items)
-        .find((item) => item.materialId === material?.id)?.bodyHtml
   return {
-    material,
-    materialBody,
+    opened,
     open,
+    close,
     openMaterial,
     openPage,
     openWebPage,
-    materialAt,
     openLink,
+    materialAt,
     archiveInOutline,
-    closeContent,
+    archiveItems,
+    openFolders,
+    toggleFolder: (id: string) => setOpenFolders((list) => toggled(list, id)),
     fileMenu,
-    closeFileMenu,
+    closeFileMenu: () => setFileMenu(undefined),
   }
 }

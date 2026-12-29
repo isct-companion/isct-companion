@@ -1,7 +1,7 @@
 import type { AppLastInstall } from '@app/generated/persistence'
 import { t } from '@app/i18n'
 
-export function lastInstallText(last: AppLastInstall) {
+export const lastInstallText = (last: AppLastInstall) => {
   switch (last.outcome) {
     case 'installed':
       return t('app.updatedToVersion', { version: last.version })

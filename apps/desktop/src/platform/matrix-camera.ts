@@ -4,7 +4,7 @@ import type { MatrixCameraSnapshot } from '@app/generated/persistence'
 import { t } from '@app/i18n'
 import { matrixCameraMetrics } from './matrix-camera-metrics'
 
-function cameraError(error: unknown): Error {
+const cameraError = (error: unknown): Error => {
   if (error instanceof DOMException) {
     switch (error.name) {
       case 'NotAllowedError':
@@ -24,7 +24,7 @@ const ANALYSIS_SIDE = 960
 const KEYFRAME_SIDE = 2200
 
 /** Rec.601 luma with the native rounding, and R-G + 128 (pink rows are positive). */
-function analysisPlanes(pixels: Uint8ClampedArray, count: number): Uint8Array {
+const analysisPlanes = (pixels: Uint8ClampedArray, count: number): Uint8Array => {
   const planes = new Uint8Array(count * 2)
   for (let i = 0, p = 0; i < count; i++, p += 4) {
     const r = pixels[p],
@@ -34,7 +34,7 @@ function analysisPlanes(pixels: Uint8ClampedArray, count: number): Uint8Array {
   }
   return planes
 }
-function lumaPlane(pixels: Uint8ClampedArray, count: number): Uint8Array {
+const lumaPlane = (pixels: Uint8ClampedArray, count: number): Uint8Array => {
   const luma = new Uint8Array(count)
   for (let i = 0, p = 0; i < count; i++, p += 4)
     luma[i] =
@@ -47,12 +47,12 @@ function lumaPlane(pixels: Uint8ClampedArray, count: number): Uint8Array {
  * that resolve after unmount. Every analysed frame gets an id and is drawn on
  * `display` together with the outline fitted on that same frame, so the box
  * never lags the picture under it. */
-export function openMatrixCamera(
+export const openMatrixCamera = (
   video: HTMLVideoElement,
   display: HTMLCanvasElement,
   onSnapshot: (snapshot: MatrixCameraSnapshot) => void,
   onError: (error: Error) => void
-): () => void {
+): (() => void) => {
   let disposed = false
   let processing = false
   let cameraReleased = false
@@ -137,6 +137,17 @@ export function openMatrixCamera(
     const displayContext = display.getContext('2d')
     if (!fullContext || !smallContext || !displayContext)
       throw new Error(t('matrixCamera.cannotReadCameraFramesScan'))
+    const frameHeaders = (
+      picture: HTMLCanvasElement,
+      frameId: number,
+      capturedMs: number
+    ) => ({
+      'x-matrix-session': id,
+      'x-matrix-frame': String(frameId),
+      'x-matrix-width': String(picture.width),
+      'x-matrix-height': String(picture.height),
+      'x-matrix-captured': String(capturedMs),
+    })
     metrics?.started()
     let lastTime = -1
     const hasNewFrame = () =>
@@ -192,13 +203,7 @@ export function openMatrixCamera(
       const { data } = fullContext.getImageData(0, 0, full.width, full.height)
       const luma = lumaPlane(data, full.width * full.height)
       void invoke<MatrixCameraSnapshot>('capture_matrix_keyframe', luma, {
-        headers: {
-          'x-matrix-session': id,
-          'x-matrix-frame': String(frameId),
-          'x-matrix-width': String(full.width),
-          'x-matrix-height': String(full.height),
-          'x-matrix-captured': String(capturedMs),
-        },
+        headers: frameHeaders(full, frameId, capturedMs),
       })
         .then((snapshot) => receive(snapshot))
         .catch(fail)
@@ -246,15 +251,7 @@ export function openMatrixCamera(
           const snapshot = await invoke<MatrixCameraSnapshot>(
             'track_matrix_camera_frame',
             planes,
-            {
-              headers: {
-                'x-matrix-session': id,
-                'x-matrix-frame': String(frameId),
-                'x-matrix-width': String(small.width),
-                'x-matrix-height': String(small.height),
-                'x-matrix-captured': String(capturedMs),
-              },
-            }
+            { headers: frameHeaders(small, frameId, capturedMs) }
           )
           if (disposed) return
           metrics?.replied(

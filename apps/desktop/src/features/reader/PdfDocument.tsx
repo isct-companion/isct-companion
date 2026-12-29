@@ -14,279 +14,131 @@ import {
   getHotkeyHandler,
   useDebouncedValue,
   useElementSize,
-  useIntersection,
   useMergedRef,
 } from '@mantine/hooks'
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import {
-  getDocument,
-  GlobalWorkerOptions,
-  PasswordResponses,
-  TextLayer,
-  type PDFDocumentProxy,
-} from 'pdfjs-dist/legacy/build/pdf.mjs'
-import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url'
-import { errorText } from '@app/lib/error-text'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { IconButton } from '@app/components/ui'
 import { t } from '@app/i18n'
-import { listenForZoom } from './zoom-gesture'
 import { FindBar } from './FindBar'
+import { PdfPage } from './PdfPage'
 import { ReaderMessage, ReaderTools } from './ReaderPane'
+import { usePdf } from './use-pdf'
+import { usePdfFind } from './use-pdf-find'
+import { MAX_ZOOM, MIN_ZOOM, usePdfZoom } from './use-pdf-zoom'
 import styles from './reader.module.scss'
-import { anchorAt, restoreAnchor, visibleCentre, type ZoomAnchor } from './zoom-anchor'
-GlobalWorkerOptions.workerSrc = workerUrl
-// Copied beside the bundle by vite.config.ts. Without CMaps, text in
-// non-embedded Japanese fonts (common in LMS handouts) silently disappears.
-const pdfjsData = (folder: string) => new URL(`pdfjs/${folder}/`, document.baseURI).href
-const pdfjsAssets = {
-  cMapUrl: pdfjsData('cmaps'),
-  cMapPacked: true,
-  standardFontDataUrl: pdfjsData('standard_fonts'),
-  wasmUrl: pdfjsData('wasm'),
-  iccUrl: pdfjsData('iccs'),
+
+const ZOOM_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3]
+
+interface ZoomToolsProps {
+  zoom: number
+  zoomTo: (zoom: number) => void
 }
-// Canvas budget per page: sharp on Retina without unbounded memory.
-const MAX_DPR = 2
-const MAX_PIXELS = 4_000_000
-function PdfPage({
-  pdf,
-  number,
-  width,
-  ratio,
-}: {
-  pdf: PDFDocumentProxy
-  number: number
-  width: number
-  ratio: number
-}) {
-  const paper = useRef<HTMLDivElement>(null)
-  const text = useRef<HTMLDivElement>(null)
-  const { ref: seen, entry } = useIntersection({ rootMargin: '200px' })
-  const visible = entry ? entry.isIntersecting : number === 1
-  const [error, setError] = useState('')
-  // Leaving the viewport releases the decoded bitmap.
-  useEffect(() => {
-    if (visible) return
-    paper.current?.querySelectorAll('canvas').forEach((canvas) => {
-      canvas.width = 0
-      canvas.height = 0
-    })
-    paper.current?.replaceChildren()
-    text.current?.replaceChildren()
-  }, [visible])
-  useEffect(() => {
-    if (!visible) return
-    let disposed = false
-    let render:
-      ReturnType<Awaited<ReturnType<PDFDocumentProxy['getPage']>>['render']> | undefined
-    let layer: TextLayer | undefined
-    // Draw off-screen and swap in when done, so resizing never flashes blank.
-    const canvas = document.createElement('canvas')
-    canvas.setAttribute('role', 'img')
-    canvas.setAttribute('aria-label', `${t('lms.page')} ${number}`)
-    void pdf
-      .getPage(number)
-      .then(async (sheet) => {
-        if (disposed) return
-        const initial = sheet.getViewport({ scale: 1 })
-        const scale = Math.min(
-          (width * Math.min(window.devicePixelRatio || 1, MAX_DPR)) / initial.width,
-          Math.sqrt(MAX_PIXELS / (initial.width * initial.height))
-        )
-        canvas.width = Math.floor(initial.width * scale)
-        canvas.height = Math.floor(initial.height * scale)
-        render = sheet.render({
-          canvas,
-          viewport: sheet.getViewport({ scale }),
-        })
-        try {
-          await render.promise
-          if (disposed || !paper.current) return
-          paper.current.querySelectorAll('canvas').forEach((old) => {
-            old.width = 0
-            old.height = 0
-          })
-          paper.current.replaceChildren(canvas)
-          if (text.current) {
-            const textScale = width / initial.width
-            const next = document.createElement('div')
-            text.current.style.setProperty('--total-scale-factor', String(textScale))
-            layer = new TextLayer({
-              textContentSource: sheet.streamTextContent(),
-              container: next,
-              viewport: sheet.getViewport({ scale: textScale }),
-            })
-            await layer.render()
-            if (!disposed) text.current.replaceChildren(...next.childNodes)
-          }
-        } finally {
-          sheet.cleanup()
-        }
-      })
-      .catch((e) => {
-        if (!disposed && e?.name !== 'RenderingCancelledException') setError(errorText(e))
-      })
-    return () => {
-      disposed = true
-      render?.cancel()
-      layer?.cancel()
-      if (!canvas.isConnected) {
-        canvas.width = 0
-        canvas.height = 0
-      }
-    }
-  }, [pdf, number, width, visible])
+
+function ZoomTools({ zoom, zoomTo }: ZoomToolsProps) {
   return (
-    <div
-      className={styles.lmsPdfPage}
-      ref={seen}
-      style={{ aspectRatio: `${1 / ratio}` }}
-      data-pdf-page={number}
-    >
-      {error ? (
-        <Text size="sm" c="danger" p="space6" role="alert">
-          {error}
-        </Text>
-      ) : (
-        <>
-          <div ref={paper} className={styles.lmsPdfPaper} />
-          <div ref={text} className={styles.lmsPdfText} />
-        </>
-      )}
-    </div>
+    <Group variant="tools">
+      <IconButton
+        variant="tool"
+        label={t('common.zoomOut')}
+        disabled={zoom <= MIN_ZOOM}
+        onClick={() => zoomTo(zoom - 0.25)}
+      >
+        <Minus aria-hidden />
+      </IconButton>
+      <Select
+        w={104}
+        variant="unstyled"
+        aria-label={t('lms.zoom')}
+        value={String(zoom)}
+        onChange={(value) => zoomTo(Number(value))}
+        data={[...new Set([...ZOOM_STEPS, zoom])]
+          .sort((a, b) => a - b)
+          .map((value) => ({
+            value: String(value),
+            label: value === 1 ? t('lms.fitWidth') : `${Math.round(value * 100)}%`,
+          }))}
+      />
+      <IconButton
+        variant="tool"
+        label={t('common.zoomIn')}
+        disabled={zoom >= MAX_ZOOM}
+        onClick={() => zoomTo(zoom + 0.25)}
+      >
+        <Plus aria-hidden />
+      </IconButton>
+    </Group>
   )
 }
-/** Continuous reading; only pages near the viewport own decoded canvases. */
-export function PdfDocument({
-  src,
-  title,
-  fileToolbar,
-}: {
+
+interface PasswordFormProps {
+  /** The last password did not open the file. */
+  wrong: boolean
+  unlock: (password: string) => void
+}
+
+function PasswordForm({ wrong, unlock }: PasswordFormProps) {
+  const [password, setPassword] = useState('')
+  return (
+    <Stack
+      component="form"
+      gap="spaceRowGap"
+      w="min(100%, 320px)"
+      mx="auto"
+      my="spaceCard"
+      onSubmit={(event) => {
+        event.preventDefault()
+        if (password) unlock(password)
+      }}
+    >
+      <Text size="sm" c={wrong ? 'danger' : 'muted'} role={wrong ? 'alert' : undefined}>
+        {t(wrong ? 'lms.pdfPasswordWrong' : 'lms.pdfNeedsPassword')}
+      </Text>
+      <PasswordInput
+        value={password}
+        autoComplete="off"
+        autoFocus
+        aria-label={t('lms.pdfPassword')}
+        placeholder={t('lms.pdfPassword')}
+        onChange={(event) => setPassword(event.currentTarget.value)}
+      />
+      <Button type="submit" disabled={!password}>
+        {t('lms.openPdf')}
+      </Button>
+    </Stack>
+  )
+}
+
+interface PdfDocumentProps {
   src: string
   title: string
   fileToolbar?: ReactNode
-}) {
+}
+
+/** Continuous reading; only pages near the viewport own decoded canvases. */
+export function PdfDocument({ src, title, fileToolbar }: PdfDocumentProps) {
   const host = useRef<HTMLDivElement>(null)
-  const [pdf, setPdf] = useState<PDFDocumentProxy>()
+  const { pdf, ratios, error, locked } = usePdf(src)
   // The first size applies at once; later ones settle before pages re-render.
   const { ref: sized, width: room } = useElementSize({ box: 'content-box' })
   const [settled] = useDebouncedValue(room, 150)
   const width = Math.max(200, Math.round(settled || room || 600))
   const hostRef = useMergedRef(host, sized)
-  // Height/width of each page; mixed portrait/landscape decks are common.
-  const [ratios, setRatios] = useState<number[]>([])
-  const [error, setError] = useState('')
-  // A PDF that needs its open password, as a browser's viewer asks for it.
-  const [locked, setLocked] = useState<{
-    wrong: boolean
-    unlock: (password: string) => void
-  }>()
-  const [password, setPassword] = useState('')
-  const [zoom, setZoom] = useState(1)
   const [page, setPage] = useState(1)
   const [pageInput, setPageInput] = useState('1')
-  const [search, setSearch] = useState('')
   const [searchOpen, setSearchOpen] = useState(false)
-  const zoomValue = useRef(1)
-  zoomValue.current = zoom
-  // The spot a zoom keeps in place, applied once the new size is laid out.
-  const anchor = useRef<ZoomAnchor | undefined>(undefined)
   const searchToggle = useRef<HTMLButtonElement>(null)
-  /** The page at client height `y`, or the nearest one. */
-  const pageAt = (y: number) => {
-    let best: HTMLElement | undefined
-    let gap = Infinity
-    for (const page of host.current?.querySelectorAll<HTMLElement>('[data-pdf-page]') ??
-      []) {
-      const box = page.getBoundingClientRect()
-      const distance = y < box.top ? box.top - y : y > box.bottom ? y - box.bottom : 0
-      if (distance < gap) {
-        gap = distance
-        best = page
-      }
-      if (box.top > y) break
-    }
-    return best
+  const { zoom, zoomTo } = usePdfZoom(host)
+  const markPage = useCallback((number: number) => {
+    setPage(number)
+    setPageInput(String(number))
+  }, [])
+  const showPage = (number: number) => {
+    host.current
+      ?.querySelector(`[data-pdf-page="${number}"]`)
+      ?.scrollIntoView({ block: 'start' })
+    markPage(number)
   }
-  /** Zoom from the toolbar, around the middle of what is shown. */
-  const zoomTo = (value: number) => {
-    const next = Math.max(0.5, Math.min(3, value))
-    const viewport = host.current
-    if (!viewport || next === zoomValue.current) return
-    const centre = visibleCentre(viewport)
-    const page = pageAt(centre.y)
-    if (page) anchor.current = anchorAt(page, centre.x, centre.y)
-    setZoom(next)
-  }
-  // Before paint: drop the pinch preview's transform and scroll the anchored
-  // spot back under the pointer, so a zoom never jumps.
-  useLayoutEffect(() => {
-    const surface = host.current?.querySelector<HTMLElement>('[data-pdf-pages]')
-    if (surface) {
-      surface.style.transform = ''
-      surface.style.transformOrigin = ''
-    }
-    const point = anchor.current
-    anchor.current = undefined
-    if (point) restoreAnchor(point)
-  }, [zoom])
-  const [finding, setFinding] = useState(false)
-  const [searchStatus, setSearchStatus] = useState('')
-  const searchTask = useRef(0)
-  useEffect(
-    () => () => {
-      searchTask.current++
-    },
-    [src]
-  )
-  useEffect(() => {
-    let disposed = false
-    setError('')
-    setFinding(false)
-    setLocked(undefined)
-    setPassword('')
-    const task = getDocument({
-      url: src,
-      disableAutoFetch: true,
-      ...pdfjsAssets,
-    })
-    task.onPassword = (unlock: (password: string) => void, reason: number) => {
-      if (!disposed)
-        setLocked({
-          wrong: reason === PasswordResponses.INCORRECT_PASSWORD,
-          unlock,
-        })
-    }
-    void task.promise
-      .then(async (doc) => {
-        if (disposed) return
-        setLocked(undefined)
-        const ratioOf = async (number: number) => {
-          const size = (await doc.getPage(number)).getViewport({ scale: 1 })
-          return size.height / size.width
-        }
-        const first = await ratioOf(1)
-        if (disposed) return
-        const known = Array<number>(doc.numPages).fill(first)
-        setRatios(known)
-        setPdf(doc)
-        // Page sizes only need each page's dictionary, not its content.
-        for (let number = 2; number <= doc.numPages && !disposed; number++) {
-          known[number - 1] = await ratioOf(number)
-          if (number % 20 === 0 || number === doc.numPages)
-            if (!disposed) setRatios([...known])
-        }
-      })
-      .catch((e) => {
-        if (!disposed) setError(errorText(e))
-      })
-    return () => {
-      disposed = true
-      // Activity keeps state on hide, but its effect cleanup closes this worker.
-      setPdf(undefined)
-      void task.destroy()
-    }
-  }, [src])
+  const finder = usePdfFind(src, pdf, page, showPage)
   // By hand: Mantine's `useIntersection` watches one element, and the page
   // shown is the one with the most of itself in view.
   useEffect(() => {
@@ -300,10 +152,7 @@ export function PdfDocument({
           else shown.delete(number)
         }
         const best = [...shown].sort((a, b) => b[1] - a[1])[0]
-        if (best) {
-          setPage(best[0])
-          setPageInput(String(best[0]))
-        }
+        if (best) markPage(best[0])
       },
       { threshold: [0, 0.25, 0.5, 0.75, 1] }
     )
@@ -311,179 +160,32 @@ export function PdfDocument({
       .querySelectorAll('[data-pdf-page]')
       .forEach((element) => observer.observe(element))
     return () => observer.disconnect()
-  }, [pdf])
-  useEffect(() => {
-    const viewport = host.current
-    if (!viewport) return
-    let base = zoomValue.current,
-      pending = base,
-      gesturing = false
-    let timer: ReturnType<typeof setTimeout> | undefined
-    let touchDistance = 0
-    // Where the pointer was at the last gesture step.
-    let pointerX = 0,
-      pointerY = 0
-    const pages = () => viewport.querySelector<HTMLElement>('[data-pdf-pages]')
-    const commit = () => {
-      clearTimeout(timer)
-      timer = undefined
-      if (pending === zoomValue.current) {
-        const surface = pages()
-        if (surface) {
-          surface.style.transform = ''
-          surface.style.transformOrigin = ''
-        }
-      } else {
-        // Measured with the preview transform still on, so the spot the
-        // person sees under the pointer is the one kept there; the layout
-        // effect removes the transform and scrolls.
-        const page = pageAt(pointerY)
-        if (page) anchor.current = anchorAt(page, pointerX, pointerY)
-        zoomValue.current = pending
-        setZoom(pending)
-      }
-      base = pending
-    }
-    const preview = (value: number, x: number, y: number) => {
-      pointerX = x
-      pointerY = y
-      pending = Math.max(0.5, Math.min(3, value))
-      const surface = pages()
-      if (surface) {
-        if (!surface.style.transform) {
-          const bounds = surface.getBoundingClientRect()
-          surface.style.transformOrigin = `${x - bounds.left}px ${y - bounds.top}px`
-        }
-        surface.style.transform = `scale(${pending / base})`
-      }
-      clearTimeout(timer)
-      timer = setTimeout(commit, 140)
-    }
-    const stopZoom = listenForZoom(viewport, {
-      start: () => {
-        gesturing = true
-        base = zoomValue.current
-        clearTimeout(timer)
-      },
-      pinch: (scale, x, y) => {
-        preview(base * scale, x, y)
-        // Keep the original gesture scale until its end; no canvas redraw per frame.
-        clearTimeout(timer)
-      },
-      end: () => {
-        gesturing = false
-        commit()
-      },
-      wheel: (factor, x, y) => {
-        if (gesturing) return
-        // A new wheel gesture starts from the zoom shown now, which the zoom
-        // menu may have changed since this effect ran.
-        preview((timer ? pending : zoomValue.current) * factor, x, y)
-      },
-    })
-    const distance = (touches: TouchList) =>
-      Math.hypot(
-        touches[0].clientX - touches[1].clientX,
-        touches[0].clientY - touches[1].clientY
-      )
-    const touchStart = (event: TouchEvent) => {
-      if (event.touches.length === 2 && !gesturing) {
-        base = zoomValue.current
-        touchDistance = distance(event.touches)
-      }
-    }
-    const touchMove = (event: TouchEvent) => {
-      if (event.touches.length !== 2 || !touchDistance || gesturing) return
-      event.preventDefault()
-      preview(
-        (base * distance(event.touches)) / touchDistance,
-        (event.touches[0].clientX + event.touches[1].clientX) / 2,
-        (event.touches[0].clientY + event.touches[1].clientY) / 2
-      )
-      clearTimeout(timer)
-    }
-    const touchEnd = () => {
-      if (touchDistance && !gesturing) {
-        touchDistance = 0
-        commit()
-      }
-    }
-    viewport.addEventListener('touchstart', touchStart, { passive: true })
-    viewport.addEventListener('touchmove', touchMove, { passive: false })
-    viewport.addEventListener('touchend', touchEnd)
-    viewport.addEventListener('touchcancel', touchEnd)
-    return () => {
-      clearTimeout(timer)
-      stopZoom()
-      viewport.removeEventListener('touchstart', touchStart)
-      viewport.removeEventListener('touchmove', touchMove)
-      viewport.removeEventListener('touchend', touchEnd)
-      viewport.removeEventListener('touchcancel', touchEnd)
-    }
-  }, [zoom])
-  function goToPage() {
-    const number = Math.max(1, Math.min(pdf?.numPages || 1, Number(pageInput) || page))
-    host.current
-      ?.querySelector(`[data-pdf-page="${number}"]`)
-      ?.scrollIntoView({ block: 'start' })
-    setPage(number)
-    setPageInput(String(number))
-  }
-  function closeSearch() {
-    searchTask.current++
-    setFinding(false)
+  }, [pdf, markPage])
+  const goToPage = () =>
+    showPage(Math.max(1, Math.min(pdf?.numPages || 1, Number(pageInput) || page)))
+  const closeSearch = () => {
+    finder.cancel()
     setSearchOpen(false)
     searchToggle.current?.focus()
   }
-  /** Finds the next (1) or previous (-1) page with the term, wrapping. */
-  async function find(step: 1 | -1) {
-    const term = search.trim().toLocaleLowerCase()
-    if (!term || !pdf) return
-    const task = ++searchTask.current
-    setFinding(true)
-    setSearchStatus('')
-    try {
-      for (let offset = 0; offset < pdf.numPages; offset++) {
-        const count = pdf.numPages
-        const away = step * (offset + (searchStatus ? 1 : 0))
-        const number = ((((page - 1 + away) % count) + count) % count) + 1
-        const sheet = await pdf.getPage(number)
-        // WKWebView supports stream readers but not ReadableStream async iteration.
-        const reader = sheet.streamTextContent().getReader()
-        const words: string[] = []
-        try {
-          for (;;) {
-            const chunk = await reader.read()
-            if (task !== searchTask.current) {
-              await reader.cancel()
-              return
-            }
-            if (chunk.done) break
-            words.push(
-              ...chunk.value.items.map((item: { str?: string }) => item.str || '')
-            )
-          }
-        } finally {
-          reader.releaseLock()
-        }
-        const text = words.join(' ').toLocaleLowerCase()
-        if (text.includes(term)) {
-          host.current
-            ?.querySelector(`[data-pdf-page="${number}"]`)
-            ?.scrollIntoView({ block: 'start' })
-          setPage(number)
-          setPageInput(String(number))
-          setSearchStatus(`${t('lms.page')} ${number}`)
-          return
-        }
-      }
-      setSearchStatus(t('lms.noMatches'))
-    } catch (error) {
-      if (task === searchTask.current)
-        setSearchStatus(`${t('lms.searchUnavailable')} · ${errorText(error)}`)
-    } finally {
-      if (task === searchTask.current) setFinding(false)
-    }
+  const content = () => {
+    if (locked) return <PasswordForm wrong={locked.wrong} unlock={locked.unlock} />
+    if (error)
+      return (
+        <Text size="sm" c="danger" role="alert">
+          {error}
+        </Text>
+      )
+    if (!pdf) return <ReaderMessage role="status">{t('lms.loadingPDF')}</ReaderMessage>
+    return Array.from({ length: pdf.numPages }, (_, i) => (
+      <PdfPage
+        key={i}
+        pdf={pdf}
+        number={i + 1}
+        width={width * zoom}
+        ratio={ratios[i] ?? ratios[0]}
+      />
+    ))
   }
   return (
     <div className={styles.lmsPdfReader}>
@@ -506,37 +208,7 @@ export function PdfDocument({
               / {pdf?.numPages || '—'}
             </Text>
           </Group>
-          <Group variant="tools">
-            <IconButton
-              variant="tool"
-              label={t('common.zoomOut')}
-              disabled={zoom <= 0.5}
-              onClick={() => zoomTo(zoom - 0.25)}
-            >
-              <Minus aria-hidden />
-            </IconButton>
-            <Select
-              w={104}
-              variant="unstyled"
-              aria-label={t('lms.zoom')}
-              value={String(zoom)}
-              onChange={(value) => zoomTo(Number(value))}
-              data={[...new Set([0.5, 0.75, 1, 1.25, 1.5, 2, 3, zoom])]
-                .sort((a, b) => a - b)
-                .map((value) => ({
-                  value: String(value),
-                  label: value === 1 ? t('lms.fitWidth') : `${Math.round(value * 100)}%`,
-                }))}
-            />
-            <IconButton
-              variant="tool"
-              label={t('common.zoomIn')}
-              disabled={zoom >= 3}
-              onClick={() => zoomTo(zoom + 0.25)}
-            >
-              <Plus aria-hidden />
-            </IconButton>
-          </Group>
+          <ZoomTools zoom={zoom} zoomTo={zoomTo} />
           <IconButton
             variant="round"
             ref={searchToggle}
@@ -556,72 +228,17 @@ export function PdfDocument({
       </ReaderTools>
       {searchOpen && (
         <FindBar
-          term={search}
-          status={finding ? t('lms.searching') : searchStatus}
-          disabled={finding || !pdf || !search.trim()}
-          onTerm={(term) => {
-            searchTask.current++
-            setFinding(false)
-            setSearch(term)
-            setSearchStatus('')
-          }}
-          onFind={(step) => void find(step)}
+          term={finder.term}
+          status={finder.status}
+          disabled={finder.disabled}
+          onTerm={finder.search}
+          onFind={(step) => void finder.find(step)}
           onClose={closeSearch}
         />
       )}
       <div className={styles.lmsPdfDocument} ref={hostRef} aria-label={title}>
         <Box data-pdf-pages w={`${zoom * 100}%`} miw={200} mx="auto">
-          {locked ? (
-            <Stack
-              component="form"
-              gap="spaceRowGap"
-              w="min(100%, 320px)"
-              mx="auto"
-              my="spaceCard"
-              onSubmit={(event) => {
-                event.preventDefault()
-                if (!password) return
-                locked.unlock(password)
-                setLocked(undefined)
-                setPassword('')
-              }}
-            >
-              <Text
-                size="sm"
-                c={locked.wrong ? 'danger' : 'muted'}
-                role={locked.wrong ? 'alert' : undefined}
-              >
-                {t(locked.wrong ? 'lms.pdfPasswordWrong' : 'lms.pdfNeedsPassword')}
-              </Text>
-              <PasswordInput
-                value={password}
-                autoComplete="off"
-                autoFocus
-                aria-label={t('lms.pdfPassword')}
-                placeholder={t('lms.pdfPassword')}
-                onChange={(event) => setPassword(event.currentTarget.value)}
-              />
-              <Button type="submit" disabled={!password}>
-                {t('lms.openPdf')}
-              </Button>
-            </Stack>
-          ) : error ? (
-            <Text size="sm" c="danger" role="alert">
-              {error}
-            </Text>
-          ) : pdf ? (
-            Array.from({ length: pdf.numPages }, (_, i) => (
-              <PdfPage
-                key={i}
-                pdf={pdf}
-                number={i + 1}
-                width={width * zoom}
-                ratio={ratios[i] ?? ratios[0]}
-              />
-            ))
-          ) : (
-            <ReaderMessage role="status">{t('lms.loadingPDF')}</ReaderMessage>
-          )}
+          {content()}
         </Box>
       </div>
     </div>

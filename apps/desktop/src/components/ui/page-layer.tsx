@@ -13,17 +13,16 @@ const TopPageLayer = createContext<HTMLElement | null>(null)
 /** The layer the enclosing page's overlays mount in, if there is one. */
 export const usePageLayer = () => use(PageLayer)
 
+interface PageLayerProviderProps {
+  layer: HTMLElement
+  children: ReactNode
+}
+
 /**
  * Mounts every overlay of the page under it in `layer`. The theme carries the
  * place, so each Mantine portal on the page finds it by itself.
  */
-export function PageLayerProvider({
-  layer,
-  children,
-}: {
-  layer: HTMLElement
-  children: ReactNode
-}) {
+export function PageLayerProvider({ layer, children }: PageLayerProviderProps) {
   const top = use(TopPageLayer) ?? layer
   const placed = useMemo(() => {
     // A dialog covers the whole window, so it never mounts in a pane's nested

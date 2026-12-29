@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef } from 'react'
 import { changesCommitted } from '@app/api/query-client'
-import type { NativeCapabilitySnapshot } from '@app/api/desktop-bridge'
+import { useRuntimeCapabilities } from '@app/api/runtime-capabilities'
 import { workspaceActions, workspaceStore } from '@app/stores/workspace'
 import { fetchRecords } from '@app/api/records'
 import { desktopBridge } from '@app/api/desktop-bridge'
@@ -12,20 +12,11 @@ const FINDER_DELAY_MS = 1500
 /** `deviceId` is set once the first settings answer is in; it does not change
  * after. */
 export function useWorkspaceRuntime(deviceId: string | undefined) {
-  const [nativeCapabilities, setNativeCapabilities] = useState<NativeCapabilitySnapshot>()
-  const [nativeCapabilitiesReady, setNativeCapabilitiesReady] = useState(false)
-  useEffect(() => {
-    void desktopBridge
-      .getRuntimeCapabilities()
-      .then(setNativeCapabilities)
-      .catch(() => setNativeCapabilities(undefined))
-      .finally(() => setNativeCapabilitiesReady(true))
-  }, [])
+  const notifications = useRuntimeCapabilities().native?.notifications
   useEffect(() => {
     void workspaceStore.initialize()
   }, [])
 
-  const notifications = nativeCapabilities?.notifications
   useEffect(() => {
     if (!deviceId || !notifications) return
     let cancelled = false
@@ -93,5 +84,4 @@ export function useWorkspaceRuntime(deviceId: string | undefined) {
       FINDER_DELAY_MS
     )
   }, [deviceId])
-  return { nativeCapabilities, nativeCapabilitiesReady }
 }

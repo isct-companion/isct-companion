@@ -9,7 +9,11 @@ const UNIT_KEYS: Record<CountdownUnit, MessageKey> = {
 }
 
 /** `brief` keeps only the days while a day or more is left. */
-export function countdownText(deadline: TaskDeadlineView, locale: string, brief = false) {
+export const countdownText = (
+  deadline: TaskDeadlineView,
+  locale: string,
+  brief = false
+) => {
   const number = new Intl.NumberFormat(locale)
   const units =
     brief && deadline.units[0]?.unit === 'days'

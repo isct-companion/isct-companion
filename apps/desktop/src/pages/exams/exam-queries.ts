@@ -6,16 +6,18 @@ import {
   type InfiniteData,
 } from '@tanstack/react-query'
 import { useDebouncedValue } from '@mantine/hooks'
+import { desktopBridge } from '@app/api/desktop-bridge'
+import { queryClient } from '@app/api/query-client'
 import type {
   ExamAction,
-  ExamAnswer,
   ExamLibrary,
   ExamRequestCursor,
   ExamRequestPage,
   ExamSubject,
   ExamSubjectPage,
+  ExamUploadFile,
 } from '@app/generated/persistence'
-import type { Call } from './ExamList'
+import { askExamShare } from '@app/stores/exam-actions'
 
 /**
  * What ScienceTokyoExam answered. It is a cache of its own beside Core's
@@ -43,7 +45,7 @@ type RequestPages = InfiniteData<ExamRequestPage, ExamRequestCursor | null>
 
 /** Reads every answer on screen again, and the others when they next show:
  * back in the foreground, after an upload, in another language. */
-export function readExamsAgain() {
+export const readExamsAgain = () => {
   // From the start of the requests, not page by page.
   examClient.setQueriesData<RequestPages>(
     { queryKey: REQUESTS },
@@ -58,20 +60,6 @@ export function readExamsAgain() {
 
 /** Signing out forgets every answer, those still on their way included. */
 export const forgetExams = () => examClient.clear()
-
-/** A failed or unexpected answer is the query's error. `call` tells the
- * person about it unless it is `quiet`. */
-async function ask<K extends ExamAnswer['kind']>(
-  call: Call,
-  action: ExamAction,
-  kinds: readonly K[],
-  options?: Parameters<Call>[1]
-): Promise<Extract<ExamAnswer, { kind: K }>> {
-  const answer = await call(action, options)
-  if (!answer || !kinds.includes(answer.kind as K))
-    throw new Error(`No answer to ${action.kind}.`)
-  return answer as Extract<ExamAnswer, { kind: K }>
-}
 
 /** Shows what a write answered with; a read still out cannot replace it. */
 async function show<T>(queryKey: readonly unknown[], value: T) {
@@ -90,19 +78,18 @@ export type SubjectPapersState = SubjectAnswer & { failed?: boolean }
 export type WantedPapers = { action: SubjectAction; open: boolean }
 
 const subjectKey = (key: string) => ['subject', key]
-async function readSubject(call: Call, action: SubjectAction): Promise<SubjectAnswer> {
+const readSubject = async (action: SubjectAction): Promise<SubjectAnswer> => {
   // The row says when its papers did not load; a toast would repeat it for
   // every exam in the list.
-  const answer = await ask(call, action, ['subject', 'subjects'], {
-    quiet: true,
-  })
+  const answer = await askExamShare(action, ['subject', 'subjects'], { quiet: true })
   return answer.kind === 'subject' ? { page: answer.value } : { subjects: answer.value }
 }
+const shownSubject = (key: string) =>
+  examClient.getQueryData<SubjectAnswer>(subjectKey(key))
 
 /** The past papers the list shows, by the caller's keys. A wanted subject is
  * read once; only an open one is read again. */
 export function useSubjectPapers(
-  call: Call,
   enabled: boolean,
   wanted: ReadonlyMap<string, WantedPapers>
 ) {
@@ -113,15 +100,10 @@ export function useSubjectPapers(
         queryKey: subjectKey(key),
         queryFn: () => {
           // Again in the order it was opened with.
-          const page = examClient.getQueryData<SubjectAnswer>(subjectKey(key))?.page
+          const page = shownSubject(key)?.page
           return readSubject(
-            call,
             page
-              ? {
-                  kind: 'subject',
-                  code: page.subject.code,
-                  classId: page.classId,
-                }
+              ? { kind: 'subject', code: page.subject.code, classId: page.classId }
               : action
           )
         },
@@ -132,40 +114,39 @@ export function useSubjectPapers(
     examClient
   )
   const shown = new Map(entries.map(([key], index) => [key, answers[index]]))
-  return {
-    /** A row folded since keeps what it last showed. */
-    papers(key: string): SubjectPapersState | undefined {
-      const answer = shown.get(key)
-      return (
-        answer?.data ??
-        examClient.getQueryData<SubjectAnswer>(subjectKey(key)) ??
-        (answer?.isError ? { failed: true } : undefined)
-      )
-    },
-    reload: (key: string) =>
-      void examClient.refetchQueries({ queryKey: subjectKey(key) }),
-    /** Opens one of the subjects a course maps to in the course's place. */
-    async choose(key: string, code: string) {
-      await examClient.cancelQueries({ queryKey: subjectKey(key) })
-      await examClient
-        .fetchQuery({
-          queryKey: subjectKey(key),
-          queryFn: () => readSubject(call, { kind: 'subject', code, classId: null }),
-          staleTime: 0,
-        })
-        // The subjects to choose from stay.
-        .catch(() => undefined)
-    },
+  /** A row folded since keeps what it last showed. */
+  return (key: string): SubjectPapersState | undefined => {
+    const answer = shown.get(key)
+    return (
+      answer?.data ??
+      shownSubject(key) ??
+      (answer?.isError ? { failed: true } : undefined)
+    )
   }
+}
+export const reloadSubject = (key: string) =>
+  void examClient.refetchQueries({ queryKey: subjectKey(key) })
+/** Opens one of the subjects a course maps to in the course's place. */
+export const chooseSubject = async (key: string, code: string) => {
+  await examClient.cancelQueries({ queryKey: subjectKey(key) })
+  await examClient
+    .fetchQuery({
+      queryKey: subjectKey(key),
+      queryFn: () => readSubject({ kind: 'subject', code, classId: null }),
+      staleTime: 0,
+    })
+    // The subjects to choose from stay.
+    .catch(() => undefined)
 }
 
 /** The person's library, read when it shows. */
-export function useExamLibrary(call: Call, visible: boolean) {
+export function useExamLibrary() {
   const query = useQuery(
     {
       queryKey: LIBRARY,
-      queryFn: async () => (await ask(call, { kind: 'library' }, ['library'])).value,
-      enabled: visible,
+      queryFn: async () => (await askExamShare({ kind: 'library' }, ['library'])).value,
+      // Opening the list again tries again after a failure.
+      retryOnMount: true,
     },
     examClient
   )
@@ -176,13 +157,13 @@ export const refreshLibrary = () =>
 export const showLibrary = (value: ExamLibrary) => show(LIBRARY, value)
 
 /** The open requests, or the person's own, page by page. */
-export function useExamRequests(call: Call, mine: boolean) {
+export function useExamRequests(mine: boolean) {
   const queryKey = [...REQUESTS, mine]
   const query = useInfiniteQuery(
     {
       queryKey,
       queryFn: async ({ pageParam }) =>
-        (await ask(call, { kind: 'requests', mine, cursor: pageParam }, ['requests']))
+        (await askExamShare({ kind: 'requests', mine, cursor: pageParam }, ['requests']))
           .value,
       initialPageParam: null as ExamRequestCursor | null,
       getNextPageParam: (page) => page.cursor,
@@ -205,13 +186,13 @@ export function useExamRequests(call: Call, mine: boolean) {
 
 /** The subjects ScienceTokyoExam finds; undefined until it has answered for
  * this text. */
-export function useSubjectSearch(needle: string, connected: boolean, call: Call) {
+export function useSubjectSearch(needle: string, connected: boolean) {
   const [debounced] = useDebouncedValue(needle, 300)
   const query = useQuery(
     {
       queryKey: ['search', debounced],
       queryFn: async () =>
-        (await ask(call, { kind: 'search', query: debounced }, ['subjects'])).value,
+        (await askExamShare({ kind: 'search', query: debounced }, ['subjects'])).value,
       enabled: connected && Boolean(debounced),
       gcTime: 5 * 60_000,
     },
@@ -219,4 +200,39 @@ export function useSubjectSearch(needle: string, connected: boolean, call: Call)
   )
   if (!needle || !connected || needle !== debounced) return undefined
   return query.isError ? [] : query.data
+}
+
+/** The website's pages, which Core answers itself: the page links to them in
+ * every account state, so they do not go with the account. Not through
+ * `askExamShare`: a call it counts would hold back the first account read. */
+export function useExamSite(active: boolean) {
+  const query = useQuery(
+    {
+      queryKey: ['exam-share', 'site'],
+      queryFn: async () => {
+        const answer = await desktopBridge.examShare({ kind: 'site' })
+        return answer.kind === 'site' ? answer.value : null
+      },
+      enabled: active,
+    },
+    queryClient
+  )
+  return query.data ?? undefined
+}
+
+/** Whether Core would take these files, checked anew for each selection. */
+export function useUploadReadiness(files: ExamUploadFile[], enabled: boolean) {
+  const query = useQuery(
+    {
+      queryKey: ['exam-share', 'readiness', files],
+      queryFn: async () =>
+        (await askExamShare({ kind: 'uploadReadiness', files }, ['uploadReadiness']))
+          .value,
+      enabled,
+      staleTime: 0,
+      gcTime: 0,
+    },
+    queryClient
+  )
+  return query.data
 }

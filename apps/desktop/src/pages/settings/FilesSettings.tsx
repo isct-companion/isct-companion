@@ -11,9 +11,11 @@ import { queryClient } from '@app/api/query-client'
 import { Row, SettingsGroup, SettingsHeader } from './parts'
 import { CourseStorage } from './CourseStorage'
 
+const DOWNLOAD_LIMIT = COURSE_FILE_POLICY.autoDownloadLimitMb
+
 export function FilesSettings() {
-  const settings = useSettings()
-  const { edit } = useEditSettings()
+  const { autoDownloadLimitMb = DOWNLOAD_LIMIT.default } = useSettings()
+  const { set } = useEditSettings()
   return (
     <>
       <SettingsHeader title="settings.files.courseFiles" />
@@ -25,18 +27,11 @@ export function FilesSettings() {
           hint={t('settings.files.largerFilesWait')}
         >
           <NumberSetting
-            value={
-              settings.autoDownloadLimitMb ??
-              COURSE_FILE_POLICY.autoDownloadLimitMb.default
-            }
-            min={COURSE_FILE_POLICY.autoDownloadLimitMb.min}
-            max={COURSE_FILE_POLICY.autoDownloadLimitMb.max}
+            value={autoDownloadLimitMb}
+            min={DOWNLOAD_LIMIT.min}
+            max={DOWNLOAD_LIMIT.max}
             suffix=" MB"
-            onChange={(value) =>
-              edit((d) => {
-                d.autoDownloadLimitMb = value
-              })
-            }
+            onChange={(value) => set('autoDownloadLimitMb', value)}
           />
         </Row>
         <Row
@@ -59,6 +54,15 @@ function CleanWorkspaces() {
     ? errorText(clean.error)
     : clean.data !== undefined &&
       t('settings.files.removedCountWorkspaces', { count: clean.data })
+
+  const confirmClean = async () => {
+    const confirmed = await confirmAction(
+      t('settings.files.deleteEveryWorkspaceUnchangedFor'),
+      t('common.remove')
+    )
+    if (confirmed) clean.mutate()
+  }
+
   return (
     <Group gap="space5" wrap="nowrap">
       {result && (
@@ -69,15 +73,7 @@ function CleanWorkspaces() {
       <Button
         variant="light"
         disabled={clean.isPending}
-        onClick={async () => {
-          if (
-            await confirmAction(
-              t('settings.files.deleteEveryWorkspaceUnchangedFor'),
-              t('common.remove')
-            )
-          )
-            clean.mutate()
-        }}
+        onClick={() => void confirmClean()}
       >
         {t('settings.files.removeMonthOldWorkspaces')}
       </Button>
@@ -85,21 +81,17 @@ function CleanWorkspaces() {
   )
 }
 
-/** Whole-number setting, saved once the field is left or Enter is pressed;
- * out-of-range input is clamped then. */
-function NumberSetting({
-  value,
-  min,
-  max,
-  suffix,
-  onChange,
-}: {
+interface NumberSettingProps {
   value: number
   min: number
   max: number
   suffix: string
   onChange: (value: number) => void
-}) {
+}
+
+/** Whole-number setting, saved once the field is left or Enter is pressed;
+ * out-of-range input is clamped then. */
+function NumberSetting({ value, min, max, suffix, onChange }: NumberSettingProps) {
   const [draft, setDraft] = useState<string | number>(value)
   // A value changed elsewhere (another device, a reset) replaces the draft,
   // adjusted while rendering as React recommends for state derived from props.
@@ -108,11 +100,13 @@ function NumberSetting({
     setShown(value)
     setDraft(value)
   }
+
   const commit = () => {
     const next = Math.min(max, Math.max(min, Math.round(Number(draft)) || min))
     setDraft(next)
     if (next !== value) onChange(next)
   }
+
   return (
     <NumberInput
       w={96}

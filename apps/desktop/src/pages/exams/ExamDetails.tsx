@@ -4,10 +4,21 @@ import clsx from 'clsx'
 import { PlaceButton } from '@app/features/courses/PlaceButton'
 import { examKindLabel } from '@app/features/exams/ExamCards'
 import { ExamEditor } from '@app/features/exams/ExamEditor'
+import { useOpenPage } from '@app/features/navigation'
 import { TitleRow } from '@app/components/TitleRow'
 import { t } from '@app/i18n'
 import type { ExamView } from '@app/generated/persistence'
 import styles from './exams-page.module.scss'
+
+interface ExamDetailsProps {
+  exam?: ExamView
+  /** A paper is open in its place. */
+  hidden: boolean
+  /** Chosen from the list just now: only this pane moves. */
+  entering: boolean
+  onEntered: () => void
+  onRemoved: () => void
+}
 
 /** The chosen exam's schedule and course link, beside the list. It stays
  * mounted under an open paper, so an edit in progress survives reading one. */
@@ -17,17 +28,8 @@ export function ExamDetails({
   entering,
   onEntered,
   onRemoved,
-  openLecture,
-}: {
-  exam?: ExamView
-  /** A paper is open in its place. */
-  hidden: boolean
-  /** Chosen from the list just now: only this pane moves. */
-  entering: boolean
-  onEntered: () => void
-  onRemoved: () => void
-  openLecture: (courseId: string) => void
-}) {
+}: ExamDetailsProps) {
+  const { openLecture } = useOpenPage()
   const courseId = exam?.courseId
   return (
     <Stack

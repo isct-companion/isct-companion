@@ -2,10 +2,10 @@ import { CircleAlert, Info, TriangleAlert } from 'lucide-react'
 import { Alert, CloseButton, Stack, Text } from '@mantine/core'
 import type { AnnouncementSeverity, AnnouncementView } from '@app/generated/persistence'
 import { t } from '@app/i18n'
-import { workspaceActions } from '@app/stores/workspace'
+import { announcementActions } from '@app/stores/announcement-actions'
 import { ExternalLink } from '@app/components/ExternalLink'
 import { Disclosure } from '@app/components/ui'
-import { notify } from '@app/stores/notifications'
+import { attempt } from '@app/stores/notifications'
 
 /** Each severity's tint and leading icon. */
 const severities = {
@@ -14,13 +14,21 @@ const severities = {
   critical: { color: 'danger', Icon: CircleAlert },
 } as const satisfies Record<AnnouncementSeverity, object>
 
-export function AnnouncementIcon({ severity }: { severity: AnnouncementSeverity }) {
+interface AnnouncementIconProps {
+  severity: AnnouncementSeverity
+}
+
+export function AnnouncementIcon({ severity }: AnnouncementIconProps) {
   const { Icon } = severities[severity]
   return <Icon size={18} aria-hidden />
 }
 
+interface AnnouncementBodyProps {
+  item: AnnouncementView
+}
+
 /** The whole text and, below it, where to go. */
-export function AnnouncementBody({ item }: { item: AnnouncementView }) {
+export function AnnouncementBody({ item }: AnnouncementBodyProps) {
   return (
     <>
       <Text size="sm" style={{ whiteSpace: 'pre-wrap' }}>
@@ -33,20 +41,16 @@ export function AnnouncementBody({ item }: { item: AnnouncementView }) {
   )
 }
 
-const dismiss = (item: AnnouncementView) =>
-  void workspaceActions
-    .mutate({ kind: 'dismissAnnouncement', id: item.id })
-    .catch(notify.error)
+const dismiss = (item: AnnouncementView) => attempt(announcementActions.dismiss(item.id))
+
+interface AnnouncementCloseProps {
+  item: AnnouncementView
+  className?: string
+}
 
 /** Closes an announcement for good on this device; nothing for one that
  * may not be closed, which stays until it ends. */
-export function AnnouncementClose({
-  item,
-  className,
-}: {
-  item: AnnouncementView
-  className?: string
-}) {
+export function AnnouncementClose({ item, className }: AnnouncementCloseProps) {
   if (!item.closable) return null
   return (
     <CloseButton
@@ -57,7 +61,11 @@ export function AnnouncementClose({
   )
 }
 
-function AnnouncementBanner({ item }: { item: AnnouncementView }) {
+interface AnnouncementBannerProps {
+  item: AnnouncementView
+}
+
+function AnnouncementBanner({ item }: AnnouncementBannerProps) {
   return (
     <Alert
       role={item.severity === 'critical' ? 'alert' : 'status'}
@@ -73,8 +81,13 @@ function AnnouncementBanner({ item }: { item: AnnouncementView }) {
   )
 }
 
-export function AnnouncementBanners({ items }: { items?: readonly AnnouncementView[] }) {
-  const [first, ...others] = items ?? []
+interface AnnouncementBannersProps {
+  items?: readonly AnnouncementView[]
+}
+
+/** The first announcement in full, the others folded under it. */
+export function AnnouncementBanners({ items = [] }: AnnouncementBannersProps) {
+  const [first, ...others] = items
   if (!first) return null
   return (
     <Stack gap="space3">

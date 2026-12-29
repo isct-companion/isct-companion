@@ -1,13 +1,32 @@
 import { Printer } from 'lucide-react'
 import { Button } from '@mantine/core'
 import { t } from '@app/i18n'
-import { desktopBridge } from '@app/api/desktop-bridge'
-import { nativeOs, type CampusPrinterStatus } from '@app/api/desktop-bridge'
+import {
+  desktopBridge,
+  nativeOs,
+  type CampusPrinterStatus,
+} from '@app/api/desktop-bridge'
 import { accountText } from '@app/features/campus-print'
 import { InfoTip } from '@app/components/ui'
 import { useBriefFlag } from '@app/hooks/use-brief-flag'
-import { ToolCard } from './ToolCard'
+import { ToolCard, type ToolTone } from './ToolCard'
 import { useToolRun } from './use-tool-run'
+
+/** One line: what stops printing first, else that it can print and whose ID it
+ * bills. Ready to print is the one good state; an account problem asks for
+ * something from the person. */
+const printerState = (
+  status: CampusPrinterStatus | undefined
+): { line: string; tone?: ToolTone } => {
+  const offCampus = { line: t('tools.campusPrinter.connectScienceTokyo') }
+  if (!status) return offCampus
+  const account = accountText(status.account)
+  if (status.account.kind !== 'ready') return { line: account, tone: 'warn' }
+  if (status.reach !== 'reachable') return offCampus
+  if (!status.installed)
+    return { line: `${t('tools.campusPrinter.addToPrint')} · ${account}` }
+  return { line: `${t('tools.campusPrinter.readyToPrint')} · ${account}`, tone: 'ok' }
+}
 
 /**
  * The campus printer: Core verifies the Tokyo Tech account, tries the
@@ -27,61 +46,32 @@ export function CampusPrinter() {
     run,
     result,
     checkAgain,
-  } = useToolRun<CampusPrinterStatus>(async () => desktopBridge.campusPrinterStatus())
+  } = useToolRun<CampusPrinterStatus>(desktopBridge.campusPrinterStatus)
 
   const add = () =>
     run(async () => {
       const outcome = await desktopBridge.installCampusPrinter(
         t('tools.campusPrinter.adminPrompt')
       )
-      if (outcome?.kind === 'account') {
-        setStatus((current) =>
-          current ? { ...current, account: outcome.account } : current
-        )
-        return () => accountText(outcome.account)
+      switch (outcome.kind) {
+        case 'added':
+          setAdded(true)
+          void check()
+          return undefined
+        case 'account':
+          setStatus((current) => current && { ...current, account: outcome.account })
+          return () => accountText(outcome.account)
+        case 'cancelled':
+          return () => t('tools.campusPrinter.cancelled')
+        case 'failed':
+          return () => t('tools.campusPrinter.couldNotAdd')
       }
-      if (outcome?.kind === 'added') {
-        setAdded(true)
-        void check()
-        return undefined
-      }
-      if (!outcome) return undefined
-      const key =
-        outcome.kind === 'cancelled'
-          ? 'tools.campusPrinter.cancelled'
-          : 'tools.campusPrinter.couldNotAdd'
-      return () => t(key)
     })
 
   const ready = status?.account.kind === 'ready'
-  const reachable = status?.reach === 'reachable'
-  // One line: what stops printing first, else that it can print and whose
-  // ID it bills. A failed Add takes its place until the next check.
-  const line = checking
-    ? t('settings.academicCalendar.checking')
-    : result
-      ? result
-      : !status
-        ? t('tools.campusPrinter.connectScienceTokyo')
-        : !ready
-          ? accountText(status.account)
-          : !reachable
-            ? t('tools.campusPrinter.connectScienceTokyo')
-            : `${t(
-                status.installed
-                  ? 'tools.campusPrinter.readyToPrint'
-                  : 'tools.campusPrinter.addToPrint'
-              )} · ${accountText(status.account)}`
-  // Ready to print is the one good state; an account problem asks for
-  // something from the person. An Add outcome stays neutral.
-  const tone =
-    checking || result || !status
-      ? undefined
-      : ready && reachable && status.installed
-        ? 'ok'
-        : !ready
-          ? 'warn'
-          : undefined
+  const state = printerState(status)
+  // A failed Add takes the line's place until the next check, and stays neutral.
+  const shown = checking ? t('settings.academicCalendar.checking') : result
   return (
     <ToolCard
       icon={Printer}
@@ -95,8 +85,8 @@ export function CampusPrinter() {
           )}
         </InfoTip>
       }
-      status={line}
-      tone={tone}
+      status={shown ?? state.line}
+      tone={shown ? undefined : state.tone}
       note={t('tools.campusPrinter.printerHint')}
       actions={
         <>

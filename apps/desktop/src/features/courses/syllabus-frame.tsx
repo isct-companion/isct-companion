@@ -4,18 +4,17 @@ import { ExternalCue, ExternalLink } from '@app/components/ExternalLink'
 import { t } from '@app/i18n'
 import styles from './syllabus.module.scss'
 
+interface SyllabusFrameProps {
+  url?: string | null
+  /** Takes the height its column leaves. */
+  fill?: boolean
+}
+
 /**
  * The school's syllabus page of one offering, inside the app. Core builds
  * `url` (offering id and content language); it is shown as given.
  */
-export function SyllabusFrame({
-  url,
-  fill,
-}: {
-  url?: string | null
-  /** Takes the height its column leaves. */
-  fill?: boolean
-}) {
+export function SyllabusFrame({ url, fill }: SyllabusFrameProps) {
   if (!url)
     return (
       <EmptyState

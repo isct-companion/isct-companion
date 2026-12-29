@@ -2,143 +2,21 @@ import { Server, ServerOff } from 'lucide-react'
 import { useMutation } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { Button, EmptyState, Switch, Text } from '@mantine/core'
-import { useEditSettings, useSettings } from '@app/stores/settings'
-import { notify } from '@app/stores/notifications'
-import { errorCode, failureText } from '@app/api/native-error'
-import { t, type MessageKey } from '@app/i18n'
 import { desktopBridge } from '@app/api/desktop-bridge'
-import { queryClient } from '@app/api/query-client'
 import type {
   AgentClient,
   AgentClientStatus,
   AgentConnection,
 } from '@app/api/desktop-bridge'
-import { useToolStatus } from '@app/hooks/use-tool-status'
+import { errorCode, failureText } from '@app/api/native-error'
+import { queryClient } from '@app/api/query-client'
 import { Disclosure } from '@app/components/ui'
+import { useToolStatus } from '@app/hooks/use-tool-status'
+import { t, type MessageKey } from '@app/i18n'
+import { notify } from '@app/stores/notifications'
+import { useEditSettings, useSettings, type Settings } from '@app/stores/settings'
 import { Row, SettingsGroup, SettingsHeader } from './parts'
 import styles from './settings.module.scss'
-
-/** Local MCP server for AI agents (see docs/agent-access.md). */
-export function AgentSettings() {
-  const settings = useSettings()
-  const { edit } = useEditSettings()
-  const [connection, setConnection] = useState<AgentConnection>()
-  const enabled = settings.agentAccess?.enabled === true
-  // Re-read after the setting changes: the native side starts or stops the
-  // listener to match it before answering.
-  useEffect(() => {
-    let active = true
-    setConnection(undefined)
-    void desktopBridge
-      .agentConnection()
-      .then((value) => {
-        if (active) setConnection(value)
-      })
-      .catch((reason: unknown) => {
-        if (active)
-          setConnection({
-            state: 'failed',
-            failure: { code: errorCode(reason) ?? 'internal', detail: '' },
-          })
-      })
-    return () => {
-      active = false
-    }
-  }, [enabled])
-  const copy = (value: string) =>
-    void navigator.clipboard
-      .writeText(value)
-      .then(() => notify.info(t('settings.credentialImport.copied')))
-      .catch(() => notify.info(t('settings.otp.copyFailed')))
-  const access = settings.agentAccess
-  return (
-    <>
-      <SettingsHeader title="settings.agent.aiAgentAccess" />
-      <SettingsGroup>
-        <Row
-          id="mcp"
-          title="settings.agent.allowLocalAgents"
-          hint={t('settings.agent.agentsCanReadSchoolData')}
-        >
-          <Switch
-            checked={access?.enabled === true}
-            onChange={({ currentTarget: { checked: enabled } }) =>
-              edit((draft) => {
-                draft.agentAccess ??= { enabled: false }
-                draft.agentAccess.enabled = enabled
-              })
-            }
-          />
-        </Row>
-        {/* LMS writes ride on agent access: Core allows them only with both on. */}
-        {access?.enabled && (
-          <Row
-            id="lms-writes"
-            title="settings.agent.allowLmsWrites"
-            hint={t('settings.agent.lmsWritesHint')}
-          >
-            <Switch
-              checked={access.lmsWrites === true}
-              onChange={({ currentTarget: { checked: lmsWrites } }) =>
-                edit((draft) => {
-                  draft.agentAccess ??= { enabled: false }
-                  draft.agentAccess.lmsWrites = lmsWrites
-                })
-              }
-            />
-          </Row>
-        )}
-      </SettingsGroup>
-      {/* While access is off there is nothing to connect to; the switch says it all. */}
-      {access?.enabled && (
-        <SettingsGroup
-          title="settings.agent.connectAnAgent"
-          description={
-            connection?.state === 'listening'
-              ? t('settings.agent.keepTheAppOpen')
-              : undefined
-          }
-        >
-          {connection?.state === 'listening' ? (
-            <>
-              <AssistantList />
-              <Disclosure
-                className={styles.moreOptions}
-                label={t('settings.agent.otherAssistants')}
-                keepMounted
-              >
-                <Text size="sm" c="muted" mb="space4">
-                  {t('settings.agent.otherAssistantsHint')}
-                </Text>
-                <Row group titleText={connection.url}>
-                  <Button variant="light" onClick={() => copy(connection.url)}>
-                    {t('settings.agent.copyURL')}
-                  </Button>
-                </Row>
-                <Row title="settings.agent.accessToken">
-                  <Button variant="light" onClick={() => copy(connection.token)}>
-                    {t('settings.agent.copyToken')}
-                  </Button>
-                </Row>
-              </Disclosure>
-            </>
-          ) : (
-            <EmptyState
-              size="sm"
-              icon={connection?.state === 'failed' ? <ServerOff /> : <Server />}
-              role={connection?.state === 'failed' ? 'alert' : 'status'}
-              description={
-                connection?.state === 'failed'
-                  ? `${t('settings.agent.mcpServerIsUnavailable')} ${failureText(connection.failure)}`
-                  : t('common.loading')
-              }
-            />
-          )}
-        </SettingsGroup>
-      )}
-    </>
-  )
-}
 
 const ASSISTANTS: Record<AgentClient, { name: string; done: MessageKey }> = {
   'claude-code': { name: 'Claude Code', done: 'settings.agent.newSession' },
@@ -150,19 +28,145 @@ const ASSISTANTS: Record<AgentClient, { name: string; done: MessageKey }> = {
   cursor: { name: 'Cursor', done: 'settings.agent.restart' },
 }
 
+/** Local MCP server for AI agents (see docs/agent-access.md). */
+export function AgentSettings() {
+  const { agentAccess } = useSettings()
+  const { edit } = useEditSettings()
+  const enabled = agentAccess?.enabled === true
+
+  const setAccess = (change: Partial<NonNullable<Settings['agentAccess']>>) =>
+    edit((draft) => {
+      draft.agentAccess = { enabled: false, ...draft.agentAccess, ...change }
+    })
+
+  return (
+    <>
+      <SettingsHeader title="settings.agent.aiAgentAccess" />
+      <SettingsGroup>
+        <Row
+          id="mcp"
+          title="settings.agent.allowLocalAgents"
+          hint={t('settings.agent.agentsCanReadSchoolData')}
+        >
+          <Switch
+            checked={enabled}
+            onChange={(event) => setAccess({ enabled: event.currentTarget.checked })}
+          />
+        </Row>
+        {/* LMS writes ride on agent access: Core allows them only with both on. */}
+        {enabled && (
+          <Row
+            id="lms-writes"
+            title="settings.agent.allowLmsWrites"
+            hint={t('settings.agent.lmsWritesHint')}
+          >
+            <Switch
+              checked={agentAccess.lmsWrites === true}
+              onChange={(event) => setAccess({ lmsWrites: event.currentTarget.checked })}
+            />
+          </Row>
+        )}
+      </SettingsGroup>
+      {/* While access is off there is nothing to connect to; the switch says it all. */}
+      {enabled && <ConnectAgent />}
+    </>
+  )
+}
+
+/** The running server, read once access is on: the native side starts the
+ * listener before it answers. The answer holds the access token, so it stays
+ * out of the query cache. */
+function useAgentConnection() {
+  const [connection, setConnection] = useState<AgentConnection>()
+  useEffect(() => {
+    let active = true
+    setConnection(undefined)
+    void desktopBridge
+      .agentConnection()
+      .catch((reason: unknown): AgentConnection => ({
+        state: 'failed',
+        failure: { code: errorCode(reason) ?? 'internal', detail: '' },
+      }))
+      .then((value) => {
+        if (active) setConnection(value)
+      })
+    return () => {
+      active = false
+    }
+  }, [])
+  return connection
+}
+
+const copyText = (value: string) =>
+  void navigator.clipboard.writeText(value).then(
+    () => notify.info(t('settings.credentialImport.copied')),
+    () => notify.info(t('settings.otp.copyFailed'))
+  )
+
+function ConnectAgent() {
+  const connection = useAgentConnection()
+
+  if (connection?.state !== 'listening') {
+    const failure = connection?.state === 'failed' ? connection.failure : undefined
+    return (
+      <SettingsGroup title="settings.agent.connectAnAgent">
+        <EmptyState
+          size="sm"
+          icon={failure ? <ServerOff /> : <Server />}
+          role={failure ? 'alert' : 'status'}
+          description={
+            failure
+              ? `${t('settings.agent.mcpServerIsUnavailable')} ${failureText(failure)}`
+              : t('common.loading')
+          }
+        />
+      </SettingsGroup>
+    )
+  }
+
+  const { url, token } = connection
+  return (
+    <SettingsGroup
+      title="settings.agent.connectAnAgent"
+      description={t('settings.agent.keepTheAppOpen')}
+    >
+      <AssistantList />
+      <Disclosure
+        className={styles.moreOptions}
+        label={t('settings.agent.otherAssistants')}
+        keepMounted
+      >
+        <Text size="sm" c="muted" mb="space4">
+          {t('settings.agent.otherAssistantsHint')}
+        </Text>
+        <Row group titleText={url}>
+          <Button variant="light" onClick={() => copyText(url)}>
+            {t('settings.agent.copyURL')}
+          </Button>
+        </Row>
+        <Row title="settings.agent.accessToken">
+          <Button variant="light" onClick={() => copyText(token)}>
+            {t('settings.agent.copyToken')}
+          </Button>
+        </Row>
+      </Disclosure>
+    </SettingsGroup>
+  )
+}
+
 /** The assistants on this computer, each connected or removed in one click.
  * Read again when the window regains focus: Claude Desktop finishes its
  * install, and removes it, in its own window. */
 function AssistantList() {
-  const { status, checking, check } = useToolStatus<AgentClientStatus[]>(async () =>
+  const { status, checking, check } = useToolStatus<AgentClientStatus[]>(() =>
     desktopBridge.agentClients()
   )
   const { mutate: change, isPending: busy } = useMutation(
     {
-      mutationFn: async (change: { client: AgentClient; install: boolean }) => {
-        if (change.install) await desktopBridge.installAgentClient(change.client)
-        else await desktopBridge.removeAgentClient(change.client)
-      },
+      mutationFn: ({ client, install }: { client: AgentClient; install: boolean }) =>
+        install
+          ? desktopBridge.installAgentClient(client)
+          : desktopBridge.removeAgentClient(client),
       onSuccess: (_, { client, install }) => {
         const { name, done } = ASSISTANTS[client]
         notify.info(t(install ? done : 'settings.agent.removed', { name }))
@@ -172,6 +176,7 @@ function AssistantList() {
     },
     queryClient
   )
+
   if (!status?.length)
     return (
       <EmptyState
@@ -182,6 +187,7 @@ function AssistantList() {
       />
     )
   return status.map(({ client, installed, removable }) => {
+    // Only the assistant's own window removes it.
     const fixed = installed && !removable
     return (
       <Row
@@ -189,9 +195,8 @@ function AssistantList() {
         group
         titleText={ASSISTANTS[client].name}
         hint={
-          fixed
-            ? t('settings.agent.removeInClaude')
-            : installed && t('settings.agent.installed')
+          installed &&
+          t(fixed ? 'settings.agent.removeInClaude' : 'settings.agent.installed')
         }
       >
         {!fixed && (

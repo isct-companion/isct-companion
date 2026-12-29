@@ -1,57 +1,76 @@
 import { useState } from 'react'
 import { Inbox, Upload } from 'lucide-react'
 import {
+  Badge,
   Button,
   EmptyState,
-  SegmentedControl,
-  Badge,
   Group,
+  SegmentedControl,
   Stack,
   Text,
   Title,
 } from '@mantine/core'
 import { ScrollColumn } from '@app/components/ScrollColumn'
 import { TitleRow } from '@app/components/TitleRow'
-import { ErrorBanner, Skeleton } from '@app/components/ui'
 import { confirmAction } from '@app/components/confirm'
+import { ErrorBanner, Skeleton } from '@app/components/ui'
+import type { ExamRequest, ExamRequestPage } from '@app/generated/persistence'
 import { lookup, t } from '@app/i18n'
-import type { ExamRequest } from '@app/generated/persistence'
-import {
-  Row,
-  Rows,
-  Workspace,
-  occasionName,
-  roleName,
-  subjectLabel,
-  teacherLine,
-  type OpenUpload,
-  type ViewProps,
-} from './ExamList'
+import { pastExamActions } from '@app/stores/exam-actions'
+import { Row, Rows, Workspace } from './ExamList'
+import { ExamReader } from './ExamReader'
+import { occasionName, roleName, teacherLine } from './exam-labels'
 import { useExamRequests } from './exam-queries'
+import { useExamsPage } from './exams-page-context'
 import styles from './exams-page.module.scss'
 
 const requestFacts = (item: ExamRequest) =>
   [item.academicYear, occasionName(item.occasion), roleName(item.wantedRole)]
     .filter(Boolean)
     .join(' · ')
+const statusName = ({ status }: ExamRequest) =>
+  lookup(`examShare.requestStatus.${status}`) ?? status
+/** Any other status is muted. */
+const STATUS_COLORS: Partial<Record<string, 'ok' | 'accent'>> = {
+  fulfilled: 'ok',
+  open: 'accent',
+}
+const statusColor = ({ status }: ExamRequest) => STATUS_COLORS[status] ?? 'muted'
 
-export function RequestList({
-  call,
-  open,
-  opening,
-  reading,
-  pane,
-  closeReader,
-  openUpload,
-}: ViewProps & { closeReader: () => void; openUpload: OpenUpload }) {
+export function RequestList() {
+  const { reader } = useExamsPage()
   const [mine, setMine] = useState(false)
+  const requests = useExamRequests(mine)
   const [selected, setSelected] = useState<string>()
-  const { items, failed, reload, more, loadingMore, show } = useExamRequests(call, mine)
-  const chosen = items?.find((item) => item.id === selected)
+  const chosen = requests.items?.find((item) => item.id === selected)
+
+  const select = (id: string) => {
+    setSelected(id)
+    reader.close()
+  }
+
+  let detail = (
+    <>
+      <TitleRow />
+      <EmptyState icon={<Inbox />} description={t('examShare.pickRequest')} />
+    </>
+  )
+  if (reader.shown) detail = <ExamReader />
+  else if (chosen)
+    detail = (
+      <ScrollColumn head={<TitleRow />}>
+        <RequestDetail
+          item={chosen}
+          mine={mine}
+          show={requests.show}
+          deselect={() => setSelected(undefined)}
+        />
+      </ScrollColumn>
+    )
 
   return (
     <Workspace
-      label={t('examShare.requests')}
+      place="requests"
       top={
         <SegmentedControl
           value={mine ? 'mine' : 'open'}
@@ -63,118 +82,93 @@ export function RequestList({
         />
       }
       list={
-        failed ? (
-          <ErrorBanner onRetry={reload}>{t('examShare.loadFailed')}</ErrorBanner>
-        ) : !items ? (
-          <Skeleton count={5} />
-        ) : items.length ? (
-          <>
-            <Rows>
-              {items.map((item) => (
-                <Row
-                  key={item.id}
-                  title={subjectLabel(item.subject)}
-                  tag={
-                    item.status !== 'open' && (
-                      <Badge color={item.status === 'fulfilled' ? 'ok' : 'muted'}>
-                        {lookup(`examShare.requestStatus.${item.status}`) ?? item.status}
-                      </Badge>
-                    )
-                  }
-                  meta={
-                    [requestFacts(item), item.description].filter(Boolean).join(' · ') ||
-                    item.subject.code
-                  }
-                  current={selected === item.id}
-                  onClick={() => {
-                    setSelected(item.id)
-                    closeReader()
-                  }}
-                />
-              ))}
-            </Rows>
-            {more && (
-              <Group justify="center" py="space4">
-                <Button variant="subtle" loading={loadingMore} onClick={more}>
-                  {t('examShare.more')}
-                </Button>
-              </Group>
-            )}
-          </>
-        ) : (
-          <EmptyState
-            size="sm"
-            description={t(mine ? 'examShare.noMyRequests' : 'examShare.noOpenRequests')}
-          />
-        )
+        <RequestRows
+          requests={requests}
+          none={t(mine ? 'examShare.noMyRequests' : 'examShare.noOpenRequests')}
+          selected={selected}
+          select={select}
+        />
       }
-      detail={
-        pane ||
-        (chosen ? (
-          <ScrollColumn head={<TitleRow />}>
-            <RequestDetail
-              item={chosen}
-              opening={opening === chosen.answerExamId}
-              reading={!!chosen.answerExamId && reading === chosen.answerExamId}
-              view={() => chosen.answerExamId && open(chosen.answerExamId)}
-              answer={() => openUpload({ kind: 'request', request: chosen })}
-              setOpen={async (next) => {
-                const answer = await call({
-                  kind: 'setRequestOpen',
-                  id: chosen.id,
-                  open: next,
-                  mine,
-                })
-                if (answer?.kind === 'requests') await show(answer.value)
-              }}
-              remove={async () => {
-                if (
-                  !(await confirmAction(t('examShare.deleteRequest'), t('common.delete')))
-                )
-                  return
-                const answer = await call({
-                  kind: 'deleteRequest',
-                  id: chosen.id,
-                  mine,
-                })
-                if (answer?.kind === 'requests') {
-                  setSelected(undefined)
-                  await show(answer.value)
-                }
-              }}
-            />
-          </ScrollColumn>
-        ) : (
-          <>
-            <TitleRow />
-            <EmptyState icon={<Inbox />} description={t('examShare.pickRequest')} />
-          </>
-        ))
-      }
+      detail={detail}
     />
   )
 }
 
+interface RequestRowsProps {
+  requests: ReturnType<typeof useExamRequests>
+  /** Said when there are none. */
+  none: string
+  selected?: string
+  select: (id: string) => void
+}
+
+function RequestRows({ requests, none, selected, select }: RequestRowsProps) {
+  const { items, failed, reload, more, loadingMore } = requests
+  if (failed)
+    return <ErrorBanner onRetry={reload}>{t('examShare.loadFailed')}</ErrorBanner>
+  if (!items) return <Skeleton count={5} />
+  if (!items.length) return <EmptyState size="sm" description={none} />
+  return (
+    <>
+      <Rows>
+        {items.map((item) => (
+          <Row
+            key={item.id}
+            title={item.subject.name}
+            tag={
+              item.status !== 'open' && (
+                <Badge color={statusColor(item)}>{statusName(item)}</Badge>
+              )
+            }
+            meta={
+              [requestFacts(item), item.description].filter(Boolean).join(' · ') ||
+              item.subject.code
+            }
+            current={selected === item.id}
+            onClick={() => select(item.id)}
+          />
+        ))}
+      </Rows>
+      {more && (
+        <Group justify="center" py="space4">
+          <Button variant="subtle" loading={loadingMore} onClick={more}>
+            {t('examShare.more')}
+          </Button>
+        </Group>
+      )}
+    </>
+  )
+}
+
+interface RequestDetailProps {
+  item: ExamRequest
+  /** Whether the person's own requests are listed. */
+  mine: boolean
+  /** Shows the list as a change answered it. */
+  show: (page: ExamRequestPage) => Promise<void>
+  deselect: () => void
+}
+
 /** One request in full: what is wanted and from whom, what it is for, and
  * what to do next: share a file, see the shared one, or manage one's own. */
-function RequestDetail({
-  item,
-  opening,
-  reading,
-  view,
-  answer,
-  setOpen,
-  remove,
-}: {
-  item: ExamRequest
-  opening: boolean
-  reading: boolean
-  view: () => void
-  answer: () => void
-  setOpen: (open: boolean) => Promise<void>
-  remove: () => Promise<void>
-}) {
+function RequestDetail({ item, mine, show, deselect }: RequestDetailProps) {
+  const { reader, openUpload } = useExamsPage()
   const facts = requestFacts(item)
+  const isOpen = item.status === 'open'
+  const answerId = item.answerExamId
+
+  const toggleOpen = async () => {
+    const page = await pastExamActions.setRequestOpen(item.id, !isOpen, mine)
+    if (page) await show(page)
+  }
+  const remove = async () => {
+    if (!(await confirmAction(t('examShare.deleteRequest'), t('common.delete')))) return
+    const page = await pastExamActions.deleteRequest(item.id, mine)
+    if (!page) return
+    deselect()
+    await show(page)
+  }
+
   return (
     <Stack component="article" gap="space5" maw={640} px="space11" pb="space10">
       <Stack component="header" gap="space2" align="flex-start">
@@ -182,19 +176,9 @@ function RequestDetail({
           {item.subject.code}
         </Text>
         <Title order={2} size="h1">
-          {subjectLabel(item.subject)}
+          {item.subject.name}
         </Title>
-        <Badge
-          color={
-            item.status === 'fulfilled'
-              ? 'ok'
-              : item.status === 'open'
-                ? 'accent'
-                : 'muted'
-          }
-        >
-          {lookup(`examShare.requestStatus.${item.status}`) ?? item.status}
-        </Badge>
+        <Badge color={statusColor(item)}>{statusName(item)}</Badge>
       </Stack>
       {facts && <Text c="muted">{facts}</Text>}
       {item.teachers.length > 0 && (
@@ -204,24 +188,27 @@ function RequestDetail({
       )}
       {item.description && <Text className={styles.requestText}>{item.description}</Text>}
       <Group gap="space4" mt="space4">
-        {item.answerExamId && (
-          <Button onClick={view} loading={opening} disabled={reading}>
+        {answerId && (
+          <Button
+            onClick={() => void reader.open(answerId)}
+            loading={reader.opening === answerId}
+            disabled={reader.reading === answerId}
+          >
             {t('examShare.viewAnswer')}
           </Button>
         )}
-        {!item.mine && item.status === 'open' && (
-          <Button onClick={answer} leftSection={<Upload size={14} aria-hidden />}>
+        {!item.mine && isOpen && (
+          <Button
+            onClick={() => openUpload({ kind: 'request', request: item })}
+            leftSection={<Upload size={14} aria-hidden />}
+          >
             {t('examShare.upload.answerRequest')}
           </Button>
         )}
         {item.mine && (
           <>
-            <Button variant="light" onClick={() => void setOpen(item.status !== 'open')}>
-              {t(
-                item.status === 'open'
-                  ? 'examShare.closeRequest'
-                  : 'examShare.reopenRequest'
-              )}
+            <Button variant="light" onClick={() => void toggleOpen()}>
+              {t(isOpen ? 'examShare.closeRequest' : 'examShare.reopenRequest')}
             </Button>
             <Button variant="subtle" color="danger" onClick={() => void remove()}>
               {t('common.delete')}

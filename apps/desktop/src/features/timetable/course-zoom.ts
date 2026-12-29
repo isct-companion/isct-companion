@@ -10,7 +10,7 @@
 const NAME = 'course-zoom'
 let source: HTMLElement | null = null
 
-export function zoomFrom(element: HTMLElement) {
+export const zoomFrom = (element: HTMLElement) => {
   clearZoom()
   if (!('startViewTransition' in document)) return
   source = element
@@ -21,7 +21,7 @@ export function zoomFrom(element: HTMLElement) {
 /** Whether the page change under way is a course zoom, in either direction. */
 export const zoomArmed = () => source !== null
 
-export function clearZoom() {
+export const clearZoom = () => {
   if (source) source.style.viewTransitionName = ''
   source = null
   delete document.documentElement.dataset.courseZoom

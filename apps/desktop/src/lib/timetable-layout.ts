@@ -23,7 +23,7 @@ export const classSlots = (periods: readonly TeachingPeriod[]): ClassSlot[] =>
     end: period.endTime,
   }))
 
-export function clockMinutes(value: string): number {
+export const clockMinutes = (value: string): number => {
   const match = /^(\d{1,2}):(\d{2})$/.exec(value)
   if (!match) throw new Error(`Invalid clock time: ${value}`)
   return Number(match[1]) * 60 + Number(match[2])
@@ -32,7 +32,7 @@ export function clockMinutes(value: string): number {
 /** Core's timetable axis (`timetable_axis`): every period one row, lunch
  * half a row, short breaks folded into the rules. Shells only interpolate
  * between its stops, so desktop and mobile place times identically. */
-export function axisOffset(axis: TimetableAxis, minutes: number): number {
+export const axisOffset = (axis: TimetableAxis, minutes: number): number => {
   const { stops } = axis
   if (!stops.length) return 0
   if (minutes <= stops[0].minutes) return stops[0].offset
@@ -48,7 +48,7 @@ const percentOf = (axis: TimetableAxis, rows: number) =>
   axis.length > 0 ? (rows / axis.length) * 100 : 0
 
 /** A span of the day as top and height percentages of the grid. */
-export function axisPosition(axis: TimetableAxis, start: string, end: string) {
+export const axisPosition = (axis: TimetableAxis, start: string, end: string) => {
   const top = axisOffset(axis, clockMinutes(start))
   const bottom = axisOffset(axis, clockMinutes(end))
   return {
@@ -75,10 +75,10 @@ const EVENING = 11
 
 /** The axis without its evening row when nothing in the week ends that
  * late, given when the week's blocks end. The rest of the day is whole. */
-export function withoutIdleEvening(
+export const withoutIdleEvening = (
   axis: TimetableAxis,
   ends: readonly string[]
-): TimetableAxis {
+): TimetableAxis => {
   const evening = axis.rows.findIndex(({ periods }) => periods && periods[0] >= EVENING)
   if (evening < 1) return axis
   const last = axis.rows[evening - 1]
@@ -92,7 +92,7 @@ export function withoutIdleEvening(
 }
 
 /** The now line's place, while now falls inside the drawn day. */
-export function nowPercent(axis: TimetableAxis, minutes: number): number | undefined {
+export const nowPercent = (axis: TimetableAxis, minutes: number): number | undefined => {
   const first = axis.stops[0]
   const last = axis.stops[axis.stops.length - 1]
   if (!first || !last || minutes < first.minutes || minutes > last.minutes)

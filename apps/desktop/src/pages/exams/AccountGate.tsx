@@ -1,27 +1,23 @@
 import { BookOpen, FileText } from 'lucide-react'
 import { Button, EmptyState } from '@mantine/core'
 import { ExternalLink } from '@app/components/ExternalLink'
-import { desktopBridge } from '@app/api/desktop-bridge'
-import { notify } from '@app/stores/notifications'
+import type { ExamAccountStatus } from '@app/generated/persistence'
 import { t } from '@app/i18n'
-import type { ExamAccount, ExamSitePages } from '@app/generated/persistence'
+import { pastExamActions, type ExamAccountAction } from '@app/stores/exam-actions'
+import { attempt } from '@app/stores/notifications'
+import { useExamsPage } from './exams-page-context'
 
-export type GateAction = 'connect' | 'acceptTerms' | 'decline'
+interface AccountGateProps {
+  status: ExamAccountStatus
+  /** The action running; while it runs no other starts. */
+  pending?: ExamAccountAction
+  run: (action: ExamAccountAction) => void
+}
 
-/** Everything before a usable session: sign in, the terms, or why not.
- * `pending` is the action running; while it runs no other starts. */
-export function AccountGate({
-  account,
-  site,
-  pending,
-  run,
-}: {
-  account: ExamAccount
-  site?: ExamSitePages
-  pending?: GateAction
-  run: (action: GateAction) => void
-}) {
-  if (account.status === 'unsupported')
+/** Everything before a usable session: sign in, the terms, or why not. */
+export function AccountGate({ status, pending, run }: AccountGateProps) {
+  const { site } = useExamsPage()
+  if (status === 'unsupported')
     return (
       <EmptyState
         size="sm"
@@ -29,7 +25,7 @@ export function AccountGate({
         description={t('error.exam-share-unsupported')}
       />
     )
-  if (account.status === 'needsConsent')
+  if (status === 'needsConsent')
     return (
       <EmptyState size="sm" icon={<FileText />} description={t('examShare.consentHint')}>
         {site && (
@@ -72,11 +68,7 @@ export function AccountGate({
         <Button
           variant="subtle"
           color="muted"
-          onClick={() =>
-            void desktopBridge
-              ?.examShare?.({ kind: 'cancelConnect' })
-              .catch((failure) => notify.error(failure))
-          }
+          onClick={() => attempt(pastExamActions.cancelConnect())}
         >
           {t('common.cancel')}
         </Button>

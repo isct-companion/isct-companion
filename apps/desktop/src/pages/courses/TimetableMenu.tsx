@@ -10,22 +10,19 @@ import { scheduleQuery } from '@app/api/core-query'
 import { saveExportFile } from '@app/platform/save-export'
 import { nowIso } from '@app/lib/clock'
 
-/** What is done to a quarter now and then: a weekly event, an export. */
-export function TimetableMenu({
-  term,
-  available,
-  addEvent,
-}: {
+interface TimetableMenuProps {
   term: TermId
   /** The quarter has dates, so its classes can be exported. */
   available: boolean
-  addEvent?: () => void
-}) {
+  addEvent: () => void
+}
+
+/** What is done to a quarter now and then: a weekly event, an export. */
+export function TimetableMenu({ term, available, addEvent }: TimetableMenuProps) {
   const [exporting, setExporting] = useState(false)
-  const title = t('common.exportICS')
   const canExport = available && !exporting
 
-  async function exportQuarter(scope: CalendarExportScope) {
+  const exportQuarter = async (scope: CalendarExportScope) => {
     if (!canExport) return
     setExporting(true)
     const suffix = scope === 'courses-and-events' ? '-with-events' : ''
@@ -54,9 +51,9 @@ export function TimetableMenu({
         </IconButton>
       </Menu.Target>
       <Menu.Dropdown>
-        {addEvent && <Menu.Item onClick={addEvent}>{t('courses.weeklyEvent')}</Menu.Item>}
+        <Menu.Item onClick={addEvent}>{t('courses.weeklyEvent')}</Menu.Item>
         <Menu.Label>
-          {title} · {term.replace('-', ' ')}
+          {t('common.exportICS')} · {term.replace('-', ' ')}
         </Menu.Label>
         <Menu.Item disabled={!canExport} onClick={() => void exportQuarter('courses')}>
           {t('common.coursesOnly')}

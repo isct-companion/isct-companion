@@ -8,11 +8,11 @@ import { MINUTE, minuteNow, wallNow } from '@app/lib/clock'
 const listeners = new Set<() => void>()
 let timer: ReturnType<typeof setTimeout> | undefined
 
-function notify() {
+const notify = () => {
   for (const listener of listeners) listener()
 }
 
-function arm() {
+const arm = () => {
   clearTimeout(timer)
   timer = listeners.size
     ? setTimeout(
@@ -26,7 +26,7 @@ function arm() {
 }
 
 /** Wakes `listener` on each minute boundary until unsubscribed. */
-export function subscribeClock(listener: () => void) {
+export const subscribeClock = (listener: () => void) => {
   listeners.add(listener)
   arm()
   return () => {
@@ -39,7 +39,7 @@ const unsubscribed = () => () => {}
 
 /** Re-renders every subscriber now. The lifecycle hook calls it when the
  * window comes back, since a hidden window's timers may not have fired. */
-export function resyncClock() {
+export const resyncClock = () => {
   notify()
   arm()
 }

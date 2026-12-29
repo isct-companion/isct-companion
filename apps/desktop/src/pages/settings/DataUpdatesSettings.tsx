@@ -1,13 +1,13 @@
 import { Button, Switch } from '@mantine/core'
 import { useEditSettings, useSettings } from '@app/stores/settings'
-import { workspaceActions } from '@app/stores/workspace'
-import { notify } from '@app/stores/notifications'
+import { settingsActions } from '@app/stores/settings-actions'
+import { attempt } from '@app/stores/notifications'
 import { refresh } from '@app/api/sync-intents'
 import { useSync } from '@app/stores/sync'
 import { datasetStatusText, dataStatusText } from '@app/features/sync/sync-text'
 import { t, type MessageKey } from '@app/i18n'
 import type { Subscription } from '@app/lib/model'
-import { REFERENCE_KINDS } from '@app/generated/persistence'
+import { REFERENCE_KINDS, type ReferenceStatus } from '@app/generated/persistence'
 import { ExternalCue, ExternalLink } from '@app/components/ExternalLink'
 import { Row, SettingsGroup, SettingsHeader } from './parts'
 import { useSubscriptionViews } from './subscription-status'
@@ -29,23 +29,58 @@ const DATASETS: Record<
   },
 }
 
+const YEAR_NAMES = {
+  academic: 'timetable.academicYear',
+  admission: 'settings.dataUpdates.yearEntry',
+} as const
+
+/** Which year a dataset follows and how it stands. */
+const datasetHint = (
+  kind: Subscription['kind'],
+  { year, status }: ReferenceStatus,
+  locale: string
+) => {
+  const { title, follows } = DATASETS[kind]
+  const followed = year != null && status.state.kind !== 'off'
+  return [
+    followed && t(YEAR_NAMES[follows], { year }),
+    datasetStatusText(status, t(title), locale),
+  ]
+    .filter(Boolean)
+    .join(' · ')
+}
+
 /** Official reference data from the public Isct-Data collection. */
 export function DataUpdatesSettings() {
-  const settings = useSettings()
+  const { locale, subscriptionRefresh } = useSettings()
   const { edit } = useEditSettings()
   const sync = useSync()
-  const subscriptions = useSubscriptionViews()
-  const locale = settings.locale
+  const subscriptions = useSubscriptionViews().value
+
   // Core decides each row's one status: the official data as a whole and
   // each dataset (`DataStatus`).
   const references = sync.sources.find((source) => source.source === 'references')
-  const busy = references?.status.state.kind === 'checking'
+  const state = references?.status.state
+  const busy = state?.kind === 'checking'
   // A computer has no mobile data plan: the switch only matters on a metered
   // link (a phone's hotspot), so it shows only while Core holds the check
   // for one. The native side reports the link to Core.
-  const state = references?.status.state
   const metered = state?.kind === 'waiting' && state.held.kind === 'cellular'
+  const rows = REFERENCE_KINDS.map((kind) => {
+    const reference = sync.references.find((row) => row.kind === kind)
+    return {
+      kind,
+      subscription: subscriptions?.[kind],
+      hint: reference && datasetHint(kind, reference, locale),
+    }
+  })
+
   const checkNow = () => refresh({ kind: 'references' })
+  const setCellular = (allow: boolean) =>
+    edit((draft) => {
+      draft.subscriptionRefresh.allowCellular = allow
+    })
+
   return (
     <>
       <SettingsHeader
@@ -76,51 +111,26 @@ export function DataUpdatesSettings() {
           </ExternalLink>
         }
       >
-        {REFERENCE_KINDS.map((kind) => {
-          const definition = DATASETS[kind]
-          const view = subscriptions.value?.[kind]
-          const row = sync.references.find((row) => row.kind === kind)
-          const year = row?.year
-          const yearText =
-            year == null || row?.status.state.kind === 'off'
-              ? ''
-              : definition.follows === 'admission'
-                ? t('settings.dataUpdates.yearEntry', { year })
-                : t('timetable.academicYear', { year })
-          const hint =
-            row &&
-            [yearText, datasetStatusText(row.status, t(definition.title), locale)]
-              .filter(Boolean)
-              .join(' · ')
-          return (
-            <Row key={kind} id={kind} title={definition.title} hint={hint}>
-              <Switch
-                disabled={!view}
-                checked={view?.enabled ?? true}
-                onChange={({ currentTarget: { checked: enabled } }) =>
-                  void workspaceActions
-                    .mutate({
-                      kind: 'setSubscription',
-                      subscriptionKind: kind,
-                      enabled,
-                    })
-                    .catch(notify.error)
-                }
-              />
-            </Row>
-          )
-        })}
+        {rows.map(({ kind, subscription, hint }) => (
+          <Row key={kind} id={kind} title={DATASETS[kind].title} hint={hint}>
+            <Switch
+              disabled={!subscription}
+              checked={subscription?.enabled ?? true}
+              onChange={(event) =>
+                attempt(
+                  settingsActions.followOfficialData(kind, event.currentTarget.checked)
+                )
+              }
+            />
+          </Row>
+        ))}
       </SettingsGroup>
       {metered && (
         <SettingsGroup>
           <Row id="cellular" title="settings.main.updateOnCellularData">
             <Switch
-              checked={settings.subscriptionRefresh.allowCellular}
-              onChange={({ currentTarget: { checked: enabled } }) =>
-                edit((draft) => {
-                  draft.subscriptionRefresh.allowCellular = enabled
-                })
-              }
+              checked={subscriptionRefresh.allowCellular}
+              onChange={(event) => setCellular(event.currentTarget.checked)}
             />
           </Row>
         </SettingsGroup>

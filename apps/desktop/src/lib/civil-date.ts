@@ -2,7 +2,7 @@ import { intlLocale } from '@app/i18n/locale'
 export const JST = 'Asia/Tokyo'
 
 /** Parse machine timestamps with an explicit offset, never locale date text. */
-export function parseIsoTimestamp(value: unknown): Date | undefined {
+export const parseIsoTimestamp = (value: unknown): Date | undefined => {
   if (
     typeof value !== 'string' ||
     !/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(
@@ -23,19 +23,18 @@ export function isCivilDate(value: unknown): value is string {
 }
 
 /** Shift a validated ISO-shaped civil date without involving the host zone. */
-export function addCivilDays(date: string, days: number): string {
+export const addCivilDays = (date: string, days: number): string => {
   const value = new Date(`${date}T12:00:00Z`)
   value.setUTCDate(value.getUTCDate() + days)
   return value.toISOString().slice(0, 10)
 }
 
 /** Monday = 1 … Sunday = 7, for timetable display and navigation. */
-export function civilWeekday(date: string): number {
-  return new Date(`${date}T12:00:00Z`).getUTCDay() || 7
-}
+export const civilWeekday = (date: string): number =>
+  new Date(`${date}T12:00:00Z`).getUTCDay() || 7
 
 /** Machine dates must not depend on a locale's display order or separators. */
-export function tokyoDate(date: Date): string {
+export const tokyoDate = (date: Date): string => {
   const parts = new Intl.DateTimeFormat('en-CA', {
     timeZone: JST,
     calendar: 'gregory',
@@ -50,16 +49,14 @@ export function tokyoDate(date: Date): string {
 }
 
 /** `2026/11/29` from a civil date: how a stored date is shown (`formatJst`). */
-export function shownDate(civil: string): string {
-  return civil.replaceAll('-', '/')
-}
+export const shownDate = (civil: string): string => civil.replaceAll('-', '/')
 
 /** The short form a date's own place gives the year for: `7/29`. */
 export const monthDay = (civil: string) =>
   `${Number(civil.slice(5, 7))}/${Number(civil.slice(8, 10))}`
 
 /** Minutes since midnight in Japan time. */
-export function jstMinutes(date: Date): number {
+export const jstMinutes = (date: Date): number => {
   const parts = new Intl.DateTimeFormat('en-GB', {
     timeZone: JST,
     numberingSystem: 'latn',
@@ -73,7 +70,7 @@ export function jstMinutes(date: Date): number {
 }
 
 /** `HH:MM` in Japan time, as Core writes class start and end times. */
-export function jstClock(date: Date): string {
+export const jstClock = (date: Date): string => {
   const minutes = jstMinutes(date)
   return `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`
 }
@@ -85,7 +82,7 @@ type DateDisplay = {
 }
 
 /** Display a complete date and time in the academic zone. */
-export function formatTimestamp(value: unknown, locale: string): string | undefined {
+export const formatTimestamp = (value: unknown, locale: string): string | undefined => {
   const date = value instanceof Date ? value : parseIsoTimestamp(value)
   if (!date) return undefined
   return formatJst(date, locale, { date: true, time: true }) || undefined
@@ -102,9 +99,7 @@ export function formatJst(
   const date =
     value instanceof Date
       ? value
-      : isCivilDate(value)
-        ? parseIsoTimestamp(`${value}T00:00:00+09:00`)
-        : parseIsoTimestamp(value)
+      : parseIsoTimestamp(isCivilDate(value) ? `${value}T00:00:00+09:00` : value)
   if (!date || !Number.isFinite(date.getTime())) return ''
   const day = showDate ? shownDate(tokyoDate(date)) : undefined
   const name = weekday
@@ -119,10 +114,8 @@ export function formatJst(
 }
 
 /** Complete Tokyo date for an ISO timestamp or civil date. */
-export function formatDay(
+export const formatDay = (
   value: string,
   locale: string,
   options: Omit<DateDisplay, 'date'> = {}
-): string {
-  return formatJst(value, locale, { date: true, ...options })
-}
+): string => formatJst(value, locale, { date: true, ...options })

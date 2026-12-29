@@ -16,26 +16,23 @@ export type ReadingState = {
 }
 const reading = new Map<string, ReadingState>()
 
-export function loadReading(key: string): ReadingState | undefined {
-  return (
-    reading.get(key) ??
-    (() => {
-      try {
-        const value = JSON.parse(sessionStorage.getItem(`lms-reading:${key}`) || 'null')
-        return value && value.version === 3 && Array.isArray(value.expanded)
-          ? (value as ReadingState)
-          : undefined
-      } catch {
-        return undefined
-      }
-    })()
-  )
+const readSaved = (key: string): ReadingState | undefined => {
+  try {
+    const saved = sessionStorage.getItem(`lms-reading:${key}`)
+    const value = JSON.parse(saved || 'null') as ReadingState | null
+    return value?.version === 3 && Array.isArray(value.expanded) ? value : undefined
+  } catch {
+    return undefined
+  }
 }
 
-export function persistReading(key: string, deviceId: string, state: ReadingState) {
+/** Where a course was left, in this session. */
+export const loadReading = (key: string) => reading.get(key) ?? readSaved(key)
+
+export const persistReading = (key: string, deviceId: string, state: ReadingState) => {
   reading.delete(key)
   reading.set(key, state)
-  if (reading.size > 8) reading.delete(reading.keys().next().value!)
+  for (const oldest of [...reading.keys()].slice(0, -8)) reading.delete(oldest)
   try {
     sessionStorage.setItem(`lms-reading:${key}`, JSON.stringify(state))
   } catch {

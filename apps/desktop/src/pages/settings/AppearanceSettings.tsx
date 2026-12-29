@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react'
 import { Group, Radio, SegmentedControl, Text, TextInput, Tooltip } from '@mantine/core'
 import { useEditSettings, useSettings, type Settings } from '@app/stores/settings'
 import { t, type MessageKey } from '@app/i18n'
@@ -8,22 +9,32 @@ import styles from './settings.module.scss'
 
 type ThemeId = NonNullable<Settings['theme']>
 
-const themes: { id: ThemeId; title: MessageKey }[] = [
-  { id: 'warm', title: 'settings.main.warm' },
-  { id: 'cool', title: 'settings.main.cool' },
-  { id: 'paper', title: 'settings.main.paper' },
-  { id: 'mist', title: 'settings.main.mist' },
-  { id: 'moss', title: 'settings.main.moss' },
-]
+const THEME_NAMES: Record<ThemeId, MessageKey> = {
+  warm: 'settings.main.warm',
+  cool: 'settings.main.cool',
+  paper: 'settings.main.paper',
+  mist: 'settings.main.mist',
+  moss: 'settings.main.moss',
+}
+const THEMES = Object.keys(THEME_NAMES) as ThemeId[]
 
-/** Five round swatches; choosing one applies and saves at once. */
-function ThemeSwatches({
-  value,
-  onChange,
-}: {
+const swatchColors = (theme: ThemeId) => {
+  const { light, dark } = themePreviews[theme]
+  return {
+    '--swatch-bg-light': light.bg,
+    '--swatch-surface-light': light.surface,
+    '--swatch-bg-dark': dark.bg,
+    '--swatch-surface-dark': dark.surface,
+  } as CSSProperties
+}
+
+interface ThemeSwatchesProps {
   value: ThemeId
   onChange: (theme: ThemeId) => void
-}) {
+}
+
+/** Five round swatches; choosing one applies and saves at once. */
+function ThemeSwatches({ value, onChange }: ThemeSwatchesProps) {
   return (
     <Radio.Group
       aria-label={t('settings.main.theme')}
@@ -33,23 +44,16 @@ function ThemeSwatches({
       <Group gap="space5" wrap="nowrap">
         {/* The five differ only slightly, so the chosen one is also named. */}
         <Text size="sm" c="muted" me="space2" aria-hidden>
-          {t(themes.find((theme) => theme.id === value)!.title)}
+          {t(THEME_NAMES[value])}
         </Text>
-        {themes.map((theme) => (
-          <Tooltip key={theme.id} label={t(theme.title)}>
+        {THEMES.map((theme) => (
+          <Tooltip key={theme} label={t(THEME_NAMES[theme])}>
             <Radio.Card
-              value={theme.id}
-              aria-label={t(theme.title)}
+              value={theme}
+              aria-label={t(THEME_NAMES[theme])}
               className={styles.themeSwatch}
-              data-theme-value={theme.id}
-              style={
-                {
-                  '--swatch-bg-light': themePreviews[theme.id].light.bg,
-                  '--swatch-surface-light': themePreviews[theme.id].light.surface,
-                  '--swatch-bg-dark': themePreviews[theme.id].dark.bg,
-                  '--swatch-surface-dark': themePreviews[theme.id].dark.surface,
-                } as React.CSSProperties
-              }
+              data-theme-value={theme}
+              style={swatchColors(theme)}
             />
           </Tooltip>
         ))}
@@ -61,6 +65,12 @@ function ThemeSwatches({
 export function AppearanceSettings() {
   const settings = useSettings()
   const { edit, set } = useEditSettings()
+
+  const setBackground = (background: string) =>
+    edit((draft) => {
+      if (draft.customization) draft.customization.background = background
+    })
+
   return (
     <>
       <SettingsHeader title="settings.appearance.appearance" />
@@ -117,12 +127,7 @@ export function AppearanceSettings() {
           <TextInput
             value={settings.customization?.background ?? ''}
             placeholder="https://…"
-            onChange={(event) =>
-              edit((draft) => {
-                if (draft.customization)
-                  draft.customization.background = event.target.value
-              })
-            }
+            onChange={(event) => setBackground(event.target.value)}
           />
         </Row>
       </Disclosure>

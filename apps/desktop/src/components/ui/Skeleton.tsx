@@ -4,21 +4,19 @@ import { useRef } from 'react'
 import { t } from '@app/i18n'
 import styles from './Skeleton.module.scss'
 
+interface SkeletonProps {
+  shape?: 'row' | 'week'
+  count?: number
+  className?: string
+}
+
 /**
  * Grey placeholders in the shape of what is coming (slotledger
  * approach/loading-skeleton): rows for a list, blocks across five columns
  * for a week. Shown only while a view has nothing at all to draw; cached
  * content is drawn at once instead.
  */
-export function Skeleton({
-  shape = 'row',
-  count = 3,
-  className,
-}: {
-  shape?: 'row' | 'week'
-  count?: number
-  className?: string
-}) {
+export function Skeleton({ shape = 'row', count = 3, className }: SkeletonProps) {
   return (
     <div
       className={clsx(styles.skeleton, className)}

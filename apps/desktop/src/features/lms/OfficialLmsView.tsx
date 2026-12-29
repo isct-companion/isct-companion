@@ -6,6 +6,7 @@ import { errorText } from '@app/lib/error-text'
 import { IconButton } from '@app/components/ui'
 import { schoolWebExit } from '@app/platform/school-web-exit'
 import { desktopBridge } from '@app/api/desktop-bridge'
+import { useSchoolWebAvailable } from '@app/api/runtime-capabilities'
 import { useAppModalOpen } from '@app/components/ui/modal-state'
 import { ExternalCue, ExternalLink } from '@app/components/ExternalLink'
 import { t } from '@app/i18n'
@@ -25,19 +26,17 @@ import styles from './lms.module.scss'
 /** Each mounted reader presents the LMS view as a surface of its own. */
 let readers = 0
 
-/** The LMS site's view, shown in this reader's pane while it is open. */
-export function OfficialLmsView({
-  url,
-  active: visible,
-  available,
-}: {
+interface OfficialLmsViewProps {
   url: string
   active: boolean
-  available: boolean
-}) {
+}
+
+/** The LMS site's view, shown in this reader's pane while it is open. */
+export function OfficialLmsView({ url, active: visible }: OfficialLmsViewProps) {
   // The native view draws above every HTML overlay, so it hides while a
   // confirmation asks and returns to the same page afterwards.
   const confirming = useAppModalOpen()
+  const available = useSchoolWebAvailable()
   const active = visible && !confirming
   const host = useRef<HTMLDivElement>(null)
   const [surface] = useState(() => `reader-${++readers}`)

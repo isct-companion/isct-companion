@@ -1,15 +1,14 @@
 import { List, Stack, Text } from '@mantine/core'
 import { t } from '@app/i18n'
 
-/** The update prompt's message: what is available, then the changes the
- * release notes list. Without notes it is the message alone. */
-export function UpdateMessage({
-  message,
-  notes,
-}: {
+interface UpdateMessageProps {
   message: string
   notes?: readonly string[] | null
-}) {
+}
+
+/** The update prompt's message: what is available, then the changes the
+ * release notes list. Without notes it is the message alone. */
+export function UpdateMessage({ message, notes }: UpdateMessageProps) {
   return (
     <Stack gap="space4">
       <Text size="sm">{message}</Text>

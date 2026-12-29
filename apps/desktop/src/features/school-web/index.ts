@@ -4,6 +4,6 @@ export { boundsOf, followBounds, useSchoolWebPage } from './page'
 export {
   SchoolWebAccountCard,
   SchoolWebNavigation,
-  SchoolWebNotices,
   SchoolWebPanel,
 } from './SchoolWebControls'
+export { SchoolWebNotices } from './SchoolWebNotices'

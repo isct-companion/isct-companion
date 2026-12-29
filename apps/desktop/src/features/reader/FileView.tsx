@@ -1,9 +1,11 @@
-import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
+import { lazy, Suspense, type ReactNode } from 'react'
 import { Box } from '@mantine/core'
+import { useQuery } from '@tanstack/react-query'
 import type { Viewer } from '@app/generated/persistence'
 import { t } from '@app/i18n'
 import { previewOf } from '@app/lib/file-types'
 import { localFileUrl } from '@app/api/course-storage'
+import { queryClient } from '@app/api/query-client'
 import { ImageView } from './ImageView'
 import { ReaderMessage, ReaderTools } from './ReaderPane'
 import { useReleaseSource } from './use-release-source'
@@ -21,6 +23,20 @@ const ReadableMarkdown = lazy(() =>
 
 const loading = <ReaderMessage>{t('lms.loadingPreview')}</ReaderMessage>
 
+interface FileViewProps {
+  viewer: Viewer
+  path: string
+  /** The file's name, which picks a text file's highlighting. */
+  name: string
+  title: string
+  /** The file's text when Core already read it; read here otherwise. */
+  text?: string
+  toolbar: ReactNode
+  fallback: ReactNode
+  /** An image the webview cannot decode. */
+  onBroken?: () => void
+}
+
 /**
  * A downloaded file in the reader the way Core says (`Viewer`), for every
  * reader that shows one: course files and past exams alike. `toolbar` sits
@@ -36,19 +52,7 @@ export function FileView({
   toolbar,
   fallback,
   onBroken,
-}: {
-  viewer: Viewer
-  path: string
-  /** The file's name, which picks a text file's highlighting. */
-  name: string
-  title: string
-  /** The file's text when Core already read it; read here otherwise. */
-  text?: string
-  toolbar: ReactNode
-  fallback: ReactNode
-  /** An image the webview cannot decode. */
-  onBroken?: () => void
-}) {
+}: FileViewProps) {
   const src = localFileUrl(path)
   if (viewer === 'pdf')
     return (
@@ -57,66 +61,75 @@ export function FileView({
       </Suspense>
     )
   if (!previewOf(viewer)) return <>{fallback}</>
-  return (
-    <div className={styles.lmsAttachmentPreview}>
-      <ReaderTools>{toolbar}</ReaderTools>
-      {viewer === 'image' ? (
-        <ImageView src={src} title={title} onBroken={onBroken} />
-      ) : viewer === 'video' || viewer === 'audio' ? (
+  const content = () => {
+    if (viewer === 'image')
+      return <ImageView src={src} title={title} onBroken={onBroken} />
+    if (viewer === 'video' || viewer === 'audio')
+      return (
         <Box p="spaceGutter">
           <MediaView kind={viewer} src={src} />
         </Box>
-      ) : (
-        <TextFile src={src} text={text} fallback={fallback}>
-          {(value) => (
-            <Suspense fallback={loading}>
-              {viewer === 'markdown' ? (
-                <ReadableMarkdown text={value} />
-              ) : (
-                <TextDocument value={value} name={name} />
-              )}
-            </Suspense>
-          )}
-        </TextFile>
-      )}
+      )
+    return (
+      <TextFile src={src} text={text} fallback={fallback}>
+        {(value) => (
+          <Suspense fallback={loading}>
+            {viewer === 'markdown' ? (
+              <ReadableMarkdown text={value} />
+            ) : (
+              <TextDocument value={value} name={name} />
+            )}
+          </Suspense>
+        )}
+      </TextFile>
+    )
+  }
+  return (
+    <div className={styles.lmsAttachmentPreview}>
+      <ReaderTools>{toolbar}</ReaderTools>
+      {content()}
     </div>
   )
 }
 
-/** A text file's contents: given, or read whole from its local URL (Core
- * keeps text in the reader under its size limit). */
-function TextFile({
-  src,
-  text,
-  fallback,
-  children,
-}: {
+const readText = async (src: string, signal: AbortSignal) => {
+  const response = await fetch(src, { signal })
+  if (!response.ok) throw new Error(String(response.status))
+  return response.text()
+}
+
+interface TextFileProps {
   src: string
   text?: string
   fallback: ReactNode
   children: (text: string) => ReactNode
-}) {
-  const [read, setRead] = useState<string | null | undefined>(text)
-  useEffect(() => {
-    if (text !== undefined) return setRead(text)
-    setRead(undefined)
-    const controller = new AbortController()
-    void fetch(src, { signal: controller.signal })
-      .then((response) => {
-        if (!response.ok) throw new Error(String(response.status))
-        return response.text()
-      })
-      .then(setRead, () => {
-        if (!controller.signal.aborted) setRead(null)
-      })
-    return () => controller.abort()
-  }, [src, text])
-  if (read === undefined) return loading
-  if (read === null) return <>{fallback}</>
-  return <>{children(read)}</>
 }
 
-function MediaView({ kind, src }: { kind: 'video' | 'audio'; src: string }) {
+/** A text file's contents: given, or read whole from its local URL (Core
+ * keeps text in the reader under its size limit). */
+function TextFile({ src, text, fallback, children }: TextFileProps) {
+  // Not kept: the file at one address changes when it is downloaded again.
+  const { data, isError } = useQuery(
+    {
+      queryKey: ['text-file', src],
+      queryFn: ({ signal }) => readText(src, signal),
+      enabled: text === undefined,
+      staleTime: 0,
+      gcTime: 0,
+    },
+    queryClient
+  )
+  const contents = text ?? data
+  if (contents !== undefined) return <>{children(contents)}</>
+  return isError ? <>{fallback}</> : loading
+}
+
+interface MediaViewProps {
+  kind: 'video' | 'audio'
+  src: string
+}
+
+function MediaView({ kind, src }: MediaViewProps) {
   const media = useReleaseSource<HTMLMediaElement>(src)
   return kind === 'video' ? (
     <video

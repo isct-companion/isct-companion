@@ -1,11 +1,22 @@
 import { Box, Collapse, Group, Text, Toolbar } from '@mantine/core'
 import { ChevronRight, Plus } from 'lucide-react'
-import { Fragment, useEffect, useId, useRef, useState } from 'react'
-import type { TermId } from '@app/lib/model'
-import { t } from '@app/i18n'
+import { Fragment, useId, useState, type KeyboardEvent } from 'react'
 import { IconButton } from '@app/components/ui'
 import { baseDuration } from '@app/generated/design/motion'
+import { t } from '@app/i18n'
+import type { TermId } from '@app/lib/model'
+import { courseEditors } from '@app/stores/course-editors'
 import styles from './courses.module.scss'
+
+const yearOf = (term: TermId) => term.split('-')[0]
+const quarterOf = (term: TermId) => term.split('-')[1]
+
+interface YearQuarterPickerProps {
+  terms: TermId[]
+  selected: TermId
+  current: TermId
+  onSelect: (term: TermId) => void
+}
 
 /**
  * Every year, one of them open on its quarters. Clicking a year opens it
@@ -20,22 +31,29 @@ export function YearQuarterPicker({
   selected,
   current,
   onSelect,
-  onAdd,
-}: {
-  terms: TermId[]
-  selected: TermId
-  current: TermId
-  onSelect: (term: TermId) => void
-  onAdd?: () => void
-}) {
-  const years = [...new Set(terms.map((term) => term.split('-')[0]))].sort()
-  const [expanded, setExpanded] = useState(current.split('-')[0])
-  const previous = useRef(selected)
+}: YearQuarterPickerProps) {
   const id = useId()
-  useEffect(() => {
-    if (selected !== previous.current) setExpanded(selected.split('-')[0])
-    previous.current = selected
-  }, [selected])
+  const [expanded, setExpanded] = useState(yearOf(current))
+  const [lastSelected, setLastSelected] = useState(selected)
+  if (selected !== lastSelected) {
+    setLastSelected(selected)
+    setExpanded(yearOf(selected))
+  }
+  const years = [...new Set(terms.map(yearOf))].sort().map((year) => ({
+    year,
+    quarters: terms.filter((term) => yearOf(term) === year),
+    open: expanded === year,
+    shown: yearOf(selected) === year,
+  }))
+
+  // Right enters an open year; on a closed one it opens it.
+  const openByKey = (event: KeyboardEvent, year: string, open: boolean) => {
+    if (open || (event.key !== 'ArrowRight' && event.key !== 'ArrowDown')) return
+    event.preventDefault()
+    event.stopPropagation()
+    setExpanded(year)
+  }
+
   return (
     <Toolbar
       withBorder={false}
@@ -45,114 +63,99 @@ export function YearQuarterPicker({
       classNames={{ root: styles.quarterPicker, toggle: styles.quarterToggle }}
       aria-label={t('common.quarter')}
     >
-      {years.map((year) => {
-        const open = expanded === year
-        const shown = selected.startsWith(`${year}-`)
-        return (
-          <Group
-            key={year}
-            gap={0}
-            wrap="nowrap"
-            className={styles.quarterYear}
-            data-year={year}
-            data-open={open || undefined}
-            data-shown={shown || undefined}
-          >
-            <Toolbar.Toggle
-              autoWidth
-              px="space6"
-              aria-expanded={open}
-              aria-controls={`${id}-${year}`}
-              onClick={() => setExpanded(year)}
-              onKeyDown={(event: React.KeyboardEvent) => {
-                // Right enters an open year; on a closed one it opens it.
-                if (open || (event.key !== 'ArrowRight' && event.key !== 'ArrowDown'))
-                  return
-                event.preventDefault()
-                event.stopPropagation()
-                setExpanded(year)
-              }}
-            >
-              {year}
-              {shown && !open && (
-                <Text
-                  component="span"
-                  fz="calc(var(--type-tick-size) * var(--text))"
-                  c="accent"
-                >
-                  {selected.split('-')[1]}
-                </Text>
-              )}
-              {!open && <ChevronRight size={12} aria-hidden />}
-            </Toolbar.Toggle>
-            <Collapse
-              orientation="horizontal"
-              id={`${id}-${year}`}
-              expanded={open}
-              transitionDuration={baseDuration}
-            >
-              <Group gap={0} wrap="nowrap">
-                <Toolbar.Divider />
-                <Toolbar.ToggleGroup
-                  type="single"
-                  px="space3"
-                  aria-label={`${year} · ${t('common.quarter')}`}
-                  value={selected}
-                  // Pressing the quarter shown keeps it: one is always shown.
-                  onChange={(term) => onSelect((term as TermId) ?? selected)}
-                >
-                  {terms
-                    .filter((term) => term.startsWith(`${year}-`))
-                    .map((term, index) => (
-                      <Fragment key={term}>
-                        {index > 0 && (
-                          <Text
-                            component="span"
-                            c="muted"
-                            opacity={0.45}
-                            mx="space1"
-                            aria-hidden
-                          >
-                            ·
-                          </Text>
-                        )}
-                        <Toolbar.ToggleItem
-                          autoWidth
-                          h={22}
-                          px="space4"
-                          value={term}
-                          aria-label={term.replace('-', ' ')}
-                        >
-                          {term.split('-')[1]}
-                          {term === current && (
-                            <Box
-                              component="i"
-                              w={5}
-                              h={5}
-                              bdrs="xl"
-                              bg="accent"
-                              title={t('courses.currentQuarter')}
-                            />
-                          )}
-                        </Toolbar.ToggleItem>
-                      </Fragment>
-                    ))}
-                </Toolbar.ToggleGroup>
-              </Group>
-            </Collapse>
-          </Group>
-        )
-      })}
-      {onAdd && (
-        <IconButton
-          size={30}
-          bd="1px dashed var(--line)"
-          label={t('courses.addQuarter')}
-          onClick={onAdd}
+      {years.map(({ year, quarters, open, shown }) => (
+        <Group
+          key={year}
+          gap={0}
+          wrap="nowrap"
+          className={styles.quarterYear}
+          data-year={year}
+          data-open={open || undefined}
+          data-shown={shown || undefined}
         >
-          <Plus size={14} aria-hidden />
-        </IconButton>
-      )}
+          <Toolbar.Toggle
+            autoWidth
+            px="space6"
+            aria-expanded={open}
+            aria-controls={`${id}-${year}`}
+            onClick={() => setExpanded(year)}
+            onKeyDown={(event: KeyboardEvent) => openByKey(event, year, open)}
+          >
+            {year}
+            {shown && !open && (
+              <Text
+                component="span"
+                fz="calc(var(--type-tick-size) * var(--text))"
+                c="accent"
+              >
+                {quarterOf(selected)}
+              </Text>
+            )}
+            {!open && <ChevronRight size={12} aria-hidden />}
+          </Toolbar.Toggle>
+          <Collapse
+            orientation="horizontal"
+            id={`${id}-${year}`}
+            expanded={open}
+            transitionDuration={baseDuration}
+          >
+            <Group gap={0} wrap="nowrap">
+              <Toolbar.Divider />
+              <Toolbar.ToggleGroup
+                type="single"
+                px="space3"
+                aria-label={`${year} · ${t('common.quarter')}`}
+                value={selected}
+                // Pressing the quarter shown keeps it: one is always shown.
+                onChange={(term) => onSelect((term as TermId) ?? selected)}
+              >
+                {quarters.map((term, index) => (
+                  <Fragment key={term}>
+                    {index > 0 && (
+                      <Text
+                        component="span"
+                        c="muted"
+                        opacity={0.45}
+                        mx="space1"
+                        aria-hidden
+                      >
+                        ·
+                      </Text>
+                    )}
+                    <Toolbar.ToggleItem
+                      autoWidth
+                      h={22}
+                      px="space4"
+                      value={term}
+                      aria-label={term.replace('-', ' ')}
+                    >
+                      {quarterOf(term)}
+                      {term === current && (
+                        <Box
+                          component="i"
+                          w={5}
+                          h={5}
+                          bdrs="xl"
+                          bg="accent"
+                          title={t('courses.currentQuarter')}
+                        />
+                      )}
+                    </Toolbar.ToggleItem>
+                  </Fragment>
+                ))}
+              </Toolbar.ToggleGroup>
+            </Group>
+          </Collapse>
+        </Group>
+      ))}
+      <IconButton
+        size={30}
+        bd="1px dashed var(--line)"
+        label={t('courses.addQuarter')}
+        onClick={() => courseEditors.addTerm(true)}
+      >
+        <Plus size={14} aria-hidden />
+      </IconButton>
     </Toolbar>
   )
 }

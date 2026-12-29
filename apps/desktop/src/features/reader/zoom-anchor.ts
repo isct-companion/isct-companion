@@ -18,7 +18,7 @@ export type ZoomAnchor = {
 
 /** Holds the spot at client point (x, y) on `element`, as laid out now
  * (a CSS transform preview included). */
-export function anchorAt(element: HTMLElement, x: number, y: number) {
+export const anchorAt = (element: HTMLElement, x: number, y: number) => {
   const box = element.getBoundingClientRect()
   return {
     element,
@@ -31,7 +31,7 @@ export function anchorAt(element: HTMLElement, x: number, y: number) {
 
 /** The middle of the part of `element` the window shows, for zooming from
  * a button. */
-export function visibleCentre(element: HTMLElement) {
+export const visibleCentre = (element: HTMLElement) => {
   const box = element.getBoundingClientRect()
   return {
     x: (Math.max(box.left, 0) + Math.min(box.right, window.innerWidth)) / 2,
@@ -40,7 +40,7 @@ export function visibleCentre(element: HTMLElement) {
 }
 
 /** The nearest container at or above `from` that can scroll along `axis`. */
-function scroller(from: HTMLElement, axis: 'x' | 'y') {
+const scroller = (from: HTMLElement, axis: 'x' | 'y') => {
   for (let node: HTMLElement | null = from; node; node = node.parentElement) {
     const style = getComputedStyle(node)
     const overflow = axis === 'x' ? style.overflowX : style.overflowY
@@ -55,7 +55,7 @@ function scroller(from: HTMLElement, axis: 'x' | 'y') {
 
 /** Scrolls so the anchored spot is back at the client point it was held at.
  * Call after the new size is laid out (a layout effect), before paint. */
-export function restoreAnchor(anchor: ZoomAnchor) {
+export const restoreAnchor = (anchor: ZoomAnchor) => {
   const box = anchor.element.getBoundingClientRect()
   const dx = box.left + anchor.fx * box.width - anchor.x
   const dy = box.top + anchor.fy * box.height - anchor.y

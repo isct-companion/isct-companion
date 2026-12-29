@@ -1,6 +1,6 @@
 import { createContext, use, useMemo, type ReactNode } from 'react'
 import type { Workspace } from '@app/lib/model'
-import { notify } from './notifications'
+import { attempt } from './notifications'
 import { workspaceActions } from './workspace'
 
 export type Settings = Workspace['settings']
@@ -10,13 +10,12 @@ export type Settings = Workspace['settings']
 // renders no page before they are read, so a page never handles their absence.
 const SettingsContext = createContext<Settings | null>(null)
 
-export function SettingsProvider({
-  settings,
-  children,
-}: {
+interface SettingsProviderProps {
   settings: Settings
   children: ReactNode
-}) {
+}
+
+export function SettingsProvider({ settings, children }: SettingsProviderProps) {
   return <SettingsContext value={settings}>{children}</SettingsContext>
 }
 
@@ -33,7 +32,7 @@ export function useEditSettings() {
   const shown = useSettings()
   return useMemo(() => {
     const edit = (change: (draft: Settings) => void) =>
-      void workspaceActions.editSettings(shown, change).catch(notify.error)
+      attempt(workspaceActions.editSettings(shown, change))
     const set = <K extends keyof Settings>(key: K, value: Settings[K]) =>
       edit((draft) => {
         draft[key] = value

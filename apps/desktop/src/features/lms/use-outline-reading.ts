@@ -11,82 +11,89 @@ import {
   useDebouncedCallback,
   useDidUpdate,
   useId,
-  useMergedRef,
-  useResizeObserver,
-  useScrollIntoView,
   useScrollSpy,
   useWindowEvent,
 } from '@mantine/hooks'
-import type { Dispatch, SetStateAction } from 'react'
-import type { Assignment } from '@app/lib/model'
-import type { LessonContent } from '@app/generated/persistence'
+import type { CourseEntry } from './course-entry'
 import {
   loadReading,
   persistReading,
-  type ReadingState,
   type OpenedContent,
+  type ReadingState,
 } from './reading-state'
 import { gravityTarget, sectionAt, useSpringScroll } from './spring-scroll'
-
-/**
- * A section as Core lays it out (`courseContent`), keyed by its LMS section
- * id (its number in a course without an LMS record) and named by its title.
- */
-export type Section = Omit<LessonContent, 'title'> & {
-  id: number
-  title: string
-}
+import type { CourseView } from './use-course-view'
 
 /** The rail's entry for course activities outside any section. */
 export const ACTIVITIES = -1
 
-export function useOutlineReadingState(key: string) {
+const readingSections = (host: HTMLElement) =>
+  host.querySelectorAll<HTMLElement>('[data-reading-section]')
+
+/** Scrolls so that `ratio` of the way down `section` is the outline's middle. */
+const centreOn = (host: HTMLElement, section: HTMLElement, ratio: number) => {
+  const panel = host.getBoundingClientRect()
+  const rect = section.getBoundingClientRect()
+  host.scrollTop += rect.top - panel.top + rect.height * ratio - panel.height / 2
+}
+
+const anchoredSection = (host: HTMLElement, anchor: ReadingState['anchor']) =>
+  [...readingSections(host)].find((el) => el.dataset.readingSection === anchor?.id)
+
+export type OutlineState = ReturnType<typeof useOutlineState>
+export type OutlineReading = ReturnType<typeof useOutlineReading>
+
+/** What is open, folded and searched in a course's outline. It starts as the
+ * course was last left. */
+export function useOutlineState(key: string) {
   const [saved] = useState(() => loadReading(key))
-  const [expanded, setExpanded] = useState<string[]>(saved?.expanded ?? [])
+  // Kept as `expanded` in what is saved, from when it named the open ones.
+  const [folded, setFolded] = useState<string[]>(saved?.expanded ?? [])
   const [readingSection, setReadingSection] = useState(saved?.anchor?.id)
   const [query, setQuery] = useState('')
   const [focusLesson, setFocusLesson] = useState<number | undefined>(saved?.lesson)
+  const [openDetails, setOpenDetails] = useState<string[]>([])
+  const [opened, setOpened] = useState<OpenedContent | undefined>(saved?.opened)
+  // Outline and viewer take turns when the workspace pane is narrow. A saved
+  // reader restored into a narrow pane starts on the viewer, not hidden.
+  const [viewing, setViewing] = useState(Boolean(saved?.opened))
   const outline = useRef<HTMLDivElement>(null)
   return {
     saved,
-    expanded,
-    setExpanded,
+    folded,
+    setFolded,
     readingSection,
     setReadingSection,
     query,
     setQuery,
     focusLesson,
     setFocusLesson,
+    openDetails,
+    setOpenDetails,
+    opened,
+    setOpened,
+    viewing,
+    setViewing,
     outline,
   }
 }
 
-export function useOutlineReading(
-  state: ReturnType<typeof useOutlineReadingState>,
-  sections: Section[],
-  lessons: Section[],
-  at: Section | undefined,
-  opened: OpenedContent | undefined
-) {
-  const {
-    saved,
-    expanded,
-    query,
-    focusLesson,
-    setFocusLesson,
-    setReadingSection,
-    outline,
-  } = state
+/** Where in the outline the person reads, and how it moves: by hand, by the
+ * rail, and by the pull of its sections. */
+export function useOutlineReading(state: OutlineState, view: CourseView) {
+  const { saved, folded, query, focusLesson, opened, outline } = state
+  const { setFocusLesson, setReadingSection } = state
+  const { sections, lessons, at } = view
   const current = useRef<ReadingState>({
     version: 3,
-    expanded,
+    expanded: folded,
     opened,
     scroll: saved?.scroll ?? 0,
     anchor: saved?.anchor,
   })
   current.current = {
     ...current.current,
-    expanded,
+    expanded: folded,
     opened,
     lesson: focusLesson,
   }
@@ -94,8 +101,8 @@ export function useOutlineReading(
   // Sections without a number (一般, 連絡先 …) sit in the flow and are
   // reached from the rail, like Activities outside any section.
   const pinned = useMemo(
-    () => sections.filter((s) => !lessons.some((l) => l.id === s.id)),
-    [sections, lessons]
+    () => sections.filter((section) => section.number == null),
+    [sections]
   )
   const paged = lessons.length > 0 && !query.trim()
   // The page being read: set by arriving, the rail, a pull, or scrolling.
@@ -114,7 +121,7 @@ export function useOutlineReading(
     scrollHost: outline,
     selector: `#${outlineId} [data-page]`,
     getDepth: () => 1,
-    getValue: (page) => page.dataset.page!,
+    getValue: (page) => page.dataset.page ?? '',
   })
   const pageKeys = paged ? sections.map((s) => s.id).join() : ''
   useDidUpdate(reinitialize, [pageKeys])
@@ -218,26 +225,6 @@ export function useOutlineReading(
     const found = key === 'activities' ? ACTIVITIES : Number(key)
     if (found !== pageRef.current) setPage(found)
   }
-  // Keep the current lesson visible on a rail that scrolls.
-  const {
-    scrollableRef: rail,
-    targetRef: currentStop,
-    scrollIntoView: showStop,
-  } = useScrollIntoView<HTMLElement, HTMLDivElement>({ duration: 250 })
-  const [railSize, { height: railHeight }] = useResizeObserver<HTMLDivElement>()
-  const railRef = useMergedRef(rail, railSize)
-  useLayoutEffect(() => {
-    const nav = rail.current
-    const current = nav?.querySelector<HTMLElement>('[aria-current="step"]')
-    if (!nav || !current) return
-    if (
-      current.offsetTop >= nav.scrollTop &&
-      current.offsetTop + current.offsetHeight <= nav.scrollTop + nav.clientHeight
-    )
-      return
-    currentStop.current = current
-    showStop({ alignment: 'center' })
-  }, [shownId, paged, lessons, pinned.length, railHeight, rail, currentStop, showStop])
   const recordPosition = useCallback(
     (host: HTMLDivElement) => {
       const viewport = host.getBoundingClientRect()
@@ -247,20 +234,15 @@ export function useOutlineReading(
       const center = viewport.top + viewport.height / 2
       let closest: { el: HTMLElement; rect: DOMRect; distance: number } | undefined
       // Scan once without allocating and sorting a second array on every scroll.
-      for (const el of host.querySelectorAll<HTMLElement>('[data-reading-section]')) {
+      for (const el of readingSections(host)) {
         const rect = el.getBoundingClientRect()
         if (rect.height <= 0) continue
-        const distance =
-          center < rect.top
-            ? rect.top - center
-            : center > rect.bottom
-              ? center - rect.bottom
-              : 0
+        const distance = Math.max(rect.top - center, center - rect.bottom, 0)
         if (!closest || distance < closest.distance) closest = { el, rect, distance }
         if (distance === 0) break
       }
-      if (!closest || !closest.rect.height) return
-      const id = closest.el.dataset.readingSection!
+      const id = closest?.el.dataset.readingSection
+      if (!closest || !id) return
       current.current.anchor = {
         id,
         ratio: Math.max(
@@ -287,7 +269,6 @@ export function useOutlineReading(
     shownId,
     lessonId,
     outlineId,
-    railRef,
     goLesson,
     revealAssignment,
     recordPosition,
@@ -299,37 +280,27 @@ export function useOutlineReading(
   }
 }
 
+interface OutlineEntranceOptions {
+  key: string
+  deviceId: string
+  entry: CourseEntry
+  state: OutlineState
+  reading: OutlineReading
+  view: CourseView
+}
+
+/** Puts the outline where the person arrives, and keeps where they left. */
 export function useOutlineEntrance({
   key,
   deviceId,
+  entry,
   state,
   reading,
-  contentRead,
-  entry,
-  assignments,
-  sections,
-  lessons,
-  at,
-  opened,
-  setOpenDetails,
-  setViewing,
-}: {
-  key: string
-  deviceId: string
-  state: ReturnType<typeof useOutlineReadingState>
-  reading: ReturnType<typeof useOutlineReading>
-  contentRead: boolean
-  entry: { request: number; assignmentId?: string }
-  assignments: Assignment[]
-  sections: Section[]
-  lessons: Section[]
-  at: Section | undefined
-  opened: OpenedContent | undefined
-  setOpenDetails: Dispatch<SetStateAction<string[]>>
-  setViewing: Dispatch<SetStateAction<boolean>>
-}) {
-  const { outline, setExpanded, setFocusLesson } = state
+  view,
+}: OutlineEntranceOptions) {
+  const { outline, setFolded, setFocusLesson, setOpenDetails, setViewing } = state
   const { current, setPage, placeOutline, revealAssignment } = reading
+  const { contentRead, assignments, sections, lessons, at } = view
   const positionedRequest = useRef<number | undefined>(undefined)
   useEffect(() => {
     // Revealing Activity resumes the retained DOM; only a new entrance repositions it.
@@ -338,10 +309,8 @@ export function useOutlineEntrance({
     if (assignment) {
       const section = sections.find((s) => s.assignmentIds.includes(assignment.id))
       if (section) {
-        const key = `section:${section.id}`
-        setExpanded((previous) =>
-          previous.includes(key) ? previous.filter((id) => id !== key) : previous
-        )
+        const folding = `section:${section.id}`
+        setFolded((list) => list.filter((id) => id !== folding))
         if (lessons.some((l) => l.id === section.id)) {
           setFocusLesson(section.id)
           setPage(section.id)
@@ -359,23 +328,16 @@ export function useOutlineEntrance({
       positionedRequest.current = entry.request
       if (assignment) return revealAssignment(assignment.id)
       placeOutline((host) => {
-        const anchor = current.current.anchor
-        const element =
-          anchor &&
-          [...host.querySelectorAll<HTMLElement>('[data-reading-section]')].find(
-            (el) => el.dataset.readingSection === anchor.id
-          )
-        if (element && anchor) {
-          const panel = host.getBoundingClientRect()
-          const rect = element.getBoundingClientRect()
-          host.scrollTop +=
-            rect.top - panel.top + rect.height * anchor.ratio - panel.height / 2
+        const { anchor, scroll } = current.current
+        const section = anchoredSection(host, anchor)
+        if (section && anchor) {
+          centreOn(host, section, anchor.ratio)
         } else if (lessons.length && at) {
           // Arriving at a lesson course opens the page the course is at.
           const page = host.querySelector<HTMLElement>(`[data-page="${at.id}"]`)
           host.scrollTop = page?.offsetTop ?? 0
           setPage(at.id)
-        } else host.scrollTop = current.current.scroll
+        } else host.scrollTop = scroll
       })
     })
     return () => cancelAnimationFrame(frame)
@@ -386,22 +348,14 @@ export function useOutlineEntrance({
   useWindowEvent('pagehide', saveReading)
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => saveReading, [key])
-  const beside = Boolean(opened)
+  const beside = Boolean(state.opened)
   useLayoutEffect(() => {
     const host = outline.current
     const anchor = current.current.anchor
     if (!host || !anchor) return
-    const element = [
-      ...host.querySelectorAll<HTMLElement>('[data-reading-section]'),
-    ].find((el) => el.dataset.readingSection === anchor.id)
-    if (!element) return
-    const panel = host.getBoundingClientRect()
-    const rect = element.getBoundingClientRect()
-    if (panel.height > 0 && rect.height > 0)
-      placeOutline(() => {
-        host.scrollTop +=
-          rect.top - panel.top + rect.height * anchor.ratio - panel.height / 2
-      })
+    const section = anchoredSection(host, anchor)
+    if (!section || !host.clientHeight || !section.offsetHeight) return
+    placeOutline(() => centreOn(host, section, anchor.ratio))
     // `beside` narrows the outline: the same spot is put back in view.
   }, [beside, current, outline, placeOutline])
 }

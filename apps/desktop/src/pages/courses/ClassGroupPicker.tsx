@@ -5,8 +5,10 @@ import { classGroupLabel, semesterLabel } from '@app/lib/alternation'
 import { shownDate } from '@app/lib/civil-date'
 import type { ClassGroup, ClassGroupChoice } from '@app/lib/model'
 
+const GROUPS = ['red', 'white'] as const
+
 /** "2026/10/16 is the Red group's exercise", to help recognise one's group. */
-function nextHint(choice: ClassGroupChoice): string | undefined {
+const nextHint = (choice: ClassGroupChoice): string | undefined => {
   const next = choice.next
   if (!next || next.turn === 'all') return undefined
   return t(
@@ -19,25 +21,23 @@ function nextHint(choice: ClassGroupChoice): string | undefined {
   )
 }
 
-function unlisted(choice: ClassGroupChoice): boolean {
-  return choice.courses.some((course) => !course.scheduled)
+const unlisted = (choice: ClassGroupChoice): boolean =>
+  choice.courses.some((course) => !course.scheduled)
+
+interface ClassGroupSwitchProps {
+  choice: ClassGroupChoice
+  onChange: (group: ClassGroup) => void
 }
 
 /** Red/white switch for one semester, shown in a physics course's details. */
-export function ClassGroupSwitch({
-  choice,
-  onChange,
-}: {
-  choice: ClassGroupChoice
-  onChange: (group: ClassGroup) => void
-}) {
+export function ClassGroupSwitch({ choice, onChange }: ClassGroupSwitchProps) {
   return (
     <Stack gap="space2">
       <SegmentedControl
         size="xs"
         value={choice.group ?? ''}
         onChange={(value) => onChange(value as ClassGroup)}
-        data={(['red', 'white'] as const).map((group) => ({
+        data={GROUPS.map((group) => ({
           value: group,
           label: classGroupLabel(group),
         }))}
@@ -51,11 +51,11 @@ export function ClassGroupSwitch({
 }
 
 /** Asked once after an LMS pull adds 物理学演習・実験 without a chosen group. */
-export function classGroupDialog(
+export const classGroupDialog = (
   choice: ClassGroupChoice,
   choose: (group: ClassGroup) => void,
   later: () => void
-): NoticeDialog {
+): NoticeDialog => {
   const hint = nextHint(choice)
   return {
     id: `physics:${choice.semester}`,
@@ -79,7 +79,7 @@ export function classGroupDialog(
     ),
     choices: [
       { id: 'later', label: t('common.later'), variant: 'subtle' },
-      ...(['red', 'white'] as const).map((group) => ({
+      ...GROUPS.map((group) => ({
         id: group,
         label: classGroupLabel(group),
         variant: 'light' as const,

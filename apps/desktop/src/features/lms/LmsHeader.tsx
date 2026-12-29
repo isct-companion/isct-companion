@@ -1,71 +1,90 @@
 import type { ReactNode } from 'react'
 import { FileText, Globe } from 'lucide-react'
 import { Button, Group, Loader, Text, VisuallyHidden } from '@mantine/core'
-import { PlaceButton } from '@app/features/courses/PlaceButton'
+import { useScheduleQuery } from '@app/api/core-query'
+import { useRecords } from '@app/api/records'
+import { refresh } from '@app/api/sync-intents'
 import { TitleRow } from '@app/components/TitleRow'
 import { IconButton } from '@app/components/ui'
+import { PlaceButton } from '@app/features/courses/PlaceButton'
+import { ageText } from '@app/features/sync/sync-text'
 import { t } from '@app/i18n'
 import { shownDate } from '@app/lib/civil-date'
-import type { Course, Workspace } from '@app/lib/model'
-import { ageText } from '@app/features/sync/sync-text'
+import { courseActions } from '@app/stores/course-actions'
+import { attempt } from '@app/stores/notifications'
+import { useSettings } from '@app/stores/settings'
 import { useSyncProgress } from '@app/stores/sync'
+import { useCoursePage } from './course-page'
 import { LmsIcon } from './LmsIcon'
-import type { CourseEntry } from './course-entry'
-import type { OpenedContent } from './reading-state'
-import type { CourseView } from './use-course-view'
-import type { useLmsReader } from './use-lms-reader'
 import styles from './lms.module.scss'
 
 /** What Core reads for one course page. */
 const COURSE_RUNS = ['lms.course', 'lms.assign']
 
-/** The course's name, the pages it has at the school, and refreshing it. */
-export function LmsHeader({
-  course,
-  entry,
-  start,
-  lmsPage,
-  syllabus,
-  opened,
-  reader: { open, openPage },
-  restoreTimetable,
-  lmsCourseId,
-  refresh,
-  updatedAt,
-  now,
-  locale,
-}: {
-  course: Course
-  entry: CourseEntry
+interface RefreshCourseProps {
+  lmsCourseId: number
+}
+
+/** Reads the course again, and says how far that is. Local data stays on
+ * screen meanwhile; the whole course switches when Core commits it. */
+function RefreshCourse({ lmsCourseId }: RefreshCourseProps) {
+  const { locale } = useSettings()
+  const { view, reader } = useCoursePage()
+  const progress = useSyncProgress(COURSE_RUNS, String(lmsCourseId))
+  // Read apart from the shared records: a sync marks a key read every few
+  // seconds, which must not read every course again.
+  const freshness = useRecords(['freshness'])?.freshness
+  const updatedAt = freshness?.[`lms.course/${lmsCourseId}`]?.fetchedAt
+
+  const progressText = () => {
+    if (!progress) return undefined
+    const { done, total } = progress
+    const step =
+      total === null
+        ? t('lms.updatingThisCourse')
+        : t('lms.updatingThisCourseDoneTotal', { done, total })
+    if (!updatedAt) return step
+    const age = ageText(updatedAt, view.now, locale)
+    return `${t('lms.showingDataFromAge', { age })} · ${step}`
+  }
+  const updating = progressText()
+  return (
+    <>
+      <VisuallyHidden role="status">{updating}</VisuallyHidden>
+      <IconButton
+        label={updating ?? t('common.refreshNow')}
+        disabled={!updating && reader.opened?.kind === 'official'}
+        // Not `disabled` while it runs: its tooltip is the progress.
+        aria-disabled={updating ? true : undefined}
+        onClick={updating ? undefined : () => refresh({ kind: 'course', lmsCourseId })}
+      >
+        {updating ? <Loader size={14} /> : <LmsIcon name="refresh" />}
+      </IconButton>
+    </>
+  )
+}
+
+interface LmsHeaderProps {
   start?: ReactNode
-  lmsPage?: string | null
-  syllabus?: string | null
-  opened?: OpenedContent
-  reader: Pick<ReturnType<typeof useLmsReader>, 'open' | 'openPage'>
-  restoreTimetable?: () => void
-  lmsCourseId?: string
-  refresh?: () => void
-  updatedAt?: string | null
-  now: CourseView['now']
-  locale: Workspace['settings']['locale']
-}) {
-  // A course that is not on LMS has no runs; no run has an empty scope.
-  const progress = useSyncProgress(COURSE_RUNS, lmsCourseId ?? '')
-  const updating =
-    progress &&
-    [
-      updatedAt && t('lms.showingDataFromAge', { age: ageText(updatedAt, now, locale) }),
-      progress.total !== null
-        ? t('lms.updatingThisCourseDoneTotal', {
-            done: progress.done,
-            total: progress.total,
-          })
-        : t('lms.updatingThisCourse'),
-    ]
-      .filter(Boolean)
-      .join(' · ')
-  const selected = opened?.id
-  const readingLms = opened?.kind === 'official'
+}
+
+/** The course's name, the pages it has at the school, and refreshing it. */
+export function LmsHeader({ start }: LmsHeaderProps) {
+  const { course, entry, lmsCourseId, view, reader } = useCoursePage()
+  const placements = useScheduleQuery({ kind: 'workspaceOverview', term: '' }).value
+    ?.placements
+  const timetable = placements?.[course.id]?.timetable
+  const { lmsUrl, syllabusUrl } = view.courseDetail ?? {}
+  const selected = reader.opened?.id
+
+  const restoreTimetable = () => attempt(courseActions.setOnTimetable(course.id, true))
+  const openSyllabus = () =>
+    reader.open({
+      id: 'syllabus',
+      title: t('common.syllabus'),
+      kind: 'syllabus',
+      url: syllabusUrl ?? undefined,
+    })
   return (
     <TitleRow className={styles.lmsWorkspaceHeader}>
       {start}
@@ -81,49 +100,29 @@ export function LmsHeader({
             {entry.startTime && `· ${entry.startTime}–${entry.endTime}`}
           </Text>
         )}
-        {lmsPage && (
+        {lmsUrl && (
           <PlaceButton
             icon={Globe}
             label="LMS"
             title={t('courses.openLms')}
-            pressed={selected === `official:${lmsPage}`}
-            open={() => openPage({ site: 'science-lms', url: lmsPage }, course.title)}
+            pressed={selected === `official:${lmsUrl}`}
+            open={() => reader.openWebPage(lmsUrl, course.title)}
           />
         )}
-        {syllabus && (
+        {syllabusUrl && (
           <PlaceButton
             icon={FileText}
             label={t('common.syllabus')}
             pressed={selected === 'syllabus'}
-            open={() =>
-              open({
-                id: 'syllabus',
-                title: t('common.syllabus'),
-                kind: 'syllabus',
-                url: syllabus,
-              })
-            }
+            open={openSyllabus}
           />
         )}
-        {restoreTimetable && (
+        {timetable?.kind === 'lms' && timetable.canRestore && (
           <Button variant="subtle" onClick={restoreTimetable}>
             {t('courses.restoreHiddenLmsQuarters')}
           </Button>
         )}
-        {/* Local data stays on screen while it is read again; the whole course
-            switches when Core commits it. The button says how far that is. */}
-        <VisuallyHidden role="status">{updating}</VisuallyHidden>
-        {refresh && (
-          <IconButton
-            label={updating ?? t('common.refreshNow')}
-            disabled={!updating && readingLms}
-            // Not `disabled` while it runs: its tooltip is the progress.
-            aria-disabled={updating ? true : undefined}
-            onClick={updating ? undefined : refresh}
-          >
-            {updating ? <Loader size={14} /> : <LmsIcon name="refresh" />}
-          </IconButton>
-        )}
+        {lmsCourseId !== undefined && <RefreshCourse lmsCourseId={lmsCourseId} />}
       </Group>
     </TitleRow>
   )

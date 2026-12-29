@@ -6,11 +6,11 @@ import { errorText } from '@app/lib/error-text'
  * Saves an export through the system Save dialog (the webview cancels
  * `<a download>`) and reports the outcome. Cancelling the dialog stays quiet.
  */
-export async function saveExportFile(
+export const saveExportFile = async (
   name: string,
   contents: () => string | Promise<string>,
   notify: (message: string) => void
-) {
+) => {
   try {
     if (await desktopBridge.saveFile(name, await contents()))
       notify(t('app.savedName', { name }))

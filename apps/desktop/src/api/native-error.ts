@@ -27,7 +27,7 @@ const isFailure = (error: unknown): error is CoreFailure =>
 /** A command rejects with a `CoreFailure`. Anything else comes from Tauri
  * itself (an unknown command, an argument it could not read): a fault in the
  * app, not something to show the person. */
-export function nativeError(error: unknown): Error {
+export const nativeError = (error: unknown): Error => {
   if (error instanceof Error) return error
   return new NativeError(
     isFailure(error) ? error : { code: 'internal', detail: String(error) }

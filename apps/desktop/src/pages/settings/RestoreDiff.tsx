@@ -18,9 +18,13 @@ const SIGNS: Record<RestoreEffect, { sign: string; color: BadgeColor }> = {
   removed: { sign: '−', color: 'danger' },
 }
 
+interface RestoreDiffProps {
+  preview: RestorePreview
+}
+
 /** What restoring a version changes, as a diff: what comes back, what reads
  * differently and what goes. Core names every item and value. */
-export function RestoreDiff({ preview }: { preview: RestorePreview }) {
+export function RestoreDiff({ preview }: RestoreDiffProps) {
   const { locale } = useSettings()
   const show = (value: RestoreText): ReactNode => {
     switch (value.kind) {

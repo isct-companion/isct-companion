@@ -323,6 +323,9 @@ checks:
       - crates/app-school/src/pages/login.rs
       - apps/desktop/src-tauri/src/school_cookies.rs
       - apps/desktop/src/pages/settings/SchoolAccounts.tsx
+      - apps/desktop/src/pages/settings/SchoolAccount.tsx
+      - apps/desktop/src/pages/settings/use-school-account.ts
+      - apps/desktop/src/pages/settings/MatrixEditor.tsx
     verified: null
 
   - id: SCHOOL-SESSION-WINDOWS-VAULT
@@ -581,7 +584,9 @@ checks:
       - crates/app-rules/src/school/syllabus.rs
       - crates/app-local/src/store/school_projection.rs
       - crates/app-rules/src/views/search.rs
-      - apps/desktop/src/pages/lectures/LectureDesk.tsx
+      - apps/desktop/src/pages/lectures/LecturePane.tsx
+      - apps/desktop/src/pages/lectures/use-lecture-list.ts
+      - apps/desktop/src/pages/lectures/use-folding-list.ts
       - apps/desktop/src/pages/lectures/LectureWorkspacePage.tsx
     verified:
       version: 1.0.0-rc.1
@@ -1212,6 +1217,8 @@ checks:
       in-memory store.
     covers:
       - apps/desktop/src/pages/settings/BackupSettings.tsx
+      - apps/desktop/src/pages/settings/DriveCredentialSync.tsx
+      - apps/desktop/src/pages/settings/use-credential-backup.ts
       - apps/desktop/src-tauri/src/commands/cloud.rs
       - crates/app-jobs/src/cloud/credentials.rs
       - crates/app-ffi/src/services.rs
@@ -1398,6 +1405,9 @@ checks:
       - apps/desktop/src/features/school-account/MatrixCamera.tsx
       - apps/desktop/src/features/school-account/matrix-camera.module.scss
       - apps/desktop/src/pages/settings/SchoolAccounts.tsx
+      - apps/desktop/src/pages/settings/SchoolAccount.tsx
+      - apps/desktop/src/pages/settings/use-school-account.ts
+      - apps/desktop/src/pages/settings/MatrixEditor.tsx
       - apps/desktop/src-tauri/src/lib.rs
       - apps/desktop/src-tauri/src/commands/matrix_camera.rs
       - apps/desktop/src-tauri/Info.plist
@@ -1527,6 +1537,9 @@ checks:
       tested in crates/app-school/src/tests/school__session__auth__matrix.rs.
     covers:
       - apps/desktop/src/pages/settings/SchoolAccounts.tsx
+      - apps/desktop/src/pages/settings/SchoolAccount.tsx
+      - apps/desktop/src/pages/settings/use-school-account.ts
+      - apps/desktop/src/pages/settings/MatrixEditor.tsx
       - apps/ios/IsctCompanion/Features/Settings/CredentialImport.swift
       - apps/android/app/src/main/java/app/isctcompanion/features/settings/CredentialImport.kt
     verified: null
@@ -1722,6 +1735,7 @@ checks:
       - apps/desktop/src-tauri/src/lib.rs
       - apps/desktop/src-tauri/src/school_downloads.rs
       - apps/desktop/src/pages/web/WebPage.tsx
+      - apps/desktop/src/pages/web/use-web-site.ts
     verified: null
 
   - id: DESKTOP-SCHOOL-POPUPS
@@ -1843,6 +1857,7 @@ checks:
       - apps/desktop/src-tauri/src/school_webkit/**
       - apps/desktop/src-tauri/src/school_browser_native.rs
       - apps/desktop/src/pages/web/WebPage.tsx
+      - apps/desktop/src/pages/web/use-web-site.ts
       - apps/desktop/src/features/lms/OfficialLmsView.tsx
       - apps/desktop/src/features/school-web/**
     verified: null
@@ -1897,6 +1912,7 @@ checks:
       - apps/desktop/src-tauri/src/school_webkit/**
       - apps/desktop/src-tauri/src/school_webview2/**
       - apps/desktop/src/pages/web/WebPage.tsx
+      - apps/desktop/src/pages/web/use-web-site.ts
     verified: null
 
   - id: DESKTOP-SCHOOL-LOAD-FAILURE
@@ -1943,6 +1959,7 @@ checks:
     covers:
       - apps/desktop/src-tauri/src/school_webkit/**
       - apps/desktop/src/pages/web/WebPage.tsx
+      - apps/desktop/src/pages/web/use-web-site.ts
     verified: null
 
   - id: DESKTOP-SCHOOL-HTTP-EXTERNAL
@@ -2203,7 +2220,9 @@ checks:
       retention is covered by the app-shell suite.
     covers:
       - apps/desktop/src/components/KeptPage.tsx
-      - apps/desktop/src/pages/lectures/LectureDesk.tsx
+      - apps/desktop/src/pages/lectures/LecturePane.tsx
+      - apps/desktop/src/pages/lectures/use-lecture-list.ts
+      - apps/desktop/src/pages/lectures/use-folding-list.ts
       - apps/desktop/src/features/guide/guide.tsx
       - apps/desktop/src/features/timetable/timetable.tsx
       - apps/desktop/src/components/ui/overlays.tsx
@@ -2254,6 +2273,7 @@ checks:
     covers:
       - apps/desktop/src/app/App.tsx
       - apps/desktop/src/features/lms/LmsWorkspace.tsx
+      - apps/desktop/src/features/lms/OutlineContent.tsx
       - apps/desktop/src/features/lms/_lms.scss
       - apps/desktop/src/pages/lectures/LectureWorkspacePage.tsx
       - apps/desktop/src/features/lms/LmsReader.tsx
@@ -2654,6 +2674,7 @@ checks:
       - crates/tool-vpn-helper/assets/app.isctcompanion.vpn.plist
       - apps/desktop/src-tauri/src/plugins/campus_vpn/mod.rs
       - apps/desktop/src/pages/tools/CampusVpn.tsx
+      - apps/desktop/src/pages/tools/use-campus-vpn.ts
       - scripts/desktop/bundle-vpn.mjs
       - scripts/desktop/tauri.mjs
     verified: null
@@ -2749,6 +2770,7 @@ checks:
       - crates/tool-vpn-helper/src/publisher_routes.rs
       - apps/desktop/src/pages/tools/VpnPublishers.tsx
       - apps/desktop/src/pages/tools/CampusVpn.tsx
+      - apps/desktop/src/pages/tools/use-campus-vpn.ts
     verified: null
 
   - id: DESKTOP-CAMPUS-VPN-WINDOWS
@@ -2857,6 +2879,7 @@ checks:
       - apps/desktop/src-tauri/src/plugins/campus_vpn/windows.rs
       - apps/desktop/src-tauri/src/plugins/campus_vpn/mod.rs
       - apps/desktop/src/pages/tools/CampusVpn.tsx
+      - apps/desktop/src/pages/tools/use-campus-vpn.ts
       - apps/desktop/src/pages/settings/registry.ts
       - scripts/desktop/bundle-vpn.mjs
       - scripts/desktop/bundle-vpn-windows.mjs
@@ -3140,7 +3163,10 @@ checks:
     covers:
       - apps/desktop/src/pages/today/TodayAssignments.tsx
       - apps/desktop/src/pages/lectures/LectureAssignments.tsx
-      - apps/desktop/src/pages/lectures/LectureDesk.tsx
+      - apps/desktop/src/pages/lectures/LectureWorkspacePage.tsx
+      - apps/desktop/src/pages/lectures/LecturePane.tsx
+      - apps/desktop/src/pages/lectures/use-lecture-list.ts
+      - apps/desktop/src/pages/lectures/use-folding-list.ts
     verified: null
 
   - id: DESKTOP-PDF-TOOLBAR
@@ -3216,6 +3242,10 @@ checks:
       whether the PDF.js data files ship with it.
     covers:
       - apps/desktop/src/features/reader/PdfDocument.tsx
+      - apps/desktop/src/features/reader/PdfPage.tsx
+      - apps/desktop/src/features/reader/use-pdf.ts
+      - apps/desktop/src/features/reader/use-pdf-zoom.ts
+      - apps/desktop/src/features/reader/use-pdf-find.ts
       - apps/desktop/src/features/reader/TextDocument.tsx
       - apps/desktop/src/features/lms/OfficialLmsView.tsx
       - apps/desktop/src/features/reader/_reader.scss
@@ -3223,6 +3253,9 @@ checks:
       - apps/desktop/vite.config.ts
       - apps/desktop/src-tauri/src/school_downloads.rs
       - apps/desktop/src/features/lms/FilePreview.tsx
+      - apps/desktop/src/features/lms/FileCard.tsx
+      - apps/desktop/src/features/lms/FilePopover.tsx
+      - apps/desktop/src/features/lms/course-file.ts
       - apps/desktop/src/features/lms/FolderRow.tsx
       - apps/desktop/src/features/lms/LmsReader.tsx
       - apps/desktop/src/features/reader/MarkdownDocument.tsx
@@ -3281,6 +3314,9 @@ checks:
       - apps/desktop/src-tauri/src/file_share.rs
       - apps/desktop/src-tauri/src/file_share_macos.rs
       - apps/desktop/src/features/lms/FilePreview.tsx
+      - apps/desktop/src/features/lms/FileCard.tsx
+      - apps/desktop/src/features/lms/FilePopover.tsx
+      - apps/desktop/src/features/lms/course-file.ts
     verified: null
 
   - id: DESKTOP-FILE-SHARE-WINDOWS
@@ -3328,6 +3364,9 @@ checks:
       - apps/desktop/src-tauri/src/file_share.rs
       - apps/desktop/src-tauri/src/file_share_windows.rs
       - apps/desktop/src/features/lms/FilePreview.tsx
+      - apps/desktop/src/features/lms/FileCard.tsx
+      - apps/desktop/src/features/lms/FilePopover.tsx
+      - apps/desktop/src/features/lms/course-file.ts
     verified: null
 
   - id: DESKTOP-LOG-EXPORT
@@ -3425,7 +3464,9 @@ checks:
       - apps/desktop/src/hooks/use-open-hint.ts
       - apps/desktop/src/api/sync-intents.ts
       - apps/desktop/src/stores/sync.ts
-      - apps/desktop/src/pages/lectures/LectureDesk.tsx
+      - apps/desktop/src/pages/lectures/LecturePane.tsx
+      - apps/desktop/src/pages/lectures/use-lecture-list.ts
+      - apps/desktop/src/pages/lectures/use-folding-list.ts
       - apps/desktop/src/app/interaction-trace.ts
       - apps/desktop/src/pages/lectures/LectureWorkspacePage.tsx
       - apps/desktop/src/features/lms/use-outline-reading.ts
@@ -3522,6 +3563,8 @@ checks:
       - apps/desktop/src/app/SchoolStatus.tsx
       - apps/desktop/src/features/sync/sync-text.ts
       - apps/desktop/src/features/lms/LmsWorkspace.tsx
+      - apps/desktop/src/features/lms/LmsReader.tsx
+      - apps/desktop/src/features/lms/OutlineContent.tsx
       - apps/desktop/src/pages/courses/CoursesPage.tsx
       - apps/desktop/src/components/PullRing.tsx
       - apps/desktop/src/app/school-status.module.scss
@@ -3811,6 +3854,7 @@ checks:
       - apps/desktop/src/pages/courses/CoursePanel.tsx
       - apps/desktop/src/pages/courses/CourseFinder.tsx
       - apps/desktop/src/features/lms/LmsWorkspace.tsx
+      - apps/desktop/src/features/lms/OutlineContent.tsx
       - apps/desktop/src/pages/courses/CoursePlanningPage.tsx
       - apps/desktop/src/features/lms/LmsReader.tsx
       - apps/desktop/src/features/lms/use-lms-reader.ts
@@ -4122,6 +4166,9 @@ checks:
       - scripts/desktop/tauri.mjs
       - apps/desktop/src-tauri/src/lms_protocol.rs
       - apps/desktop/src/features/lms/FilePreview.tsx
+      - apps/desktop/src/features/lms/FileCard.tsx
+      - apps/desktop/src/features/lms/FilePopover.tsx
+      - apps/desktop/src/features/lms/course-file.ts
     verified: null
 
 
@@ -4192,12 +4239,16 @@ checks:
       - apps/desktop/src/components/ResizableWorkspace.tsx
       - apps/desktop/src/components/resizable-workspace.module.scss
       - apps/desktop/src/pages/web/WebPage.tsx
-      - apps/desktop/src/pages/lectures/LectureDesk.tsx
+      - apps/desktop/src/pages/web/use-web-site.ts
+      - apps/desktop/src/pages/lectures/LecturePane.tsx
+      - apps/desktop/src/pages/lectures/use-lecture-list.ts
+      - apps/desktop/src/pages/lectures/use-folding-list.ts
       - apps/desktop/src/pages/lectures/lectures.module.scss
       - apps/desktop/src/features/lms/OfficialLmsView.tsx
       - apps/desktop/src/components/confirm.tsx
       - apps/desktop/src/features/reader/ReaderPane.tsx
       - apps/desktop/src/features/lms/LmsWorkspace.tsx
+      - apps/desktop/src/features/lms/OutlineContent.tsx
       - apps/desktop/src/features/reader/_reader.scss
       - apps/desktop/src/pages/lectures/LectureWorkspacePage.tsx
       - apps/desktop/src/features/lms/LmsReader.tsx
@@ -4773,6 +4824,7 @@ checks:
     why_manual: Requires native camera permissions, optical input and an OS camera indicator in a packaged shell, plus the system clipboard and credential vault, and a live school account to accept the imported setup.
     covers:
       - apps/desktop/src/features/school-account/OtpSetupInput.tsx
+      - apps/desktop/src/features/school-account/use-otp-import.ts
       - crates/app-school/src/session/auth/otp_import.rs
       - apps/desktop/src-tauri/src/commands/school_auth.rs
       - apps/desktop/src/features/school-account/QrCamera.tsx
@@ -5771,7 +5823,10 @@ checks:
       - apps/android/app/src/main/java/app/isctcompanion/design/Components.kt
       - apps/android/app/src/main/java/app/isctcompanion/features/today/TodayScreen.kt
       - apps/android/app/src/main/java/app/isctcompanion/features/lectures/LecturesScreen.kt
-      - apps/desktop/src/pages/lectures/LectureDesk.tsx
+      - apps/desktop/src/pages/lectures/LectureWorkspacePage.tsx
+      - apps/desktop/src/pages/lectures/LecturePane.tsx
+      - apps/desktop/src/pages/lectures/use-lecture-list.ts
+      - apps/desktop/src/pages/lectures/use-folding-list.ts
       - apps/desktop/src/pages/lectures/lectures.module.scss
       - apps/desktop/src/app/App.tsx
       - apps/desktop/src/pages/exams/ExamDetails.tsx
@@ -7554,6 +7609,8 @@ checks:
       spring-scroll.ts.
     covers:
       - apps/desktop/src/features/lms/LmsWorkspace.tsx
+      - apps/desktop/src/features/lms/LmsReader.tsx
+      - apps/desktop/src/features/lms/OutlineContent.tsx
       - apps/desktop/src/features/lms/use-outline-reading.ts
     verified: null
 
@@ -7638,6 +7695,8 @@ checks:
       - crates/app-rules/src/views/course_content.rs
       - crates/app-rules/src/views/lms_html.rs
       - apps/desktop/src/features/lms/LmsWorkspace.tsx
+      - apps/desktop/src/features/lms/LmsReader.tsx
+      - apps/desktop/src/features/lms/OutlineContent.tsx
       - apps/desktop/src/features/lms/RichContent.tsx
       - apps/desktop/src/features/lms/CoursePicture.tsx
       - apps/desktop/src/features/lms/content.ts
@@ -7726,6 +7785,8 @@ checks:
       - apps/desktop/src-tauri/src/icloud.rs
       - apps/desktop/src-tauri/Entitlements.plist
       - apps/desktop/src/pages/settings/BackupSettings.tsx
+      - apps/desktop/src/pages/settings/DriveCredentialSync.tsx
+      - apps/desktop/src/pages/settings/use-credential-backup.ts
     verified: null
 
   - id: DESKTOP-DEBUG-ICLOUD
@@ -7950,6 +8011,9 @@ checks:
     covers:
       - crates/app-core/src/exam_share/account.rs
       - apps/desktop/src/pages/exams/ExamsPage.tsx
+      - apps/desktop/src/pages/exams/ExamsFoot.tsx
+      - apps/desktop/src/pages/exams/AccountGate.tsx
+      - apps/desktop/src/pages/exams/use-exam-account.ts
       - apps/desktop/src/pages/exams/ExamReader.tsx
       - apps/ios/IsctCompanion/Features/PastExams/PastExamsScreen.swift
       - apps/android/app/src/main/java/app/isctcompanion/features/pastexams/PastExamsScreen.kt
@@ -8331,6 +8395,7 @@ checks:
       and what a person sees.
     covers:
       - apps/desktop/src/pages/settings/ResetSettings.tsx
+      - apps/desktop/src/pages/settings/ResetPanel.tsx
       - apps/desktop/src-tauri/src/commands/reset.rs
     verified: null
 
@@ -8556,6 +8621,8 @@ checks:
       - apps/desktop/src/features/guide/guide.tsx
       - apps/desktop/src/features/timetable/timetable.tsx
       - apps/desktop/src/features/lms/LmsWorkspace.tsx
+      - apps/desktop/src/features/lms/LmsReader.tsx
+      - apps/desktop/src/features/lms/OutlineContent.tsx
       - apps/ios/IsctCompanion/Design/Guide.swift
     verified: null
 
@@ -8747,6 +8814,8 @@ checks:
       - apps/desktop/src/pages/today/CalendarView.tsx
       - apps/desktop/src/features/timetable/timetable.tsx
       - apps/desktop/src/features/exams/ExamEditor.tsx
+      - apps/desktop/src/features/exams/use-exam-editor.ts
+      - apps/desktop/src/stores/exam-actions.ts
       - apps/desktop/src/stores/notifications.ts
       - apps/desktop/src/features/timetable/timetable.module.scss
       - design/tokens/course.json
@@ -9443,6 +9512,9 @@ checks:
       glance in the real app on three platforms.
     covers:
       - apps/desktop/src/pages/settings/SchoolAccounts.tsx
+      - apps/desktop/src/pages/settings/SchoolAccount.tsx
+      - apps/desktop/src/pages/settings/use-school-account.ts
+      - apps/desktop/src/pages/settings/MatrixEditor.tsx
       - apps/ios/IsctCompanion/Features/Settings/SettingsScreen.swift
       - apps/ios/IsctCompanion/Features/Settings/SchoolAccountScreen.swift
       - apps/ios/IsctCompanion/Core/AppModelSchoolAccount.swift
@@ -9582,6 +9654,9 @@ checks:
     covers:
       - apps/desktop/src/features/sync/sync-text.ts
       - apps/desktop/src/pages/settings/SchoolAccounts.tsx
+      - apps/desktop/src/pages/settings/SchoolAccount.tsx
+      - apps/desktop/src/pages/settings/use-school-account.ts
+      - apps/desktop/src/pages/settings/MatrixEditor.tsx
       - apps/desktop/src/app/SchoolStatus.tsx
       - apps/ios/IsctCompanion/Features/SchoolStatus/SchoolStatusViews.swift
       - apps/ios/IsctCompanion/Features/Settings/SettingsScreen.swift

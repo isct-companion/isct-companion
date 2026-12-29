@@ -6,9 +6,13 @@ import { desktopBridge } from '@app/api/desktop-bridge'
 import { SecretCopyButton, useSecretCopy } from './saved-secret'
 import styles from './otp-setup-input.module.scss'
 
+interface SchoolOtpCodeProps {
+  disabled: boolean
+}
+
 /** The current code in the settings row, always in view: the digits and the
  * button both copy it, and the ring counts down to the next one. */
-export function SchoolOtpCode({ disabled }: { disabled: boolean }) {
+export function SchoolOtpCode({ disabled }: SchoolOtpCodeProps) {
   const [current, setCurrent] = useState<OtpCode | null>(null)
   const [seconds, setSeconds] = useState(0)
   const [unavailable, setUnavailable] = useState(false)
@@ -23,7 +27,7 @@ export function SchoolOtpCode({ disabled }: { disabled: boolean }) {
       if (!shown || shown.expiresAt * 1000 <= Date.now()) {
         const next = await desktopBridge.schoolOtpCode().catch(() => null)
         if (own !== round) return
-        shown = next ?? null
+        shown = next
         setCurrent(shown)
         setUnavailable(!shown)
         if (!shown) return
@@ -103,19 +107,17 @@ export function SchoolOtpCode({ disabled }: { disabled: boolean }) {
   )
 }
 
+interface OtpCountdownProps {
+  expiresAt: number
+  seconds: number
+  period: number
+}
+
 /** What is left of the time step, as a ring that empties with the seconds
  * inside it. The ring runs on one CSS animation per code, started at the
  * share already spent, so it moves smoothly between the once-a-second
  * renders; it turns to the danger colour for the last five seconds. */
-function OtpCountdown({
-  expiresAt,
-  seconds,
-  period,
-}: {
-  expiresAt: number
-  seconds: number
-  period: number
-}) {
+function OtpCountdown({ expiresAt, seconds, period }: OtpCountdownProps) {
   const [spent] = useState(() =>
     Math.max(0, period - (expiresAt * 1000 - Date.now()) / 1000)
   )

@@ -1,14 +1,19 @@
 import { Anchor, Button, Card, Group, Popover, Stack, Text } from '@mantine/core'
 import { readLocalStorageValue, useHotkeys, useLocalStorage } from '@mantine/hooks'
-import { useLayoutEffect, useState } from 'react'
+import {
+  useLayoutEffect,
+  useState,
+  type ComponentProps,
+  type HTMLAttributes,
+} from 'react'
 import { useOpenSettings } from '@app/features/navigation'
 import { useEditSettings, useSettings } from '@app/stores/settings'
-import { nativeOs } from '@app/api/desktop-bridge'
-import { desktopBridge } from '@app/api/desktop-bridge'
+import { desktopBridge, nativeOs } from '@app/api/desktop-bridge'
 import { type ContextMenu, Modal, useForwarded } from '@app/components/ui'
 import { useAppModalOpen } from '@app/components/ui/modal-state'
 import { ExternalCue } from '@app/components/ExternalLink'
 import i18n, { t, type MessageKey } from '@app/i18n'
+import type { Section } from '@app/lib/route-contract'
 import { AppLanguageChoice, ContentLanguageChoice } from './language-choices'
 import styles from './guide.module.scss'
 
@@ -53,6 +58,13 @@ export function useResetGuide() {
   return () => setGuide(() => ({}))
 }
 
+interface GuideTipProps extends Omit<HTMLAttributes<HTMLElement>, 'children'> {
+  id: TipId
+  text: MessageKey
+  position?: 'top' | 'bottom' | 'left' | 'right'
+  children: ComponentProps<typeof ContextMenu>['children']
+}
+
 /**
  * Shows `text` once, pointing at `children`, after the welcome sheet is
  * done. `children` is the one control the tip explains (a lesson tick, a
@@ -68,12 +80,7 @@ export function GuideTip({
   position = 'bottom',
   children,
   ...forwarded
-}: Omit<React.HTMLAttributes<HTMLElement>, 'children'> & {
-  id: TipId
-  text: MessageKey
-  position?: 'top' | 'bottom' | 'left' | 'right'
-  children: React.ComponentProps<typeof ContextMenu>['children']
-}) {
+}: GuideTipProps) {
   const [guide, setGuide] = useGuide()
   const day = localDay()
   const due = guide.welcome === true && !guide.tips?.includes(id)
@@ -146,7 +153,7 @@ export function DataNoticeLine() {
               type="button"
               onClick={() =>
                 void desktopBridge
-                  ?.openFeedbackForm('data', i18n.language)
+                  .openFeedbackForm('data', i18n.language)
                   .catch(() => undefined)
               }
             >
@@ -161,38 +168,43 @@ export function DataNoticeLine() {
   )
 }
 
-/** One way on from the welcome: what it is for, and where it leads. */
-const LinkCard = ({
-  title,
-  action,
-  onClick,
-}: {
+interface LinkCardProps {
   title: string
   action: string
   onClick: () => void
-}) => (
-  <Card
-    component="button"
-    type="button"
-    padding="space5"
-    className={styles.linkCard}
-    onClick={onClick}
-  >
-    <Text component="span" fw={600}>
-      {title}
-    </Text>
-    <Text component="span" size="sm" c="accent">
-      {action} ›
-    </Text>
-  </Card>
-)
+}
+
+/** One way on from the welcome: what it is for, and where it leads. */
+function LinkCard({ title, action, onClick }: LinkCardProps) {
+  return (
+    <Card
+      component="button"
+      type="button"
+      padding="space5"
+      className={styles.linkCard}
+      onClick={onClick}
+    >
+      <Text component="span" fw={600}>
+        {title}
+      </Text>
+      <Text component="span" size="sm" c="accent">
+        {action} ›
+      </Text>
+    </Card>
+  )
+}
+
+interface SyncPromptProps {
+  saved?: boolean
+  onClick: () => void
+}
 
 /**
  * Where saved logins travel between devices: to someone about to type them,
  * that another device may have them already; once they are `saved` here, that
  * they can follow to the next one.
  */
-export function SyncPrompt({ saved, onClick }: { saved?: boolean; onClick: () => void }) {
+export function SyncPrompt({ saved, onClick }: SyncPromptProps) {
   return (
     <LinkCard
       title={t(saved ? 'syncPrompt.useElsewhere' : 'syncPrompt.used')}
@@ -202,13 +214,7 @@ export function SyncPrompt({ saved, onClick }: { saved?: boolean; onClick: () =>
   )
 }
 
-/**
- * The first window, one sheet: the two language choices people did not know
- * existed, the data notice in a line, then one way on to the school accounts,
- * one to what another device already has and one to AI agents. Someone who has seen the welcome on this device but
- * not acknowledged the notice (it is stored with the workspace, so a reset
- * clears it) gets the notice alone.
- */
+/** Whether this device has yet to see the welcome sheet, and that it now has. */
 export function useWelcome() {
   const [guide, setGuide] = useGuide()
   return [
@@ -217,20 +223,29 @@ export function useWelcome() {
   ] as const
 }
 
-export function WelcomeSheet({
-  connected,
-  noticeNeeded,
-  close,
-}: {
+interface WelcomeSheetProps {
   connected: boolean
   /** The data notice has not been acknowledged: the sheet carries it, and
    * closing the sheet acknowledges it. */
   noticeNeeded: boolean
   close: () => void
-}) {
+}
+
+/**
+ * The first window, one sheet: the two language choices people did not know
+ * existed, the data notice in a line, then one way on to the school accounts,
+ * one to what another device already has and one to AI agents. Someone who has
+ * seen the welcome on this device but not acknowledged the notice (it is
+ * stored with the workspace, so a reset clears it) gets the notice alone.
+ */
+export function WelcomeSheet({ connected, noticeNeeded, close }: WelcomeSheetProps) {
   const settings = useSettings()
   const { set } = useEditSettings()
   const openSettings = useOpenSettings()
+  const goTo = (section: Section) => {
+    close()
+    openSettings(section)
+  }
   return (
     <Modal
       opened
@@ -271,21 +286,11 @@ export function WelcomeSheet({
             {t('widget.addOnMac')}
           </Text>
         )}
-        {!connected && (
-          <SyncPrompt
-            onClick={() => {
-              close()
-              openSettings('backup')
-            }}
-          />
-        )}
+        {!connected && <SyncPrompt onClick={() => goTo('backup')} />}
         <LinkCard
           title={t('guide.useWithClaudeCodexOr')}
           action={t('guide.connectAnAIAssistantOver')}
-          onClick={() => {
-            close()
-            openSettings('agent')
-          }}
+          onClick={() => goTo('agent')}
         />
         {noticeNeeded && <DataNoticeLine />}
         <Group justify="flex-end" gap="space4">
@@ -300,13 +305,7 @@ export function WelcomeSheet({
             {t(connected ? 'common.done' : 'common.later')}
           </Button>
           {!connected && (
-            <Button
-              data-autofocus
-              onClick={() => {
-                close()
-                openSettings('accounts')
-              }}
-            >
+            <Button data-autofocus onClick={() => goTo('accounts')}>
               {t('common.connectSchoolAccounts')}
             </Button>
           )}

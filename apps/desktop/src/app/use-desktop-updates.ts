@@ -1,17 +1,16 @@
 import { createElement, useEffect } from 'react'
-import { notify } from '@app/stores/notifications'
-import { desktopBridge } from '@app/api/desktop-bridge'
+import { attempt, notify } from '@app/stores/notifications'
+import { desktopBridge, type AppUpdateStatus } from '@app/api/desktop-bridge'
 import type { NoticeDialog } from '@app/components/confirm'
 import { workspaceActions, workspaceStore } from '@app/stores/workspace'
 import { t } from '@app/i18n'
-import type { AppUpdateStatus } from '@app/api/desktop-bridge'
 import { useAppUpdate } from '@app/stores/app-update'
 import { lastInstallText } from '@app/lib/app-update-text'
 import { UpdateMessage } from '@app/components/ReleaseNotes'
 
 let installReported = false
 
-async function install(status: AppUpdateStatus, version: string) {
+const install = async (status: AppUpdateStatus, version: string) => {
   if (!status.signedUpdates) {
     await desktopBridge.openExternal(status.releaseUrl)
     return
@@ -62,17 +61,16 @@ export function useDesktopUpdates(
       },
     ],
     onChoice: (choice) => {
-      if (choice === null)
-        void desktopBridge.setAppUpdateAside(version).catch(notify.error)
-      if (choice === 'update') void install(status, version).catch(notify.error)
-      if (choice === 'skip' || choice === 'off')
-        void workspaceActions
-          .setSettings(
-            choice === 'skip'
-              ? { skippedAppVersion: version }
-              : { appUpdateChecks: false }
-          )
-          .catch(notify.error)
+      switch (choice) {
+        case 'update':
+          return attempt(install(status, version))
+        case 'skip':
+          return attempt(workspaceActions.setSettings({ skippedAppVersion: version }))
+        case 'off':
+          return attempt(workspaceActions.setSettings({ appUpdateChecks: false }))
+        default:
+          return attempt(desktopBridge.setAppUpdateAside(version))
+      }
     },
   }
 }

@@ -8,10 +8,10 @@ import type {
   SchoolSessionSnapshot,
   SchoolSessionState,
 } from '@app/generated/persistence'
-
 import {
   quietly,
   requireString,
+  requireValid,
   subscribe,
   type BridgeCommands,
   type ListenNative,
@@ -73,10 +73,12 @@ export interface SchoolSessionBridge {
   ): Promise<() => void> | (() => void)
 }
 
-export function schoolSessionCommands(
+export const schoolSessionCommands = (
   { result, invokeCommand, booleanCommand }: BridgeCommands,
   listen: ListenNative
-): SchoolSessionBridge {
+): SchoolSessionBridge => {
+  const sessionSnapshot = async (command: string, payload?: Record<string, unknown>) =>
+    requireValid(command, await invokeCommand(command, payload), isSchoolSessionSnapshot)
   return {
     schoolCredentialStatus: () => result('school_credential_status'),
     connectSchool: (profile, credentials) =>
@@ -96,18 +98,8 @@ export function schoolSessionCommands(
       subscribe<null>(listen, 'saved-secrets-hidden', () => null, callback),
     copyOtpDraft: (otpSetup) => invokeCommand<void>('copy_otp_draft', { otpSetup }),
     schoolOtpCode: () => invokeCommand<SchoolOtpCode | null>('school_otp_code'),
-    schoolSessionSnapshot: async () => {
-      const snapshot = await invokeCommand('school_session_snapshot')
-      if (!isSchoolSessionSnapshot(snapshot))
-        throw new Error('school_session_snapshot returned an invalid result.')
-      return snapshot
-    },
-    retrySchool: async (profile) => {
-      const snapshot = await invokeCommand('retry_school', { profile })
-      if (!isSchoolSessionSnapshot(snapshot))
-        throw new Error('retry_school returned an invalid result.')
-      return snapshot
-    },
+    schoolSessionSnapshot: () => sessionSnapshot('school_session_snapshot'),
+    retrySchool: (profile) => sessionSnapshot('retry_school', { profile }),
     onSchoolSession: async (callback) => {
       let disposed = false
       const unlisten = await listen<unknown>('school-session', (payload) => {

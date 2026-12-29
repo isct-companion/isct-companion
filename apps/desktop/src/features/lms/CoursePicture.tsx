@@ -31,6 +31,12 @@ export function useLostPicture() {
   return [lost, onLost] as const
 }
 
+interface CoursePictureProps extends Omit<ComponentProps<'img'>, 'src' | 'onError'> {
+  source: string
+  courseId: string
+  onLost: () => void
+}
+
 /** A picture file of a course, loaded when it comes near the screen. Core's
  * file scheme answers it from the course folder or downloads it, within the
  * automatic download limit. */
@@ -40,11 +46,7 @@ export function CoursePicture({
   onLost,
   onLoad,
   ...shown
-}: {
-  source: string
-  courseId: string
-  onLost: () => void
-} & Omit<ComponentProps<'img'>, 'src' | 'onError'>) {
+}: CoursePictureProps) {
   const [loading, setLoading] = useState(true)
   return (
     <img
@@ -62,9 +64,14 @@ export function CoursePicture({
   )
 }
 
+interface PictureTileProps {
+  source: string
+  courseId: string
+}
+
 /** A picture file's tile: the picture over the file's icon, which shows until
  * the picture is loaded and when it cannot be. */
-export function PictureTile({ source, courseId }: { source: string; courseId: string }) {
+export function PictureTile({ source, courseId }: PictureTileProps) {
   const [lost, onLost] = useLostPicture()
   return (
     <FileTile family="image">

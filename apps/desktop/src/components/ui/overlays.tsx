@@ -108,8 +108,13 @@ export type MenuAction = {
   section?: string
   run: () => void
 }
+
+interface MenuActionsProps {
+  actions: readonly MenuAction[]
+}
+
 /** The entries of a menu whose labels line up past a mark or an icon. */
-export const MenuActions = ({ actions }: { actions: readonly MenuAction[] }) =>
+export const MenuActions = ({ actions }: MenuActionsProps) =>
   actions.map((action, index) => {
     const opens = index === 0 || actions[index - 1].section !== action.section
     const Icon = action.current ? Check : action.icon
@@ -131,6 +136,12 @@ export const MenuActions = ({ actions }: { actions: readonly MenuAction[] }) =>
     )
   })
 
+interface ContextMenuProps extends Forwarded {
+  actions: readonly MenuAction[]
+  children: ReactElement<Forwarded>
+  position?: MenuProps['position']
+}
+
 /** A right-click menu on `children`, at the pointer. Without actions the
  * native menu is left alone. */
 export function ContextMenu({
@@ -138,11 +149,7 @@ export function ContextMenu({
   children,
   position = 'bottom-start',
   ...forwarded
-}: Forwarded & {
-  actions: readonly MenuAction[]
-  children: ReactElement<Forwarded>
-  position?: MenuProps['position']
-}) {
+}: ContextMenuProps) {
   const child = useForwarded(children, forwarded)
   return (
     <Menu position={position} offset={0}>
@@ -154,24 +161,28 @@ export function ContextMenu({
   )
 }
 
+interface IconButtonProps
+  extends ActionIconProps, Omit<ComponentPropsWithRef<'button'>, keyof ActionIconProps> {
+  label: string
+}
+
 /** An icon button, named by the tooltip it shows. */
-export const IconButton = ({
-  label,
-  ...props
-}: ActionIconProps &
-  Omit<ComponentPropsWithRef<'button'>, keyof ActionIconProps> & {
-    label: string
-  }) => (
+export const IconButton = ({ label, ...props }: IconButtonProps) => (
   <Tooltip label={label}>
     <ActionIcon aria-label={label} {...props} />
   </Tooltip>
 )
 
+interface InfoTipProps {
+  label: string
+  children: ReactNode
+}
+
 /**
  * A small "?" that explains something on hover or keyboard focus, so the
  * explanation stays out of the way of those who do not need it.
  */
-export function InfoTip({ label, children }: { label: string; children: ReactNode }) {
+export function InfoTip({ label, children }: InfoTipProps) {
   return (
     <Tooltip
       label={children}

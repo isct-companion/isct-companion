@@ -8,3 +8,7 @@ src/generated/design/
 # Written by `yarn core:types` from crates/app-core/src/ts_export.rs; a Core
 # test compares them byte for byte.
 src/generated/persistence.ts
+
+# Built, or written by Tauri.
+dist/
+src-tauri/

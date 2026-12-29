@@ -9,24 +9,7 @@ export const CourseMark = ({ outlined }: { outlined?: boolean }) => (
   <span className={styles.courseMark} data-outlined={outlined || undefined} aria-hidden />
 )
 
-/**
- * One course's lecture, exam or assignment in a list. The row opens it;
- * what stands at its end may be a button of its own.
- */
-export function CourseRow({
-  kind,
-  title,
-  meta,
-  notes,
-  color,
-  selected,
-  now,
-  tone,
-  trailing,
-  actions = [],
-  expanded,
-  onOpen,
-}: {
+interface CourseRowProps {
   kind: 'lecture' | 'exam' | 'assignment' | 'hidden'
   title: string
   meta?: ReactNode
@@ -44,7 +27,26 @@ export function CourseRow({
   /** Opening it unfolds what stands under it; true while that shows. */
   expanded?: boolean
   onOpen?: () => void
-}) {
+}
+
+/**
+ * One course's lecture, exam or assignment in a list. The row opens it;
+ * what stands at its end may be a button of its own.
+ */
+export function CourseRow({
+  kind,
+  title,
+  meta,
+  notes,
+  color,
+  selected,
+  now,
+  tone,
+  trailing,
+  actions = [],
+  expanded,
+  onOpen,
+}: CourseRowProps) {
   const text = {
     label: title,
     description: (

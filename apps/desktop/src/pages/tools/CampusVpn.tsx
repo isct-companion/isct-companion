@@ -1,232 +1,88 @@
 import { Clock, Route, ShieldCheck } from 'lucide-react'
-import { useMutation } from '@tanstack/react-query'
-import { useEffect, useState } from 'react'
 import { Button, Group, Switch, Text } from '@mantine/core'
-import { notify } from '@app/stores/notifications'
-import { t, type MessageKey } from '@app/i18n'
-import { desktopBridge } from '@app/api/desktop-bridge'
-import { queryClient } from '@app/api/query-client'
-import { wallNow } from '@app/lib/clock'
-import { useClock } from '@app/hooks/use-clock'
 import type { VpnStatus } from '@app/api/desktop-bridge'
 import { InfoTip } from '@app/components/ui'
-import { saveVpnOnDemand, saveVpnPublishers } from '@app/stores/vpn-settings'
 import { vpnErrorText } from '@app/features/campus-vpn/vpn-text'
-import { confirmAction } from '@app/components/confirm'
+import { useClock } from '@app/hooks/use-clock'
+import { t, type MessageKey } from '@app/i18n'
 import { jstClock } from '@app/lib/civil-date'
-import { VpnPublishers } from './VpnPublishers'
+import { wallNow } from '@app/lib/clock'
 import { ToolCard, type ToolTone } from './ToolCard'
-
-/** Helper states an install fixes: none yet, an older one, one the system
- * does not start or one from another copy of the app, or one that does not
- * answer (installing registers the daemon afresh from this app). */
-const HELPER_INSTALL_FIXES = new Set([
-  'helper_not_installed',
-  'helper_outdated',
-  'helper_not_starting',
-  'helper_elsewhere',
-  'helper_unreachable',
-])
-
-/** The button that installs, updates, repairs or allows the helper. */
-const helperActionLabel = (error?: string | null): MessageKey => {
-  switch (error) {
-    case 'helper_outdated':
-      return 'tools.campusWifi.vpnUpdate'
-    case 'helper_needs_approval':
-      return 'tools.campusWifi.vpnAllow'
-    case 'helper_not_starting':
-    case 'helper_elsewhere':
-      return 'tools.campusWifi.vpnRepair'
-    default:
-      return 'tools.campusWifi.vpnInstall'
-  }
-}
+import { helperActionText, installFixes, useCampusVpn } from './use-campus-vpn'
+import { VpnPublishers } from './VpnPublishers'
 
 /** The APM session's countdown as h:mm, or nothing when it is not known. */
-const vpnRemaining = (expiresAt: string | null | undefined, now: number) => {
+const timeLeft = (expiresAt: string | null | undefined, now: number) => {
   const end = expiresAt ? Date.parse(expiresAt) : NaN
   if (Number.isNaN(end)) return undefined
   const minutes = Math.max(0, Math.floor((end - now) / 60_000))
   return `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}`
 }
 
-type VpnState = { key: MessageKey; tone?: ToolTone }
-
 /** The one word for the state, as the card's status line says it. */
-const vpnState = (vpn: VpnStatus | undefined, busy: boolean): VpnState =>
-  vpn?.error
-    ? { key: 'tools.campusWifi.vpnBadgeError', tone: 'danger' }
-    : vpn?.state === 'connected'
-      ? { key: 'tools.campusWifi.vpnBadgeConnected', tone: 'ok' }
-      : busy || vpn?.state === 'connecting'
-        ? { key: 'tools.campusWifi.vpnBadgeConnecting', tone: 'accent' }
-        : vpn?.onCampus
-          ? { key: 'tools.campusWifi.vpnBadgeOnCampus' }
-          : vpn?.demandPausedUntil
-            ? { key: 'tools.campusWifi.vpnBadgePaused', tone: 'warn' }
-            : vpn?.onDemand
-              ? { key: 'tools.campusWifi.vpnBadgeStandby' }
-              : { key: 'tools.campusWifi.vpnBadgeOff' }
+const vpnState = (
+  vpn: VpnStatus,
+  busy: boolean
+): { key: MessageKey; tone?: ToolTone } => {
+  if (vpn.error) return { key: 'tools.campusWifi.vpnBadgeError', tone: 'danger' }
+  if (vpn.state === 'connected')
+    return { key: 'tools.campusWifi.vpnBadgeConnected', tone: 'ok' }
+  if (busy || vpn.state === 'connecting')
+    return { key: 'tools.campusWifi.vpnBadgeConnecting', tone: 'accent' }
+  if (vpn.onCampus) return { key: 'tools.campusWifi.vpnBadgeOnCampus' }
+  if (vpn.demandPausedUntil)
+    return { key: 'tools.campusWifi.vpnBadgePaused', tone: 'warn' }
+  if (vpn.onDemand) return { key: 'tools.campusWifi.vpnBadgeStandby' }
+  return { key: 'tools.campusWifi.vpnBadgeOff' }
+}
+
+/** A line only when something needs saying beyond the state. */
+const vpnDetail = (vpn: VpnStatus) => {
+  if (vpn.error) return vpnErrorText(vpn)
+  if (!vpn.demandPausedUntil || vpn.state === 'connected') return undefined
+  return t('tools.campusWifi.vpnPausedUntil', {
+    time: jstClock(new Date(vpn.demandPausedUntil)),
+  })
+}
 
 /**
  * The campus VPN: one press signs in to the APM with the saved Tokyo Tech
  * account and starts the tunnel, installing the helper once if it is needed.
  */
 export function CampusVpn() {
-  const [vpn, setVpn] = useState<VpnStatus>()
-  // One action at a time; a failed one shows as a toast.
-  const { mutate: act, isPending: vpnBusy } = useMutation(
-    {
-      mutationFn: (action: () => Promise<void>) => action(),
-      onError: (error) => notify.error(error),
-    },
-    queryClient
-  )
-  const vpnConnected = vpn?.state === 'connected'
-  useClock(vpnConnected && Boolean(vpn?.expiresAt))
+  const { vpn, busy, connect, disconnect, installHelper, setOnDemand, setPublishers } =
+    useCampusVpn()
+  const connected = vpn?.state === 'connected'
+  useClock(connected && Boolean(vpn?.expiresAt))
+  const state = vpn && vpnState(vpn, busy)
+  const remaining = connected ? timeLeft(vpn.expiresAt, wallNow()) : undefined
 
-  useEffect(() => desktopBridge.onVpnStatus(setVpn), [])
-
-  // A helper still waiting for the person to allow it (macOS Login Items)
-  // is shown as such and goes no further: a connect would spend a one-time
-  // login on a helper that cannot start the tunnel. So is one an install
-  // just failed to bring up, with what to try next, so the same button is
-  // not pressed in a loop.
-  const allowed = (next: VpnStatus) => {
-    if (next.error && HELPER_INSTALL_FIXES.has(next.error)) {
-      setVpn(next)
-      notify.info(
-        t(
-          next.error === 'helper_not_starting' || next.error === 'helper_elsewhere'
-            ? 'tools.campusWifi.vpnRepairDidNotTake'
-            : 'tools.campusWifi.vpnInstallDidNotTake'
-        )
+  const action = () => {
+    if (vpn?.error === 'helper_registration_stuck') return null
+    // The helper needs the person's consent to install in either mode.
+    if (vpn && (vpn.error === 'helper_needs_approval' || installFixes(vpn)))
+      return (
+        <Button variant="light" disabled={busy} onClick={installHelper}>
+          {helperActionText(vpn)}
+        </Button>
       )
-      return undefined
-    }
-    // A registration the system will not let go of needs the person's reset
-    // and restart, which the card says; neither a connect nor another
-    // install can get past it.
-    if (
-      next.error !== 'helper_needs_approval' &&
-      next.error !== 'helper_registration_stuck'
-    )
-      return next
-    setVpn(next)
-    return undefined
-  }
-
-  // The helper, installed or updated once with the person's consent; the
-  // status after it, or nothing when they declined or it waits for approval.
-  const readyHelper = async () => {
-    const next = await desktopBridge.vpnStatus()
-    // Allowed by now, or System Settings opens at it once more.
-    if (next.error === 'helper_needs_approval')
-      return allowed(await desktopBridge.vpnInstall())
-    if (!next.error || !HELPER_INSTALL_FIXES.has(next.error)) return next
-    const confirmed = await confirmAction(
-      next.error === 'helper_not_installed'
-        ? t('tools.campusWifi.vpnInstallNeeded')
-        : vpnErrorText(next),
-      t(helperActionLabel(next.error)),
-      { title: t('tools.campusWifi.campusVpn'), danger: false }
-    )
-    return confirmed ? allowed(await desktopBridge.vpnInstall()) : undefined
-  }
-
-  // One press: install the helper once if needed, then Core signs in to the
-  // campus VPN with the saved Tokyo Tech account and connects.
-  const connectVpn = async () => {
-    const next = await readyHelper()
-    if (!next) return
-    setVpn(next)
-    // Any error here is the last attempt's, which the helper keeps reporting
-    // until the next start. `vpn_connect` itself stops on a helper it cannot
-    // use, before it spends a login.
-    if (next.state === 'connected') return
-    // On campus the school's network reaches campus hosts already; a
-    // tunnel would only take one of its few VPN ports.
-    if (
-      next.onCampus &&
-      !(await confirmAction(
-        t('tools.campusWifi.vpnOnCampusBody'),
-        t('tools.campusWifi.vpnConnectAnyway'),
-        { title: t('tools.campusWifi.vpnOnCampusTitle'), danger: false }
-      ))
-    )
-      return
-    setVpn({ state: 'connecting' })
-    const outcome = await desktopBridge.vpnConnect()
-    setVpn(outcome)
-    if (outcome.error) notify.info(vpnErrorText(outcome))
-  }
-
-  // Installs or updates the helper only: automatic management connects by
-  // itself once it is there.
-  const installHelper = async () => {
-    const next = await readyHelper()
-    if (next) setVpn(next)
-  }
-
-  const disconnectVpn = async () => {
-    setVpn(await desktopBridge.vpnDisconnect())
-  }
-
-  // Standby needs the current helper, as a connect does.
-  const setOnDemand = async (enabled: boolean) => {
-    if (enabled && !(await readyHelper())) return
-    setVpn(await desktopBridge.vpnOnDemand(enabled))
-    await saveVpnOnDemand(enabled)
-  }
-
-  // Persist first, then let Core take it and route it; Core normalizes, so
-  // an entry it could not read is what the returned list leaves out.
-  const setPublishers = async (list: string[] | undefined) => {
-    const next = await desktopBridge.vpnPublishers(list ?? null)
-    setVpn(next)
-    await saveVpnPublishers(next.publishersDefault ? undefined : next.publishers)
-    return next
-  }
-
-  const unavailable = vpn?.state === 'unavailable'
-  const state = vpnState(vpn, vpnBusy)
-  const remaining = vpnConnected ? vpnRemaining(vpn.expiresAt, wallNow()) : undefined
-  const helperNeeded =
-    vpn?.error === 'helper_needs_approval' ||
-    (!!vpn?.error && HELPER_INSTALL_FIXES.has(vpn.error))
-  // A line only when something needs saying beyond the state.
-  const detail = vpn?.error
-    ? vpnErrorText(vpn)
-    : vpn?.demandPausedUntil && !vpnConnected
-      ? t('tools.campusWifi.vpnPausedUntil', {
-          time: jstClock(new Date(vpn.demandPausedUntil)),
-        })
-      : undefined
-  // Automatic management connects and disconnects by itself: a press beside
-  // it would only be undone by the next use, so it shows none. The helper
-  // still needs the person's consent to install, in either mode.
-  const action =
-    vpn?.error === 'helper_registration_stuck' ? null : helperNeeded ? (
-      <Button variant="light" disabled={vpnBusy} onClick={() => act(installHelper)}>
-        {t(helperActionLabel(vpn?.error))}
+    // Automatic management connects and disconnects by itself: a press beside
+    // it would only be undone by the next use.
+    if (vpn?.onDemand) return null
+    // Disconnect is a plain secondary press, so the connected state is read
+    // from the status line, not from a green button.
+    return connected ? (
+      <Button variant="light" disabled={busy} onClick={disconnect}>
+        {t('tools.campusWifi.vpnDisconnect')}
       </Button>
-    ) : vpn?.onDemand ? null : (
-      // Connect is the card's primary press; Disconnect is a plain secondary
-      // one, so the connected state is read from the status line, not from
-      // a green button.
-      <Button
-        variant={vpnConnected ? 'light' : 'filled'}
-        disabled={vpnBusy}
-        onClick={() => act(vpnConnected ? disconnectVpn : connectVpn)}
-      >
-        {t(
-          vpnConnected ? 'tools.campusWifi.vpnDisconnect' : 'tools.campusWifi.vpnConnect'
-        )}
+    ) : (
+      <Button disabled={busy} onClick={connect}>
+        {t('tools.campusWifi.vpnConnect')}
       </Button>
     )
+  }
 
-  if (unavailable)
+  if (vpn?.state === 'unavailable')
     return (
       <ToolCard
         icon={ShieldCheck}
@@ -243,9 +99,9 @@ export function CampusVpn() {
           {t('tools.campusWifi.vpnRules')}
         </InfoTip>
       }
-      status={vpn && t(state.key)}
-      tone={state.tone}
-      note={detail}
+      status={state && t(state.key)}
+      tone={state?.tone}
+      note={vpn && vpnDetail(vpn)}
       actions={
         <>
           {vpn && (
@@ -254,40 +110,34 @@ export function CampusVpn() {
               mr="auto"
               label={t('tools.campusWifi.vpnOnDemand')}
               checked={Boolean(vpn.onDemand)}
-              disabled={vpnBusy}
-              onChange={({ currentTarget: { checked: enabled } }) =>
-                act(() => setOnDemand(enabled))
-              }
+              disabled={busy}
+              onChange={(event) => setOnDemand(event.currentTarget.checked)}
             />
           )}
-          {action}
+          {action()}
         </>
       }
     >
       {vpn && (
-        <>
-          <Group gap="space4" wrap="nowrap" mt="space4">
-            <Route size={14} color="var(--muted)" aria-hidden />
-            <Text size="xs" flex={1}>
-              {t('tools.campusWifi.vpnRoutes', {
-                count: vpn.publishers?.length ?? 0,
-              })}
-            </Text>
-            <VpnPublishers
-              publishers={vpn.publishers ?? []}
-              isDefault={vpn.publishersDefault ?? true}
-              onChange={setPublishers}
-            />
-          </Group>
-          {remaining && (
-            <Group gap="space4" wrap="nowrap">
-              <Clock size={14} color="var(--muted)" aria-hidden />
-              <Text size="xs">
-                {t('tools.campusWifi.vpnSessionLeft', { time: remaining })}
-              </Text>
-            </Group>
-          )}
-        </>
+        <Group gap="space4" wrap="nowrap" mt="space4">
+          <Route size={14} color="var(--muted)" aria-hidden />
+          <Text size="xs" flex={1}>
+            {t('tools.campusWifi.vpnRoutes', { count: vpn.publishers?.length ?? 0 })}
+          </Text>
+          <VpnPublishers
+            publishers={vpn.publishers ?? []}
+            isDefault={vpn.publishersDefault ?? true}
+            onChange={setPublishers}
+          />
+        </Group>
+      )}
+      {remaining && (
+        <Group gap="space4" wrap="nowrap">
+          <Clock size={14} color="var(--muted)" aria-hidden />
+          <Text size="xs">
+            {t('tools.campusWifi.vpnSessionLeft', { time: remaining })}
+          </Text>
+        </Group>
       )}
     </ToolCard>
   )

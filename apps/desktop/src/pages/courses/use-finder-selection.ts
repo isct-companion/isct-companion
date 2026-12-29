@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { errorText } from '@app/lib/error-text'
 import { clashesWithCourse, type FinderCourse } from '@app/lib/course-query'
 import type { FinderRowView } from '@app/api/finder-query'
+import { courseActions } from '@app/stores/course-actions'
 import type { Finder } from './use-finder'
 
 export const unavailable = (row: FinderRowView) =>
@@ -11,16 +12,18 @@ export const unavailable = (row: FinderRowView) =>
  * last request sent when it settled; a page sent later is authoritative. */
 type Mark = { placed: boolean; saving: boolean; after: number }
 
-export function useFinderSelection(
-  finder: Finder,
-  add: (courses: FinderCourse[]) => Promise<unknown>,
-  undo: (courses: FinderCourse[]) => Promise<unknown>
-) {
+const offeringIds = (courses: FinderCourse[]) => courses.map((course) => course.id)
+
+export type FinderSelection = ReturnType<typeof useFinderSelection>
+
+/** The results chosen, and those being added or taken back. */
+export function useFinderSelection(finder: Finder) {
   const [error, setError] = useState('')
   const [selected, setSelected] = useState<Map<string, FinderRowView>>(() => new Map())
   const [lastAdded, setLastAdded] = useState<FinderCourse[] | null>(null)
   const [marks, setMarks] = useState<Map<string, Mark>>(() => new Map())
   const [mutating, setMutating] = useState(false)
+
   const placed = (row: FinderRowView) => {
     const mark = marks.get(row.course.id)
     return mark && finder.shown <= mark.after ? mark.placed : row.placed
@@ -36,6 +39,7 @@ export function useFinderSelection(
     .filter((row) => !unavailable(row) && !placed(row))
   const chosenCredits = chosen.reduce((sum, row) => sum + row.credits, 0)
   const chosenClashes = chosen.filter((row) => clashesWithCourse(row.clashes)).length
+
   const toggle = (row: FinderRowView) => {
     if (placed(row) || unavailable(row)) return
     setSelected((current) => {
@@ -60,7 +64,7 @@ export function useFinderSelection(
     setError('')
     mark(courses, { placed: true, saving: true, after: Infinity })
     try {
-      await add(courses)
+      await courseActions.addFromCatalog(offeringIds(courses))
       mark(courses, { placed: true, saving: false, after: finder.issued() })
       setLastAdded(courses)
       setSelected((current) => {
@@ -86,7 +90,7 @@ export function useFinderSelection(
     setError('')
     mark(courses, { placed: false, saving: false, after: Infinity })
     try {
-      await undo(courses)
+      await courseActions.undoAddFromCatalog(offeringIds(courses))
       mark(courses, { placed: false, saving: false, after: finder.issued() })
       setLastAdded(null)
     } catch (reason) {

@@ -10,7 +10,7 @@ const TIMELINE_LIMIT = 600
 /** One camera session's timings, pairing each frame's capture, IPC reply and
  * paint (see matrix_track_report). Development builds only: the native side
  * writes them to matrix-scan/latest.json. */
-export function matrixCameraMetrics() {
+export const matrixCameraMetrics = () => {
   let captureStarted: number | undefined
   let firstOutlineAt: number | undefined
   const capture: MatrixCaptureMetrics = {

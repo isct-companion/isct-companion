@@ -6,20 +6,23 @@ import { FormActions } from '@app/components/ui'
 import { DEFAULT_TEACHING_PERIODS, type TeachingPeriod } from '@app/generated/persistence'
 import { focusFirstError, useFormGuard } from '@app/hooks/use-submission-guard'
 import type { AcademicProfile } from '@app/lib/model'
-import { saveAcademicProfile } from './save-academic-profile'
+import { calendarActions } from '@app/stores/calendar-actions'
+import { useSharedRecords } from '@app/stores/shared-records'
 import { SettingsHeader } from './parts'
+import { useSettingsPage } from './settings-page'
+
+const FIELDS = [
+  { field: 'startTime', label: 'settings.classTimes.periodsStartTime' },
+  { field: 'endTime', label: 'settings.classTimes.periodsEndTime' },
+] as const
 
 /** The first column, under its heading. */
 const PERIODS_WIDTH = 60
 
 /** The clock times of periods 1–12, for a program that keeps its own. */
-export function ClassTimesSettings({
-  profile,
-  back,
-}: {
-  profile: AcademicProfile
-  back: () => void
-}) {
+export function ClassTimesSettings() {
+  const { academicProfile: profile } = useSharedRecords()
+  const { openSection } = useSettingsPage()
   /** `times` is null for the official times; `shown` is the profile the edit
    * started from, absent until something is edited. */
   const form = useForm<{
@@ -41,31 +44,43 @@ export function ClassTimesSettings({
   const { shown } = form.values
   const custom = shown ? form.values.times : (profile.teachingPeriods ?? null)
   const times = custom ?? DEFAULT_TEACHING_PERIODS
+
   const edit = (next: TeachingPeriod[] | null) =>
     form.setValues({ shown: shown ?? profile, times: next })
+
+  const setTime = (
+    index: number,
+    field: (typeof FIELDS)[number]['field'],
+    time: string
+  ) => {
+    form.clearFieldError(`times.${index}.${field}`)
+    edit(times.map((row, at) => (at === index ? { ...row, [field]: time } : row)))
+  }
+
+  const takeOfficial = () => {
+    form.clearErrors()
+    edit(null)
+  }
+
+  const save = ({ shown, times }: typeof form.values) =>
+    run(async () => {
+      if (!shown) return
+      await calendarActions.saveProfile(shown, { ...shown, teachingPeriods: times })
+      form.reset()
+      notify.info(t('settings.classTimes.saved'))
+    })
+
   return (
     <>
       <SettingsHeader
-        back={{ title: 'settings.academicCalendar.study', open: back }}
+        back={{
+          title: 'settings.academicCalendar.study',
+          open: () => openSection('study'),
+        }}
         title="settings.classTimes.title"
         description="settings.classTimes.setsTheClockTimesFor"
       />
-      <form
-        noValidate
-        onSubmit={form.onSubmit(
-          ({ shown, times }) =>
-            run(async () => {
-              if (!shown) return
-              await saveAcademicProfile(shown, {
-                ...shown,
-                teachingPeriods: times,
-              })
-              form.reset()
-              notify.info(t('settings.classTimes.saved'))
-            }),
-          focusFirstError
-        )}
-      >
+      <form noValidate onSubmit={form.onSubmit(save, focusFirstError)}>
         <Fieldset data-setting="teaching-periods" disabled={saving}>
           <Stack gap="space3">
             <Group gap="space4" wrap="nowrap" aria-hidden>
@@ -86,7 +101,7 @@ export function ClassTimesSettings({
                   <Text fw={500} w={PERIODS_WIDTH}>
                     {periods}
                   </Text>
-                  {(['startTime', 'endTime'] as const).map((field) => (
+                  {FIELDS.map(({ field, label }) => (
                     <TextInput
                       key={field}
                       flex={1}
@@ -94,20 +109,8 @@ export function ClassTimesSettings({
                       required
                       {...form.getInputProps(`times.${index}.${field}`)}
                       value={slot[field]}
-                      aria-label={t(
-                        field === 'startTime'
-                          ? 'settings.classTimes.periodsStartTime'
-                          : 'settings.classTimes.periodsEndTime',
-                        { periods }
-                      )}
-                      onChange={(event) => {
-                        form.clearFieldError(`times.${index}.${field}`)
-                        edit(
-                          times.map((row, at) =>
-                            at === index ? { ...row, [field]: event.target.value } : row
-                          )
-                        )
-                      }}
+                      aria-label={t(label, { periods })}
+                      onChange={(event) => setTime(index, field, event.target.value)}
                     />
                   ))}
                 </Group>
@@ -121,14 +124,7 @@ export function ClassTimesSettings({
           busy={saving}
           start={
             custom && (
-              <Button
-                variant="subtle"
-                disabled={saving}
-                onClick={() => {
-                  form.clearErrors()
-                  edit(null)
-                }}
-              >
+              <Button variant="subtle" disabled={saving} onClick={takeOfficial}>
                 {t('settings.classTimes.useOfficialTimes')}
               </Button>
             )

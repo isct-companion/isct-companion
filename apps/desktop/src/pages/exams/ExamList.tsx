@@ -1,105 +1,93 @@
-import { createContext, useContext, type ReactNode } from 'react'
-import { Box, Group, NavLink, Stack } from '@mantine/core'
+import type { ReactNode } from 'react'
+import { ChevronLeft, Globe } from 'lucide-react'
+import {
+  ActionIcon,
+  Box,
+  Button,
+  Group,
+  NavLink,
+  Space,
+  Stack,
+  Tooltip,
+} from '@mantine/core'
+import { ExternalLink } from '@app/components/ExternalLink'
 import { ResizableWorkspace } from '@app/components/ResizableWorkspace'
-import { lookup, t } from '@app/i18n'
-import type {
-  ExamAction,
-  ExamAnswer,
-  ExamDocument,
-  ExamSet,
-  ExamSubject,
-  ExamTeacher,
-  ExamUploadStart,
-} from '@app/generated/persistence'
 import { ScrollColumn } from '@app/components/ScrollColumn'
+import { TitleRow } from '@app/components/TitleRow'
+import type { ExamSitePages } from '@app/generated/persistence'
+import { t, type MessageKey } from '@app/i18n'
+import { useExamsPage, type Place } from './exams-page-context'
 import styles from './exams-page.module.scss'
 
-/** `quiet` keeps a failure from the toast: the caller shows it in place. */
-export type Call = (
-  action: ExamAction,
-  options?: { quiet?: boolean }
-) => Promise<ExamAnswer | undefined>
-export type OpenUpload = (start: ExamUploadStart) => void
-/** The choices a form offers, asked for each time one opens: Core reads
- * them from the service and keeps them for five minutes. A failure reaches
- * the toast like every call, and the next opening asks again. */
-export const loadChoices = async (call: Call) => {
-  const answer = await call({ kind: 'choices' })
-  return answer?.kind === 'choices' ? answer.value : undefined
+const TITLES: Record<Place, MessageKey> = {
+  exams: 'examShare.title',
+  requests: 'examShare.requests',
+  library: 'examShare.library',
 }
-/** Core names subjects in the person's language. */
-export const subjectLabel = (subject: ExamSubject) => subject.name
-/** An occasion's name: the one given for an `other` occasion, else the
- * code's label; a code this build does not know reads as "other". */
-export const occasionName = (occasion: string | null, text = '') =>
-  text ||
-  (occasion === null
-    ? undefined
-    : (lookup(`examShare.occasion.${occasion}`) ?? t('examShare.occasion.other')))
-/** A role's name, as `occasionName` for occasions. */
-export const roleName = (role: string | null, text = '') =>
-  text ||
-  (role === null
-    ? undefined
-    : (lookup(`examShare.role.${role}`) ?? t('examShare.role.other')))
-/** Who a sitting or document is from: every teacher, the names, or none
- * known. */
-export const teacherLine = (item: { teachers: ExamTeacher[]; allTeachers: boolean }) =>
-  item.allTeachers
-    ? t('examShare.allTeachers')
-    : item.teachers.map(({ name }) => name).join(' / ') || t('examShare.unknownTeacher')
-/** A sitting's or document's occasion: "Quiz 3 B", else the file name. A
- * number only follows an occasion's name. */
-export const occasionLabel = (
-  item: Pick<ExamSet, 'occasion' | 'occasionText' | 'occasionNumber' | 'variant'>,
-  fallback: string
-) => {
-  const name = occasionName(item.occasion, item.occasionText)
+/** The website's page for each place. */
+const PLACE_PAGE: Record<Place, keyof ExamSitePages> = {
+  exams: 'search',
+  requests: 'requests',
+  library: 'library',
+}
+
+interface ListHeadProps {
+  webUrl?: string
+}
+
+/** The list column's title, the way back to the exams, and the way to the same
+ * on the website: the paper on screen first, then `webUrl`, else the place's
+ * page. */
+function ListHead({ webUrl }: ListHeadProps) {
+  const { place, go, reader, site, uploadNotice } = useExamsPage()
+  const url = reader.file?.webUrl ?? webUrl ?? site?.[PLACE_PAGE[place]]
+  const openOnWeb = t('examShare.openOnWeb')
   return (
-    [
-      name && item.occasionNumber > 0 ? `${name} ${item.occasionNumber}` : name,
-      item.variant,
-    ]
-      .filter(Boolean)
-      .join(' ') || fallback
+    <>
+      <TitleRow nav>
+        <h1>{t(TITLES[place])}</h1>
+        <Space flex={1} />
+        {url && (
+          <Tooltip label={openOnWeb}>
+            <ActionIcon component={ExternalLink} href={url} aria-label={openOnWeb}>
+              <Globe size={16} aria-hidden />
+            </ActionIcon>
+          </Tooltip>
+        )}
+      </TitleRow>
+      {place !== 'exams' && (
+        <Button
+          variant="subtle"
+          mt="space3"
+          ml="space4"
+          mr="auto"
+          leftSection={<ChevronLeft size={14} aria-hidden />}
+          onClick={() => go('exams')}
+        >
+          {t('examShare.title')}
+        </Button>
+      )}
+      {uploadNotice}
+    </>
   )
 }
-export const documentOccasion = (document: ExamDocument) =>
-  occasionLabel(document, document.fileName)
 
-/** What every list takes from the page. */
-export type ViewProps = {
-  call: Call
-  open: (id: string) => void
-  opening?: string
-  reading?: string
-  pane: ReactNode
-}
-
-/** What the page puts around the list column: its title row at the top, the
- * account and the partner's site at the foot. */
-export const ExamChrome = createContext<{
-  head: ReactNode
-  foot: ReactNode
-} | null>(null)
-
-/** The list on the left and what it opens on the right; one layout for all
- * lists. Each column runs up to the window's top row: the list's with
- * the page title, the reader's with its own tools (ReaderPane). */
-export function Workspace({
-  label,
-  top,
-  list,
-  detail,
-}: {
-  label: string
+interface WorkspaceProps {
+  place: Place
+  /** What the list shows, on the website. */
+  webUrl?: string
   /** The quarter, the search: stays put over the scrolling list. */
   top?: ReactNode
   list: ReactNode
   /** Brings its own title row. */
   detail: ReactNode
-}) {
-  const chrome = useContext(ExamChrome)
+}
+
+/** The list on the left and what it opens on the right; one layout for all
+ * lists. Each column runs up to the window's top row: the list's with
+ * the page title, the reader's with its own tools (ReaderPane). */
+export function Workspace({ place, webUrl, top, list, detail }: WorkspaceProps) {
+  const { foot } = useExamsPage()
   return (
     <ResizableWorkspace
       id="exams"
@@ -110,10 +98,10 @@ export function Workspace({
       secondMin="40%"
     >
       <Stack variant="column" gap={0}>
-        {chrome?.head}
+        <ListHead webUrl={webUrl} />
         <ScrollColumn
           component="nav"
-          aria-label={label}
+          aria-label={t(TITLES[place])}
           head={
             top && (
               <Box px="space5" pt="space5">
@@ -124,7 +112,7 @@ export function Workspace({
         >
           <Box p="space5">{list}</Box>
         </ScrollColumn>
-        {chrome?.foot}
+        {foot}
       </Stack>
       <Stack variant="column" gap={0} className={styles.detail}>
         {detail}
@@ -133,12 +121,29 @@ export function Workspace({
   )
 }
 
+interface RowsProps {
+  children: ReactNode
+}
+
 /** Rows of one list. */
-export const Rows = ({ children }: { children: ReactNode }) => (
-  <Stack component="ul" gap={0}>
-    {children}
-  </Stack>
-)
+export function Rows({ children }: RowsProps) {
+  return (
+    <Stack component="ul" gap={0}>
+      {children}
+    </Stack>
+  )
+}
+
+interface RowProps {
+  title: ReactNode
+  meta?: ReactNode
+  tag?: ReactNode
+  current?: boolean
+  pending?: boolean
+  disabled?: boolean
+  onClick: () => void
+  tool?: ReactNode
+}
 
 /** One list row: a title, a muted line under it, a tag at its end, and a
  * tool of its own beside it (`rowTool`). */
@@ -151,16 +156,7 @@ export function Row({
   disabled,
   onClick,
   tool,
-}: {
-  title: ReactNode
-  meta?: ReactNode
-  tag?: ReactNode
-  current?: boolean
-  pending?: boolean
-  disabled?: boolean
-  onClick: () => void
-  tool?: ReactNode
-}) {
+}: RowProps) {
   return (
     <Group component="li" gap="space2" wrap="nowrap" className={styles.row}>
       <NavLink

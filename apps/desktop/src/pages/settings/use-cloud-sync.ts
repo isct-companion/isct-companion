@@ -1,18 +1,25 @@
 import { useMutation } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
-import { notify } from '@app/stores/notifications'
-import type { CloudSyncState } from '@app/generated/persistence'
-import { t } from '@app/i18n'
-import { errorText } from '@app/lib/error-text'
 import { desktopBridge } from '@app/api/desktop-bridge'
 import { queryClient } from '@app/api/query-client'
-import type { resolveCapabilities } from '@app/api/capabilities'
+import type { CloudProvider, CloudSyncState } from '@app/generated/persistence'
+import { t } from '@app/i18n'
+import { errorText } from '@app/lib/error-text'
+import { notify } from '@app/stores/notifications'
+import { useSettingsPage } from './settings-page'
+
+export const PROVIDER_NAMES: Record<CloudProvider, string> = {
+  icloud: 'iCloud',
+  'google-drive': 'Google Drive',
+}
 
 /** Core's sync state and the one way the sync pages run an action on it. */
-export function useCloudSync(caps: ReturnType<typeof resolveCapabilities>) {
+export function useCloudSync() {
+  const { caps } = useSettingsPage()
   const [sync, setSync] = useState<CloudSyncState | null>(null)
   const [syncError, setSyncError] = useState<string>()
-  const syncAvailable = caps['cloud-sync'].support === 'supported'
+  const { support, reason } = caps['cloud-sync']
+  const syncAvailable = support === 'supported'
 
   useEffect(() => {
     if (!syncAvailable) return
@@ -38,21 +45,13 @@ export function useCloudSync(caps: ReturnType<typeof resolveCapabilities>) {
     queryClient
   )
 
-  const enabled = (sync?.providers ?? []).filter((item) => item.enabled)
-  const upToDate = sync?.uploaded ?? false
-  // A restore is the newest edit. What this device has not uploaded is in no
-  // cloud backup, so restoring over it cannot be undone from the list.
-  const restoreWarning = (message: string) =>
-    upToDate ? message : `${message} ${t('settings.backup.restoreIsFinal')}`
-
   return {
     sync,
-    syncError,
+    /** Why there is no sync to show, when there is none. */
+    problem: syncAvailable ? syncError : t(reason),
     syncAvailable,
     busy,
     run,
-    enabled,
-    upToDate,
-    restoreWarning,
+    enabled: (sync?.providers ?? []).filter((item) => item.enabled),
   }
 }

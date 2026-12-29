@@ -10,18 +10,27 @@ import { scheduleQuery } from '@app/api/core-query'
 import { wallNow, nowIso } from '@app/lib/clock'
 import { type BadgeColor } from '@app/components/ui'
 
-/** Core supplies each display and its next refresh instant. */
-export function DueChip({
-  due,
-  finished,
-  brief = false,
-}: {
+const toneOf = (view: TaskDeadlineView, finished: boolean) => {
+  if (finished) return 'done'
+  return view.state === 'overdue' ? 'overdue' : view.countdownTone
+}
+
+const dueRole = (tone: string): BadgeColor => {
+  if (tone === 'done') return 'ok'
+  if (tone === 'overdue' || tone === 'urgent') return 'danger'
+  return tone === 'soon' ? 'warn' : 'muted'
+}
+
+interface DueChipProps {
   due: TaskDeadlineView
   /** What to say instead once nothing is left to do. */
   finished?: string
   /** Whole days only while days are left: the date stands beside it. */
   brief?: boolean
-}) {
+}
+
+/** Core supplies each display and its next refresh instant. */
+export function DueChip({ due, finished, brief = false }: DueChipProps) {
   const { locale } = useSettings()
   const { ref, inViewport } = useInViewport()
   const [refresh, setRefresh] = useState<{
@@ -53,11 +62,7 @@ export function DueChip({
     }
   }, [due, finished, inViewport, view])
 
-  const tone = finished
-    ? 'done'
-    : view.state === 'overdue'
-      ? 'overdue'
-      : view.countdownTone
+  const tone = toneOf(view, Boolean(finished))
   return (
     <Badge
       ref={ref}
@@ -74,10 +79,4 @@ export function DueChip({
       {finished ?? countdownText(view, locale, brief)}
     </Badge>
   )
-}
-
-const dueRole = (tone: string): BadgeColor => {
-  if (tone === 'done') return 'ok'
-  if (tone === 'overdue' || tone === 'urgent') return 'danger'
-  return tone === 'soon' ? 'warn' : 'muted'
 }

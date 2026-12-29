@@ -8,6 +8,18 @@ import { t, type MessageKey } from '@app/i18n'
  * it failed; none for a neutral state. */
 export type ToolTone = 'ok' | 'accent' | 'warn' | 'danger'
 
+interface ToolCardProps {
+  icon: LucideIcon
+  title: MessageKey
+  /** Beside the title: what a curious reader can look up, on hover. */
+  info?: ReactNode
+  status?: ReactNode
+  tone?: ToolTone
+  note?: ReactNode
+  actions?: ReactNode
+  children?: ReactNode
+}
+
 /** One tool: what it is, how it stands now and what can be done about it. */
 export function ToolCard({
   icon: Icon,
@@ -18,17 +30,7 @@ export function ToolCard({
   note,
   actions,
   children,
-}: {
-  icon: LucideIcon
-  title: MessageKey
-  /** Beside the title: what a curious reader can look up, on hover. */
-  info?: ReactNode
-  status?: ReactNode
-  tone?: ToolTone
-  note?: ReactNode
-  actions?: ReactNode
-  children?: ReactNode
-}) {
+}: ToolCardProps) {
   return (
     <Card component="article">
       <Group gap="space4" wrap="nowrap" mb="space4">

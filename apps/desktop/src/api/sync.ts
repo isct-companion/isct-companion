@@ -32,7 +32,7 @@ export type ProgressLine =
   /** Due work is waiting; the reason is the message. */
   | { kind: 'held'; run: RunView; held: SyncHeld }
 
-export function progressLine(snapshot: SyncSnapshot): ProgressLine {
+export const progressLine = (snapshot: SyncSnapshot): ProgressLine => {
   const work = snapshot.attention.primary
   if (!work) return { kind: 'idle' }
   if (work.kind === 'maintenance') return work
@@ -48,23 +48,22 @@ export function progressLine(snapshot: SyncSnapshot): ProgressLine {
 }
 
 /** The runs of one page: datasets by prefix, optionally narrowed by scope. */
-export function runsFor(
+export const runsFor = (
   snapshot: SyncSnapshot,
   datasets: readonly string[],
   scope?: string
-): RunView[] {
-  return snapshot.runs.filter(
+): RunView[] =>
+  snapshot.runs.filter(
     (run) =>
       datasets.some(
         (name) => run.dataset === name || run.dataset.startsWith(`${name}.`)
       ) &&
       (scope === undefined || run.scope === scope)
   )
-}
 
 /** In-page progress: counts summed over a page's runs that are working. */
 export type PageProgress = { done: number; total: number | null } | null
-export function pageProgress(runs: RunView[]): PageProgress {
+export const pageProgress = (runs: RunView[]): PageProgress => {
   const active = runs.filter(working)
   if (!active.length) return null
   const total = active.every((run) => run.total !== null)

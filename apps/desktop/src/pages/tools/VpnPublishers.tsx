@@ -16,21 +16,20 @@ import { RemovablePill } from '@app/components/ui'
 import type { VpnStatus } from '@app/api/desktop-bridge'
 import styles from './tools.module.scss'
 
+interface VpnPublishersProps {
+  publishers: string[]
+  isDefault: boolean
+  /** Without a list, the default one. Resolves to what Core made of it. */
+  onChange: (list?: string[]) => Promise<VpnStatus | undefined>
+}
+
 /**
  * The publisher sites the campus VPN carries, edited from a pencil beside
  * the card's route line. Core normalizes what is typed (a pasted article
  * address becomes its host), so an entry that does not show up afterwards
  * is one it could not read or already had.
  */
-export function VpnPublishers({
-  publishers,
-  isDefault,
-  onChange,
-}: {
-  publishers: string[]
-  isDefault: boolean
-  onChange: (list: string[] | undefined) => Promise<VpnStatus | undefined>
-}) {
+export function VpnPublishers({ publishers, isDefault, onChange }: VpnPublishersProps) {
   const [open, setOpen] = useState(false)
   const invalid = () => t('tools.campusWifi.vpnPublisherInvalid')
   const form = useForm({
@@ -39,7 +38,7 @@ export function VpnPublishers({
   })
   const busy = form.submitting
 
-  const change = async (list: string[] | undefined) => {
+  const change = async (list?: string[]) => {
     form.setSubmitting(true)
     try {
       return await onChange(list)
@@ -106,7 +105,7 @@ export function VpnPublishers({
               mr="auto"
               variant="subtle"
               disabled={busy}
-              onClick={() => void change(undefined)}
+              onClick={() => void change()}
             >
               {t('tools.campusWifi.vpnPublishersReset')}
             </Button>

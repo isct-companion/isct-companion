@@ -1,20 +1,14 @@
-import { useSettings } from '@app/stores/settings'
-import { notify } from '@app/stores/notifications'
 // First: a section's own rules come after the page's.
-import styles from './settings.module.scss'
-import type { Preference } from '@app/generated/persistence'
-import { TitleRow } from '@app/components/TitleRow'
-import { settingsSection } from './registry'
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useState, type ComponentType } from 'react'
 import { flushSync } from 'react-dom'
-import { english, t, type MessageKey } from '@app/i18n'
+import { Group, Stack } from '@mantine/core'
+import type { resolveCapabilities } from '@app/api/capabilities'
+import { TitleRow } from '@app/components/TitleRow'
+import { usePageNavigate } from '@app/features/navigation'
+import { paths } from '@app/lib/paths'
 import type { Section } from '@app/lib/route-contract'
-import { type resolveCapabilities } from '@app/api/capabilities'
-import { workspaceActions } from '@app/stores/workspace'
-import { EmptyState, Group, NavLink, Stack, Text } from '@mantine/core'
-import { Search } from 'lucide-react'
-import { SearchInput } from '@app/components/ui'
-import { SettingsHeader, SettingsTitleHost } from './parts'
+import styles from './settings.module.scss'
+import { SettingsTitleHost } from './parts'
 import { AcademicCalendarSettings } from './AcademicCalendarSettings'
 import { AgentSettings } from './AgentSettings'
 import { AppearanceSettings } from './AppearanceSettings'
@@ -27,226 +21,99 @@ import { DiagnosticsSettings } from './DiagnosticsSettings'
 import { FilesSettings } from './FilesSettings'
 import { NotificationSettings } from './NotificationSettings'
 import { SchoolAccounts } from './SchoolAccounts'
+import { SettingsNav } from './SettingsNav'
 import { SiteStylesSettings } from './SiteStylesSettings'
 import { StudyProfileSettings } from './StudyProfileSettings'
-import {
-  SETTING_ENTRIES,
-  sectionLabel,
-  sectionParent,
-  sectionSupported,
-  visibleSections,
-  type SectionContext,
-  type SectionTier,
-} from './registry'
-import { withRecords, type ShellRecords } from '@app/api/records'
+import { settingsSection, type SectionContext } from './registry'
+import { SettingsPageContext } from './settings-page'
 
-type SearchResult = {
-  section: Section
-  id?: string
-  title: MessageKey
+const SECTION_PAGES: Record<Section, ComponentType> = {
+  general: GeneralSettings,
+  accounts: SchoolAccounts,
+  study: StudyProfileSettings,
+  notifications: NotificationSettings,
+  calendar: AcademicCalendarSettings,
+  'class-times': ClassTimesSettings,
+  appearance: AppearanceSettings,
+  files: FilesSettings,
+  backup: BackupSettings,
+  'cloud-backups': CloudBackups,
+  sources: DataUpdatesSettings,
+  agent: AgentSettings,
+  extensions: SiteStylesSettings,
+  diagnostics: DiagnosticsSettings,
 }
 
-function searchSettings(query: string, context: SectionContext): SearchResult[] {
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean)
-  if (!words.length) return []
-  const matches = (text: string) => {
-    const haystack = text.toLowerCase()
-    return words.every((word) => haystack.includes(word))
-  }
-  const supported = (section: Section) => sectionSupported(section, context)
-  const pages: SearchResult[] = visibleSections(context)
-    .filter((section) => matches(`${english(section.label)} ${t(section.label)}`))
-    .map((section) => ({ section: section.id, title: section.label }))
-  const settings: SearchResult[] = SETTING_ENTRIES.filter(
-    (entry) =>
-      supported(entry.section) &&
-      (entry.available?.() ?? true) &&
-      matches(
-        `${english(entry.title)} ${t(entry.title)} ${english(sectionLabel(entry.section))} ${t(sectionLabel(entry.section))} ${entry.terms ?? ''}`
-      )
-  ).map((entry) => ({
-    section: entry.section,
-    id: entry.id,
-    title: entry.title,
-  }))
-  return [...pages, ...settings].slice(0, 12)
-}
-
-function SettingsBody({
-  data,
-  caps,
-  section,
-  setSection,
-  capabilitiesReady = true,
-}: {
-  data: ShellRecords
-  caps: ReturnType<typeof resolveCapabilities>
-  section: Section
-  setSection: (s: Section) => void
-  capabilitiesReady?: boolean
-}) {
-  const [query, setQuery] = useState('')
-  const [focus, setFocus] = useState<{ id: string; at: number }>()
-  const [titleHost, setTitleHost] = useState<HTMLElement | null>(null)
-  const { locale } = useSettings()
-  const context: SectionContext = {
-    extensionsAvailable:
-      !capabilitiesReady || caps['site-customization'].support === 'supported',
-  }
-  const sections = visibleSections(context)
-  const results = useMemo(
-    () => searchSettings(query, context),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [query, context.extensionsAvailable, locale]
-  )
-  const current = settingsSection(section, context)
+/** Unfolds, scrolls to and flashes the row a search result names, once its
+ * section is on screen. */
+function useRevealSetting(current: Section) {
+  const [target, setTarget] = useState<{ id: string }>()
   useEffect(() => {
-    if (section === 'extensions' && !capabilitiesReady) return
-    if (current !== section) setSection(current)
-  }, [current, section, setSection, capabilitiesReady])
-
-  const open = (target: Section, id?: string) => {
-    setSection(target)
-    if (id) setFocus({ id, at: Date.now() })
-    setQuery('')
-  }
-
-  // Search lands on the exact row: unfold it, scroll to it, flash it.
-  useEffect(() => {
-    if (!focus) return
+    if (!target) return
     const frame = requestAnimationFrame(() => {
-      const target = document.querySelector<HTMLElement>(
-        `[data-settings-pane] [data-setting="${focus.id}"]`
+      const row = document.querySelector<HTMLElement>(
+        `[data-settings-pane] [data-setting="${target.id}"]`
       )
-      if (!target) return
+      if (!row) return
       // Unfolded before the scroll, which needs the row laid out.
       flushSync(() =>
-        target
+        row
           .closest('[data-disclosure]')
           ?.querySelector<HTMLElement>(':scope > [aria-expanded="false"]')
           ?.click()
       )
-      target.scrollIntoView({ block: 'center', behavior: 'smooth' })
-      target.classList.add(styles.settingFlash!)
-      window.setTimeout(() => target.classList.remove(styles.settingFlash!), 1600)
+      row.scrollIntoView({ block: 'center', behavior: 'smooth' })
+      row.classList.add(styles.settingFlash!)
+      window.setTimeout(() => row.classList.remove(styles.settingFlash!), 1600)
     })
     return () => cancelAnimationFrame(frame)
-  }, [focus, current])
+  }, [target, current])
+  return (id: string) => setTarget({ id })
+}
 
-  const customizeSite = (change: Preference) =>
-    workspaceActions.mutate({ kind: 'setPreferences', changes: [change] }).then(
-      () => true,
-      (error) => {
-        notify.error(error)
-        return false
-      }
-    )
+interface SettingsProps {
+  caps: ReturnType<typeof resolveCapabilities>
+  /** Until then a section the device may lack is kept. */
+  capabilitiesReady: boolean
+  /** The section the address names. */
+  section: Section
+}
 
-  const page =
-    current === 'general' ? (
-      <GeneralSettings caps={caps} />
-    ) : current === 'accounts' ? (
-      <>
-        <SettingsHeader title="settings.main.schoolAccounts" />
-        <SchoolAccounts openSync={() => setSection('backup')} />
-      </>
-    ) : current === 'study' ? (
-      <StudyProfileSettings data={data} openSection={open} />
-    ) : current === 'notifications' ? (
-      <NotificationSettings leadOptions={data.reminderLeadOptions} caps={caps} />
-    ) : current === 'calendar' ? (
-      <AcademicCalendarSettings data={data} back={() => open('study')} />
-    ) : current === 'class-times' ? (
-      <ClassTimesSettings profile={data.academicProfile} back={() => open('study')} />
-    ) : current === 'appearance' ? (
-      <AppearanceSettings />
-    ) : current === 'files' ? (
-      <FilesSettings />
-    ) : current === 'backup' ? (
-      <BackupSettings caps={caps} openBackups={() => open('cloud-backups')} />
-    ) : current === 'cloud-backups' ? (
-      <CloudBackups caps={caps} back={() => open('backup')} />
-    ) : current === 'sources' ? (
-      <DataUpdatesSettings />
-    ) : current === 'agent' ? (
-      <AgentSettings />
-    ) : current === 'extensions' ? (
-      <SiteStylesSettings change={customizeSite} />
-    ) : current === 'diagnostics' ? (
-      <DiagnosticsSettings />
-    ) : null
+export function Settings({ caps, capabilitiesReady, section }: SettingsProps) {
+  const navigate = usePageNavigate()
+  const [query, setQuery] = useState('')
+  const [titleHost, setTitleHost] = useState<HTMLElement | null>(null)
+  const context: SectionContext = {
+    extensionsAvailable:
+      !capabilitiesReady || caps['site-customization'].support === 'supported',
+  }
+  const current = settingsSection(section, context)
+  const SectionPage = SECTION_PAGES[current]
+  const reveal = useRevealSetting(current)
 
-  const sectionLinks = (tier: SectionTier) =>
-    sections
-      .filter((item) => item.tier === tier)
-      .map((item) => (
-        <NavLink
-          key={item.id}
-          component="button"
-          active={sectionParent(current) === item.id}
-          aria-current={current === item.id ? 'page' : undefined}
-          label={t(item.label)}
-          leftSection={<item.icon size={16} aria-hidden />}
-          onClick={() => open(item.id)}
-        />
-      ))
+  const showSection = useCallback(
+    (next: Section) => void navigate(paths.settings(next), { replace: true }),
+    [navigate]
+  )
+  useEffect(() => {
+    if (current !== section) showSection(current)
+  }, [current, section, showSection])
+
+  const open = (next: Section, id?: string) => {
+    showSection(next)
+    if (id) reveal(id)
+    setQuery('')
+  }
 
   return (
     <Group gap={0} align="stretch" wrap="nowrap" flex={1} miw={0} mih={0}>
-      <Stack gap={0} mih={0} className={styles.settingsNavColumn}>
-        <TitleRow nav>
-          <h1>{t('common.settings')}</h1>
-        </TitleRow>
-        <Stack
-          component="nav"
-          gap="space7"
-          flex={1}
-          mih={0}
-          px="space3"
-          py="space4"
-          aria-label={t('settings.main.settingsSections')}
-        >
-          <SearchInput
-            value={query}
-            placeholder={t('settings.main.searchSettings')}
-            aria-label={t('settings.main.searchSettings')}
-            onChange={setQuery}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter' && results[0])
-                open(results[0].section, results[0].id)
-            }}
-          />
-          {query.trim() ? (
-            <Stack gap="space1" className={styles.settingsNavList} role="list">
-              {results.length === 0 && (
-                <EmptyState
-                  size="sm"
-                  icon={<Search />}
-                  description={t('settings.main.noMatchingSettings')}
-                />
-              )}
-              {results.map((result) => (
-                <NavLink
-                  key={`${result.section}:${result.id ?? ''}`}
-                  component="button"
-                  role="listitem"
-                  label={t(result.title)}
-                  description={result.id && t(sectionLabel(result.section))}
-                  onClick={() => open(result.section, result.id)}
-                />
-              ))}
-            </Stack>
-          ) : (
-            <Stack gap="space1" className={styles.settingsNavList}>
-              {sectionLinks('basic')}
-              <Text size="sm" fw={600} c="muted" px="space6" mt="space8" mb="space1">
-                {t('settings.main.advanced')}
-              </Text>
-              {sectionLinks('advanced')}
-            </Stack>
-          )}
-        </Stack>
-      </Stack>
+      <SettingsNav
+        current={current}
+        context={context}
+        query={query}
+        setQuery={setQuery}
+        open={open}
+      />
       <Stack gap={0} flex={1} miw={0} mih={0}>
         <TitleRow>
           {/* In line with the page under it. */}
@@ -259,15 +126,14 @@ function SettingsBody({
             ref={setTitleHost}
           />
         </TitleRow>
-        <SettingsTitleHost.Provider value={titleHost}>
-          <section className={styles.settingsPane} data-settings-pane key={current}>
-            {page}
-          </section>
-        </SettingsTitleHost.Provider>
+        <SettingsTitleHost value={titleHost}>
+          <SettingsPageContext value={{ caps, openSection: open }}>
+            <section className={styles.settingsPane} data-settings-pane key={current}>
+              <SectionPage />
+            </section>
+          </SettingsPageContext>
+        </SettingsTitleHost>
       </Stack>
     </Group>
   )
 }
-
-/** Settings with the records it shows (`api/records`). */
-export const Settings = withRecords(['academicProfile'], SettingsBody)

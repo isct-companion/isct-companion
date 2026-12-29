@@ -28,9 +28,13 @@ function useHistoryEnds() {
   }, [location.key, type])
 }
 
+interface TitlebarNavProps {
+  sidebar?: ReactNode
+}
+
 /** Back and Forward through the pages the person visited, as in Codex and
  * Safari: the first buttons after the traffic lights. */
-export function TitlebarNav({ sidebar }: { sidebar?: ReactNode }) {
+export function TitlebarNav({ sidebar }: TitlebarNavProps) {
   const navigate = useNavigate()
   const ends = useHistoryEnds()
   return (
@@ -64,6 +68,13 @@ export function TitlebarNav({ sidebar }: { sidebar?: ReactNode }) {
   )
 }
 
+interface TitleRowProps {
+  nav?: boolean
+  sidebar?: ReactNode
+  className?: string
+  children?: ReactNode
+}
+
 /**
  * One column's header in the window's top row (`--titlebar`): its title
  * and its own controls, where a Mac app keeps its toolbar. The first column
@@ -72,17 +83,7 @@ export function TitlebarNav({ sidebar }: { sidebar?: ReactNode }) {
  * "deep" lets the title text and spacers drag too, while buttons, inputs and
  * links keep their clicks (Tauri's drag script skips interactive elements).
  */
-export function TitleRow({
-  nav,
-  sidebar,
-  className,
-  children,
-}: {
-  nav?: boolean
-  sidebar?: ReactNode
-  className?: string
-  children?: ReactNode
-}) {
+export function TitleRow({ nav, sidebar, className, children }: TitleRowProps) {
   return (
     <Group
       component="header"

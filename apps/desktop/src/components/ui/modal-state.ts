@@ -19,32 +19,32 @@ export function useSurfaceBlocked() {
  * automatic dialogs (the update prompt, notices) to wait. */
 export const useAutomaticDialogsHeld = () => useModals(({ held }) => held > 0)
 
-/** Holds automatic dialogs while the calling form is shown. */
-export function useHoldAutomaticDialogs(open = true) {
+/** Counts the calling component in `layer` while `open`. */
+function useLayerCount(layer: 'app' | 'held', open: boolean) {
   useLayoutEffect(() => {
     if (!open) return
-    useModals.setState((state) => ({ ...state, held: state.held + 1 }))
-    return () => useModals.setState((state) => ({ ...state, held: state.held - 1 }))
-  }, [open])
+    useModals.setState((state) => ({ [layer]: state[layer] + 1 }))
+    return () => useModals.setState((state) => ({ [layer]: state[layer] - 1 }))
+  }, [layer, open])
+}
+
+/** Holds automatic dialogs while the calling form is shown. */
+export function useHoldAutomaticDialogs(open = true) {
+  useLayerCount('held', open)
 }
 
 export function useAppModalLayer(open: boolean) {
-  useLayoutEffect(() => {
-    if (!open) return
-    useModals.setState((state) => ({ ...state, app: state.app + 1 }))
-    return () => useModals.setState((state) => ({ ...state, app: state.app - 1 }))
-  }, [open])
+  useLayerCount('app', open)
 }
 
-export function trackNativeModals() {
+export const trackNativeModals = () => {
   const stop = desktopBridge.onSchoolNativeModal((opened) => {
     useModals.setState((state) => ({
-      ...state,
       native: Math.max(0, state.native + (opened ? 1 : -1)),
     }))
   })
   return () => {
     stop()
-    useModals.setState((state) => ({ ...state, native: 0 }))
+    useModals.setState({ native: 0 })
   }
 }

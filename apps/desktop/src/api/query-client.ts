@@ -98,7 +98,7 @@ export const useReadRevision = (reads: readonly WorkspaceChange[]) =>
 
 /** Only a newer notice for a dependency can invalidate an answer. TanStack
  * keeps the read already in flight; freshAnswer checks what it covered. */
-export function changesCommitted(changes: readonly WorkspaceChange[], seq: number) {
+export const changesCommitted = (changes: readonly WorkspaceChange[], seq: number) => {
   const advanced = changes.filter((name) => seq > (latest.get(name) ?? -1))
   if (advanced.length) {
     for (const name of advanced) latest.set(name, seq)
@@ -120,7 +120,7 @@ export function changesCommitted(changes: readonly WorkspaceChange[], seq: numbe
 
 /** A reload or a new day starts a fresh read, including for a
  * cold query whose first answer hasn't arrived yet. */
-export function everythingChanged() {
+export const everythingChanged = () => {
   void queryClient.cancelQueries()
   void queryClient.invalidateQueries()
   reloads += 1
@@ -142,7 +142,7 @@ export async function freshAnswer<T>(
 }
 
 /** Forget every answer and the sequence heard; a test starts afresh. */
-export function resetQueries() {
+export const resetQueries = () => {
   queryClient.clear()
   latest.clear()
 }

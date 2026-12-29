@@ -1,70 +1,18 @@
-import type { ComponentProps } from 'react'
 import { Button, Group, Stack, Text } from '@mantine/core'
 import { useOpenSettings } from '@app/features/navigation'
 import { ResizableWorkspace } from '@app/components/ResizableWorkspace'
-import { notify } from '@app/stores/notifications'
-import type { CourseEntry } from '@app/features/lms'
-import { t, type MessageKey } from '@app/i18n'
-import { tokyoToday } from '@app/lib/clock'
-import { courseEditors } from '@app/stores/course-editors'
-import { workspaceActions } from '@app/stores/workspace'
+import { t } from '@app/i18n'
 import { CalendarView } from './CalendarView'
 import { Today } from './TodayPage'
-import { TodayRecent } from './TodayRecent'
-import { useTodayAgenda } from './use-today-agenda'
 
-type MarkSession = NonNullable<ComponentProps<typeof CalendarView>['mark']>
-
-/** What the Undo toast says after a session's mark changed. */
-const SESSION_MARKED: Record<Parameters<MarkSession>[1], MessageKey> = {
-  exam: 'app.markedExam',
-  quiz: 'app.markedQuiz',
-  cancelled: 'app.markedCancelled',
-  class: 'app.markedClass',
-}
-
-const markSession: MarkSession = (block, mark) =>
-  void workspaceActions
-    .mutate({ kind: 'markSession', key: block.key, mark })
-    .then(
-      () =>
-        notify.undoable(
-          t(SESSION_MARKED[mark]),
-          () =>
-            void workspaceActions
-              .mutate({ kind: 'undoMarkSession', key: block.key })
-              .catch(notify.error)
-        ),
-      notify.error
-    )
-
-/** The work beside the week, with what is new under the week. */
-export function HomePage({
-  data,
-  active,
-  needsSetup,
-  announcements,
-  openLecture,
-  openExam,
-  openAssignments,
-}: {
-  active: boolean
+interface HomePageProps {
   /** No school account and no course yet. */
   needsSetup: boolean
-  openLecture: (
-    courseId: string,
-    context?: Omit<CourseEntry, 'courseId' | 'request'>
-  ) => void
-  openExam: (key: string, term: string) => void
-} & Pick<ComponentProps<typeof Today>, 'data' | 'announcements' | 'openAssignments'>) {
+}
+
+/** The work beside the week, with what is new under the week. */
+export function HomePage({ needsSetup }: HomePageProps) {
   const openSettings = useOpenSettings()
-  const today = tokyoToday()
-  const dashboard = useTodayAgenda(null, active)
-  const agenda = dashboard.value?.today === today ? dashboard.value : undefined
-  const openTask = (assignmentId: string) => {
-    const assignment = data.assignments.find((item) => item.id === assignmentId)
-    if (assignment) openLecture(assignment.courseId, { assignmentId })
-  }
   return (
     <Stack variant="column" gap={0} data-home-page>
       {needsSetup && (
@@ -93,58 +41,8 @@ export function HomePage({
         secondMin="45%"
         secondMax="100%"
       >
-        <Today
-          data={data}
-          active={active}
-          announcements={announcements}
-          open={(courseId, _tab, context) => openLecture(courseId, context)}
-          openExam={openExam}
-          openEvent={(event) => courseEditors.editEvent({ event, term: event.termId })}
-          openTask={openTask}
-          openAssignments={openAssignments}
-        />
-        <CalendarView
-          data={data}
-          openTask={openTask}
-          mark={markSession}
-          feed={
-            <TodayRecent
-              items={agenda ? [...agenda.recent, ...agenda.moreRecent] : []}
-              open={(courseId) => openLecture(courseId)}
-              openTask={openTask}
-              markSeen={(list, id) =>
-                void workspaceActions
-                  .mutate({
-                    kind: 'markRecentSeen',
-                    list,
-                    id,
-                  })
-                  .catch(notify.error)
-              }
-              markAllSeen={() =>
-                void workspaceActions
-                  .mutate({
-                    kind: 'markAllRecentSeen',
-                  })
-                  .catch(notify.error)
-              }
-            />
-          }
-          open={(block) => {
-            if (block.kind === 'exam' && block.termId) openExam(block.key, block.termId)
-            else if (block.kind === 'course')
-              openLecture(block.id, {
-                term: block.termId,
-                date: block.date,
-                startTime: block.startTime,
-                endTime: block.endTime,
-              })
-            else {
-              const event = data.events.find((row) => row.id === block.id)
-              if (event) courseEditors.editEvent({ event, term: event.termId })
-            }
-          }}
-        />
+        <Today />
+        <CalendarView />
       </ResizableWorkspace>
     </Stack>
   )

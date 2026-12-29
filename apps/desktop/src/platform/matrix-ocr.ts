@@ -8,19 +8,18 @@ export const MATRIX_COLUMNS = 10
 export const MATRIX_SIZE = MATRIX_ROWS * MATRIX_COLUMNS
 export type OcrProgress = { completed: number; total: number }
 
-export function normalizeMatrixText(value: string): string {
-  return value
+export const normalizeMatrixText = (value: string): string =>
+  value
     .toUpperCase()
     .replace(/[^A-Z]/g, '')
     .slice(0, MATRIX_SIZE)
-}
 
 /** Core reads a complete pasted Matrix into the editor's row order: letters
  * along rows, or titech-app's export (a JSON array listed down columns,
  * `fromTitechApp`). A bad paste is rejected instead of silently shifted. */
-export async function parseMatrixText(
+export const parseMatrixText = async (
   text: string
-): Promise<{ cells: string[]; fromTitechApp: boolean }> {
+): Promise<{ cells: string[]; fromTitechApp: boolean }> => {
   let pasted: { cells: string; order: 'rows' | 'columns' }
   try {
     pasted = await invoke('parse_school_matrix', { text })
@@ -35,7 +34,7 @@ export async function parseMatrixText(
 
 const MAX_IMAGE_BYTES = 20 * 1024 * 1024
 
-async function base64(blob: Blob): Promise<string> {
+const base64 = async (blob: Blob): Promise<string> => {
   let buffer: ArrayBuffer
   try {
     buffer = await blob.arrayBuffer()
@@ -56,16 +55,15 @@ async function base64(blob: Blob): Promise<string> {
 // accepts. The check lives here because the macOS build carries no heic-to.
 const HEIF_BRANDS = new Set(['heic', 'heix', 'hevc', 'hevx', 'mif1', 'msf1'])
 
-async function isHeif(file: Blob): Promise<boolean> {
+const isHeif = async (file: Blob): Promise<boolean> => {
   const brand = await file.slice(8, 12).arrayBuffer()
   return HEIF_BRANDS.has(new TextDecoder().decode(brand))
 }
 
-/** HEIC to an upright JPEG with the codec this build's WebView offers.
- * WKWebView decodes HEIC itself (WebKit 17, every supported macOS) and
- * applies its orientation; WebView2 cannot, so only the Windows build carries
- * heic-to (libheif in wasm). The branch is resolved at build time. */
-async function heicToJpeg(file: File): Promise<Blob> {
+/** HEIC to an upright JPEG. WKWebView decodes HEIC itself and applies its
+ * orientation; WebView2 cannot, so only the Windows build carries heic-to
+ * (libheif in wasm). The branch is resolved at build time. */
+const heicToJpeg = async (file: File): Promise<Blob> => {
   if (import.meta.env.ISCT_TARGET_OS === 'windows') {
     const { heicTo } = await import('heic-to/csp')
     return heicTo({ blob: file, type: 'image/jpeg', quality: 0.95 })
@@ -83,7 +81,7 @@ async function heicToJpeg(file: File): Promise<Blob> {
 
 /** HEIC conversion is a shell codec capability. Decode, orientation, alpha
  * compositing and both OCR working sizes belong to the Rust library. */
-export async function prepareMatrixImage(file: File): Promise<string> {
+export const prepareMatrixImage = async (file: File): Promise<string> => {
   if (!file.size || file.size > MAX_IMAGE_BYTES)
     throw new Error(t('matrixScan.chooseAValidImageSmaller'))
   let input: Blob = file
@@ -105,10 +103,10 @@ export async function prepareMatrixImage(file: File): Promise<string> {
   return base64(input)
 }
 
-export async function recognizeMatrixImage(
+export const recognizeMatrixImage = async (
   file: File,
   onProgress?: (completed: number, total: number) => void
-): Promise<MatrixVote[]> {
+): Promise<MatrixVote[]> => {
   const image = await prepareMatrixImage(file)
   const onProgressChannel = new Channel<OcrProgress>()
   onProgressChannel.onmessage = (progress) =>

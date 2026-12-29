@@ -279,17 +279,16 @@ describe('a course file', () => {
     // Core reports a file over the request's limit by its size; only a
     // request without one prepares it.
     const big = 'https://lms.s.isct.ac.jp/2025/pluginfile.php/1/big.txt'
-    const text = await openPreview(big, (command, args) =>
-      command !== 'open_material'
-        ? undefined
-        : args.limit != null
-          ? { state: 'tooLarge', bytes: 45 * 1024 * 1024, page: lmsPage(big) }
-          : {
-              state: 'ready',
-              file: storedFile('/course/big.txt', 'text', 'Chapter 1'),
-              page: lmsPage(big),
-            }
-    )
+    const text = await openPreview(big, (command, args) => {
+      if (command !== 'open_material') return undefined
+      if (args.limit != null)
+        return { state: 'tooLarge', bytes: 45 * 1024 * 1024, page: lmsPage(big) }
+      return {
+        state: 'ready',
+        file: storedFile('/course/big.txt', 'text', 'Chapter 1'),
+        page: lmsPage(big),
+      }
+    })
     await click(
       await waitFor(() => required(buttonStarting(text.host, 'Preview'), 'the size card'))
     )
@@ -458,6 +457,13 @@ describe('the LMS view in the reader', () => {
       workspace: workspaceFixture(),
       handle: (command, args) => {
         switch (command) {
+          case 'runtime_capabilities':
+            return {
+              schoolImport: true,
+              schoolWeb: true,
+              notifications: true,
+              cloudSync: true,
+            }
           case 'school_web_page':
             return snapshot
           case 'open_school_site':
@@ -479,7 +485,7 @@ describe('the LMS view in the reader', () => {
     const { OfficialLmsView } = await import('@app/features/lms/OfficialLmsView')
     const reader = (active: boolean) => (
       <MemoryRouter>
-        <OfficialLmsView url={forum} active={active} available />
+        <OfficialLmsView url={forum} active={active} />
       </MemoryRouter>
     )
     const opens = () => core.commands('open_school_site').map(({ args }) => args)

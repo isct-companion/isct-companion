@@ -1,98 +1,78 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useWindowEvent } from '@mantine/hooks'
-import type { LocalFile } from '@app/generated/persistence'
-import { errorText } from '@app/lib/error-text'
+import { queryClient } from '@app/api/query-client'
+import { useSubmissionGuard } from '@app/hooks/use-submission-guard'
 import { t } from '@app/i18n'
-import { notify } from '@app/stores/notifications'
-import { listNotes, moveNote, saveNote, type CourseFolder } from './files'
+import { errorText } from '@app/lib/error-text'
+import { attempt, notify } from '@app/stores/notifications'
+import { listNotes, moveNote, saveNote } from './files'
 import type { OpenedContent } from './reading-state'
+import type { Section } from './use-course-view'
 
-/** A course section notes are kept under. */
-type NoteSection = { id: number; title: string }
+export type CourseNotes = ReturnType<typeof useCourseNotes>
 
+const folderOf = (section: Section) => `section-${section.id}`
+
+const readNotes = async (courseId: string, folders: string[]) => {
+  const notes = await listNotes(courseId, folders)
+  return notes.sort((a, b) => a.id.localeCompare(b.id))
+}
+
+/** The notes kept on this device under a course's sections. */
 export function useCourseNotes(
   courseId: string,
-  sections: NoteSection[],
-  active: boolean,
+  sections: Section[],
   open: (content: OpenedContent) => void
 ) {
-  const [notes, setNotes] = useState<LocalFile[]>([])
-  const [noteError, setNoteError] = useState('')
-  const noteCreation = useRef(false)
-  const [creatingNote, setCreatingNote] = useState(false)
-  const refreshNotes = useCallback(
-    () =>
-      void listNotes(
-        courseId,
-        sections.map((s) => `section-${s.id}`)
-      )
-        .then((value) => setNotes(value.sort((a, b) => a.id.localeCompare(b.id))))
-        .catch((error) => setNoteError(errorText(error))),
-    [courseId, sections]
+  const folders = sections.map(folderOf)
+  const listing = useQuery(
+    {
+      queryKey: ['course-notes', courseId, folders],
+      queryFn: () => readNotes(courseId, folders),
+      // Files change outside the app too: read again whenever the page shows.
+      staleTime: 0,
+      placeholderData: keepPreviousData,
+    },
+    queryClient
   )
-  useEffect(() => {
-    if (active) refreshNotes()
-  }, [active, refreshNotes])
-  useWindowEvent('course-storage-changed', () => {
-    if (active) refreshNotes()
-  })
-  /** Says that a note is gone; Undo puts it back and opens it. */
-  const noteDeleted = (note: OpenedContent) => {
-    refreshNotes()
-    notify.undoable(
-      t('lms.noteDeleted'),
-      () =>
-        void moveNote({ courseId, section: note.section! }, note.id, true).then(() => {
-          refreshNotes()
-          open(note)
-        }, notify.error)
-    )
-  }
-  const newNote = async (section: NoteSection) => {
-    if (noteCreation.current) return
-    noteCreation.current = true
-    setCreatingNote(true)
-    setNoteError('')
-    const context: CourseFolder = {
-      courseId,
-      section: `section-${section.id}`,
-    }
-    try {
-      const existing = (await listNotes(courseId, [context.section])).sort((a, b) =>
-        a.id.localeCompare(b.id)
-      )[0]
-      let id = existing?.id
-      if (!existing)
-        id = (
-          await saveNote(
-            context,
-            '',
-            `# ${section.title}
+  const creation = useSubmissionGuard()
+  const refresh = () =>
+    void queryClient.invalidateQueries({ queryKey: ['course-notes', courseId] })
+  useWindowEvent('course-storage-changed', refresh)
 
-`
-          )
-        ).id
-      refreshNotes()
+  /** Says that a note is gone; Undo puts it back and opens it. */
+  const announceDeleted = (note: OpenedContent, section: string) => {
+    refresh()
+    const restore = async () => {
+      await moveNote({ courseId, section }, note.id, true)
+      refresh()
+      open(note)
+    }
+    notify.undoable(t('lms.noteDeleted'), () => attempt(restore()))
+  }
+  /** Opens the section's note, made first when it has none. */
+  const create = (section: Section) =>
+    creation.run(async () => {
+      const folder = folderOf(section)
+      const [existing] = await readNotes(courseId, [folder])
+      const note =
+        existing ??
+        (await saveNote({ courseId, section: folder }, '', `# ${section.title}\n\n`))
+      refresh()
       open({
-        id: id!,
+        id: note.id,
         title: existing?.name.trim() || `${section.title} · ${t('lms.note')}`,
         kind: 'note',
-        section: context.section,
+        section: folder,
       })
-    } catch (error) {
-      setNoteError(errorText(error))
-    } finally {
-      noteCreation.current = false
-      setCreatingNote(false)
-    }
-  }
+    })
 
   return {
-    notes,
-    noteError,
-    noteDeleted,
-    creatingNote,
-    refreshNotes,
-    newNote,
+    notes: listing.data ?? [],
+    error: creation.error || (listing.error && errorText(listing.error)),
+    creating: creation.busy,
+    create,
+    refresh,
+    announceDeleted,
   }
 }

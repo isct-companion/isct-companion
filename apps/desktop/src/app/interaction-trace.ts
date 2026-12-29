@@ -46,7 +46,7 @@ const flush = () => {
 }
 
 /** Records one event; a no-op unless the dev recorder is installed. */
-export function traceEvent(kind: string, data: Record<string, unknown> = {}) {
+export const traceEvent = (kind: string, data: Record<string, unknown> = {}) => {
   if (!installed) return
   queue.push({
     t: Math.round(performance.now() - origin),
@@ -63,7 +63,7 @@ const text = (value: string, max = 120) =>
   value.length > max ? `${value.slice(0, max)}…(${value.length})` : value
 
 /** A small, secret-free picture of an invoke payload or result. */
-function summarize(value: unknown, depth = 0): unknown {
+const summarize = (value: unknown, depth = 0): unknown => {
   if (value === null || value === undefined) return value
   if (typeof value === 'string') return text(value)
   if (typeof value !== 'object') return value
@@ -90,7 +90,7 @@ const errorFields = (error: unknown) =>
       }
     : { message: text(String(error), 500) }
 
-function describe(node: EventTarget | null) {
+const describe = (node: EventTarget | null) => {
   if (!(node instanceof Element)) return undefined
   const hit = node.closest(INTERACTIVE)
   const el = hit ?? node
@@ -150,7 +150,7 @@ export async function tracedInvoke<T>(
 }
 
 /** Records route changes and route-level errors from the app router. */
-export function traceRouter(router: ReturnType<typeof createHashRouter>) {
+export const traceRouter = (router: ReturnType<typeof createHashRouter>) => {
   if (!installed) return
   let last = ''
   router.subscribe((state) => {
@@ -166,7 +166,15 @@ export function traceRouter(router: ReturnType<typeof createHashRouter>) {
   })
 }
 
-export function installInteractionTrace() {
+/** What was chosen in `field`; nothing for one that takes typed text. */
+const choice = (field: EventTarget | null) => {
+  if (field instanceof HTMLSelectElement) return { value: text(field.value, 80) }
+  if (field instanceof HTMLInputElement && ['checkbox', 'radio'].includes(field.type))
+    return { checked: field.checked }
+  return {}
+}
+
+export const installInteractionTrace = () => {
   if (installed) return
   installed = true
   traceEvent('start', { userAgent: navigator.userAgent })
@@ -199,19 +207,13 @@ export function installInteractionTrace() {
     { capture: true }
   )
   // Native <select> menus and pickers change values without a DOM click.
-  // Choices are recorded; typed text only as "changed".
   document.addEventListener(
     'change',
     (event) => {
       const field = event.target
       traceEvent('change', {
         target: describe(field),
-        ...(field instanceof HTMLSelectElement
-          ? { value: text(field.value, 80) }
-          : field instanceof HTMLInputElement &&
-              (field.type === 'checkbox' || field.type === 'radio')
-            ? { checked: field.checked }
-            : {}),
+        ...choice(field),
       })
     },
     { capture: true }

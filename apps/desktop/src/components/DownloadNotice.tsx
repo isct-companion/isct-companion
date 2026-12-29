@@ -1,9 +1,13 @@
 import { Button } from '@mantine/core'
 import { useState } from 'react'
-import { desktopBridge } from '@app/api/desktop-bridge'
 import { notify } from '@app/stores/notifications'
 import { t, type MessageKey } from '@app/i18n'
-import { nativeOs, type DownloadEvent, type SavedDownload } from '@app/api/desktop-bridge'
+import {
+  desktopBridge,
+  nativeOs,
+  type DownloadEvent,
+  type SavedDownload,
+} from '@app/api/desktop-bridge'
 import { Notice } from './ui'
 
 const messages: Record<DownloadEvent['state'], MessageKey> = {
@@ -16,11 +20,11 @@ const revealLabel: MessageKey =
   nativeOs() === 'macos' ? 'web.showInFinder' : 'web.showInFolder'
 
 /** One result and action for downloads, in a native-webview notice or a toast. */
-function feedback(
+const feedback = (
   download: DownloadEvent,
   onError: (error: unknown) => void,
   onMissing = () => onError(new Error(t('web.thatFileCanNoLonger')))
-) {
+) => {
   const path = download.path
   return {
     message: t(messages[download.state], { name: download.name }),
@@ -39,19 +43,18 @@ function feedback(
   }
 }
 
-export function notifyDownload(saved: SavedDownload) {
+export const notifyDownload = (saved: SavedDownload) => {
   const notice = feedback({ ...saved, state: 'done' }, notify.error)
   notify.info(notice.message, notice.action)
 }
 
-/** School pages need this above the native webview, which would cover a toast. */
-export function DownloadNotice({
-  download,
-  onError,
-}: {
+interface DownloadNoticeProps {
   download: DownloadEvent
   onError: (error: unknown) => void
-}) {
+}
+
+/** School pages need this above the native webview, which would cover a toast. */
+export function DownloadNotice({ download, onError }: DownloadNoticeProps) {
   const [unavailable, setUnavailable] = useState<DownloadEvent>()
   const missing = unavailable === download
   const notice = feedback(download, onError, () => setUnavailable(download))

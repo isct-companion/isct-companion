@@ -1,21 +1,19 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useState } from 'react'
 import { Stack, Text } from '@mantine/core'
 import { ErrorBanner, Modal } from '@app/components/ui'
 import { t } from '@app/i18n'
 import { CameraPreview } from './CameraPreview'
 
-export function QrCamera({
-  onClose,
-  onRead,
-}: {
+interface QrCameraProps {
   onClose: () => void
   onRead: (raw: string) => void
-}) {
+}
+
+export function QrCamera({ onClose, onRead }: QrCameraProps) {
   const [video, setVideo] = useState<HTMLVideoElement | null>(null)
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(0)
-  const read = useRef(onRead)
-  read.current = onRead
+  const read = useEffectEvent(onRead)
   useEffect(() => {
     if (!video) return
     let disposed = false
@@ -42,7 +40,7 @@ export function QrCamera({
             if (disposed || !result) return
             active.stop()
             disposed = true
-            read.current(result.getText())
+            read(result.getText())
           }
         )
         controls = active
@@ -73,7 +71,9 @@ export function QrCamera({
         <Text size="sm">{t('qrCamera.showTheWholeQRCode')}</Text>
         <CameraPreview ref={setVideo} />
         {error && (
-          <ErrorBanner onRetry={() => setAttempt((n) => n + 1)}>{error}</ErrorBanner>
+          <ErrorBanner onRetry={() => setAttempt((count) => count + 1)}>
+            {error}
+          </ErrorBanner>
         )}
       </Stack>
     </Modal>

@@ -56,28 +56,31 @@ export const quietly = (unlisten: () => unknown) => {
     // Already gone.
   }
 }
-const requireBoolean = (command: string, value: unknown) => {
-  if (typeof value !== 'boolean')
-    throw new Error(`${command} returned an invalid result.`)
-  return value
-}
-export const requireString = (command: string, value: unknown) => {
-  if (typeof value !== 'string') throw new Error(`${command} returned an invalid result.`)
-  return value
-}
-const requireObject = <T>(command: string, value: unknown): T => {
-  if (!value || typeof value !== 'object' || Array.isArray(value))
-    throw new Error(`${command} returned an invalid result.`)
-  return value as T
-}
 
-export function createBridgeCommands(invoke: InvokeNative) {
+/** `value` as what `command` promises, or the one error for an answer that is not. */
+export function requireValid<T>(
+  command: string,
+  value: unknown,
+  valid: (value: unknown) => value is T
+): T {
+  if (!valid(value)) throw new Error(`${command} returned an invalid result.`)
+  return value
+}
+export const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+const isBoolean = (value: unknown) => typeof value === 'boolean'
+const isString = (value: unknown) => typeof value === 'string'
+
+export const requireString = (command: string, value: unknown) =>
+  requireValid(command, value, isString)
+
+export const createBridgeCommands = (invoke: InvokeNative) => {
   const invokeCommand = async <T>(command: string, payload?: Record<string, unknown>) =>
     (await invoke(command, payload)) as T
   const result = async <T>(command: string, payload?: Record<string, unknown>) =>
-    requireObject<T>(command, await invokeCommand(command, payload))
+    requireValid(command, await invokeCommand(command, payload), isRecord) as T
   const booleanCommand = async (command: string, payload?: Record<string, unknown>) =>
-    requireBoolean(command, await invokeCommand(command, payload))
+    requireValid(command, await invokeCommand(command, payload), isBoolean)
   return { invokeCommand, result, booleanCommand }
 }
 

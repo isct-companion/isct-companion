@@ -9,7 +9,7 @@ let release: (() => void) | undefined
 const active = () =>
   document.visibilityState !== 'hidden' && (nativeFocus ?? document.hasFocus())
 
-function watch() {
+const watch = () => {
   const update = () => listeners.forEach((listener) => listener())
   let closed = false
   let removeNative: (() => void) | undefined
@@ -40,7 +40,7 @@ function watch() {
   }
 }
 
-function subscribe(update: () => void) {
+const subscribe = (update: () => void) => {
   listeners.add(update)
   release ??= watch()
   return () => {

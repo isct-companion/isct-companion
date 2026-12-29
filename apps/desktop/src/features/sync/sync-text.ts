@@ -3,6 +3,7 @@
  * due or when to sign in. */
 import type {
   AccountWait,
+  DataState,
   DataStatus,
   RetryPlan,
   RunView,
@@ -45,7 +46,7 @@ export const sourceName = (source: string) =>
 /** A Core label in the UI language. Core owns these identifier-style keys
  * (`sync.run.reference`), so a key no catalog knows yet falls back to the
  * dataset's own name and a new Core key never shows as an identifier. */
-export function labelText(label: SyncLabel, dataset?: string) {
+export const labelText = (label: SyncLabel, dataset?: string) => {
   const text = lookup(label.key, label.args ?? undefined)
   if (text !== undefined) return text
   if (dataset) return datasetName(dataset)
@@ -68,7 +69,7 @@ const clock = (at: string, locale: string) =>
   })
 
 /** What an account's waiting reads wait for. */
-function accountWaitText(wait: AccountWait, locale: string) {
+const accountWaitText = (wait: AccountWait, locale: string) => {
   switch (wait.kind) {
     case 'person':
       return t('syncStatus.held.person')
@@ -79,7 +80,7 @@ function accountWaitText(wait: AccountWait, locale: string) {
   }
 }
 
-export function heldText(held: SyncHeld, locale: string) {
+export const heldText = (held: SyncHeld, locale: string) => {
   switch (held.kind) {
     case 'offline':
       return t('syncStatus.waitingForAConnection')
@@ -107,11 +108,7 @@ export function heldText(held: SyncHeld, locale: string) {
 }
 
 /** "Grades page failed · timed out · retries at 14:05". */
-export function failureText(dataset: string, failure: SyncFailure, locale: string) {
-  return sourceFailureText(datasetName(dataset), failure, locale)
-}
-
-export function sourceFailureText(name: string, failure: SyncFailure, locale: string) {
+export const sourceFailureText = (name: string, failure: SyncFailure, locale: string) => {
   return [
     failure.keysFailed > 1
       ? t('app.datasetCountPartsFailed', {
@@ -130,40 +127,45 @@ export function sourceFailureText(name: string, failure: SyncFailure, locale: st
     .join(' · ')
 }
 
+export const failureText = (dataset: string, failure: SyncFailure, locale: string) =>
+  sourceFailureText(datasetName(dataset), failure, locale)
+
+const dataStateText = (state: DataState, name: string, locale: string): string => {
+  switch (state.kind) {
+    case 'off':
+      return t('settings.main.off')
+    case 'needs-year':
+      return t('settings.dataUpdates.setTheYearYouStarted')
+    case 'resetting':
+      return t('syncStatus.resetting')
+    case 'checking':
+      return t('settings.academicCalendar.checking')
+    case 'maintenance':
+      return [t('syncStatus.sourceIsUnderMaintenance', { source: name }), state.note]
+        .filter(Boolean)
+        .join(' · ')
+    case 'not-connected':
+      return t('common.notConnected')
+    case 'needs-you':
+      return t('syncStatus.held.person')
+    case 'offline':
+      return heldText({ kind: 'offline' }, locale)
+    case 'failed':
+      return sourceFailureText(name, state.failure, locale)
+    case 'waiting':
+      return heldText(state.held, locale)
+    case 'never-checked':
+      return t('settings.dataUpdates.notCheckedYet')
+    case 'current':
+      return t('syncStatus.upToDate')
+  }
+}
+
 /** The one line of a Settings → Data updates row: Core's state of `name`,
  * then the check time of the same records (`DataStatus`). */
-export function dataStatusText(status: DataStatus, name: string, locale: string) {
+export const dataStatusText = (status: DataStatus, name: string, locale: string) => {
   const state = status.state
-  const head = (() => {
-    switch (state.kind) {
-      case 'off':
-        return t('settings.main.off')
-      case 'needs-year':
-        return t('settings.dataUpdates.setTheYearYouStarted')
-      case 'resetting':
-        return t('syncStatus.resetting')
-      case 'checking':
-        return t('settings.academicCalendar.checking')
-      case 'maintenance':
-        return [t('syncStatus.sourceIsUnderMaintenance', { source: name }), state.note]
-          .filter(Boolean)
-          .join(' · ')
-      case 'not-connected':
-        return t('common.notConnected')
-      case 'needs-you':
-        return t('syncStatus.held.person')
-      case 'offline':
-        return heldText({ kind: 'offline' }, locale)
-      case 'failed':
-        return sourceFailureText(name, state.failure, locale)
-      case 'waiting':
-        return heldText(state.held, locale)
-      case 'never-checked':
-        return t('settings.dataUpdates.notCheckedYet')
-      case 'current':
-        return t('syncStatus.upToDate')
-    }
-  })()
+  const head = dataStateText(state, name, locale)
   // Not followed, or never read: there is no check time to add.
   if (['off', 'needs-year', 'never-checked'].includes(state.kind)) return head
   const checked = status.checkedAt
@@ -182,7 +184,7 @@ export function dataStatusText(status: DataStatus, name: string, locale: string)
 
 /** One dataset's line under the official data's own: only what differs from
  * it, so a current dataset says just when its data last changed. */
-export function datasetStatusText(status: DataStatus, name: string, locale: string) {
+export const datasetStatusText = (status: DataStatus, name: string, locale: string) => {
   if (status.state.kind !== 'current') return dataStatusText(status, name, locale)
   return status.changedAt
     ? t('settings.dataUpdates.changedDate', {
@@ -192,7 +194,7 @@ export function datasetStatusText(status: DataStatus, name: string, locale: stri
 }
 
 /** "3 hours ago", "just now", or "never". */
-export function ageText(at: string | null, now: string, locale: string) {
+export const ageText = (at: string | null, now: string, locale: string) => {
   if (!at) return t('common.neverUpdated')
   return relativeTimeAgo(at, now, locale) ?? t('syncStatus.justNow')
 }
@@ -201,12 +203,12 @@ export function ageText(at: string | null, now: string, locale: string) {
  * school sites are connected, updating, paused or need the person. `problem`
  * counts failed runs and sources and accounts that wait on the person (or
  * Core's account blocker); ages and run names live in the panel. */
-export function statusOverview(
+export const statusOverview = (
   snapshot: SyncSnapshot,
   line: ProgressLine,
   sessions: (SchoolProfileSession | undefined)[],
   locale: string
-): { kind: 'problem' | 'held' | 'busy' | 'idle'; text: string } {
+): { kind: 'problem' | 'held' | 'busy' | 'idle'; text: string } => {
   if (snapshot.resetting) return { kind: 'busy', text: t('app.resetting') }
   const flagged =
     snapshot.runs.filter((run) => run.failure).length +
@@ -263,17 +265,17 @@ export const retryWaitText = (presentation: SignInPresentation, locale: string) 
     ? timedText('schoolSession.retryWhen', presentation.time, locale)
     : undefined
 
-export function sessionText(session: SchoolProfileSession, locale: string) {
+export const sessionText = (session: SchoolProfileSession, locale: string) => {
   return signInText(session.presentation, locale)
 }
 
 /** The sentences under the label: the reason by kind, what the person can
  * do about it, and the site's maintenance in the school's words. */
-export function sessionDetails(
+export const sessionDetails = (
   profile: SchoolAuthProfile,
   session: SchoolProfileSession,
   locale: string
-): string[] {
+): string[] => {
   const lines: string[] = []
   const reason = signInReason(session.presentation, locale)
   if (reason) lines.push(reason)
@@ -298,9 +300,8 @@ export type StatusMenuEntry =
   | { kind: 'separator' }
   | { kind: 'action'; text: string; action: StatusMenuAction }
 
-/** A failure's diagnostic, quoted on its own line so a person can report
- * what the school answered; placed before the failure so it reads after the
- * Retry in a menu scanned top-down is not needed. */
+/** A failure's diagnostic, quoted on its own line before the failure, so a
+ * person can report what the school answered. */
 const failureLines = (failure: SyncFailure): StatusMenuEntry[] =>
   failure.detail ? [{ kind: 'label', text: failure.detail }] : []
 
@@ -311,6 +312,22 @@ const explanationLines = (failure: SyncFailure): StatusMenuEntry[] => {
   return text ? [{ kind: 'label', text }] : []
 }
 
+/** What Core is doing now; nothing while it rests. */
+const progressText = (line: ProgressLine, locale: string) => {
+  switch (line.kind) {
+    case 'resetting':
+      return t('app.resetting')
+    case 'bar':
+      return `${runText(line.run)} · ${line.done} / ${line.total}`
+    case 'busy':
+      return runText(line.run)
+    case 'background':
+      return t('app.updatingInTheBackground')
+    case 'held':
+      return heldText(line.held, locale)
+  }
+}
+
 const ACCOUNTS: [SchoolAuthProfile, string][] = [
   ['science', 'Science Tokyo'],
   ['tokyo-tech', 'Tokyo Tech'],
@@ -319,12 +336,12 @@ const ACCOUNTS: [SchoolAuthProfile, string][] = [
 /** The school status menu the rail's dot opens: each account and what it
  * waits on, what Core is doing now, each failure with its Retry, and
  * Refresh. Words only; the shell turns entries into a native menu. */
-export function statusMenu(
+export const statusMenu = (
   snapshot: SyncSnapshot,
   line: ProgressLine,
   sessions: Partial<Record<SchoolAuthProfile, SchoolProfileSession>>,
   locale: string
-): StatusMenuEntry[] {
+): StatusMenuEntry[] => {
   const entries: StatusMenuEntry[] = []
   for (const [profile, name] of ACCOUNTS) {
     const session = sessions[profile]
@@ -346,18 +363,7 @@ export function statusMenu(
             }
       )
   }
-  const now =
-    line.kind === 'resetting'
-      ? t('app.resetting')
-      : line.kind === 'bar'
-        ? `${runText(line.run)} · ${line.done} / ${line.total}`
-        : line.kind === 'busy'
-          ? runText(line.run)
-          : line.kind === 'background'
-            ? t('app.updatingInTheBackground')
-            : line.kind === 'held'
-              ? heldText(line.held, locale)
-              : undefined
+  const now = progressText(line, locale)
   const failures: StatusMenuEntry[] = [
     ...snapshot.runs.flatMap((run): StatusMenuEntry[] =>
       run.failure

@@ -1,6 +1,14 @@
 import { ScrollArea, Stack, type ScrollAreaProps, type StackProps } from '@mantine/core'
 import type { ReactNode } from 'react'
 
+interface ScrollColumnProps extends StackProps {
+  component?: 'div' | 'nav' | 'aside' | 'section'
+  head?: ReactNode
+  foot?: ReactNode
+  /** For the scrolling part: `viewportRef` is the element that scrolls. */
+  scroll?: ScrollAreaProps
+}
+
 /** A column of which only the middle scrolls: `head` (its title row, a search)
  * and `foot` stay. The scrollbar lies over the content, so padding goes on
  * what is inside. What must fill the height left (an empty page's message)
@@ -13,13 +21,7 @@ export function ScrollColumn({
   scroll,
   children,
   ...column
-}: StackProps & {
-  component?: 'div' | 'nav' | 'aside' | 'section'
-  head?: ReactNode
-  foot?: ReactNode
-  /** For the scrolling part: `viewportRef` is the element that scrolls. */
-  scroll?: ScrollAreaProps
-}) {
+}: ScrollColumnProps) {
   return (
     <Stack component={component as 'div'} variant="column" gap={0} {...column}>
       {head}

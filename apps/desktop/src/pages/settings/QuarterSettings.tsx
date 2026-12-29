@@ -1,34 +1,32 @@
-import { isNotEmpty, useForm } from '@mantine/form'
 import { useState } from 'react'
 import { Button, Paper, SimpleGrid, Text, TextInput } from '@mantine/core'
-import { notify } from '@app/stores/notifications'
-import { t } from '@app/i18n'
+import { isNotEmpty, useForm } from '@mantine/form'
+import type { AcademicYearCalendar } from '@app/api/core-query'
 import { confirmAction } from '@app/components/confirm'
 import type { AcademicYearConfig } from '@app/generated/persistence'
-import { formatDay } from '@app/lib/civil-date'
 import { focusFirstError, useFormGuard } from '@app/hooks/use-submission-guard'
-import type { AcademicProfile, Workspace } from '@app/lib/model'
-import type { AcademicYearCalendar } from '@app/api/core-query'
-import { saveAcademicProfile } from './save-academic-profile'
+import { t } from '@app/i18n'
+import { formatDay } from '@app/lib/civil-date'
+import type { AcademicProfile } from '@app/lib/model'
+import { calendarActions } from '@app/stores/calendar-actions'
+import { notify } from '@app/stores/notifications'
+import { useSettings } from '@app/stores/settings'
+import { useSharedRecords } from '@app/stores/shared-records'
 import { InlineEditor, SettingsGroup } from './parts'
 import styles from './settings.module.scss'
 
 const QUARTERS = ['1Q', '2Q', '3Q', '4Q'] as const
 type Starts = AcademicYearConfig['quarterStarts']
 
+interface QuarterSettingsProps {
+  calendar: AcademicYearCalendar
+}
+
 /** One academic year's quarters. A year has either the official dates or
  * four starts of the person's own, so they are edited together. */
-export function QuarterSettings({
-  view,
-  profile,
-  locale,
-}: {
-  view: AcademicYearCalendar
-  profile: AcademicProfile
-  locale: Workspace['settings']['locale']
-}) {
-  const { year, quarters } = view
-  const own = profile.years.find((row) => row.academicYear === year)
+export function QuarterSettings({ calendar: { year, quarters } }: QuarterSettingsProps) {
+  const { locale } = useSettings()
+  const { academicProfile: profile } = useSharedRecords()
   const [editing, setEditing] = useState<{
     shown: AcademicProfile
     first: keyof Starts
@@ -45,6 +43,7 @@ export function QuarterSettings({
   })
   const run = useFormGuard(form)
   const saving = form.submitting
+  const own = profile.years.find((row) => row.academicYear === year)
 
   const edit = (quarter: keyof Starts) => {
     if (editing) {
@@ -69,7 +68,7 @@ export function QuarterSettings({
     await run(async () => {
       const { shown } = editing
       const others = shown.years.filter((row) => row.academicYear !== year)
-      await saveAcademicProfile(shown, {
+      await calendarActions.saveProfile(shown, {
         ...shown,
         years: starts
           ? [...others, { academicYear: year, quarterStarts: starts }]
@@ -99,39 +98,32 @@ export function QuarterSettings({
         pt="space3"
         data-setting="quarters"
       >
-        {quarters.map((quarter) => {
-          const content = (
-            <>
-              <Text size="sm" fw={600}>
-                {quarter.quarter}
+        {quarters.map(({ quarter, from, to, origin }) => (
+          <Paper
+            key={quarter}
+            component="button"
+            type="button"
+            withBorder
+            radius="sm"
+            p="space5"
+            ta="start"
+            className={styles.quarter}
+            aria-expanded={editing !== undefined}
+            onClick={() => edit(quarter)}
+          >
+            <Text size="sm" fw={600}>
+              {quarter}
+            </Text>
+            <Text size="sm">
+              {formatDay(from, locale)} – {formatDay(to, locale)}
+            </Text>
+            {origin === 'own' && (
+              <Text size="xs" c="muted">
+                {t('settings.academicCalendar.setByYou')}
               </Text>
-              <Text size="sm">
-                {formatDay(quarter.from, locale)} – {formatDay(quarter.to, locale)}
-              </Text>
-              {quarter.origin === 'own' && (
-                <Text size="xs" c="muted">
-                  {t('settings.academicCalendar.setByYou')}
-                </Text>
-              )}
-            </>
-          )
-          return (
-            <Paper
-              key={quarter.quarter}
-              component="button"
-              type="button"
-              withBorder
-              radius="sm"
-              p="space5"
-              ta="start"
-              className={styles.quarter}
-              aria-expanded={editing !== undefined}
-              onClick={() => edit(quarter.quarter)}
-            >
-              {content}
-            </Paper>
-          )
-        })}
+            )}
+          </Paper>
+        ))}
       </SimpleGrid>
       {!editing && quarters.length === 0 && (
         <Button variant="subtle" onClick={() => edit('1Q')}>

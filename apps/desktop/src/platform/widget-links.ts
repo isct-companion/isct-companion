@@ -15,7 +15,7 @@ type WidgetRoute =
         | 'unavailableAssignment'
     }
 
-export function onWidgetRoute(route: (destination: WidgetRoute) => void) {
+export const onWidgetRoute = (route: (destination: WidgetRoute) => void) => {
   if (nativeOs() !== 'macos') return
   let active = true
   const listener = listen<WidgetRoute>('widget-route', (event) => {

@@ -5,6 +5,17 @@ import { IconButton } from '@app/components/ui'
 import { t } from '@app/i18n'
 import styles from './reader.module.scss'
 
+interface FindBarProps {
+  term: string
+  /** Where the match is, or how many there are. */
+  status: string
+  disabled: boolean
+  onTerm: (term: string) => void
+  /** Goes to the next (1) or the previous (-1) match. */
+  onFind: (step: 1 | -1) => void
+  onClose: () => void
+}
+
 /** Finding a word in the open document: Enter for the next match,
  * Shift+Enter for the previous one, Escape to close. */
 export function FindBar({
@@ -14,16 +25,7 @@ export function FindBar({
   onTerm,
   onFind,
   onClose,
-}: {
-  term: string
-  /** Where the match is, or how many there are. */
-  status: string
-  disabled: boolean
-  onTerm: (term: string) => void
-  /** Goes to the next (1) or the previous (-1) match. */
-  onFind: (step: 1 | -1) => void
-  onClose: () => void
-}) {
+}: FindBarProps) {
   return (
     <Group
       component="form"

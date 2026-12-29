@@ -17,11 +17,11 @@ type Viewport = Pick<Window, 'devicePixelRatio'>
  * adds the window's own title bar (`school_web::placement`), which the page
  * cannot measure (WKWebView reports equal inner and outer heights).
  */
-export function schoolWebBounds(
+export const schoolWebBounds = (
   rect: Rect,
   viewport: Viewport,
   os: NativeOs | undefined = nativeOs()
-): SchoolWebBounds {
+): SchoolWebBounds => {
   if (os !== 'macos') {
     const scale =
       Number.isFinite(viewport.devicePixelRatio) && viewport.devicePixelRatio > 0

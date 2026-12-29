@@ -1,14 +1,28 @@
 import { useState, type ReactNode } from 'react'
 import { Anchor, NavLink, Text } from '@mantine/core'
-import type { SchoolWebTarget } from '@app/generated/persistence'
-import { notify } from '@app/stores/notifications'
-import { listsAsFolder } from '@app/lib/file-types'
 import { t } from '@app/i18n'
+import { downloadLimit } from '@app/lib/course-file-policy'
+import { listsAsFolder } from '@app/lib/file-types'
+import { attempt } from '@app/stores/notifications'
+import { useSettings } from '@app/stores/settings'
+import { pageOf, useCourseFile } from './course-file'
+import { useCoursePage } from './course-page'
 import { FileRow, megabytes } from './file-row'
-import { pageOf, useCourseFile, type OpenPage } from './course-file'
 import { openStoredFile } from './files'
 import { FileTile, LmsIcon } from './LmsIcon'
 import styles from './lms.module.scss'
+
+interface FolderRowProps {
+  title: string
+  url: string
+  /** A ZIP rather than an LMS folder (`InlineFolder`). */
+  archive: boolean
+  /** Names the LMS page a folder that cannot be listed opens instead: the
+   * outermost folder's title. */
+  pageTitle?: string
+  open?: boolean
+  onToggle?: () => void
+}
 
 /**
  * A folder in the outline, and a ZIP shown exactly as one: the folder tile,
@@ -19,24 +33,10 @@ export function FolderRow({
   title,
   url,
   archive,
-  courseId,
-  limit,
-  openFile,
-  openPage,
+  pageTitle = title,
   open,
   onToggle,
-}: {
-  title: string
-  url: string
-  /** A ZIP rather than an LMS folder (`InlineFolder`). */
-  archive: boolean
-  courseId: string
-  limit: number
-  openFile: (url: string, name: string, anchor: Element) => void
-  openPage: (page: SchoolWebTarget) => void
-  open?: boolean
-  onToggle?: () => void
-}) {
+}: FolderRowProps) {
   const [own, setOwn] = useState(false)
   return (
     <NavLink
@@ -53,36 +53,37 @@ export function FolderRow({
       childrenOffset="space10"
     >
       {/* Mounted only while open: it downloads a ZIP to list it. */}
-      <InlineFolder
-        url={url}
-        courseId={courseId}
-        limit={limit}
-        openFile={openFile}
-        openPage={openPage}
-        archive={archive}
-      />
+      <InlineFolder url={url} archive={archive} pageTitle={pageTitle} />
     </NavLink>
   )
 }
 
-const FolderNote = ({
-  children,
-  action,
-  onAction,
-}: {
+interface FolderNoteProps {
   children: ReactNode
   action?: ReactNode
   onAction?: () => void
-}) => (
-  <Text size="sm" c="muted" px="space6" py="space4">
-    {children}{' '}
-    {action && (
-      <Anchor component="button" type="button" onClick={onAction}>
-        {action}
-      </Anchor>
-    )}
-  </Text>
-)
+}
+
+function FolderNote({ children, action, onAction }: FolderNoteProps) {
+  return (
+    <Text size="sm" c="muted" px="space6" py="space4">
+      {children}{' '}
+      {action && (
+        <Anchor component="button" type="button" onClick={onAction}>
+          {action}
+        </Anchor>
+      )}
+    </Text>
+  )
+}
+
+interface InlineFolderProps {
+  url: string
+  /** A ZIP is downloaded to read its files, within the automatic limit. A
+   * folder lists what Core kept or reads from the LMS. */
+  archive: boolean
+  pageTitle: string
+}
 
 /**
  * A folder's or a ZIP's files listed in the outline, under its own row, as
@@ -91,31 +92,17 @@ const FolderNote = ({
  * does: previews in the reader, anything else as the popover card at the
  * clicked file.
  */
-function InlineFolder({
-  url,
-  courseId,
-  limit,
-  openFile,
-  openPage,
-  archive = false,
-}: {
-  url: string
-  courseId: string
-  limit: number
-  openFile: (url: string, name: string, anchor: Element) => void
-  openPage: OpenPage
-  /** A ZIP rather than an LMS folder: downloaded to read its files, within
-   * the automatic limit. A folder lists what Core kept or reads from the LMS. */
-  archive?: boolean
-}) {
-  const course = useCourseFile(url, courseId, limit, { download: archive })
-  const { view } = course
+function InlineFolder({ url, archive, pageTitle }: InlineFolderProps) {
+  const { course, reader } = useCoursePage()
+  const limit = downloadLimit(useSettings())
+  const folder = useCourseFile(url, course.id, limit, { download: archive })
+  const { view } = folder
   if (view.state === 'loading') return <FolderNote>{t('common.loading')}</FolderNote>
   if (view.state === 'tooLarge')
     return (
       <FolderNote
         action={`${t('lms.download')} · ${megabytes(view.bytes)}`}
-        onAction={course.fetchNow}
+        onAction={folder.fetchNow}
       >
         {t('lms.largerThanTheAutomaticDownload', { size: megabytes(limit) })}
       </FolderNote>
@@ -124,9 +111,7 @@ function InlineFolder({
     return (
       <FolderNote
         action={t('lms.openWithDefaultApp')}
-        onAction={() =>
-          void openStoredFile(view.path, false).catch((error) => notify.error(error))
-        }
+        onAction={() => attempt(openStoredFile(view.path))}
       >
         {t('lms.thisArchiveIsTooLarge')}
       </FolderNote>
@@ -136,7 +121,7 @@ function InlineFolder({
     return (
       <FolderNote
         action={page && t('common.openInLMS')}
-        onAction={() => page && openPage(page)}
+        onAction={() => page && reader.openPage(page, pageTitle)}
       >
         {t('lms.thisFolderCouldNotBe')}
       </FolderNote>
@@ -150,17 +135,14 @@ function InlineFolder({
         title={file.name}
         url={file.url}
         archive
-        courseId={courseId}
-        limit={limit}
-        openFile={openFile}
-        openPage={openPage}
+        pageTitle={pageTitle}
       />
     ) : (
       <FileRow
         key={file.url}
         name={file.name}
         bytes={'bytes' in file ? file.bytes : undefined}
-        onOpen={(row) => openFile(file.url, file.name, row)}
+        onOpen={(row) => reader.openLink(file.url, file.name, row)}
       />
     )
   )

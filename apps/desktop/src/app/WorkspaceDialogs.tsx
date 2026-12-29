@@ -8,7 +8,7 @@ import {
   type NoticeDialog,
 } from '@app/components/confirm'
 import { classGroupDialog } from '@app/pages/courses/ClassGroupPicker'
-import { notify, useUndoAvailable } from '@app/stores/notifications'
+import { attempt, notify, useUndoAvailable } from '@app/stores/notifications'
 import { useSurfaceBlocked } from '@app/components/ui/modal-state'
 import { useSync } from '@app/stores/sync'
 import { workspaceActions } from '@app/stores/workspace'
@@ -17,19 +17,9 @@ import { tokyoToday, nowIso } from '@app/lib/clock'
 import type { ClassGroupChoice } from '@app/lib/model'
 import { useDesktopUpdates } from './use-desktop-updates'
 
-export function WorkspaceDialogs({ connected }: { connected: boolean }) {
-  const settings = useSettings()
-  // Answered here but not yet stored: the notice must not queue again while
-  // the write is on its way.
-  const [dataNoticeAnswered, setDataNoticeAnswered] = useState(false)
-  const needsDataNotice = !settings.dataNoticeAcknowledgedAt && !dataNoticeAnswered
-  const [dataNoticeAttempt, setDataNoticeAttempt] = useState(0)
-  const [needsWelcome, finishWelcome] = useWelcome()
-  const [welcomeOpen, setWelcomeOpen] = useState(false)
-  const offer = useDesktopUpdates(true, settings.automaticAppUpdates)
-  const blocked = useSurfaceBlocked()
-  const undo = useUndoAvailable()
-  const confirming = useConfirmationPending()
+/** Asks for the red/white group once 教務Web was read again and Core still
+ * needs it. */
+function useClassGroupOffer(): NoticeDialog | undefined {
   const [group, setGroup] = useState<ClassGroupChoice>()
   const sources = useSync().sources
   const kyomu = sources.find((source) => source.source === 'kyomu')?.lastUpdated ?? null
@@ -53,6 +43,36 @@ export function WorkspaceDialogs({ connected }: { connected: boolean }) {
     }
   }, [kyomu, sources.length])
 
+  if (!group) return undefined
+  const close = () => setGroup(undefined)
+  return classGroupDialog(
+    group,
+    (value) => {
+      close()
+      attempt(workspaceActions.setClassGroup(group.semester, value))
+    },
+    close
+  )
+}
+
+interface WorkspaceDialogsProps {
+  connected: boolean
+}
+
+export function WorkspaceDialogs({ connected }: WorkspaceDialogsProps) {
+  const settings = useSettings()
+  // Answered here but not yet stored: the notice must not queue again while
+  // the write is on its way.
+  const [dataNoticeAnswered, setDataNoticeAnswered] = useState(false)
+  const needsDataNotice = !settings.dataNoticeAcknowledgedAt && !dataNoticeAnswered
+  const [dataNoticeAttempt, setDataNoticeAttempt] = useState(0)
+  const [needsWelcome, finishWelcome] = useWelcome()
+  const [welcomeOpen, setWelcomeOpen] = useState(false)
+  const groupOffer = useClassGroupOffer()
+  const updateOffer = useDesktopUpdates(true, settings.automaticAppUpdates)
+  const blocked = useSurfaceBlocked()
+  const undo = useUndoAvailable()
+  const confirming = useConfirmationPending()
   useEffect(() => {
     if (needsWelcome && !welcomeOpen && !blocked && !undo && !confirming) {
       setWelcomeOpen(true)
@@ -71,30 +91,20 @@ export function WorkspaceDialogs({ connected }: { connected: boolean }) {
         setDataNoticeAttempt((attempt) => attempt + 1)
       })
   }
-  // The welcome sheet carries the data notice; alone, the notice is only for
-  // a device that saw the welcome before acknowledging.
-  const automatic: NoticeDialog[] =
-    needsWelcome || welcomeOpen
-      ? []
-      : needsDataNotice
-        ? [dataNoticeDialog(dataNoticeAttempt, acknowledgeDataNotice)]
-        : [
-            ...(group
-              ? [
-                  classGroupDialog(
-                    group,
-                    (value) => {
-                      setGroup(undefined)
-                      void workspaceActions
-                        .setClassGroup(group.semester, value)
-                        .catch(notify.error)
-                    },
-                    () => setGroup(undefined)
-                  ),
-                ]
-              : []),
-            ...(offer && settings.appUpdateChecks !== false ? [offer] : []),
-          ]
+  const closeWelcome = () => {
+    if (needsDataNotice) acknowledgeDataNotice()
+    finishWelcome()
+    setWelcomeOpen(false)
+  }
+  const automaticDialogs = (): NoticeDialog[] => {
+    // The welcome sheet carries the data notice; alone, the notice is only for
+    // a device that saw the welcome before acknowledging.
+    if (needsWelcome || welcomeOpen) return []
+    if (needsDataNotice)
+      return [dataNoticeDialog(dataNoticeAttempt, acknowledgeDataNotice)]
+    const update = settings.appUpdateChecks !== false ? updateOffer : undefined
+    return [groupOffer, update].filter((dialog) => dialog !== undefined)
+  }
 
   return (
     <>
@@ -102,14 +112,10 @@ export function WorkspaceDialogs({ connected }: { connected: boolean }) {
         <WelcomeSheet
           connected={connected}
           noticeNeeded={needsDataNotice}
-          close={() => {
-            if (needsDataNotice) acknowledgeDataNotice()
-            finishWelcome()
-            setWelcomeOpen(false)
-          }}
+          close={closeWelcome}
         />
       )}
-      <ConfirmDialogs automatic={automatic} />
+      <ConfirmDialogs automatic={automaticDialogs()} />
     </>
   )
 }

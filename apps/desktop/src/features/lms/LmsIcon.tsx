@@ -79,30 +79,26 @@ const glyphs: Record<
 }
 export type IconName = keyof typeof glyphs
 
-export function LmsIcon({
-  name,
-  size = 16,
-  className,
-}: {
+interface LmsIconProps {
   name: IconName
   size?: number
   className?: string
-}) {
+}
+
+export function LmsIcon({ name, size = 16, className }: LmsIconProps) {
   const Glyph = glyphs[name]
   return <Glyph className={className} size={size} aria-hidden="true" focusable="false" />
 }
 
-/** Tinted tile of a file's row, or of the card about it (`large`);
- * `data-family` selects the tint in CSS. `children` lie over the icon. */
-export function FileTile({
-  family,
-  large,
-  children,
-}: {
+interface FileTileProps {
   family: FileFamily
   large?: boolean
   children?: ReactNode
-}) {
+}
+
+/** Tinted tile of a file's row, or of the card about it (`large`);
+ * `data-family` selects the tint in CSS. `children` lie over the icon. */
+export function FileTile({ family, large, children }: FileTileProps) {
   return (
     <span
       className={styles.lmsFileTile}

@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { create } from 'zustand'
-import { Button, Group, Stack, Text } from '@mantine/core'
+import { Button, Group, Stack, Text, type ButtonProps } from '@mantine/core'
 import { useTranslation } from 'react-i18next'
 import { t } from '@app/i18n'
 import { useUndoAvailable } from '@app/stores/notifications'
@@ -38,12 +38,12 @@ export const useConfirmationPending = () =>
 
 /** In-app dialog: only the confirm button resolves true. Never use
  * window.confirm: the native shell replaces it with an asynchronous API. */
-export function confirmAction(
+export const confirmAction = (
   message: ReactNode,
   confirmLabel: string,
   { title, danger = true }: { title?: string; danger?: boolean } = {}
-) {
-  return chooseAction(
+) =>
+  chooseAction(
     message,
     [
       { id: 'cancel', label: t('common.cancel'), variant: 'subtle' },
@@ -51,7 +51,6 @@ export function confirmAction(
     ],
     { title }
   ).then((choice) => choice === 'confirm')
-}
 /** As `confirmAction`, with buttons of its own: resolves the chosen id, or
  * null when the dialog is closed without one. */
 export function chooseAction<T extends string>(
@@ -74,13 +73,24 @@ export function chooseAction<T extends string>(
   )
 }
 
-/** User confirmations come first. Automatic offers (data notice, physics group,
- * updates) are snapshotted on open so later arrivals never replace them. */
-export function ConfirmDialogs({
-  automatic = [],
-}: {
+const choiceLook = (
+  { variant, danger }: Choice<string>,
+  primary: boolean
+): Pick<ButtonProps, 'variant' | 'color'> => {
+  const quiet = !primary && variant === 'subtle' ? 'muted' : undefined
+  return {
+    variant: variant ?? (primary ? undefined : 'light'),
+    color: danger ? 'danger' : quiet,
+  }
+}
+
+interface ConfirmDialogsProps {
   automatic?: readonly NoticeDialog[]
-}) {
+}
+
+/** The person's own confirmations come first. An automatic offer is kept as it
+ * was on opening, so later arrivals never replace it. */
+export function ConfirmDialogs({ automatic = [] }: ConfirmDialogsProps) {
   useTranslation()
   const request = useConfirmations((state) => state.queue[0])
   const [open, setOpen] = useState<NoticeDialog>()
@@ -140,14 +150,7 @@ export function ConfirmDialogs({
           {shown.choices.map((choice, index) => (
             <Button
               key={choice.id}
-              variant={choice.variant ?? (index === last ? undefined : 'light')}
-              color={
-                choice.danger
-                  ? 'danger'
-                  : index < last && choice.variant === 'subtle'
-                    ? 'muted'
-                    : undefined
-              }
+              {...choiceLook(choice, index === last)}
               onClick={() => finish(choice.id)}
             >
               {choice.label}

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import {
   Accordion,
   Button,
@@ -14,9 +14,10 @@ import type { ProjectLink } from '@app/generated/persistence'
 import { Modal } from '@app/components/ui'
 import { ExternalCue } from '@app/components/ExternalLink'
 import { notify } from '@app/stores/notifications'
-import { t } from '@app/i18n'
+import { t, type MessageKey } from '@app/i18n'
 import { applicationLogs } from '@app/platform/application-logs'
 import { desktopBridge } from '@app/api/desktop-bridge'
+import { queryClient } from '@app/api/query-client'
 import styles from './about.module.scss'
 
 /** The About page's secondary pages, each a dialog over it so the page itself
@@ -30,23 +31,26 @@ export const ABOUT_SHEETS: readonly AboutSheet[] = [
   'details',
 ]
 
-export const sheetTitle = (sheet: AboutSheet) =>
-  t(
-    (
-      {
-        sources: 'about.sources.title',
-        privacy: 'about.privacy.title',
-        licenses: 'about.license',
-        details: 'about.details.title',
-      } as const
-    )[sheet]
-  )
+const SHEET_TITLE: Record<AboutSheet, MessageKey> = {
+  sources: 'about.sources.title',
+  privacy: 'about.privacy.title',
+  licenses: 'about.license',
+  details: 'about.details.title',
+}
 
-const openLink = (link: ProjectLink) => () =>
+export const sheetTitle = (sheet: AboutSheet) => t(SHEET_TITLE[sheet])
+
+/** Opens one of the project's pages (Core keeps the addresses) in the
+ * system browser. */
+export const openLink = (link: ProjectLink) => () =>
   void desktopBridge.openProjectLink(link).catch(() => undefined)
 
-/** A page of Core's list, opened in the system browser. */
-function LinkButton({ link, label }: { link: ProjectLink; label: string }) {
+interface LinkButtonProps {
+  link: ProjectLink
+  label: string
+}
+
+function LinkButton({ link, label }: LinkButtonProps) {
   return (
     <Button variant="subtle" data-link={link} onClick={openLink(link)}>
       {label}
@@ -55,13 +59,12 @@ function LinkButton({ link, label }: { link: ProjectLink; label: string }) {
   )
 }
 
-export function AboutSheetDialog({
-  sheet,
-  onClose,
-}: {
+interface AboutSheetDialogProps {
   sheet: AboutSheet | null
   onClose: () => void
-}) {
+}
+
+export function AboutSheetDialog({ sheet, onClose }: AboutSheetDialogProps) {
   return (
     <Modal
       opened={sheet !== null}
@@ -123,7 +126,7 @@ type Notices = {
 
 /** The notices the release build ships beside the app; a development server
  * has none, and answers with its index page instead. */
-async function readNotices(): Promise<Notices | null> {
+const readNotices = async (): Promise<Notices | null> => {
   try {
     const response = await fetch(new URL('third-party-notices.json', document.baseURI))
     return response.ok ? ((await response.json()) as Notices) : null
@@ -133,14 +136,10 @@ async function readNotices(): Promise<Notices | null> {
 }
 
 function Licenses() {
-  const [notices, setNotices] = useState<Notices | null | undefined>()
-  useEffect(() => {
-    let live = true
-    void readNotices().then((value) => live && setNotices(value))
-    return () => {
-      live = false
-    }
-  }, [])
+  const { data: notices } = useQuery(
+    { queryKey: ['thirdPartyNotices'], queryFn: readNotices },
+    queryClient
+  )
   return (
     <>
       <Text>{t('about.licenses.app')}</Text>
@@ -187,17 +186,10 @@ function Licenses() {
 }
 
 function Details() {
-  const [device, setDevice] = useState<string>()
-  useEffect(() => {
-    let live = true
-    void desktopBridge
-      ?.deviceDescription()
-      .then((value) => live && setDevice(value))
-      .catch(() => undefined)
-    return () => {
-      live = false
-    }
-  }, [])
+  const { data: device } = useQuery(
+    { queryKey: ['deviceDescription'], queryFn: desktopBridge.deviceDescription },
+    queryClient
+  )
   const summary = `IsctCompanion ${__APP_VERSION__}${device ? ` · ${device}` : ''}`
   const copy = () =>
     void navigator.clipboard

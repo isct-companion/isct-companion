@@ -22,20 +22,17 @@ const civilDay = (day: Date) =>
     String(day.getDate()).padStart(2, '0'),
   ].join('-')
 
-/** One month to pick a date from, with the span now shown marked in it. The
- * system's own date picker cannot be placed, bordered or toggled, so this
- * goes in a `Popover`. */
-export function MonthCalendar({
-  from,
-  to,
-  today,
-  onPick,
-}: {
+interface MonthCalendarProps {
   from: string
   to: string
   today: string
   onPick: (date: string) => void
-}) {
+}
+
+/** One month to pick a date from, with the span now shown marked in it. The
+ * system's own date picker cannot be placed, bordered or toggled, so this
+ * goes in a `Popover`. */
+export function MonthCalendar({ from, to, today, onPick }: MonthCalendarProps) {
   const { locale } = useSettings()
   return (
     <DayPicker

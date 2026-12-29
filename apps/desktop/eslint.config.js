@@ -73,6 +73,7 @@ export default defineConfig(
     rules: {
       'react-hooks/rules-of-hooks': 'error',
       'react-hooks/exhaustive-deps': 'error',
+      'no-nested-ternary': 'error',
       'no-restricted-imports': ['error', { patterns: [parentFolders] }],
     },
   },

@@ -66,7 +66,7 @@ const RESTING_FRAMES = 10
  * it. A send that failed is tried again within the same frames and at the
  * next movement. Returns the stop.
  */
-export function followBounds(element: HTMLElement) {
+export const followBounds = (element: HTMLElement) => {
   let seen = ''
   let sent = ''
   let resting = 0

@@ -10,22 +10,28 @@ import {
   Text,
   Textarea,
 } from '@mantine/core'
-import { t } from '@app/i18n'
-import { confirmAction } from '@app/components/confirm'
-import { siteName } from '@app/lib/school-sites'
 import { useScheduleQuery } from '@app/api/core-query'
-import type { Preference, SiteStyle, SiteStyleSource } from '@app/generated/persistence'
+import { confirmAction } from '@app/components/confirm'
+import type { SiteStyle, SiteStyleSource } from '@app/generated/persistence'
+import { t } from '@app/i18n'
+import { siteName } from '@app/lib/school-sites'
+import { attempt, notify } from '@app/stores/notifications'
+import { settingsActions } from '@app/stores/settings-actions'
 import { Row, SettingsGroup, SettingsHeader } from './parts'
 import styles from './settings.module.scss'
 
-/** Whether the change was stored; a failure has been reported. */
-type Change = (change: Preference) => Promise<boolean>
-const parts = ['css', 'js'] as const
+const PARTS = [
+  { part: 'css', label: 'CSS' },
+  { part: 'js', label: 'JavaScript' },
+] as const
+
+/** The parts the person changed and has not saved. */
+type Draft = Partial<Pick<SiteStyleSource, 'css' | 'js'>>
 
 /** The school sites the app restyles, each off until the person turns it on.
  * The editors hold what the pages take, the app's own source until the person
  * saves a version of theirs (Core's `Preference::SiteStyles`). */
-export function SiteStylesSettings({ change }: { change: Change }) {
+export function SiteStylesSettings() {
   const siteStyles = useScheduleQuery({ kind: 'preferences' }).value?.siteStyles
   return (
     <>
@@ -35,13 +41,13 @@ export function SiteStylesSettings({ change }: { change: Change }) {
           <Row title="settings.siteStyles.all">
             <Switch
               checked={siteStyles.every((style) => style.on)}
-              onChange={({ currentTarget: { checked: on } }) =>
-                void change({ name: 'allSiteStylesOn', on })
+              onChange={(event) =>
+                attempt(settingsActions.turnAllSiteStyles(event.currentTarget.checked))
               }
             />
           </Row>
           {siteStyles.map((style) => (
-            <SiteStyleItem key={style.site} style={style} change={change} />
+            <SiteStyleItem key={style.site} style={style} />
           ))}
         </SettingsGroup>
       )}
@@ -49,18 +55,17 @@ export function SiteStylesSettings({ change }: { change: Change }) {
   )
 }
 
-function SiteStyleItem({
-  style: { site, on, edited },
-  change,
-}: {
+interface SiteStyleItemProps {
   style: SiteStyle
-  change: Change
-}) {
+}
+
+function SiteStyleItem({ style }: SiteStyleItemProps) {
+  const { site, on } = style
   const name = t(siteName[site])
   const [open, setOpen] = useState(false)
-  const Glyph = open ? ChevronDown : ChevronRight
   // Kept here, so folding the editors loses nothing.
-  const [draft, setDraft] = useState<Partial<SiteStyleSource>>({})
+  const [draft, setDraft] = useState<Draft>({})
+  const Glyph = open ? ChevronDown : ChevronRight
   return (
     <div className={styles.siteEditor}>
       <Group component="h3" gap="space5" wrap="nowrap">
@@ -75,52 +80,64 @@ function SiteStyleItem({
         <Switch
           aria-label={name}
           checked={on}
-          onChange={({ currentTarget: { checked: next } }) =>
-            void change({ name: 'siteStylesOn', site, on: next })
+          onChange={(event) =>
+            attempt(settingsActions.turnSiteStyles(site, event.currentTarget.checked))
           }
         />
       </Group>
       <Collapse expanded={open}>
-        <SiteStyleEditor
-          site={site}
-          name={name}
-          edited={edited}
-          draft={draft}
-          setDraft={setDraft}
-          change={change}
-        />
+        <SiteStyleEditor style={style} name={name} draft={draft} setDraft={setDraft} />
       </Collapse>
     </div>
   )
 }
 
+interface SiteStyleEditorProps {
+  style: SiteStyle
+  name: string
+  draft: Draft
+  setDraft: (draft: Draft) => void
+}
+
 function SiteStyleEditor({
-  site,
+  style: { site, edited },
   name,
-  edited,
   draft,
   setDraft,
-  change,
-}: {
-  site: SiteStyle['site']
-  name: string
-  edited: boolean
-  draft: Partial<SiteStyleSource>
-  setDraft: (draft: Partial<SiteStyleSource>) => void
-  change: Change
-}) {
-  const source = useScheduleQuery({
-    kind: 'siteStyleSource',
-    site,
-  }).value
-  const dirty = parts.some(
-    (part) => draft[part] !== undefined && draft[part] !== source?.[part]
-  )
+}: SiteStyleEditorProps) {
+  const source = useScheduleQuery({ kind: 'siteStyleSource', site }).value
+  const { css = source?.css ?? '', js = source?.js ?? '' } = draft
+  const shown = { css, js }
+  const started = Object.keys(draft).length > 0
+  const dirty = PARTS.some(({ part }) => part in draft && draft[part] !== source?.[part])
+
   // What was saved has arrived from Core: follow it again.
   useEffect(() => {
-    if (source && !dirty && parts.some((part) => draft[part] !== undefined)) setDraft({})
-  }, [source, dirty, draft, setDraft])
-  const save = (css: string, js: string) => change({ name: 'siteStyles', site, css, js })
+    if (source && started && !dirty) setDraft({})
+  }, [source, started, dirty, setDraft])
+
+  const store = async (next: Required<Draft>, left: Draft) => {
+    try {
+      await settingsActions.saveSiteStyles(site, next)
+      setDraft(left)
+    } catch (error) {
+      notify.error(error)
+    }
+  }
+  // A blank part is the app's again.
+  const save = () =>
+    void store(shown, {
+      ...(draft.css?.trim() && { css: draft.css }),
+      ...(draft.js?.trim() && { js: draft.js }),
+    })
+  const reset = async () => {
+    const confirmed = await confirmAction(
+      t('settings.siteStyles.resetAsk', { name }),
+      t('settings.siteStyles.reset')
+    )
+    if (confirmed) await store({ css: '', js: '' }, {})
+  }
+
   return (
     <Stack gap="space4" pb="space6">
       <Group gap="space4" wrap="nowrap">
@@ -132,52 +149,28 @@ function SiteStyleEditor({
         <Button
           variant="subtle"
           disabled={!edited && !dirty}
-          onClick={() =>
-            void confirmAction(
-              t('settings.siteStyles.resetAsk', { name }),
-              t('settings.siteStyles.reset')
-            ).then(async (yes) => {
-              if (yes && (await save('', ''))) setDraft({})
-            })
-          }
+          onClick={() => void reset()}
         >
           {t('settings.siteStyles.reset')}
         </Button>
-        <Button
-          variant="subtle"
-          disabled={!source || !dirty}
-          onClick={async () => {
-            if (source && (await save(draft.css ?? source.css, draft.js ?? source.js)))
-              // A blank part is the app's again.
-              setDraft(
-                Object.fromEntries(
-                  parts
-                    .filter((part) => draft[part]?.trim())
-                    .map((part) => [part, draft[part]])
-                )
-              )
-          }}
-        >
+        <Button variant="subtle" disabled={!source || !dirty} onClick={save}>
           {t('common.save')}
         </Button>
       </Group>
-      {parts.map((part) => {
-        const label = part === 'css' ? 'CSS' : 'JavaScript'
-        return (
-          <Textarea
-            key={part}
-            classNames={{ input: styles.siteEditorSource }}
-            label={label}
-            aria-label={`${name} ${label}`}
-            resize="vertical"
-            spellCheck={false}
-            wrap="off"
-            disabled={!source}
-            value={draft[part] ?? source?.[part] ?? ''}
-            onChange={(event) => setDraft({ ...draft, [part]: event.target.value })}
-          />
-        )
-      })}
+      {PARTS.map(({ part, label }) => (
+        <Textarea
+          key={part}
+          classNames={{ input: styles.siteEditorSource }}
+          label={label}
+          aria-label={`${name} ${label}`}
+          resize="vertical"
+          spellCheck={false}
+          wrap="off"
+          disabled={!source}
+          value={shown[part]}
+          onChange={(event) => setDraft({ ...draft, [part]: event.target.value })}
+        />
+      ))}
     </Stack>
   )
 }

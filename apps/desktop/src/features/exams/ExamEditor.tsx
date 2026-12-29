@@ -8,261 +8,57 @@ import {
   Text,
   TextInput,
 } from '@mantine/core'
-import { isNotEmpty, useForm } from '@mantine/form'
-import { useEffect, useRef, useState } from 'react'
+import type { FormEvent } from 'react'
 import { FormActions } from '@app/components/ui'
-import { focusFirstError, useFormGuard } from '@app/hooks/use-submission-guard'
-import type { ExamView } from '@app/generated/persistence'
-import { useScheduleQuery } from '@app/api/core-query'
-import { workspaceActions } from '@app/stores/workspace'
-import { notify } from '@app/stores/notifications'
+import type { ExamSchedule, ExamView } from '@app/generated/persistence'
+import { focusFirstError } from '@app/hooks/use-submission-guard'
 import { t } from '@app/i18n'
 import { shownDate } from '@app/lib/civil-date'
+import { useExamEditor, type ExamEditorProps } from './use-exam-editor'
 
-const timeRange = (start: string | null, end: string | null) =>
-  start && end ? `${start}–${end}` : t('exam.timeNotAnnounced')
-
-/** `courseId` is the course chosen but not saved yet; undefined keeps the
- * saved link. */
-type ExamForm = {
-  courseId?: string
-  date: string
-  startTime: string
-  endTime: string
-  room: string
-}
-/** The schedule fields as Core takes them: an empty one is left out. */
-const scheduleOf = ({ date, startTime, endTime, room }: ExamForm) => ({
-  date: date.trim() || undefined,
-  startTime: startTime.trim() || undefined,
-  endTime: endTime.trim() || undefined,
-  room: room.trim() || undefined,
-})
+const timeRange = ({ startTime, endTime }: ExamSchedule) =>
+  startTime && endTime ? `${startTime}–${endTime}` : t('exam.timeNotAnnounced')
+const scheduleText = (schedule: ExamSchedule) =>
+  [schedule.date, timeRange(schedule), schedule.room].filter(Boolean).join(' · ')
+const publishedHint = (changed: boolean, value: string) =>
+  changed ? t('exam.sourceValue', { value: value || '—' }) : undefined
 
 /** All exam surfaces use the same editor. One Save applies the course link
  * and the schedule form together; the form saves only what differs from the
  * published exam, so later source corrections still reach every field the
  * user left alone. */
-export function ExamEditor({
-  exam,
-  onSaved,
-  onRemoved,
-}: {
-  exam: ExamView
-  onSaved?: () => void
-  onRemoved?: () => void
-}) {
-  const { date, room } = exam
-  const startTime = exam.startTime ?? ''
-  const endTime = exam.endTime ?? ''
-  const element = useRef<HTMLFormElement>(null)
-  /** A half-typed time reads as an empty one, which would clear the time. */
-  const unfinished = (name: string) => {
-    const field = element.current?.elements.namedItem(name)
-    return (
-      field instanceof HTMLInputElement && field.validity.badInput && t('forms.wholeTime')
-    )
+export function ExamEditor(props: ExamEditorProps) {
+  const { exam } = props
+  const { source } = exam
+  const editor = useExamEditor(props)
+  const { form, published, error } = editor
+  const saving = form.submitting
+  const timesChanged =
+    exam.startTime !== source.startTime || exam.endTime !== source.endTime
+
+  const fieldChanged = (event: FormEvent<HTMLFormElement>) => {
+    editor.touched()
+    const field: EventTarget = event.target
+    if (field instanceof HTMLInputElement) form.clearFieldError(field.name)
   }
-  const {
-    submitting: saving,
-    setValues,
-    ...form
-  } = useForm<ExamForm>({
-    initialValues: { courseId: undefined, date, startTime, endTime, room },
-    // Saving changes the exam, and so the values, before it may still fail.
-    clearInputErrorOnChange: false,
-    validate: {
-      date: isNotEmpty(t('forms.required')),
-      startTime: () => unfinished('startTime'),
-      endTime: () => unfinished('endTime'),
-    },
-  })
-  // The fields start again from an exam that changed.
-  useEffect(
-    () => setValues({ date, startTime, endTime, room }),
-    [setValues, date, startTime, endTime, room]
-  )
-  const submit = useFormGuard(form)
-  const [saved, setSaved] = useState(false)
-  // A session marked on the calendar is its own course's; it has no link.
-  const published = exam.origin === 'published'
-  const courseId = form.values.courseId ?? exam.courseId ?? ''
-  const linkChanged = published && courseId !== (exam.courseId ?? '')
-  const association = useScheduleQuery(
-    {
-      kind: 'examAssociation',
-      examKey: exam.key,
-      courseId: courseId || null,
-    },
-    published
-  )
-  const run = (
-    intent: Parameters<typeof workspaceActions.mutate>[0],
-    done?: () => void
-  ) => {
-    setSaved(false)
-    return submit(async () => {
-      await workspaceActions.mutate(intent)
-      setSaved(true)
-      done?.()
-    })
-  }
-  /** Without values, every field follows the published exam again. */
-  const edit = (values?: ReturnType<typeof scheduleOf>) =>
-    run({ kind: 'editExam', examKey: exam.key, ...values }, onSaved)
-  /** The one Save: the course link first, then the schedule fields, which
-   * Core saves only when they differ from what the exam shows (`ifChanged`):
-   * an unchanged form would otherwise settle a published-timetable conflict
-   * as "keep mine". */
-  const save = (values: ExamForm) => {
-    const schedule = scheduleOf(values)
-    if (!linkChanged) return edit(schedule)
-    setSaved(false)
-    return submit(async () => {
-      await workspaceActions.mutate({
-        kind: 'linkExam',
-        examKey: exam.key,
-        courseId: courseId || undefined,
-      })
-      form.setFieldValue('courseId', undefined)
-      await workspaceActions.mutate({
-        kind: 'editExam',
-        examKey: exam.key,
-        ...schedule,
-        ifChanged: true,
-      })
-      setSaved(true)
-      onSaved?.()
-    })
-  }
-  /** Saves these values; Core records today's published facts beside them. */
-  const settle = (values: {
-    date: string
-    startTime: string | null
-    endTime: string | null
-    room: string
-  }) =>
-    void run({
-      kind: 'editExam',
-      examKey: exam.key,
-      date: values.date,
-      startTime: values.startTime ?? undefined,
-      endTime: values.endTime ?? undefined,
-      room: values.room || undefined,
-    })
-  /** Takes the exam off the schedule. Undo puts back what Core changed: the
-   * session's mark, or the published exam's course link. */
-  const remove = () => {
-    const restore: Parameters<typeof workspaceActions.mutate>[0] = published
-      ? {
-          kind: 'linkExam',
-          examKey: exam.key,
-          courseId: exam.courseId ?? undefined,
-        }
-      : { kind: 'markSession', key: exam.key, mark: exam.kind }
-    void run({ kind: 'removeExam', examKey: exam.key }, () => {
-      onRemoved?.()
-      notify.undoable(
-        t('exam.examDeleted'),
-        () => void workspaceActions.mutate(restore).catch(notify.error)
-      )
-    })
-  }
-  const source = exam.source
-  const sourceHint = (changed: boolean, value: string) =>
-    changed ? t('exam.sourceValue', { value: value || '—' }) : undefined
-  const conflicts = published && courseId ? (association.value?.conflicts ?? []) : []
-  const facts = (value: {
-    date: string
-    startTime: string | null
-    endTime: string | null
-    room: string
-  }) =>
-    [value.date, timeRange(value.startTime, value.endTime), value.room]
-      .filter(Boolean)
-      .join(' · ')
+
   return (
     <Stack>
       {exam.conflict && (
-        <Alert
-          color="warn"
-          role="status"
-          title={t(
-            exam.conflict.removed
-              ? 'exam.noLongerInThePublished'
-              : 'exam.thePublishedTimetableChangedAfter'
-          )}
-        >
-          <Text size="sm">{t('exam.yourEditValue', { value: facts(exam) })}</Text>
-          {!exam.conflict.removed && (
-            <>
-              <Text size="sm">
-                {t('exam.publishedNowValue', { value: facts(source) })}
-              </Text>
-              <Text size="sm">
-                {t('exam.whenYouEditedValue', {
-                  value: facts(exam.conflict.base),
-                })}
-              </Text>
-              <Group gap="space4" mt="space3">
-                <Button variant="light" disabled={saving} onClick={() => settle(source)}>
-                  {t('exam.usePublished')}
-                </Button>
-                <Button variant="subtle" disabled={saving} onClick={() => settle(exam)}>
-                  {t('exam.keepMine')}
-                </Button>
-              </Group>
-            </>
-          )}
-        </Alert>
+        <ConflictNotice exam={exam} disabled={saving} settle={editor.settle} />
       )}
-      {!published && (
+      {published ? (
+        <CourseLink exam={exam} editor={editor} />
+      ) : (
         <Text size="sm" c="muted">
           {t('exam.markedOnTheCalendar')}
         </Text>
       )}
-      {published && (
-        <Stack gap="space2">
-          <Select
-            label={t('exam.linkedCourse')}
-            value={courseId}
-            onChange={(value) => {
-              setSaved(false)
-              form.setFieldValue('courseId', value ?? undefined)
-            }}
-            description={exam.autoLinked ? t('exam.matchedByCourseCode') : undefined}
-            data={[
-              { value: '', label: t('common.notLinked') },
-              ...(association.value?.courses ?? []).map((course) => ({
-                value: course.id,
-                label: `${course.title} · ${course.code}`,
-              })),
-            ]}
-            searchable
-            disabled={saving || !association.value}
-          />
-          {conflicts.length > 0 && (
-            <Text size="sm" c="muted">
-              {t('exam.thisCourseAlsoHasExams', {
-                exams: conflicts
-                  .map(
-                    (other) => `${other.title || other.code} · ${shownDate(other.date)}`
-                  )
-                  .join(', '),
-              })}
-            </Text>
-          )}
-        </Stack>
-      )}
       <form
-        ref={element}
+        ref={editor.element}
         noValidate
-        onChange={(event) => {
-          setSaved(false)
-          const field: EventTarget = event.target
-          if (field instanceof HTMLInputElement) form.clearFieldError(field.name)
-        }}
-        onSubmit={form.onSubmit(save, focusFirstError)}
+        onChange={fieldChanged}
+        onSubmit={form.onSubmit(editor.save, focusFirstError)}
       >
         <Stack>
           <Text size="sm" c="muted">
@@ -279,7 +75,7 @@ export function ExamEditor({
             label={t('common.date')}
             required
             {...form.getInputProps('date')}
-            description={sourceHint(exam.date !== source.date, source.date)}
+            description={publishedHint(exam.date !== source.date, source.date)}
           />
           <Stack gap="space2">
             <SimpleGrid cols={2} spacing="space6">
@@ -296,9 +92,9 @@ export function ExamEditor({
                 {...form.getInputProps('endTime')}
               />
             </SimpleGrid>
-            {(exam.startTime !== source.startTime || exam.endTime !== source.endTime) && (
+            {timesChanged && (
               <Text size="sm" c="muted">
-                {sourceHint(true, timeRange(source.startTime, source.endTime))}
+                {publishedHint(true, timeRange(source))}
               </Text>
             )}
           </Stack>
@@ -307,7 +103,7 @@ export function ExamEditor({
             label={t('common.room')}
             {...form.getInputProps('room')}
             description={
-              sourceHint(exam.room !== source.room, source.room) ?? exam.roomPlace
+              publishedHint(exam.room !== source.room, source.room) ?? exam.roomPlace
             }
           />
           <FormActions
@@ -319,13 +115,13 @@ export function ExamEditor({
                     variant="subtle"
                     color="danger"
                     disabled={saving}
-                    onClick={remove}
+                    onClick={editor.remove}
                   >
                     {t('common.delete')}
                   </Button>
                 )}
                 {exam.edited && (
-                  <Button variant="subtle" disabled={saving} onClick={() => void edit()}>
+                  <Button variant="subtle" disabled={saving} onClick={editor.reset}>
                     {t('exam.resetToSource')}
                   </Button>
                 )}
@@ -333,18 +129,98 @@ export function ExamEditor({
             }
           />
           {/* Under the buttons, so a retried Save stays where it was. */}
-          {(form.errors.root || association.error) && (
+          {error && (
             <Text size="sm" c="danger" role="alert">
-              {form.errors.root || association.error}
+              {error}
             </Text>
           )}
-          {saved && (
+          {editor.saved && (
             <Text size="sm" c="muted" role="status">
               {t('exam.examSaved')}
             </Text>
           )}
         </Stack>
       </form>
+    </Stack>
+  )
+}
+
+interface ConflictNoticeProps {
+  exam: ExamView
+  disabled: boolean
+  settle: (schedule: ExamSchedule) => void
+}
+
+/** The published timetable moved past the person's edit: what each says, and
+ * which to take. */
+function ConflictNotice({ exam, disabled, settle }: ConflictNoticeProps) {
+  const { conflict, source } = exam
+  if (!conflict) return null
+  const yours = (
+    <Text size="sm">{t('exam.yourEditValue', { value: scheduleText(exam) })}</Text>
+  )
+  if (conflict.removed)
+    return (
+      <Alert color="warn" role="status" title={t('exam.noLongerInThePublished')}>
+        {yours}
+      </Alert>
+    )
+  return (
+    <Alert color="warn" role="status" title={t('exam.thePublishedTimetableChangedAfter')}>
+      {yours}
+      <Text size="sm">
+        {t('exam.publishedNowValue', { value: scheduleText(source) })}
+      </Text>
+      <Text size="sm">
+        {t('exam.whenYouEditedValue', { value: scheduleText(conflict.base) })}
+      </Text>
+      <Group gap="space4" mt="space3">
+        <Button variant="light" disabled={disabled} onClick={() => settle(source)}>
+          {t('exam.usePublished')}
+        </Button>
+        <Button variant="subtle" disabled={disabled} onClick={() => settle(exam)}>
+          {t('exam.keepMine')}
+        </Button>
+      </Group>
+    </Alert>
+  )
+}
+
+interface CourseLinkProps {
+  exam: ExamView
+  editor: ReturnType<typeof useExamEditor>
+}
+
+/** The course a published exam belongs to. */
+function CourseLink({ exam, editor }: CourseLinkProps) {
+  const { form, courseId, courses, others } = editor
+  const options = (courses ?? []).map(({ id, title, code }) => ({
+    value: id,
+    label: `${title} · ${code}`,
+  }))
+  const otherExams = others.map(
+    ({ title, code, date }) => `${title || code} · ${shownDate(date)}`
+  )
+  const choose = (value: string | null) => {
+    editor.touched()
+    form.setFieldValue('courseId', value ?? undefined)
+  }
+  return (
+    <Stack gap="space2">
+      <Select
+        label={t('exam.linkedCourse')}
+        value={courseId}
+        onChange={choose}
+        description={exam.autoLinked ? t('exam.matchedByCourseCode') : undefined}
+        data={[{ value: '', label: t('common.notLinked') }, ...options]}
+        searchable
+        disabled={form.submitting || !courses}
+      />
+      {otherExams.length > 0 && (
+        <Text size="sm" c="muted">
+          {t('exam.thisCourseAlsoHasExams', { exams: otherExams.join(', ') })}
+        </Text>
+      )}
     </Stack>
   )
 }

@@ -1,10 +1,10 @@
 import { desktopBridge } from '@app/api/desktop-bridge'
 
-function report(message: string) {
+const report = (message: string) => {
   void desktopBridge.recordApplicationError(message).catch(() => undefined)
 }
 
-export function listenForApplicationErrors() {
+export const listenForApplicationErrors = () => {
   const error = (event: ErrorEvent) => report(event.message)
   const rejection = (event: PromiseRejectionEvent) =>
     report(event.reason instanceof Error ? event.reason.message : String(event.reason))
@@ -17,11 +17,11 @@ export function listenForApplicationErrors() {
 }
 
 /** React catches render failures before the global error listeners see them. */
-export function reportPageCrash(
+export const reportPageCrash = (
   page: string,
   error: Error,
   componentStack?: string | null
-) {
+) => {
   const message = error?.message ?? String(error)
   const title = error?.name ? `${error.name}: ${message}` : message
   // V8 repeats the exception before its frames. WebKit starts with a frame.
