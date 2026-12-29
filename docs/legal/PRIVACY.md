@@ -38,8 +38,7 @@ while the LMS already holds an identity you set up on another device: the app
 then asks whether that one is still valid. Once a device has the identity, the
 app contacts the services when you open or write reviews or manage the identity,
 and, when it starts and about once a day in the background, to fetch the day's
-reviews, send what waited for the network and check that the identity is still
-valid.
+reviews and check that the identity is still valid.
 
 **Anonymous identity.** When you set it up, you sign in with your school Google
 account in a separate Google sign-in used only for this. Google's answer goes to

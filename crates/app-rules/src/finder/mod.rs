@@ -57,10 +57,10 @@ pub struct FinderContext {
     pub(crate) reviews: Option<Arc<ReviewFile>>,
 }
 impl FinderContext {
-    /// `text` as the catalog spells it.
+    /// `text` as the catalog spells it, `searchable`.
     pub(crate) fn spelled(&self, text: &str) -> String {
-        let other = self.respelled.get(&searchable(text));
-        other.map_or_else(|| text.to_owned(), String::clone)
+        let text = searchable(text);
+        self.respelled.get(&text).cloned().unwrap_or(text)
     }
 }
 
@@ -257,7 +257,7 @@ pub fn page(
     let row = |c: &IndexedCourse| personal.row(c, Vec::new());
     let suggestions = suggest(&request.input, &keys, &visible, &ctx, &row);
     let live = ctx.spelled(&live_text(&request.input, &ctx));
-    let matches = run(&visible, &parsed.factors, &ctx, &searchable(&live));
+    let matches = run(&visible, &parsed.factors, &ctx, &live);
     let total = matches.len();
     let offset = (request.offset as usize).min(total);
     let rows = matches

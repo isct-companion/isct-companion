@@ -101,8 +101,9 @@ export function TakenPane({
   const submit = async () => {
     setSending(true);
     const answer = await reviewCall({
-      kind: "submitQuick",
+      kind: "submit",
       drafts,
+      acceptTerms: false,
     });
     setSending(false);
     // One was refused; the others went, and their rows are read again.

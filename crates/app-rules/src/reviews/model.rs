@@ -519,14 +519,10 @@ pub enum ReviewAction {
     Check {
         draft: ReviewDraft,
     },
+    /// Each replaces what the person wrote about its subject before.
     Submit {
         drafts: Vec<ReviewDraft>,
         accept_terms: bool,
-    },
-    /// Answers given on the rows of "review my courses". One for a subject
-    /// reviewed since is left out: it would replace that review.
-    SubmitQuick {
-        drafts: Vec<ReviewDraft>,
     },
     Delete {
         subject: String,

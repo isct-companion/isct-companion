@@ -153,7 +153,7 @@ struct ReviewTakenScreen: View {
     }
 
     private func submitAll() async {
-        if case .done? = await page.call(model, .submitQuick(drafts: sendable)) {
+        if case .done? = await page.call(model, .submit(drafts: sendable, acceptTerms: false)) {
             drafts = [:]
             model.notices.show(t("courseReviews.submitted"))
             dismiss()

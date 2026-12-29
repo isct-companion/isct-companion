@@ -8,7 +8,7 @@ use crate::school::subjects::SubjectIndex;
 #[cfg(not(feature = "demo"))]
 use crate::school::syllabus::syllabus_url;
 use crate::text::locale::{ContentLanguage, Localized};
-use crate::text::search::{searchable, undotted};
+use crate::text::search::{has_word, searchable, squeezed, SearchText};
 use crate::text::spelling::{respelled, Words};
 use crate::workspace::records::{array, text_or_empty as text};
 use serde::{Deserialize, Serialize};
@@ -64,7 +64,7 @@ pub(crate) struct CatalogSubject {
     /// Its classes in `FinderCatalog::courses`.
     pub(crate) classes: Vec<usize>,
     /// The search text of its codes, earlier years' included.
-    pub(crate) codes: String,
+    pub(crate) codes: SearchText,
     /// Its codes and titles, by which matches are ranked (`rank`).
     pub(crate) names: Vec<String>,
 }
@@ -96,15 +96,6 @@ fn shared_words(one: &str, other: &str) -> Option<String> {
         .map(|(word, _)| word)
         .collect();
     (!shared.is_empty()).then(|| shared.join(" "))
-}
-
-/// The search text of a subject's codes, each also without its dot.
-pub(crate) fn code_text(codes: &[String]) -> String {
-    let written: Vec<String> = codes
-        .iter()
-        .flat_map(|code| [code.clone(), undotted(code)])
-        .collect();
-    searchable(&written.join(" "))
 }
 
 /// One year's stored catalog prepared for searching, by class in the finder
@@ -153,13 +144,14 @@ impl FinderCatalog {
             }
         }
         for (id, subject) in &mut listed {
-            subject.codes = code_text(subjects.codes(id));
-            let codes = subject.codes.split_whitespace().map(str::to_owned);
+            let codes = subjects.codes(id);
+            subject.codes = SearchText::of(codes);
+            let codes = codes.iter().map(|code| squeezed(&searchable(code)));
             let titles = subject.classes.iter().flat_map(|at| &courses[*at].names);
             let names: BTreeSet<String> = codes.chain(titles.cloned()).collect();
             subject.names = names.into_iter().collect();
         }
-        let words = Words::new(courses.iter().map(|class| class.haystack.as_str()));
+        let words = Words::new(courses.iter().map(|class| &class.haystack));
         Self {
             courses,
             listed,
@@ -171,13 +163,10 @@ impl FinderCatalog {
 
     /// `typed` (`searchable`) as the catalog and `more` spell it, where they
     /// contain a word of it nowhere.
-    pub(crate) fn respelled(&self, typed: &str, more: &[&str]) -> Option<String> {
-        let classes = || self.courses.iter().map(|class| class.haystack.as_str());
-        respelled(typed, &self.words, |word| {
-            classes()
-                .chain(more.iter().copied())
-                .any(|text| text.contains(word))
-        })
+    pub(crate) fn respelled(&self, typed: &str, more: &[&SearchText]) -> Option<String> {
+        let classes = self.courses.iter().map(|class| &class.haystack);
+        let texts = classes.chain(more.iter().copied());
+        respelled(typed, &self.words, |word| has_word(texts.clone(), word))
     }
 
     /// `typed` as the catalog prints it, a code with its dot, for a search

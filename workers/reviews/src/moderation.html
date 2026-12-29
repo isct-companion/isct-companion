@@ -52,12 +52,18 @@
 const $ = (id) => document.getElementById(id);
 /** `refused` says what an unusable request means there. */
 const post = async (path, body, refused) => {
-  const answer = await fetch(path, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  const result = await answer.json();
+  let answer, result;
+  try {
+    answer = await fetch(path, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    result = await answer.json();
+  } catch (error) {
+    alert(`${path}: no answer, so it may or may not have been done. Read it again.`);
+    return { error: String(error) };
+  }
   if (!answer.ok) {
     const why = { "invalid-request": refused, changed: refused ?? "It changed meanwhile. Read it again." };
     alert(why[result.error] ?? `${path}: ${result.error}`);
@@ -201,12 +207,15 @@ $("ai").onclick = async () => {
   $("ai-left").textContent = answer.error ? "" : answer.left === 0 ? "Done." : `${answer.left} could not be read.`;
 };
 $("lift").onclick = async () => {
+  $("lifted").textContent = "";
   const { error } = await post("/api/lift", { code: $("code").value }, "This code names no suspension now in force.");
   $("lifted").textContent = error ? "" : "Lifted.";
 };
 async function find() {
-  const answer = await fetch(`/api/texts?subject=${encodeURIComponent($("subject").value)}`);
+  const subject = $("subject").value;
+  const answer = await fetch(`/api/texts?subject=${encodeURIComponent(subject)}`);
   const { texts, error } = await answer.json();
+  if (subject !== $("subject").value) return;
   if (!answer.ok || !texts.length) return $("found").replaceChildren(error ?? "No public text of this subject.");
   $("found").replaceChildren(...texts.map((item) => publicCard(
     `<span class="meta">${escape(item.id)} · ${escape(item.state)}</span><blockquote>${escape(item.body)}</blockquote>`,

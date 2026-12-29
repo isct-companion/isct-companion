@@ -1,14 +1,14 @@
 //! The subject list of course reviews: this year's catalog and every reviewed subject, merged
 //! by subject id and searched on the device, so no server learns what a
 //! person looks for.
-use crate::finder::catalog::{code_text, CatalogSubject};
+use crate::finder::catalog::CatalogSubject;
 use crate::finder::matching::IndexedCourse;
 use crate::finder::FinderCatalog;
 use crate::reviews::{
     tags, BrowseFilter, BrowsePage, BrowseRow, BrowseTag, BrowseTagCount, Leaders, ReviewFile,
 };
 use crate::text::locale::ContentLanguage;
-use crate::text::search::{has_words, rank, searchable};
+use crate::text::search::{has_words, rank, searchable, SearchText};
 use crate::workspace::records::{array, text_or_empty as text};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -34,7 +34,7 @@ pub fn page(sources: Sources<'_>, filter: &BrowseFilter, offset: u32, limit: u32
     let past = past.filter(|id| !catalog.listed.contains_key(*id));
     let typed = searchable(&filter.query);
     let names = file.iter().flat_map(|file| file.names.values());
-    let names: Vec<&str> = names.map(|names| names.search.as_str()).collect();
+    let names: Vec<&SearchText> = names.map(|names| &names.search).collect();
     let typed = catalog.respelled(&typed, &names).unwrap_or(typed);
     let mut tags = BrowseTag::ALL.map(|tag| (tag, 0));
     let mut reviewed = 0;
@@ -58,15 +58,15 @@ pub fn page(sources: Sources<'_>, filter: &BrowseFilter, offset: u32, limit: u32
         // Words that fit some of its classes, and one the filters leave, mean
         // that class, and only what was said of its teachers.
         let class = first.filter(|_| matching < subject.classes.len() && found.next().is_none());
-        let mut texts: Vec<&str> = given.iter().map(|class| class.haystack.as_str()).collect();
+        let mut texts: Vec<&SearchText> = given.iter().map(|class| &class.haystack).collect();
         let earlier = if subject.classes.is_empty() {
-            code_text(codes)
+            SearchText::of(codes)
         } else {
-            String::new()
+            SearchText::default()
         };
-        texts.extend([subject.codes.as_str(), earlier.as_str()]);
+        texts.extend([&subject.codes, &earlier]);
         let known = file.and_then(|file| file.names.get(id));
-        texts.extend(known.map(|names| names.search.as_str()));
+        texts.extend(known.map(|names| &names.search));
         if !has_words(&texts, &typed) {
             continue;
         }

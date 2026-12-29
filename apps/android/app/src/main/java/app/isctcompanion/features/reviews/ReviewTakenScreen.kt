@@ -139,7 +139,7 @@ fun ReviewTakenScreen() {
                     t("courseReviews.submitAll") + if (drafts.isEmpty()) "" else " (${drafts.size})",
                     {
                         scope.launch {
-                            if (calls.call(ReviewAction.SubmitQuick(drafts)) != null) {
+                            if (calls.call(ReviewAction.Submit(drafts, acceptTerms = false)) != null) {
                                 answers = emptyMap()
                                 model.notices.show(t("courseReviews.submitted"))
                                 load()

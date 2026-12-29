@@ -6,7 +6,7 @@ use crate::schedule::exams::{exam_terms, exam_views};
 use crate::schedule::school_reads::SchoolReads;
 use crate::school::syllabus::{course_code_key, lms_course_code};
 use crate::text::html::plain_text;
-use crate::text::search::{has_words, searchable, undotted};
+use crate::text::search::{has_words, SearchText};
 use crate::text::spelling::spelled_as;
 use crate::views::course_content::course_layout;
 use crate::views::course_detail::{assignment_source_html, course_rooms};
@@ -125,10 +125,8 @@ fn course_code_aliases(workspace: &Value, school: &SchoolReads, course: &Course)
 
 fn course_fields(workspace: &Value, school: &SchoolReads, course: &Course) -> Vec<Value> {
     let codes = course_code_aliases(workspace, school, course);
-    let undotted: Vec<String> = codes.iter().map(|code| undotted(code)).collect();
     vec![
         codes.into(),
-        undotted.into(),
         course.title.clone().into(),
         serde_json::json!(course.names),
         course.instructor.clone().into(),
@@ -144,11 +142,11 @@ fn strings(value: &Value, into: &mut Vec<String>) {
     }
 }
 
-/// All the text of one thing a search can find, `searchable`.
-fn haystack(fields: &[Value]) -> String {
+/// All the text of one thing a search can find.
+fn haystack(fields: &[Value]) -> SearchText {
     let mut values = Vec::new();
     fields.iter().for_each(|value| strings(value, &mut values));
-    searchable(&values.join(" "))
+    SearchText::of(values)
 }
 
 /// The visible text of LMS HTML, in every language it carries: `original`
@@ -217,18 +215,18 @@ pub(crate) fn course_search(
                 .collect(),
         })
         .collect();
-    let others: Vec<(String, String)> = layout
+    let others: Vec<(String, SearchText)> = layout
         .other_assignment_ids
         .iter()
         .filter_map(assignment)
         .collect();
-    let texts: Vec<&str> = sections
+    let texts: Vec<&SearchText> = sections
         .iter()
         .flat_map(SectionText::texts)
-        .chain(others.iter().map(|(_, text)| text.as_str()))
+        .chain(others.iter().map(|(_, text)| text))
         .collect();
     let typed = spelled_as(query, &texts);
-    let found = |text: &String| has_words(&[text], &typed);
+    let found = |text: &SearchText| has_words(&[text], &typed);
     let mut result = CourseSearch::default();
     for section in &sections {
         let whole = found(&section.own);
@@ -252,19 +250,16 @@ pub(crate) fn course_search(
 /// One section of a course as it is searched.
 struct SectionText {
     section: i32,
-    own: String,
-    items: Vec<(String, Vec<String>)>,
-    assignments: Vec<(String, String)>,
+    own: SearchText,
+    items: Vec<(String, Vec<SearchText>)>,
+    assignments: Vec<(String, SearchText)>,
 }
 
 impl SectionText {
-    fn texts(&self) -> impl Iterator<Item = &str> {
+    fn texts(&self) -> impl Iterator<Item = &SearchText> {
         let items = self.items.iter().flat_map(|(_, texts)| texts);
         let assignments = self.assignments.iter().map(|(_, text)| text);
-        std::iter::once(&self.own)
-            .chain(items)
-            .chain(assignments)
-            .map(String::as_str)
+        std::iter::once(&self.own).chain(items).chain(assignments)
     }
 }
 
@@ -274,7 +269,7 @@ pub fn lecture_search(
     term: Option<&str>,
     query: &str,
 ) -> LectureSearch {
-    let courses: Vec<(String, String)> = lecture_courses(workspace, term)
+    let courses: Vec<(String, SearchText)> = lecture_courses(workspace, term)
         .into_iter()
         .map(|course| {
             let mut fields = course_fields(workspace, school, &course);
@@ -288,28 +283,28 @@ pub fn lecture_search(
         Some(term) => term_courses(workspace, term),
         None => rows::all::<Course>(workspace).collect(),
     };
-    let assignment_courses: HashMap<String, String> = assignment_courses
+    let assignment_courses: HashMap<String, SearchText> = assignment_courses
         .into_iter()
         .map(|course| {
             let text = haystack(&course_fields(workspace, school, &course));
             (course.meta.id, text)
         })
         .collect();
-    let assignments: Vec<(String, String)> = rows::all::<Assignment>(workspace)
+    let assignments: Vec<(String, SearchText)> = rows::all::<Assignment>(workspace)
         .filter_map(|assignment| {
             let course = assignment_courses.get(&assignment.course_id);
             if term.is_some() && course.is_none() {
                 return None;
             }
-            let title = searchable(&assignment.title);
-            let text = course.map_or(title.clone(), |course| format!("{course} {title}"));
+            let mut text = course.cloned().unwrap_or_default();
+            text.add(&assignment.title);
             Some((assignment.meta.id, text))
         })
         .collect();
     let terms = term
         .map(|term| [term.to_string()].into_iter().collect())
         .unwrap_or_else(|| exam_terms(workspace, school));
-    let exams: Vec<(String, String)> = terms
+    let exams: Vec<(String, SearchText)> = terms
         .iter()
         .flat_map(|term| exam_views(workspace, school, term))
         .map(|exam| {
@@ -319,7 +314,6 @@ pub fn lecture_search(
                 .iter()
                 .find(|row| row.meta.id == exam.id);
             let fields = [
-                undotted(&exam.code).into(),
                 exam.code.into(),
                 exam.title.into(),
                 serde_json::json!(school.rooms.spellings(&exam.room)),
@@ -330,9 +324,9 @@ pub fn lecture_search(
         })
         .collect();
     let texts = courses.iter().chain(&assignments).chain(&exams);
-    let texts: Vec<&str> = texts.map(|(_, text)| text.as_str()).collect();
+    let texts: Vec<&SearchText> = texts.map(|(_, text)| text).collect();
     let typed = spelled_as(query, &texts);
-    let found = |entries: &[(String, String)]| -> Vec<String> {
+    let found = |entries: &[(String, SearchText)]| -> Vec<String> {
         let entries = entries
             .iter()
             .filter(|(_, text)| has_words(&[text], &typed));

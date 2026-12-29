@@ -156,7 +156,7 @@ fn time_condition(day: Option<u8>, from: Option<u8>, to: Option<u8>) -> Conditio
 fn recognize(word: &str, ctx: &FinderContext, next: Option<&str>) -> Condition {
     let normalized = normalized(word);
     let w = normalized.trim();
-    let lw = w.to_lowercase();
+    let lw = searchable(w);
     if let Some((prefix, value)) = w.split_once(':').filter(|(_, v)| !v.trim().is_empty()) {
         let kind = match prefix.to_ascii_lowercase().as_str() {
             "teacher" | "instructor" | "教員" | "教师" => Some("teacher"),
@@ -168,7 +168,7 @@ fn recognize(word: &str, ctx: &FinderContext, next: Option<&str>) -> Condition {
                 kind,
                 format!("{kind}:{}", value.trim()),
                 format!("{prefix}: {}", value.trim()),
-                json!(value.trim().to_lowercase()),
+                json!(searchable(value.trim())),
             );
         }
     }

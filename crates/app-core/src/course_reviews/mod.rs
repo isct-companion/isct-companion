@@ -31,7 +31,7 @@ use chrono::NaiveDate;
 use duty::{file_day, Due};
 use kept::Kept;
 use reqwest::Method;
-use serde::Deserialize;
+use serde::{de::DeserializeOwned, Deserialize};
 use serde_json::{json, Value};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -200,12 +200,6 @@ impl CourseReviews {
                 self.submit(drafts, accept_terms).await?;
                 Ok(ReviewAnswer::Done)
             }
-            ReviewAction::SubmitQuick { mut drafts } => {
-                let reviewed = self.reviewed_subjects();
-                drafts.retain(|draft| !reviewed.contains(&draft.subject));
-                self.submit(drafts, false).await?;
-                Ok(ReviewAnswer::Done)
-            }
             ReviewAction::Delete { subject } => {
                 let body = json!({ "subject": subject });
                 self.write("/v1/reviews/delete", &body).await?;
@@ -247,10 +241,7 @@ impl CourseReviews {
     pub(crate) async fn load_own(&self, action: &ReviewAction) -> Result<(), ReviewError> {
         if !matches!(
             action,
-            ReviewAction::Taken
-                | ReviewAction::Form { .. }
-                | ReviewAction::SubmitQuick { .. }
-                | ReviewAction::DropAiTag { .. }
+            ReviewAction::Taken | ReviewAction::Form { .. } | ReviewAction::DropAiTag { .. }
         ) {
             return Ok(());
         }
@@ -276,9 +267,7 @@ impl CourseReviews {
     }
 
     async fn fetch_mine(&self) -> Result<RemoteMine, ReviewError> {
-        let pen = self.registered().await?.secret.pen()?;
-        let mine = self.client.signed(&pen, Method::GET, "/v1/mine", None);
-        Ok(mine.await?)
+        self.signed(Method::GET, "/v1/mine", None).await
     }
 
     /// Whether answering `action` shows or deletes what this person wrote.
@@ -508,6 +497,30 @@ impl CourseReviews {
         Ok(self.identity.registered().await?)
     }
 
+    /// A request signed by the person's pen. A closed one was deleted on another
+    /// device, so the identity goes here too, and every page finds none. An
+    /// answer to an identity that went meanwhile is not used.
+    async fn signed<T: DeserializeOwned>(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<&Value>,
+    ) -> Result<T, ReviewError> {
+        let forgotten = self.state.guard().forgotten;
+        let secret = self.registered().await?.secret;
+        match self.client.signed(&secret.pen()?, method, path, body).await {
+            Err(Failure::Refused { code, .. }) if code == "closed" => {
+                self.identity.let_go_closed(&secret).await?;
+                self.forget_on_device()?;
+                Err(IdentityError::NotEnrolled.into())
+            }
+            Ok(_) if self.state.guard().forgotten != forgotten => {
+                Err(IdentityError::NotEnrolled.into())
+            }
+            answer => Ok(answer?),
+        }
+    }
+
     /// Runs `request` with today's pass, asking for a new one once if the
     /// service no longer takes it.
     async fn with_pass<F, Fut, T>(&self, request: F) -> Result<T, ReviewError>
@@ -533,15 +546,13 @@ impl CourseReviews {
                 return Ok(pass.pass.clone());
             }
         }
-        let identity = self.registered().await?;
         #[derive(Deserialize)]
         struct Issued {
             pass: String,
             day: String,
         }
         let issued: Issued = self
-            .client
-            .signed(&identity.secret.pen()?, Method::POST, "/v1/pass", Some(&json!({})))
+            .signed(Method::POST, "/v1/pass", Some(&json!({})))
             .await?;
         self.state.guard().pass = Some(Pass {
             day: issued.day,
@@ -630,9 +641,6 @@ impl CourseReviews {
             .into_iter()
             .map(settle)
             .collect::<Result<Vec<_>, _>>()?;
-        if drafts.is_empty() {
-            return Ok(());
-        }
         if accept {
             self.keep(|kept| kept.terms_accepted = true)?;
         } else if drafts.iter().any(|draft| draft.text.is_some())
@@ -651,11 +659,7 @@ impl CourseReviews {
     /// Sends a change of the person's own reviews, which answers with all of
     /// them.
     async fn write(&self, path: &str, body: &Value) -> Result<Vec<RemoteRefusal>, ReviewError> {
-        let pen = self.registered().await?.secret.pen()?;
-        let mut mine: RemoteMine = self
-            .client
-            .signed(&pen, Method::POST, path, Some(body))
-            .await?;
+        let mut mine: RemoteMine = self.signed(Method::POST, path, Some(body)).await?;
         let refused = std::mem::take(&mut mine.refused);
         self.remember(mine);
         Ok(refused)

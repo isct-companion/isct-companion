@@ -10,23 +10,23 @@ use crate::schedule::course_rooms::{printed_room, slots};
 use crate::schedule::credits::total_credits;
 use crate::school::subjects::SubjectIndex;
 use crate::text::locale::pick;
-use crate::text::search::{has_words, rank, searchable, squeezed, undotted};
+use crate::text::search::{has_words, rank, searchable, squeezed, SearchText};
 use crate::workspace::records::{array, text_or_empty as text};
 use serde::Deserialize;
 use serde_json::Value;
 use std::{collections::HashSet, sync::Arc};
 
 /// A catalog row as the finder lists it, its names in the content language,
-/// with the lowercase text of both languages a typed word is looked up in,
+/// with the text of both languages a typed word is looked up in,
 /// built once per catalog rather than per search.
 pub(crate) struct IndexedCourse {
     pub course: Arc<Value>,
-    pub(crate) haystack: String,
-    /// Its code, as printed and without the dot, and its titles, by which
-    /// matches are ranked (`rank`).
+    pub(crate) haystack: SearchText,
+    /// Its code and its titles, by which matches are ranked (`rank`).
     pub(crate) names: Vec<String>,
     /// The subject its code belongs to.
     pub(crate) subject: Option<String>,
+    /// Its teachers' names, `squeezed`.
     teachers: Vec<String>,
     /// Its teachers' Japanese names, by which reviews name them.
     pub(crate) reviewed_as: Vec<String>,
@@ -37,18 +37,15 @@ impl IndexedCourse {
     pub(crate) fn new(mut course: Value, subjects: &SubjectIndex, rooms: &Rooms) -> Self {
         let language = rooms.language();
         let haystack = names_and_code(&course);
-        let names = [
-            text(&course, "code").to_owned(),
-            undotted(text(&course, "code")),
-        ]
-        .into_iter()
-        .chain(["ja", "en"].map(|lang| text(&course["title"], lang).to_owned()))
-        .filter(|name| !name.is_empty())
-        .map(|name| squeezed(&searchable(&name)))
-        .collect();
+        let titles = ["ja", "en"].map(|lang| text(&course["title"], lang));
+        let names = std::iter::once(text(&course, "code"))
+            .chain(titles)
+            .filter(|name| !name.is_empty())
+            .map(|name| squeezed(&searchable(name)))
+            .collect();
         let teachers = array(&course, "instructors")
             .iter()
-            .flat_map(|name| ["ja", "en"].map(|lang| searchable(text(name, lang))))
+            .flat_map(|name| ["ja", "en"].map(|lang| squeezed(&searchable(text(name, lang)))))
             .filter(|name| !name.is_empty())
             .collect();
         let reviewed_as = array(&course, "instructors")
@@ -95,11 +92,9 @@ impl IndexedCourse {
         }
     }
 }
-fn names_and_code(course: &Value) -> String {
-    let undotted = undotted(text(course, "code"));
+fn names_and_code(course: &Value) -> SearchText {
     let mut terms = vec![
         text(course, "code"),
-        &undotted,
         course
             .pointer("/title/ja")
             .and_then(Value::as_str)
@@ -116,13 +111,7 @@ fn names_and_code(course: &Value) -> String {
             }
         }
     }
-    searchable(
-        &terms
-            .into_iter()
-            .filter(|s| !s.is_empty())
-            .collect::<Vec<_>>()
-            .join(" "),
-    )
+    SearchText::of(terms)
 }
 fn course_level(course: &Value) -> Option<u64> {
     let (_, code) = text(course, "code").split_once('.')?;
@@ -135,7 +124,8 @@ fn hit(indexed: &IndexedCourse, c: &Condition, ctx: &FinderContext) -> bool {
     c.values.iter().any(|v| match c.r#type.as_str() {
         "teacher" => v
             .as_str()
-            .is_some_and(|needle| indexed.teachers.iter().any(|name| name.contains(needle))),
+            .map(squeezed)
+            .is_some_and(|needle| indexed.teachers.iter().any(|name| name.contains(&needle))),
         "room" => v
             .as_str()
             .map(crate::rooms::key)
@@ -269,7 +259,7 @@ pub(crate) fn suggest(
         input
     });
     let typed = typed.trim();
-    let lt = typed.to_lowercase();
+    let lt = searchable(typed);
     let mut out = Vec::new();
     let count = |key: &str| {
         let mut keys = keys.to_vec();

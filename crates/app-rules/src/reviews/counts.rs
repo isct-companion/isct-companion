@@ -30,6 +30,8 @@ pub(super) struct Entry<'a> {
     pub(super) year: Option<u16>,
     pub(super) teachers: Vec<&'a str>,
     pub(super) people: u32,
+    /// Whether `people` answered for their whole class too, and count there.
+    pub(super) singled_out: bool,
     pub(super) tags: Vec<(&'a str, u32)>,
     pub(super) lengths: Vec<PastLength>,
     pub(super) grades: Option<[u32; 5]>,
@@ -72,12 +74,10 @@ pub(super) fn by_year(counts: impl IntoIterator<Item = YearCount>) -> Vec<YearCo
         .collect()
 }
 
-/// How many of the `tags` on what the grade rests on come without an exam.
+/// How many answered in `tags` what the grade rests on, where nothing in them
+/// speaks of an exam.
 pub(super) fn without_exam(tags: &[(&str, u32)]) -> u32 {
-    if tags
-        .iter()
-        .any(|(tag, _)| *tag == NO_EXAM || EXAMS.contains(tag))
-    {
+    if tags.iter().any(|(tag, _)| speaks_of_exam(tag)) {
         return 0;
     }
     let basis = tags.iter().filter(|(tag, _)| in_row(tag, &["basis"]));
@@ -262,17 +262,19 @@ fn attach(
     let Some(tag) = holders.last().and_then(|holder| tags::tag(holder)) else {
         return;
     };
-    let count = details
+    // One person may have given several of the details.
+    let most = details
         .iter()
         .map(|detail| match detail {
-            TagDetail::Length { count, .. } | TagDetail::Bring { count, .. } => count,
+            TagDetail::Length { count, .. } | TagDetail::Bring { count, .. } => *count,
         })
-        .sum();
+        .max()
+        .unwrap_or(0);
     rows.entry((tags::row_order(&tag.row), &tag.row))
         .or_default()
         .push(TagCount {
             tag: tag.id.clone(),
-            count,
+            count: most,
             share: 0.,
             details,
         });

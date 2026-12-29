@@ -4,7 +4,7 @@ use super::{
     counts::{by_year, compared, periods, rows, speaks_of_exam, without_exam, Entry, PastLength},
     model::*,
 };
-use crate::text::search::{searchable, squeezed};
+use crate::text::search::{searchable, squeezed, SearchText};
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -56,7 +56,7 @@ pub(crate) struct Names {
     pub(crate) en: Option<String>,
     /// The search text of both.
     #[serde(skip)]
-    pub(crate) search: String,
+    pub(crate) search: SearchText,
     /// Both, by which matches are ranked (`rank`).
     #[serde(skip)]
     pub(crate) ranked: Vec<String>,
@@ -141,12 +141,9 @@ impl ReviewFile {
         }
         let mut names = contents.names;
         for names in names.values_mut() {
-            let both: Vec<String> = std::iter::once(&names.ja)
-                .chain(&names.en)
-                .map(|name| searchable(name))
-                .collect();
-            names.search = both.join(" ");
-            names.ranked = both.iter().map(|name| squeezed(name)).collect();
+            let both = std::iter::once(&names.ja).chain(&names.en);
+            names.search = SearchText::of(both.clone());
+            names.ranked = both.map(|name| squeezed(&searchable(name))).collect();
         }
         let mut file = Self {
             day: contents.day,
@@ -180,6 +177,7 @@ impl ReviewFile {
                 year: Some(class.year),
                 teachers: sorted(&class.teachers),
                 people: class.people.unwrap_or(most),
+                singled_out: class.people.is_none(),
                 no_exam: without_exam(&tags),
                 tags,
                 lengths: class.lengths.clone(),
@@ -211,6 +209,7 @@ impl ReviewFile {
                 year: review.year,
                 teachers: sorted(review.teachers.as_deref().unwrap_or_default()),
                 people: 1,
+                singled_out: false,
                 tags: said
                     .into_iter()
                     .filter(|tag| stated_length(tag).is_none())
@@ -236,6 +235,7 @@ impl ReviewFile {
             year: None,
             teachers: sorted(grades.teachers.as_deref().unwrap_or_default()),
             people: 0,
+            singled_out: false,
             tags: Vec::new(),
             lengths: Vec::new(),
             grades: Some(grades.counts),
@@ -361,7 +361,11 @@ impl ReviewFile {
             let first = |row: TagRow| Some((row.row, row.tags.into_iter().next()?.tag));
             leaders.push(Leaders {
                 teachers,
-                people: entries.iter().map(|entry| entry.people).sum(),
+                people: entries
+                    .iter()
+                    .filter(|entry| !entry.singled_out)
+                    .map(|entry| entry.people)
+                    .sum(),
                 recent: !recent.is_empty(),
                 answers: answers.into_iter().filter_map(first).collect(),
             });
@@ -375,7 +379,7 @@ impl ReviewFile {
 /// One teacher or group, and the answer most people gave on each row.
 pub(crate) struct Leaders {
     pub(crate) teachers: Vec<String>,
-    /// Who said it, of all years.
+    /// Who said it, of all years, each counted under one of the leaders.
     pub(crate) people: u32,
     /// Of the years after 2021; of the earlier ones where there is no other.
     recent: bool,

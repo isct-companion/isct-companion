@@ -1,5 +1,6 @@
 //! How a typed word is looked up in names and codes, the same in every list
 //! searched on the device: how text is compared, and which match is closest.
+use std::borrow::Cow;
 use unicode_normalization::UnicodeNormalization;
 
 /// Widths, compatibility forms and the variant characters of names aside, in
@@ -21,21 +22,63 @@ fn plain(character: char) -> char {
     }
 }
 
-/// `text` without its spaces, as [`rank`] compares names.
+/// `text` without its spaces and punctuation, as names and codes are typed in a
+/// hurry: `MTH.T301` as `MTHT301`. C++ and C# keep what tells them from C.
 pub(crate) fn squeezed(text: &str) -> String {
-    text.split_whitespace().collect()
+    text.chars().filter(kept).collect()
 }
 
-/// `MTH.T301` as it is typed in a hurry.
-pub(crate) fn undotted(code: &str) -> String {
-    code.replace('.', "")
+fn kept(character: &char) -> bool {
+    character.is_alphanumeric() || matches!(character, '+' | '#')
 }
 
-/// Whether every word of `typed` is somewhere in `texts`, both `searchable`.
-pub(crate) fn has_words(texts: &[&str], typed: &str) -> bool {
+/// The text one thing is found by: its fields `squeezed`, so that no word is
+/// found across two of them, and as printed, for the words they hold
+/// (`spelling::Words`). Both are `searchable`.
+#[derive(Clone, Default)]
+pub(crate) struct SearchText {
+    printed: String,
+    squeezed: String,
+}
+
+impl SearchText {
+    pub(crate) fn of<T: AsRef<str>>(fields: impl IntoIterator<Item = T>) -> Self {
+        let mut text = Self::default();
+        for field in fields {
+            text.add(field.as_ref());
+        }
+        text
+    }
+
+    pub(crate) fn add(&mut self, field: &str) {
+        let field = searchable(field);
+        self.squeezed.push_str(&squeezed(&field));
+        self.squeezed.push(' ');
+        self.printed.push_str(&field);
+        self.printed.push(' ');
+    }
+
+    pub(crate) fn printed(&self) -> &str {
+        &self.printed
+    }
+}
+
+/// Whether `word` (`searchable`) is somewhere in `texts`, with or without its
+/// punctuation and theirs.
+pub(crate) fn has_word<'a>(mut texts: impl Iterator<Item = &'a SearchText>, word: &str) -> bool {
+    // Asked of every course, mostly with nothing to leave out.
+    let word = match word.chars().all(|character| kept(&character)) {
+        true => Cow::Borrowed(word),
+        false => Cow::Owned(squeezed(word)),
+    };
+    texts.any(|text| text.squeezed.contains(&*word))
+}
+
+/// Whether every word of `typed` (`searchable`) is somewhere in `texts`.
+pub(crate) fn has_words(texts: &[&SearchText], typed: &str) -> bool {
     typed
         .split_whitespace()
-        .all(|word| texts.iter().any(|text| text.contains(word)))
+        .all(|word| has_word(texts.iter().copied(), word))
 }
 
 /// How closely a name answers what was typed, closest first.
@@ -64,8 +107,12 @@ pub(crate) fn rank(names: &[String], typed: &str) -> (bool, Option<Closeness>) {
     let closest = names
         .iter()
         .filter_map(|name| {
-            closeness(name, &whole)
-                .or_else(|| has_words(&[name], typed).then_some(Closeness::Contains))
+            closeness(name, &whole).or_else(|| {
+                let mut words = typed.split_whitespace().map(squeezed);
+                words
+                    .all(|word| name.contains(&word))
+                    .then_some(Closeness::Contains)
+            })
         })
         .min();
     (closest.is_none(), closest)

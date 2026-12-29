@@ -1,7 +1,7 @@
 //! What a typed word that nothing contains was meant to be: a Chinese term in
 //! the Japanese the catalog prints, or a Latin word a letter or two off.
 //! Codes and Japanese words are never guessed at.
-use crate::text::search::searchable;
+use crate::text::search::{has_word, searchable, SearchText};
 use std::cmp::Reverse;
 use std::collections::HashMap;
 
@@ -72,10 +72,13 @@ const LONG: usize = 8;
 pub(crate) struct Words(HashMap<String, u32>);
 
 impl Words {
-    pub(crate) fn new<'a>(texts: impl Iterator<Item = &'a str>) -> Self {
+    pub(crate) fn new<'a>(texts: impl Iterator<Item = &'a SearchText>) -> Self {
         let mut words: HashMap<String, u32> = HashMap::new();
         for word in texts
-            .flat_map(|text| text.split(|letter: char| !letter.is_ascii_alphabetic()))
+            .flat_map(|text| {
+                let printed = text.printed();
+                printed.split(|letter: char| !letter.is_ascii_alphabetic())
+            })
             .filter(|word| word.len() >= SHORTEST)
         {
             match words.get_mut(word) {
@@ -134,11 +137,11 @@ pub(crate) fn respelled(
     changed.then(|| spelled.join(" "))
 }
 
-/// `typed` in the words that `texts` (`searchable`) print, for a search that
-/// keeps no word table: one is built only for a word none of them contains.
-pub(crate) fn spelled_as(typed: &str, texts: &[&str]) -> String {
+/// `typed` in the words that `texts` print, for a search that keeps no word
+/// table: one is built only for a word none of them contains.
+pub(crate) fn spelled_as(typed: &str, texts: &[&SearchText]) -> String {
     let typed = searchable(typed);
-    let known = |word: &str| texts.iter().any(|text| text.contains(word));
+    let known = |word: &str| has_word(texts.iter().copied(), word);
     if typed.split_whitespace().all(known) {
         return typed;
     }
