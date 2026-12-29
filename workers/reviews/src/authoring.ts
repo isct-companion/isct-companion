@@ -1,4 +1,4 @@
-import { encode, field, object, Refusal, type Bytes } from "../../shared/bytes.ts";
+import { encode, object, Refusal, type Bytes } from "../../shared/bytes.ts";
 import { day, semester } from "../../shared/calendar.ts";
 import { catalog } from "./catalog.ts";
 import { banned, changePen, isRecord, registered, registeredPen, stageFolder } from "./pens.ts";
@@ -352,18 +352,12 @@ function reviewState(
   return next?.facts || text === "approved" ? "waiting" : "public";
 }
 
-/** Ends an identity, for good: its account first, which only the identity
- * service knows, then the pen. So a closed pen always has a closed account, and
- * after a failure the author, who still has the identity, asks again. The night
- * does the rest once no request is under way, so that a review sent at the same
- * moment is seen too. The bare record stays: its certificate, which still
- * verifies, registers the pen no more.
- *
- * What closes the account passes through here and is neither kept nor logged:
- * beside the pen it would say whose the pen is. */
-export async function close(service: Service, pen: string, bytes: Bytes): Promise<void> {
-  const { manageKey, leave } = object(bytes);
-  await service.env.IDENTITY.leave(field(manageKey, 32), field(leave, 64));
+/** Ends a pen, for good. The identity service is not told: it could not tell
+ * whose pen it was. One write says it all, and the night does the rest once no
+ * request is under way, so that a review sent at the same moment is seen too.
+ * The bare record stays: its certificate, which still verifies, registers the
+ * pen no more. */
+export async function close(service: Service, pen: string): Promise<void> {
   await changePen(service, pen, (record) => {
     if (!record) throw new Refusal(403, "not-registered");
     return { ...record, closed: true };

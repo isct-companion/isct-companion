@@ -10,15 +10,9 @@ export type Purpose = "enrol" | "replace";
 
 /** The nonce the app puts in its Google sign-in, so that a token signs only
  * the blinded pen it was requested for. */
-async function nonce(
-  purpose: Purpose,
-  blinded: Bytes,
-  manageKey: Bytes,
-): Promise<string> {
+async function nonce(purpose: Purpose, blinded: Bytes): Promise<string> {
   const label = utf8(`isctcomp/${purpose}/v2`);
-  return encode(
-    await sha256(concat(label, await sha256(blinded), manageKey)),
-  );
+  return encode(await sha256(concat(label, await sha256(blinded))));
 }
 
 /** The `sub` of a genuine, fresh school Google account token made for this
@@ -28,7 +22,6 @@ export async function schoolAccount(
   clients: string[],
   purpose: Purpose,
   blinded: Bytes,
-  manageKey: Bytes,
 ): Promise<string> {
   let claims;
   try {
@@ -53,7 +46,7 @@ export async function schoolAccount(
   }
   if (
     !claims.sub ||
-    claims.nonce !== (await nonce(purpose, blinded, manageKey))
+    claims.nonce !== (await nonce(purpose, blinded))
   ) {
     throw new Refusal(401, "google");
   }

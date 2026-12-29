@@ -1,5 +1,4 @@
 import { concat, field, Refusal, sha256, utf8, type Bytes } from "../../shared/bytes.ts";
-import { checkSignature } from "../../shared/signature.ts";
 
 const SERVICE = "isctcomp/reviews/v1";
 
@@ -26,6 +25,15 @@ export async function signedBy(
     utf8(`${SERVICE}\n${request.method}\n${path}\n${at}\n`),
     await sha256(body),
   );
-  await checkSignature(key, signature, message);
+  let valid = false;
+  try {
+    const publicKey = await crypto.subtle.importKey("raw", key, "Ed25519", false, [
+      "verify",
+    ]);
+    valid = await crypto.subtle.verify("Ed25519", publicKey, signature, message);
+  } catch {
+    // Not a point on the curve.
+  }
+  if (!valid) throw new Refusal(401, "signature");
   return key;
 }

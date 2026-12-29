@@ -156,7 +156,6 @@ codes! {
     IdentityNotSchool => "identity-not-school",
     IdentityEnrolled => "identity-enrolled",
     IdentityReplacedBefore => "identity-replaced-before",
-    IdentityAccountClosed => "identity-account-closed",
     IdentityNotEnrolled => "identity-not-enrolled",
     IdentityLms => "identity-lms",
     IdentityCertificate => "identity-certificate",

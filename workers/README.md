@@ -4,23 +4,19 @@ Two Cloudflare Workers back the app's optional course reviews:
 
 - `identity/`: checks a school Google sign-in once and blind-signs the
   identity's pen (RFC 9474). It keeps one row per school account and never
-  sees the pen. An account that lost its pen gets a new one once, and one that
-  deleted its identity gets none (see "Exceptions"). The app keeps the pen's
+  sees the pen. An account that lost its pen, or deleted it, gets a new
+  one once (see "Exceptions"). The app keeps the pen's
   secret on the device and in the person's own LMS private files; neither
   service ever holds it.
 - `reviews/`: stores reviews under pens, publishes the daily tag file, serves
   that file and comments with a daily pass, runs the nightly import, the
   moderation page and the model that suggests tags. While the night moves
   what waited into the database, writes answer 503 and the person tries again.
+  Deleting an identity closes its pen here, and that night cuts its public
+  reviews loose from it. The identity service has no part in it: only the app
+  knows which account a pen belongs to.
 
-The two share no database and no identifier. The review Worker calls the
-identity Worker over a service binding (`ForReviews`), for two things: how many
-pens were ever certified, and closing the account of an identity its owner
-deletes. The app sends that deletion to the review Worker alone, with the
-account's manage key and its signature. The review Worker has the account closed
-first, then closes the pen, and at night cuts the pen's public reviews loose
-from it. For that moment it holds the pen and the manage key together, so it
-must never store or log the key. Logs, traces and Logpush are off
+The two share no database and no identifier. Logs, traces and Logpush are off
 in both `wrangler.jsonc` files; keep them off. A log line with a time would let
 the two services' records be matched.
 
@@ -98,7 +94,7 @@ that exactly one row matches first:
 
 ```bash
 npx wrangler d1 execute isct-companion-identity --remote \
-  --command "SELECT replaced, closed FROM member WHERE hex(person) LIKE '<CODE>%'"
+  --command "SELECT replaced FROM member WHERE hex(person) LIKE '<CODE>%'"
 npx wrangler d1 execute isct-companion-identity --remote \
   --command "DELETE FROM member WHERE hex(person) LIKE '<CODE>%'"
 ```

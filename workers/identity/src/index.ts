@@ -14,7 +14,7 @@ import {
 } from "../../shared/bytes.ts";
 import { SIGNATURE_BYTES } from "../../shared/certificate.ts";
 import { schoolAccount, type Purpose } from "./google.ts";
-import { claim, issued, leave } from "./members.ts";
+import { claim, issued } from "./members.ts";
 import { Signer } from "./signer.ts";
 
 export interface Env {
@@ -38,7 +38,6 @@ async function certify(
 ): Promise<Response> {
   const request = object(bytes);
   const blinded = field(request.blinded, SIGNATURE_BYTES);
-  const manageKey = field(request.manageKey, 32);
   const { keyId } = request;
   if (typeof request.token !== "string" || typeof keyId !== "number") {
     throw new Refusal(400, "invalid-request");
@@ -48,13 +47,11 @@ async function certify(
     env.GOOGLE_CLIENTS,
     purpose,
     blinded,
-    manageKey,
   );
   const person = await hmac(await hmacKey(decode(env.PERSON_KEY)), utf8(sub));
   const claimed = await claim(env.DB, new Signer(env), person, {
     blinded,
     keyId,
-    manageKey,
     replace: purpose === "replace",
   });
   return json({ signature: encode(claimed.signature), keyId: claimed.keyId });
@@ -88,14 +85,9 @@ export default {
 } satisfies ExportedHandler<Env>;
 
 /** For the reviews service's binding only: it has no public route. */
-export class ForReviews extends WorkerEntrypoint<Env> {
+export class Audit extends WorkerEntrypoint<Env> {
   /** How many pens this service ever certified. */
   issued(): Promise<number> {
     return issued(this.env.DB);
-  }
-
-  /** Closes the account of an identity its owner deletes. */
-  leave(manageKey: Bytes, signature: Bytes): Promise<void> {
-    return leave(this.env.DB, manageKey, signature);
   }
 }

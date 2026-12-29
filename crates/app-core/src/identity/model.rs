@@ -44,8 +44,7 @@ pub enum IdentityAction {
     /// answers `cancelled`.
     CancelSignIn,
     /// Delete the identity for good. Its public reviews stay without an author,
-    /// one with a change still waiting goes, and the account gets no other
-    /// identity.
+    /// and one with a change still waiting goes.
     Delete,
 }
 

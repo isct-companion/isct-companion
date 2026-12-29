@@ -22,13 +22,10 @@ fn blind_certificate_certifies_only_its_pen() {
     assert!(!certificate.certifies(&pair.pk, &other));
 }
 
-/// The enrol nonce binds the sign-in to one blinded pen and one manage key,
-/// and to its purpose.
+/// The enrol nonce binds the sign-in to one blinded pen and to its purpose.
 #[test]
-fn nonce_binds_purpose_pen_and_manage_key() {
-    let key = [1; 32];
-    let enrol = Purpose::Enrol.nonce(b"blinded", &key);
-    assert_ne!(enrol, Purpose::Replace.nonce(b"blinded", &key));
-    assert_ne!(enrol, Purpose::Enrol.nonce(b"another", &key));
-    assert_ne!(enrol, Purpose::Enrol.nonce(b"blinded", &[2; 32]));
+fn nonce_binds_purpose_and_pen() {
+    let enrol = Purpose::Enrol.nonce(b"blinded");
+    assert_ne!(enrol, Purpose::Replace.nonce(b"blinded"));
+    assert_ne!(enrol, Purpose::Enrol.nonce(b"another"));
 }

@@ -19,7 +19,7 @@
   "r2_buckets": [{ "binding": "BUCKET", "bucket_name": "isct-companion-reviews" }],
   "ai": { "binding": "AI" },
   "services": [
-    { "binding": "IDENTITY", "service": "isct-companion-identity", "entrypoint": "ForReviews" }
+    { "binding": "IDENTITY", "service": "isct-companion-identity", "entrypoint": "Audit" }
   ],
   "vars": {
     "CERTIFICATE_KEYS": {},

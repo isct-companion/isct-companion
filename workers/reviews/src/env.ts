@@ -1,16 +1,10 @@
-import type { Bytes } from "../../shared/bytes.ts";
-
 export interface Env {
   DB: D1Database;
   /** Private bucket: what waits for its night, read counts, reports and the
    * files the app downloads. */
   BUCKET: R2Bucket;
   AI: Ai;
-  /** The identity service's `ForReviews`. */
-  IDENTITY: {
-    issued(): Promise<number>;
-    leave(manageKey: Bytes, signature: Bytes): Promise<void>;
-  };
+  IDENTITY: { issued(): Promise<number> };
   /** The identity service's public keys by key id, SPKI in base64url. */
   CERTIFICATE_KEYS: Record<string, string>;
   AI_MODEL: string;

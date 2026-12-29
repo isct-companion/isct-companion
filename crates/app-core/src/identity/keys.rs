@@ -73,22 +73,6 @@ impl IdentitySecret {
     pub(crate) fn pen(&self) -> Result<SigningKey, IdentityError> {
         SigningKey::from_seed(&self.derive(b"isctcomp/pen/v1")?)
     }
-
-    /// The key that may close the account's row at the identity service.
-    /// Nothing tells it and the pen apart as one person's without the secret.
-    pub(super) fn manager(&self) -> Result<SigningKey, IdentityError> {
-        SigningKey::from_seed(&self.derive(b"isctcomp/manage/v1")?)
-    }
-
-    /// What closes the account at the identity service: the manage key and its
-    /// signature. The review service passes them on.
-    pub(super) fn leave(&self) -> Result<serde_json::Value, IdentityError> {
-        let manager = self.manager()?;
-        Ok(serde_json::json!({
-            "manageKey": URL_SAFE_NO_PAD.encode(manager.public()),
-            "leave": URL_SAFE_NO_PAD.encode(manager.0.sign(b"isctcomp/leave/v1").as_ref()),
-        }))
-    }
 }
 
 pub(crate) struct SigningKey(Ed25519KeyPair);
@@ -242,8 +226,8 @@ impl Certificate {
     }
 }
 
-/// What a sign-in is for. The Google sign-in carries a nonce over the label,
-/// the blinded pen and the manage key, so its token can sign only that pen.
+/// What a sign-in is for. The Google sign-in carries a nonce over the label
+/// and the blinded pen, so its token can sign only that pen.
 #[derive(Clone, Copy)]
 pub(super) enum Purpose {
     Enrol,
@@ -258,7 +242,7 @@ impl Purpose {
         }
     }
 
-    pub(super) fn nonce(self, blinded: &[u8], manage_key: &[u8; 32]) -> String {
+    pub(super) fn nonce(self, blinded: &[u8]) -> String {
         let label: &[u8] = match self {
             Self::Enrol => b"isctcomp/enrol/v2",
             Self::Replace => b"isctcomp/replace/v2",
@@ -266,7 +250,6 @@ impl Purpose {
         let mut hash = Sha256::new();
         hash.update(label);
         hash.update(Sha256::digest(blinded));
-        hash.update(manage_key);
         URL_SAFE_NO_PAD.encode(hash.finalize())
     }
 }

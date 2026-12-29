@@ -53,7 +53,6 @@ impl From<Failure> for IdentityError {
                 "google" => Self::SignIn,
                 "enrolled" => Self::Enrolled,
                 "replaced-before" => Self::ReplacedBefore { code: row_code(&detail) },
-                "account-closed" => Self::AccountClosed { code: row_code(&detail) },
                 "not-registered" => Self::NotRegistered,
                 "closed" => Self::Closed,
                 "certificate" | "registration-closed" => Self::Certificate,

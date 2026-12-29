@@ -44,8 +44,8 @@ reviews and check that the identity is still valid.
 account in a separate Google sign-in used only for this. Google's answer goes to
 the identity service, which checks that the account belongs to the school and
 keeps one record per school account: a keyed hash of Google's account number,
-whether it has replaced or deleted its identity, a public key that lets your
-devices have the record closed, and a hash used to retry an interrupted enrolment. It does not store the
+whether it has replaced its identity, and a hash used to retry an interrupted
+enrolment. It does not store the
 sign-in token, your email address or your name. The service signs your
 identity without seeing it (a blind signature), so its records do not say which
 identity belongs to which account.
@@ -56,8 +56,8 @@ files at the university's LMS (`IsctCompanion-anonymous-identity.json`). Your
 other devices read it there. It does not pass through the developers' services.
 The LMS lets only you open the file; the people who administer the LMS may be
 able to, and whoever has it can use your identity and see its reviews. If every
-device and the file are lost, the same account can take a new identity once, and
-you can no longer change or delete the old one's reviews yourself. After that,
+device and the file are lost, or you deleted the identity, the same account can
+take a new identity once, and you can no longer change or delete the old one's reviews yourself. After that,
 the app shows a code you can send to the developers. The code is part of the
 keyed hash; it says nothing of your identity or your reviews.
 
@@ -91,11 +91,7 @@ class lists could identify a person.
 
 **Hosting.** The two services run on Cloudflare as separate services with
 separate databases and no identifier in common, with request logging turned
-off. Only when you delete your identity does one pass something to the other:
-the app sends the review service one request, and that service hands the identity
-service the public key that closes your account's record. For that moment it
-handles the key together with your identity; it neither stores nor logs the key.
-Cloudflare processes connection information
+off. Cloudflare processes connection information
 such as IP addresses to deliver the services under its own privacy policy.
 
 **Deleting.** You can delete each review in My reviews; it leaves the services
@@ -113,12 +109,11 @@ identity for good:
   other devices can no longer write with the identity; they drop it the next
   time they check it, and until then can still show the reviews they have, and
   read others that day.
-- The identity service keeps your account's record, marked as closed, and the
-  review service keeps the closed identity's public key and certificate. They
-  are kept without a time limit and used only so that a deleted identity cannot
-  be used again and an account cannot take another one. If you deleted it by
-  mistake, the app shows a code you can send to the developers, who can then
-  remove the record.
+- The identity service is not told and keeps your account's record; the review
+  service keeps the closed identity's public key and certificate. They are kept
+  without a time limit and used only so that a deleted identity cannot be used
+  again and an account cannot take one identity after another. An account that has
+  not replaced its identity before can still take a new one, once.
 
 The hosting provider keeps a history of the databases for up to 30 days, so
 what is deleted or separated leaves that history later.

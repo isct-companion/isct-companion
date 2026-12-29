@@ -54,7 +54,7 @@ async function route(request: Request, env: Env): Promise<Response> {
       await remove(service, pen, bytes);
       return json(await mine(service, pen));
     case "POST /v1/close":
-      await close(service, pen, bytes);
+      await close(service, pen);
       return json({});
     default:
       throw new Refusal(404, "not-found");

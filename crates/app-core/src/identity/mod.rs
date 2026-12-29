@@ -67,8 +67,6 @@ pub enum IdentityError {
     /// `code` names the account's row to the developers.
     #[error("This school account has replaced its identity before")]
     ReplacedBefore { code: String },
-    #[error("This school account deleted its identity for good")]
-    AccountClosed { code: String },
     #[error("This school account has no identity")]
     NotEnrolled,
     #[error("This identity was deleted")]
@@ -97,7 +95,6 @@ impl Coded for IdentityError {
             Self::NotSchool => ErrorCode::IdentityNotSchool,
             Self::Enrolled => ErrorCode::IdentityEnrolled,
             Self::ReplacedBefore { .. } => ErrorCode::IdentityReplacedBefore,
-            Self::AccountClosed { .. } => ErrorCode::IdentityAccountClosed,
             Self::NotEnrolled | Self::NotRegistered | Self::Closed => {
                 ErrorCode::IdentityNotEnrolled
             }
@@ -111,9 +108,7 @@ impl Coded for IdentityError {
 
     fn params(&self) -> HashMap<String, String> {
         match self {
-            Self::ReplacedBefore { code } | Self::AccountClosed { code } => {
-                named([("code", code.clone())])
-            }
+            Self::ReplacedBefore { code } => named([("code", code.clone())]),
             _ => HashMap::new(),
         }
     }
@@ -490,9 +485,7 @@ impl IdentityService {
         let Proof::Waiting(blinding) = &identity.proof else {
             return Ok(());
         };
-        let claimed = self
-            .sign_in(&identity.secret, blinding, purpose, &cancel)
-            .await;
+        let claimed = self.sign_in(blinding, purpose, &cancel).await;
         let _gate = self.gate.lock().await;
         // The device was reset meanwhile.
         if self.load()?.is_none_or(|now| now.secret != identity.secret) {
@@ -506,11 +499,6 @@ impl IdentityService {
                 stored::erase(self.vault.as_ref())?;
                 let other = self.adopt().await?;
                 return other.map(|_| ()).ok_or(IdentityError::Enrolled);
-            }
-            // Deleted on another device: what is here belongs to that identity.
-            Err(error @ IdentityError::AccountClosed { .. }) => {
-                self.let_go(&identity.secret).await?;
-                return Err(error);
             }
             claimed => claimed?,
         };
@@ -532,14 +520,12 @@ impl IdentityService {
     /// goes to the identity service and nowhere else, and is not kept.
     async fn sign_in(
         &self,
-        secret: &IdentitySecret,
         blinding: &Blinding,
         purpose: Purpose,
         cancel: &CancellationToken,
     ) -> Result<Claimed, IdentityError> {
         let (client, browser) = self.google.as_ref().ok_or(IdentityError::Unavailable)?;
-        let manage_key = secret.manager()?.public();
-        let nonce = purpose.nonce(&blinding.blinded_bytes()?, &manage_key);
+        let nonce = purpose.nonce(&blinding.blinded_bytes()?);
         let options = Options {
             scope: "openid email",
             prompt: "select_account",
@@ -557,7 +543,6 @@ impl IdentityService {
             "token": token,
             "blinded": blinding.blinded(),
             "keyId": blinding.key_id,
-            "manageKey": base64_url(&manage_key),
         });
         Ok(self
             .identity
@@ -565,10 +550,9 @@ impl IdentityService {
             .await?)
     }
 
-    /// One request ends it at both services: the review service has the account
-    /// closed, then closes the pen. Then the copy at the LMS and this device's
-    /// go. Each step may be done again, so after a failure the person tries
-    /// again; whoever finds a closed pen only lets go of it.
+    /// Closes the pen, then removes the copy at the LMS and this device's. The
+    /// identity service is not told: it knows no pen. A closed pen is all there
+    /// is to it, so after a failure any device that finds one finishes this.
     async fn delete(&self) -> Result<IdentityAnswer, IdentityError> {
         let identity = self.held()?;
         // A pen the service never met could still come to it from another
@@ -582,7 +566,7 @@ impl IdentityService {
                 &identity.secret.pen()?,
                 Method::POST,
                 "/v1/close",
-                Some(&identity.secret.leave()?),
+                Some(&json!({})),
             )
             .await?;
         let copy_left = self.let_go(&identity.secret).await?;
@@ -613,11 +597,6 @@ impl IdentityService {
         *self.looked.guard() = None;
         stored::erase(self.vault.as_ref())
     }
-}
-
-fn base64_url(bytes: &[u8]) -> String {
-    use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
-    URL_SAFE_NO_PAD.encode(bytes)
 }
 
 fn keys_decode(text: &str) -> Result<Vec<u8>, IdentityError> {
