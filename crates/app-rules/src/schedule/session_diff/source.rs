@@ -1,6 +1,7 @@
 //! Input is already expanded onto actual dates by the timetable, school
 //! calendar and exam adapters. A refresh replaces that source's snapshot.
 use super::*;
+use crate::rooms::Rooms;
 use crate::workspace::periods::validate_teaching_periods;
 
 use crate::layered::Sources as Rows;
@@ -9,6 +10,11 @@ use Source::{Derived, School, Subscription};
 // Presence follows the timetable order, high to low; each field's own order
 // is in `layered_fields!`. Neither a cloud copy nor a user edit is a source.
 const TIMETABLE: [Source; 3] = [School, Subscription, Derived];
+
+/// A room's text, empty for none.
+pub(super) fn named(room: &Option<String>) -> &str {
+    room.as_deref().unwrap_or_default()
+}
 
 #[derive(Clone, Debug)]
 pub struct Feed {
@@ -38,6 +44,8 @@ pub struct Base {
     /// the person to settle.
     pub(super) unsettled: BTreeMap<Slot, BTreeSet<Field>>,
     pub(super) clock: Vec<TeachingPeriod>,
+    /// What tells two spellings of one room from two rooms.
+    pub(super) rooms: Rooms,
     pub(super) timeline: BTreeMap<(Span, Slot), Slot>,
 }
 
@@ -52,6 +60,7 @@ impl Base {
     pub fn fold(
         course: &str,
         clock: &[TeachingPeriod],
+        rooms: &Rooms,
         availability: Availability,
         rows_in: impl IntoIterator<Item = Feed>,
     ) -> Checked<Self> {
@@ -66,6 +75,7 @@ impl Base {
             aliases: BTreeMap::new(),
             unsettled: BTreeMap::new(),
             clock: clock.to_vec(),
+            rooms: rooms.clone(),
             timeline: BTreeMap::new(),
         };
         let mut rows = Vec::new();
@@ -115,7 +125,11 @@ impl Base {
             let facts = present.next().cloned();
             if let Some(first) = &facts {
                 for other in present {
-                    unsettled.extend(first.differing(other));
+                    let mut differing = first.differing(other);
+                    if let (Input::Value(a), Input::Value(b)) = (&first.room, &other.room) {
+                        differing.retain(|field| *field != Field::Room || !self.same_room(a, b));
+                    }
+                    unsettled.extend(differing);
                 }
             }
             sources.insert(source, (slot, facts));
@@ -181,6 +195,15 @@ impl Base {
     /// The teaching clock the lessons' periods are read through.
     pub fn clock(&self) -> &[TeachingPeriod] {
         &self.clock
+    }
+
+    /// Whether two rooms are one, however each is spelled.
+    pub(super) fn same_room(&self, a: &Option<String>, b: &Option<String>) -> bool {
+        self.rooms.table().same(named(a), named(b))
+    }
+
+    pub fn rooms(&self) -> &Rooms {
+        &self.rooms
     }
 
     pub fn get(&self, slot: Slot) -> Option<&Lesson> {

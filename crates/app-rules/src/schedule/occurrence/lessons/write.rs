@@ -3,6 +3,7 @@
 //! the lesson a form was opened on is the lesson the write changes.
 use super::{block_slot, clock_time, spans_meet, CourseSessions};
 use crate::error::RuleError;
+use crate::schedule::class_room::differs;
 use crate::schedule::occurrence::contracts::{Occurrence, SessionMark};
 use crate::schedule::occurrence::sessions::records;
 use crate::schedule::school_reads::SchoolReads;
@@ -250,7 +251,13 @@ fn added_day(
         };
         let dates = sessions.term_reach(course_id, Some(user));
         let feeds = sessions.course_day(course_id, &dates)?.feeds;
-        let base = Base::fold(course_id, &sessions.periods, Availability::Complete, feeds)?;
+        let base = Base::fold(
+            course_id,
+            &sessions.periods,
+            sessions.rooms,
+            Availability::Complete,
+            feeds,
+        )?;
         let weekday = crate::workspace::dates::weekday(date)?;
         let usual = course
             .meetings
@@ -289,7 +296,13 @@ fn locate_in(
             // side of the one it changes are known (`Delta::nearby`).
             let dates = sessions.term_reach(&course, layer.filter(|u| u.course() == course));
             let feeds = sessions.course_day(&course, &dates)?.feeds;
-            let base = Base::fold(&course, &sessions.periods, Availability::Complete, feeds)?;
+            let base = Base::fold(
+                &course,
+                &sessions.periods,
+                sessions.rooms,
+                Availability::Complete,
+                feeds,
+            )?;
             return Ok(Some((course, base, at)));
         }
     }
@@ -344,12 +357,13 @@ pub(super) fn change_lesson(
             if keeps_own_room(shown_mark) {
                 return Err(exam_room());
             }
-            let room = room.trim().to_owned();
+            // The room it has anyway, or none, follows the school.
+            let room = room.trim();
             Draft {
-                room: if room.is_empty() {
-                    Edit::Follow
+                room: if differs(base.rooms().table(), room, form.seen_room()) {
+                    Edit::Set(Some(room.to_owned()))
                 } else {
-                    Edit::Set(Some(room))
+                    Edit::Follow
                 },
                 ..Draft::default()
             }

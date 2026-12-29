@@ -2,6 +2,7 @@
 //! offerings through the same adapter the timetable uses.
 use super::*;
 use crate::error::Coded;
+use crate::rooms::Rooms;
 use crate::workspace::periods::default_teaching_periods;
 use serde_json::{json, Value};
 
@@ -23,7 +24,14 @@ fn published(slot: Slot, room: &str) -> Feed {
     }
 }
 fn base(rows: impl IntoIterator<Item = Feed>) -> Base {
-    Base::fold(COURSE, &default_teaching_periods(), Availability::Complete, rows).unwrap()
+    Base::fold(
+        COURSE,
+        &default_teaching_periods(),
+        &Rooms::default(),
+        Availability::Complete,
+        rows,
+    )
+    .unwrap()
 }
 fn series(days: &[u32]) -> Base {
     base(days.iter().map(|&day| published(at(day), "initial")))
@@ -83,6 +91,49 @@ fn writes(before: &UserEdits, after: &UserEdits) -> crate::schedule::occurrence:
     .unwrap()
 }
 
+/// A room the school spells anew is the room it was, by the published table:
+/// it asks nothing of a person who named another, or the same one. Another
+/// room does.
+#[cfg(rooms_export)]
+#[test]
+fn rooms_spelled_differently_are_one_room() {
+    use crate::rooms::published as table;
+    use crate::text::locale::ContentLanguage;
+    let rooms = Rooms::new(std::sync::Arc::new(table()), ContentLanguage::Ja);
+    let clock = default_teaching_periods();
+    let fold = |rows| Base::fold(COURSE, &clock, &rooms, Availability::Complete, rows).unwrap();
+    let held_in = |name| fold(vec![published(at(1), name)]);
+    let exam_in = |name: &str| Exam {
+        date: None,
+        time: None,
+        room: Some(name.into()),
+    };
+    let exam_published = |name| {
+        let mut feed = published(at(1), "initial");
+        let facts = feed.facts.as_mut().unwrap();
+        facts.mark = Input::Value(SessionMark::Exam);
+        facts.exam = Input::Value(Some(exam_in(name)));
+        fold(vec![feed])
+    };
+    let exam = |name| Draft {
+        exam: Edit::Set(Some(exam_in(name))),
+        ..Draft::default()
+    };
+    let asks = |after: &Base, user: &UserEdits| !after.resolve(user).unwrap().conflicts.is_empty();
+    for (mine, school, asked) in [
+        ("W9-324", "M-374 (H131)", false),
+        ("W9-324", "西9号館324", false),
+        ("W9-324", "M-143B", true),
+    ] {
+        let user = change(&held_in("M-374"), &empty(), at(1), room(mine));
+        assert_eq!(asks(&held_in(school), &user), asked, "{school}");
+        let user = change(&exam_published("M-374"), &empty(), at(1), exam(mine));
+        assert_eq!(asks(&exam_published(school), &user), asked, "exam in {school}");
+    }
+    let twice = fold(vec![published(at(1), "M-374"), published(at(1), "M-374 (H131)")]);
+    assert!(!asks(&twice, &empty()));
+}
+
 #[test]
 fn external_priority_withdrawal_and_unknown_are_distinct() {
     let mut school = published(at(1), "");
@@ -111,8 +162,14 @@ fn external_priority_withdrawal_and_unknown_are_distinct() {
     rows[2].facts = None;
     assert!(base(rows).get(at(1)).is_none());
     let user = change(&series(&[1]), &empty(), at(1), room("mine"));
-    let waiting =
-        Base::fold(COURSE, &default_teaching_periods(), Availability::Waiting, []).unwrap();
+    let waiting = Base::fold(
+        COURSE,
+        &default_teaching_periods(),
+        &Rooms::default(),
+        Availability::Waiting,
+        [],
+    )
+    .unwrap();
     let agenda = waiting.resolve(&user).unwrap();
     assert!(agenda.waiting && agenda.conflicts.is_empty());
     // One source over one time is one lesson. The catalog's own duplicates
@@ -575,8 +632,9 @@ fn actual_2026_meetings_keep_their_edit_when_reordered() {
     }
     let mut checked = 0;
     for (owner, slots) in &all {
-        let fold =
-            |rows: Vec<Feed>| Base::fold(owner, &clock, Availability::Complete, rows).unwrap();
+        let fold = |rows: Vec<Feed>| {
+            Base::fold(owner, &clock, &Rooms::default(), Availability::Complete, rows).unwrap()
+        };
         let mut rows: Vec<_> = slots.iter().map(|(s, r)| published(*s, r)).collect();
         let prior = fold(rows.clone());
         rows.reverse();

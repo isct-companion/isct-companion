@@ -219,7 +219,8 @@ impl CourseSessions<'_> {
         old: &Stored<'_>,
     ) -> Result<Vec<Converted>, RuleError> {
         use crate::schedule::session_diff::Availability;
-        let base = Base::fold(course, &self.periods, Availability::Complete, day.feeds)?;
+        let base =
+            Base::fold(course, &self.periods, self.rooms, Availability::Complete, day.feeds)?;
         let published = |slot: Slot| Target {
             slot: base.canonical(slot),
             added: false,
@@ -371,7 +372,9 @@ impl CourseSessions<'_> {
             slot,
             facts: Some(Published::default()),
         };
-        let gone = Base::fold(course, &self.periods, Availability::Complete, vec![feed]).ok()?;
+        let gone =
+            Base::fold(course, &self.periods, self.rooms, Availability::Complete, vec![feed])
+                .ok()?;
         let at = Target { slot, added: false };
         let none = UserEdits::empty(course);
         let made = apply_change(&gone, &none, at, change)?;

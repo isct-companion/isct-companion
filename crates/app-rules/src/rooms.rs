@@ -5,9 +5,11 @@
 //! and the map each print their own. Stored records keep the school's text;
 //! every reader asks this table what the text names: the code shown on
 //! timetables, reminders and widgets, whether two strings are the same room,
-//! where the map opens, and what a search finds. A spelling the table cannot
-//! read is added to the table, never guessed here.
+//! where the map opens, and what a search finds. Whether a room differs or
+//! changed is `same` and `conflict` here, never a comparison of the text. A
+//! spelling the table cannot read is added to the table, never guessed here.
 use crate::text::locale::{pick, ContentLanguage};
+use crate::text::merge::{three_way, Changed};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -289,7 +291,14 @@ impl RoomTable {
         self.identity(a) == self.identity(b)
     }
 
-    pub fn identity(&self, raw: &str) -> impl Eq {
+    /// Whether the school and the person each moved away from `base`, to
+    /// different rooms (`three_way`).
+    pub(crate) fn conflict(&self, base: &str, mine: &str, school: &str) -> bool {
+        let [base, mine, school] = [base, mine, school].map(|raw| self.identity(raw));
+        three_way(&base, &mine, &school) == Changed::Conflict
+    }
+
+    fn identity(&self, raw: &str) -> impl Eq {
         BTreeSet::from_iter(self.named(raw))
     }
 }

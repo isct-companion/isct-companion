@@ -1,5 +1,6 @@
 //! A class session the person marked as an exam or a quiz, as a view.
 use super::view::{ExamSchedule, ExamView};
+use crate::rooms::Rooms;
 use crate::schedule::occurrence::{CourseSessions, Occurrence, OccurrenceKind};
 use crate::schedule::school_reads::SchoolReads;
 use crate::school::syllabus::course_code_key;
@@ -28,14 +29,19 @@ pub(super) fn session_exam_views(
                 continue;
             }
             let original = sessions.original(&block.key).ok().flatten();
-            views.push(marked_view(term, block, original));
+            views.push(marked_view(term, block, original, &school.rooms));
         }
     }
     views
 }
 
 /// A marked session's block as an exam view, against the class it was.
-fn marked_view(term: &str, block: Occurrence, original: Option<Occurrence>) -> ExamView {
+fn marked_view(
+    term: &str,
+    block: Occurrence,
+    original: Option<Occurrence>,
+    rooms: &Rooms,
+) -> ExamView {
     let class = original.as_ref().unwrap_or(&block);
     let source = ExamSchedule {
         date: class.date.clone(),
@@ -46,7 +52,7 @@ fn marked_view(term: &str, block: Occurrence, original: Option<Occurrence>) -> E
     let edited = block.date != source.date
         || Some(&block.start_time) != source.start_time.as_ref()
         || Some(&block.end_time) != source.end_time.as_ref()
-        || block.room != source.room;
+        || !rooms.table().same(&block.room, &source.room);
     let mark = if block.quiz == Some(true) {
         "quiz"
     } else {

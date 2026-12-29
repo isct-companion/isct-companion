@@ -186,6 +186,10 @@ puts the quiz on the 10:45 class, and the list is empty again.
 - A block names the review of its lesson (`Occurrence::review`). It can be
   flagged `sourceChanged` without one: a weekly room (`ClassRoom::conflict`)
   and an exam timetable correction are settled in forms of their own.
+- Rooms are compared by the room table (`RoomTable::same`, `conflict`), never
+  as text: a room the school spells anew did not change
+  (`rooms_spelled_differently_are_one_room`), and one the person types as
+  another spelling of the school's follows the school.
 - An exam's date, time and room are one field, compared by what it shows: an
   exam the person entered with a room alone agrees with the same exam
   published with its time spelled out, and nothing waits.

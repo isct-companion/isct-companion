@@ -315,7 +315,8 @@ impl CourseSessions<'_> {
         let none = UserEdits::empty(course);
         let stored = layer.or_else(|| self.layers.get(course)).unwrap_or(&none);
         let user = stored.within(|target| dates.contains(&target.slot.date));
-        let base = Base::fold(course, &self.periods, Availability::Complete, day.feeds)?;
+        let base =
+            Base::fold(course, &self.periods, self.rooms, Availability::Complete, day.feeds)?;
         let mut drawn = BTreeMap::<Target, (bool, Occurrence)>::new();
         for (slot, block) in day.drawn {
             let at = Target {

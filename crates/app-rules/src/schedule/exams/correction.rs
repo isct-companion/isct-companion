@@ -128,7 +128,7 @@ pub(super) fn apply_override(
         || view.date != view.source.date
         || view.start_time != view.source.start_time
         || view.end_time != view.source.end_time
-        || view.room != view.source.room;
+        || !rooms.table().same(&view.room, &view.source.room);
     // A corrected field conflicts when the published value moved away from
     // the one the user corrected and does not already agree with the user.
     // Another spelling of a room is the same room (`crate::rooms`).
@@ -146,11 +146,8 @@ pub(super) fn apply_override(
                     &clock(&view.start_time, &view.end_time),
                     &clock(&source.start_time, &source.end_time),
                 ) == Conflict;
-            let room = new_room.is_some() && {
-                let [base, mine, theirs] =
-                    [&base.room, &view.room, &source.room].map(|raw| rooms.table().identity(raw));
-                three_way(&base, &mine, &theirs) == Conflict
-            };
+            let room =
+                new_room.is_some() && rooms.table().conflict(&base.room, &view.room, &source.room);
             if date || time || room {
                 view.conflict = Some(ExamConflict { base, removed: false });
             }

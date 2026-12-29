@@ -458,6 +458,11 @@ impl Delta {
 }
 
 impl Form {
+    /// The lesson's room as the form showed it.
+    pub(crate) fn seen_room(&self) -> &str {
+        self.seen.room.as_deref().unwrap_or_default()
+    }
+
     /// The form as if it was opened when the lesson's published room was
     /// `room`: a room the school changed since is the person's to decide.
     pub(crate) fn seeing_room(mut self, room: &str) -> Self {
