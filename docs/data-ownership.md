@@ -33,38 +33,46 @@ refused untouched. User format 4 added `session_records`: class-session changes
 of the older format (`scheduleOverrides` rows of a class, and a course's
 `extraClasses`) are converted into it as ordinary edits after the store opens
 and after a copy is merged or restored. Corrections of the exam timetable stay
-in `scheduleOverrides`. Ownership is by table: backup and cloud sync
-read the user tables only. Because a damaged file would take the user tables
+in `scheduleOverrides`. User format 5 added `user_document` (below). Ownership
+is by table: a backup holds the user tables only, and cloud sync the user
+document. Because a damaged file would take the user tables
 with the caches, daily maintenance keeps the copy above, in the format Settings
 imports.
 
-## Merging personal records
+## The user document
 
-Cloud copies, imports and restores merge record by record, and field by field
-within a record (`approach/cloud-record-merge`). `data/edit_history.rs` keeps in
-each record's `history` when every field was last written, and a merge takes the
-later write of each:
+The person's records and synced settings live in one Automerge document
+(`approach/cloud-record-merge`; the table `user_document`, one row). The SQLite
+user tables and the synced settings rows are generated from it
+(`app-local`'s `store/user_document.rs`): a write goes into the document first,
+and nothing else writes them. Cloud copies, imports, restores and other
+devices' edits all reach the store as a document that is merged into this one.
 
-- Changes of different fields all stay. Fields that only mean something together
-  (a start and an end time) count as one; `lessonLog`, `extraClasses` and `terms`
-  merge item by item. Nobody is asked: of two changes of one field, the later is
-  kept. The other is gone, and one made offline never reached the cloud's
-  earlier versions either.
-- A cleared field and a removed item keep their time, so an older copy does not
-  bring them back. A deleted record stays deleted unless it was edited later.
-- The time is a hybrid logical clock: this device's clock, but past every time
-  the record already carries. An edit that knew of another is always the later.
+- Each field is one key, `<table>/<record id>/<field>` (`merge/document.rs`,
+  `merge/units.rs`). Changes of different fields all stay. Fields that only mean
+  something together (a start and an end time) are one key; `lessonLog`,
+  `extraClasses` and `terms` have one key per item.
+- What an edit is about names its record, so two devices that first edit the
+  same exam, course or assignment write the same record. Records one device
+  makes, such as an event, keep the id it gave them. Courses go by their
+  external keys; each device's own ids stay on it.
+- Of two edits of one field, one that had seen the other wins, whatever the
+  clocks say; of two that had not, the one recorded later. `document::read` is
+  the only place that decides this. Automerge keeps the value that lost, and
+  `document::unseen_edits` lists such fields.
+- A cleared field is `null` and a deleted record has a `deletedAt` field, both
+  compared by time like any edit. A deleted record stays deleted unless it was
+  edited later.
 - The defaults every device starts with are older than any edit.
-- A record an earlier version wrote carries no history, or one whose `rev` is
-  behind the record's. All of it counts as written at its edit time. The document
-  format is unchanged, so earlier versions keep syncing and compare whole records.
 
-Taking a maximum gives the same record in any order of merges, over any clouds;
-the tests check every grouping of random copies.
+Copies made before the document (`merge/old_copy.rs`: the user tables of older
+stores, `IsctCompanion.json`, backup files) are converted into a document of
+their own, each field at the time it was last edited, and then merged. They are
+never written into a document that has synced. Converting one copy anywhere,
+any number of times, gives the same changes.
 
-Every writer of a synced table records its edit (`edit_history::record`); a
-setting keeps its history in the settings row `history:<key>`, which never
-leaves the device by itself. Views read rows without it.
+A backup file stays readable JSON of the user tables, with each record's edit
+times in `history`.
 
 ## Reset
 
@@ -125,8 +133,12 @@ cannot read tokens, workspace export bytes, school credentials or encryption
 keys. The one exception is a secret the person asks to see in Settings: Core
 hands it over once the system confirmed the device's owner (`saved_secrets`).
 
-- `IsctCompanion.json` is the readable versioned workspace export in the
-  provider's private app folder.
+- `IsctCompanion.automerge` is the user document, in the provider's private app
+  folder. Its own history gives the restore list.
+- `IsctCompanion.json` is the copy versions before the document wrote. It is
+  read once, when the provider holds no document yet, and never deleted. Its
+  format number is then raised and the rest of it left as it was, so older
+  versions stop and ask for an update.
 - `IsctCompanion.credentials.json` is optional and contains only an authenticated
   encrypted school-credential bundle.
 - A new credential encryption password is 12–128 characters (Core's

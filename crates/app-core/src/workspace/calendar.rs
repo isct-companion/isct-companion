@@ -25,10 +25,10 @@ where
         }
         None => Uuid::now_v7().to_string(),
     };
-    object.insert("id".into(), Value::String(id.clone()));
+    object.insert("id".into(), Value::String(id));
     enrich(object)?;
-    write.put(table, row, None)?;
-    Ok(id)
+    let stored = write.put(table, row, None)?;
+    Ok(string(&stored, "id")?.to_owned())
 }
 
 pub(super) fn save_calendar_exception(
@@ -69,7 +69,15 @@ pub(super) fn save_calendar_exception(
     if kind != "replacement" {
         object.remove("replacementDay");
     }
-    save_simple_record(write, current, "exceptions", "calendar_exceptions", draft, editing, |_| {
+    let new = editing.is_none();
+    save_simple_record(write, current, "exceptions", "calendar_exceptions", draft, editing, |row| {
+        // Two devices that mark the same date make one exception. One moved
+        // to another date keeps the id of its first.
+        let id = format!("calendar-exception:{date}");
+        let taken = |held: &Value| is_live(held) && held["id"] == id.as_str();
+        if new && !write.rows("calendar_exceptions")?.iter().any(taken) {
+            row.insert("id".into(), id.into());
+        }
         Ok(())
     })
     .map(|_| ())
@@ -181,9 +189,7 @@ pub(super) fn set_assignment_mark(
         .get("sourceKey")
         .and_then(Value::as_str)
         .unwrap_or(assignment_id);
-    let mark_id = write.overlay_id("assignment_marks", assignment)?;
     write.put("assignment_marks", json!({
-        "id":mark_id,
         "sourceKey":source_key,
         "assignmentId":assignment_id,
         "hidden":hidden.unwrap_or_else(|| assignment.get("hidden").and_then(Value::as_bool).unwrap_or(false)),

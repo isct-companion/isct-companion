@@ -1,5 +1,4 @@
 //! Own the durable cloud sync queue and provider transfers, leaving local transactions to the store.
-mod apply;
 mod capture;
 pub mod credentials;
 mod delivery;
@@ -16,7 +15,7 @@ mod state;
 
 pub use duty::{Cloud, CloudSlot};
 pub use error::CloudSyncError;
-pub use ports::{CloudFuture, CloudServices, CloudSignIn, CloudTransport, UploadKind};
+pub use ports::{CloudCopy, CloudFuture, CloudServices, CloudSignIn, CloudTransport};
 pub use state::{
     CloudHistoryEntry, CloudProvider, CloudVersion, Delivery, DeliveryStatus, Direction,
     FormatMismatch, ProviderState, RestorePreview, SyncState, Task,
@@ -24,11 +23,11 @@ pub use state::{
 
 use app_infra::tasks::RuntimeTasks;
 use app_local::backup::BackupService;
-use app_rules::error::CoreFailure;
+use app_rules::{error::CoreFailure, merge::document::version};
+use automerge::AutoCommit;
 use duty::RemoteCheck;
 use error::backup_storage;
 use journal::{Journal, JournalStore};
-use serde_json::Value;
 use std::{
     path::PathBuf,
     sync::{Arc, Mutex},
@@ -164,14 +163,15 @@ impl CloudSync {
         self.0
             .tasks
             .run(async move {
-                let document = snapshot(&services.backup).await?;
+                let local = version(&mut snapshot(&services.backup).await?);
                 service.0.journal.change(|journal| {
                     for job in &mut journal.jobs {
                         for delivery in &mut job.task.deliveries {
                             delivery.retry_at = 0;
                         }
                     }
-                    journal.request(document, direction, UploadKind::Sync)
+                    journal.request(&local, direction);
+                    Ok(())
                 })?;
                 service.publish(&services)?;
                 service.resume_inner(&services).await
@@ -179,8 +179,8 @@ impl CloudSync {
             .await?
     }
 
-    /// Finishes a restore already begun, then turns every cloud and the
-    /// automatic sync off and forgets what was synced during a reset.
+    /// Turns every cloud and the automatic sync off and forgets what was
+    /// synced during a reset.
     pub async fn prepare_reset(&self, services: CloudServices) -> Result<(), CloudSyncError> {
         let service = self.clone();
         self.0
@@ -302,10 +302,11 @@ impl CloudSync {
             Ok(())
         })?;
         if enabled && self.state()?.automatic {
-            let document = snapshot(&services.backup).await?;
-            self.0
-                .journal
-                .change(|journal| journal.enqueue(document, Direction::Upload))?;
+            let local = version(&mut snapshot(&services.backup).await?);
+            self.0.journal.change(|journal| {
+                journal.enqueue(&local, Direction::Upload);
+                Ok(())
+            })?;
         }
         self.publish(services)?;
         self.state()
@@ -313,7 +314,6 @@ impl CloudSync {
 
     async fn prepare_reset_inner(&self, services: &CloudServices) -> Result<(), CloudSyncError> {
         let _run = self.0.run.lock().await;
-        self.finish_apply(services).await?;
         self.0.journal.change(|journal| {
             journal.state.automatic = false;
             journal.state.syncing = false;
@@ -332,9 +332,9 @@ impl CloudSync {
     }
 }
 
-async fn snapshot(backup: &BackupService) -> Result<Value, CloudSyncError> {
+async fn snapshot(backup: &BackupService) -> Result<AutoCommit, CloudSyncError> {
     let backup = backup.clone();
-    blocking(move || backup.snapshot().map_err(backup_storage)).await
+    blocking(move || backup.document().map_err(backup_storage)).await
 }
 
 async fn blocking<T: Send + 'static>(

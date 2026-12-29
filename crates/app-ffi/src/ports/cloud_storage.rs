@@ -7,42 +7,46 @@ use crate::{
     SdkError,
 };
 use app_core::{
-    cloud::{google_drive::GoogleDrive, CloudSyncError, DocumentCloud, Providers, TaggedWorkspace},
+    cloud::{google_drive::GoogleDrive, CloudSyncError, DocumentCloud, Providers},
     ports::{DocumentError, DocumentFuture, ObjectStore, StoredObject},
 };
 use std::sync::Arc;
 
-/// Moves the cloud workspace object's bytes. Core parses the envelope,
-/// merges, keeps history and decides which revision a write may replace.
+/// Moves the bytes of named cloud objects. Core knows what they hold, merges
+/// them and decides which revision a write may replace.
 #[uniffi::export(rust, foreign)]
 #[async_trait::async_trait]
 pub trait NativeCloud: Send + Sync {
     fn disconnect(&self, provider: CloudProvider) -> Result<(), SdkError>;
-    async fn read(&self, provider: CloudProvider) -> Result<Option<CloudObject>, SdkError>;
+    async fn read(
+        &self,
+        provider: CloudProvider,
+        name: String,
+    ) -> Result<Option<CloudObject>, SdkError>;
     /// `expected` is the tag of the object last read, or none when nothing
     /// existed. Fail with the code `conflict` when the stored object differs.
     async fn write(
         &self,
         provider: CloudProvider,
+        name: String,
         bytes: Vec<u8>,
         expected: Option<String>,
     ) -> Result<(), SdkError>;
 }
 
-/// One stored workspace object and the provider's opaque change tag for it.
+/// One stored object and the provider's opaque change tag for it.
 #[derive(Clone, Debug, uniffi::Record)]
 pub struct CloudObject {
     pub bytes: Vec<u8>,
     pub tag: String,
 }
 
-/// The CloudKit record a `NativeCloud` on Apple devices reads and writes,
-/// shared with the Mac app.
+/// Where a `NativeCloud` on Apple devices keeps each object, as a record of
+/// its name; shared with the Mac app.
 #[derive(Clone, Debug, uniffi::Record)]
 pub struct CloudKitRecord {
     pub container: String,
     pub record_type: String,
-    pub record_name: String,
     pub asset_key: String,
 }
 
@@ -52,7 +56,6 @@ pub fn cloudkit_record() -> CloudKitRecord {
     CloudKitRecord {
         container: d::CLOUDKIT_CONTAINER.into(),
         record_type: d::CLOUDKIT_RECORD_TYPE.into(),
-        record_name: d::CLOUD_FILE_NAME.into(),
         asset_key: d::CLOUDKIT_ASSET_KEY.into(),
     }
 }
@@ -66,8 +69,7 @@ pub(crate) fn cloud_stores(
 ) -> Result<DocumentCloud<Providers>, SdkError> {
     let mut stores = Providers::default();
     if let Some(native) = native {
-        stores = stores
-            .with(app_core::cloud::CloudProvider::Icloud, TaggedWorkspace::new(Cloud(native)));
+        stores = stores.with(app_core::cloud::CloudProvider::Icloud, Cloud(native));
     }
     if let Some(drive) = drive {
         stores = stores.with(app_core::cloud::CloudProvider::GoogleDrive, GoogleDrive::new(drive)?);
@@ -85,32 +87,18 @@ impl app_core::ports::CloudTransport for NoCloud {
     ) -> Result<(), app_core::cloud::CloudSyncError> {
         Ok(())
     }
-    fn read_workspace<'a>(
-        &'a self,
+    fn read(
+        &self,
         _: app_core::cloud::CloudProvider,
-    ) -> app_core::ports::CloudFuture<'a, Option<serde_json::Value>> {
+    ) -> app_core::ports::CloudFuture<'_, Option<app_core::ports::CloudCopy>> {
         Box::pin(async { Err(CloudSyncError::UnsupportedProvider) })
     }
-    fn merge_and_push<'a>(
+    fn push<'a>(
         &'a self,
         _: app_core::cloud::CloudProvider,
-        _: &'a serde_json::Value,
+        _: automerge::AutoCommit,
         _: &'a str,
-        _: app_core::ports::UploadKind,
-    ) -> app_core::ports::CloudFuture<'a, serde_json::Value> {
-        Box::pin(async { Err(CloudSyncError::UnsupportedProvider) })
-    }
-    fn versions<'a>(
-        &'a self,
-        _: app_core::cloud::CloudProvider,
-    ) -> app_core::ports::CloudFuture<'a, Vec<app_core::ports::CloudVersion>> {
-        Box::pin(async { Err(CloudSyncError::UnsupportedProvider) })
-    }
-    fn restore_documents<'a>(
-        &'a self,
-        _: app_core::cloud::CloudProvider,
-        _: u64,
-    ) -> app_core::ports::CloudFuture<'a, (serde_json::Value, serde_json::Value)> {
+    ) -> app_core::ports::CloudFuture<'a, automerge::AutoCommit> {
         Box::pin(async { Err(CloudSyncError::UnsupportedProvider) })
     }
 }
@@ -121,28 +109,37 @@ impl ObjectStore for Cloud {
     fn read<'a>(
         &'a self,
         p: app_core::cloud::CloudProvider,
-    ) -> DocumentFuture<'a, Option<StoredObject>> {
+        name: &'a str,
+    ) -> DocumentFuture<'a, Vec<StoredObject>> {
         Box::pin(async move {
             Ok(self
                 .0
-                .read(project(p).map_err(cloud_error)?)
+                .read(project(p).map_err(cloud_error)?, name.to_owned())
                 .await
                 .map_err(cloud_error)?
                 .map(|object| StoredObject {
                     bytes: object.bytes,
                     tag: object.tag,
-                }))
+                })
+                .into_iter()
+                .collect())
         })
     }
     fn write<'a>(
         &'a self,
         p: app_core::cloud::CloudProvider,
+        name: &'a str,
         bytes: Vec<u8>,
-        expected: Option<String>,
+        replaces: Vec<String>,
     ) -> DocumentFuture<'a, ()> {
         Box::pin(async move {
             self.0
-                .write(project(p).map_err(cloud_error)?, bytes, expected)
+                .write(
+                    project(p).map_err(cloud_error)?,
+                    name.to_owned(),
+                    bytes,
+                    replaces.into_iter().next(),
+                )
                 .await
                 .map_err(cloud_error)
         })

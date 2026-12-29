@@ -11,7 +11,6 @@ export type CloudSyncVersion = {
   provider: CloudSyncProvider;
   savedAt: string;
   device: string;
-  version?: string;
 };
 /** One restore-list row: a version merged across clouds (Core's history). */
 export type CloudSyncHistoryEntry = {
@@ -46,7 +45,7 @@ export type CloudSyncState = {
     syncedVersion?: string;
     failure?: CoreFailure;
   }[];
-  /** Earlier cloud copies as each cloud lists them. */
+  /** The recovery points of each cloud's copy. */
   versions: CloudSyncVersion[];
   /** The restore list, newest first, merged and thinned by Core. */
   history?: CloudSyncHistoryEntry[];

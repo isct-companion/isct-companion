@@ -1,78 +1,84 @@
+use super::workspace_write::revision;
 use super::*;
+use app_rules::merge::document::{self, DELETED, SETTINGS};
 use app_rules::workspace::backup::{backup_document, is_backup_setting, USER_BACKUP_TABLES};
-use app_rules::workspace::checks::{current_shape, validate_user_record};
-use app_rules::workspace::records::string_field;
+use app_rules::workspace::checks::current_shape;
+use app_rules::workspace::fields::HISTORY;
+use app_rules::workspace::records::not_deleted;
 use app_rules::workspace::settings::SYNCED_PREFERENCES;
-use app_rules::workspace::versions::content_hash;
+use automerge::AutoCommit;
 
 impl DataStore {
-    /// Read every backup table from one SQLite snapshot.
+    /// The person's records and synced settings as a readable backup file
+    /// holds them, from one SQLite snapshot, each with when its fields were
+    /// written.
     pub fn export_document(&self) -> Result<Value, DataError> {
         let mut database = self.open()?;
-        let connection = database.transaction()?;
+        let transaction = database.transaction()?;
+        let mut doc = user_document::load(&transaction)?;
         let mut tables = Map::new();
         for table in USER_BACKUP_TABLES {
-            tables.insert((*table).into(), Value::Array(synced_rows(&connection, table)?));
+            tables.insert((*table).into(), synced_rows(&transaction, &mut doc, table)?.into());
         }
-        let settings = read_settings_export(&connection)?
-            .into_iter()
-            .filter(|row| {
-                row.get("key")
-                    .and_then(Value::as_str)
-                    .is_some_and(is_backup_setting)
-            })
-            .collect();
-        tables.insert("settings".into(), Value::Array(settings));
+        let records = document::records(&mut doc, Some(SETTINGS))?
+            .remove(SETTINGS)
+            .unwrap_or_default();
+        let mut settings = read_settings_export(&transaction)?;
+        settings.retain(|row| row["key"].as_str().is_some_and(is_backup_setting));
+        for row in &mut settings {
+            if let Some(record) = row["key"].as_str().and_then(|key| records.get(key)) {
+                row[HISTORY] = record.history(revision(row));
+            }
+        }
+        tables.insert(SETTINGS.into(), settings.into());
         Ok(backup_document(Value::String(now()), Value::Object(tables)))
     }
 
-    /// Merge under an IMMEDIATE transaction, including edits committed during
-    /// the network round trip. Never replace the device's settings or identity.
-    pub fn merge_cloud_data(
+    /// The person's document, with everything committed so far.
+    pub fn user_document(&self) -> Result<AutoCommit, DataError> {
+        user_document::load(&*self.open()?)
+    }
+
+    /// Merges another copy's document under an IMMEDIATE transaction,
+    /// including edits committed during the network round trip. This device's
+    /// own settings and identity are in no document.
+    pub fn merge_document(
         &self,
-        remote: &Value,
+        mut other: AutoCommit,
         source: WorkspaceChangeSource,
     ) -> Result<(), DataError> {
         self.write(Some(source), |transaction| {
-            merge_cloud_records(transaction, remote)?;
-            // Copies that name a course by external key, or an edited
-            // course under an id its course has left, join the formal course.
-            course_keys::settle(transaction)?;
-            Ok::<_, DataError>(())
+            let mut doc = user_document::load(transaction)?;
+            user_document::merge(transaction, &mut doc, &mut other)?;
+            course_keys::settle(transaction)
         })?;
-        // An older copy brings session changes of the old format.
+        // A copy of an older format brings session changes of that format.
         self.convert_legacy_sessions(source)
     }
 
-    /// Restores `old` as this device's newest edits, the way document apps
-    /// restore a version: each record it holds is written back above every
-    /// revision seen here, and each record it lacks is deleted. Other devices
-    /// then merge it record by record, so edits they made meanwhile to other
-    /// records survive.
-    pub(crate) fn restore_records(
+    /// Restores `state` as this device's newest edits, the way document apps
+    /// restore a version: each record it holds is written back, and each
+    /// record it lacks is deleted. Other devices then merge it field by
+    /// field, so edits they made meanwhile to other fields survive. `head`,
+    /// another copy known to hold newer edits, is merged first.
+    pub fn restore(
         &self,
-        old: &Value,
+        mut state: AutoCommit,
+        mut head: Option<AutoCommit>,
         source: WorkspaceChangeSource,
     ) -> Result<(), DataError> {
-        self.restore_records_with_head(old, None, source)
-    }
-
-    pub(crate) fn restore_records_with_head(
-        &self,
-        old: &Value,
-        head: Option<&Value>,
-        source: WorkspaceChangeSource,
-    ) -> Result<(), DataError> {
-        self.write(Some(source), |transaction| restore_rows(transaction, old, head))?;
+        self.write(Some(source), |transaction| {
+            restore_state(transaction, &mut state, head.as_mut())
+        })?;
         self.convert_legacy_sessions(source)
     }
 
-    /// What `restore_records_with_head` would change here: the restore itself
-    /// runs, is compared with what was there, and is rolled back.
-    pub(crate) fn preview_restore(
+    /// What `restore` would change here: the restore itself runs, is compared
+    /// with what was there, and is rolled back.
+    pub fn preview_restore(
         &self,
-        old: &Value,
-        head: Option<&Value>,
+        mut state: AutoCommit,
+        mut head: Option<AutoCommit>,
     ) -> Result<RestoreChanges, DataError> {
         enum DryRun {
             Done(RestoreChanges),
@@ -88,7 +94,8 @@ impl DataStore {
         let mut writer = self.connections.writer();
         let ran = commit_on(&mut writer, |transaction| {
             let before = restore_preview::shown(transaction, &workspace, &school.rooms)?;
-            restore_rows(transaction, old, head)?;
+            restore_state(transaction, &mut state, head.as_mut())?;
+            user_document::refresh(transaction)?;
             let after = restore_preview::shown(transaction, &workspace, &school.rooms)?;
             // An error is what rolls a write back.
             Err::<(), _>(DryRun::Done(restore_preview::changes(&before, &after)))
@@ -101,181 +108,118 @@ impl DataStore {
     }
 }
 
-fn restore_rows(
+fn restore_state(
     transaction: &Transaction<'_>,
-    old: &Value,
-    head: Option<&Value>,
+    state: &mut AutoCommit,
+    head: Option<&mut AutoCommit>,
 ) -> Result<(), DataError> {
+    user_document::refresh(transaction)?;
+    let mut doc = user_document::load(transaction)?;
     if let Some(head) = head {
-        merge_cloud_records(transaction, head)?;
+        user_document::merge(transaction, &mut doc, head)?;
     }
-    let timestamp = now();
     let device = read_setting(transaction, "deviceId")?
         .and_then(|id| id.as_str().map(str::to_owned))
         .ok_or_else(|| DataError::storage("device id missing"))?;
+    let mut edits = Vec::new();
     for table in USER_BACKUP_TABLES {
-        let mut restored = Vec::new();
-        for incoming in app_rules::merge::cloud::document_rows(old, table) {
-            validate_user_record(table, incoming)?;
-            let mut row = incoming.clone();
-            course_keys::from_synced(transaction, table, &mut row)?;
-            restored.push(row);
-        }
-        // Resolving an incoming offering can upgrade local aliases.
-        let local = read_rows(transaction, table)?;
-        for incoming in &restored {
-            let current = local.iter().find(|row| row["id"] == incoming["id"]);
-            let mut stored = incoming.clone();
-            let rev = revision(incoming).max(current.map_or(0, revision)) + 1;
-            if local_edit::restore(table, current, &mut stored, rev, &timestamp, &device)? {
-                upsert_row(transaction, table, &stored, true)?;
-            }
-        }
-        for current in &local {
-            if current.get("deletedAt").is_some_and(Value::is_string)
-                || restored.iter().any(|row| row["id"] == current["id"])
-            {
+        // The copy's courses are resolved first: they can move this store's.
+        let restored = user_document::rows_of(transaction, state, table)?;
+        let held = user_document::rows_of(transaction, &mut doc, table)?;
+        for (id, copy) in &restored {
+            let current = held.get(id);
+            if !copy.readable || !not_deleted(&copy.row) {
                 continue;
             }
-            let mut stored = current.clone();
-            stored["deletedAt"] = Value::String(timestamp.clone());
-            let rev = revision(current) + 1;
-            local_edit::edit(table, Some(current), &mut stored, rev, &timestamp, &device)?;
-            upsert_row(transaction, table, &stored, true)?;
+            let previous = current.map(|held| &held.row);
+            let named = copy.record.0.keys().cloned().collect();
+            let next = local_edit::over(table, previous, copy.row.clone(), &named);
+            // What the copy says was cleared and this device never saw is
+            // cleared here too: an older copy could still bring it.
+            let known = |unit: &str| current.is_some_and(|held| held.record.0.contains_key(unit));
+            let fields = copy.record.0.iter();
+            let cleared = fields
+                .filter(|(unit, edit)| edit.value.is_null() && *unit != DELETED && !known(unit))
+                .map(|(unit, _)| unit.clone())
+                .collect();
+            edits.extend(user_document::edits(
+                transaction,
+                table,
+                current,
+                previous,
+                &next,
+                &cleared,
+            )?);
         }
-        if matches!(*table, "schedule_overrides" | "course_overrides" | "assignment_marks")
-            && !restored.is_empty()
-        {
-            restore_winners(transaction, table, restored, &timestamp, &device)?;
-        }
-    }
-    let local = read_settings_export(transaction)?;
-    let kept = backup_settings(old);
-    // A synced preference the old copy lacks was at its default then
-    // (it gets a record only once changed), so it goes back to it.
-    let defaults = empty_workspace();
-    for (key, pointer) in SYNCED_PREFERENCES {
-        let Some(current) = local.iter().find(|row| row["key"] == *key) else {
-            continue;
-        };
-        let default = defaults["settings"]
-            .pointer(pointer)
-            .cloned()
-            .unwrap_or(Value::Null);
-        if kept.iter().any(|row| row["key"] == *key) || current["value"] == default {
-            continue;
-        }
-        let mut row = json!({"key": key, "value": default, "source": "user"});
-        let rev = revision(current) + 1;
-        local_edit::edit(key, Some(current), &mut row, rev, &timestamp, &device)?;
-        import_setting(transaction, &row)?;
-    }
-    // Any other setting the old copy lacks keeps its current value.
-    for mut incoming in kept {
-        let key = string_field(&incoming, "key")?.to_owned();
-        let current = local.iter().find(|row| row["key"] == key.as_str());
-        let rev = revision(&incoming).max(current.map_or(0, revision)) + 1;
-        if local_edit::restore(&key, current, &mut incoming, rev, &timestamp, &device)? {
-            import_setting(transaction, &incoming)?;
+        for (id, current) in &held {
+            let gone = |copy: &user_document::Held| copy.readable && !not_deleted(&copy.row);
+            if current.readable && not_deleted(&current.row) && restored.get(id).is_none_or(gone) {
+                let held = Some(current);
+                edits.push(user_document::deletion(transaction, table, id, held, &current.row)?);
+            }
         }
     }
+    edits.extend(restored_settings(transaction, state)?);
+    user_document::restore(transaction, &mut doc, edits, &device)?;
     course_keys::settle(transaction)?;
     Ok(())
 }
 
-/// Restore the visible record too when tombstoning an omitted alias makes
-/// it outrank the physical row selected in the backup.
-fn restore_winners(
+fn restored_settings(
     transaction: &Transaction<'_>,
-    table: &str,
-    restored: Vec<Value>,
-    timestamp: &str,
-    device: &str,
-) -> Result<(), DataError> {
-    let current =
-        app_rules::merge::overlays::winners_by_target(table, read_rows(transaction, table)?)?;
-    for (key, mut desired) in app_rules::merge::overlays::winners_by_target(table, restored)? {
-        let actual = current
-            .get(&key)
-            .ok_or_else(|| DataError::storage("restored target is missing"))?;
-        if actual["id"] != desired["id"] {
-            let restored_rev: u64 = transaction.query_row(
-                &format!("SELECT rev FROM {table} WHERE id=?1"),
-                [string_field(&desired, "id")?],
-                |row| row.get(0),
-            )?;
-            let rev = revision(actual).max(restored_rev) + 1;
-            let at = if table == "schedule_overrides" {
-                timestamp.to_owned()
-            } else {
-                app_rules::merge::overlays::edited_after(actual, app_infra::clock::now())?
-            };
-            let held = read_rows(transaction, table)?
-                .into_iter()
-                .find(|row| row["id"] == desired["id"]);
-            local_edit::restore(table, held.as_ref(), &mut desired, rev, &at, device)?;
-            upsert_row(transaction, table, &desired, true)?;
-        }
-    }
-    Ok(())
-}
-
-fn merge_cloud_records(transaction: &Transaction<'_>, remote: &Value) -> Result<(), DataError> {
-    for table in USER_BACKUP_TABLES {
-        // Compared as synced copies, which name courses by external key.
-        let local = synced_rows(transaction, table)?;
-        for incoming in app_rules::merge::cloud::document_rows(remote, table) {
-            validate_user_record(table, incoming)?;
-            let old = local.iter().find(|row| row["id"] == incoming["id"]);
-            let mut stored = old.map_or_else(
-                || incoming.clone(),
-                |old| app_rules::merge::edit_history::merge(table, old, incoming),
-            );
-            if old != Some(&stored) {
-                course_keys::from_synced(transaction, table, &mut stored)?;
-                upsert_row(transaction, table, &stored, true)?;
-            }
-        }
-    }
+    state: &mut AutoCommit,
+) -> Result<Vec<(String, Value)>, DataError> {
+    let kept = document::records(state, Some(SETTINGS))?
+        .remove(SETTINGS)
+        .unwrap_or_default();
     let local = read_settings_export(transaction)?;
-    for incoming in backup_settings(remote) {
-        let key = string_field(&incoming, "key")?;
-        let old = local.iter().find(|row| row["key"] == key);
-        let merged = old.map_or_else(
-            || incoming.clone(),
-            |old| app_rules::merge::edit_history::merge(key, old, &incoming),
-        );
-        if old != Some(&merged) {
-            import_setting(transaction, &merged)?;
-        }
+    let mut edits = Vec::new();
+    // A synced preference the copy lacks was at its default then (it gets a
+    // record only once changed), so it goes back to it. Any other setting the
+    // copy lacks keeps its current value.
+    let defaults = empty_workspace();
+    for (key, pointer) in SYNCED_PREFERENCES {
+        let current = local.iter().find(|row| row["key"] == *key);
+        let Some(current) = current.filter(|_| !kept.contains_key(*key)) else {
+            continue;
+        };
+        let default = defaults["settings"].pointer(pointer).cloned();
+        let default = default.unwrap_or(Value::Null);
+        edits.extend(user_document::setting_edits(key, Some(current), &default, &BTreeSet::new()));
     }
-    Ok(())
-}
-
-fn backup_settings(document: &Value) -> Vec<Value> {
-    let mut settings = app_rules::merge::cloud::backup_settings(
-        app_rules::merge::cloud::document_rows(document, "settings"),
-    );
-    for row in &mut settings {
-        if let Ok(hash) = content_hash(&row["value"]) {
-            row["hash"] = Value::String(hash);
+    for (key, record) in &kept {
+        if !is_backup_setting(key) {
+            continue;
         }
+        let value = record.row(key).remove("value").unwrap_or(Value::Null);
+        validate_setting(key, &value)?;
+        let current = local.iter().find(|row| row["key"] == key.as_str());
+        let named = record.0.keys().cloned().collect();
+        edits.extend(user_document::setting_edits(key, current, &value, &named));
     }
-    settings
-}
-
-fn revision(row: &Value) -> u64 {
-    row["rev"].as_u64().unwrap_or(0)
+    Ok(edits)
 }
 
 /// `table`'s rows as synced copies carry them (`course_keys::to_synced`).
-fn synced_rows(connection: &Connection, table: &str) -> Result<Vec<Value>, DataError> {
-    let mut rows: Vec<Value> = read_rows(connection, table)?
-        .into_iter()
-        .map(|row| current_shape(table, row))
-        .collect();
-    for row in &mut rows {
-        course_keys::to_synced(connection, table, row)?;
+fn synced_rows(
+    transaction: &Transaction<'_>,
+    doc: &mut AutoCommit,
+    table: &str,
+) -> Result<Vec<Value>, DataError> {
+    let records = document::records(doc, Some(table))?
+        .remove(table)
+        .unwrap_or_default();
+    let mut rows = Vec::new();
+    for row in read_rows(transaction, table)? {
+        let id = &string_field(&row, "id")?.to_owned();
+        let name = user_document::record_name(transaction, table, id, None, &row)?;
+        let mut row = current_shape(table, row);
+        course_keys::to_synced(transaction, table, &mut row)?;
+        // A course is known by its own id until it has a key.
+        if let Some(record) = records.get(&name).or_else(|| records.get(id)) {
+            row[HISTORY] = record.history(revision(&row));
+        }
+        rows.push(row);
     }
     Ok(rows)
 }

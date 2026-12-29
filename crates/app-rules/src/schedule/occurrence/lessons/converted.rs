@@ -14,8 +14,8 @@ use super::legacy::{names_course, Converted, Origin};
 use crate::error::RuleError;
 use crate::schedule::session_diff::{record_from_row, record_row, Delta, Record, Stamp};
 use crate::workspace::contracts::ScheduleChange;
-use crate::workspace::fields::Written;
-use crate::workspace::records::{array, not_deleted};
+use crate::workspace::fields::{Written, LEGACY_ID};
+use crate::workspace::records::{array, not_deleted, text};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -79,7 +79,7 @@ impl<'a> Stored<'a> {
                 .map(|(row, history)| (row, Some(history))),
         };
         let old = found.map(|(row, _)| row);
-        let id = old.and_then(|row| row["id"].as_str());
+        let id = old.and_then(old_id);
         let source = match &one.origin {
             Origin::Change { key } => changed(id.unwrap_or(key)),
             Origin::Added { date } => added(id.unwrap_or(course), date),
@@ -128,7 +128,7 @@ impl<'a> Stored<'a> {
         {
             return Ok(None);
         }
-        record_id(&added(row["id"].as_str().unwrap_or(course), date)).map(Some)
+        record_id(&added(old_id(row).unwrap_or(course), date)).map(Some)
     }
 
     /// A removed record for each old input the person took back before
@@ -141,7 +141,7 @@ impl<'a> Stored<'a> {
         let mut removed = Vec::new();
         let mut dates = BTreeMap::new();
         for (row, history) in &self.stored.course_overrides {
-            let (Some(id), Some(course)) = (row["id"].as_str(), row["courseId"].as_str()) else {
+            let (Some(id), Some(course)) = (old_id(row), row["courseId"].as_str()) else {
                 continue;
             };
             let listed = array(row, "extraClasses");
@@ -160,7 +160,7 @@ impl<'a> Stored<'a> {
         // A date takes its dependent change with it, even if the conversion
         // already retired the old row. The row still gives us the exact id.
         for (row, history) in &self.stored.schedule_overrides {
-            let (Some(id), Some(key)) = (row["id"].as_str(), row["targetKey"].as_str()) else {
+            let (Some(id), Some(key)) = (old_id(row), row["targetKey"].as_str()) else {
                 continue;
             };
             let date = dates.get(key).copied();
@@ -291,6 +291,11 @@ impl Converted {
         }
         Ok(fields)
     }
+}
+
+/// The id an old row was made with, which names its record on every device.
+fn old_id(row: &Value) -> Option<&str> {
+    text(row, LEGACY_ID).or_else(|| text(row, "id"))
 }
 
 fn old_field(unit: &str) -> Option<&str> {

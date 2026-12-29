@@ -22,6 +22,7 @@ volatile-web-sessions = ["app-core/volatile-web-sessions"]
 demo = ["app-core/demo"]
 
 [dependencies]
+automerge = "0.13"
 app-core = { path = "../app-core", features = ["mobile-reminders", "campus-wifi"] }
 tool-matrix = { path = "../tool-matrix", optional = true }
 uniffi = { version = "=0.32.2" }

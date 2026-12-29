@@ -1,6 +1,10 @@
 //! Revision-checked user records and settings within a single workspace transaction.
 use super::catalog_store::catalog_offering_in;
 use super::*;
+use app_rules::merge::old_copy::OldEdit;
+use app_rules::workspace::backup::USER_BACKUP_TABLES;
+use app_rules::workspace::fields::Written;
+use app_rules::workspace::records::{content_value, not_deleted};
 use app_rules::workspace::{course_ids, dates::Term};
 
 pub(super) fn put_user_record_in_transaction(
@@ -10,107 +14,79 @@ pub(super) fn put_user_record_in_transaction(
     actor: &str,
     expected_rev: Option<u64>,
 ) -> Result<Value, DataError> {
-    let rewritten = std::collections::BTreeSet::new();
-    put_rewriting(transaction, table, value, (actor, expected_rev), &rewritten)
+    put_rewriting(transaction, table, value, (actor, expected_rev), &BTreeSet::new())
 }
 
 /// [`put_user_record_in_transaction`], where the units `rewritten` are
-/// written whether or not their value changed (`local_edit::rewrite`).
+/// written whether or not their value changed (`local_edit::changes`).
 fn put_rewriting(
     transaction: &rusqlite::Transaction<'_>,
     table: &str,
     mut value: Value,
     (actor, expected_rev): (&str, Option<u64>),
-    rewritten: &std::collections::BTreeSet<String>,
+    rewritten: &BTreeSet<String>,
 ) -> Result<Value, DataError> {
     if !DataStore::user_table(table) {
         return Err("table is not user-owned".into());
     }
-    let catalog_description =
-        table == "manual_courses" && app_rules::merge::drafts::is_description(&value);
-    let offering_key = (table == "manual_courses" && !catalog_description)
+    let described = table == "manual_courses" && app_rules::merge::drafts::is_description(&value);
+    let offering_key = (table == "manual_courses" && !described)
         .then(|| app_rules::merge::drafts::offering_key(&value))
         .flatten();
     let object = value
         .as_object_mut()
         .ok_or_else(|| "record must be an object".to_string())?;
-    if let Some(key) = offering_key {
-        let own = object
-            .get("id")
-            .and_then(Value::as_str)
-            .filter(|id| !id.is_empty());
-        let id = course_keys::resolve_or(transaction, &[key], own)?;
-        object.insert("id".into(), id.into());
-    }
-    let requested_id = object
+    let requested = object
         .get("id")
         .and_then(Value::as_str)
         .filter(|id| !id.is_empty())
-        .map(str::to_string);
-    let target_key = object
-        .get("targetKey")
-        .and_then(Value::as_str)
-        .map(str::to_string);
-    let overlay_id = if table == "schedule_overrides" && requested_id.is_none() {
-        target_key
-            .as_deref()
-            .map(|target_key| schedule_overrides::effective_id(transaction, target_key))
-            .transpose()?
-            .flatten()
-    } else {
-        None
-    };
-    let id = requested_id
-        .or(overlay_id)
+        .map(str::to_owned);
+    let mut id = requested
+        .clone()
         .unwrap_or_else(|| Uuid::now_v7().to_string());
-    if table == "manual_courses" && !catalog_description {
+    if let Some(key) = offering_key {
+        id = course_keys::resolve_or(transaction, &[key], requested.as_deref())?;
+    }
+    if table == "manual_courses" && !described {
         // Known everywhere by its own id (`course_keys`).
         course_keys::resolve_or(transaction, &[course_ids::manual_key(&id)], Some(&id))?;
     }
-    let stored: Option<(String, u64)> = transaction
-        .query_row(&format!("SELECT value, rev FROM {table} WHERE id=?1"), [&id], |row| {
-            Ok((row.get(0)?, row.get(1)?))
-        })
-        .optional()?;
-    let (previous, actual) = match stored {
-        Some((raw, rev)) => (Some(serde_json::from_str::<Value>(&raw)?), rev),
-        None => (None, 0),
-    };
-    if let Some(expected) = expected_rev.filter(|rev| *rev != actual) {
-        return Err(DataError::conflict(format!(
-            "revision conflict: {table}/{id} expected {expected}, actual {actual}"
-        )));
-    }
-    object.insert("id".into(), Value::String(id.clone()));
-    let updated_at = match (&previous, table) {
-        (Some(old), "course_overrides" | "assignment_marks") => {
-            app_rules::merge::overlays::edited_after(old, app_infra::clock::now())?
+    object.insert("id".into(), id.into());
+    let id = app_rules::merge::units::identity(table, &value)
+        .ok_or_else(|| format!("a record of {table} does not say what it is about"))?;
+    value["id"] = id.as_str().into();
+    user_document::refresh(transaction)?;
+    let previous = read_row(transaction, table, &id)?;
+    // An edit can change what its record is about, which is then another
+    // record: what this version cannot read of the old one goes with it.
+    let renamed = match &requested {
+        Some(requested) if *requested != id => {
+            read_row(transaction, table, requested)?.filter(not_deleted)
         }
-        _ => now(),
+        _ => None,
     };
-    object.entry("source").or_insert_with(|| {
-        let provider = if table == "plan_items" && actor == WorkspaceChangeSource::Mcp.actor() {
-            "mcp"
-        } else {
-            "manual"
-        };
-        json!({"provider":provider})
-    });
-    object.remove("deletedAt");
-    for field in local_edit::VIEW_FIELDS {
-        object.remove(*field);
+    let edited = renamed.as_ref().or(previous.as_ref());
+    check_revision(table, &id, edited, expected_rev)?;
+    if let Some(object) = value.as_object_mut() {
+        object.entry("source").or_insert_with(|| {
+            let provider = if table == "plan_items" && actor == WorkspaceChangeSource::Mcp.actor() {
+                "mcp"
+            } else {
+                "manual"
+            };
+            json!({"provider":provider})
+        });
+        object.remove("deletedAt");
+        for field in local_edit::VIEW_FIELDS {
+            object.remove(*field);
+        }
     }
     normalize_optional_nulls(&mut value);
+    let mut value = local_edit::over(table, edited, value, &BTreeSet::new());
     let device = device_id(transaction, actor)?;
-    let changed = local_edit::rewrite(
-        table,
-        previous.as_ref(),
-        &mut value,
-        rewritten,
-        actual + 1,
-        &updated_at,
-        &device,
-    )?;
+    value["rev"] = (previous.as_ref().map_or(0, revision) + 1).into();
+    value["updatedAt"] = now().into();
+    value["updatedBy"] = device.as_str().into();
     validate_user_record(table, &value)?;
     validate_local_record(table, &value)?;
     // A session record the person's layer could not read is refused here
@@ -118,16 +94,64 @@ fn put_rewriting(
     if table == "session_records" {
         app_rules::schedule::session_diff::check_record(&value)?;
     }
-    match previous {
-        Some(old) if !changed => Ok(old),
-        _ => {
-            upsert_row(transaction, table, &value, true)?;
-            Ok(value)
-        }
+    if !USER_BACKUP_TABLES.contains(&table) {
+        let same = |old: &Value| content_value(old) == content_value(&value);
+        return match previous {
+            Some(old) if not_deleted(&old) && same(&old) => Ok(old),
+            _ => upsert_row(transaction, table, &value, true).map(|_| value),
+        };
+    }
+    let mut doc = user_document::load(transaction)?;
+    let held = user_document::rows_of(transaction, &mut doc, table)?;
+    let mut edits = user_document::edits(
+        transaction,
+        table,
+        held.get(&id),
+        previous.as_ref(),
+        &value,
+        rewritten,
+    )?;
+    if let Some(renamed) = &renamed {
+        let own = string_field(renamed, "id")?;
+        edits.push(user_document::deletion(transaction, table, own, held.get(own), renamed)?);
+    }
+    user_document::write(transaction, &mut doc, table, edits, &device)?;
+    read_row(transaction, table, &id)?
+        .ok_or_else(|| DataError::storage(format!("the written record of {table} is missing")))
+}
+
+fn read_row(
+    transaction: &rusqlite::Transaction<'_>,
+    table: &str,
+    id: &str,
+) -> Result<Option<Value>, DataError> {
+    let sql = format!("SELECT value FROM {table} WHERE id=?1");
+    Ok(read_json_rows(transaction, table, &sql, [id])?.pop())
+}
+
+pub(super) fn revision(row: &Value) -> u64 {
+    row["rev"].as_u64().unwrap_or(0)
+}
+
+fn check_revision(
+    table: &str,
+    id: &str,
+    row: Option<&Value>,
+    expected: Option<u64>,
+) -> Result<(), DataError> {
+    let actual = row.map_or(0, revision);
+    match expected {
+        Some(expected) if expected != actual => Err(DataError::conflict(format!(
+            "revision conflict: {table}/{id} expected {expected}, actual {actual}"
+        ))),
+        _ => Ok(()),
     }
 }
 
-fn device_id(transaction: &rusqlite::Transaction<'_>, actor: &str) -> Result<String, DataError> {
+pub(super) fn device_id(
+    transaction: &rusqlite::Transaction<'_>,
+    actor: &str,
+) -> Result<String, DataError> {
     Ok(read_setting(transaction, "deviceId")?
         .and_then(|id| id.as_str().map(str::to_owned))
         .unwrap_or_else(|| actor.to_owned()))
@@ -143,37 +167,26 @@ pub(super) fn delete_user_record_in_transaction(
     if !DataStore::user_table(table) {
         return Err("table is not user-owned".into());
     }
-    let raw: Option<(String, i64)> = transaction
-        .query_row(&format!("SELECT value, rev FROM {table} WHERE id=?1"), [id], |row| {
-            Ok((row.get(0)?, row.get(1)?))
-        })
-        .optional()
-        .map_err(DataError::from)?;
-    let Some((raw, revision)) = raw else {
-        if let Some(expected) = expected_rev.filter(|expected| *expected != 0) {
-            return Err(DataError::conflict(format!(
-                "revision conflict: {table}/{id} expected {expected}, actual 0"
-            )));
-        }
+    user_document::refresh(transaction)?;
+    let row = read_row(transaction, table, id)?;
+    check_revision(table, id, row.as_ref(), expected_rev)?;
+    let Some(mut row) = row else {
         return Ok(None);
     };
-    if let Some(expected) = expected_rev.filter(|expected| *expected != revision as u64) {
-        return Err(DataError::conflict(format!(
-            "revision conflict: {table}/{id} expected {expected}, actual {revision}"
-        )));
-    }
-    let previous: Value = serde_json::from_str(&raw)
-        .map_err(|_| DataError::storage(format!("{table} contains invalid JSON")))?;
-    let mut value = previous.clone();
-    let timestamp = now();
-    value
-        .as_object_mut()
-        .ok_or_else(|| DataError::storage(format!("{table} contains a non-object record")))?
-        .insert("deletedAt".into(), Value::String(timestamp.clone()));
     let device = device_id(transaction, actor)?;
-    local_edit::edit(table, Some(&previous), &mut value, revision as u64 + 1, &timestamp, &device)?;
-    upsert_row(transaction, table, &value, true)?;
-    Ok(Some(value))
+    if !USER_BACKUP_TABLES.contains(&table) {
+        row["rev"] = (revision(&row) + 1).into();
+        row["updatedAt"] = now().into();
+        row["updatedBy"] = device.into();
+        row["deletedAt"] = row["updatedAt"].clone();
+        upsert_row(transaction, table, &row, true)?;
+        return Ok(Some(row));
+    }
+    let mut doc = user_document::load(transaction)?;
+    let held = user_document::rows_of(transaction, &mut doc, table)?;
+    let edit = user_document::deletion(transaction, table, id, held.get(id), &row)?;
+    user_document::write(transaction, &mut doc, table, vec![edit], &device)?;
+    read_row(transaction, table, id)
 }
 
 #[cfg(feature = "agent")]
@@ -223,7 +236,7 @@ impl WorkspaceWrite<'_, '_> {
         table: &str,
         value: Value,
         expected_rev: Option<u64>,
-        rewritten: &std::collections::BTreeSet<String>,
+        rewritten: &BTreeSet<String>,
     ) -> Result<Value, DataError> {
         put_rewriting(self.transaction, table, value, (self.actor, expected_rev), rewritten)
     }
@@ -237,35 +250,23 @@ impl WorkspaceWrite<'_, '_> {
         delete_user_record_in_transaction(self.transaction, table, id, self.actor, expected_rev)
     }
 
-    /// Stores a record that comes with its own id, revision and write
-    /// history, as a merged copy does: merged field by field into the one
-    /// stored under its id. Nothing is restamped, so it is no local edit.
-    pub fn adopt(&self, table: &str, row: Value) -> Result<(), DataError> {
-        if !DataStore::user_table(table) {
-            return Err("table is not user-owned".into());
-        }
-        validate_user_record(table, &row)?;
-        // A removed record names no lesson the rules need to read.
-        if table == "session_records" && !row["deletedAt"].is_string() {
-            app_rules::schedule::session_diff::check_record(&row)?;
-        }
-        let id = string_field(&row, "id")?.to_owned();
-        let held: Option<Value> = self
-            .transaction
-            .query_row(&format!("SELECT value FROM {table} WHERE id=?1"), [&id], |stored| {
-                stored.get::<_, String>(0)
-            })
-            .optional()?
-            .map(|raw| serde_json::from_str(&raw))
-            .transpose()?;
-        let merged = held.as_ref().map_or_else(
-            || row.clone(),
-            |held| app_rules::merge::edit_history::merge(table, held, &row),
-        );
-        if held.as_ref() != Some(&merged) {
-            upsert_row(self.transaction, table, &merged, true)?;
-        }
-        Ok(())
+    /// The rows of `table`, deleted ones included, each with when its fields
+    /// were written.
+    pub(super) fn written_rows(&self, table: &str) -> Result<Vec<(Value, Written)>, DataError> {
+        user_document::refresh(self.transaction)?;
+        let mut doc = user_document::load(self.transaction)?;
+        let mut held = user_document::rows_of(self.transaction, &mut doc, table)?;
+        let rows = self.rows(table)?.into_iter().filter_map(|row| {
+            let held = held.remove(row["id"].as_str()?)?;
+            Some((row, held.record.written()))
+        });
+        Ok(rows.collect())
+    }
+
+    /// Merges edits that come with the time they were made at, as a
+    /// conversion's do, into the document. They are no edit made now.
+    pub(super) fn adopt(&self, edits: Vec<(Value, Vec<OldEdit>)>) -> Result<(), DataError> {
+        user_document::adopt(self.transaction, edits)
     }
 
     /// Every stored row of a user table, deleted ones included.
@@ -273,6 +274,7 @@ impl WorkspaceWrite<'_, '_> {
         if !DataStore::user_table(table) {
             return Err("table is not user-owned".into());
         }
+        user_document::refresh(self.transaction)?;
         read_rows(self.transaction, table)
     }
 
@@ -333,10 +335,8 @@ impl WorkspaceWrite<'_, '_> {
             _ => {}
         }
         validate_setting(key, value)?;
-        let actor = read_setting(self.transaction, "deviceId")?
-            .and_then(|value| value.as_str().map(str::to_string))
-            .unwrap_or_else(|| self.actor.to_string());
-        save_setting(self.transaction, key, value, &actor).map(|_| ())
+        let device = device_id(self.transaction, self.actor)?;
+        save_setting(self.transaction, key, value, &device)
     }
 
     pub fn save_settings(&self, settings: &Value) -> Result<(), DataError> {

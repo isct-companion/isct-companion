@@ -15,6 +15,7 @@ mobile-reminders = ["app-rules/mobile-reminders"]
 campus-map = ["app-rules/campus-map", "app-local/campus-map"]
 
 [dependencies]
+automerge = "0.13"
 app-local = { path = "../app-local" }
 app-school = { path = "../app-school" }
 app-rules = { path = "../app-rules" }

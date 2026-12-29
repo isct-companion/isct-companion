@@ -2,10 +2,10 @@ import CloudKit
 import Foundation
 import IsctCore
 
-/// `NativeCloud` over the CloudKit private database. Core names the record
-/// (`cloudkitRecord`), so the Mac app reads and writes the same one, and Core
-/// parses, merges and keeps history; this only moves the record's bytes and
-/// change tag. Called on Core worker threads.
+/// `NativeCloud` over the CloudKit private database. Core names the records
+/// and says where they are (`cloudkitRecord`), so the Mac app reads and writes
+/// the same ones, and Core knows what they hold and merges them; this only
+/// moves a record's bytes and change tag. Called on Core worker threads.
 final class CloudKitStore: NativeCloud, @unchecked Sendable {
     private let location = cloudkitRecord()
     private let database: CKDatabase
@@ -37,15 +37,13 @@ final class CloudKitStore: NativeCloud, @unchecked Sendable {
         return containers.contains(cloudkitRecord().container)
     }
 
-    private var recordID: CKRecord.ID { CKRecord.ID(recordName: location.recordName) }
-
     /// iCloud has no token to forget; the account belongs to the device.
     func disconnect(provider: CloudProvider) throws {}
 
-    func read(provider: CloudProvider) async throws -> CloudObject? {
+    func read(provider: CloudProvider, name: String) async throws -> CloudObject? {
         try await translated {
             try await requireAccount()
-            guard let record = try await fetch() else { return nil }
+            guard let record = try await fetch(name) else { return nil }
             guard let asset = record[location.assetKey] as? CKAsset, let url = asset.fileURL else {
                 throw SdkError(.cloudFormat, "iCloud backup record has no payload.")
             }
@@ -53,17 +51,18 @@ final class CloudKitStore: NativeCloud, @unchecked Sendable {
         }
     }
 
-    func write(provider: CloudProvider, bytes: Data, expected: String?) async throws {
+    func write(provider: CloudProvider, name: String, bytes: Data, expected: String?) async throws {
         try await translated {
             try await requireAccount()
-            let current = try await fetch()
+            let current = try await fetch(name)
             // `expected` is nil only when no record existed at the read.
             guard current?.recordChangeTag == expected else {
                 throw SdkError(.conflict, "iCloud backup changed since it was read.")
             }
-            let record = current ?? CKRecord(recordType: location.recordType, recordID: recordID)
+            let record = current ?? CKRecord(
+                recordType: location.recordType, recordID: CKRecord.ID(recordName: name))
             let file = FileManager.default.temporaryDirectory
-                .appendingPathComponent("isct-companion-\(UUID().uuidString).json")
+                .appendingPathComponent("isct-companion-\(UUID().uuidString)")
             try onDisk {
                 try bytes.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
             }
@@ -75,9 +74,9 @@ final class CloudKitStore: NativeCloud, @unchecked Sendable {
         }
     }
 
-    private func fetch() async throws -> CKRecord? {
+    private func fetch(_ name: String) async throws -> CKRecord? {
         do {
-            return try await database.record(for: recordID)
+            return try await database.record(for: CKRecord.ID(recordName: name))
         } catch let error as CKError where error.code == .unknownItem {
             return nil
         }

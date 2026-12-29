@@ -196,9 +196,23 @@ fn convert(data: &mut Value) {
 /// history a merge reads: the session rows as stored, and each course's
 /// overlay as a row saved before them.
 fn legacy_rows(data: &Value) -> occurrence::LegacyRows {
-    use crate::merge::edit_history::with_history;
+    use crate::merge::old_copy::edits;
     use crate::workspace::records::array;
-    let overrides = array(data, "courses")
+    let with_history = |table: &str, rows: &mut dyn Iterator<Item = Value>| {
+        rows.map(|row| {
+            let mut written = crate::workspace::fields::Written::default();
+            for edit in edits(table, table, "", &row) {
+                if edit.unit != crate::merge::document::DELETED {
+                    written.fields.insert(edit.unit, edit.at);
+                } else if edit.value.is_string() {
+                    written.deleted = Some(edit.at);
+                }
+            }
+            (row, written)
+        })
+        .collect()
+    };
+    let mut overrides = array(data, "courses")
         .iter()
         .filter(|course| course["overrides"].is_object())
         .map(|course| {
@@ -213,9 +227,9 @@ fn legacy_rows(data: &Value) -> occurrence::LegacyRows {
     occurrence::LegacyRows {
         schedule_overrides: with_history(
             "schedule_overrides",
-            array(data, "scheduleOverrides").iter().cloned(),
+            &mut array(data, "scheduleOverrides").iter().cloned(),
         ),
-        course_overrides: with_history("course_overrides", overrides),
+        course_overrides: with_history("course_overrides", &mut overrides),
     }
 }
 
@@ -4273,7 +4287,7 @@ fn an_old_change_names_the_meeting_that_meets_that_day() {
 /// record, hidden by B's later clear, and choosing it again stores it.
 #[test]
 fn a_value_chosen_again_after_another_records_clear_is_written() {
-    use crate::merge::local_edit;
+    use crate::merge::local_edit::changes;
     use occurrence::SessionChange;
     let mut w = workspace();
     let date = "2026-04-13";
@@ -4289,8 +4303,15 @@ fn a_value_chosen_again_after_another_records_clear_is_written() {
             row["id"] = json!(id.unwrap_or_else(|| device.to_owned()));
             let rows = w["sessionRecords"].as_array_mut().unwrap();
             let prev = rows.iter().find(|r| r["id"] == row["id"]).cloned();
-            let rev = prev.as_ref().map_or(1, |r| r["rev"].as_u64().unwrap() + 1);
-            local_edit::edit("session_records", prev.as_ref(), &mut row, rev, at, device).unwrap();
+            let ms = chrono::DateTime::parse_from_rfc3339(at)
+                .unwrap()
+                .timestamp_millis();
+            row["history"] = prev
+                .as_ref()
+                .map_or(json!({"fields": {}}), |r| r["history"].clone());
+            for unit in changes("session_records", prev.as_ref(), &row, &[].into()).into_keys() {
+                row["history"]["fields"][unit] = json!([ms, 0, device]);
+            }
             rows.retain(|r| r["id"] != row["id"]);
             rows.push(row);
         }

@@ -214,6 +214,7 @@ pub(crate) fn commit_then<T, U, E: From<DataError>>(
             .map_err(DataError::from)?;
         let inputs = super::course_merge::Inputs::read(&transaction)?;
         let value = operation(&transaction)?;
+        super::user_document::refresh(&transaction)?;
         // Courses the write fed are merged again before it commits.
         let written = touched
             .lock()

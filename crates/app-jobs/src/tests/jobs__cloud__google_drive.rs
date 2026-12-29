@@ -1,4 +1,5 @@
 use super::*;
+use crate::cloud::document::Providers;
 use app_infra::vault::test_support::MemoryVault;
 use CloudProvider::{GoogleDrive, Icloud};
 
@@ -47,15 +48,20 @@ async fn saved_authorization_is_read_and_disconnect_removes_only_drive() {
 #[tokio::test]
 async fn providers_route_each_provider_to_its_own_store() {
     struct Named(&'static str);
-    impl WorkspaceTransport for Named {
-        fn read<'a>(&'a self, _: CloudProvider) -> DocumentFuture<'a, Option<CloudWorkspaceFile>> {
+    impl ObjectStore for Named {
+        fn read<'a>(
+            &'a self,
+            _: CloudProvider,
+            _: &'a str,
+        ) -> DocumentFuture<'a, Vec<StoredObject>> {
             Box::pin(async move { Err(DocumentError::failed(ErrorCode::Network, self.0)) })
         }
         fn write<'a>(
             &'a self,
             _: CloudProvider,
-            _: &'a CloudWorkspaceFile,
-            _: Option<&'a CloudWorkspaceFile>,
+            _: &'a str,
+            _: Vec<u8>,
+            _: Vec<String>,
         ) -> DocumentFuture<'a, ()> {
             Box::pin(async { Ok(()) })
         }
@@ -63,17 +69,17 @@ async fn providers_route_each_provider_to_its_own_store() {
             Ok(())
         }
     }
-    let routed = document::Providers::default()
+    let routed = Providers::default()
         .with(Icloud, Named("icloud"))
         .with(GoogleDrive, Named("drive"));
     for (provider, name) in [(Icloud, "icloud"), (GoogleDrive, "drive")] {
         assert_eq!(
-            routed.read(provider).await.unwrap_err(),
+            routed.read(provider, "name").await.unwrap_err(),
             DocumentError::failed(ErrorCode::Network, name)
         );
     }
     // A provider with no transport routed refuses rather than doing nothing.
-    assert!(document::Providers::default()
+    assert!(Providers::default()
         .with(Icloud, Named("icloud"))
         .disconnect(GoogleDrive)
         .is_err());

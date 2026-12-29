@@ -19,10 +19,7 @@ fn described_offering(connection: &Connection, id: &str) -> Result<Option<String
 /// The reference a synced copy names `course_id` by: a formal id as it is,
 /// else its most authoritative external key, or the id itself when it has
 /// none (a course made on a device is known by its own id).
-pub(in crate::store) fn external_of(
-    connection: &Connection,
-    course_id: &str,
-) -> Result<String, DataError> {
+fn external_of(connection: &Connection, course_id: &str) -> Result<String, DataError> {
     // A formal id is the same on every device (`synced-records-use-course-keys` v2).
     if is_formal(course_id) {
         return Ok(course_id.to_owned());

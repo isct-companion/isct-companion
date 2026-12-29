@@ -255,21 +255,15 @@ pub(super) fn shown(
     let names = Names::read(connection, workspace, rooms)?;
     let mut things = Things(BTreeMap::new());
     for table in USER_BACKUP_TABLES {
-        let rows = read_rows(connection, table)?;
-        // Aliases can leave several rows for one target; the view shows one.
-        let rows = match *table {
-            "course_overrides" | "assignment_marks" | "schedule_overrides" => {
-                app_rules::merge::overlays::winners_by_target(table, rows)?
-                    .into_iter()
-                    .collect::<Vec<_>>()
-            }
-            _ => rows
-                .into_iter()
-                .map(|row| Ok((string_field(&row, "id")?.to_owned(), row)))
-                .collect::<Result<_, DataError>>()?,
+        // What a correction is about names it, not its row.
+        let named_by = match *table {
+            "assignment_marks" => "sourceKey",
+            "schedule_overrides" => "targetKey",
+            _ => "id",
         };
-        for (key, row) in rows {
+        for row in read_rows(connection, table)? {
             if !row.get("deletedAt").is_some_and(Value::is_string) {
+                let key = string_field(&row, named_by)?.to_owned();
                 things.record(connection, &names, table, key, &row)?;
             }
         }

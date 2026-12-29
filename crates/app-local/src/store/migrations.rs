@@ -18,11 +18,13 @@ use std::path::Path;
 
 pub(super) const STORE_FILE: &str = "store.db";
 /// The user tables' format (slotledger `7crxyp`). Version 4 adds
-/// `session_records`, the person's class-session changes as records; a store
-/// of version 3 gains it in place (`upgrade_user`).
-pub(crate) const USER_SCHEMA_VERSION: i64 = 4;
-/// The user format before `session_records`.
-const USER_BEFORE_SESSION_RECORDS: i64 = 3;
+/// `session_records`, the person's class-session changes as records. Version 5
+/// adds `user_document`, which the other user tables are generated from
+/// (`approach/cloud-record-merge`). An older store gains them in place
+/// (`upgrade_user`).
+pub(crate) const USER_SCHEMA_VERSION: i64 = 5;
+/// The oldest user format `upgrade_user` brings forward.
+const OLDEST_USER_SCHEMA: i64 = 3;
 /// The school tables' format. A build with the campus map (iOS, Android) has one
 /// table more, `campus_map`, so its format is one more; every other build
 /// never creates that table. A store belongs to one build, and a store of
@@ -77,6 +79,7 @@ pub(crate) const USER_TABLES: &[&str] = &[
     "schedule_overrides",
     "scheduled_tasks",
     "session_records",
+    "user_document",
 ];
 
 /// The cache tables: school and reference records, the catalog and its
@@ -201,14 +204,19 @@ CREATE TABLE scheduled_tasks (
 );
 "#;
 
-/// The person's class-session changes, one record per change with its own
-/// id (slotledger `ftq4h5`). Part of `USER_SCHEMA`, and what `upgrade_user`
-/// adds to a store of `USER_BEFORE_SESSION_RECORDS`.
-const SESSION_RECORDS_SCHEMA: &str = r#"
+/// The user tables formats after `OLDEST_USER_SCHEMA` added, which
+/// `upgrade_user` adds to an older store: the person's class-session changes,
+/// one record per change with its own id (slotledger `ftq4h5`), and the
+/// document (`store::user_document`), one row whose `stale` says that the
+/// tables generated from it are behind.
+const ADDED_USER_SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS session_records (
   id TEXT PRIMARY KEY, value TEXT NOT NULL, hash TEXT NOT NULL,
   updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, rev INTEGER NOT NULL,
   source TEXT, deleted_at TEXT
+);
+CREATE TABLE IF NOT EXISTS user_document (
+  id INTEGER PRIMARY KEY CHECK (id=1), data BLOB NOT NULL, stale INTEGER NOT NULL DEFAULT 0
 );
 "#;
 
@@ -387,7 +395,7 @@ pub(super) fn create(path: &Path) -> Result<(), DataError> {
     let mut connection = Connection::open(path)?;
     let transaction = connection.transaction()?;
     transaction.execute_batch(USER_SCHEMA)?;
-    transaction.execute_batch(SESSION_RECORDS_SCHEMA)?;
+    transaction.execute_batch(ADDED_USER_SCHEMA)?;
     create_school(&transaction)?;
     transaction.pragma_update(None, "user_version", STORE_VERSION)?;
     transaction.commit()?;
@@ -477,17 +485,19 @@ pub(super) fn upgrade_school(transaction: &Transaction<'_>, from: i64) -> Result
 /// Brings a store of an older, known user format to this one in place, inside
 /// the caller's transaction (slotledger `7crxyp`): its tables gain what the
 /// newer format has, and the version names the user format reached with the
-/// store's school format unchanged. Contents are converted afterwards, as
-/// ordinary edits that sync. False for a format this build does not know.
+/// store's school format unchanged. Contents are converted when the store
+/// opens (`user_document::ensure`). False for a format this build does not know.
 pub(super) fn upgrade_user(
     transaction: &Transaction<'_>,
     from: i64,
     school: i64,
 ) -> Result<bool, DataError> {
-    if from != USER_BEFORE_SESSION_RECORDS {
+    if !(OLDEST_USER_SCHEMA..USER_SCHEMA_VERSION).contains(&from) {
         return Ok(false);
     }
-    transaction.execute_batch(SESSION_RECORDS_SCHEMA)?;
+    transaction.execute_batch(ADDED_USER_SCHEMA)?;
+    // Told which of several rows for one target shows; there is one now.
+    transaction.execute_batch("DROP INDEX IF EXISTS schedule_override_candidates;")?;
     transaction.pragma_update(None, "user_version", store_version(USER_SCHEMA_VERSION, school))?;
     Ok(true)
 }
@@ -522,7 +532,7 @@ pub(super) fn recreate_cache(transaction: &Transaction<'_>) -> Result<(), DataEr
 pub fn open_in_memory() -> Result<Connection, DataError> {
     let mut connection = Connection::open_in_memory()?;
     connection.execute_batch(USER_SCHEMA)?;
-    connection.execute_batch(SESSION_RECORDS_SCHEMA)?;
+    connection.execute_batch(ADDED_USER_SCHEMA)?;
     create_school(&connection)?;
     connection.pragma_update(None, "user_version", STORE_VERSION)?;
     super::connection::forbid_truncate(&mut connection)?;

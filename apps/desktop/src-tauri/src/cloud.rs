@@ -1,6 +1,4 @@
 pub(crate) use app_core::cloud::CloudProvider;
-#[cfg(target_os = "macos")]
-use app_core::cloud::TaggedWorkspace;
 use app_core::{
     cloud::{
         google_drive::{GoogleDrive, Pkce},
@@ -8,8 +6,8 @@ use app_core::{
     },
     os_vault::OsVault,
     ports::{
-        installed_client, CloudWorkspaceFile, DocumentError, DocumentFuture, NativeBrowserAuth,
-        OAuthClient, WorkspaceTransport,
+        installed_client, DocumentError, DocumentFuture, NativeBrowserAuth, OAuthClient,
+        ObjectStore, StoredObject,
     },
 };
 use tokio_util::sync::CancellationToken;
@@ -19,8 +17,6 @@ use tokio_util::sync::CancellationToken;
 pub(crate) struct DesktopCloudService {
     drive: GoogleDrive<Pkce<OsVault>>,
     shutdown: CancellationToken,
-    #[cfg(target_os = "macos")]
-    icloud: TaggedWorkspace<crate::icloud::Store>,
 }
 
 impl DesktopCloudService {
@@ -31,8 +27,6 @@ impl DesktopCloudService {
         Ok(Self {
             drive: GoogleDrive::new(pkce)?,
             shutdown: CancellationToken::new(),
-            #[cfg(target_os = "macos")]
-            icloud: TaggedWorkspace::new(crate::icloud::Store),
         })
     }
 
@@ -70,36 +64,38 @@ impl DesktopCloudService {
     }
 }
 
-impl WorkspaceTransport for DesktopCloudService {
+impl DesktopCloudService {
+    fn store(&self, provider: CloudProvider) -> &dyn ObjectStore {
+        #[cfg(target_os = "macos")]
+        if provider == CloudProvider::Icloud {
+            return &crate::icloud::Store;
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = provider;
+        &self.drive
+    }
+}
+
+impl ObjectStore for DesktopCloudService {
     fn read<'a>(
         &'a self,
         provider: CloudProvider,
-    ) -> DocumentFuture<'a, Option<CloudWorkspaceFile>> {
-        #[cfg(target_os = "macos")]
-        if provider == CloudProvider::Icloud {
-            return self.icloud.read(provider);
-        }
-        self.drive.read(provider)
+        name: &'a str,
+    ) -> DocumentFuture<'a, Vec<StoredObject>> {
+        self.store(provider).read(provider, name)
     }
 
     fn write<'a>(
         &'a self,
         provider: CloudProvider,
-        file: &'a CloudWorkspaceFile,
-        expected: Option<&'a CloudWorkspaceFile>,
+        name: &'a str,
+        bytes: Vec<u8>,
+        replaces: Vec<String>,
     ) -> DocumentFuture<'a, ()> {
-        #[cfg(target_os = "macos")]
-        if provider == CloudProvider::Icloud {
-            return self.icloud.write(provider, file, expected);
-        }
-        self.drive.write(provider, file, expected)
+        self.store(provider).write(provider, name, bytes, replaces)
     }
 
     fn disconnect(&self, provider: CloudProvider) -> Result<(), DocumentError> {
-        #[cfg(target_os = "macos")]
-        if provider == CloudProvider::Icloud {
-            return self.icloud.disconnect(provider);
-        }
-        self.drive.disconnect(provider)
+        self.store(provider).disconnect(provider)
     }
 }

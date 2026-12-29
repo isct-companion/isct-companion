@@ -15,7 +15,6 @@ pub struct SyncState {
     pub providers: Vec<ProviderState>,
     pub versions: Vec<CloudVersion>,
     /// The restore list, newest first, deduplicated across clouds.
-    /// Each provider applies retention when writing its own history.
     #[serde(default)]
     pub history: Vec<CloudHistoryEntry>,
     #[serde(default)]
@@ -102,12 +101,10 @@ pub struct CloudVersion {
     pub provider: CloudProvider,
     pub saved_at: String,
     pub device: String,
-    #[serde(default)]
-    pub version: String,
 }
 
-/// One row of the restore list: a version every cloud holding it shares, so
-/// the same copy on iCloud and Google Drive is listed once.
+/// One row of the restore list: a recovery point every cloud holding it
+/// shares, so the same one on iCloud and Google Drive is listed once.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CloudHistoryEntry {

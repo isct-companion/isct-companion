@@ -1,8 +1,36 @@
-//! One restore entry per version across providers, newest first.
+//! The restore list: the recovery points of each cloud's copy, one entry per
+//! point across clouds, newest first.
 use super::{
     document,
-    state::{CloudHistoryEntry, CloudVersion},
+    state::{CloudHistoryEntry, CloudProvider, CloudVersion},
+    CloudSyncError,
 };
+use app_rules::merge::document::recovery_points;
+use automerge::AutoCommit;
+use chrono::{DateTime, SecondsFormat, Utc};
+
+/// The recovery points of the copy `provider` keeps.
+pub(super) fn versions(
+    provider: CloudProvider,
+    copy: &mut AutoCommit,
+) -> Result<Vec<CloudVersion>, CloudSyncError> {
+    let points = recovery_points(copy, app_infra::clock::now()).map_err(document::unreadable)?;
+    let listed = points.into_iter().map(|point| {
+        let saved_at = point.at.to_rfc3339_opts(SecondsFormat::Millis, true);
+        CloudVersion {
+            id: format!("{}@{saved_at}", document::provider_key(provider)),
+            provider,
+            saved_at,
+            device: point.device,
+        }
+    });
+    Ok(listed.collect())
+}
+
+/// The recovery point a version's id names.
+pub(super) fn recovery_point(id: &str) -> Option<DateTime<Utc>> {
+    id.split_once('@')?.1.parse().ok()
+}
 
 pub(super) fn history(versions: &[CloudVersion]) -> Vec<CloudHistoryEntry> {
     let saved =
@@ -11,11 +39,7 @@ pub(super) fn history(versions: &[CloudVersion]) -> Vec<CloudHistoryEntry> {
     sorted.sort_by_key(|version| std::cmp::Reverse(saved(version)));
     let mut entries: Vec<(&str, CloudHistoryEntry)> = Vec::new();
     for version in sorted {
-        let key = if version.version.is_empty() {
-            version.id.as_str()
-        } else {
-            version.version.as_str()
-        };
+        let key = version.saved_at.as_str();
         match entries.iter_mut().find(|(seen, _)| *seen == key) {
             Some((_, entry)) => {
                 if !entry.providers.contains(&version.provider) {
@@ -27,7 +51,7 @@ pub(super) fn history(versions: &[CloudVersion]) -> Vec<CloudHistoryEntry> {
                 CloudHistoryEntry {
                     id: version.id.clone(),
                     saved_at: version.saved_at.clone(),
-                    device: document::device_label(&version.device),
+                    device: version.device.clone(),
                     providers: vec![version.provider],
                 },
             )),

@@ -15,7 +15,8 @@ Use these names consistently when registering providers:
 - product / OAuth application name: `IsctCompanion`;
 - native application identifier and Keychain service prefix: `app.isctcompanion`;
 - iCloud container identifier: `iCloud.app.isctcompanion`;
-- workspace file: `IsctCompanion.json`;
+- workspace file: `IsctCompanion.automerge`, and `IsctCompanion.json` from older
+  versions;
 - optional encrypted school-credential file: `IsctCompanion.credentials.json`.
 
 ## Google Drive

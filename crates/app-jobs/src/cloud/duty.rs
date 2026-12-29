@@ -5,6 +5,7 @@ use super::{
 };
 use crate::engine::{BackgroundWork, Duty};
 use app_infra::http::BoxFuture;
+use app_rules::merge::document::version;
 use chrono::{DateTime, Utc};
 use std::sync::{Arc, OnceLock};
 
@@ -162,10 +163,11 @@ impl CloudSync {
         // without this a device that is only read never sees another's edits,
         // and a device with two providers relays only when it is edited.
         if before.automatic && self.remote_check_due()? {
-            let document = snapshot(&services.backup).await?;
-            self.0
-                .journal
-                .change(|journal| journal.enqueue(document, Direction::Pull))?;
+            let local = version(&mut snapshot(&services.backup).await?);
+            self.0.journal.change(|journal| {
+                journal.enqueue(&local, Direction::Pull);
+                Ok(())
+            })?;
         }
         let worker = self.clone();
         let worker_services = services.clone();

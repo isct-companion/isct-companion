@@ -15,7 +15,8 @@ use std::{
 use crate::store::{sync_state, DataError, WorkspaceChangeSource};
 use app_rules::freshness::{Key, KeyState, Outcome};
 
-/// Seed through the same overlay indexes as an incoming record.
+/// Seeds a school row as a read stores it, or a person's record as an older
+/// version's copy brings it: converted, under the id every device gives it.
 pub fn seed_row(
     tx: &rusqlite::Transaction<'_>,
     table: &str,
@@ -25,7 +26,28 @@ pub fn seed_row(
     row.as_object_mut()
         .unwrap()
         .extend(value.as_object().unwrap().clone());
-    crate::store::upsert_row(tx, table, &row, true).map(|_| ())
+    if !app_rules::workspace::backup::USER_BACKUP_TABLES.contains(&table) {
+        return crate::store::upsert_row(tx, table, &row, true).map(|_| ());
+    }
+    crate::store::course_keys::to_synced(tx, table, &mut row)?;
+    let mut copy = app_rules::merge::old_copy::convert(&json!({"tables": {table: [row]}}))?;
+    let mut doc = crate::store::user_document::load(tx)?;
+    crate::store::user_document::merge(tx, &mut doc, &mut copy)
+}
+
+/// Makes `store`'s file one of the version before the document (user format
+/// 4), whose user rows are what it holds: opening it again upgrades it.
+pub fn without_document(store: &DataStore) {
+    let connection = store.test_connection();
+    let version: i64 = connection
+        .query_row("PRAGMA user_version", [], |row| row.get(0))
+        .unwrap();
+    connection
+        .execute_batch("DROP TABLE user_document;")
+        .unwrap();
+    connection
+        .pragma_update(None, "user_version", 4000 + version % 1000)
+        .unwrap();
 }
 
 pub fn seed(store: &DataStore, table: &str, value: &Value) {
@@ -192,9 +214,22 @@ pub mod workspace {
     }
 }
 
+/// `to` receives what `from` holds, as a sync brings it.
+pub fn sync(from: &DataStore, to: &DataStore) {
+    to.merge_document(from.user_document().unwrap(), WorkspaceChangeSource::CloudSync)
+        .unwrap();
+}
+
+/// A readable copy, as versions before the document synced it, reaching
+/// `store`: a document of its own, merged.
+pub fn receive_old_copy(store: &DataStore, copy: &Value) -> Result<(), DataError> {
+    let converted = app_rules::merge::old_copy::convert(copy)?;
+    store.merge_document(converted, WorkspaceChangeSource::CloudSync)
+}
+
 pub mod backup {
     use super::*;
-    use crate::{backup::BackupService, store::WorkspaceChangeSource};
+    use crate::backup::BackupService;
     pub struct Fixture {
         pub root: PathBuf,
         pub backup: BackupService,
@@ -213,11 +248,9 @@ pub mod backup {
             let saved = self.store.put_user_record("personal_events", json!({"title": title, "kind": "event", "termId": "2026-3Q", "room": "", "days": [1], "startTime": "10:00", "endTime": "11:00"})).unwrap();
             saved["id"].as_str().unwrap().to_owned()
         }
-        /// A copy arriving from another device.
+        /// A copy of an older version arriving from another device.
         pub fn sync_in(&self, document: &Value) {
-            self.backup
-                .apply(document, WorkspaceChangeSource::CloudSync)
-                .unwrap();
+            super::receive_old_copy(&self.store, document).unwrap();
         }
         /// Titles of the events that are not deleted.
         pub fn events(&self) -> Vec<String> {

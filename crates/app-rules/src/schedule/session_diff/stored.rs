@@ -21,16 +21,8 @@ pub fn record_from_row(row: &Value) -> Checked<(String, String, Record)> {
         .ok_or_else(|| unreadable("it has no id"))?
         .to_owned();
     let (target, delta) = record_parts(row)?;
-    // The write history belongs to the revision that wrote it; an older
-    // build that left it behind wrote the row as a whole (`edit_history`).
-    let rev = row.get("rev").and_then(Value::as_u64);
-    let history = row.get("history").filter(|history| {
-        history
-            .get("rev")
-            .and_then(Value::as_u64)
-            .is_none_or(|own| Some(own) == rev)
-    });
-    let written: BTreeMap<String, Stamp> = history
+    let written: BTreeMap<String, Stamp> = row
+        .get("history")
         .and_then(|history| history.get("fields"))
         .and_then(Value::as_object)
         .into_iter()

@@ -1,15 +1,16 @@
 //! Works through the journal's queue, and decides which of its deliveries are
 //! due and when the next one is.
 use super::{
-    journal::{delivery_mut, version, Job, Journal},
+    document::unreadable,
+    journal::{delivery_mut, Job, Journal},
     snapshot, CloudProvider, CloudServices, CloudSync, CloudSyncError, Delivery, DeliveryStatus,
     Direction, ProviderState,
 };
-use app_rules::merge::cloud;
+use app_rules::merge::document::version;
+use automerge::AutoCommit;
 
 impl CloudSync {
     pub(super) async fn run_queue(&self, services: &CloudServices) -> Result<(), CloudSyncError> {
-        self.finish_apply(services).await?;
         self.0.journal.change(Journal::coalesce_uploads)?;
         let jobs = self.0.journal.read(|journal| journal.jobs.clone())?;
         let now = app_infra::clock::now().timestamp();
@@ -23,7 +24,7 @@ impl CloudSync {
             })
             .map(|delivery| delivery.provider)
             .collect::<std::collections::HashSet<_>>();
-        for mut job in jobs {
+        for job in jobs {
             if self.0.tasks.is_closed()
                 || self
                     .0
@@ -47,41 +48,8 @@ impl CloudSync {
                 Ok(())
             })?;
             self.publish(services)?;
-            if job.task.direction == Direction::Upload {
-                let providers = self
-                    .state()?
-                    .providers
-                    .into_iter()
-                    .filter(|provider| {
-                        provider.enabled
-                            && (job.manual || provider.blocked.is_none())
-                            && !cooling.contains(&provider.provider)
-                    })
-                    .collect::<Vec<_>>();
-                for provider in providers {
-                    if let Ok(Some(remote)) = self
-                        .remote(
-                            services.transport.read_workspace(provider.provider),
-                            CloudSyncError::Interrupted,
-                        )
-                        .await
-                    {
-                        job.document = cloud::merge(&job.document, &remote);
-                    }
-                }
-                job.task.version = version(&job.document)?;
-                self.0.journal.change(|journal| {
-                    let saved = journal
-                        .jobs
-                        .iter_mut()
-                        .find(|saved| saved.task.id == job.task.id)
-                        .ok_or_else(|| CloudSyncError::Storage("Sync task missing".into()))?;
-                    saved.document = job.document.clone();
-                    saved.task.version = job.task.version.clone();
-                    Ok(())
-                })?;
-            }
-            let mut convergence = job.document.clone();
+            // What the clouds this job reached keep together.
+            let mut convergence: Option<AutoCommit> = None;
             let mut delivered = false;
             for delivery in job.task.deliveries.clone() {
                 if self.0.tasks.is_closed() {
@@ -107,9 +75,13 @@ impl CloudSync {
                 })?;
                 self.publish(services)?;
                 let outcome = self.deliver(services, &job, delivery.provider).await;
-                if let Ok(Some((document, _))) = &outcome {
+                if let Ok(Some(copy)) = &outcome {
                     delivered = true;
-                    convergence = cloud::merge(&convergence, document);
+                    let mut copy = copy.clone();
+                    if let Some(others) = &mut convergence {
+                        copy.merge(others).map_err(unreadable)?;
+                    }
+                    convergence = Some(copy);
                 }
                 let stopped = matches!(&outcome, Err(CloudSyncError::Stopped));
                 if outcome.is_err() {
@@ -121,10 +93,13 @@ impl CloudSync {
                     return Err(CloudSyncError::Stopped);
                 }
             }
-            if delivered && job.task.direction == Direction::Upload {
-                self.0
-                    .journal
-                    .change(|journal| journal.enqueue(convergence, Direction::Upload))?;
+            // A cloud reached before another's edits came in still lacks them.
+            if let Some(mut all) = convergence.filter(|_| job.task.direction == Direction::Upload) {
+                let all = version(&mut all);
+                self.0.journal.change(|journal| {
+                    journal.enqueue(&all, Direction::Upload);
+                    Ok(())
+                })?;
             }
             // Capture edits made in flight and relay automatic pulls to other
             // providers. An explicit Pull never queues an upload.
@@ -132,7 +107,7 @@ impl CloudSync {
                 && (job.task.direction == Direction::Upload || !job.manual)
                 && self.state()?.automatic
             {
-                let latest = snapshot(&services.backup).await?;
+                let latest = version(&mut snapshot(&services.backup).await?);
                 self.0.journal.change(|journal| {
                     if self
                         .capture_at()
@@ -143,7 +118,8 @@ impl CloudSync {
                         journal.observed.clear();
                         return Ok(());
                     }
-                    journal.enqueue(latest, Direction::Upload)
+                    journal.enqueue(&latest, Direction::Upload);
+                    Ok(())
                 })?;
             }
         }
