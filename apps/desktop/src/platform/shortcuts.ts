@@ -12,8 +12,7 @@ export const railPageOrder: readonly Page[] = [
   "pastExams",
 ];
 
-/** Windows uses Ctrl for app shortcuts; macOS (and the browser preview,
- * which only ever runs on a developer's Mac) uses ⌘. */
+/** Windows uses Ctrl for app shortcuts; macOS uses ⌘. */
 export const primaryModifierName = (os: NativeOs | undefined) =>
   os === "windows" ? "Ctrl" : "⌘";
 /** The modifier as it prefixes a key: "⌘1", "Ctrl+1". */

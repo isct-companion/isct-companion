@@ -1,6 +1,6 @@
 import { Printer } from "lucide-react";
 import { t } from "../../i18n";
-import { desktopBridge } from "../../api/native";
+import { desktopBridge } from "../../api/desktop-bridge";
 import { nativeOs, type CampusPrinterStatus } from "../../api/desktop-bridge";
 import { accountText } from "../../features/campus-print";
 import { Button } from "@mantine/core";
@@ -28,12 +28,12 @@ export function CampusPrinter() {
     result,
     checkAgain,
   } = useToolRun<CampusPrinterStatus>(async () =>
-    desktopBridge?.campusPrinterStatus?.(),
+    desktopBridge.campusPrinterStatus(),
   );
 
   const add = () =>
     run(async () => {
-      const outcome = await desktopBridge?.installCampusPrinter?.(
+      const outcome = await desktopBridge.installCampusPrinter(
         t("tools.campusPrinter.adminPrompt"),
       );
       if (outcome?.kind === "account") {

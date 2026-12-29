@@ -4,7 +4,7 @@ IsctCompanion is a local-first desktop workspace for Science Tokyo schedules,
 courses, LMS content and school portals. React renders the interface; the
 shared Rust Core owns SQLite, domain rules and mutations, school sessions,
 credentials, imports, files, scheduling and cloud synchronization. Tauri supplies
-native platform adapters and the desktop MCP transport. The browser build is a read-only preview.
+native platform adapters and the desktop MCP transport.
 
 ## Development
 
@@ -14,7 +14,7 @@ Tauri.
 ```sh
 corepack enable
 yarn install --immutable
-TAURI_ENV_TARGET_TRIPLE=aarch64-apple-darwin yarn dev  # browser preview on port 4173
+TAURI_ENV_TARGET_TRIPLE=aarch64-apple-darwin yarn dev  # the frontend's dev server alone (port 4173); a browser only shows a pointer to the app
 yarn desktop:dev     # native app with the Rust backend
 ```
 

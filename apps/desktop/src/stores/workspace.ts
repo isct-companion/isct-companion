@@ -1,16 +1,14 @@
 import { t } from "../i18n";
-import { getDesktopBridge } from "../api/desktop-bridge";
+import { desktopBridge } from "../api/desktop-bridge";
 import type { AcademicProfile, Workspace } from "../lib/model";
 import type { ClassGroup } from "../generated/persistence";
-import { repository } from "../api/repository";
 import type {
   CoreWorkspaceCommit,
   WorkspaceIntent,
 } from "../lib/workspace-intents";
-import { requireAction } from "../api/actions";
-import { detectPlatform } from "../api/capabilities";
 import { createStore } from "zustand/vanilla";
 import { changesCommitted, everythingChanged } from "../api/query-client";
+import { invoke } from "../api/native-error";
 import { fetchRecords } from "../api/records";
 
 /** Workspace records live in the query cache. The store tracks whether
@@ -118,26 +116,10 @@ export function createWorkspaceStore(service: WorkspaceService) {
   };
 }
 
-const desktopBridge =
-  typeof window === "undefined" ? undefined : getDesktopBridge();
-
-/** Browser preview has no Core process: nothing to write against. */
-export function createBrowserPreviewService(): WorkspaceService {
-  return {
-    async open() {},
-    async mutate() {
-      throw new Error(t("workspace.workspaceEditsNeedTheNative"));
-    },
-  };
-}
-const internalWorkspaceStore = createWorkspaceStore(
-  desktopBridge
-    ? {
-        open: () => fetchRecords([]).then(() => undefined),
-        mutate: (intent) => desktopBridge.mutateWorkspace(intent),
-      }
-    : createBrowserPreviewService(),
-);
+const internalWorkspaceStore = createWorkspaceStore({
+  open: () => fetchRecords([]).then(() => undefined),
+  mutate: (intent) => desktopBridge.mutateWorkspace(intent),
+});
 
 /** Read/lifecycle surface. Mutations are available only through workspaceActions. */
 export const workspaceStore = {
@@ -158,7 +140,6 @@ export const workspaceActions = {
     return internalWorkspaceStore.mutate(intent);
   },
   editAcademicProfile(shown: AcademicProfile, edited: AcademicProfile) {
-    requireAction("edit-calendar-advanced", detectPlatform());
     return internalWorkspaceStore.mutate({
       kind: "editAcademicProfile",
       shown,
@@ -169,7 +150,6 @@ export const workspaceActions = {
     admissionYear: number | undefined,
     studyEnrollments: Workspace["academicProfile"]["studyEnrollments"],
   ) {
-    requireAction("change-local-preference", detectPlatform());
     return internalWorkspaceStore.mutate({
       kind: "setStudyProfile",
       admissionYear: admissionYear ?? null,
@@ -183,7 +163,6 @@ export const workspaceActions = {
     shown: Workspace["settings"],
     edit: (draft: Workspace["settings"]) => void,
   ) {
-    requireAction("change-local-preference", detectPlatform());
     const edited = structuredClone(shown);
     edit(edited);
     return internalWorkspaceStore.mutate({
@@ -195,7 +174,6 @@ export const workspaceActions = {
   /** Sets the named settings no form showed (an answer to a prompt, an OS
    * fact). Core merges nested fields into what is stored. */
   setSettings(fields: SettingsFields) {
-    requireAction("change-local-preference", detectPlatform());
     return internalWorkspaceStore.mutate({
       kind: "updateSettings",
       edited: fields as Partial<Workspace["settings"]>,
@@ -209,13 +187,9 @@ export const workspaceActions = {
       group,
     });
   },
-  exportData() {
-    return repository.export();
-  },
+  exportData: () => invoke<string>("export_backup"),
   async importData(document: string) {
-    if (!repository.import)
-      throw new Error(t("workspace.thisRepositoryCannotImportAn"));
-    await repository.import(document);
+    await invoke<void>("import_backup", { document });
     await internalWorkspaceStore.reload();
   },
 };

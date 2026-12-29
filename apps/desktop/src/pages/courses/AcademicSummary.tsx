@@ -39,7 +39,7 @@ export function AcademicSummary({
   termCredits: number;
   progress?: PageProgress;
   availability?: SchoolPageAvailability;
-  refresh?: () => void;
+  refresh: () => void;
   openOfficial: () => void;
 }) {
   const all = summaries.find((item) => item.scope === "all");
@@ -163,23 +163,21 @@ export function AcademicSummary({
               <Button size="compact-xs" variant="subtle" onClick={openOfficial}>
                 {t("syncStatus.source.kyomu")} ›
               </Button>
-              {refresh && (
-                <Button
-                  size="compact-xs"
-                  variant="light"
-                  disabled={progress !== null}
-                  leftSection={
-                    progress !== null ? (
-                      <SyncRing progress={progress} size={14} />
-                    ) : undefined
-                  }
-                  onClick={refresh}
-                >
-                  {progress !== null
-                    ? progressLabel(progress)
-                    : t("courses.refresh")}
-                </Button>
-              )}
+              <Button
+                size="compact-xs"
+                variant="light"
+                disabled={progress !== null}
+                leftSection={
+                  progress !== null ? (
+                    <SyncRing progress={progress} size={14} />
+                  ) : undefined
+                }
+                onClick={refresh}
+              >
+                {progress !== null
+                  ? progressLabel(progress)
+                  : t("courses.refresh")}
+              </Button>
             </Group>
           </Stack>
         )}

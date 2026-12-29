@@ -15,7 +15,7 @@ import { ErrorBanner, InfoTip } from "../../components/ui";
 import { ExternalCue } from "../../components/ExternalLink";
 import { openExternalUrl } from "../../platform/external-url";
 import { useResetGuide } from "../../features/guide/guide";
-import { desktopBridge } from "../../api/native";
+import { desktopBridge } from "../../api/desktop-bridge";
 import { lastInstallText } from "../../lib/app-update-text";
 import { useAppUpdate } from "../../stores/app-update";
 import { workspaceStore } from "../../stores/workspace";
@@ -32,7 +32,7 @@ import styles from "./about.module.scss";
 /** Opens one of the project's pages (Core keeps the addresses) in the
  * system browser. */
 const browse = (link: ProjectLink) => () =>
-  void desktopBridge?.openProjectLink(link).catch(() => undefined);
+  void desktopBridge.openProjectLink(link).catch(() => undefined);
 
 /** A chip that opens a page, marked when that page is in the system browser. */
 function LinkChip({
@@ -122,69 +122,67 @@ export function About() {
               {t("about.unofficial")}
             </Text>
 
-            {desktopBridge?.checkAppUpdate && (
-              <Group
-                wrap="nowrap"
-                className={styles.aboutUpdate}
-                data-setting="updates"
-                role="group"
-                aria-label={t("settings.about.appUpdates")}
-              >
-                {status?.phase === "available" ? (
-                  <Button
-                    onClick={() => {
-                      if (status.signedUpdates && status.version)
-                        void download(status.version);
-                      else
-                        void openExternalUrl(status.releaseUrl).catch(
-                          () => undefined,
-                        );
-                    }}
-                  >
-                    {t(
-                      status.signedUpdates
-                        ? "settings.about.downloadUpdate"
-                        : "settings.about.downloadFromReleases",
-                    )}
-                    {!status.signedUpdates && <ExternalCue />}
-                  </Button>
-                ) : status?.phase === "ready" ? (
-                  <Button
-                    onClick={async () => {
-                      await workspaceStore.flush();
-                      await desktopBridge?.installAppUpdate?.();
-                    }}
-                  >
-                    {t("settings.about.installAndQuit")}
-                  </Button>
-                ) : (
-                  <Button
-                    variant="light"
-                    disabled={pending}
-                    onClick={() => void check()}
-                  >
-                    {t("settings.about.checkForUpdates")}
-                  </Button>
-                )}
-                <Text
-                  size="sm"
-                  lh={1.4}
-                  c={PHASE_COLOR[phase] ?? "muted"}
-                  flex={1}
-                  miw={0}
-                  className={styles.aboutStatus}
-                  role="status"
-                  data-phase={phase}
+            <Group
+              wrap="nowrap"
+              className={styles.aboutUpdate}
+              data-setting="updates"
+              role="group"
+              aria-label={t("settings.about.appUpdates")}
+            >
+              {status?.phase === "available" ? (
+                <Button
+                  onClick={() => {
+                    if (status.signedUpdates && status.version)
+                      void download(status.version);
+                    else
+                      void openExternalUrl(status.releaseUrl).catch(
+                        () => undefined,
+                      );
+                  }}
                 >
-                  {phase !== "idle" && t(labels[phase])}
-                  {status?.version ? ` · ${status.version}` : ""}
-                  {progress}
-                  {status?.phase === "error" && status.failure
-                    ? ` · ${failureText(status.failure)}`
-                    : ""}
-                </Text>
-              </Group>
-            )}
+                  {t(
+                    status.signedUpdates
+                      ? "settings.about.downloadUpdate"
+                      : "settings.about.downloadFromReleases",
+                  )}
+                  {!status.signedUpdates && <ExternalCue />}
+                </Button>
+              ) : status?.phase === "ready" ? (
+                <Button
+                  onClick={async () => {
+                    await workspaceStore.flush();
+                    await desktopBridge.installAppUpdate();
+                  }}
+                >
+                  {t("settings.about.installAndQuit")}
+                </Button>
+              ) : (
+                <Button
+                  variant="light"
+                  disabled={pending}
+                  onClick={() => void check()}
+                >
+                  {t("settings.about.checkForUpdates")}
+                </Button>
+              )}
+              <Text
+                size="sm"
+                lh={1.4}
+                c={PHASE_COLOR[phase] ?? "muted"}
+                flex={1}
+                miw={0}
+                className={styles.aboutStatus}
+                role="status"
+                data-phase={phase}
+              >
+                {phase !== "idle" && t(labels[phase])}
+                {status?.version ? ` · ${status.version}` : ""}
+                {progress}
+                {status?.phase === "error" && status.failure
+                  ? ` · ${failureText(status.failure)}`
+                  : ""}
+              </Text>
+            </Group>
             {status?.lastInstall &&
               status.lastInstall.outcome !== "installed" && (
                 <ErrorBanner
@@ -196,39 +194,35 @@ export function About() {
                 </ErrorBanner>
               )}
             <Group mt="space7">
-              {desktopBridge?.checkAppUpdate && (
+              <Switch
+                wrapperProps={{ "data-setting": "update-checks" }}
+                label={t("appUpdate.checkAutomatically")}
+                checked={settings.appUpdateChecks ?? true}
+                onChange={({ currentTarget: { checked: value } }) =>
+                  set("appUpdateChecks", value)
+                }
+              />
+              <Group gap="space2" data-setting="automatic-updates">
                 <Switch
-                  wrapperProps={{ "data-setting": "update-checks" }}
-                  label={t("appUpdate.checkAutomatically")}
-                  checked={settings.appUpdateChecks ?? true}
-                  onChange={({ currentTarget: { checked: value } }) =>
-                    set("appUpdateChecks", value)
-                  }
+                  label={t("settings.about.automaticUpdates")}
+                  checked={settings.automaticAppUpdates ?? false}
+                  disabled={!status?.signedUpdates}
+                  onChange={({ currentTarget: { checked: value } }) => {
+                    set("automaticAppUpdates", value);
+                    // Turned on with a release already found: fetch it now
+                    // rather than at Core's next check.
+                    if (
+                      value &&
+                      status?.phase === "available" &&
+                      status.version
+                    )
+                      void download(status.version);
+                  }}
                 />
-              )}
-              {desktopBridge?.checkAppUpdate && (
-                <Group gap="space2" data-setting="automatic-updates">
-                  <Switch
-                    label={t("settings.about.automaticUpdates")}
-                    checked={settings.automaticAppUpdates ?? false}
-                    disabled={!status?.signedUpdates}
-                    onChange={({ currentTarget: { checked: value } }) => {
-                      set("automaticAppUpdates", value);
-                      // Turned on with a release already found: fetch it now
-                      // rather than at Core's next check.
-                      if (
-                        value &&
-                        status?.phase === "available" &&
-                        status.version
-                      )
-                        void download(status.version);
-                    }}
-                  />
-                  <InfoTip label={t("settings.about.automaticUpdates")}>
-                    {t("settings.about.downloadInTheBackgroundAnd")}
-                  </InfoTip>
-                </Group>
-              )}
+                <InfoTip label={t("settings.about.automaticUpdates")}>
+                  {t("settings.about.downloadInTheBackgroundAnd")}
+                </InfoTip>
+              </Group>
               <Button
                 variant="subtle"
                 data-setting="guide"
@@ -284,7 +278,7 @@ export function About() {
                 label={t("about.feedback")}
                 icon={MessageSquareText}
                 onClick={() =>
-                  void desktopBridge?.openFeedbackForm("general", i18n.language)
+                  void desktopBridge.openFeedbackForm("general", i18n.language)
                 }
               />
               <LinkChip

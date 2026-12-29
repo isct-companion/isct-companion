@@ -3,7 +3,7 @@ import { Clock, Route, ShieldCheck } from "lucide-react";
 import { useMutation } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { t, type MessageKey } from "../../i18n";
-import { desktopBridge } from "../../api/native";
+import { desktopBridge } from "../../api/desktop-bridge";
 import { queryClient } from "../../api/query-client";
 import { wallNow } from "../../lib/clock";
 import { useClock } from "../../hooks/use-clock";
@@ -86,7 +86,7 @@ export function CampusVpn() {
   const vpnConnected = vpn?.state === "connected";
   useClock(vpnConnected && Boolean(vpn?.expiresAt));
 
-  useEffect(() => desktopBridge?.onVpnStatus?.(setVpn), []);
+  useEffect(() => desktopBridge.onVpnStatus(setVpn), []);
 
   // A helper still waiting for the person to allow it (macOS Login Items)
   // is shown as such and goes no further: a connect would spend a one-time
@@ -121,11 +121,10 @@ export function CampusVpn() {
   // The helper, installed or updated once with the person's consent; the
   // status after it, or nothing when they declined or it waits for approval.
   const readyHelper = async () => {
-    if (!desktopBridge?.vpnStatus) return;
     const next = await desktopBridge.vpnStatus();
     // Allowed by now, or System Settings opens at it once more.
     if (next.error === "helper_needs_approval")
-      return allowed(await desktopBridge.vpnInstall!());
+      return allowed(await desktopBridge.vpnInstall());
     if (!next.error || !HELPER_INSTALL_FIXES.has(next.error)) return next;
     const confirmed = await confirmAction(
       next.error === "helper_not_installed"
@@ -134,13 +133,12 @@ export function CampusVpn() {
       t(helperActionLabel(next.error)),
       { title: t("tools.campusWifi.campusVpn"), danger: false },
     );
-    return confirmed ? allowed(await desktopBridge.vpnInstall!()) : undefined;
+    return confirmed ? allowed(await desktopBridge.vpnInstall()) : undefined;
   };
 
   // One press: install the helper once if needed, then Core signs in to the
   // campus VPN with the saved Tokyo Tech account and connects.
   const connectVpn = async () => {
-    if (!desktopBridge?.vpnConnect) return;
     const next = await readyHelper();
     if (!next) return;
     setVpn(next);
@@ -173,13 +171,11 @@ export function CampusVpn() {
   };
 
   const disconnectVpn = async () => {
-    if (!desktopBridge?.vpnDisconnect) return;
     setVpn(await desktopBridge.vpnDisconnect());
   };
 
   // Standby needs the current helper, as a connect does.
   const setOnDemand = async (enabled: boolean) => {
-    if (!desktopBridge?.vpnOnDemand) return;
     if (enabled && !(await readyHelper())) return;
     setVpn(await desktopBridge.vpnOnDemand(enabled));
     await saveVpnOnDemand(enabled);
@@ -188,7 +184,6 @@ export function CampusVpn() {
   // Persist first, then let Core take it and route it; Core normalizes, so
   // an entry it could not read is what the returned list leaves out.
   const setPublishers = async (list: string[] | undefined) => {
-    if (!desktopBridge?.vpnPublishers) return;
     const next = await desktopBridge.vpnPublishers(list ?? null);
     setVpn(next);
     await saveVpnPublishers(

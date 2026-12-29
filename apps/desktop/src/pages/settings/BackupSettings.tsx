@@ -20,7 +20,7 @@ import {
 } from "../../features/school-account/saved-secret";
 import { t, type MessageKey } from "../../i18n";
 import { errorText } from "../../lib/error-text";
-import { desktopBridge } from "../../api/native";
+import { desktopBridge } from "../../api/desktop-bridge";
 import { saveExportFile } from "../../platform/save-export";
 import { workspaceActions } from "../../stores/workspace";
 import { resolveCapabilities } from "../../api/capabilities";
@@ -61,14 +61,13 @@ export function BackupSettings({
     upToDate,
     restoreWarning,
   } = useCloudSync(caps);
-  const bridge = desktopBridge;
   const when = (iso: string) => formatDay(iso, locale, { time: true });
   const setProvider = (provider: CloudProvider, enabled: boolean) =>
-    run(async () => bridge?.setCloudSyncProvider?.(provider, enabled));
+    run(async () => desktopBridge.setCloudSyncProvider(provider, enabled));
   const setAutomatic = (automatic: boolean) =>
-    run(async () => bridge?.setCloudSyncAutomatic?.(automatic));
+    run(async () => desktopBridge.setCloudSyncAutomatic(automatic));
   const syncNow = (direction: "upload" | "pull") =>
-    run(async () => bridge?.syncCloudNow?.(direction));
+    run(async () => desktopBridge.syncCloudNow(direction));
 
   const exportWorkspace = () =>
     saveExportFile(
@@ -314,10 +313,8 @@ function DriveCredentialSync() {
   const busy = form.submitting;
 
   useEffect(() => {
-    const bridge = desktopBridge;
-    if (!bridge) return;
     let disposed = false;
-    void bridge
+    void desktopBridge
       .cloudCredentialSyncState()
       .then((value) => {
         if (!disposed) setState(value);
@@ -346,7 +343,7 @@ function DriveCredentialSync() {
       notify.error(error);
     }
     try {
-      const next = await desktopBridge!.cloudCredentialSyncState();
+      const next = await desktopBridge.cloudCredentialSyncState();
       if (next !== state) reset();
       setState(next);
     } catch {
@@ -358,10 +355,10 @@ function DriveCredentialSync() {
   const save = ({ current, password }: typeof NO_PASSWORDS) =>
     changing
       ? run("settings.backup.passwordChanged", () =>
-          desktopBridge!.changeCloudCredentialSyncPassword(current, password),
+          desktopBridge.changeCloudCredentialSyncPassword(current, password),
         )
       : run("settings.backup.loginCredentialsHaveBeenSynced", () =>
-          desktopBridge!.enableCloudCredentialSync(password),
+          desktopBridge.enableCloudCredentialSync(password),
         );
   const turnOff = async () => {
     if (
@@ -372,7 +369,7 @@ function DriveCredentialSync() {
     )
       // Only this device's key is removed; the Drive file stays unlockable.
       await run("settings.backup.loginCredentialSyncIsDisabled", () =>
-        desktopBridge!.clearCloudCredentialSyncPassword(),
+        desktopBridge.clearCloudCredentialSyncPassword(),
       );
   };
   const remove = async () => {
@@ -383,7 +380,7 @@ function DriveCredentialSync() {
       )
     )
       await run("settings.backup.loginCredentialsAreDeleted", () =>
-        desktopBridge!.deleteCloudCredentialSync(),
+        desktopBridge.deleteCloudCredentialSync(),
       );
   };
 

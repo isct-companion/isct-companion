@@ -16,7 +16,7 @@ import { ExternalCue } from "../../components/ExternalLink";
 import { notify } from "../../stores/notifications";
 import { t } from "../../i18n";
 import { applicationLogs } from "../../platform/application-logs";
-import { desktopBridge } from "../../api/native";
+import { desktopBridge } from "../../api/desktop-bridge";
 import styles from "./about.module.scss";
 
 /** The About page's secondary pages, each a dialog over it so the page itself
@@ -43,7 +43,7 @@ export const sheetTitle = (sheet: AboutSheet) =>
   );
 
 const openLink = (link: ProjectLink) => () =>
-  void desktopBridge?.openProjectLink(link).catch(() => undefined);
+  void desktopBridge.openProjectLink(link).catch(() => undefined);
 
 /** A page of Core's list, opened in the system browser. */
 function LinkButton({ link, label }: { link: ProjectLink; label: string }) {
@@ -235,27 +235,23 @@ function Details() {
           {t("settings.schoolAccounts.copy")}
         </Button>
       </Group>
-      {applicationLogs.available() && (
-        <>
-          <Title order={3} mt="space5">
-            {t("settings.main.applicationLogs")}
-          </Title>
-          <Group gap="space2">
-            <Button
-              variant="subtle"
-              onClick={() => applicationLogs.save(notify.info)}
-            >
-              {t("settings.main.saveToFile")}
-            </Button>
-            <Button
-              variant="subtle"
-              onClick={() => applicationLogs.copy(notify.info)}
-            >
-              {t("settings.schoolAccounts.copy")}
-            </Button>
-          </Group>
-        </>
-      )}
+      <Title order={3} mt="space5">
+        {t("settings.main.applicationLogs")}
+      </Title>
+      <Group gap="space2">
+        <Button
+          variant="subtle"
+          onClick={() => applicationLogs.save(notify.info)}
+        >
+          {t("settings.main.saveToFile")}
+        </Button>
+        <Button
+          variant="subtle"
+          onClick={() => applicationLogs.copy(notify.info)}
+        >
+          {t("settings.schoolAccounts.copy")}
+        </Button>
+      </Group>
     </>
   );
 }

@@ -1,5 +1,4 @@
-import { t } from "../i18n";
-import { getDesktopBridge } from "./desktop-bridge";
+import { desktopBridge } from "./desktop-bridge";
 import { useViewQuery, type QueryState, type ViewAnswer } from "./view-query";
 import type {
   AcademicProfile,
@@ -137,9 +136,7 @@ export type ScheduleAnswers<Q extends readonly ScheduleQuery[]> = {
 export async function scheduleAnswers<const Q extends readonly ScheduleQuery[]>(
   queries: Q,
 ): Promise<ViewAnswer<ScheduleAnswers<Q>>> {
-  const bridge = getDesktopBridge();
-  if (!bridge) throw new Error(t("coreQuery.scheduleDataRequiresTheNative"));
-  const response = await bridge.scheduleQuery(queries);
+  const response = await desktopBridge.scheduleQuery(queries);
   if (
     !Array.isArray(response.values) ||
     !Array.isArray(response.reads) ||

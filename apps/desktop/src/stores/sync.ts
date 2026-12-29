@@ -1,7 +1,7 @@
 import type { SyncSnapshot } from "../generated/persistence";
 import { useSyncExternalStore } from "react";
 import { useShallow } from "zustand/react/shallow";
-import { desktopBridge } from "../api/native";
+import { desktopBridge } from "../api/desktop-bridge";
 import {
   EMPTY_SYNC,
   pageProgress,
@@ -18,7 +18,7 @@ let dispose: (() => void) | undefined;
 
 function subscribe(listener: () => void) {
   listeners.add(listener);
-  dispose ??= desktopBridge?.onSyncSnapshot?.((snapshot) => {
+  dispose ??= desktopBridge.onSyncSnapshot((snapshot) => {
     latest = snapshot;
     for (const notify of listeners) notify();
   });

@@ -104,41 +104,39 @@ export interface SchoolWebBridge {
     idleMinutes: number;
   }): Promise<boolean>;
   /** Position the embedded school webview over a region of the main window (logical px). */
-  setSchoolWebBounds?(bounds: SchoolWebBounds): Promise<boolean>;
+  setSchoolWebBounds(bounds: SchoolWebBounds): Promise<boolean>;
   /** Release this surface if it still presents the site. */
-  leaveSchoolWeb?(surface: string): Promise<boolean>;
+  leaveSchoolWeb(surface: string): Promise<boolean>;
   /** Hide every embedded school webview when a native route takes the window. */
-  hideSchoolWeb?(): Promise<boolean>;
-  reloadSchoolWeb?(site: SchoolSite): Promise<boolean>;
-  schoolOtpIntent?(id: number, intent: SchoolOtpIntent): Promise<boolean>;
+  hideSchoolWeb(): Promise<boolean>;
+  reloadSchoolWeb(site: SchoolSite): Promise<boolean>;
+  schoolOtpIntent(id: number, intent: SchoolOtpIntent): Promise<boolean>;
   /** "Cancel, I'll sign in myself" while Core signs the view in. */
-  cancelSchoolWebSignIn?(site: SchoolSite): Promise<boolean>;
-  navigateSchoolWeb?(site: SchoolSite, url: string): Promise<boolean>;
+  cancelSchoolWebSignIn(site: SchoolSite): Promise<boolean>;
+  navigateSchoolWeb(site: SchoolSite, url: string): Promise<boolean>;
   /** Back through the engine's history of the view or the popup in front;
    * Core keeps it from sending a form again. */
-  schoolWebBack?(site: SchoolSite): Promise<boolean>;
-  schoolWebForward?(site: SchoolSite): Promise<boolean>;
+  schoolWebBack(site: SchoolSite): Promise<boolean>;
+  schoolWebForward(site: SchoolSite): Promise<boolean>;
   /** Closes the popup in front of the site's view; false when none is open. */
-  closeSchoolWebPopup?(site: SchoolSite): Promise<boolean>;
-  setSchoolWebZoom?(site: SchoolSite, scale: number): Promise<boolean>;
+  closeSchoolWebPopup(site: SchoolSite): Promise<boolean>;
+  setSchoolWebZoom(site: SchoolSite, scale: number): Promise<boolean>;
   /** The page the person sees of `site` now. */
-  schoolWebPage?(site: SchoolSite): Promise<SchoolWebPage>;
+  schoolWebPage(site: SchoolSite): Promise<SchoolWebPage>;
   /** The page's styles switch: Core turns this device's styles for the
    * page's site on or off and reloads that site's open pages. */
-  setSchoolPageStyles?(site: SchoolSite, on: boolean): Promise<unknown>;
+  setSchoolPageStyles(site: SchoolSite, on: boolean): Promise<unknown>;
   /** Every change of the page on screen. Resolves once the listener is
    * registered, so a snapshot read afterwards misses nothing. */
-  onSchoolWebPage?(
-    callback: (page: SchoolWebPage) => void,
-  ): Promise<() => void>;
+  onSchoolWebPage(callback: (page: SchoolWebPage) => void): Promise<() => void>;
   /** A one-time note about the page the person is looking at. */
-  onSchoolNativeModal?(callback: (opened: boolean) => void): () => void;
-  onSchoolWebNotice?(callback: (notice: SchoolWebNotice) => void): () => void;
-  onSchoolDownload?(callback: (event: SchoolDownloadEvent) => void): () => void;
+  onSchoolNativeModal(callback: (opened: boolean) => void): () => void;
+  onSchoolWebNotice(callback: (notice: SchoolWebNotice) => void): () => void;
+  onSchoolDownload(callback: (event: SchoolDownloadEvent) => void): () => void;
   /** Locates a file saved to Downloads this session; false for unknown or moved files. */
-  revealDownload?(path: string): Promise<boolean>;
+  revealDownload(path: string): Promise<boolean>;
   /** Shows (or clears, with `[]`) the registration queue on 教務Web pages. */
-  setKyomuGuide?(items: KyomuGuideItem[]): Promise<boolean>;
+  setKyomuGuide(items: KyomuGuideItem[]): Promise<boolean>;
 }
 
 export function schoolWebCommands(

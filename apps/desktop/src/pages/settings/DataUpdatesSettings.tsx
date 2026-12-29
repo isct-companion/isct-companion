@@ -1,7 +1,7 @@
 import { useEditSettings, useSettings } from "../../stores/settings";
 import { workspaceActions } from "../../stores/workspace";
 import { notify } from "../../stores/notifications";
-import { refresh, syncAvailable } from "../../api/sync-intents";
+import { refresh } from "../../api/sync-intents";
 import { useSync } from "../../stores/sync";
 import {
   datasetStatusText,
@@ -9,10 +9,9 @@ import {
 } from "../../features/sync/sync-text";
 import { t, type MessageKey } from "../../i18n";
 import type { Subscription } from "../../lib/model";
-import { Button, Switch, Text } from "@mantine/core";
+import { Button, Switch } from "@mantine/core";
 import { Row, SettingsGroup, SettingsHeader } from "./parts";
 import { REFERENCE_KINDS } from "../../generated/persistence";
-import { detectPlatform } from "../../api/capabilities";
 import { useSubscriptionViews } from "./subscription-status";
 import { ExternalCue, ExternalLink } from "../../components/ExternalLink";
 
@@ -40,7 +39,6 @@ export function DataUpdatesSettings() {
   const sync = useSync();
   const subscriptions = useSubscriptionViews();
   const locale = settings.locale;
-  const editable = detectPlatform() === "native-desktop";
   // Core decides each row's one status: the official data as a whole and
   // each dataset (`DataStatus`).
   const references = sync.sources.find(
@@ -58,13 +56,11 @@ export function DataUpdatesSettings() {
       <SettingsHeader
         title="settings.main.dataUpdates"
         actions={
-          syncAvailable() && (
-            <Button variant="light" disabled={busy} onClick={checkNow}>
-              {busy
-                ? t("settings.academicCalendar.checking")
-                : t("settings.academicCalendar.checkNow")}
-            </Button>
-          )
+          <Button variant="light" disabled={busy} onClick={checkNow}>
+            {busy
+              ? t("settings.academicCalendar.checking")
+              : t("settings.academicCalendar.checkNow")}
+          </Button>
         }
       />
       <SettingsGroup
@@ -107,7 +103,7 @@ export function DataUpdatesSettings() {
           return (
             <Row key={kind} id={kind} title={definition.title} hint={hint}>
               <Switch
-                disabled={!editable || !view}
+                disabled={!view}
                 checked={view?.enabled ?? true}
                 onChange={({ currentTarget: { checked: enabled } }) =>
                   void workspaceActions
@@ -136,13 +132,6 @@ export function DataUpdatesSettings() {
             />
           </Row>
         </SettingsGroup>
-      )}
-      {!editable && (
-        <Text size="sm" c="muted">
-          {syncAvailable()
-            ? t("settings.dataUpdates.turnIndividualUpdatesOnOr")
-            : t("settings.dataUpdates.dataUpdatesRunInThe")}
-        </Text>
       )}
     </>
   );

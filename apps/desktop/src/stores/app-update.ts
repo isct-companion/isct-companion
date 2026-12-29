@@ -1,6 +1,6 @@
 import { notify } from "./notifications";
 import { create } from "zustand";
-import { desktopBridge } from "../api/native";
+import { desktopBridge } from "../api/desktop-bridge";
 import type { AppUpdateStatus } from "../api/desktop-bridge";
 
 export const useAppUpdate = create<{
@@ -23,9 +23,9 @@ export const useAppUpdate = create<{
   return {
     pending: false,
     check: async () => {
-      await run(() => desktopBridge?.checkAppUpdate?.());
+      await run(() => desktopBridge.checkAppUpdate());
     },
     download: async (version) =>
-      (await run(() => desktopBridge?.downloadAppUpdate?.(version))) ?? false,
+      (await run(() => desktopBridge.downloadAppUpdate(version))) ?? false,
   };
 });

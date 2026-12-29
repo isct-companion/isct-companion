@@ -14,7 +14,7 @@ import {
 } from "@mantine/core";
 import { Modal } from "../../components/ui";
 import { t } from "../../i18n";
-import { desktopBridge } from "../../api/native";
+import { desktopBridge } from "../../api/desktop-bridge";
 import {
   importOtp,
   readOtpImage,
@@ -202,7 +202,7 @@ export function OtpSetupInput({
     <Button
       variant="light"
       aria-label={t("settings.otp.copyOTPSetup")}
-      disabled={busy || (!value.trim() && !saved) || !desktopBridge}
+      disabled={busy || (!value.trim() && !saved)}
       leftSection={
         copied ? (
           <Check size={14} aria-hidden />
@@ -215,8 +215,8 @@ export function OtpSetupInput({
         // only after the system's check.
         void copy(() =>
           value.trim()
-            ? desktopBridge?.copyOtpDraft(value)
-            : desktopBridge?.copySavedSecret("otp-setup"),
+            ? desktopBridge.copyOtpDraft(value)
+            : desktopBridge.copySavedSecret("otp-setup"),
         )
       }
     >
@@ -232,7 +232,7 @@ export function OtpSetupInput({
       <Button
         variant="light"
         leftSection={<QrCode size={14} aria-hidden />}
-        disabled={busy || qr.busy || otpOnly || !canShowCode || !desktopBridge}
+        disabled={busy || qr.busy || otpOnly || !canShowCode}
         title={otpOnly ? t("otpEnrollment.connectBeforeExport") : undefined}
         onClick={() => void qr.show()}
       >

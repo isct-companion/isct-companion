@@ -24,12 +24,10 @@ type Starts = AcademicYearConfig["quarterStarts"];
 export function QuarterSettings({
   view,
   profile,
-  readOnly,
   locale,
 }: {
   view: AcademicYearCalendar;
   profile: AcademicProfile;
-  readOnly: boolean;
   locale: Workspace["settings"]["locale"];
 }) {
   const { year, quarters } = view;
@@ -121,11 +119,7 @@ export function QuarterSettings({
               )}
             </>
           );
-          return readOnly ? (
-            <Paper key={quarter.quarter} withBorder radius="sm" p="space5">
-              {content}
-            </Paper>
-          ) : (
+          return (
             <Paper
               key={quarter.quarter}
               component="button"
@@ -143,7 +137,7 @@ export function QuarterSettings({
           );
         })}
       </SimpleGrid>
-      {!readOnly && !editing && quarters.length === 0 && (
+      {!editing && quarters.length === 0 && (
         <Button variant="subtle" onClick={() => edit("1Q")}>
           ＋ {t("settings.academicCalendar.setQuarterStarts")}
         </Button>

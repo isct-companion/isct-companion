@@ -7,7 +7,7 @@ import { Button } from "@mantine/core";
 import { t } from "../../i18n";
 import { formatDay } from "../../lib/civil-date";
 import type { resolveCapabilities } from "../../api/capabilities";
-import { desktopBridge } from "../../api/native";
+import { desktopBridge } from "../../api/desktop-bridge";
 import { workspaceActions } from "../../stores/workspace";
 import { providerName } from "./BackupSettings";
 import { RestoreDiff } from "./RestoreDiff";
@@ -50,7 +50,7 @@ export function CloudBackups({
         ))
       )
         return undefined;
-      const next = await desktopBridge?.restoreCloudVersion?.(id);
+      const next = await desktopBridge.restoreCloudVersion(id);
       await workspaceActions.refreshSchool();
       notify.info(t("settings.backup.restoredTheEarlierVersion"));
       return next;

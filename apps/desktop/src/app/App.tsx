@@ -2,9 +2,9 @@ import { AppShell, Center } from "@mantine/core";
 // First: a page's own rules come after the shell's.
 import styles from "./shell.module.scss";
 import { zoomArmed } from "../features/timetable/course-zoom";
-import { refresh, syncAvailable } from "../api/sync-intents";
+import { refresh } from "../api/sync-intents";
 import { WorkspaceDialogs } from "./WorkspaceDialogs";
-import { AppRail, railPagesFor } from "./AppRail";
+import { AppRail, railPages } from "./AppRail";
 import { useOpenHint } from "../hooks/use-open-hint";
 import { useShellRoutes } from "./use-shell-routes";
 import { useWidgetRoutes } from "./use-widget-routes";
@@ -23,7 +23,7 @@ import { notify } from "../stores/notifications";
 import { ErrorBanner } from "../components/ui";
 import { t } from "../i18n";
 import { useTranslation } from "react-i18next";
-import { desktopBridge } from "../api/native";
+import { desktopBridge } from "../api/desktop-bridge";
 import { nativeOs } from "../api/desktop-bridge";
 import { shortcutPage } from "../platform/shortcuts";
 import { type Page } from "../lib/route-contract";
@@ -44,18 +44,16 @@ import { About } from "../pages/about/AboutPage";
 import { Tools } from "../pages/tools/ToolsPage";
 import { Exams } from "../pages/exams/ExamsPage";
 import { useEffect, useState } from "react";
-import { workspaceActions, workspaceStore } from "../stores/workspace";
+import { workspaceStore } from "../stores/workspace";
 import { useWorkspace } from "../stores/use-workspace";
-import { detectPlatform, resolveCapabilities } from "../api/capabilities";
+import { resolveCapabilities } from "../api/capabilities";
 import { useSchoolSession } from "../api/school-session";
 import type { SchoolProfileSession } from "../generated/persistence";
-import { performAction } from "../api/actions";
 import { listenForApplicationErrors } from "./application-errors";
 import { PageErrorBoundary } from "./PageErrorBoundary";
 import { KeptPage } from "../components/KeptPage";
 import { useAppModalOpen } from "../components/ui/modal-state";
 import { useRecords } from "../api/records";
-import type { WorkspaceIntent } from "../lib/workspace-intents";
 
 /** Credentials are saved and the school has not turned them down. */
 const connectedSession = (session: SchoolProfileSession | undefined) =>
@@ -92,7 +90,7 @@ export function WorkspaceApp() {
   const sourceData = data;
   const { value: announcements } = useScheduleQuery(
     { kind: "announcements" },
-    Boolean(desktopBridge && sourceData),
+    Boolean(sourceData),
   );
   const overview = useScheduleQuery(
     { kind: "workspaceOverview", term: "" },
@@ -114,9 +112,9 @@ export function WorkspaceApp() {
   // notification is worded in the UI language.
   useEffect(
     () =>
-      desktopBridge?.onVpnNotice?.((notice) => {
+      desktopBridge.onVpnNotice((notice) => {
         const [title, body] = vpnNoticeText(notice);
-        void desktopBridge?.notify(title, body).catch(() => undefined);
+        void desktopBridge.notify(title, body).catch(() => undefined);
         // Retrying cannot fix it; the next launch must not try again.
         if (notice.kind === "demandStopped") void saveVpnOnDemand(false);
       }),
@@ -139,7 +137,7 @@ export function WorkspaceApp() {
   }, [storeError, loaded]);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      const next = shortcutPage(e, nativeOs(), railPagesFor(detectPlatform()));
+      const next = shortcutPage(e, nativeOs(), railPages());
       if (!next) return;
       e.preventDefault();
       void navigate(pagePath(next));
@@ -171,18 +169,7 @@ export function WorkspaceApp() {
       </Center>
     );
 
-  const platform = detectPlatform();
-  const readOnly = platform === "browser-preview";
-  const academicIntent = (intent: WorkspaceIntent) =>
-    performAction("edit-academic-data", platform, () =>
-      workspaceActions.mutate(intent),
-    ).catch((error) => notify.error(error));
-  const academicIntentOrThrow = (intent: WorkspaceIntent) =>
-    performAction("edit-academic-data", platform, () =>
-      workspaceActions.mutate(intent),
-    );
   const caps = resolveCapabilities(
-    platform,
     data.syncStatus.state === "idle" && Boolean(data.syncStatus.lastSyncedAt),
     data.settings.notifications.localPermission,
     {
@@ -224,20 +211,15 @@ export function WorkspaceApp() {
       viewTransition: page !== "lectures" && zoomArmed(),
     });
   };
-  const openPastExams = desktopBridge?.examShare
-    ? (courseId: string) =>
-        void navigate(paths.pastExams(courseId), {
-          state: { pastExamsShortcut: true },
-        })
-    : undefined;
+  const openPastExams = (courseId: string) =>
+    void navigate(paths.pastExams(courseId), {
+      state: { pastExamsShortcut: true },
+    });
   const openExam = (key: string, term: string) => {
     void navigate(paths.exam(key, term), {
       state: { lectureRequest: Date.now() },
     });
   };
-  // Refresh buttons ask Core for a scope; progress and failures arrive in
-  // the sync snapshot.
-  const canSync = syncAvailable() && !readOnly;
   const navigatePage = (next: Page) => {
     if (next === "web") setWebContext(null);
     void navigate(pagePath(next));
@@ -257,12 +239,9 @@ export function WorkspaceApp() {
       overview={overview.value}
       data={data}
       workspaceView={workspaceView}
-      readOnly={readOnly}
-      canSync={canSync}
       openWeb={openWeb}
       openPastExams={openPastExams}
       openLecture={openLecture}
-      academicIntentOrThrow={academicIntentOrThrow}
     />
   );
   const lecturesPage = (
@@ -274,18 +253,13 @@ export function WorkspaceApp() {
       retainedLecture={kept.lectureEntry}
       active={page === "lectures"}
       assignmentsRequest={assignmentsRequest}
-      readOnly={readOnly}
-      academicIntent={academicIntent}
-      academicIntentOrThrow={academicIntentOrThrow}
       openLecture={openLecture}
       openPastExams={openPastExams}
       openWeb={(url) => openWeb(url, "lectures")}
       schoolWebAvailable={nativeCapabilities?.schoolWeb === true}
-      canSync={canSync}
     />
   );
   const showSchoolSetup =
-    !readOnly &&
     !data.importStatus.timetableReviewedAt &&
     !data.courses.length &&
     !connectedSession(tokyoTechSession);
@@ -293,7 +267,6 @@ export function WorkspaceApp() {
     <HomePage
       data={data}
       active={page === "home"}
-      readOnly={readOnly}
       needsSetup={showSchoolSetup}
       announcements={announcements?.items}
       openLecture={openLecture}
@@ -302,7 +275,6 @@ export function WorkspaceApp() {
         setAssignmentsRequest(Date.now());
         void navigate(paths.lectures());
       }}
-      academicIntentOrThrow={academicIntentOrThrow}
     />
   );
   const webPage = (
@@ -329,9 +301,7 @@ export function WorkspaceApp() {
   const settingsPage = (
     <Settings
       caps={caps}
-      capabilitiesReady={
-        platform !== "native-desktop" || nativeCapabilitiesReady
-      }
+      capabilitiesReady={nativeCapabilitiesReady}
       section={kept.section}
       setSection={(next) =>
         void navigate(paths.settings(next), { replace: true })
@@ -341,16 +311,11 @@ export function WorkspaceApp() {
   const overlays = (
     <>
       <WorkspaceDialogs
-        readOnly={readOnly}
         connected={
           connectedSession(scienceSession) || connectedSession(tokyoTechSession)
         }
       />
-      <CourseEditors
-        data={data}
-        workspaceView={workspaceView}
-        academicIntentOrThrow={academicIntentOrThrow}
-      />
+      <CourseEditors data={data} workspaceView={workspaceView} />
     </>
   );
   return (
@@ -364,7 +329,6 @@ export function WorkspaceApp() {
       >
         <AppRail
           page={page}
-          platform={platform}
           navigation={navigation}
           open={navigatePage}
           setLecturesHovered={setLectureRailHovered}
@@ -372,9 +336,7 @@ export function WorkspaceApp() {
           <SchoolStatusDot
             scienceSession={scienceSession}
             tokyoTechSession={tokyoTechSession}
-            refresh={
-              canSync ? () => refresh({ kind: "everything" }) : undefined
-            }
+            refresh={() => refresh({ kind: "everything" })}
           />
         </AppRail>
         <AppShell.Main

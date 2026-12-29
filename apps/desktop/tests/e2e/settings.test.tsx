@@ -51,8 +51,8 @@ import { schoolSessions } from "@app/api/school-session";
  * Matrix OCR is not driven here: recognition on real card photos is tool-matrix's
  * (the MATRIX_PHOTO test) and the camera and photo flows are OCR-CAMPUS-CARD.
  *
- * `mountApp` must stay the first thing that imports the shell: `api/native.ts`
- * captures its bridge at first import.
+ * `mountApp` must stay the first thing that imports the shell, after it has
+ * installed the scripted host.
  */
 
 type Handler = NonNullable<FakeCoreOptions["handle"]>;

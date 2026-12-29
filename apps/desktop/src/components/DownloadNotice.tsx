@@ -1,6 +1,6 @@
 import { Button } from "@mantine/core";
 import { useState } from "react";
-import { desktopBridge } from "../api/native";
+import { desktopBridge } from "../api/desktop-bridge";
 import { notify } from "../stores/notifications";
 import { Notice } from "./ui";
 import { t, type MessageKey } from "../i18n";
@@ -34,8 +34,6 @@ function feedback(
             label: t(revealLabel),
             run: () => {
               const reveal = async () => {
-                if (!desktopBridge?.revealDownload)
-                  throw new Error(t("error.unavailable"));
                 if (!(await desktopBridge.revealDownload(path))) onMissing();
               };
               void reveal().catch(onError);

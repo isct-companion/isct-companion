@@ -1,5 +1,5 @@
 import { t } from "../i18n";
-import { desktopBridge } from "../api/native";
+import { desktopBridge } from "../api/desktop-bridge";
 
 let pending: Promise<void> | undefined;
 
@@ -15,12 +15,8 @@ export const schoolWebExit = {
     if (pending) return pending;
     pending = Promise.resolve()
       .then(async () => {
-        if (
-          desktopBridge?.hideSchoolWeb &&
-          (await desktopBridge.hideSchoolWeb()) !== true
-        ) {
+        if ((await desktopBridge.hideSchoolWeb()) !== true)
           throw new Error(t("schoolWebExit.theSchoolPageCouldNot"));
-        }
       })
       .finally(() => {
         pending = undefined;

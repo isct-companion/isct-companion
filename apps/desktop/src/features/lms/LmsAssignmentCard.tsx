@@ -36,7 +36,6 @@ export function LmsAssignmentCard({
   open,
   openLink,
   linkedFolders,
-  workspaces,
 }: {
   assignment: Assignment;
   detail?: AssignmentDetail;
@@ -50,7 +49,6 @@ export function LmsAssignmentCard({
   open: (content: OpenedContent) => void;
   openLink: (url: string, title: string, anchor?: Element) => void;
   linkedFolders: LinkedFolders;
-  workspaces: boolean;
 }) {
   const { locale } = useSettings();
   const { finished, doneOffered } = assignmentRowStatus(assignmentState);
@@ -169,40 +167,26 @@ export function LmsAssignmentCard({
           )}
         </div>
       )}
-      {workspaces ? (
-        <AssignmentWorkspaceFooter
-          assignment={a}
-          state={assignmentState}
-          availability={availability}
-          dueAt={deadline?.at}
-          mark={
-            // Work handed in on paper never shows as submitted on the LMS.
-            doneOffered && (
-              <Button
-                variant="subtle"
-                onClick={() => markAssignment(a, "done", !marked)}
-              >
-                {t(marked ? "common.markNotDone" : "common.markDone")}
-              </Button>
-            )
-          }
-          submit={
-            a.sourceUrl && availability !== "unavailable" ? submit : undefined
-          }
-        />
-      ) : (
-        <Group component="footer" gap="space8" mt="space4">
-          {a.sourceUrl && availability !== "unavailable" && (
+      <AssignmentWorkspaceFooter
+        assignment={a}
+        state={assignmentState}
+        availability={availability}
+        dueAt={deadline?.at}
+        mark={
+          // Work handed in on paper never shows as submitted on the LMS.
+          doneOffered && (
             <Button
-              variant={finished ? "subtle" : "filled"}
-              rightSection={<LmsIcon name="external" size={14} />}
-              onClick={() => submit()}
+              variant="subtle"
+              onClick={() => markAssignment(a, "done", !marked)}
             >
-              {t(finished ? "lms.viewInLMS" : "common.submitInLMS")}
+              {t(marked ? "common.markNotDone" : "common.markDone")}
             </Button>
-          )}
-        </Group>
-      )}
+          )
+        }
+        submit={
+          a.sourceUrl && availability !== "unavailable" ? submit : undefined
+        }
+      />
     </article>
   );
 }

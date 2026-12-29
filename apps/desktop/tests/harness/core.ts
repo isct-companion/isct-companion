@@ -14,7 +14,7 @@ import { SCHEDULE_READS, schoolProfiles } from "./fixtures";
 /**
  * A scripted stand-in for the Tauri host.
  *
- * Tests install it before the first `getDesktopBridge()` call, then drive the
+ * Tests install it before the application calls the host, then drive the
  * application exactly as the shipped code does: real bridge, real query caches,
  * real store. Nothing is `vi.mock`ed, so a suite asserts behaviour instead of
  * asserting that a mock was called.
@@ -364,10 +364,6 @@ export function installFakeCore(options: FakeCoreOptions): FakeCore {
     // The listener stays in Core's event table until plugin:event|unlisten.
     unregisterListener() {},
   };
-  // `@tauri-apps/api/core`'s `isTauri()` reads this, and production code such as
-  // the OCR pipeline refuses to run without it.
-  (globalThis as unknown as Record<string, unknown>).isTauri = true;
-  (window as unknown as Record<string, unknown>).isTauri = true;
 
   return core;
 }

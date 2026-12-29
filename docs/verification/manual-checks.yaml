@@ -4186,7 +4186,7 @@ checks:
       position; the download banner reveals the saved file.
     why_manual: |
       Requires a signed native shell and a real WKWebView over authenticated
-      school content; jsdom and the browser preview render only the DOM host.
+      school content; jsdom renders only the DOM host.
     covers:
       - apps/desktop/src-tauri/src/school_web.rs
       - apps/desktop/src/components/ResizableWorkspace.tsx
@@ -9817,7 +9817,7 @@ checks:
       - crates/app-jobs/src/runtime.rs
       - crates/app-local/src/files/notes.rs
       - apps/desktop/src-tauri/src/commands/backup.rs
-      - apps/desktop/src/api/repository.ts
+      - apps/desktop/src/stores/workspace.ts
       - crates/app-local/src/ingest/lms.rs
       - crates/app-rules/src/school/lms.rs
     verified: null
@@ -9894,11 +9894,10 @@ checks:
       the backup shows, and the new mark saves without an error.
     why_manual: |
       A real backup restore goes through cloud sync's restore path and the
-      native file picker; the repository's command forwarding is in the
+      native file picker; the command forwarding is in the
       workspace-store suite, but not the whole round trip in the app.
     covers:
       - apps/desktop/src-tauri/src/commands/backup.rs
-      - apps/desktop/src/api/repository.ts
       - apps/desktop/src/stores/workspace.ts
     verified: null
 

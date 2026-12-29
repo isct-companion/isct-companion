@@ -9,11 +9,7 @@ import { useEffect, useMemo, useState } from "react";
 import { flushSync } from "react-dom";
 import { english, t, type MessageKey } from "../../i18n";
 import type { Section } from "../../lib/route-contract";
-import { performAction } from "../../api/actions";
-import {
-  detectPlatform,
-  type resolveCapabilities,
-} from "../../api/capabilities";
+import { type resolveCapabilities } from "../../api/capabilities";
 import { workspaceActions } from "../../stores/workspace";
 import { EmptyState, Group, NavLink, Stack, Text } from "@mantine/core";
 import { Search } from "lucide-react";
@@ -97,21 +93,16 @@ function SettingsBody({
   const [query, setQuery] = useState("");
   const [focus, setFocus] = useState<{ id: string; at: number }>();
   const [titleHost, setTitleHost] = useState<HTMLElement | null>(null);
-  const platform = detectPlatform();
   const { locale } = useSettings();
-  const desktop = platform === "native-desktop";
   const context: SectionContext = {
-    platform,
     extensionsAvailable:
-      desktop &&
-      (!capabilitiesReady ||
-        caps["site-customization"].support === "supported"),
+      !capabilitiesReady || caps["site-customization"].support === "supported",
   };
   const sections = visibleSections(context);
   const results = useMemo(
     () => searchSettings(query, context),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [query, platform, context.extensionsAvailable, locale],
+    [query, context.extensionsAvailable, locale],
   );
   const current = settingsSection(section, context);
   useEffect(() => {
@@ -151,9 +142,7 @@ function SettingsBody({
   }, [focus, current]);
 
   const customizeSite = (change: Preference) =>
-    performAction("customize-school-site", platform, () =>
-      workspaceActions.mutate({ kind: "setPreferences", changes: [change] }),
-    ).then(
+    workspaceActions.mutate({ kind: "setPreferences", changes: [change] }).then(
       () => true,
       (error) => {
         notify.error(error);
@@ -170,22 +159,14 @@ function SettingsBody({
         <SchoolAccounts openSync={() => setSection("backup")} />
       </>
     ) : current === "study" ? (
-      <StudyProfileSettings
-        data={data}
-        openSection={sectionSupported("calendar", context) ? open : undefined}
-        classTimes={sectionSupported("class-times", context)}
-      />
+      <StudyProfileSettings data={data} openSection={open} />
     ) : current === "notifications" ? (
       <NotificationSettings
         leadOptions={data.reminderLeadOptions}
         caps={caps}
       />
     ) : current === "calendar" ? (
-      <AcademicCalendarSettings
-        data={data}
-        readOnly={!desktop}
-        back={() => open("study")}
-      />
+      <AcademicCalendarSettings data={data} back={() => open("study")} />
     ) : current === "class-times" ? (
       <ClassTimesSettings
         profile={data.academicProfile}

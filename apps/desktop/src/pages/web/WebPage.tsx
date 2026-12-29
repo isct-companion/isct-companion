@@ -6,7 +6,6 @@ import {
 } from "../../generated/persistence";
 import { openExternalUrl } from "../../platform/external-url";
 import {
-  AppWindow,
   ArrowLeft,
   ChevronLeft,
   ChevronRight,
@@ -42,14 +41,13 @@ import {
   SchoolWebPanel,
   useSchoolWebPage,
 } from "../../features/school-web";
-import { desktopBridge } from "../../api/native";
+import { desktopBridge } from "../../api/desktop-bridge";
 import { siteName } from "../../lib/school-sites";
 import { schoolWebExit } from "../../platform/school-web-exit";
 import {
   dropSchoolWebRequest,
   requestedSchoolWeb,
 } from "../../platform/school-web-request";
-import { detectPlatform } from "../../api/capabilities";
 import { errorText } from "../../lib/error-text";
 import { useAppModalOpen } from "../../components/ui/modal-state";
 import { TitleRow } from "../../components/TitleRow";
@@ -92,7 +90,6 @@ export function Web({
   returnLabel?: string;
   onReturn?: () => void;
 }) {
-  const platform = detectPlatform();
   const [site, setSite] = useState<SchoolSite>(() => {
     if (requestedUrl) return "science-lms";
     const saved = localStorage.getItem(ACTIVE_SITE);
@@ -106,7 +103,7 @@ export function Web({
   const [failure, setFailure] = useState<{ text: string; retry: boolean }>();
   /** Bumped by Retry: opens the site again. */
   const [attempt, setAttempt] = useState(0);
-  /** The address outside the embedded view (preview, separate window). */
+  /** The address outside the embedded view (before the build says it has one). */
   const [currentUrl, setCurrentUrl] = useState(initialUrl);
   const [address, setAddress] = useState(initialUrl);
   const [zoom, setZoom] = useLocalStorage<number>({
@@ -121,8 +118,7 @@ export function Web({
   const requestKey = requestedUrl
     ? JSON.stringify([requestedUrl, request])
     : undefined;
-  const embedded =
-    Boolean(desktopBridge?.setSchoolWebBounds) && schoolWebAvailable;
+  const embedded = schoolWebAvailable;
   const modalOpen = useAppModalOpen();
   const page = useSchoolWebPage(embedded ? site : undefined);
   const shownUrl = page?.url;
@@ -130,7 +126,7 @@ export function Web({
     setFailure({ text: errorText(error), retry: true });
 
   useEffect(() => {
-    if (!desktopBridge || !schoolWebAvailable) return;
+    if (!schoolWebAvailable) return;
     void desktopBridge.configureSchoolWebPolicy({
       restoreAcrossRestarts: true,
       idleMinutes: 10,
@@ -147,7 +143,7 @@ export function Web({
   }, [address]);
 
   useEffect(() => {
-    if (!embedded || !desktopBridge || !active || modalOpen) return;
+    if (!embedded || !active || modalOpen) return;
     const target =
       requestedUrl && openedRequest.current !== requestKey
         ? requestedUrl
@@ -168,7 +164,7 @@ export function Web({
         if (cancelled) return undefined;
         return (
           target
-            ? desktopBridge!.resolveSchoolUrl(target, site)
+            ? desktopBridge.resolveSchoolUrl(target, site)
             : Promise.resolve({ site, url: undefined })
         ).then((resolved) => {
           if (cancelled) return undefined;
@@ -180,7 +176,7 @@ export function Web({
           const entry: SchoolWebEntry = resolved.url
             ? { kind: "go", url: resolved.url }
             : (requested?.entry ?? { kind: "resume" });
-          return desktopBridge!.openSchoolSite(
+          return desktopBridge.openSchoolSite(
             resolved.site,
             boundsOf(host.current),
             surface,
@@ -194,7 +190,7 @@ export function Web({
         openedRequest.current = requestKey;
         if (!editingAddress.current) setAddress(state.url);
         setStatus("");
-        await desktopBridge?.setSchoolWebZoom?.(site, resolvedZoom);
+        await desktopBridge.setSchoolWebZoom(site, resolvedZoom);
       })
       .catch((error) => {
         if (cancelled) return;
@@ -204,7 +200,7 @@ export function Web({
     return () => {
       cancelled = true;
       stopFollowing?.();
-      void desktopBridge?.leaveSchoolWeb?.(surface).catch(failed);
+      void desktopBridge.leaveSchoolWeb(surface).catch(failed);
     };
     // Site changes intentionally reuse the resident view and its shared session.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -214,7 +210,7 @@ export function Web({
    * sign-out leaves the LMS view on the portal, which Reload would reopen.
    * Core closes the popups over the view first. */
   const goHome = () => {
-    if (!desktopBridge || schoolWebExit.pending) return;
+    if (schoolWebExit.pending) return;
     const start = SCHOOL_START_URLS[site];
     setAddress(start);
     setFailure(undefined);
@@ -244,8 +240,6 @@ export function Web({
     event.preventDefault();
     try {
       const target = normalizeAddress(address);
-      if (!desktopBridge)
-        throw new Error(t("web.schoolNavigationNeedsTheInstalled"));
       const resolved = await desktopBridge.resolveSchoolUrl(target, site);
       await openTarget(resolved.url, resolved.site);
     } catch (error) {
@@ -262,7 +256,7 @@ export function Web({
     setAddress(target);
     setStatus(t("web.opening"));
     setFailure(undefined);
-    if (embedded && desktopBridge?.navigateSchoolWeb) {
+    if (embedded) {
       const navigated = await desktopBridge.navigateSchoolWeb(
         destination,
         target,
@@ -288,7 +282,7 @@ export function Web({
     setZoom(value);
     if (embedded)
       void desktopBridge
-        ?.setSchoolWebZoom?.(site, value)
+        .setSchoolWebZoom(site, value)
         .catch(() => setStatus(t("web.zoomCouldNotBeChanged")));
   };
 
@@ -302,35 +296,17 @@ export function Web({
   const toggleStyles = () => {
     if (pageStyles === null) return;
     void desktopBridge
-      ?.setSchoolPageStyles?.(site, !pageStyles)
+      .setSchoolPageStyles(site, !pageStyles)
       .catch(() => setStatus(t("web.siteStylesCouldNotBeChanged")));
   };
 
   const targetUrl = shownUrl || currentUrl || SCHOOL_START_URLS[site];
-  // Without the embedded view a school page opens in a school window of the
-  // app; otherwise "outside" is the system browser. The label says which.
-  const opensSchoolWindow = Boolean(
-    desktopBridge && schoolWebAvailable && !embedded,
-  );
-  const outsideLabel = t(
-    opensSchoolWindow ? "web.openInSchoolWindow" : "common.openInBrowser",
-  );
   const openOutside = () => {
-    if (opensSchoolWindow && desktopBridge) {
-      void desktopBridge
-        .openSchoolSite(site, undefined, surface, {
-          kind: "go",
-          url: targetUrl,
-        })
-        .catch(() => notify.info(t("web.theSchoolWindowCouldNot")));
-    } else {
-      void openExternalUrl(targetUrl, platform).catch(() =>
-        notify.info(t("web.couldNotOpenTheSystem")),
-      );
-    }
+    void openExternalUrl(targetUrl).catch(() =>
+      notify.info(t("web.couldNotOpenTheSystem")),
+    );
   };
 
-  const frameable = site !== "science-lms";
   return (
     <Stack
       component="section"
@@ -440,8 +416,12 @@ export function Web({
             <WandSparkles />
           </IconButton>
         )}
-        <IconButton variant="round" label={outsideLabel} onClick={openOutside}>
-          {opensSchoolWindow ? <AppWindow /> : <ExternalLink />}
+        <IconButton
+          variant="round"
+          label={t("common.openInBrowser")}
+          onClick={openOutside}
+        >
+          <ExternalLink />
         </IconButton>
         {embedded && (
           <SchoolWebAccountCard site={site} page={page} onError={failed} />
@@ -464,34 +444,11 @@ export function Web({
       <div className={styles.webHost} ref={host}>
         {embedded ? (
           <SchoolWebPanel site={site} page={page} onError={failed} />
-        ) : platform === "browser-preview" && frameable ? (
-          <iframe
-            key={`${site}:${targetUrl}`}
-            title={t(siteName[site])}
-            src={targetUrl}
-            referrerPolicy="no-referrer"
-            style={{
-              zoom: resolvedZoom,
-              width: `${100 / resolvedZoom}%`,
-              height: `${100 / resolvedZoom}%`,
-            }}
-          />
         ) : (
-          <EmptyState
-            h="100%"
-            icon={<Globe />}
-            title={t(siteName[site])}
-            description={t(
-              platform === "browser-preview"
-                ? "web.t2scholaDoesNotAllowEmbedding"
-                : desktopBridge
-                  ? "web.thisBuildOpensSchoolPages"
-                  : "web.schoolPagesNeedTheDesktop",
-            )}
-          >
+          <EmptyState h="100%" icon={<Globe />} title={t(siteName[site])}>
             <Button onClick={openOutside}>
               {t("web.openSite", { site: t(siteName[site]) })}
-              {!opensSchoolWindow && <ExternalCue />}
+              <ExternalCue />
             </Button>
           </EmptyState>
         )}

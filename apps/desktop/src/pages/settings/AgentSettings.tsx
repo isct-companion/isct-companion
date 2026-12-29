@@ -5,7 +5,7 @@ import { Server, ServerOff } from "lucide-react";
 import { useMutation } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { t, type MessageKey } from "../../i18n";
-import { desktopBridge } from "../../api/native";
+import { desktopBridge } from "../../api/desktop-bridge";
 import { queryClient } from "../../api/query-client";
 import type {
   AgentClient,
@@ -27,7 +27,6 @@ export function AgentSettings() {
   // Re-read after the setting changes: the native side starts or stops the
   // listener to match it before answering.
   useEffect(() => {
-    if (!desktopBridge?.agentConnection) return;
     let active = true;
     setConnection(undefined);
     void desktopBridge
@@ -159,14 +158,14 @@ const ASSISTANTS: Record<AgentClient, { name: string; done: MessageKey }> = {
  * install, and removes it, in its own window. */
 function AssistantList() {
   const { status, checking, check } = useToolStatus<AgentClientStatus[]>(
-    async () => desktopBridge?.agentClients?.(),
+    async () => desktopBridge.agentClients(),
   );
   const { mutate: change, isPending: busy } = useMutation(
     {
       mutationFn: async (change: { client: AgentClient; install: boolean }) => {
         if (change.install)
-          await desktopBridge?.installAgentClient?.(change.client);
-        else await desktopBridge?.removeAgentClient?.(change.client);
+          await desktopBridge.installAgentClient(change.client);
+        else await desktopBridge.removeAgentClient(change.client);
       },
       onSuccess: (_, { client, install }) => {
         const { name, done } = ASSISTANTS[client];

@@ -3,7 +3,7 @@ import type { SchoolProfileSession } from "../generated/persistence";
 import { notify } from "../stores/notifications";
 import { Tooltip, UnstyledButton } from "@mantine/core";
 import { t } from "../i18n";
-import { desktopBridge } from "../api/native";
+import { desktopBridge } from "../api/desktop-bridge";
 import { popupNativeMenu } from "../platform/native-menu";
 import { progressLine } from "../api/sync";
 import { retry } from "../api/sync-intents";
@@ -27,7 +27,7 @@ export function SchoolStatusDot({
 }: {
   scienceSession: SchoolProfileSession | undefined;
   tokyoTechSession: SchoolProfileSession | undefined;
-  refresh?: () => void;
+  refresh: () => void;
 }) {
   const { locale } = useSettings();
   const snapshot = useSync();
@@ -41,16 +41,15 @@ export function SchoolStatusDot({
   const run = (action: StatusMenuAction) => {
     switch (action.kind) {
       case "retryAccount":
-        if (desktopBridge)
-          void schoolSessions
-            .retry(desktopBridge, action.profile)
-            .catch(notify.error);
+        void schoolSessions
+          .retry(desktopBridge, action.profile)
+          .catch(notify.error);
         return;
       case "retrySync":
         retry(action.plan);
         return;
       case "refresh":
-        refresh?.();
+        refresh();
     }
   };
   const open = () =>
@@ -60,7 +59,6 @@ export function SchoolStatusDot({
         line,
         { science: scienceSession, "tokyo-tech": tokyoTechSession },
         locale,
-        refresh !== undefined,
       ).map((entry) =>
         entry.kind === "action"
           ? { kind: "action", text: entry.text, run: () => run(entry.action) }

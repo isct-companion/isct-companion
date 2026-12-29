@@ -62,10 +62,8 @@ const placedCourse = courseFor(placed);
 const clashingCourse = courseFor(clashing);
 
 /**
- * The store and query modules capture the Tauri bridge the first time they
- * load, so a scripted host must already be installed when this suite imports
- * them. A static import would run before any test and bind the browser-preview
- * service, which is exactly what `mountApp`'s ordering rule protects against.
+ * Imported once a scripted host is installed, so nothing they do on loading
+ * meets a window without one.
  */
 let coreQuery: typeof import("@app/api/core-query");
 let finderOwner: typeof import("@app/pages/courses/use-finder");
@@ -97,8 +95,6 @@ afterEach(async () => {
   consoleWatch?.restore();
   consoleWatch = undefined;
   await i18n.changeLanguage("en");
-  delete (window as unknown as Record<string, unknown>)
-    .__ISCT_COMPANION_NATIVE_TARGET__;
 });
 
 /* ------------------------------------------------------------------ *
@@ -204,21 +200,6 @@ describe("shell navigation", () => {
     consoleWatch.expectClean();
     consoleWatch.restore();
     consoleWatch = undefined;
-  }, 20_000);
-
-  it("replaces a desktop settings section a preview build lacks", async () => {
-    // The native bootstrap injects the build target; a preview build without
-    // desktop file settings must not leave the person on an unknown page.
-    (
-      window as unknown as Record<string, unknown>
-    ).__ISCT_COMPANION_NATIVE_TARGET__ = "browser-preview";
-    app = await mountApp(shellOptions({ workspace: workspaceFixture() }), {
-      route: paths.settings("files"),
-    });
-    await until(() =>
-      expect(window.location.hash).toBe(`#${paths.settings("general")}`),
-    );
-    expect(app.router.state.historyAction).toBe("REPLACE");
   }, 20_000);
 
   it("returns each page to where it was left when switching pages", async () => {

@@ -3,7 +3,7 @@ import { useEditSettings, useSettings } from "../../stores/settings";
 import { tokyoToday } from "../../lib/clock";
 import { errorText } from "../../lib/error-text";
 import { useEffect, useState } from "react";
-import { desktopBridge } from "../../api/native";
+import { desktopBridge } from "../../api/desktop-bridge";
 import { t } from "../../i18n";
 import type { StudyEnrollment, Workspace } from "../../lib/model";
 import { Button, Select, Switch, Text } from "@mantine/core";
@@ -24,13 +24,11 @@ const draftEnrollments = (rows: StudyEnrollment[]): DraftEnrollment[] =>
 export function StudyProfileSettings({
   data,
   openSection,
-  classTimes,
 }: {
   data: Workspace;
   /** Opens the academic calendar; absent where it is not available. */
-  openSection?: (section: "calendar" | "class-times") => void;
+  openSection: (section: "calendar" | "class-times") => void;
   /** Whether this build edits the class times. */
-  classTimes: boolean;
 }) {
   const settings = useSettings();
   const { edit, set } = useEditSettings();
@@ -278,25 +276,21 @@ export function StudyProfileSettings({
             }
           />
         </Row>
-        {openSection && (
-          <LinkRow
-            id="calendar"
-            title="settings.academicCalendar.academicCalendar"
-            open={() => openSection("calendar")}
-          />
-        )}
-        {openSection && classTimes && (
-          <LinkRow
-            id="class-times"
-            title="settings.classTimes.title"
-            hint={t(
-              data.academicProfile.teachingPeriods
-                ? "settings.classTimes.customTimes"
-                : "settings.classTimes.officialTimes",
-            )}
-            open={() => openSection("class-times")}
-          />
-        )}
+        <LinkRow
+          id="calendar"
+          title="settings.academicCalendar.academicCalendar"
+          open={() => openSection("calendar")}
+        />
+        <LinkRow
+          id="class-times"
+          title="settings.classTimes.title"
+          hint={t(
+            data.academicProfile.teachingPeriods
+              ? "settings.classTimes.customTimes"
+              : "settings.classTimes.officialTimes",
+          )}
+          open={() => openSection("class-times")}
+        />
       </SettingsGroup>
     </>
   );

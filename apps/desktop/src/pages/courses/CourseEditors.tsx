@@ -6,7 +6,7 @@ import { useScheduleQuery, type WorkspaceOverview } from "../../api/core-query";
 import { tokyoToday } from "../../lib/clock";
 import type { ShellRecords } from "../../api/records";
 import { courseEditors, useCourseEditors } from "../../stores/course-editors";
-import type { workspaceActions } from "../../stores/workspace";
+import { workspaceActions } from "../../stores/workspace";
 import { CourseEditor, EventEditor, TermDialog } from "./editors";
 import { IntensiveEditor } from "./IntensiveEditor";
 
@@ -15,11 +15,9 @@ import { IntensiveEditor } from "./IntensiveEditor";
 export function CourseEditors({
   data,
   workspaceView,
-  academicIntentOrThrow,
 }: {
   data: ShellRecords;
   workspaceView: WorkspaceOverview;
-  academicIntentOrThrow: typeof workspaceActions.mutate;
 }) {
   const {
     course: courseEditor,
@@ -62,7 +60,7 @@ export function CourseEditors({
           )}
           close={() => courseEditors.editIntensive(null)}
           save={async (value, editing) => {
-            await academicIntentOrThrow({
+            await workspaceActions.mutate({
               kind: "saveIntensiveSchedule",
               courseId: intensiveCourse.id,
               draft: value,
@@ -90,7 +88,7 @@ export function CourseEditors({
           deletingPlan={canRemovePlan && !owned}
           onClose={() => courseEditors.editCourse(null)}
           onSave={async (draft) => {
-            await academicIntentOrThrow({
+            await workspaceActions.mutate({
               kind: "saveCourse",
               draft: {
                 title: draft.title.trim(),
@@ -117,7 +115,7 @@ export function CourseEditors({
           onDelete={
             editorCourse && (placement?.owned || canRemovePlan)
               ? async () => {
-                  await academicIntentOrThrow(
+                  await workspaceActions.mutate(
                     placement?.owned
                       ? {
                           kind: "deleteCourseBatch",
@@ -153,7 +151,7 @@ export function CourseEditors({
           term={eventEditor.term}
           onClose={() => courseEditors.editEvent(null)}
           onSave={async (draft) => {
-            await academicIntentOrThrow({
+            await workspaceActions.mutate({
               kind: "saveEvent",
               draft,
               termId: eventEditor.term,
@@ -165,7 +163,7 @@ export function CourseEditors({
           onDelete={
             eventEditor.event
               ? async () => {
-                  await academicIntentOrThrow({
+                  await workspaceActions.mutate({
                     kind: "deleteEvent",
                     event: editedRow(eventEditor.event!),
                   });
@@ -183,7 +181,7 @@ export function CourseEditors({
           onClose={() => courseEditors.addTerm(false)}
           onAdd={async (term) => {
             try {
-              await academicIntentOrThrow({ kind: "addTerm", termId: term });
+              await workspaceActions.mutate({ kind: "addTerm", termId: term });
               courseEditors.addTerm(false);
             } catch (error) {
               notify.error(error);

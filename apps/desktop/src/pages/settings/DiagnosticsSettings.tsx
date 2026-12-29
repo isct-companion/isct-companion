@@ -6,7 +6,7 @@ import { ScrollText } from "lucide-react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { t, intlLocale } from "../../i18n";
 import { formatTimestamp } from "../../lib/civil-date";
-import { desktopBridge } from "../../api/native";
+import { desktopBridge } from "../../api/desktop-bridge";
 import { applicationLogs } from "../../platform/application-logs";
 import type { ApplicationLog } from "../../api/desktop-bridge";
 import { SettingsGroup, SettingsHeader } from "./parts";
@@ -24,7 +24,7 @@ export function DiagnosticsSettings() {
   const automaticScroll = useRef(false);
   useEffect(
     () =>
-      desktopBridge?.watchApplicationLogs?.(
+      desktopBridge.watchApplicationLogs(
         (snapshot) => {
           setError(false);
           setLogs((current) =>
@@ -62,7 +62,6 @@ export function DiagnosticsSettings() {
       automaticScroll.current = false;
     };
   }, [follow, logs, rows]);
-  const canExport = applicationLogs.available();
   return (
     <>
       <SettingsHeader title="settings.registry.diagnostics" />
@@ -83,22 +82,18 @@ export function DiagnosticsSettings() {
               checked={follow}
               onChange={(event) => setFollow(event.currentTarget.checked)}
             />
-            {canExport && (
-              <>
-                <Button
-                  variant="subtle"
-                  onClick={() => applicationLogs.save(notify.info)}
-                >
-                  {t("settings.main.saveToFile")}
-                </Button>
-                <Button
-                  variant="subtle"
-                  onClick={() => applicationLogs.copy(notify.info)}
-                >
-                  {t("settings.schoolAccounts.copy")}
-                </Button>
-              </>
-            )}
+            <Button
+              variant="subtle"
+              onClick={() => applicationLogs.save(notify.info)}
+            >
+              {t("settings.main.saveToFile")}
+            </Button>
+            <Button
+              variant="subtle"
+              onClick={() => applicationLogs.copy(notify.info)}
+            >
+              {t("settings.schoolAccounts.copy")}
+            </Button>
           </Group>
         </Group>
         {error && (
@@ -132,11 +127,7 @@ export function DiagnosticsSettings() {
             <EmptyState
               size="sm"
               icon={<ScrollText />}
-              description={t(
-                desktopBridge
-                  ? "settings.diagnostics.noLogEntriesYet"
-                  : "settings.diagnostics.appLogsAreAvailableIn",
-              )}
+              description={t("settings.diagnostics.noLogEntriesYet")}
             />
           )}
           <div

@@ -1,6 +1,6 @@
 import { createElement, useEffect } from "react";
 import { notify } from "../stores/notifications";
-import { desktopBridge } from "../api/native";
+import { desktopBridge } from "../api/desktop-bridge";
 import type { NoticeDialog } from "../components/confirm";
 import { workspaceActions, workspaceStore } from "../stores/workspace";
 import { t } from "../i18n";
@@ -13,7 +13,7 @@ let installReported = false;
 
 async function install(status: AppUpdateStatus, version: string) {
   if (!status.signedUpdates) {
-    await desktopBridge?.openExternal(status.releaseUrl);
+    await desktopBridge.openExternal(status.releaseUrl);
     return;
   }
   if (
@@ -22,7 +22,7 @@ async function install(status: AppUpdateStatus, version: string) {
   )
     return;
   await workspaceStore.flush();
-  await desktopBridge?.installAppUpdate?.(version);
+  await desktopBridge.installAppUpdate(version);
 }
 
 export function useDesktopUpdates(
@@ -32,7 +32,7 @@ export function useDesktopUpdates(
   const status = useAppUpdate((state) => state.status);
   useEffect(() => {
     if (!ready) return;
-    return desktopBridge?.onAppUpdateStatus?.((status) =>
+    return desktopBridge.onAppUpdateStatus((status) =>
       useAppUpdate.setState({ status }),
     );
   }, [ready]);
@@ -71,7 +71,7 @@ export function useDesktopUpdates(
     ],
     onChoice: (choice) => {
       if (choice === null)
-        void desktopBridge?.setAppUpdateAside?.(version).catch(notify.error);
+        void desktopBridge.setAppUpdateAside(version).catch(notify.error);
       if (choice === "update")
         void install(status, version).catch(notify.error);
       if (choice === "skip" || choice === "off")

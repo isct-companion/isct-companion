@@ -24,9 +24,7 @@ import type {
   WorkspaceChange,
 } from "@app/generated/persistence";
 import type { SectionContext } from "@app/pages/settings/registry";
-import { can, performAction, type AppAction } from "@app/api/actions";
 import {
-  detectPlatform,
   resolveCapabilities,
   type CapabilityRuntime,
 } from "@app/api/capabilities";
@@ -37,7 +35,6 @@ import {
   type ListenNative,
   type WorkspaceChangedEvent,
 } from "@app/api/desktop-bridge";
-import { finderQuery } from "@app/api/finder-query";
 import {
   changesCommitted,
   freshAnswer,
@@ -46,11 +43,9 @@ import {
   type CoreAnswer,
 } from "@app/api/query-client";
 import { pageProgress, progressLine, runsFor } from "@app/api/sync";
-import { LocalRepository, SqliteRepository } from "@app/api/repository";
 import {
   createWorkspaceStore,
   workspaceActions,
-  workspaceStore,
 } from "@app/stores/workspace";
 import {
   installFakeCore,
@@ -61,29 +56,15 @@ import {
 } from "@tests/harness";
 
 /**
- * The workspace store, the read-model query caches it keys on, the repository
- * adapters, the route table and the platform contracts, grouped by behaviour.
+ * The workspace store, the read-model query caches it keys on, backups, the route table and the platform contracts, grouped by behaviour.
  * The suites it replaces were one file per source module; the guarantees below
  * are the ones those files encoded.
  *
  * Nothing here mounts React: the store takes its transport as an argument and
  * `createTauriDesktopBridge` takes `invoke`/`listen`, so the real modules are
  * driven through their own seams. `installFakeCore` gives the real Tauri
- * `invoke` a scripted host for the repository and query-batch cases.
+ * `invoke` a scripted host for the backup and query-batch cases.
  */
-
-// `getDesktopBridge` caches the bridge it builds on first use, so the
-// browser-preview refusal has to run before any case installs a host.
-describe("queries without a native host", () => {
-  it("refuses schedule and finder reads instead of inventing data", async () => {
-    await expect(
-      scheduleQuery({ kind: "scheduledCourses", term: "2026-3Q" }),
-    ).rejects.toThrow();
-    await expect(
-      finderQuery({ year: 2026, term: "2026-3Q" }),
-    ).rejects.toThrow();
-  });
-});
 
 const hosts: FakeCore[] = [];
 
@@ -214,17 +195,6 @@ describe("recovering from a rejected write", () => {
   });
 });
 
-describe("browser preview", () => {
-  it("keeps the shipped store on the preview service", async () => {
-    await workspaceStore.initialize();
-
-    expect(workspaceStore.getState().status).toBe("ready");
-    await expect(
-      workspaceActions.mutate({ kind: "markTimetableReviewed" }),
-    ).rejects.toThrow();
-  });
-});
-
 describe("the query cache", () => {
   afterEach(resetQueries);
 
@@ -338,16 +308,7 @@ describe("schedule query batches", () => {
   });
 });
 
-describe("local browser repository", () => {
-  it("refuses export and import without the native app", async () => {
-    const repository = new LocalRepository();
-
-    await expect(repository.export()).rejects.toThrow();
-    await expect(repository.import("{}")).rejects.toThrow();
-  });
-});
-
-describe("SQLite repository", () => {
+describe("backups", () => {
   it("returns Core's export untouched and leaves validating an import to Core", async () => {
     const exported = '{"kind":"IsctCompanion.local-backup"}';
     installHost({
@@ -359,22 +320,18 @@ describe("SQLite repository", () => {
         return undefined;
       },
     });
-    const repository = new SqliteRepository();
 
-    expect(await repository.export()).toBe(exported);
+    expect(await workspaceActions.exportData()).toBe(exported);
     // A document that is not even JSON reaches Core, and Core's own reason
     // comes back instead of a local parse error.
-    await expect(repository.import("not json at all")).rejects.toThrow(
-      "core migration failed",
-    );
+    await expect(
+      workspaceActions.importData("not json at all"),
+    ).rejects.toThrow("core migration failed");
   });
 });
 
 describe("shared workspace routes", () => {
-  const desktop: SectionContext = {
-    platform: "native-desktop",
-    extensionsAvailable: true,
-  };
+  const desktop: SectionContext = { extensionsAvailable: true };
 
   it("round-trips page, section, course and assignment paths including encoded ids", () => {
     expect(parseRoute(paths.home()).page).toBe("home");
@@ -451,21 +408,11 @@ describe("shared workspace routes", () => {
       [paths.lectures("missing"), { courses: [] }, paths.lectures()],
       [paths.lectures("deleted", "a"), { courses: [] }, paths.lectures()],
       [paths.lectures("c"), { courses: [{ id: "c" }] }, undefined],
-      [
-        paths.settings("files"),
-        { context: { ...desktop, platform: "browser-preview" } },
-        settingsHome,
-      ],
       [paths.settings("diagnostics"), { context: desktop }, undefined],
       [paths.settings("extensions"), { context: desktop }, undefined],
       [
-        paths.settings("class-times"),
-        { context: { ...desktop, platform: "browser-preview" } },
-        settingsHome,
-      ],
-      [
         paths.settings("extensions"),
-        { context: { ...desktop, extensionsAvailable: false } },
+        { context: { extensionsAvailable: false } },
         settingsHome,
       ],
       // The academic calendar is nested under Study, not a top-level section.
@@ -503,36 +450,6 @@ describe("shared workspace routes", () => {
   );
 });
 
-describe("public action policy", () => {
-  it.each<AppAction>([
-    "edit-academic-data",
-    "edit-calendar-advanced",
-    "customize-school-site",
-  ])(
-    "blocks %s in the browser preview but allows it on the native shell",
-    (action) => {
-      expect(can(action, "browser-preview").allowed).toBe(false);
-      expect(can(action, "native-desktop").allowed).toBe(true);
-    },
-  );
-
-  it("does not run a blocked operation", async () => {
-    let ran = false;
-
-    await expect(
-      performAction("edit-academic-data", "browser-preview", () => {
-        ran = true;
-        return 1;
-      }),
-    ).rejects.toThrow();
-    expect(ran).toBe(false);
-
-    await expect(
-      performAction("change-local-preference", "browser-preview", () => 7),
-    ).resolves.toBe(7);
-  });
-});
-
 const runtime = (
   overrides: Partial<CapabilityRuntime> = {},
 ): CapabilityRuntime => ({
@@ -548,36 +465,27 @@ const runtime = (
 
 describe("runtime capabilities", () => {
   it("offers site customization only where the native runtime acknowledges it", () => {
-    const support = (
-      platform: "native-desktop" | "browser-preview",
-      overrides?: Partial<CapabilityRuntime>,
-    ) =>
-      resolveCapabilities(platform, false, "default", runtime(overrides))[
+    const support = (overrides?: Partial<CapabilityRuntime>) =>
+      resolveCapabilities(false, "default", runtime(overrides))[
         "site-customization"
       ].support;
 
-    expect(support("native-desktop")).toBe("supported");
-    expect(support("native-desktop", { native: undefined })).toBe("unknown");
-    expect(support("browser-preview")).toBe("unsupported");
+    expect(support()).toBe("supported");
+    expect(support({ native: undefined })).toBe("unknown");
   });
 
   it("reports notification readiness from the granted permission", () => {
     expect(
-      resolveCapabilities("native-desktop", false, "granted", runtime())[
-        "local-notifications"
-      ],
+      resolveCapabilities(false, "granted", runtime())["local-notifications"],
     ).toMatchObject({ support: "supported", readiness: "ready" });
     expect(
-      resolveCapabilities("native-desktop", false, "denied", runtime())[
-        "local-notifications"
-      ],
+      resolveCapabilities(false, "denied", runtime())["local-notifications"],
     ).toMatchObject({
       support: "supported",
       readiness: "temporarily-unavailable",
     });
     expect(
       resolveCapabilities(
-        "native-desktop",
         false,
         "granted",
         runtime({
@@ -587,7 +495,6 @@ describe("runtime capabilities", () => {
     ).toMatchObject({ support: "unsupported" });
     expect(
       resolveCapabilities(
-        "native-desktop",
         false,
         "denied",
         runtime({
@@ -603,13 +510,6 @@ describe("runtime capabilities", () => {
       support: "unsupported",
       reason: "settings.notification.developmentProcess",
     });
-  });
-
-  it("detects the platform from the injected native target", () => {
-    expect(detectPlatform()).toBe("browser-preview");
-
-    installHost({ workspace: workspaceFixture() });
-    expect(detectPlatform()).toBe("native-desktop");
   });
 });
 

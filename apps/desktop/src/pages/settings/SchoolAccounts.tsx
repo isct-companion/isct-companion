@@ -41,7 +41,7 @@ import i18n, { t, type MessageKey } from "../../i18n";
 
 import { SyncPrompt } from "../../features/guide/guide";
 import { nativeOs } from "../../api/desktop-bridge";
-import { desktopBridge } from "../../api/native";
+import { desktopBridge } from "../../api/desktop-bridge";
 import { errorCode } from "../../api/native-error";
 import {
   MATRIX_COLUMNS,
@@ -611,7 +611,7 @@ function Account({
   );
   const savedCells = matrix.value ? [...matrix.value.replace(/\s/g, "")] : null;
   const connect = async (credentials: SchoolCredentials) => {
-    if (!desktopBridge || !canConnect) return;
+    if (!canConnect) return;
     setOutcome(null);
     try {
       const next = await desktopBridge.connectSchool(profile, credentials);
@@ -634,7 +634,6 @@ function Account({
     }
   };
   const retry = async () => {
-    if (!desktopBridge) return;
     setRetrying(true);
     try {
       await schoolSessions.retry(desktopBridge, profile);
@@ -648,12 +647,11 @@ function Account({
   // chose to sign out.
   const forget = async (confirm = true) => {
     if (
-      !desktopBridge ||
-      (confirm &&
-        !(await confirmAction(
-          t("settings.schoolAccounts.forgetSavedTitleCredentialsOn", { title }),
-          t("settings.schoolAccounts.forget"),
-        )))
+      confirm &&
+      !(await confirmAction(
+        t("settings.schoolAccounts.forgetSavedTitleCredentialsOn", { title }),
+        t("settings.schoolAccounts.forget"),
+      ))
     )
       return;
     form.setSubmitting(true);
@@ -885,7 +883,7 @@ export function SchoolAccounts({ openSync }: { openSync: () => void }) {
     };
   }, []);
   const refresh = async () => {
-    if (desktopBridge) setStatus(await desktopBridge.schoolCredentialStatus());
+    setStatus(await desktopBridge.schoolCredentialStatus());
   };
   useEffect(() => {
     const read = () => void refresh().catch((error) => notify.error(error));
@@ -893,12 +891,6 @@ export function SchoolAccounts({ openSync }: { openSync: () => void }) {
     return schoolSessions.subscribe(read);
   }, []);
   const saved = Boolean(status?.science.saved || status?.tokyoTech.saved);
-  if (!desktopBridge)
-    return (
-      <Text size="sm" c="muted">
-        {t("settings.schoolAccounts.schoolSignInNeedsThe")}
-      </Text>
-    );
   return (
     <Stack gap="space8">
       {/* Before the fields, so nobody types what sync would have brought. */}

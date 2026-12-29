@@ -4,9 +4,8 @@ import type { CourseEntry } from "../../features/lms";
 import { TitleRow } from "../../components/TitleRow";
 import { LectureDesk } from "./LectureDesk";
 import { lazy, Suspense } from "react";
-import type { workspaceActions } from "../../stores/workspace";
+import { workspaceActions } from "../../stores/workspace";
 import type { Course, TermId } from "../../lib/model";
-import type { WorkspaceIntent } from "../../lib/workspace-intents";
 import { useRecords, type ShellRecords } from "../../api/records";
 import type {
   CoursePlacementActions,
@@ -59,14 +58,10 @@ export function LectureWorkspacePage({
   retainedLecture,
   active,
   assignmentsRequest,
-  readOnly,
-  academicIntent,
-  academicIntentOrThrow,
   openLecture,
   openPastExams,
   openWeb,
   schoolWebAvailable,
-  canSync,
 }: {
   data: ShellRecords;
   placements: Readonly<Record<string, CoursePlacementActions>>;
@@ -75,17 +70,13 @@ export function LectureWorkspacePage({
   retainedLecture: CourseEntry | null;
   active: boolean;
   assignmentsRequest?: number;
-  readOnly: boolean;
-  academicIntent: (intent: WorkspaceIntent) => void;
-  academicIntentOrThrow: typeof workspaceActions.mutate;
   openLecture: (
     courseId: string,
     context?: Omit<CourseEntry, "courseId" | "request">,
   ) => void;
-  openPastExams?: (courseId: string) => void;
+  openPastExams: (courseId: string) => void;
   openWeb: (url: string) => void;
   schoolWebAvailable: boolean;
-  canSync: boolean;
 }) {
   const schoolRecords = data;
   // Read apart from the shell's records: a sync marks a key read every few
@@ -127,21 +118,23 @@ export function LectureWorkspacePage({
               entry={entry}
               active={active}
               headerStart={sidebarToggle}
-              openPastExams={openPastExams && (() => openPastExams(course.id))}
+              openPastExams={() => openPastExams(course.id)}
               restoreTimetable={
-                !readOnly && timetable?.kind === "lms" && timetable.canRestore
+                timetable?.kind === "lms" && timetable.canRestore
                   ? () =>
-                      academicIntent({
-                        kind: "setCourseOnTimetable",
-                        courseId: course.id,
-                        onTimetable: true,
-                      })
+                      void workspaceActions
+                        .mutate({
+                          kind: "setCourseOnTimetable",
+                          courseId: course.id,
+                          onTimetable: true,
+                        })
+                        .catch(notify.error)
                   : undefined
               }
               openWeb={(url) => openWeb(url)}
               schoolWebAvailable={schoolWebAvailable}
               refresh={
-                canSync && record
+                record
                   ? () => refresh({ kind: "course", lmsCourseId: record.lmsId })
                   : undefined
               }
@@ -151,18 +144,20 @@ export function LectureWorkspacePage({
                   ? freshness?.[`lms.course/${record.lmsId}`]?.fetchedAt
                   : null
               }
-              editLessons={
-                readOnly
-                  ? undefined
-                  : (intent, message, undo) =>
-                      void academicIntentOrThrow(intent).then(
+              editLessons={(intent, message, undo) =>
+                void workspaceActions
+                  .mutate(intent)
+                  .then(
+                    () =>
+                      notify.undoable(
+                        message,
                         () =>
-                          notify.undoable(
-                            message,
-                            () => void academicIntent(undo),
-                          ),
-                        notify.error,
-                      )
+                          void workspaceActions
+                            .mutate(undo)
+                            .catch(notify.error),
+                      ),
+                    notify.error,
+                  )
               }
             />
           </Suspense>

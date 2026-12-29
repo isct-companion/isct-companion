@@ -152,7 +152,6 @@ function PlanningPanel({
  */
 export function CoursePanel({
   course,
-  readOnly,
   close,
   timetable,
   removePlan,
@@ -168,7 +167,6 @@ export function CoursePanel({
   findOtherTimes,
 }: {
   course: Course;
-  readOnly: boolean;
   close: () => void;
   timetable?: CourseTimetableControl | null;
   removePlan?: () => void;
@@ -179,7 +177,7 @@ export function CoursePanel({
   openWeb: (url: string) => void;
   /** Opens the course in Lectures, where its materials and work live. */
   openLecture: () => void;
-  openPastExams?: () => void;
+  openPastExams: () => void;
   /** This course's clashes on the quarter template, from Core. */
   conflicts?: CourseConflict[];
   /** Takes a clashing course off the timetable; none for one only the school
@@ -212,7 +210,6 @@ export function CoursePanel({
       data-course-conflict
       aria-label={t("courses.timeConflict")}
       action={
-        !readOnly &&
         findOtherTimes && (
           <Button size="compact-xs" variant="light" onClick={findOtherTimes}>
             {t("courses.findAnotherClassTime")}
@@ -282,15 +279,13 @@ export function CoursePanel({
             leaves
             open={openLecture}
           />
-          {openPastExams && (
-            <PlaceButton
-              icon={Files}
-              label={t("examShare.title")}
-              title={t("courses.openInPastExams")}
-              leaves
-              open={openPastExams}
-            />
-          )}
+          <PlaceButton
+            icon={Files}
+            label={t("examShare.title")}
+            title={t("courses.openInPastExams")}
+            leaves
+            open={openPastExams}
+          />
           {detail?.lmsUrl && (
             <PlaceButton
               icon={Globe}
@@ -305,61 +300,59 @@ export function CoursePanel({
       close={close}
       notice={notice}
       foot={
-        !readOnly && (
-          <>
-            {!course.meetings.length && (
-              <Button
-                variant="subtle"
-                leftSection={<CalendarClock {...ICON} />}
-                onClick={editIntensive}
-              >
-                {t("courses.intensiveDates")}
-              </Button>
-            )}
+        <>
+          {!course.meetings.length && (
             <Button
               variant="subtle"
-              leftSection={<Pencil {...ICON} />}
-              onClick={edit}
+              leftSection={<CalendarClock {...ICON} />}
+              onClick={editIntensive}
             >
-              {t("common.edit")}
+              {t("courses.intensiveDates")}
             </Button>
-            {removePlan && (
-              <Button
-                color="danger"
-                variant="subtle"
-                leftSection={<Trash2 {...ICON} />}
-                onClick={removePlan}
-              >
-                {t("courses.removeCoursePlan")}
-              </Button>
-            )}
-            {timetable?.kind === "manual" && timetable.visible && (
-              <Button
-                color="danger"
-                variant="subtle"
-                leftSection={<Trash2 {...ICON} />}
-                onClick={() => showOnTimetable(false)}
-              >
-                {t("common.remove")}
-              </Button>
-            )}
-            {timetable?.kind === "lms" && (
-              <Button
-                variant="subtle"
-                leftSection={
-                  timetable.visible ? <EyeOff {...ICON} /> : <Eye {...ICON} />
-                }
-                onClick={() => showOnTimetable(!timetable.visible)}
-              >
-                {t(
-                  timetable.visible
-                    ? "courses.hideLmsTimetable"
-                    : "courses.showLmsTimetable",
-                )}
-              </Button>
-            )}
-          </>
-        )
+          )}
+          <Button
+            variant="subtle"
+            leftSection={<Pencil {...ICON} />}
+            onClick={edit}
+          >
+            {t("common.edit")}
+          </Button>
+          {removePlan && (
+            <Button
+              color="danger"
+              variant="subtle"
+              leftSection={<Trash2 {...ICON} />}
+              onClick={removePlan}
+            >
+              {t("courses.removeCoursePlan")}
+            </Button>
+          )}
+          {timetable?.kind === "manual" && timetable.visible && (
+            <Button
+              color="danger"
+              variant="subtle"
+              leftSection={<Trash2 {...ICON} />}
+              onClick={() => showOnTimetable(false)}
+            >
+              {t("common.remove")}
+            </Button>
+          )}
+          {timetable?.kind === "lms" && (
+            <Button
+              variant="subtle"
+              leftSection={
+                timetable.visible ? <EyeOff {...ICON} /> : <Eye {...ICON} />
+              }
+              onClick={() => showOnTimetable(!timetable.visible)}
+            >
+              {t(
+                timetable.visible
+                  ? "courses.hideLmsTimetable"
+                  : "courses.showLmsTimetable",
+              )}
+            </Button>
+          )}
+        </>
       }
     >
       {/* As wide as the longest label shown, one em a kanji. */}
@@ -473,7 +466,6 @@ export function OfferingPanel({
   course,
   placed,
   clashes,
-  readOnly,
   close,
   add,
 }: {
@@ -481,7 +473,6 @@ export function OfferingPanel({
   placed: boolean;
   /** What Add would put it beside. */
   clashes: FinderClash[];
-  readOnly: boolean;
   close: () => void;
   add: () => void;
 }) {
@@ -492,22 +483,20 @@ export function OfferingPanel({
       instructor={course.instructors.join(" / ")}
       close={close}
       foot={
-        !readOnly && (
-          <>
-            {!placed && clashes.length > 0 && (
-              <Text size="sm" c="warn" me="auto">
-                {clashText(clashes)}
-              </Text>
-            )}
-            <Button
-              disabled={placed}
-              leftSection={!placed && <Plus {...ICON} />}
-              onClick={add}
-            >
-              {placed ? t("courses.onTimetable") : t("common.add")}
-            </Button>
-          </>
-        )
+        <>
+          {!placed && clashes.length > 0 && (
+            <Text size="sm" c="warn" me="auto">
+              {clashText(clashes)}
+            </Text>
+          )}
+          <Button
+            disabled={placed}
+            leftSection={!placed && <Plus {...ICON} />}
+            onClick={add}
+          >
+            {placed ? t("courses.onTimetable") : t("common.add")}
+          </Button>
+        </>
       }
     >
       <DataList labelWidth="5em">

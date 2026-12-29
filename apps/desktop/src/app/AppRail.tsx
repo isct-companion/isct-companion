@@ -13,19 +13,12 @@ import { AppShell, NavLink, Stack, Tooltip } from "@mantine/core";
 import { t } from "../i18n";
 import type { Page } from "../lib/route-contract";
 import { railPageOrder, shortcutHint } from "../platform/shortcuts";
-import { availableTools } from "../api/available-tools";
-import type { Platform } from "../api/capabilities";
-import { nativeOs } from "../api/desktop-bridge";
-import { desktopBridge } from "../api/native";
+import { nativeOs, nativeTools } from "../api/desktop-bridge";
 import styles from "./app-rail.module.scss";
 
-/** The rail pages this build shows. */
-export const railPagesFor = (platform: Platform) =>
-  railPageOrder.filter(
-    (p) =>
-      (p !== "tools" || availableTools(platform).length > 0) &&
-      (p !== "pastExams" || desktopBridge !== undefined),
-  );
+/** The rail pages this build shows: Tools only where it has any. */
+export const railPages = () =>
+  railPageOrder.filter((p) => p !== "tools" || nativeTools().length > 0);
 
 // Home orients (today and the week); Lectures is where a course is studied.
 const icons: Record<Page, ReactElement> = {
@@ -42,14 +35,12 @@ const icons: Record<Page, ReactElement> = {
 /** The window's left rail: the pages, then Settings, About and `children`. */
 export function AppRail({
   page,
-  platform,
   navigation,
   open,
   setLecturesHovered,
   children,
 }: {
   page: Page;
-  platform: Platform;
   /** What each page is called. */
   navigation: Record<Page, string>;
   open: (page: Page) => void;
@@ -91,7 +82,7 @@ export function AppRail({
       aria-label={t("app.pages")}
     >
       <AppShell.Section component={Stack} gap="space2" grow>
-        {railPagesFor(platform).map(link)}
+        {railPages().map(link)}
       </AppShell.Section>
       <AppShell.Section component={Stack} gap="space2">
         {(["settings", "about"] as const).map(link)}

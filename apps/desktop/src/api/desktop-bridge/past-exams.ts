@@ -13,18 +13,18 @@ import {
 } from "./helpers";
 
 export interface PastExamsBridge {
-  examShare?(action: ExamAction): Promise<ExamAnswer>;
+  examShare(action: ExamAction): Promise<ExamAnswer>;
   /** Every `exam-account` event: the account and its upload progress. */
-  onExamAccount?(callback: (account: ExamAccount) => void): () => void;
-  examUploadPickFiles?(title: string): Promise<ExamUploadFile[] | null>;
-  examUploadClearFiles?(): Promise<void>;
+  onExamAccount(callback: (account: ExamAccount) => void): () => void;
+  examUploadPickFiles(title: string): Promise<ExamUploadFile[] | null>;
+  examUploadClearFiles(): Promise<void>;
   /** Opens a Core past-exam file in the system default application. */
-  examOpenFile?(path: string): Promise<void>;
+  examOpenFile(path: string): Promise<void>;
   /** Keeps the opened version for offline use, returning whether the library changed. */
-  examRetainFile?(id: string, path: string): Promise<boolean>;
+  examRetainFile(id: string, path: string): Promise<boolean>;
   /** Copies the opened past-exam version into Downloads under the name Core
    * gives it (the uploaded name, suffixed to match its validated type). */
-  examSaveCopy?(id: string, path: string): Promise<SavedDownload>;
+  examSaveCopy(id: string, path: string): Promise<SavedDownload>;
 }
 
 export function pastExamsCommands(

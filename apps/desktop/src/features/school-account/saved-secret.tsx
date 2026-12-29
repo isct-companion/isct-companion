@@ -2,7 +2,7 @@ import { Check, Copy, Eye, EyeOff } from "lucide-react";
 import { useEffect, useRef, useState, type ComponentProps } from "react";
 import type { SavedSecret } from "../../generated/persistence";
 import { t } from "../../i18n";
-import { desktopBridge } from "../../api/native";
+import { desktopBridge } from "../../api/desktop-bridge";
 import { errorCode } from "../../api/native-error";
 import { notify } from "../../stores/notifications";
 import { Group, PasswordInput, type ActionIconProps } from "@mantine/core";
@@ -47,7 +47,7 @@ export function useSavedSecret(secret: SavedSecret) {
       if (document.hidden) hide();
     };
     document.addEventListener("visibilitychange", hidden);
-    const stop = desktopBridge?.onSavedSecretsHidden(hide);
+    const stop = desktopBridge.onSavedSecretsHidden(hide);
     return () => {
       document.removeEventListener("visibilitychange", hidden);
       stop?.();
@@ -72,7 +72,7 @@ export function useSavedSecret(secret: SavedSecret) {
       asking(async () => {
         const before = hidings.current;
         try {
-          const text = (await desktopBridge?.readSavedSecret(secret)) ?? null;
+          const text = (await desktopBridge.readSavedSecret(secret)) ?? null;
           if (hidings.current === before) setValue(text);
         } catch (error) {
           if (errorCode(error) !== "cancelled") notify.error(error);
@@ -82,8 +82,8 @@ export function useSavedSecret(secret: SavedSecret) {
       asking(() =>
         copy(() =>
           value === null
-            ? desktopBridge?.copySavedSecret(secret)
-            : desktopBridge?.copyShownSecret(value),
+            ? desktopBridge.copySavedSecret(secret)
+            : desktopBridge.copyShownSecret(value),
         ),
       ),
   };

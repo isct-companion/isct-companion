@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { SchoolOtpCode as OtpCode } from "../../generated/persistence";
 import { t } from "../../i18n";
-import { desktopBridge } from "../../api/native";
+import { desktopBridge } from "../../api/desktop-bridge";
 import { SecretCopyButton, useSecretCopy } from "./saved-secret";
 import { Text, UnstyledButton, Group } from "@mantine/core";
 import styles from "./otp-setup-input.module.scss";
@@ -21,7 +21,7 @@ export function SchoolOtpCode({ disabled }: { disabled: boolean }) {
     let round = 0;
     const tick = async (own: number) => {
       if (!shown || shown.expiresAt * 1000 <= Date.now()) {
-        const next = await desktopBridge?.schoolOtpCode().catch(() => null);
+        const next = await desktopBridge.schoolOtpCode().catch(() => null);
         if (own !== round) return;
         shown = next ?? null;
         setCurrent(shown);
@@ -62,7 +62,7 @@ export function SchoolOtpCode({ disabled }: { disabled: boolean }) {
   const copyCode = () =>
     current &&
     void copy(() =>
-      desktopBridge?.copyShownSecret(current.otp, current.expiresAt),
+      desktopBridge.copyShownSecret(current.otp, current.expiresAt),
     );
   // Grouped as authenticators show it: 123 456.
   const half = current ? Math.floor(current.otp.length / 2) : 3;

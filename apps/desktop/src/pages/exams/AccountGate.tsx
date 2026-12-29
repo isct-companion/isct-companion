@@ -1,7 +1,7 @@
 import { BookOpen, FileText } from "lucide-react";
 import { Button, EmptyState } from "@mantine/core";
 import { ExternalLink } from "../../components/ExternalLink";
-import { desktopBridge } from "../../api/native";
+import { desktopBridge } from "../../api/desktop-bridge";
 import { notify } from "../../stores/notifications";
 import { t } from "../../i18n";
 import type { ExamAccount, ExamSitePages } from "../../generated/persistence";

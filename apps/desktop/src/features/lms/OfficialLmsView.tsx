@@ -5,7 +5,7 @@ import { IconButton } from "../../components/ui";
 import { Globe } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { schoolWebExit } from "../../platform/school-web-exit";
-import { desktopBridge } from "../../api/native";
+import { desktopBridge } from "../../api/desktop-bridge";
 import { useAppModalOpen } from "../../components/ui/modal-state";
 import { ExternalCue, ExternalLink } from "../../components/ExternalLink";
 import { t } from "../../i18n";
@@ -49,7 +49,7 @@ export function OfficialLmsView({
   );
   const location = page?.url ?? url;
   useEffect(() => {
-    if (!active || !available || !desktopBridge) return;
+    if (!active || !available) return;
     let disposed = false;
     let stopFollowing: (() => void) | undefined;
     void (async () => {
@@ -58,7 +58,7 @@ export function OfficialLmsView({
       // Coming back to the activity finds it as it was left, popups and a
       // form in progress included, unless another surface showed the view
       // meanwhile; Core decides.
-      await desktopBridge!.openSchoolSite(
+      await desktopBridge.openSchoolSite(
         "science-lms",
         boundsOf(host.current),
         surface,
@@ -75,7 +75,7 @@ export function OfficialLmsView({
       disposed = true;
       stopFollowing?.();
       // Core takes the view off screen only if this reader still shows it.
-      void desktopBridge?.leaveSchoolWeb?.(surface).catch(() => undefined);
+      void desktopBridge.leaveSchoolWeb(surface).catch(() => undefined);
     };
   }, [url, active, available, surface]);
   const shown = new URL(location);

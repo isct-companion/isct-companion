@@ -15,7 +15,7 @@ import { FormActions } from "../../components/ui";
 import { invoke } from "../../api/native-error";
 import { useEffect, useState } from "react";
 import { intlLocale, t, type MessageKey } from "../../i18n";
-import { desktopBridge } from "../../api/native";
+import { desktopBridge } from "../../api/desktop-bridge";
 import type { resolveCapabilities } from "../../api/capabilities";
 import { workspaceActions } from "../../stores/workspace";
 import { Row, SettingsGroup } from "./parts";
@@ -150,8 +150,8 @@ export function ResetSettings({
 
   const restoreFromCloud = async () => {
     for (const provider of cloudProviders)
-      await desktopBridge?.setCloudSyncProvider?.(provider, true);
-    await desktopBridge?.syncCloudNow?.("pull");
+      await desktopBridge.setCloudSyncProvider(provider, true);
+    await desktopBridge.syncCloudNow("pull");
     await workspaceActions.refreshSchool();
   };
 

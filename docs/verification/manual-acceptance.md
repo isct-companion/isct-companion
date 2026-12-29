@@ -364,9 +364,9 @@ an unverified area becomes an assumed-good one.
 | `DESKTOP-ERROR-CODE-COPY` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src/api/native-error.ts<br>apps/desktop/src-tauri/src/command_error.rs<br>crates/app-core/src/surface/error.rs<br>crates/app-rules/src/error.rs<br>resources/locales/*.json |
 | `DESKTOP-WEEKLY-EVENTS` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src/pages/courses/CoursesPage.tsx<br>apps/desktop/src/pages/courses/TimetableMenu.tsx<br>apps/desktop/src/pages/courses/editors.tsx<br>apps/desktop/src/pages/today/CalendarView.tsx |
 | `MOBILE-ERROR-CODE-COPY` | native | International student | —<br>not run | apps/ios/IsctCompanion/Core/AppModel.swift<br>apps/android/app/src/main/java/app/isctcompanion/core/AppModel.kt<br>crates/app-ffi/src/error.rs |
-| `DESKTOP-QUERY-CACHE-INVALIDATION` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src/api/query-client.ts<br>apps/desktop/src/api/view-query.ts<br>apps/desktop/src/api/records.ts<br>apps/desktop/src/stores/workspace.ts<br>crates/app-local/src/store/views.rs<br>crates/app-core/src/facade/relay.rs<br>crates/app-core/src/read_models/schedule.rs<br>crates/app-local/src/store/workspace_changes.rs<br>crates/app-rules/src/workspace/changes.rs<br>apps/desktop/src-tauri/src/commands/workspace.rs<br>apps/desktop/src-tauri/src/lms_files.rs<br>apps/desktop/src-tauri/src/agent_server.rs<br>crates/app-local/src/store/mod.rs<br>crates/app-local/src/store/workspace_write.rs<br>crates/app-jobs/src/runtime.rs<br>crates/app-local/src/files/notes.rs<br>apps/desktop/src-tauri/src/commands/backup.rs<br>apps/desktop/src/api/repository.ts<br>crates/app-local/src/ingest/lms.rs<br>crates/app-rules/src/school/lms.rs |
+| `DESKTOP-QUERY-CACHE-INVALIDATION` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src/api/query-client.ts<br>apps/desktop/src/api/view-query.ts<br>apps/desktop/src/api/records.ts<br>apps/desktop/src/stores/workspace.ts<br>crates/app-local/src/store/views.rs<br>crates/app-core/src/facade/relay.rs<br>crates/app-core/src/read_models/schedule.rs<br>crates/app-local/src/store/workspace_changes.rs<br>crates/app-rules/src/workspace/changes.rs<br>apps/desktop/src-tauri/src/commands/workspace.rs<br>apps/desktop/src-tauri/src/lms_files.rs<br>apps/desktop/src-tauri/src/agent_server.rs<br>crates/app-local/src/store/mod.rs<br>crates/app-local/src/store/workspace_write.rs<br>crates/app-jobs/src/runtime.rs<br>crates/app-local/src/files/notes.rs<br>apps/desktop/src-tauri/src/commands/backup.rs<br>apps/desktop/src/stores/workspace.ts<br>crates/app-local/src/ingest/lms.rs<br>crates/app-rules/src/school/lms.rs |
 | `MOBILE-VIEW-QUERIES` | native | Two devices, interrupted work | —<br>not run | apps/ios/IsctCompanion/Core/AppModel.swift<br>apps/android/app/src/main/java/app/isctcompanion/core/AppModel.kt<br>crates/app-ffi/src/session.rs |
-| `DESKTOP-BACKUP-IMPORT-REQUERIES` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src-tauri/src/commands/backup.rs<br>apps/desktop/src/api/repository.ts<br>apps/desktop/src/stores/workspace.ts |
+| `DESKTOP-BACKUP-IMPORT-REQUERIES` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src-tauri/src/commands/backup.rs<br>apps/desktop/src/stores/workspace.ts |
 | `ANDROID-START-FAILURE-COPY` | native | Two devices, interrupted work | —<br>not run | apps/android/app/src/main/java/app/isctcompanion/design/Localization.kt |
 | `SCHOOL-PORTAL-GMAIL-SYSTEM-BROWSER` | school | 理工学系 1年生・初学期 | —<br>not run | crates/app-school/src/browser/policy.rs<br>crates/app-infra/src/web_view/rules.rs<br>crates/app-school/src/session/address.rs |
 
@@ -4814,7 +4814,7 @@ position; the download banner reveals the saved file.
 **Why this is manual**
 
 Requires a signed native shell and a real WKWebView over authenticated
-school content; jsdom and the browser preview render only the DOM host.
+school content; jsdom renders only the DOM host.
 
 **Covers**
 
@@ -11125,7 +11125,7 @@ Real school ingestion, the native file picker, a second device, MCP and cloud pr
 - `crates/app-jobs/src/runtime.rs`
 - `crates/app-local/src/files/notes.rs`
 - `apps/desktop/src-tauri/src/commands/backup.rs`
-- `apps/desktop/src/api/repository.ts`
+- `apps/desktop/src/stores/workspace.ts`
 - `crates/app-local/src/ingest/lms.rs`
 - `crates/app-rules/src/school/lms.rs`
 
@@ -11217,13 +11217,12 @@ the backup shows, and the new mark saves without an error.
 **Why this is manual**
 
 A real backup restore goes through cloud sync's restore path and the
-native file picker; the repository's command forwarding is in the
+native file picker; the command forwarding is in the
 workspace-store suite, but not the whole round trip in the app.
 
 **Covers**
 
 - `apps/desktop/src-tauri/src/commands/backup.rs`
-- `apps/desktop/src/api/repository.ts`
 - `apps/desktop/src/stores/workspace.ts`
 
 **Last recorded** never run

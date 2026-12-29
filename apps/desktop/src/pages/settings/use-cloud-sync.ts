@@ -4,7 +4,7 @@ import { useMutation } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { t } from "../../i18n";
 import { errorText } from "../../lib/error-text";
-import { desktopBridge } from "../../api/native";
+import { desktopBridge } from "../../api/desktop-bridge";
 import { queryClient } from "../../api/query-client";
 import type { resolveCapabilities } from "../../api/capabilities";
 
@@ -12,21 +12,18 @@ import type { resolveCapabilities } from "../../api/capabilities";
 export function useCloudSync(caps: ReturnType<typeof resolveCapabilities>) {
   const [sync, setSync] = useState<CloudSyncState | null>(null);
   const [syncError, setSyncError] = useState<string>();
-  const bridge = desktopBridge;
-  const syncAvailable =
-    caps["cloud-sync"].support === "supported" &&
-    Boolean(bridge?.onCloudSyncState);
+  const syncAvailable = caps["cloud-sync"].support === "supported";
 
   useEffect(() => {
     if (!syncAvailable) return;
-    return bridge?.onCloudSyncState?.(
+    return desktopBridge.onCloudSyncState(
       (state) => {
         setSync(state);
         setSyncError(undefined);
       },
       (error) => setSyncError(errorText(error)),
     );
-  }, [syncAvailable, bridge]);
+  }, [syncAvailable]);
 
   // A failed action shows as a toast: the button may be a scroll away from the
   // top of the page. What stays wrong shows in the provider's row.

@@ -4,7 +4,7 @@ import { notify } from "../../stores/notifications";
 import { CalendarDays } from "lucide-react";
 import { formatDay, formatJst, isCivilDate } from "../../lib/civil-date";
 import { useClock } from "../../hooks/use-clock";
-import { refresh, syncAvailable } from "../../api/sync-intents";
+import { refresh } from "../../api/sync-intents";
 import { useSync } from "../../stores/sync";
 import { labelText } from "../../features/sync/sync-text";
 import { confirmAction } from "../../components/confirm";
@@ -79,11 +79,9 @@ const ORIGIN_NOTE: Partial<Record<CalendarOrigin, MessageKey>> = {
 
 export function AcademicCalendarSettings({
   data,
-  readOnly,
   back,
 }: {
   data: Workspace;
-  readOnly: boolean;
   back: () => void;
 }) {
   const sync = useSync();
@@ -137,7 +135,7 @@ export function AcademicCalendarSettings({
   const state = calendar?.status.state ?? { kind: "never-checked" as const };
   const busy = state.kind === "checking";
   const checkNow = () => refresh({ kind: "references" });
-  const checkButton = syncAvailable() && year === followedYear && (
+  const checkButton = year === followedYear && (
     <Button
       variant="subtle"
       size="compact-xs"
@@ -178,7 +176,7 @@ export function AcademicCalendarSettings({
     );
 
   const save = async (draft: Draft) => {
-    if (readOnly || !editing) return;
+    if (!editing) return;
     const values = {
       ...draft,
       label: draft.label.trim(),
@@ -198,7 +196,7 @@ export function AcademicCalendarSettings({
     }
   };
   const remove = async (exception: EditedRow, revertsChange: boolean) => {
-    if (readOnly || !editing) return;
+    if (!editing) return;
     const { date, label } = draft;
     const confirmed = await confirmAction(
       revertsChange
@@ -248,7 +246,7 @@ export function AcademicCalendarSettings({
     ? view.days.find((day) => day.exception?.id === editing.row?.id)
     : undefined;
   const revertsChange = editingException?.origin === "changed";
-  const editor = editing && !readOnly && (
+  const editor = editing && (
     <InlineEditor
       saving={form.submitting}
       onSubmit={form.onSubmit(save, focusFirstError)}
@@ -361,28 +359,17 @@ export function AcademicCalendarSettings({
         key={year}
         view={view}
         profile={data.academicProfile}
-        readOnly={readOnly}
         locale={locale}
       />
-      <SettingsGroup
-        id="days"
-        title="settings.academicCalendar.classDays"
-        footer={
-          readOnly
-            ? t("settings.academicCalendar.changeClassDaysInThe")
-            : undefined
-        }
-      >
-        {!readOnly && (
-          <Button
-            variant="subtle"
-            mb="space2"
-            disabled={editing !== null && !editing.row && !editing.fixedDate}
-            onClick={() => open({}, blank)}
-          >
-            ＋ {t("settings.academicCalendar.addADay")}
-          </Button>
-        )}
+      <SettingsGroup id="days" title="settings.academicCalendar.classDays">
+        <Button
+          variant="subtle"
+          mb="space2"
+          disabled={editing !== null && !editing.row && !editing.fixedDate}
+          onClick={() => open({}, blank)}
+        >
+          ＋ {t("settings.academicCalendar.addADay")}
+        </Button>
         {editing !== null && !editing.row && !editing.fixedDate && editor}
         <Stack gap={0}>
           {view.days.length === 0 && (
@@ -436,17 +423,13 @@ export function AcademicCalendarSettings({
             };
             return (
               <Fragment key={day.date}>
-                {readOnly ? (
-                  <NavLink component="div" {...row} />
-                ) : (
-                  <NavLink
-                    component="button"
-                    {...row}
-                    active={open}
-                    aria-expanded={open}
-                    onClick={() => (open ? setEditing(null) : beginEdit(day))}
-                  />
-                )}
+                <NavLink
+                  component="button"
+                  {...row}
+                  active={open}
+                  aria-expanded={open}
+                  onClick={() => (open ? setEditing(null) : beginEdit(day))}
+                />
                 {open && editor}
               </Fragment>
             );

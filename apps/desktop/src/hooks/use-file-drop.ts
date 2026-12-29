@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useState, type RefObject } from "react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { getDesktopBridge, nativeOs } from "../api/desktop-bridge";
+import { nativeOs } from "../api/desktop-bridge";
 import { quietly } from "../api/desktop-bridge/helpers";
 
 /** Whether files are held over `area`, which takes them while `enabled`. The
@@ -31,7 +31,6 @@ export function useFileDrop(
     },
   );
   useEffect(() => {
-    if (!getDesktopBridge()) return;
     const listening = getCurrentWebview().onDragDropEvent(({ payload }) => {
       if (payload.type === "drop") dropped(payload.position, payload.paths);
       else moved(payload.type === "leave" ? undefined : payload.position);

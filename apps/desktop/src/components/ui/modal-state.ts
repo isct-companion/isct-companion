@@ -1,6 +1,6 @@
 import { useLayoutEffect } from "react";
 import { create } from "zustand";
-import { getDesktopBridge } from "../../api/desktop-bridge";
+import { desktopBridge } from "../../api/desktop-bridge";
 import { useWindowActive } from "../../hooks/use-window-active";
 
 const useModals = create(() => ({ app: 0, native: 0, held: 0 }));
@@ -39,14 +39,14 @@ export function useAppModalLayer(open: boolean) {
 }
 
 export function trackNativeModals() {
-  const stop = getDesktopBridge()?.onSchoolNativeModal?.((opened) => {
+  const stop = desktopBridge.onSchoolNativeModal((opened) => {
     useModals.setState((state) => ({
       ...state,
       native: Math.max(0, state.native + (opened ? 1 : -1)),
     }));
   });
   return () => {
-    stop?.();
+    stop();
     useModals.setState((state) => ({ ...state, native: 0 }));
   };
 }

@@ -6,7 +6,7 @@ import {
   Flag,
   SquareArrowOutUpRight,
 } from "lucide-react";
-import { desktopBridge } from "../../api/native";
+import { desktopBridge } from "../../api/desktop-bridge";
 import { notify } from "../../stores/notifications";
 import { notifyDownload } from "../../components/DownloadNotice";
 import { Badge, Group, Stack } from "@mantine/core";
@@ -48,7 +48,6 @@ export function ExamReader({
   const { document } = file;
   const openInApp = async () => {
     try {
-      if (!desktopBridge?.examOpenFile) throw new Error(t("error.unavailable"));
       await desktopBridge.examOpenFile(file.path);
     } catch (error) {
       notify.error(error);
@@ -60,8 +59,6 @@ export function ExamReader({
     setDownloading(true);
     try {
       if (!file.downloaded && !file.offline) {
-        if (!desktopBridge?.examRetainFile)
-          throw new Error(t("error.unavailable"));
         const changed = await desktopBridge.examRetainFile(
           document.id,
           file.path,
@@ -73,7 +70,6 @@ export function ExamReader({
         );
         if (changed) onLibraryChanged();
       }
-      if (!desktopBridge?.examSaveCopy) throw new Error(t("error.unavailable"));
       // This save belongs to the click, even if its reader has since closed.
       notifyDownload(await desktopBridge.examSaveCopy(document.id, file.path));
     } catch (error) {

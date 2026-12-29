@@ -74,7 +74,6 @@ export type {
 } from "./desktop-bridge/school-web";
 
 export type DesktopRuntime = "tauri";
-export type NativeTarget = "native-desktop";
 /** Rust's `std::env::consts::OS` for this build, injected at startup. */
 export type NativeOs = "macos" | "windows";
 export type WorkspaceChangedEvent = {
@@ -225,24 +224,24 @@ export interface DesktopBridge
     SchoolWebBridge,
     CampusToolsBridge,
     CloudSyncBridge {
-  watchApplicationLogs?(
+  watchApplicationLogs(
     receive: (page: ApplicationLogSnapshot) => void,
     failed: () => void,
   ): () => void;
   /** The retained log as plain text for a bug report. */
-  exportApplicationLogs?(): Promise<string>;
+  exportApplicationLogs(): Promise<string>;
   /** Copies the retained log to the system clipboard from the shell. */
-  copyApplicationLogs?(): Promise<boolean>;
-  recordApplicationError?(message: string): Promise<void>;
+  copyApplicationLogs(): Promise<boolean>;
+  recordApplicationError(message: string): Promise<void>;
   /** The person's check; Core checks on its own schedule otherwise. */
-  checkAppUpdate?(): Promise<void>;
+  checkAppUpdate(): Promise<void>;
   /** The prompt for `version` was closed without a choice. */
-  setAppUpdateAside?(version: string): Promise<void>;
+  setAppUpdateAside(version: string): Promise<void>;
   /** Fetches and verifies the signed bundle of `version`, the release Core found. */
-  downloadAppUpdate?(version: string): Promise<boolean>;
+  downloadAppUpdate(version: string): Promise<boolean>;
   /** Every change of phase or download progress. */
-  onAppUpdateStatus?(callback: (status: AppUpdateStatus) => void): () => void;
-  installAppUpdate?(version?: string): Promise<void>;
+  onAppUpdateStatus(callback: (status: AppUpdateStatus) => void): () => void;
+  installAppUpdate(version?: string): Promise<void>;
   /** Commits one intent; answers what it changed and its commit sequence. */
   mutateWorkspace(intent: WorkspaceIntent): Promise<CoreWorkspaceCommit>;
   finderQuery(request: FinderRequest): Promise<FinderPage>;
@@ -280,21 +279,21 @@ export interface DesktopBridge
   ): Promise<() => void>;
   /** A year's stored catalog changed; Core sends it at most every 250 ms
    * while a download lands department by department. */
-  onCatalogChanged?(
+  onCatalogChanged(
     callback: (event: { year: number; version: number }) => void,
   ): () => void;
-  syncHint?(hint: SyncHint): Promise<void>;
+  syncHint(hint: SyncHint): Promise<void>;
   /** Core's sync snapshot now. */
-  syncSnapshot?(): Promise<SyncSnapshot>;
+  syncSnapshot(): Promise<SyncSnapshot>;
   /** The current snapshot, then every `sync-snapshot` event. */
-  onSyncSnapshot?(callback: (snapshot: SyncSnapshot) => void): () => void;
+  onSyncSnapshot(callback: (snapshot: SyncSnapshot) => void): () => void;
   /** Asks where to save an exported file; false when the person cancels. */
   saveFile(name: string, contents: string): Promise<boolean>;
   /** Local MCP server state; reconciles the listener with the setting first. */
-  agentConnection?(): Promise<AgentConnection>;
-  agentClients?(): Promise<AgentClientStatus[]>;
-  installAgentClient?(client: AgentClient): Promise<void>;
-  removeAgentClient?(client: AgentClient): Promise<void>;
+  agentConnection(): Promise<AgentConnection>;
+  agentClients(): Promise<AgentClientStatus[]>;
+  installAgentClient(client: AgentClient): Promise<void>;
+  removeAgentClient(client: AgentClient): Promise<void>;
 }
 
 export function createTauriDesktopBridge(
@@ -452,7 +451,6 @@ export function createTauriDesktopBridge(
 declare global {
   interface Window {
     /** Set by the trusted native bootstrap from its compile/runtime target. */
-    __ISCT_COMPANION_NATIVE_TARGET__?: NativeTarget;
     /** Set by the same bootstrap from the binary's compile-time OS. */
     __ISCT_COMPANION_NATIVE_OS__?: NativeOs;
     /** Set by the same bootstrap: the tools compiled into the binary. */
@@ -465,21 +463,12 @@ declare global {
   }
 }
 
-let bridge: DesktopBridge | undefined;
-export function getDesktopBridge(): DesktopBridge | undefined {
-  if (bridge) return bridge;
-  if (typeof window !== "undefined" && "__TAURI_INTERNALS__" in window)
-    return (bridge = createTauriDesktopBridge(
-      (command, payload) => invoke<unknown>(command, payload),
-      async <T>(event: string, callback: (payload: T) => void) => {
-        const off = await tauriListen<T>(event, ({ payload }) =>
-          callback(payload),
-        );
-        return off;
-      },
-    ));
-  return undefined;
-}
+/** The native side of this window. Nothing is called until a method is. */
+export const desktopBridge = createTauriDesktopBridge(
+  (command, payload) => invoke<unknown>(command, payload),
+  (event, callback) =>
+    tauriListen(event, ({ payload }) => callback(payload as never)),
+);
 
 function matchesNotificationPermission(
   value: unknown,

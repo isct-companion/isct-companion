@@ -1,6 +1,6 @@
 import { ChevronLeft, ChevronRight, Search, X } from "lucide-react";
 import { useEffect, useState } from "react";
-import { desktopBridge } from "../../api/native";
+import { desktopBridge } from "../../api/desktop-bridge";
 import { errorText } from "../../lib/error-text";
 import {
   ActionIcon,
@@ -310,7 +310,7 @@ export function UploadDialog({
     setChoosing(true);
     form.clearFieldError("files");
     try {
-      const pick = desktopBridge?.examUploadPickFiles;
+      const pick = desktopBridge.examUploadPickFiles;
       if (!pick) throw new Error(t("examShare.upload.failedFiles"));
       const picked = await pick(t("examShare.upload.chooseFiles"));
       // Each pick adds pages after the ones already chosen; a file picked

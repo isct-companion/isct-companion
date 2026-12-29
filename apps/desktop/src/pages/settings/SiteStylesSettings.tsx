@@ -15,7 +15,6 @@ import { confirmAction } from "../../components/confirm";
 import { Row, SettingsGroup, SettingsHeader } from "./parts";
 import { siteName } from "../../lib/school-sites";
 import { useScheduleQuery } from "../../api/core-query";
-import { desktopBridge } from "../../api/native";
 import type {
   Preference,
   SiteStyle,
@@ -43,7 +42,6 @@ export function SiteStylesSettings({ change }: { change: Change }) {
         <SettingsGroup id="sites">
           <Row title="settings.siteStyles.all">
             <Switch
-              disabled={!desktopBridge}
               checked={siteStyles.every((style) => style.on)}
               onChange={({ currentTarget: { checked: on } }) =>
                 void change({ name: "allSiteStylesOn", on })
@@ -84,7 +82,6 @@ function SiteStyleItem({
         />
         <Switch
           aria-label={name}
-          disabled={!desktopBridge}
           checked={on}
           onChange={({ currentTarget: { checked: next } }) =>
             void change({ name: "siteStylesOn", site, on: next })

@@ -5,7 +5,7 @@ import { notify } from "../stores/notifications";
 import type { CourseEntry } from "../features/lms";
 import type { Course, TermId } from "../lib/model";
 import type { Page, Section } from "../lib/route-contract";
-import { desktopBridge } from "../api/native";
+import { desktopBridge } from "../api/desktop-bridge";
 import { hideNativeSchoolWeb } from "../platform/school-web-exit";
 import type { usePageNavigate } from "../features/navigation";
 import { paths, routePatterns } from "../lib/paths";
@@ -140,7 +140,7 @@ export function useShellRoutes(
       .then(() => {
         if (cancelled) return;
         if (page === "web") {
-          void desktopBridge?.setKyomuGuide?.([]).catch(() => undefined);
+          void desktopBridge.setKyomuGuide([]).catch(() => undefined);
         }
         blocker.proceed();
       })

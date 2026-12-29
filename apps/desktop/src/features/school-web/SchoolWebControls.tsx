@@ -15,7 +15,7 @@ import { Button, Group, Text } from "@mantine/core";
 import { CoverPanel, IconButton, Notice } from "../../components/ui";
 import i18n, { t, type MessageKey } from "../../i18n";
 import { timedText } from "../sync/sync-text";
-import { desktopBridge } from "../../api/native";
+import { desktopBridge } from "../../api/desktop-bridge";
 import type {
   SchoolAuthProfile,
   SchoolDownloadEvent,
@@ -83,10 +83,10 @@ export function SchoolWebNotices({
   const [notice, showNotice] = useExpiring<SchoolWebNotice["kind"]>();
   const [download, showDownload] = useExpiring<SchoolDownloadEvent>();
   useEffect(() => {
-    const disposeNotice = desktopBridge?.onSchoolWebNotice?.((next) => {
+    const disposeNotice = desktopBridge.onSchoolWebNotice((next) => {
       if (next.site === site) showNotice(next.kind, 6000);
     });
-    const disposeDownload = desktopBridge?.onSchoolDownload?.((event) => {
+    const disposeDownload = desktopBridge.onSchoolDownload((event) => {
       if (event.site === site)
         showDownload(event, event.state === "started" ? undefined : 30_000);
     });
@@ -113,7 +113,7 @@ export function SchoolWebNotices({
               variant="subtle"
               color="muted"
               onClick={() =>
-                void desktopBridge?.closeSchoolWebPopup?.(site).catch(onError)
+                void desktopBridge.closeSchoolWebPopup(site).catch(onError)
               }
             >
               {t("common.cancel")}
@@ -132,7 +132,7 @@ export function SchoolWebNotices({
               size="compact-xs"
               variant="subtle"
               onClick={() =>
-                void desktopBridge?.closeSchoolWebPopup?.(site).catch(onError)
+                void desktopBridge.closeSchoolWebPopup(site).catch(onError)
               }
             >
               {t("web.closeWindow")}
@@ -211,7 +211,7 @@ export function SchoolWebPanel({
     <Button
       variant="subtle"
       onClick={() =>
-        void desktopBridge?.cancelSchoolWebSignIn?.(site).catch(onError)
+        void desktopBridge.cancelSchoolWebSignIn(site).catch(onError)
       }
     >
       {t("web.signIn.manual")}
@@ -247,7 +247,7 @@ export function SchoolWebPanel({
         <Button
           variant="light"
           onClick={() =>
-            void desktopBridge?.reloadSchoolWeb?.(site).catch(onError)
+            void desktopBridge.reloadSchoolWeb(site).catch(onError)
           }
         >
           {t("common.retry")}
@@ -307,9 +307,7 @@ export function SchoolWebAccountCard({
       <Button
         size="compact-xs"
         variant="white"
-        onClick={() =>
-          void desktopBridge?.reloadSchoolWeb?.(site).catch(onError)
-        }
+        onClick={() => void desktopBridge.reloadSchoolWeb(site).catch(onError)}
       >
         {t("web.signIn.oneTap")}
       </Button>
@@ -345,7 +343,7 @@ function OtpNotice({
 }) {
   const openSettings = useOpenSettings();
   const send = (intent: SchoolOtpIntent) =>
-    desktopBridge?.schoolOtpIntent?.(otp.id, intent).catch(onError);
+    desktopBridge.schoolOtpIntent(otp.id, intent).catch(onError);
   const active = ["sign-in", "checking", "setting-up", "saving"].includes(
     otp.stage,
   );
@@ -418,39 +416,33 @@ export function SchoolWebNavigation({
   icons: { back: ReactNode; forward: ReactNode; reload: ReactNode };
   onError: (error: unknown) => void;
 }) {
-  const run = (step?: (site: SchoolSite) => Promise<boolean>) =>
-    void step?.(site).catch(onError);
+  const run = (step: (site: SchoolSite) => Promise<boolean>) =>
+    void step(site).catch(onError);
   return (
     <>
-      {desktopBridge?.schoolWebBack && (
-        <IconButton
-          variant="tool"
-          label={t("common.previousPage")}
-          disabled={!page?.back}
-          onClick={() => run(desktopBridge?.schoolWebBack)}
-        >
-          {icons.back}
-        </IconButton>
-      )}
-      {desktopBridge?.schoolWebForward && (
-        <IconButton
-          variant="tool"
-          label={t("common.nextPage")}
-          disabled={!page?.forward}
-          onClick={() => run(desktopBridge?.schoolWebForward)}
-        >
-          {icons.forward}
-        </IconButton>
-      )}
-      {desktopBridge?.reloadSchoolWeb && (
-        <IconButton
-          variant="tool"
-          label={t("common.reload")}
-          onClick={() => run(desktopBridge?.reloadSchoolWeb)}
-        >
-          {icons.reload}
-        </IconButton>
-      )}
+      <IconButton
+        variant="tool"
+        label={t("common.previousPage")}
+        disabled={!page?.back}
+        onClick={() => run(desktopBridge.schoolWebBack)}
+      >
+        {icons.back}
+      </IconButton>
+      <IconButton
+        variant="tool"
+        label={t("common.nextPage")}
+        disabled={!page?.forward}
+        onClick={() => run(desktopBridge.schoolWebForward)}
+      >
+        {icons.forward}
+      </IconButton>
+      <IconButton
+        variant="tool"
+        label={t("common.reload")}
+        onClick={() => run(desktopBridge.reloadSchoolWeb)}
+      >
+        {icons.reload}
+      </IconButton>
     </>
   );
 }

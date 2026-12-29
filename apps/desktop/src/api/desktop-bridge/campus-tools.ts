@@ -56,38 +56,38 @@ type CampusPrinterSetup =
   | { kind: "failed" };
 export interface CampusToolsBridge {
   /** What the Wi-Fi interface is on now. */
-  campusWifiStatus?(): Promise<CampusWifiStatus>;
+  campusWifiStatus(): Promise<CampusWifiStatus>;
   /** Campus VPN state from the privileged helper. */
-  vpnStatus?(): Promise<VpnStatus>;
+  vpnStatus(): Promise<VpnStatus>;
   /** One administrator approval installs or updates the helper and openconnect. */
-  vpnInstall?(): Promise<VpnStatus>;
+  vpnInstall(): Promise<VpnStatus>;
   /** Signs in to the campus VPN with the saved Tokyo Tech account and connects. */
-  vpnConnect?(): Promise<VpnStatus>;
-  vpnDisconnect?(): Promise<VpnStatus>;
+  vpnConnect(): Promise<VpnStatus>;
+  vpnDisconnect(): Promise<VpnStatus>;
   /** On-demand connecting on or off for now; the page stores the choice. */
-  vpnOnDemand?(enabled: boolean): Promise<VpnStatus>;
+  vpnOnDemand(enabled: boolean): Promise<VpnStatus>;
   /** The publisher list, or `null` for the default; the page stores it. */
-  vpnPublishers?(list: string[] | null): Promise<VpnStatus>;
+  vpnPublishers(list: string[] | null): Promise<VpnStatus>;
   /** The state now, then after each check while a tunnel is up (every
    * minute). */
-  onVpnStatus?(callback: (status: VpnStatus) => void): () => void;
+  onVpnStatus(callback: (status: VpnStatus) => void): () => void;
   /** The session ends in a few minutes, or ended on its own. */
-  onVpnNotice?(callback: (notice: VpnNotice) => void): () => void;
+  onVpnNotice(callback: (notice: VpnNotice) => void): () => void;
   /**
    * Joins ScienceTokyo if needed and signs in once with the Tokyo Tech account.
    * Returns "science-tokyo-x" without changing anything unless leaving
    * ScienceTokyoX was confirmed.
    */
-  campusWifiConnect?(
+  campusWifiConnect(
     leaveScienceTokyoX: boolean,
     onStep: (step: CampusWifiStep) => void,
   ): Promise<CampusWifiOutcome>;
   /** The verified student ID, whether the printer answers and whether the
    * system has the queue, found once. */
-  campusPrinterStatus?(): Promise<CampusPrinterStatus>;
+  campusPrinterStatus(): Promise<CampusPrinterStatus>;
   /** Adds the system printer, or replaces it, behind the system's administrator
    * prompt, which shows `prompt` on macOS. */
-  installCampusPrinter?(prompt: string): Promise<CampusPrinterSetup>;
+  installCampusPrinter(prompt: string): Promise<CampusPrinterSetup>;
 }
 
 export function campusToolsCommands(

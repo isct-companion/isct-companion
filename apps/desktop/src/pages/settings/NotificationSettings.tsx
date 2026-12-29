@@ -3,7 +3,7 @@ import { notify } from "../../stores/notifications";
 import { Button, MultiSelect, Select, Switch } from "@mantine/core";
 import { Notice } from "../../components/ui";
 import { t } from "../../i18n";
-import { desktopBridge } from "../../api/native";
+import { desktopBridge } from "../../api/desktop-bridge";
 import { resolveCapabilities } from "../../api/capabilities";
 import type { ReminderLeadOptions } from "../../generated/persistence";
 import { Row, SettingsGroup, SettingsHeader } from "./parts";
@@ -39,7 +39,7 @@ export function NotificationSettings({
     body = t("settings.notification.notificationsAreOn"),
     confirmDelivery = false,
   ) => {
-    if (!desktopBridge || !canAsk) return notify.info(t(capability.reason));
+    if (!canAsk) return notify.info(t(capability.reason));
     try {
       const permission = await desktopBridge.requestNotificationPermission();
       edit((draft) => {

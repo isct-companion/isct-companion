@@ -1,7 +1,7 @@
 import { Wifi } from "lucide-react";
 import { useState } from "react";
 import { t, type MessageKey } from "../../i18n";
-import { desktopBridge } from "../../api/native";
+import { desktopBridge } from "../../api/desktop-bridge";
 import {
   CAMPUS_WIFI_STEPS,
   type CampusWifiOutcome,
@@ -46,7 +46,7 @@ export function CampusWifi() {
     result,
     checkAgain,
   } = useToolRun<CampusWifiStatus>(async () =>
-    desktopBridge?.campusWifiStatus?.(),
+    desktopBridge.campusWifiStatus(),
   );
   const [step, setStep] = useState<CampusWifiStep>();
   const connected = status === "signed-in";
@@ -55,7 +55,7 @@ export function CampusWifi() {
   const connect = async (leaveScienceTokyoX: boolean) => {
     let onScienceTokyoX = false;
     await run(async () => {
-      const outcome = await desktopBridge?.campusWifiConnect?.(
+      const outcome = await desktopBridge.campusWifiConnect(
         leaveScienceTokyoX,
         setStep,
       );

@@ -31,7 +31,6 @@ import { FolderRow } from "./FolderRow";
 import { lazy, Suspense, useMemo, useState, type ReactNode } from "react";
 import type { Assignment, Course, Workspace } from "../../lib/model";
 import { t } from "../../i18n";
-import { detectPlatform } from "../../api/capabilities";
 import { listsAsFolder } from "../../lib/file-types";
 import { withRecords } from "../../api/records";
 import {
@@ -82,7 +81,7 @@ export function LmsWorkspaceBody({
   active: boolean;
   schoolWebAvailable: boolean;
   headerStart?: ReactNode;
-  openPastExams?: () => void;
+  openPastExams: () => void;
   restoreTimetable?: () => void;
   /** Opens a school page on the Web page. */
   openWeb?: (url: string) => void;
@@ -125,8 +124,6 @@ export function LmsWorkspaceBody({
   const viewerActive = active && (!narrow || viewing);
 
   const limit = downloadLimit(data.settings);
-  /** Assignment workspaces are a desktop feature (folders, VS Code). */
-  const workspaces = detectPlatform() === "native-desktop";
   const view = useCourseView(course, data, { active, original, query });
   const {
     now: timelineNow,
@@ -328,7 +325,6 @@ export function LmsWorkspaceBody({
         open={open}
         openLink={openLink}
         linkedFolders={linkedFolders}
-        workspaces={workspaces}
       />
     );
   };
@@ -418,15 +414,13 @@ export function LmsWorkspaceBody({
                     open={() => setAligning(true)}
                   />
                 )}
-                {openPastExams && (
-                  <PlaceButton
-                    icon={Files}
-                    label={t("examShare.title")}
-                    title={t("courses.openInPastExams")}
-                    leaves
-                    open={openPastExams}
-                  />
-                )}
+                <PlaceButton
+                  icon={Files}
+                  label={t("examShare.title")}
+                  title={t("courses.openInPastExams")}
+                  leaves
+                  open={openPastExams}
+                />
               </Group>
               {/* Sections without a number (一般, 連絡先 …) and the
                     course's activities: a row of tabs over the outline; the

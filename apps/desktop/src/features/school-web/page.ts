@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { desktopBridge } from "../../api/native";
+import { desktopBridge } from "../../api/desktop-bridge";
 import { schoolWebExit } from "../../platform/school-web-exit";
 import type { SchoolSite, SchoolWebPage } from "../../generated/persistence";
 import { schoolWebBounds } from "../../platform/school-web-bounds";
@@ -14,8 +14,7 @@ import { schoolWebBounds } from "../../platform/school-web-bounds";
 export function useSchoolWebPage(site: SchoolSite | undefined) {
   const [page, setPage] = useState<SchoolWebPage>();
   useEffect(() => {
-    const bridge = desktopBridge;
-    if (!site || !bridge?.onSchoolWebPage || !bridge.schoolWebPage) return;
+    if (!site) return;
     let disposed = false;
     let unlisten: (() => void) | undefined;
     const keep = (next: SchoolWebPage) => {
@@ -26,12 +25,12 @@ export function useSchoolWebPage(site: SchoolSite | undefined) {
           : next,
       );
     };
-    void bridge
+    void desktopBridge
       .onSchoolWebPage(keep)
       .then((dispose) => {
         if (disposed) return dispose();
         unlisten = dispose;
-        return bridge.schoolWebPage!(site).then(keep);
+        return desktopBridge.schoolWebPage(site).then(keep);
       })
       .catch(() => undefined);
     return () => {
@@ -83,7 +82,7 @@ export function followBounds(element: HTMLElement) {
     seen = key;
     if (key !== sent && !leaving) {
       sent = key;
-      void desktopBridge?.setSchoolWebBounds?.(next).catch(() => (sent = ""));
+      void desktopBridge.setSchoolWebBounds(next).catch(() => (sent = ""));
     }
     frame = resting < RESTING_FRAMES ? requestAnimationFrame(follow) : 0;
   };

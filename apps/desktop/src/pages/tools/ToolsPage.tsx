@@ -3,11 +3,10 @@ import type { ComponentType } from "react";
 import { ScrollColumn } from "../../components/ScrollColumn";
 import { TitleRow } from "../../components/TitleRow";
 import { t } from "../../i18n";
-import { detectPlatform } from "../../api/capabilities";
 import { CampusPrinter } from "./CampusPrinter";
 import { CampusVpn } from "./CampusVpn";
 import { CampusWifi } from "./CampusWifi";
-import { availableTools } from "../../api/available-tools";
+import { nativeTools } from "../../api/desktop-bridge";
 import type { DesktopTool } from "../../api/desktop-bridge";
 import styles from "./tools.module.scss";
 
@@ -32,7 +31,7 @@ export function Tools() {
     >
       <Box className={styles.tools}>
         <SimpleGrid minColWidth={260} spacing="space6" maw={960}>
-          {availableTools(detectPlatform()).map((tool) => {
+          {nativeTools().map((tool) => {
             const Card = cards[tool];
             return <Card key={tool} />;
           })}

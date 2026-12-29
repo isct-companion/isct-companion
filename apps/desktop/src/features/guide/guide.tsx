@@ -1,7 +1,7 @@
 import { useOpenSettings } from "../navigation";
 import { useEditSettings, useSettings } from "../../stores/settings";
 import { nativeOs } from "../../api/desktop-bridge";
-import { desktopBridge } from "../../api/native";
+import { desktopBridge } from "../../api/desktop-bridge";
 import {
   Anchor,
   Button,

@@ -43,7 +43,7 @@ export function QuarterRoster({
   conflicts: readonly CourseConflict[];
   open: (courseId: string) => void;
   /** Opens 教務Web registration with this quarter's courses queued. */
-  register?: () => void;
+  register: () => void;
 }) {
   const enrolled = new Set(enrolledIds);
   const clashing = new Set(conflicts.map((conflict) => conflict.courseId));
@@ -92,20 +92,18 @@ export function QuarterRoster({
           />
         ))}
       </Box>
-      {register && (
-        <Group component="footer" variant="foot">
-          <Text size="sm" c="muted" me="auto">
-            {planned > 0 && t("courses.plannedCount", { count: planned })}
-          </Text>
-          <Button
-            variant={planned > 0 ? "filled" : "light"}
-            title={t("courses.openWebRegistrationWithThis")}
-            onClick={register}
-          >
-            {t("courses.register")}
-          </Button>
-        </Group>
-      )}
+      <Group component="footer" variant="foot">
+        <Text size="sm" c="muted" me="auto">
+          {planned > 0 && t("courses.plannedCount", { count: planned })}
+        </Text>
+        <Button
+          variant={planned > 0 ? "filled" : "light"}
+          title={t("courses.openWebRegistrationWithThis")}
+          onClick={register}
+        >
+          {t("courses.register")}
+        </Button>
+      </Group>
     </>
   );
 }

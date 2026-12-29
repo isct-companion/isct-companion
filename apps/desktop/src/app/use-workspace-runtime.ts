@@ -4,7 +4,7 @@ import type { Workspace } from "../lib/model";
 import type { NativeCapabilitySnapshot } from "../api/desktop-bridge";
 import { workspaceActions, workspaceStore } from "../stores/workspace";
 import { fetchRecords } from "../api/records";
-import { desktopBridge } from "../api/native";
+import { desktopBridge } from "../api/desktop-bridge";
 import { notify } from "../stores/notifications";
 
 /** How long after launch Core starts building the course finder. */
@@ -15,7 +15,6 @@ export function useWorkspaceRuntime(sourceData: Workspace | undefined) {
     useState<NativeCapabilitySnapshot>();
   const [nativeCapabilitiesReady, setNativeCapabilitiesReady] = useState(false);
   useEffect(() => {
-    if (!desktopBridge) return;
     void desktopBridge
       .getRuntimeCapabilities()
       .then(setNativeCapabilities)
@@ -30,8 +29,7 @@ export function useWorkspaceRuntime(sourceData: Workspace | undefined) {
   const deviceId = sourceData?.deviceId;
   const notifications = nativeCapabilities?.notifications;
   useEffect(() => {
-    if (!deviceId || !notifications || !desktopBridge) return;
-    const bridge = desktopBridge;
+    if (!deviceId || !notifications) return;
     let cancelled = false;
     let latest = 0;
     const refreshPermission = async () => {
@@ -40,7 +38,7 @@ export function useWorkspaceRuntime(sourceData: Workspace | undefined) {
       try {
         // Permission is an OS fact, not a durable user preference. Reconcile
         // through Core after launch and when returning from System Settings.
-        const permission = await bridge.getNotificationPermission();
+        const permission = await desktopBridge.getNotificationPermission();
         if (cancelled || request !== latest) return;
         const { settings } = await fetchRecords([]);
         if (settings.notifications.localPermission === permission) return;
@@ -63,8 +61,7 @@ export function useWorkspaceRuntime(sourceData: Workspace | undefined) {
   }, [deviceId, notifications]);
 
   useEffect(() => {
-    // Preview has no runtime.
-    if (!deviceId || !desktopBridge) return;
+    if (!deviceId) return;
     let cancelled = false;
     let dispose: (() => void) | undefined;
     void desktopBridge
@@ -91,11 +88,10 @@ export function useWorkspaceRuntime(sourceData: Workspace | undefined) {
   // otherwise wait for. (WKWebView has no requestIdleCallback.)
   const finderPrepared = useRef(false);
   useEffect(() => {
-    if (!deviceId || finderPrepared.current || !desktopBridge) return;
+    if (!deviceId || finderPrepared.current) return;
     finderPrepared.current = true;
-    const bridge = desktopBridge;
     setTimeout(
-      () => void bridge.prepareFinder().catch(() => undefined),
+      () => void desktopBridge.prepareFinder().catch(() => undefined),
       FINDER_DELAY_MS,
     );
   }, [deviceId]);

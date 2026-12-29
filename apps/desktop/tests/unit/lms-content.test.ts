@@ -29,8 +29,7 @@ import {
 type FilesModule = typeof import("@app/features/lms/files");
 
 /**
- * `api/native.ts` captures `getDesktopBridge()` when it is first imported, so
- * the scripted host has to exist before a module that reaches it. Everything
+ * Loaded once a scripted host is installed. Everything
  * above is bridge-free; this one is imported after `beforeAll` installs it.
  * The bridge delegates to whichever fake is installed at call time, so each
  * test still gets a clean, recorded host.
@@ -43,12 +42,6 @@ beforeAll(async () => {
 });
 
 const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
-
-/** The platform fact `@tauri-apps/api/core`'s `isTauri()` reads. */
-function pretendDesktopApp(active: boolean) {
-  (globalThis as unknown as Record<string, unknown>).isTauri = active;
-  (window as unknown as Record<string, unknown>).isTauri = active;
-}
 
 type ChannelCallbacks = Map<number, (raw: unknown) => void>;
 
@@ -78,7 +71,6 @@ function installHostWithChannels(
 }
 
 afterEach(() => {
-  pretendDesktopApp(false);
   codec.heicTo = null;
 });
 
@@ -516,20 +508,7 @@ describe("matrix image preparation", () => {
 });
 
 describe("matrix image recognition", () => {
-  it("refuses to scan outside the desktop app", async () => {
-    // The fake host installs `isTauri`, because it stands in for the native
-    // bootstrap; this case is the browser build, so it turns the flag off again
-    // afterwards.
-    const core = installFakeCore({ workspace: workspaceFixture() });
-    pretendDesktopApp(false);
-    await expect(
-      recognizeMatrixImage(new File(["raw"], "photo.jpg")),
-    ).rejects.toThrowError();
-    expect(core.calls).toEqual([]);
-  });
-
   it("sends one raw image and forwards typed native progress", async () => {
-    pretendDesktopApp(true);
     // What the recognizer found is opaque here; only its hand-off is checked.
     const recognitions: never[] = [];
     const progress: [number, number][] = [];
@@ -557,7 +536,6 @@ describe("matrix image recognition", () => {
   });
 
   it("rethrows what Tauri itself rejects with as an internal error", async () => {
-    pretendDesktopApp(true);
     installFakeCore({
       workspace: workspaceFixture(),
       handle: (command) =>

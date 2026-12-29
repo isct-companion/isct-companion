@@ -1,4 +1,4 @@
-import { desktopBridge } from "../api/native";
+import { desktopBridge } from "../api/desktop-bridge";
 import { t } from "../i18n";
 import { errorText } from "../lib/error-text";
 
@@ -12,7 +12,6 @@ export async function saveExportFile(
   notify: (message: string) => void,
 ) {
   try {
-    if (!desktopBridge) throw new Error(t("app.savingFilesNeedsTheDesktop"));
     if (await desktopBridge.saveFile(name, await contents()))
       notify(t("app.savedName", { name }));
   } catch (error) {

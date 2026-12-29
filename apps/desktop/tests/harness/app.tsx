@@ -7,10 +7,9 @@ import { mount, type Mounted } from "./render";
 /**
  * Mounts the real application over a scripted host.
  *
- * `api/native.ts` captures the bridge once, at first import, and only when
- * `window.__TAURI_INTERNALS__` already exists. Every e2e suite therefore goes
- * through this helper: install the fake host, then import the shell. The bridge
- * keeps delegating to whichever fake is installed, so each suite gets a clean
+ * Every e2e suite goes through this helper: install the fake host, then import
+ * the shell, so nothing it does on loading meets a window without one. The
+ * bridge keeps delegating to whichever fake is installed, so each suite gets a clean
  * store while the React module graph stays warm.
  *
  * The router is built per mount — the shell caches its default router, which

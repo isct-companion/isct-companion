@@ -46,7 +46,6 @@ function CoursesBody({
   overview,
   cachedPlanning,
   onSelectTerm,
-  readOnly,
   mutate,
   open,
   openEvent,
@@ -68,7 +67,6 @@ function CoursesBody({
   overview: WorkspaceOverview;
   cachedPlanning?: PlanningWeek;
   onSelectTerm: (term: TermId) => void;
-  readOnly: boolean;
   mutate: (intent: WorkspaceIntent) => Promise<unknown>;
   /** Shows a course's details over the search panel. */
   open: (courseId: string) => void;
@@ -78,7 +76,7 @@ function CoursesBody({
     slot?: EventSlot,
   ) => void;
   /** Copies an earlier quarter's weekly events into this one; absent when read-only. */
-  copyEvents?: (from: TermId, term: TermId) => Promise<unknown>;
+  copyEvents: (from: TermId, term: TermId) => Promise<unknown>;
   addTerm: () => void;
   /** The quarter's courses and the syllabus search. */
   side?: ReactNode;
@@ -93,7 +91,7 @@ function CoursesBody({
   onIntensive?: (append: boolean) => void;
   intensiveActive?: boolean;
   /** Re-reads what the grid is drawn from: LMS quarter grids and 教務 registrations. */
-  refreshSchedule?: () => void;
+  refreshSchedule: () => void;
   /** 0–100 while an official pull runs, else null. */
   pullProgress?: PageProgress;
 }) {
@@ -113,7 +111,6 @@ function CoursesBody({
     // Flush the first click immediately; debounce the remaining burst.
     if (first) commitTerm.flush();
   };
-  const canEdit = !readOnly;
   const terms = overview?.allTerms ?? [currentTerm];
   const planningQuery = useScheduleQueries(
     [{ kind: "planningWeek", term }],
@@ -170,14 +167,9 @@ function CoursesBody({
           selected={term}
           current={currentTerm}
           onSelect={selectTerm}
-          onAdd={canEdit ? addTerm : undefined}
+          onAdd={addTerm}
         />
         <Group gap="space3" wrap="nowrap" ml="auto" miw={0}>
-          {readOnly && (
-            <Badge title={t("courses.editingIsAvailableInThe")}>
-              {t("courses.readOnly")}
-            </Badge>
-          )}
           {conflictCount > 0 && (
             <Badge
               component="button"
@@ -193,7 +185,7 @@ function CoursesBody({
             </Badge>
           )}
 
-          {removable && canEdit && (
+          {removable && (
             <Button
               variant="light"
               color="danger"
@@ -213,7 +205,7 @@ function CoursesBody({
               {t("courses.removeEmptyQuarter")}
             </Button>
           )}
-          {canEdit && copyEvents && planning?.carryOver && (
+          {planning?.carryOver && (
             <Button
               variant="subtle"
               onClick={() =>
@@ -227,29 +219,27 @@ function CoursesBody({
             </Button>
           )}
           <Group variant="tools">
-            {refreshSchedule && (
-              <IconButton
-                variant="tool"
-                label={
-                  pullProgress !== null
-                    ? progressLabel(pullProgress)
-                    : t("courses.refreshTimetable")
-                }
-                aria-label={t("courses.refreshTimetable")}
-                disabled={pullProgress !== null}
-                onClick={refreshSchedule}
-              >
-                {pullProgress !== null ? (
-                  <SyncRing progress={pullProgress} />
-                ) : (
-                  <RefreshCw aria-hidden />
-                )}
-              </IconButton>
-            )}
+            <IconButton
+              variant="tool"
+              label={
+                pullProgress !== null
+                  ? progressLabel(pullProgress)
+                  : t("courses.refreshTimetable")
+              }
+              aria-label={t("courses.refreshTimetable")}
+              disabled={pullProgress !== null}
+              onClick={refreshSchedule}
+            >
+              {pullProgress !== null ? (
+                <SyncRing progress={pullProgress} />
+              ) : (
+                <RefreshCw aria-hidden />
+              )}
+            </IconButton>
             <TimetableMenu
               term={term}
               available={overview.term === term && overview.range !== null}
-              addEvent={canEdit ? () => openEvent(undefined, term) : undefined}
+              addEvent={() => openEvent(undefined, term)}
             />
           </Group>
         </Group>
@@ -265,7 +255,7 @@ function CoursesBody({
         <Stack gap={0} pos="relative" className={styles.coursesLeft}>
           <section className={timetableStyles.ttCard}>
             <Group variant="bar" wrap="nowrap">
-              {canEdit && onIntensive ? (
+              {onIntensive ? (
                 <Button
                   variant={intensiveActive ? "light" : "default"}
                   size="compact-xs"
@@ -329,12 +319,9 @@ function CoursesBody({
               axis={planning?.axis}
               onSelect={select}
               now={now}
-              onSlot={canEdit ? onSlot : undefined}
-              onAddEvent={
-                canEdit
-                  ? (day, periods) =>
-                      openEvent(undefined, term, { day, periods })
-                  : undefined
+              onSlot={onSlot}
+              onAddEvent={(day, periods) =>
+                openEvent(undefined, term, { day, periods })
               }
               activeSlots={activeSlots}
             />

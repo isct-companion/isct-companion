@@ -13,7 +13,6 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import type { Section } from "../../lib/route-contract";
-import type { Platform } from "../../api/capabilities";
 import { nativeOs } from "../../api/desktop-bridge";
 import type { MessageKey } from "../../i18n";
 
@@ -110,16 +109,12 @@ const NESTED: Partial<Record<Section, { label: MessageKey; parent: Section }>> =
   };
 
 export type SectionContext = {
-  platform: Platform;
   extensionsAvailable: boolean;
 };
 
 /** Whether a page exists on this platform at all. */
 export function sectionSupported(id: Section, context: SectionContext) {
-  if (id === "files" || id === "class-times")
-    return context.platform === "native-desktop";
-  if (id === "extensions") return context.extensionsAvailable;
-  return true;
+  return id !== "extensions" || context.extensionsAvailable;
 }
 
 export function visibleSections(context: SectionContext) {

@@ -1,7 +1,7 @@
 import { errorText } from "../../lib/error-text";
 import { useEffect, useReducer, useRef } from "react";
 
-import { desktopBridge } from "../../api/native";
+import { desktopBridge } from "../../api/desktop-bridge";
 import {
   finderQuery,
   type FinderAction,
@@ -241,7 +241,7 @@ export function useFinder({
   }, [readsKey, revision]);
   useEffect(
     () =>
-      desktopBridge?.onCatalogChanged?.((changed) => {
+      desktopBridge.onCatalogChanged((changed) => {
         if (changed.year === live.current.year) refresh.current();
       }),
     [],

@@ -26,7 +26,7 @@ import {
 import { useEntrance } from "../../hooks/use-entrance";
 import { confirmAction } from "../../components/confirm";
 import { ExternalLink } from "../../components/ExternalLink";
-import { desktopBridge } from "../../api/native";
+import { desktopBridge } from "../../api/desktop-bridge";
 import { notify } from "../../stores/notifications";
 import { errorCode } from "../../api/native-error";
 import { t } from "../../i18n";
@@ -88,11 +88,9 @@ function useExamShare() {
   /** Every call in flight; a foreground refresh waits for none. */
   const inFlight = useRef(0);
   const call = useCallback<Call>(async (action, { quiet } = {}) => {
-    const run = desktopBridge?.examShare;
     inFlight.current += 1;
     try {
-      if (!run) throw new Error(t("error.unavailable"));
-      return await run(action);
+      return await desktopBridge.examShare(action);
     } catch (e) {
       if (!quiet && errorCode(e) !== "cancelled") notify.error(e);
       return undefined;
@@ -133,8 +131,6 @@ export function Exams({
   openExam: (key: string, term: string) => void;
   openLecture: (courseId: string) => void;
 }) {
-  // A build with no native host shows the exams alone.
-  const available = Boolean(desktopBridge?.examShare);
   const { call, inFlight } = useExamShare();
   const [account, setAccount] = useState<ExamAccount>();
   const [site, setSite] = useState<ExamSitePages>();
@@ -161,7 +157,7 @@ export function Exams({
 
   const closeUpload = useCallback(() => {
     setUpload(undefined);
-    void desktopBridge?.examUploadClearFiles?.().catch(() => undefined);
+    void desktopBridge.examUploadClearFiles().catch(() => undefined);
   }, []);
   const applyAccount = useCallback(
     (next: ExamAccount) => {
@@ -196,26 +192,26 @@ export function Exams({
       readExamsAgain();
   });
   useEffect(() => {
-    if (!active || !available) return;
-    const stop = desktopBridge?.onExamAccount?.(applyAccount);
+    if (!active) return;
+    const stop = desktopBridge.onExamAccount(applyAccount);
     const refresh = () => void returnToForeground();
     refresh();
     window.addEventListener("focus", refresh);
     document.addEventListener("visibilitychange", refresh);
     return () => {
-      stop?.();
+      stop();
       window.removeEventListener("focus", refresh);
       document.removeEventListener("visibilitychange", refresh);
     };
-  }, [active, available, applyAccount]);
+  }, [active, applyAccount]);
   // Core answers the website's pages locally; the page links to them in
   // every account state. The forms' choices wait for a form to open.
   useEffect(() => {
-    if (!active || !available || site) return;
+    if (!active || site) return;
     void call({ kind: "site" }).then((answer) => {
       if (answer?.kind === "site") setSite(answer.value);
     });
-  }, [active, available, site, call]);
+  }, [active, site, call]);
 
   const open = useCallback(
     async (id: string) => {

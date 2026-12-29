@@ -79,13 +79,12 @@ mod window_close_macos;
 mod window_close_windows;
 mod workspaces;
 
-/// The frontend's build-time identity: shell kind and operating system, both
-/// fixed when this binary is compiled, so the UI never sniffs user agents.
+/// The operating system and tools this binary was compiled for, so the UI
+/// never sniffs user agents.
 /// The window material is decided here too, once, before the page loads.
 fn native_bootstrap() -> String {
     format!(
-        "Object.defineProperty(window,'__ISCT_COMPANION_NATIVE_TARGET__',{{value:'native-desktop',writable:false,configurable:false}});\
-         Object.defineProperty(window,'__ISCT_COMPANION_NATIVE_OS__',{{value:'{}',writable:false,configurable:false}});\
+        "Object.defineProperty(window,'__ISCT_COMPANION_NATIVE_OS__',{{value:'{}',writable:false,configurable:false}});\
          Object.defineProperty(window,'__ISCT_COMPANION_WINDOW_MATERIAL__',{{value:'{}',writable:false,configurable:false}});         Object.defineProperty(window,'__ISCT_COMPANION_TOOLS__',{{value:Object.freeze({}),writable:false,configurable:false}});{}",
         std::env::consts::OS,
         window_material().unwrap_or(""),

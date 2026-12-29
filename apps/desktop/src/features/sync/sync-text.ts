@@ -355,7 +355,6 @@ export function statusMenu(
   line: ProgressLine,
   sessions: Partial<Record<SchoolAuthProfile, SchoolProfileSession>>,
   locale: string,
-  canRefresh: boolean,
 ): StatusMenuEntry[] {
   const entries: StatusMenuEntry[] = [];
   for (const [profile, name] of ACCOUNTS) {
@@ -435,7 +434,7 @@ export function statusMenu(
     if (now) entries.push({ kind: "label", text: now });
     entries.push(...failures);
   }
-  if (canRefresh && !snapshot.resetting) {
+  if (!snapshot.resetting) {
     entries.push(
       { kind: "separator" },
       {

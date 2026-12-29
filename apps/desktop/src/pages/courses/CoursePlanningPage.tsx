@@ -6,11 +6,11 @@ import type { FinderRowView } from "../../api/finder-query";
 import { notify } from "../../stores/notifications";
 import { confirmAction } from "../../components/confirm";
 import { t } from "../../i18n";
-import { desktopBridge } from "../../api/native";
+import { desktopBridge } from "../../api/desktop-bridge";
 import type { CourseEntry } from "../../features/lms";
 import { Courses } from "./CoursesPage";
 import { useState } from "react";
-import type { workspaceActions } from "../../stores/workspace";
+import { workspaceActions } from "../../stores/workspace";
 import { CourseFinder } from "./CourseFinder";
 import { AcademicSummary } from "./AcademicSummary";
 import { QuarterRoster } from "./QuarterRoster";
@@ -37,12 +37,9 @@ export function CoursePlanningPage({
   overview,
   data,
   workspaceView,
-  readOnly,
-  canSync,
   openWeb,
   openPastExams,
   openLecture,
-  academicIntentOrThrow,
 }: {
   quarter: ReturnType<typeof useCoursePlanningTerm>;
   active: boolean;
@@ -50,15 +47,12 @@ export function CoursePlanningPage({
   overview: WorkspaceOverview | undefined;
   data: ShellRecords;
   workspaceView: WorkspaceOverview;
-  readOnly: boolean;
-  canSync: boolean;
   openWeb: (url: string) => void;
-  openPastExams?: (courseId: string) => void;
+  openPastExams: (courseId: string) => void;
   openLecture: (
     courseId: string,
     context?: Omit<CourseEntry, "courseId" | "request">,
   ) => void;
-  academicIntentOrThrow: typeof workspaceActions.mutate;
 }) {
   const { courseViewTerm, cachedTimetable, setPreviewTerm } = quarter;
   // The quarter the finder's conditions were made for; switching quarters resets them.
@@ -148,14 +142,14 @@ export function CoursePlanningPage({
     : undefined;
   const termCredits = workspaceView.termCredits;
   const addFinderCourses = async (rows: FinderCourse[]) => {
-    await academicIntentOrThrow({
+    await workspaceActions.mutate({
       kind: "addCatalogCourses",
       offeringIds: rows.map((row) => row.id),
     });
   };
   const removePlan = async (courseId: string) => {
     try {
-      await academicIntentOrThrow({
+      await workspaceActions.mutate({
         kind: "removeCatalogPlans",
         courseIds: [courseId],
         termId: courseTerm,
@@ -167,7 +161,6 @@ export function CoursePlanningPage({
   };
   /** Only a draft leaves the plan here; the school keeps its own courses. */
   const planRemoval = (courseId: string) =>
-    !readOnly &&
     workspaceView.term === courseTerm &&
     workspaceView.placements[courseId]?.canRemovePlan
       ? () => void removePlan(courseId)
@@ -183,7 +176,7 @@ export function CoursePlanningPage({
     )
       return;
     try {
-      await academicIntentOrThrow({
+      await workspaceActions.mutate({
         kind: "setCourseOnTimetable",
         courseId: course.id,
         onTimetable: on,
@@ -195,7 +188,7 @@ export function CoursePlanningPage({
   };
 
   const copyEvents = (from: TermId, term: TermId) =>
-    academicIntentOrThrow({
+    workspaceActions.mutate({
       kind: "copyEvents",
       fromTermId: from,
       termId: term,
@@ -226,7 +219,7 @@ export function CoursePlanningPage({
       })
       .slice(0, 40);
     try {
-      await desktopBridge?.setKyomuGuide?.(items);
+      await desktopBridge.setKyomuGuide(items);
     } catch (error) {
       notify.error(error);
     }
@@ -257,7 +250,7 @@ export function CoursePlanningPage({
                 termCredits={termCredits}
                 availability={pageAvailability?.["kyomu:gpa"]}
                 progress={kyomuProgress}
-                refresh={canSync ? refreshKyomu : undefined}
+                refresh={refreshKyomu}
                 openOfficial={() => openWeb(KYOMU_GPA)}
               />
             ),
@@ -267,11 +260,7 @@ export function CoursePlanningPage({
                 enrolledIds={workspaceView.enrolledCourseIds}
                 conflicts={conflicts}
                 open={openCoursePanel}
-                register={
-                  desktopBridge?.setKyomuGuide && !readOnly
-                    ? () => void openRegistration(courseTerm)
-                    : undefined
-                }
+                register={() => void openRegistration(courseTerm)}
               />
             ),
           }}
@@ -281,19 +270,14 @@ export function CoursePlanningPage({
             setOfferingPanel(row);
           }}
           activeId={offeringPanel?.course.id}
-          readOnly={readOnly}
           add={addFinderCourses}
           undo={(rows) =>
-            academicIntentOrThrow({
+            workspaceActions.mutate({
               kind: "undoCatalogCourses",
               offeringIds: rows.map((row) => row.id),
             })
           }
-          manual={
-            readOnly
-              ? undefined
-              : () => courseEditors.editCourse({ term: courseTerm })
-          }
+          manual={() => courseEditors.editCourse({ term: courseTerm })}
         />
       }
       leftPanel={
@@ -303,7 +287,6 @@ export function CoursePlanningPage({
             course={shownOffering.course}
             placed={finder.placedOfferingIds.has(shownOffering.course.id)}
             clashes={shownOffering.clashes}
-            readOnly={readOnly}
             close={() => setOfferingPanel(null)}
             add={() => {
               void addFinderCourses([shownOffering.course]).catch(notify.error);
@@ -316,7 +299,6 @@ export function CoursePlanningPage({
           <CoursePanel
             key={panelCourse.id}
             course={panelCourse}
-            readOnly={readOnly}
             close={() => setPanelCourseId(null)}
             timetable={panelPlacement?.timetable}
             removePlan={planRemoval(panelCourse.id)}
@@ -329,9 +311,7 @@ export function CoursePlanningPage({
             }
             editIntensive={() => courseEditors.editIntensive(panelCourse.id)}
             openWeb={(url) => openWeb(url)}
-            openPastExams={
-              openPastExams && (() => openPastExams(panelCourse.id))
-            }
+            openPastExams={() => openPastExams(panelCourse.id)}
             openLecture={() =>
               openLecture(panelCourse.id, { term: panelCourse.termId })
             }
@@ -359,11 +339,10 @@ export function CoursePlanningPage({
         setPreviewTerm(term);
         setActiveFinderSession(null);
       }}
-      readOnly={readOnly}
       mutate={async (intent) => {
         if (intent.kind === "selectTerm") setActiveFinderSession(null);
         try {
-          return await academicIntentOrThrow(intent);
+          return await workspaceActions.mutate(intent);
         } catch (error) {
           if (intent.kind === "selectTerm")
             setPreviewTerm((term) => (term === intent.termId ? null : term));
@@ -373,25 +352,20 @@ export function CoursePlanningPage({
       }}
       open={openCoursePanel}
       openEvent={(event, term, slot) =>
-        !readOnly && courseEditors.editEvent({ event, term, slot })
+        courseEditors.editEvent({ event, term, slot })
       }
-      copyEvents={
-        readOnly
-          ? undefined
-          : (from, term) =>
-              copyEvents(from, term).then(
-                () => notify.info(t("app.weeklyEventsCopied")),
-                notify.error,
-              )
+      copyEvents={(from, term) =>
+        copyEvents(from, term).then(
+          () => notify.info(t("app.weeklyEventsCopied")),
+          notify.error,
+        )
       }
       onSlot={toggleFinderSlot}
       activeSlots={finderActive ? finder.slots : undefined}
       onIntensive={(append) => pickFinderTime("集中", append)}
       intensiveActive={finderActive && finder.keys.includes("集中")}
       addTerm={() => courseEditors.addTerm(true)}
-      refreshSchedule={
-        canSync ? () => refresh({ kind: "timetable" }) : undefined
-      }
+      refreshSchedule={() => refresh({ kind: "timetable" })}
       pullProgress={timetableProgress}
     />
   );

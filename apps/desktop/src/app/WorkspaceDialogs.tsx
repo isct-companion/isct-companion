@@ -17,23 +17,17 @@ import { scheduleQuery } from "../api/core-query";
 import { tokyoToday, nowIso } from "../lib/clock";
 import type { ClassGroupChoice } from "../lib/model";
 
-export function WorkspaceDialogs({
-  readOnly,
-  connected,
-}: {
-  readOnly: boolean;
-  connected: boolean;
-}) {
+export function WorkspaceDialogs({ connected }: { connected: boolean }) {
   const settings = useSettings();
   // Answered here but not yet stored: the notice must not queue again while
   // the write is on its way.
   const [dataNoticeAnswered, setDataNoticeAnswered] = useState(false);
   const needsDataNotice =
-    !readOnly && !settings.dataNoticeAcknowledgedAt && !dataNoticeAnswered;
+    !settings.dataNoticeAcknowledgedAt && !dataNoticeAnswered;
   const [dataNoticeAttempt, setDataNoticeAttempt] = useState(0);
   const [needsWelcome, finishWelcome] = useWelcome();
   const [welcomeOpen, setWelcomeOpen] = useState(false);
-  const offer = useDesktopUpdates(!readOnly, settings.automaticAppUpdates);
+  const offer = useDesktopUpdates(true, settings.automaticAppUpdates);
   const blocked = useSurfaceBlocked();
   const undo = useUndoAvailable();
   const confirming = useConfirmationPending();
@@ -43,7 +37,7 @@ export function WorkspaceDialogs({
     sources.find((source) => source.source === "kyomu")?.lastUpdated ?? null;
   const lastKyomu = useRef<string | null | undefined>(undefined);
   useEffect(() => {
-    if (readOnly || !sources.length) return;
+    if (!sources.length) return;
     const previous = lastKyomu.current;
     lastKyomu.current = kyomu;
     if (previous === undefined || kyomu === null || kyomu === previous) return;
@@ -59,7 +53,7 @@ export function WorkspaceDialogs({
     return () => {
       cancelled = true;
     };
-  }, [readOnly, kyomu, sources.length]);
+  }, [kyomu, sources.length]);
 
   useEffect(() => {
     if (needsWelcome && !welcomeOpen && !blocked && !undo && !confirming) {

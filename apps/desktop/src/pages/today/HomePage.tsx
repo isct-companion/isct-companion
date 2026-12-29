@@ -5,7 +5,6 @@ import { notify } from "../../stores/notifications";
 import { Button, Group, Stack, Text } from "@mantine/core";
 import type { CourseEntry } from "../../features/lms";
 import { t, type MessageKey } from "../../i18n";
-import type { WorkspaceIntent } from "../../lib/workspace-intents";
 import { tokyoToday } from "../../lib/clock";
 import { courseEditors } from "../../stores/course-editors";
 import { workspaceActions } from "../../stores/workspace";
@@ -43,16 +42,13 @@ const markSession: MarkSession = (block, mark) =>
 export function HomePage({
   data,
   active,
-  readOnly,
   needsSetup,
   announcements,
   openLecture,
   openExam,
   openAssignments,
-  academicIntentOrThrow,
 }: {
   active: boolean;
-  readOnly: boolean;
   /** No school account and no course yet. */
   needsSetup: boolean;
   openLecture: (
@@ -60,7 +56,6 @@ export function HomePage({
     context?: Omit<CourseEntry, "courseId" | "request">,
   ) => void;
   openExam: (key: string, term: string) => void;
-  academicIntentOrThrow: (intent: WorkspaceIntent) => Promise<unknown>;
 } & Pick<
   ComponentProps<typeof Today>,
   "data" | "announcements" | "openAssignments"
@@ -109,11 +104,8 @@ export function HomePage({
           announcements={announcements}
           open={(courseId, _tab, context) => openLecture(courseId, context)}
           openExam={openExam}
-          openEvent={
-            readOnly
-              ? undefined
-              : (event) =>
-                  courseEditors.editEvent({ event, term: event.termId })
+          openEvent={(event) =>
+            courseEditors.editEvent({ event, term: event.termId })
           }
           openTask={openTask}
           openAssignments={openAssignments}
@@ -121,29 +113,27 @@ export function HomePage({
         <CalendarView
           data={data}
           openTask={openTask}
-          mark={readOnly ? undefined : markSession}
+          mark={markSession}
           feed={
             <TodayRecent
               items={agenda ? [...agenda.recent, ...agenda.moreRecent] : []}
               open={(courseId) => openLecture(courseId)}
               openTask={openTask}
-              markSeen={
-                readOnly
-                  ? undefined
-                  : (list, id) =>
-                      void academicIntentOrThrow({
-                        kind: "markRecentSeen",
-                        list,
-                        id,
-                      }).catch(notify.error)
+              markSeen={(list, id) =>
+                void workspaceActions
+                  .mutate({
+                    kind: "markRecentSeen",
+                    list,
+                    id,
+                  })
+                  .catch(notify.error)
               }
-              markAllSeen={
-                readOnly
-                  ? undefined
-                  : () =>
-                      void academicIntentOrThrow({
-                        kind: "markAllRecentSeen",
-                      }).catch(notify.error)
+              markAllSeen={() =>
+                void workspaceActions
+                  .mutate({
+                    kind: "markAllRecentSeen",
+                  })
+                  .catch(notify.error)
               }
             />
           }
@@ -159,8 +149,7 @@ export function HomePage({
               });
             else {
               const event = data.events.find((row) => row.id === block.id);
-              if (event && !readOnly)
-                courseEditors.editEvent({ event, term: event.termId });
+              if (event) courseEditors.editEvent({ event, term: event.termId });
             }
           }}
         />

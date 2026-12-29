@@ -79,7 +79,6 @@ export function CourseFinder({
   roster,
   openCourse,
   activeId,
-  readOnly = false,
 }: {
   year: number;
   term: TermId;
@@ -90,12 +89,11 @@ export function CourseFinder({
   finder: Finder;
   add: (courses: FinderCourse[]) => Promise<unknown>;
   undo: (courses: FinderCourse[]) => Promise<unknown>;
-  manual?: () => void;
+  manual: () => void;
   /** Shows a result's syllabus details (over the timetable). */
   openCourse?: (row: FinderRowView) => void;
   /** The result whose details are open. */
   activeId?: string;
-  readOnly?: boolean;
   /** What the panel shows until a search opens: the quarter's courses. */
   roster: { summary: string; tools?: ReactNode; body: ReactNode };
 }) {
@@ -238,16 +236,14 @@ export function CourseFinder({
                     : t("courses.showUnavailableCourses")}
                 </Button>
               )}
-              {manual && (
-                <Button
-                  size="compact-xs"
-                  variant="subtle"
-                  leftSection={<Plus {...ICON} />}
-                  onClick={manual}
-                >
-                  {t("courses.addManually")}
-                </Button>
-              )}
+              <Button
+                size="compact-xs"
+                variant="subtle"
+                leftSection={<Plus {...ICON} />}
+                onClick={manual}
+              >
+                {t("courses.addManually")}
+              </Button>
             </Group>
           </Group>
 
@@ -305,7 +301,7 @@ export function CourseFinder({
                       id={`finder-${course.id}`}
                       aria-label={t("courses.select")}
                       checked={selected.has(course.id)}
-                      disabled={isPlaced || blocked || readOnly}
+                      disabled={isPlaced || blocked}
                       title={blocked ? unavailableLabel(row) : undefined}
                       onChange={() => toggle(row)}
                     />
@@ -400,7 +396,7 @@ export function CourseFinder({
                         data-add-course
                         size="compact-sm"
                         variant="outline"
-                        disabled={readOnly || mutating || blocked}
+                        disabled={mutating || blocked}
                         title={blocked ? unavailableLabel(row) : undefined}
                         onClick={() => void addCourses([course])}
                       >

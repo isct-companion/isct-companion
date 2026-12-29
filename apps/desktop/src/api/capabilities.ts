@@ -11,7 +11,6 @@ export type CapabilityState = {
 };
 export type CapabilityId =
   "local-notifications" | "remote-push" | "cloud-sync" | "site-customization";
-export type Platform = "native-desktop" | "browser-preview";
 export type CapabilityRuntime = {
   native?: {
     schoolImport: boolean;
@@ -22,19 +21,7 @@ export type CapabilityRuntime = {
   };
   noBackendPush: true;
 };
-export function detectPlatform(): Platform {
-  if ("__TAURI_INTERNALS__" in window)
-    return window.__ISCT_COMPANION_NATIVE_TARGET__ ?? "native-desktop";
-  // Dev-only override so the browser preview can exercise desktop editing:
-  //   localStorage.setItem("isct-companion-dev-platform", "native-desktop")
-  if (import.meta.env?.DEV) {
-    const forced = localStorage.getItem("isct-companion-dev-platform");
-    if (forced === "native-desktop") return forced;
-  }
-  return "browser-preview";
-}
 export function resolveCapabilities(
-  platform: Platform,
   cloudConfigured = false,
   notificationPermission: NotificationPermission = typeof Notification ===
   "undefined"
@@ -46,10 +33,7 @@ export function resolveCapabilities(
   const nativeAvailable = (
     key: keyof NonNullable<CapabilityRuntime["native"]>,
   ) => native?.[key] === true;
-  const notifications =
-    platform === "browser-preview"
-      ? typeof Notification !== "undefined"
-      : nativeAvailable("notifications");
+  const notifications = nativeAvailable("notifications");
   return {
     "local-notifications": notifications
       ? {
@@ -78,34 +62,26 @@ export function resolveCapabilities(
       reason: "capabilities.remotePushNeedsAPush",
     },
     "cloud-sync": {
-      support:
-        platform === "browser-preview" || nativeAvailable("cloudSync")
-          ? "supported"
-          : "unknown",
-      readiness:
-        platform !== "browser-preview" && !nativeAvailable("cloudSync")
-          ? "temporarily-unavailable"
-          : cloudConfigured
-            ? "ready"
-            : "needs-configuration",
+      support: nativeAvailable("cloudSync") ? "supported" : "unknown",
+      readiness: !nativeAvailable("cloudSync")
+        ? "temporarily-unavailable"
+        : cloudConfigured
+          ? "ready"
+          : "needs-configuration",
       reason: cloudConfigured
         ? "capabilities.oauthSetupIsPresentSign"
         : "capabilities.addYourOwnGoogleOr",
     },
-    "site-customization":
-      platform === "native-desktop" && nativeAvailable("schoolWeb")
-        ? {
-            support: "supported",
-            readiness: "needs-permission",
-            reason: "capabilities.enableScriptsSeparatelyPerTrusted",
-          }
-        : {
-            support: platform === "native-desktop" ? "unknown" : "unsupported",
-            readiness: "temporarily-unavailable",
-            reason:
-              platform === "native-desktop"
-                ? "capabilities.theNativeSchoolWebAdapter"
-                : "capabilities.siteCustomizationIsADesktop",
-          },
+    "site-customization": nativeAvailable("schoolWeb")
+      ? {
+          support: "supported",
+          readiness: "needs-permission",
+          reason: "capabilities.enableScriptsSeparatelyPerTrusted",
+        }
+      : {
+          support: "unknown",
+          readiness: "temporarily-unavailable",
+          reason: "capabilities.theNativeSchoolWebAdapter",
+        },
   };
 }

@@ -22,18 +22,28 @@ if (!import.meta.env.DEV)
       event.preventDefault();
   });
 const root = createRoot(document.getElementById("root")!);
-void Promise.all([import("./app/App"), import("./app/WindowControls")]).then(
-  ([{ default: App }, { WindowControls }]) =>
+if (import.meta.env.DEV && !("__TAURI_INTERNALS__" in window))
+  // `yarn dev` opened in a browser: every page needs Core.
+  void import("./app/DesktopOnly").then(({ DesktopOnly }) =>
     root.render(
-      <React.StrictMode>
-        <UiProvider>
-          <PageErrorBoundary name="app">
-            <App />
-          </PageErrorBoundary>
-          {/* Outside the boundary: a crashed page still leaves a window that
-            can be closed. */}
-          <WindowControls />
-        </UiProvider>
-      </React.StrictMode>,
+      <UiProvider>
+        <DesktopOnly />
+      </UiProvider>,
     ),
-);
+  );
+else
+  void Promise.all([import("./app/App"), import("./app/WindowControls")]).then(
+    ([{ default: App }, { WindowControls }]) =>
+      root.render(
+        <React.StrictMode>
+          <UiProvider>
+            <PageErrorBoundary name="app">
+              <App />
+            </PageErrorBoundary>
+            {/* Outside the boundary: a crashed page still leaves a window that
+            can be closed. */}
+            <WindowControls />
+          </UiProvider>
+        </React.StrictMode>,
+      ),
+  );

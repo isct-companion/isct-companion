@@ -7,17 +7,17 @@ import type {
 import { subscribe, type BridgeCommands, type ListenNative } from "./helpers";
 
 export interface CloudSyncBridge {
-  setCloudSyncProvider?(
+  setCloudSyncProvider(
     provider: CloudProvider,
     enabled: boolean,
   ): Promise<CloudSyncState>;
-  syncCloudNow?(direction: "upload" | "pull"): Promise<CloudSyncState>;
-  setCloudSyncAutomatic?(automatic: boolean): Promise<CloudSyncState>;
-  previewCloudRestore?(id: string): Promise<RestorePreview>;
-  restoreCloudVersion?(id: string): Promise<CloudSyncState>;
+  syncCloudNow(direction: "upload" | "pull"): Promise<CloudSyncState>;
+  setCloudSyncAutomatic(automatic: boolean): Promise<CloudSyncState>;
+  previewCloudRestore(id: string): Promise<RestorePreview>;
+  restoreCloudVersion(id: string): Promise<CloudSyncState>;
   /** The state now, then after every change; `failed` when it could not be
    * read. */
-  onCloudSyncState?(
+  onCloudSyncState(
     callback: (state: CloudSyncState) => void,
     failed?: (error: unknown) => void,
   ): () => void;

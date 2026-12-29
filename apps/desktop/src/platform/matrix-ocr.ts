@@ -1,5 +1,5 @@
 import { t } from "../i18n";
-import { Channel, isTauri } from "@tauri-apps/api/core";
+import { Channel } from "@tauri-apps/api/core";
 import type { MatrixVote } from "../generated/persistence";
 import { invoke } from "../api/native-error";
 
@@ -111,7 +111,6 @@ export async function recognizeMatrixImage(
   file: File,
   onProgress?: (completed: number, total: number) => void,
 ): Promise<MatrixVote[]> {
-  if (!isTauri()) throw new Error(t("matrixScan.scanImageIsAvailableIn"));
   const image = await prepareMatrixImage(file);
   const onProgressChannel = new Channel<OcrProgress>();
   onProgressChannel.onmessage = (progress) =>
