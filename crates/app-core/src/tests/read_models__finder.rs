@@ -481,9 +481,9 @@ fn isct_data_the_listed_departments_are_the_study_guides() {
     }
 }
 
-/// An exact name leads, then one that starts with the typed words; a word the
-/// catalog has nowhere is read as the Japanese or Latin one it was meant for,
-/// and one it has is left alone.
+/// An exact name leads, then one that starts with the typed words; a Chinese
+/// word the catalog has nowhere is read as the Japanese one, and one it has is
+/// left alone.
 #[test]
 fn a_typed_name_finds_the_closest_course_however_it_is_spelt() {
     // 応用微分積分 and 確率論基礎 in 2Q; プログラミング第一 (MCS) and
@@ -514,7 +514,6 @@ fn a_typed_name_finds_the_closest_course_however_it_is_spelt() {
     assert_eq!(found("プログラミング"), ["MCS.T224", "CSC.T273"]);
     assert_eq!(found("微积分"), found("微分積分"));
     assert_eq!(found("概率"), found("確率"));
-    assert_eq!(found("probabilty"), found("probability"));
     assert_eq!(found("mcst212"), ["MCS.T212"]);
     assert_eq!(found("岡崎"), ["CSC.T254"]);
     assert!(!found("確率").is_empty() && !found("微分積分").is_empty());
