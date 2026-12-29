@@ -482,6 +482,12 @@ impl Conflict {
         self.prior.apply(basis)
     }
 
+    /// Whether there is a lesson to keep: a change that took the lesson away,
+    /// or cancelled it, leaves none.
+    pub fn can_be_own(&self) -> bool {
+        !self.prior.hidden() && self.shown.mark != SessionMark::Cancelled
+    }
+
     fn field_decision(&self, observed: &Self, field: Field, keep: bool) -> Checked<Delta> {
         let mut d = self.prior.clone();
         let old = &observed.prior;

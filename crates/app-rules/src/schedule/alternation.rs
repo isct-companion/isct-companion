@@ -341,6 +341,8 @@ pub(crate) fn pair_blocks(blocks: &mut Vec<Occurrence>) -> Result<(), RuleError>
                     pair: Some(vec![paired_course(&exercise), paired_course(&lab)]),
                     ..own
                 }),
+                source_changed: exercise.source_changed.or(lab.source_changed),
+                review: exercise.review.clone().or(lab.review),
                 ..exercise
             };
         }

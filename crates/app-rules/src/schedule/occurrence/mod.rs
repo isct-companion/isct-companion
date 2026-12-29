@@ -15,7 +15,7 @@ mod sessions;
 mod day;
 mod lessons;
 pub use lessons::{
-    class_days_write, convert_legacy_sessions, own_room, person_layer, review_write,
+    class_days_write, convert_legacy_sessions, exam_release, own_room, person_layer, review_write,
     session_reviews, session_undo, session_write, LegacyRows, RecordWrites, SessionChange,
     SessionConversion, SessionWrite,
 };

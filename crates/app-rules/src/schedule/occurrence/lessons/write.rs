@@ -3,11 +3,11 @@
 //! the lesson a form was opened on is the lesson the write changes.
 use super::{block_slot, clock_time, spans_meet, CourseSessions};
 use crate::error::RuleError;
-use crate::schedule::occurrence::contracts::{Occurrence, SessionMark};
+use crate::schedule::occurrence::contracts::{Occurrence, SessionField, SessionMark};
 use crate::schedule::occurrence::sessions::records;
 use crate::schedule::school_reads::SchoolReads;
 use crate::schedule::session_diff::{
-    Availability, Base, Draft, Edit, EditRef, Exam, Target, UserEdits,
+    Availability, Base, Draft, Edit, EditRef, Exam, Field, Target, UserEdits,
 };
 use crate::workspace::dates::parse_civil_date;
 use serde_json::Value;
@@ -28,6 +28,8 @@ pub enum SessionChange {
         seen: Option<String>,
     },
     Exam(crate::schedule::exams::ExamCorrection),
+    /// Takes the person's own value of one field away.
+    Follow(SessionField),
 }
 
 /// What a change to a course's sessions stores (slotledger `ftq4h5`): the
@@ -108,6 +110,38 @@ pub fn session_write(
     let user = person_layer(workspace, &course);
     let after = change_lesson(&base, &user, at, change)?;
     Ok(SessionWrite { course, before: user, after })
+}
+
+/// Takes the person's own `field` away from the class the published exam
+/// `key` is drawn over, before a change to the exam's own record: a value
+/// they gave the class before the exam was published would cover the new
+/// one. None where there is none.
+pub fn exam_release(
+    workspace: &Value,
+    school: &SchoolReads,
+    key: &str,
+    field: SessionField,
+) -> Result<Option<SessionWrite>, RuleError> {
+    use crate::schedule::course_scope::placement_terms;
+    for term in placement_terms(workspace) {
+        let sessions = CourseSessions::for_term(workspace, school, &term)?;
+        // An exam's key names no date: its block is on the exam's.
+        let Some(exam) = sessions.published.iter().find(|exam| exam.key == key) else {
+            continue;
+        };
+        let day = parse_civil_date(&exam.date)?;
+        let Some((course, lessons, at)) = sessions.locate_on(key, day, None)? else {
+            continue;
+        };
+        let held = lessons.user.changes.get(&at);
+        if !held.is_some_and(|d| d.has_unit(Field::from(field).name())) {
+            return Ok(None);
+        }
+        let user = person_layer(workspace, &course);
+        let after = change_lesson(&lessons.base, &user, at, SessionChange::Follow(field))?;
+        return Ok(Some(SessionWrite { course, before: user, after }));
+    }
+    Ok(None)
 }
 
 /// The class-days editor's draft for one course in one write (slotledger
@@ -299,6 +333,28 @@ pub(super) fn change_lesson(
             mark: Edit::Follow,
             exam: Edit::Follow,
             ..Draft::default()
+        },
+        SessionChange::Follow(field) => match field {
+            SessionField::When => Draft {
+                when: Edit::Follow,
+                ..Draft::default()
+            },
+            SessionField::Room => Draft {
+                room: Edit::Follow,
+                ..Draft::default()
+            },
+            SessionField::Mark => Draft {
+                mark: Edit::Follow,
+                ..Draft::default()
+            },
+            SessionField::Title => Draft {
+                title: Edit::Follow,
+                ..Draft::default()
+            },
+            SessionField::Exam => Draft {
+                exam: Edit::Follow,
+                ..Draft::default()
+            },
         },
         SessionChange::Room { room, .. } => {
             if keeps_own_room(shown_mark) {

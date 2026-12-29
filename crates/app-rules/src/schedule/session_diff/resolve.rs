@@ -61,7 +61,20 @@ struct Collisions {
 
 fn fields(d: &Delta, new: &Lesson) -> BTreeSet<Field> {
     let when = conflict(&d.when, &new.when).then_some(Field::When);
-    when.into_iter().chain(d.field_conflicts(new)).collect()
+    let mut fields: BTreeSet<Field> = when.into_iter().chain(d.field_conflicts(new)).collect();
+    // An exam is one field of three parts, each of which may be left to the
+    // lesson: two that put it at the same time in the same room agree, also
+    // where only one of them spells the time out.
+    let mine = d.apply(new.clone());
+    let published = Lesson {
+        exam: new.exam.clone(),
+        ..mine.clone()
+    };
+    let (mine, published) = (mine.display(), published.display());
+    if (mine.when, &mine.room) == (published.when, &published.room) {
+        fields.remove(&Field::Exam);
+    }
+    fields
 }
 
 impl Base {

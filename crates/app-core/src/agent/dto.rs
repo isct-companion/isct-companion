@@ -377,6 +377,7 @@ impl From<occurrence::Occurrence> for Occurrence {
             planned,
             quiz,
             source_changed,
+            review: _,
             usual_room,
             grid: _,
             mark: _,

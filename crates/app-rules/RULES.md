@@ -183,6 +183,16 @@ puts the quiz on the 10:45 class, and the list is empty again.
 - A review offers only the lessons its decision accepts, read from the same
   layer, and suggests one only among them: a class two changes both name is
   offered to neither.
+- A block names the review of its lesson (`Occurrence::review`). It can be
+  flagged `sourceChanged` without one: a weekly room (`ClassRoom::conflict`)
+  and an exam timetable correction are settled in forms of their own.
+- An exam's date, time and room are one field, compared by what it shows: an
+  exam the person entered with a room alone agrees with the same exam
+  published with its time spelled out, and nothing waits.
+- Once a published exam is drawn over a class the person had marked, a change
+  to the exam is the exam's own correction and takes the class's earlier
+  value of that field away, so it is what shows
+  (`an_exam_entered_before_its_publication_agrees_with_it_and_stays_editable`).
 - Where a change shows the lesson (`Base::shown`), a marked exam's own date,
   time and room included, is what collisions test, what a review shows and
   what its candidates are ranked by, so the one suggested is one the change

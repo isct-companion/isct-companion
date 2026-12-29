@@ -52,6 +52,7 @@ pub(super) fn personal_occurrence(
         planned: None,
         quiz: None,
         source_changed: None,
+        review: None,
         usual_room: None,
         grid: None,
         room_editable: None,

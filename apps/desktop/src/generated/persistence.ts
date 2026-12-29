@@ -933,6 +933,13 @@ quiz?: boolean | null,
  */
 sourceChanged?: boolean | null, 
 /**
+ * The change to this class that waits for the person: the
+ * `SessionReview::id` it is settled under. A block can be flagged
+ * `source_changed` with none, for a weekly room or an exam timetable
+ * that is settled in a form of its own.
+ */
+review?: string | null, 
+/**
  * The course's usual rooms as shown, joined by ` / `, when an exam from the
  * exam timetable takes place elsewhere. Absent on planned or cancelled
  * blocks. The block's `room_label` gives the actual exam rooms.
@@ -1804,7 +1811,12 @@ candidates: Array<ReviewLesson>,
 /**
  * The one of `candidates` nearest to where the change was, when one is.
  */
-suggested: ReviewLesson | null, };
+suggested: ReviewLesson | null, 
+/**
+ * Whether the change can become a lesson of the person's own
+ * (`SessionDecision::Personal`).
+ */
+canKeepAsOwn: boolean, };
 
 export type SessionDecision = { "kind": "follow", field: SessionField, } | { "kind": "keep", field: SessionField, } | { "kind": "attach", date: string, startTime: string, endTime: string, } | { "kind": "personal" } | { "kind": "discard" };
 

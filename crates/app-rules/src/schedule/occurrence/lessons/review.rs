@@ -5,13 +5,14 @@
 use super::write::{person_layer, SessionWrite};
 use super::CourseSessions;
 use crate::error::RuleError;
+use crate::rooms::Rooms;
 use crate::schedule::course_scope::placement_terms;
 use crate::schedule::occurrence::contracts::{
     FieldReview, ReviewLesson, SessionDecision, SessionField, SessionIssue, SessionReview,
 };
 use crate::schedule::school_reads::SchoolReads;
 use crate::schedule::session_diff::{
-    Base, Conflict, Decision, Field, Issue, Lesson, Slot, Target, Time,
+    Base, Conflict, Decision, Field, Issue, Lesson, Slot, Target, Time, UserEdits,
 };
 use crate::workspace::dates::parse_civil_date;
 use crate::workspace::periods::TeachingPeriod;
@@ -19,7 +20,7 @@ use chrono::NaiveDate;
 use serde_json::Value;
 use std::collections::BTreeSet;
 
-/// Every change of the person's that waits for them, course by course.
+/// Every change of the person's that waits for them, by date.
 pub fn session_reviews(
     workspace: &Value,
     school: &SchoolReads,
@@ -28,17 +29,17 @@ pub fn session_reviews(
     for term in placement_terms(workspace) {
         let sessions = CourseSessions::for_term(workspace, school, &term)?;
         for course in sessions.layers.keys() {
-            let Some((base, conflicts)) = sessions.waiting(course)? else {
+            let Some(waiting) = sessions.waiting(course)? else {
                 continue;
             };
-            let title = sessions.title(course);
-            for conflict in &conflicts {
-                if let Some(review) = review(course, &title, &base, conflict)? {
-                    reviews.push(review);
-                }
+            for conflict in &waiting.conflicts {
+                reviews.extend(sessions.review(course, &waiting, conflict)?);
             }
         }
     }
+    let at =
+        |review: &SessionReview| (review.changed.date.clone(), review.changed.start_time.clone());
+    reviews.sort_by_key(at);
     Ok(reviews)
 }
 
@@ -58,15 +59,18 @@ pub fn review_write(
         if !sessions.holds(&course, target.slot.date) {
             continue;
         }
-        let Some((base, conflicts)) = sessions.waiting(&course)? else {
+        let Some(waiting) = sessions.waiting(&course)? else {
             continue;
         };
-        let observed = conflicts
+        let base = &waiting.base;
+        let observed = waiting
+            .conflicts
             .iter()
             .find(|conflict| conflict.reference.target() == target)
             .ok_or_else(stale)?;
-        let title = sessions.title(&course);
-        let seen = review(&course, &title, &base, observed)?.ok_or_else(stale)?;
+        let seen = sessions
+            .review(&course, &waiting, observed)?
+            .ok_or_else(stale)?;
         if seen.version != version {
             return Err(stale());
         }
@@ -78,7 +82,7 @@ pub fn review_write(
                     .candidates
                     .iter()
                     .find(|lesson| {
-                        shown(lesson, base.clock()).is_some_and(|shown| {
+                        shown(lesson, base.clock(), sessions.rooms).is_some_and(|shown| {
                             (
                                 shown.date.as_str(),
                                 shown.start_time.as_str(),
@@ -89,6 +93,11 @@ pub fn review_write(
                     .ok_or_else(stale)?;
                 Decision::Attach(chosen.when)
             }
+            SessionDecision::Personal if !seen.can_keep_as_own => {
+                return Err(RuleError::InvalidInput(
+                    "This change cannot become a class of your own.".into(),
+                ));
+            }
             SessionDecision::Personal => Decision::Personal(observed.as_own()),
             SessionDecision::Discard => Decision::Discard,
         };
@@ -97,6 +106,25 @@ pub fn review_write(
         return Ok(SessionWrite { course, before: user, after });
     }
     Err(stale())
+}
+
+/// Whether a conflict is one of the reviews: a source that disagrees with
+/// itself (`Unsettled`) is no change of the person's.
+pub(super) fn listed(conflict: &Conflict) -> bool {
+    !matches!(conflict.issue, Issue::Unsettled(_))
+}
+
+/// The id a change to `target` of `course` is reviewed under.
+pub(super) fn id_of(course: &str, target: Target) -> String {
+    serde_json::json!({"course": course, "target": target}).to_string()
+}
+
+/// A course's changes that wait, and the lessons and layer they were read
+/// from.
+struct Waiting {
+    base: Base,
+    user: UserEdits,
+    conflicts: Vec<Conflict>,
 }
 
 impl CourseSessions<'_> {
@@ -121,7 +149,7 @@ impl CourseSessions<'_> {
     /// The course's published lessons over every date its changes in this
     /// term join, and what of those changes waits for the person. None when
     /// it has no change this term draws.
-    fn waiting(&self, course: &str) -> Result<Option<(Base, Vec<Conflict>)>, RuleError> {
+    fn waiting(&self, course: &str) -> Result<Option<Waiting>, RuleError> {
         let Some(user) = self.layers.get(course) else {
             return Ok(None);
         };
@@ -140,75 +168,82 @@ impl CourseSessions<'_> {
             .conflicts
             .into_iter()
             .filter(|conflict| days.contains(&conflict.reference.original.date))
-            .filter(|conflict| !matches!(conflict.issue, Issue::Unsettled(_)))
+            .filter(listed)
             .map(|mut conflict| {
                 lessons.base.offer(&lessons.user, &mut conflict);
                 conflict
             })
             .collect();
-        Ok(Some((lessons.base, conflicts)))
+        Ok(Some(Waiting {
+            base: lessons.base,
+            user: lessons.user,
+            conflicts,
+        }))
     }
-}
 
-/// The review a conflict makes, as the shells show it.
-fn review(
-    course: &str,
-    title: &str,
-    base: &Base,
-    conflict: &Conflict,
-) -> Result<Option<SessionReview>, RuleError> {
-    let clock = base.clock();
-    let (issue, fields) = match &conflict.issue {
-        Issue::Fields(fields) => (SessionIssue::Fields, fields.clone()),
-        Issue::Missing => (SessionIssue::Missing, BTreeSet::new()),
-        Issue::Ambiguous => (SessionIssue::Ambiguous, BTreeSet::new()),
-        Issue::Occupied => (SessionIssue::Occupied, BTreeSet::new()),
-        Issue::Unsettled(_) => return Ok(None),
-    };
-    let Some(changed) = shown(&conflict.shown, clock) else {
-        return Ok(None);
-    };
-    let neighbour = |slot: Option<Slot>| {
-        slot.and_then(|slot| base.get(slot))
-            .and_then(|lesson| shown(lesson, clock))
-    };
-    let candidates: Vec<ReviewLesson> = conflict
-        .candidates
-        .iter()
-        .filter_map(|lesson| shown(lesson, clock))
-        .collect();
-    let suggested = conflict
-        .suggested
-        .and_then(|slot| {
-            conflict
-                .candidates
-                .iter()
-                .find(|lesson| lesson.when == slot)
-        })
-        .and_then(|lesson| shown(lesson, clock));
-    let mut review = SessionReview {
-        id: serde_json::json!({"course": course, "target": conflict.reference.target()})
-            .to_string(),
-        version: String::new(),
-        course_id: course.to_owned(),
-        title: title.to_owned(),
-        issue,
-        fields: fields
-            .into_iter()
-            .map(|field| field_review(field, conflict, clock))
-            .collect(),
-        changed,
-        current: conflict
-            .current
-            .as_ref()
-            .and_then(|lesson| shown(lesson, clock)),
-        before: neighbour(conflict.before),
-        after: neighbour(conflict.after),
-        candidates,
-        suggested,
-    };
-    review.version = version_of(&review)?;
-    Ok(Some(review))
+    /// The review a conflict makes, as the shells show it.
+    fn review(
+        &self,
+        course: &str,
+        Waiting { base, user, .. }: &Waiting,
+        conflict: &Conflict,
+    ) -> Result<Option<SessionReview>, RuleError> {
+        let clock = base.clock();
+        let (issue, fields) = match &conflict.issue {
+            Issue::Fields(fields) => (SessionIssue::Fields, fields.clone()),
+            Issue::Missing => (SessionIssue::Missing, BTreeSet::new()),
+            Issue::Ambiguous => (SessionIssue::Ambiguous, BTreeSet::new()),
+            Issue::Occupied => (SessionIssue::Occupied, BTreeSet::new()),
+            Issue::Unsettled(_) => return Ok(None),
+        };
+        let Some(changed) = shown(&conflict.shown, clock, self.rooms) else {
+            return Ok(None);
+        };
+        let neighbour = |slot: Option<Slot>| {
+            slot.and_then(|slot| base.get(slot))
+                .and_then(|lesson| shown(lesson, clock, self.rooms))
+        };
+        let candidates: Vec<ReviewLesson> = conflict
+            .candidates
+            .iter()
+            .filter_map(|lesson| shown(lesson, clock, self.rooms))
+            .collect();
+        let suggested = conflict
+            .suggested
+            .and_then(|slot| {
+                conflict
+                    .candidates
+                    .iter()
+                    .find(|lesson| lesson.when == slot)
+            })
+            .and_then(|lesson| shown(lesson, clock, self.rooms));
+        let mut review = SessionReview {
+            id: id_of(course, conflict.reference.target()),
+            version: String::new(),
+            course_id: course.to_owned(),
+            title: self.title(course),
+            issue,
+            fields: fields
+                .into_iter()
+                .map(|field| field_review(field, conflict, clock, self.rooms))
+                .collect(),
+            changed,
+            current: conflict
+                .current
+                .as_ref()
+                .and_then(|lesson| shown(lesson, clock, self.rooms)),
+            before: neighbour(conflict.before),
+            after: neighbour(conflict.after),
+            candidates,
+            suggested,
+            can_keep_as_own: conflict.can_be_own()
+                && base
+                    .decide(user, conflict, Decision::Personal(conflict.as_own()))
+                    .is_ok(),
+        };
+        review.version = version_of(&review)?;
+        Ok(Some(review))
+    }
 }
 
 /// The version of a review: a digest of everything it shows, so a decision
@@ -254,7 +289,12 @@ impl From<Field> for SessionField {
 
 /// One waiting field: as written when the person changed it, as they set
 /// it, and as the lesson has it now.
-fn field_review(field: Field, conflict: &Conflict, clock: &[TeachingPeriod]) -> FieldReview {
+fn field_review(
+    field: Field,
+    conflict: &Conflict,
+    clock: &[TeachingPeriod],
+    rooms: &Rooms,
+) -> FieldReview {
     let d = &conflict.prior;
     let now = conflict.current.as_ref();
     let (base, mine, current) = match field {
@@ -269,10 +309,11 @@ fn field_review(field: Field, conflict: &Conflict, clock: &[TeachingPeriod]) -> 
         }
         Field::Room => {
             let pair = d.room.as_ref();
+            let label = |room: &Option<String>| room.as_deref().map(|room| rooms.label(room));
             (
-                pair.and_then(|d| d.base.clone()),
-                pair.and_then(|d| d.mine.clone()),
-                now.and_then(|lesson| lesson.room.clone()),
+                pair.and_then(|d| label(&d.base)),
+                pair.and_then(|d| label(&d.mine)),
+                now.and_then(|lesson| label(&lesson.room)),
             )
         }
         Field::Mark => {
@@ -297,10 +338,14 @@ fn field_review(field: Field, conflict: &Conflict, clock: &[TeachingPeriod]) -> 
                 let exam = exam.as_ref()?;
                 let date = exam.date.map(|date| date.to_string());
                 let time = exam.time.and_then(|time| clock_text(time, clock));
-                let parts: Vec<String> = [date, time, exam.room.clone()]
-                    .into_iter()
-                    .flatten()
-                    .collect();
+                let parts: Vec<String> = [
+                    date,
+                    time,
+                    exam.room.as_deref().map(|room| rooms.label(room)),
+                ]
+                .into_iter()
+                .flatten()
+                .collect();
                 (!parts.is_empty()).then(|| parts.join(" "))
             };
             let pair = d.exam.as_ref();
@@ -321,13 +366,13 @@ fn field_review(field: Field, conflict: &Conflict, clock: &[TeachingPeriod]) -> 
 
 /// A lesson as a review shows it: its date and times through the person's
 /// teaching clock.
-fn shown(lesson: &Lesson, clock: &[TeachingPeriod]) -> Option<ReviewLesson> {
+fn shown(lesson: &Lesson, clock: &[TeachingPeriod], rooms: &Rooms) -> Option<ReviewLesson> {
     let (date, start, end) = lesson.when.span(clock).ok()?;
     Some(ReviewLesson {
         date: date.to_string(),
         start_time: start.format("%H:%M").to_string(),
         end_time: end.format("%H:%M").to_string(),
-        room: lesson.room.clone(),
+        room: lesson.room.as_deref().map(|room| rooms.label(room)),
         mark: lesson.mark,
     })
 }

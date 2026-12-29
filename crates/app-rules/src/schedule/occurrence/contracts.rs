@@ -99,6 +99,12 @@ pub struct Occurrence {
     /// person's values until they choose.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source_changed: Option<bool>,
+    /// The change to this class that waits for the person: the
+    /// `SessionReview::id` it is settled under. A block can be flagged
+    /// `source_changed` with none, for a weekly room or an exam timetable
+    /// that is settled in a form of its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review: Option<String>,
     /// The course's usual rooms as shown, joined by ` / `, when an exam from the
     /// exam timetable takes place elsewhere. Absent on planned or cancelled
     /// blocks. The block's `room_label` gives the actual exam rooms.
@@ -221,6 +227,9 @@ pub struct SessionReview {
     pub candidates: Vec<ReviewLesson>,
     /// The one of `candidates` nearest to where the change was, when one is.
     pub suggested: Option<ReviewLesson>,
+    /// Whether the change can become a lesson of the person's own
+    /// (`SessionDecision::Personal`).
+    pub can_keep_as_own: bool,
 }
 
 /// Why a change waits for the person.
@@ -265,7 +274,7 @@ pub enum SessionField {
     Exam,
 }
 
-/// A lesson as a review shows it.
+/// A lesson as a review shows it, its room as the timetable shows it.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
 #[cfg_attr(feature = "operations", derive(schemars::JsonSchema))]

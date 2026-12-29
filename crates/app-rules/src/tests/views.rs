@@ -4397,6 +4397,7 @@ fn a_room_the_school_changes_while_the_form_is_open_is_the_persons_to_decide() {
     assert_eq!((now.room.as_str(), now.source_changed), ("mine", Some(true)));
     let review = only_review(&w);
     assert_eq!(review.issue, occurrence::SessionIssue::Fields);
+    assert_eq!(now.review.as_ref(), Some(&review.id));
     assert_eq!(
         review.fields,
         [occurrence::FieldReview {
@@ -4517,11 +4518,8 @@ fn keeping_a_change_as_ones_own_never_replaces_a_lesson_added_there() {
     assert_eq!(resolve_day_agenda(&w, "2026-1Q", date)[0].room, "Studio 2");
     let review = only_review(&w);
     assert_eq!(review.issue, occurrence::SessionIssue::Missing);
-    let result = try_decision(&w, &review, occurrence::SessionDecision::Personal);
-    assert!(
-        matches!(result, Err(RuleError::Conflict(_))),
-        "a new choice is needed before replacing an existing personal lesson"
-    );
+    assert!(!review.can_keep_as_own, "the review offers what a decision accepts");
+    assert!(try_decision(&w, &review, occurrence::SessionDecision::Personal).is_err());
 }
 
 fn room_attached_after_the_school_moved_its_class() -> Value {

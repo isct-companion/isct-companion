@@ -20,7 +20,7 @@ use app_rules::{
         class_room::RoomScope,
         exams,
         lesson_plan::{ClassDayDraft, LessonAnchor},
-        occurrence::{self, SessionDecision},
+        occurrence::{self, SessionDecision, SessionField},
         school_reads,
     },
     views::{
@@ -450,8 +450,9 @@ struct SessionMarkReceipt {
 #[derive(Clone)]
 enum MarkUndo {
     /// The record's own fields, without its storage identity; `None` when
-    /// the exam had no record.
-    Exam(Option<Value>),
+    /// the exam had no record. Beside it, the class's own mark the exam's
+    /// replaced (`release_exam`).
+    Exam(Option<Value>, Option<Box<occurrence::SessionWrite>>),
     Session(Box<occurrence::SessionWrite>),
 }
 
@@ -708,6 +709,7 @@ fn apply_intent(
                 return save_session(write, current, &done);
             }
             let row = exams::corrected_exam_override(current, school, &exam_key, correction)?;
+            release_exam(write, current, school, &exam_key, SessionField::Exam)?;
             save_exam_override(write, current, school, &exam_key, row)
         }
         WorkspaceIntent::MarkSession { key, mark } => {
@@ -715,7 +717,8 @@ fn apply_intent(
                 let before = session_record(current, school, &key)?;
                 let row = exams::marked_session_override(current, school, &key, &mark)?;
                 save_exam_override(write, current, school, &key, row)?;
-                MarkUndo::Exam(before)
+                let released = release_exam(write, current, school, &key, SessionField::Mark)?;
+                MarkUndo::Exam(before, released.map(Box::new))
             } else {
                 let done = occurrence::session_write(
                     current,
@@ -756,7 +759,13 @@ fn apply_intent(
                     DataError::InvalidInput("nothing to undo for this session".into())
                 })?;
             match receipt.done {
-                MarkUndo::Exam(row) => save_exam_override(write, current, school, &key, row),
+                MarkUndo::Exam(row, released) => {
+                    if let Some(done) = released {
+                        let back = occurrence::session_undo(current, &done)?;
+                        save_session(write, current, &back)?;
+                    }
+                    save_exam_override(write, current, school, &key, row)
+                }
                 MarkUndo::Session(done) => {
                     let back = occurrence::session_undo(current, &done)?;
                     save_session(write, current, &back)
@@ -904,6 +913,22 @@ fn session_record(
             }
             Value::Object(draft)
         }))
+}
+
+/// Takes away the person's own `field` of the class a published exam is
+/// drawn over, so the change to the exam is the one that shows.
+fn release_exam(
+    write: &WorkspaceWrite<'_, '_>,
+    current: &Value,
+    school: &school_reads::SchoolReads,
+    key: &str,
+    field: SessionField,
+) -> Result<Option<occurrence::SessionWrite>, DataError> {
+    let released = occurrence::exam_release(current, school, key, field)?;
+    if let Some(done) = &released {
+        save_session(write, current, done)?;
+    }
+    Ok(released)
 }
 
 /// Stores what a session write changed (slotledger `ftq4h5`): each changed

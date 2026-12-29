@@ -163,6 +163,7 @@ pub(super) fn published_block(exam: &ExamView) -> Option<Occurrence> {
         planned: None,
         quiz: (exam.kind == "quiz").then_some(true),
         source_changed: exam.conflict.is_some().then_some(true),
+        review: None,
         usual_room: None,
         grid: None,
         room_editable: None,
