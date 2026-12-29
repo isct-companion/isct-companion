@@ -248,8 +248,7 @@ function SuggestionText({
       return (
         <>
           <span>
-            {excluded ? t("courses.not") : t("courses.searchFor")} “
-            {query}”
+            {excluded ? t("courses.not") : t("courses.searchFor")} “{query}”
           </span>
           {count(s.count)}
         </>
