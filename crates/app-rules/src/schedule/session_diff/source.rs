@@ -198,12 +198,8 @@ impl Base {
     }
 
     /// Whether two rooms are one, however each is spelled.
-    pub(super) fn same_room(&self, a: &Option<String>, b: &Option<String>) -> bool {
+    pub(crate) fn same_room(&self, a: &Option<String>, b: &Option<String>) -> bool {
         self.rooms.table().same(named(a), named(b))
-    }
-
-    pub fn rooms(&self) -> &Rooms {
-        &self.rooms
     }
 
     pub fn get(&self, slot: Slot) -> Option<&Lesson> {

@@ -299,6 +299,11 @@ impl CourseSessions<'_> {
         Ok(day)
     }
 
+    /// The lessons a course's `feeds` publish.
+    fn base(&self, course: &str, feeds: Vec<Feed>) -> Result<Base, RuleError> {
+        Base::fold(course, &self.periods, self.rooms, Availability::Complete, feeds)
+    }
+
     /// The course's lessons over `dates` with the person's layer `layer`
     /// (theirs as stored when none) over them. The records of lessons on
     /// other dates are left out: `reach` joins every date they touch. A
@@ -315,8 +320,7 @@ impl CourseSessions<'_> {
         let none = UserEdits::empty(course);
         let stored = layer.or_else(|| self.layers.get(course)).unwrap_or(&none);
         let user = stored.within(|target| dates.contains(&target.slot.date));
-        let base =
-            Base::fold(course, &self.periods, self.rooms, Availability::Complete, day.feeds)?;
+        let base = self.base(course, day.feeds)?;
         let mut drawn = BTreeMap::<Target, (bool, Occurrence)>::new();
         for (slot, block) in day.drawn {
             let at = Target {

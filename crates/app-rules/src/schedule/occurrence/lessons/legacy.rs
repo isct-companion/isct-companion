@@ -218,9 +218,7 @@ impl CourseSessions<'_> {
         dates: &BTreeSet<NaiveDate>,
         old: &Stored<'_>,
     ) -> Result<Vec<Converted>, RuleError> {
-        use crate::schedule::session_diff::Availability;
-        let base =
-            Base::fold(course, &self.periods, self.rooms, Availability::Complete, day.feeds)?;
+        let base = self.base(course, day.feeds)?;
         let published = |slot: Slot| Target {
             slot: base.canonical(slot),
             added: false,
@@ -351,7 +349,7 @@ impl CourseSessions<'_> {
         key: &str,
         change: &ScheduleChange,
     ) -> Option<Converted> {
-        use crate::schedule::session_diff::{Availability, Feed, Published, Source};
+        use crate::schedule::session_diff::{Feed, Published, Source};
         let date = key_date(key)?;
         let (row, _, meeting) = self.weekly_meeting(key)?;
         if row.meta.id != course {
@@ -372,9 +370,7 @@ impl CourseSessions<'_> {
             slot,
             facts: Some(Published::default()),
         };
-        let gone =
-            Base::fold(course, &self.periods, self.rooms, Availability::Complete, vec![feed])
-                .ok()?;
+        let gone = self.base(course, vec![feed]).ok()?;
         let at = Target { slot, added: false };
         let none = UserEdits::empty(course);
         let made = apply_change(&gone, &none, at, change)?;

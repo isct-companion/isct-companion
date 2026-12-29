@@ -3,13 +3,10 @@
 //! the lesson a form was opened on is the lesson the write changes.
 use super::{block_slot, clock_time, spans_meet, CourseSessions};
 use crate::error::RuleError;
-use crate::schedule::class_room::differs;
 use crate::schedule::occurrence::contracts::{Occurrence, SessionMark};
 use crate::schedule::occurrence::sessions::records;
 use crate::schedule::school_reads::SchoolReads;
-use crate::schedule::session_diff::{
-    Availability, Base, Draft, Edit, EditRef, Exam, Target, UserEdits,
-};
+use crate::schedule::session_diff::{Base, Draft, Edit, EditRef, Exam, Target, UserEdits};
 use crate::workspace::dates::parse_civil_date;
 use serde_json::Value;
 
@@ -251,13 +248,7 @@ fn added_day(
         };
         let dates = sessions.term_reach(course_id, Some(user));
         let feeds = sessions.course_day(course_id, &dates)?.feeds;
-        let base = Base::fold(
-            course_id,
-            &sessions.periods,
-            sessions.rooms,
-            Availability::Complete,
-            feeds,
-        )?;
+        let base = sessions.base(course_id, feeds)?;
         let weekday = crate::workspace::dates::weekday(date)?;
         let usual = course
             .meetings
@@ -296,13 +287,7 @@ fn locate_in(
             // side of the one it changes are known (`Delta::nearby`).
             let dates = sessions.term_reach(&course, layer.filter(|u| u.course() == course));
             let feeds = sessions.course_day(&course, &dates)?.feeds;
-            let base = Base::fold(
-                &course,
-                &sessions.periods,
-                sessions.rooms,
-                Availability::Complete,
-                feeds,
-            )?;
+            let base = sessions.base(&course, feeds)?;
             return Ok(Some((course, base, at)));
         }
     }
@@ -358,12 +343,12 @@ pub(super) fn change_lesson(
                 return Err(exam_room());
             }
             // The room it has anyway, or none, follows the school.
-            let room = room.trim();
+            let room = Some(room.trim().to_owned()).filter(|room| !room.is_empty());
             Draft {
-                room: if differs(base.rooms().table(), room, form.seen_room()) {
-                    Edit::Set(Some(room.to_owned()))
-                } else {
+                room: if room.is_none() || base.same_room(&room, form.seen_room()) {
                     Edit::Follow
+                } else {
+                    Edit::Set(room)
                 },
                 ..Draft::default()
             }
