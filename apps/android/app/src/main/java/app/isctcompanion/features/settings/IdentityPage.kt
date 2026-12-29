@@ -73,6 +73,11 @@ internal fun IdentityPage() {
     fun perform(action: IdentityAction) {
         if (running != null) return
         error = null
+        // A new identity's file has the deleted one's name.
+        if (action != IdentityAction.STATUS) {
+            deleted = false
+            copyLeft = false
+        }
         signingIn = action == IdentityAction.ENROL || action == IdentityAction.REPLACE
         running = scope.launch {
             try {

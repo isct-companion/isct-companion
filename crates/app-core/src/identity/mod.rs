@@ -289,11 +289,12 @@ impl IdentityService {
         self.reviews
             .signed::<serde_json::Value>(&pen, Method::POST, "/v1/pen", Some(&body))
             .await?;
-        self.mark_registered()
+        self.mark_registered(&identity.secret)
     }
 
-    fn mark_registered(&self) -> Result<(), IdentityError> {
-        let Some(mut identity) = self.load()? else {
+    /// Unless the device has another identity by now.
+    fn mark_registered(&self, secret: &IdentitySecret) -> Result<(), IdentityError> {
+        let Some(mut identity) = self.load()?.filter(|now| now.secret == *secret) else {
             return Ok(());
         };
         if let Proof::Certified { registered, .. } = &mut identity.proof {
@@ -575,10 +576,12 @@ impl IdentityService {
 
     /// Removes a closed identity from the LMS and this device. The LMS failing
     /// holds nothing up, since the file is of no use to anyone; answers whether
-    /// it is still there.
+    /// it is still there. An identity that took its place meanwhile stays.
     pub(crate) async fn let_go(&self, secret: &IdentitySecret) -> Result<bool, IdentityError> {
         let copy_left = self.delete_copy(secret).await.is_err();
-        stored::erase(self.vault.as_ref())?;
+        if self.load()?.is_some_and(|now| now.secret == *secret) {
+            stored::erase(self.vault.as_ref())?;
+        }
         Ok(copy_left)
     }
 

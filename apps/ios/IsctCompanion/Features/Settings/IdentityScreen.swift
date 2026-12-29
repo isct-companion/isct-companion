@@ -103,6 +103,8 @@ struct IdentityScreen: View {
     private func run(_ action: IdentityAction) async -> Bool {
         busy = true
         problem = nil
+        // A new identity's file has the deleted one's name.
+        if case .status = action {} else { (deleted, copyLeft) = (false, false) }
         defer { busy = false }
         do {
             if case let .deleted(left) = try await model.identity(action) {

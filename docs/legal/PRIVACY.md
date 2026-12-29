@@ -102,8 +102,9 @@ identity for good:
   ties them to your identity and to each other, so afterwards neither you nor
   the developers can tell which were yours. Delete those you do not want to stay
   first.
-- Reviews with a change or a deletion that has not taken effect are deleted
-  whole, and what was waiting is not published.
+- Reviews with a change or a deletion that has not taken effect, or with a
+  comment a moderator returned, are deleted whole, and what was waiting is not
+  published.
 - The file in the LMS and the identity on this device are deleted. If the LMS
   cannot be reached, the app says so and you can delete the file there. Your
   other devices can no longer write with the identity; they drop it the next

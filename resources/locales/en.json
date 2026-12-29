@@ -538,7 +538,7 @@
   "identity.lost": "I lost my identity",
   "identity.lostNote": "Only if you deleted your identity, or have no device that uses it and its file is gone from the LMS. You get a new identity at once. Reviews written with the old one stay, and you can no longer change or delete them. You can do this once; after that, contact us.",
   "identity.delete": "Delete identity",
-  "identity.deleteNote": "This is permanent. Public reviews stay, with nothing left that ties them to you or to each other, and you can no longer change or delete them. To have one removed, delete it in My reviews first. Reviews with a change that is not public yet are deleted. The file in the LMS is deleted too, and your other devices can no longer use this identity. If this school account has not replaced its identity before, it can still get a new one, once.",
+  "identity.deleteNote": "This is permanent. Public reviews stay, with nothing left that ties them to you or to each other, and you can no longer change or delete them. To have one removed, delete it in My reviews first. Reviews with a change that is not public yet, or with a comment that was not let through, are deleted whole. The file in the LMS is deleted too, and your other devices can no longer use this identity. If this school account has not replaced its identity before, it can still get a new one, once.",
   "identity.deleted": "Identity deleted.",
   "identity.copyLeft": "The LMS could not be reached, so the identity's file is still in your LMS private files. It no longer works, and you can delete it yourself.",
   "identity.pastExamsOffer": "Also connect Past exams? It signs in to Google again and has its own terms.",

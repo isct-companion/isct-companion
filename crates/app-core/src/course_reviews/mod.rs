@@ -511,7 +511,9 @@ impl CourseReviews {
         match self.client.signed(&secret.pen()?, method, path, body).await {
             Err(Failure::Refused { code, .. }) if code == "closed" => {
                 self.identity.let_go(&secret).await?;
-                self.forget_on_device()?;
+                if self.identity.gone() {
+                    self.forget_on_device()?;
+                }
                 Err(IdentityError::NotEnrolled.into())
             }
             Ok(_) if self.state.guard().forgotten != forgotten => {

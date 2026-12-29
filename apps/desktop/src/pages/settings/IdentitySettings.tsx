@@ -40,6 +40,8 @@ export function IdentitySettings({ openMine }: { openMine: () => void }) {
     useState<Extract<IdentityAnswer, { kind: "deleted" }>>();
   const run = async (action: IdentityAction) => {
     setPending(action.kind);
+    // A new identity's file has the deleted one's name.
+    setDeleted(undefined);
     const answer = await identityCall(action);
     setPending(undefined);
     if (answer?.kind === "status") setStatus(answer.status);

@@ -54,10 +54,10 @@ impl Core {
         cancel: CancellationToken,
     ) -> Result<IdentityAnswer, IdentityError> {
         let anonymous = self.anonymous()?;
-        let had = anonymous.identity.held().is_ok();
-        if had && matches!(action, IdentityAction::Delete) {
+        if matches!(action, IdentityAction::Delete) {
             self.owner_gate.pass().await?;
         }
+        let had = anonymous.identity.held().is_ok();
         let answer = anonymous.identity.act(action, cancel).await?;
         let has = anonymous.identity.held().is_ok();
         if had && anonymous.identity.gone() {
