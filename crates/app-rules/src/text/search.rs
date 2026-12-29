@@ -32,14 +32,10 @@ fn kept(character: &char) -> bool {
     character.is_alphanumeric() || matches!(character, '+' | '#')
 }
 
-/// The text one thing is found by: its fields `squeezed`, so that no word is
-/// found across two of them, and as printed, for the words they hold
-/// (`spelling::Words`). Both are `searchable`.
+/// The text one thing is found by: its fields, `searchable` and `squeezed`,
+/// apart so that no word is found across two of them.
 #[derive(Clone, Default)]
-pub(crate) struct SearchText {
-    printed: String,
-    squeezed: String,
-}
+pub(crate) struct SearchText(String);
 
 impl SearchText {
     pub(crate) fn of<T: AsRef<str>>(fields: impl IntoIterator<Item = T>) -> Self {
@@ -51,15 +47,8 @@ impl SearchText {
     }
 
     pub(crate) fn add(&mut self, field: &str) {
-        let field = searchable(field);
-        self.squeezed.push_str(&squeezed(&field));
-        self.squeezed.push(' ');
-        self.printed.push_str(&field);
-        self.printed.push(' ');
-    }
-
-    pub(crate) fn printed(&self) -> &str {
-        &self.printed
+        self.0.push_str(&squeezed(&searchable(field)));
+        self.0.push(' ');
     }
 }
 
@@ -71,7 +60,7 @@ pub(crate) fn has_word<'a>(mut texts: impl Iterator<Item = &'a SearchText>, word
         true => Cow::Borrowed(word),
         false => Cow::Owned(squeezed(word)),
     };
-    texts.any(|text| text.squeezed.contains(&*word))
+    texts.any(|text| text.0.contains(&*word))
 }
 
 /// Whether every word of `typed` (`searchable`) is somewhere in `texts`.

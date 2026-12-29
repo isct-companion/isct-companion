@@ -1,9 +1,6 @@
-//! What a typed word that nothing contains was meant to be: a Chinese term in
-//! the Japanese the catalog prints, or a Latin word a letter or two off.
-//! Codes and Japanese words are never guessed at.
+//! A Chinese term that nothing contains, in the Japanese the catalog prints. No
+//! other word is guessed at.
 use crate::text::search::{has_word, searchable, SearchText};
-use std::cmp::Reverse;
-use std::collections::HashMap;
 
 /// Chinese terms (and one Japanese short form) the catalog prints otherwise, a longer one before
 /// any it contains; `searchable`, which writes 德 as 徳.
@@ -62,59 +59,9 @@ const TERMS: [(&str, &str); 52] = [
     ("应用", "応用"),
 ];
 
-/// Words shorter than this name too many things to guess at.
-const SHORTEST: usize = 4;
-/// From this length on, two letters may be off.
-const LONG: usize = 8;
-
-/// The Latin words a catalog prints, and how often.
-#[derive(Default)]
-pub(crate) struct Words(HashMap<String, u32>);
-
-impl Words {
-    pub(crate) fn new<'a>(texts: impl Iterator<Item = &'a SearchText>) -> Self {
-        let mut words: HashMap<String, u32> = HashMap::new();
-        for word in texts
-            .flat_map(|text| {
-                let printed = text.printed();
-                printed.split(|letter: char| !letter.is_ascii_alphabetic())
-            })
-            .filter(|word| word.len() >= SHORTEST)
-        {
-            match words.get_mut(word) {
-                Some(count) => *count += 1,
-                None => {
-                    words.insert(word.to_owned(), 1);
-                }
-            }
-        }
-        Self(words)
-    }
-
-    /// The closest word, of equally close ones the most printed.
-    fn closest(&self, typed: &str) -> Option<&str> {
-        let latin = typed.chars().all(|letter| letter.is_ascii_alphabetic());
-        if !latin || typed.len() < SHORTEST {
-            return None;
-        }
-        let off = if typed.len() < LONG { 1 } else { 2 };
-        self.0
-            .iter()
-            .filter(|(word, _)| word.len().abs_diff(typed.len()) <= off)
-            .map(|(word, count)| (strsim::osa_distance(word, typed), Reverse(count), word))
-            .filter(|(distance, ..)| *distance <= off)
-            .min()
-            .map(|(_, _, word)| word.as_str())
-    }
-}
-
-/// `typed` with each word that is not `known` as the catalog spells it. None
-/// when nothing changes.
-pub(crate) fn respelled(
-    typed: &str,
-    words: &Words,
-    known: impl Fn(&str) -> bool,
-) -> Option<String> {
+/// `typed` (`searchable`) with the Chinese terms in each word that is not
+/// `known` in Japanese. None when nothing changes.
+pub(crate) fn respelled(typed: &str, known: impl Fn(&str) -> bool) -> Option<String> {
     let mut changed = false;
     let spelled: Vec<String> = typed
         .split_whitespace()
@@ -125,25 +72,18 @@ pub(crate) fn respelled(
             let translated = TERMS
                 .iter()
                 .fold(word.to_owned(), |word, (chinese, japanese)| word.replace(chinese, japanese));
-            let meant = if translated != word && known(&translated) {
-                Some(translated)
-            } else {
-                words.closest(word).map(str::to_owned)
-            };
-            changed |= meant.is_some();
-            meant.unwrap_or_else(|| word.to_owned())
+            if translated == word || !known(&translated) {
+                return word.to_owned();
+            }
+            changed = true;
+            translated
         })
         .collect();
     changed.then(|| spelled.join(" "))
 }
 
-/// `typed` in the words that `texts` print, for a search that keeps no word
-/// table: one is built only for a word none of them contains.
+/// `typed` in the words that `texts` print.
 pub(crate) fn spelled_as(typed: &str, texts: &[&SearchText]) -> String {
     let typed = searchable(typed);
-    let known = |word: &str| has_word(texts.iter().copied(), word);
-    if typed.split_whitespace().all(known) {
-        return typed;
-    }
-    respelled(&typed, &Words::new(texts.iter().copied()), known).unwrap_or(typed)
+    respelled(&typed, |word| has_word(texts.iter().copied(), word)).unwrap_or(typed)
 }

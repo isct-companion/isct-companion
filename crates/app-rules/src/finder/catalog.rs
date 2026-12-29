@@ -9,7 +9,7 @@ use crate::school::subjects::SubjectIndex;
 use crate::school::syllabus::syllabus_url;
 use crate::text::locale::{ContentLanguage, Localized};
 use crate::text::search::{has_word, searchable, squeezed, SearchText};
-use crate::text::spelling::{respelled, Words};
+use crate::text::spelling::respelled;
 use crate::workspace::records::{array, text_or_empty as text};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -105,7 +105,6 @@ pub struct FinderCatalog {
     pub(crate) courses: Vec<Arc<IndexedCourse>>,
     /// The subjects its classes belong to.
     pub(crate) listed: BTreeMap<String, CatalogSubject>,
-    words: Words,
     pub subjects: SubjectIndex,
     pub(crate) language: ContentLanguage,
 }
@@ -151,11 +150,9 @@ impl FinderCatalog {
             let names: BTreeSet<String> = codes.chain(titles.cloned()).collect();
             subject.names = names.into_iter().collect();
         }
-        let words = Words::new(courses.iter().map(|class| &class.haystack));
         Self {
             courses,
             listed,
-            words,
             subjects,
             language,
         }
@@ -166,7 +163,7 @@ impl FinderCatalog {
     pub(crate) fn respelled(&self, typed: &str, more: &[&SearchText]) -> Option<String> {
         let classes = self.courses.iter().map(|class| &class.haystack);
         let texts = classes.chain(more.iter().copied());
-        respelled(typed, &self.words, |word| has_word(texts.clone(), word))
+        respelled(typed, |word| has_word(texts.clone(), word))
     }
 
     /// `typed` as the catalog prints it, a code with its dot, for a search
