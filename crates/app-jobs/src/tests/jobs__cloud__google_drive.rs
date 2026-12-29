@@ -1,5 +1,6 @@
 use super::*;
 use app_infra::vault::test_support::MemoryVault;
+use CloudProvider::{GoogleDrive, Icloud};
 
 fn desktop() -> Pkce<MemoryVault> {
     Pkce::new(
@@ -37,10 +38,7 @@ async fn saved_authorization_is_read_and_disconnect_removes_only_drive() {
 
     DriveAuthorization::disconnect(&pkce).unwrap();
     assert!(!pkce.authorized().unwrap());
-    assert_eq!(
-        pkce.vault().load("icloud").unwrap().as_deref(),
-        Some("connected")
-    );
+    assert_eq!(pkce.vault().load("icloud").unwrap().as_deref(), Some("connected"));
     assert!(pkce.access_token(false).await.is_err());
 }
 
@@ -66,12 +64,9 @@ async fn providers_route_each_provider_to_its_own_store() {
         }
     }
     let routed = document::Providers::default()
-        .with(CloudProvider::Icloud, Named("icloud"))
-        .with(CloudProvider::GoogleDrive, Named("drive"));
-    for (provider, name) in [
-        (CloudProvider::Icloud, "icloud"),
-        (CloudProvider::GoogleDrive, "drive"),
-    ] {
+        .with(Icloud, Named("icloud"))
+        .with(GoogleDrive, Named("drive"));
+    for (provider, name) in [(Icloud, "icloud"), (GoogleDrive, "drive")] {
         assert_eq!(
             routed.read(provider).await.unwrap_err(),
             DocumentError::failed(ErrorCode::Network, name)
@@ -79,7 +74,7 @@ async fn providers_route_each_provider_to_its_own_store() {
     }
     // A provider with no transport routed refuses rather than doing nothing.
     assert!(document::Providers::default()
-        .with(CloudProvider::Icloud, Named("icloud"))
-        .disconnect(CloudProvider::GoogleDrive)
+        .with(Icloud, Named("icloud"))
+        .disconnect(GoogleDrive)
         .is_err());
 }

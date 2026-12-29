@@ -124,10 +124,7 @@ impl CourseFiles {
             }
             Ok(())
         })?;
-        Ok(CourseFolderInfo {
-            root,
-            custom: folder.is_some(),
-        })
+        Ok(CourseFolderInfo { root, custom: folder.is_some() })
     }
 
     pub fn notes(&self) -> Result<Notes, StorageError> {

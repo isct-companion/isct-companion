@@ -51,10 +51,7 @@ pub(super) async fn install(
     let dir = cache.join(format!("campus-printer-{}", uuid::Uuid::new_v4()));
     let ppd = dir.join("InstitutePrinter.ppd");
     let ppd_path = ppd.to_str().ok_or_else(|| {
-        CommandError::new(
-            ErrorCode::Storage,
-            format!("{} is not UTF-8", ppd.display()),
-        )
+        CommandError::new(ErrorCode::Storage, format!("{} is not UTF-8", ppd.display()))
     })?;
     let install = match core_ports::core(&app)
         .campus_printer_install(&login, ppd_path)

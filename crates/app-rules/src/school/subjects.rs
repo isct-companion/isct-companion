@@ -45,10 +45,8 @@ impl SubjectIndex {
             .filter_map(|(id, into)| Some((id, into?)))
             .collect();
         let canonical = |id: String| {
-            follow_merges(id, |id| {
-                Ok::<_, std::convert::Infallible>(merged.get(id).cloned())
-            })
-            .unwrap_or_else(|never| match never {})
+            follow_merges(id, |id| Ok::<_, std::convert::Infallible>(merged.get(id).cloned()))
+                .unwrap_or_else(|never| match never {})
         };
         let mut index = Self::default();
         for (code, subject) in codes {

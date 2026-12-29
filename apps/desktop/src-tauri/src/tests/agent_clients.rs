@@ -42,10 +42,7 @@ fn json_clients_keep_their_other_servers_and_order() {
     assert!(!config::json_has(&installed, &connection("new")));
     assert!(config::json_names_it(&installed));
     assert!(installed.find("zeta") < installed.find("mcpServers"));
-    assert!(
-        installed.contains(r#"{"b": 1, "a": [1,  2]}"#),
-        "{installed}"
-    );
+    assert!(installed.contains(r#"{"b": 1, "a": [1,  2]}"#), "{installed}");
     let removed = config::json_with(&installed, None).unwrap();
     let values = |text: &str| serde_json::from_str::<serde_json::Value>(text).unwrap();
     assert_eq!(values(&removed), values(theirs));
@@ -66,17 +63,11 @@ fn an_edit_goes_through_a_link_and_leaves_a_broken_file_alone() {
     let (real, link) = (folder.join("dotfiles.json"), folder.join("mcp.json"));
     std::fs::write(&real, "{}").unwrap();
     std::os::unix::fs::symlink(&real, &link).unwrap();
-    edit(&link, |text| {
-        config::json_with(text, Some(&connection("new")))
-    })
-    .unwrap();
+    edit(&link, |text| config::json_with(text, Some(&connection("new")))).unwrap();
     assert!(link.is_symlink());
     assert!(config::json_has(&read(&real).unwrap(), &connection("new")));
     std::fs::write(&real, "{ broken").unwrap();
-    edit(&link, |text| {
-        config::json_with(text, Some(&connection("new")))
-    })
-    .unwrap_err();
+    edit(&link, |text| config::json_with(text, Some(&connection("new")))).unwrap_err();
     assert_eq!(read(&real).unwrap(), "{ broken");
     std::fs::remove_dir_all(folder).unwrap();
 }
@@ -86,12 +77,9 @@ fn an_edit_goes_through_a_link_and_leaves_a_broken_file_alone() {
 // given.
 #[test]
 fn the_claude_extension_starts_its_proxy_and_is_found_once_installed() {
-    let packed = bundle::pack(
-        "IsctCompanion",
-        "http://127.0.0.1:47832/mcp",
-        Path::new("/data/agent-token"),
-    )
-    .unwrap();
+    let packed =
+        bundle::pack("IsctCompanion", "http://127.0.0.1:47832/mcp", Path::new("/data/agent-token"))
+            .unwrap();
     let mut archive = zip::ZipArchive::new(std::io::Cursor::new(packed)).unwrap();
     let manifest: serde_json::Value =
         serde_json::from_reader(archive.by_name("manifest.json").unwrap()).unwrap();

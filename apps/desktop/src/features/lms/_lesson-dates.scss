@@ -1,0 +1,30 @@
+/* Class days as chips, the day over its lesson, in the timetable's terms: an
+   exam takes the deeper fill and a solid tag, a quiz an outlined tag, a
+   cancelled or closed day is grey, striped and struck through. An added day
+   takes the accent and a remove button, an unsaved change the ink border. */
+.classDayChip {
+  font-variant-numeric: tabular-nums;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-chip);
+  background: var(--surface);
+  &:hover {
+    border-color: var(--line-strong);
+  }
+  &.exam {
+    background: color-mix(in srgb, var(--accent) var(--course-tint-exam), var(--surface));
+  }
+  &.added {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+  }
+  &.edited {
+    border-color: var(--ink);
+  }
+  &.picked {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 1px var(--accent);
+  }
+  &.off {
+    background: var(--not-held-fill);
+  }
+}

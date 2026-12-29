@@ -1,0 +1,19 @@
+/* A course's own surface: Today's class card and the head of its details. The
+   'now' tint the phone's hero card uses (design/README.md): the course hue at
+   the theme's hero lightness and capped chroma, fading slightly from top to
+   bottom. */
+.courseHue {
+  background: var(--surface);
+}
+@supports (color: oklch(from red l c h)) {
+  .courseHue {
+    --hero: oklch(
+      from var(--course, var(--muted)) var(--hero-lightness) min(c, var(--hero-chroma)) h
+    );
+    background: linear-gradient(
+      in oklab,
+      var(--hero),
+      color-mix(in oklab, var(--hero) calc(var(--hero-fade) * 100%), var(--surface))
+    );
+  }
+}

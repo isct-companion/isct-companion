@@ -4,7 +4,7 @@ use super::registry::{Effect, Tool};
 use super::{fallback_term, non_empty, parse_term, text, visible_rows, AgentError, Context};
 use app_rules::{
     schedule::occurrence,
-    schedule::tasks::{assignment_submitted, deadline_passed, due_at, missed_lately},
+    schedule::tasks::{assignment_finished, deadline_passed, due_at, missed_lately},
     views::timetable,
     workspace::{changes::WorkspaceChange as W, contracts::Assignment, rows},
 };
@@ -101,7 +101,7 @@ impl Tool for Today {
             .into_iter()
             .filter_map(|row| {
                 let assignment = rows::read::<Assignment>(&row).ok()?;
-                let open = assignment.hidden != Some(true) && !assignment_submitted(&assignment);
+                let open = assignment.hidden != Some(true) && !assignment_finished(&assignment);
                 open.then(|| (due_at(&assignment), row))
             })
             .collect::<Vec<_>>();
@@ -482,9 +482,7 @@ impl Tool for Registration {
                     matches_year && matches_term
                 })
                 .collect::<Vec<_>>();
-        Ok(RegistrationAnswer {
-            registrations: pick_all(&rows)?,
-        })
+        Ok(RegistrationAnswer { registrations: pick_all(&rows)? })
     }
 }
 
@@ -605,8 +603,6 @@ impl Tool for Recommended {
                     })
             })
             .collect::<Vec<_>>();
-        Ok(RecommendedAnswer {
-            courses: pick_all(&rows)?,
-        })
+        Ok(RecommendedAnswer { courses: pick_all(&rows)? })
     }
 }

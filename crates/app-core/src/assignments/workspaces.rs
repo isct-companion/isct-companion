@@ -26,9 +26,10 @@ use app_rules::{
 #[cfg(feature = "agent")]
 use app_school::moodle::submission;
 use serde::Serialize;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 #[derive(Clone, Debug, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct HandInView {
     pub workspace: Option<WorkspaceInfo>,
@@ -55,6 +56,7 @@ pub struct AssignmentWorkspaces {
 
 /// An attachment `create` could not save into the new workspace.
 #[derive(Clone, Debug, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[cfg_attr(feature = "agent", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct MissingAttachment {
@@ -64,6 +66,7 @@ pub(crate) struct MissingAttachment {
 }
 
 #[derive(Clone, Debug, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct CreatedWorkspace {
     pub workspace: WorkspaceInfo,
@@ -119,10 +122,7 @@ impl AssignmentWorkspaces {
         let cmid = row.lms_cmid.ok_or_else(|| {
             WorkspaceError::Input("This assignment is not an LMS assignment.".into())
         })?;
-        Ok(submission::LmsModule {
-            cmid,
-            course: row.lms_course_id,
-        })
+        Ok(submission::LmsModule { cmid, course: row.lms_course_id })
     }
 
     /// The folder of an assignment's course (`course_folder`). An assignment
@@ -159,10 +159,7 @@ impl AssignmentWorkspaces {
     /// The workspace and main action for one assignment.
     pub fn hand_in(&self, assignment: &str) -> Result<HandInView, WorkspaceError> {
         let (detail, _) = self.detail(assignment)?;
-        Ok(HandInView::of(
-            self.find(assignment)?,
-            detail.hand_in_availability,
-        ))
+        Ok(HandInView::of(self.find(assignment)?, detail.hand_in_availability))
     }
 
     /// Resolve eligibility and the LMS destination from the current store before
@@ -194,23 +191,14 @@ impl AssignmentWorkspaces {
         let (detail, course_title) = self.detail(assignment)?;
         let course = self.known_folder(assignment)?;
         if let Some(workspace) = workspaces.find(&course, assignment)? {
-            return Ok(CreatedWorkspace {
-                workspace,
-                missing: Vec::new(),
-            });
+            return Ok(CreatedWorkspace { workspace, missing: Vec::new() });
         }
         let materials = self.files.materials_at(workspaces.root().to_owned());
         let mut saved = Vec::new();
         let mut missing = Vec::new();
         for attachment in &detail.attachments {
             let reason = match materials
-                .open(
-                    detail.course_id.clone(),
-                    attachment.url.clone(),
-                    true,
-                    false,
-                    None,
-                )
+                .open(detail.course_id.clone(), attachment.url.clone(), true, false, None)
                 .await
             {
                 // A ZIP opens as `Archive` so readers can browse it; the
@@ -243,6 +231,29 @@ impl AssignmentWorkspaces {
         let text = brief(&detail, &course_title, &missing);
         let workspace = workspaces.create(&course, assignment.into(), detail.title, text, saved)?;
         Ok(CreatedWorkspace { workspace, missing })
+    }
+
+    /// Puts `files` into the assignment's `submit/`, creating its workspace
+    /// first when it has none. Nothing goes to the LMS.
+    pub async fn add_files(
+        &self,
+        assignment: &str,
+        files: Vec<PathBuf>,
+    ) -> Result<CreatedWorkspace, HandInError> {
+        if files.iter().any(|file| !file.is_file()) {
+            return Err(HandInError::FilesOnly);
+        }
+        let created = self.create(assignment).await?;
+        let workspaces = self.at()?;
+        let workspace = tokio::task::spawn_blocking(move || {
+            workspaces.add_files(&created.workspace.path, &files)
+        })
+        .await
+        .map_err(|error| WorkspaceError::Storage(error.to_string()))??;
+        Ok(CreatedWorkspace {
+            workspace,
+            missing: created.missing,
+        })
     }
 
     /// `submit/` with each file's size and digest; `None` without a workspace.
@@ -305,11 +316,7 @@ pub(crate) fn brief(
                 .find(|missing| missing.name == attachment.name)
             {
                 Some(missing) => {
-                    format!(
-                        "- {} (not downloaded: {})",
-                        attachment.name,
-                        missing.reason.name()
-                    )
+                    format!("- {} (not downloaded: {})", attachment.name, missing.reason.name())
                 }
                 None => format!("- {}", attachment.name),
             }

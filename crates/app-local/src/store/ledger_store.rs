@@ -249,20 +249,16 @@ impl LedgerStore {
     }
 
     pub fn withdraw(&self, operation: &str) -> Result<(), DataError> {
-        self.lock()?.execute(
-            "DELETE FROM operations WHERE id=?1 AND state='prepared'",
-            [operation],
-        )?;
+        self.lock()?
+            .execute("DELETE FROM operations WHERE id=?1 AND state='prepared'", [operation])?;
         Ok(())
     }
 
     pub fn operation(&self, id: &str) -> Result<Option<String>, DataError> {
-        Ok(operations(
-            &*self.lock()?,
-            "SELECT value FROM operations WHERE id=?1",
-            params![id],
-        )?
-        .pop())
+        Ok(
+            operations(&*self.lock()?, "SELECT value FROM operations WHERE id=?1", params![id])?
+                .pop(),
+        )
     }
 
     pub fn latest_for(&self, preparation: &str) -> Result<Option<String>, DataError> {
@@ -313,9 +309,7 @@ impl LedgerStore {
              ORDER BY next_check",
         )?;
         let rows = statement
-            .query_map([now], |row| {
-                Ok((row.get::<_, String>(0)?, row.get::<_, u32>(1)?))
-            })?
+            .query_map([now], |row| Ok((row.get::<_, String>(0)?, row.get::<_, u32>(1)?)))?
             .collect::<Result<Vec<_>, _>>()?;
         Ok(rows)
     }
@@ -379,10 +373,8 @@ impl LedgerStore {
         let mut connection = self.lock()?;
         let transaction = immediate(&mut connection)?;
         match retry {
-            None => transaction.execute(
-                "DELETE FROM refresh_outbox WHERE operation_id=?1",
-                [operation],
-            )?,
+            None => transaction
+                .execute("DELETE FROM refresh_outbox WHERE operation_id=?1", [operation])?,
             Some(at) => transaction.execute(
                 "UPDATE refresh_outbox SET next_attempt=?2 WHERE operation_id=?1",
                 params![operation, at],
@@ -449,13 +441,7 @@ fn replace_preparation(
         "INSERT INTO preparations (id, expires_at, value) VALUES (?1, ?2, ?3)",
         params![row.id, row.expires_at, row.value],
     )?;
-    insert_files(
-        transaction,
-        "preparation_files",
-        "preparation_id",
-        &row.id,
-        &row.files,
-    )
+    insert_files(transaction, "preparation_files", "preparation_id", &row.id, &row.files)
 }
 
 fn insert_operation(
@@ -479,13 +465,7 @@ fn insert_operation(
             row.value,
         ],
     )?;
-    insert_files(
-        transaction,
-        "operation_files",
-        "operation_id",
-        &row.id,
-        &row.files,
-    )
+    insert_files(transaction, "operation_files", "operation_id", &row.id, &row.files)
 }
 
 fn insert_files(
@@ -506,9 +486,7 @@ fn insert_files(
 
 fn preparation(connection: &Connection, id: &str) -> Result<Option<String>, DataError> {
     Ok(connection
-        .query_row("SELECT value FROM preparations WHERE id=?1", [id], |row| {
-            row.get(0)
-        })
+        .query_row("SELECT value FROM preparations WHERE id=?1", [id], |row| row.get(0))
         .optional()?)
 }
 

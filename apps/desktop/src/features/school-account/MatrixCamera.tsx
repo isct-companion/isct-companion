@@ -1,0 +1,107 @@
+import { useEffect, useEffectEvent, useState } from 'react'
+import { Button, Progress, Stack, Text } from '@mantine/core'
+import { ErrorBanner, FormActions, Modal } from '@app/components/ui'
+import type { MatrixScanOutline, MatrixVote } from '@app/generated/persistence'
+import { openMatrixCamera } from '@app/platform/matrix-camera'
+import { t } from '@app/i18n'
+import { CameraPreview } from './CameraPreview'
+import styles from './matrix-camera.module.scss'
+
+interface MatrixCameraProps {
+  onClose: () => void
+  onComplete: (cells: MatrixVote[]) => void
+}
+
+export function MatrixCamera({ onClose, onComplete }: MatrixCameraProps) {
+  const [video, setVideo] = useState<HTMLVideoElement | null>(null)
+  const [display, setDisplay] = useState<HTMLCanvasElement | null>(null)
+  const [outline, setOutline] = useState<MatrixScanOutline>()
+  const [processing, setProcessing] = useState(false)
+  const [progress, setProgress] = useState(0)
+  const [readyCells, setReadyCells] = useState(0)
+  const [error, setError] = useState<string>()
+  const [attempt, setAttempt] = useState(0)
+  const complete = useEffectEvent(onComplete)
+  const retry = () => setAttempt((count) => count + 1)
+  useEffect(() => {
+    setError(undefined)
+    setProcessing(false)
+    setProgress(0)
+    setReadyCells(0)
+    setOutline(undefined)
+    if (!video || !display) return
+    return openMatrixCamera(
+      video,
+      display,
+      (next) => {
+        setOutline(next.bounds ? { bounds: next.bounds } : undefined)
+        setReadyCells(next.readyCells)
+        setProcessing(next.phase !== 'capturing')
+        setProgress(next.totalSamples ? next.completedSamples / next.totalSamples : 0)
+        if (next.phase !== 'complete') return
+        if (next.cells.some((cell) => cell.text)) complete(next.cells)
+        else setError(t('matrixCamera.noReadableLettersFoundCheck'))
+      },
+      (failure) => setError(failure.message)
+    )
+  }, [attempt, video, display])
+  // Activity hiding detaches video refs and restarts the capture effect.
+  // Keep the preview mounted while native recognition finishes.
+  return (
+    <>
+      <Modal
+        opened={!processing}
+        keepMounted
+        onClose={onClose}
+        title={t('matrixCamera.scanMatrixWithCamera')}
+        size="xl"
+      >
+        <Stack gap="space5">
+          <Text size="sm">{t('settings.matrixCamera.keepTheMatrixFramedAnd')}</Text>
+          <CameraPreview ref={setVideo} className={styles.matrixCameraPreview}>
+            {/* Each analysed frame is drawn here with the outline fitted on
+                it; the live video shows through until the first one. */}
+            <canvas
+              ref={setDisplay}
+              aria-label={t('matrixCamera.matrixRecognitionOverlay')}
+            />
+          </CameraPreview>
+          {error ? (
+            <ErrorBanner>{error}</ErrorBanner>
+          ) : (
+            <Text size="sm" role="status">
+              {outline
+                ? t('settings.matrixCamera.recognizingMatrixCount70Cells', {
+                    count: readyCells,
+                  })
+                : t('matrixCamera.pointTheCameraAtThe')}
+            </Text>
+          )}
+          <FormActions
+            onCancel={onClose}
+            submit={error ? t('common.tryAgain') : false}
+            submitProps={{
+              type: 'button',
+              onClick: retry,
+            }}
+          />
+        </Stack>
+      </Modal>
+      {processing && (
+        <Stack gap="space4" flex="1 0 100%" miw={0}>
+          <Text size="sm" role="status">
+            {t('matrixCamera.processingMatrixYouCanPut')}
+          </Text>
+          <Progress
+            value={progress * 100}
+            aria-label={t('matrixCamera.matrixProcessingProgress')}
+          />
+          {error && <ErrorBanner onRetry={retry}>{error}</ErrorBanner>}
+          <Button variant="subtle" color="muted" size="compact-xs" onClick={onClose}>
+            {t('common.cancel')}
+          </Button>
+        </Stack>
+      )}
+    </>
+  )
+}

@@ -42,10 +42,7 @@ fn only_the_lms_assignment_draft_action_survives_in_a_restore_record() {
         format!("{base}&action=editsubmission")
     );
     for action in ["submit", "savesubmission", "delete", "editsubmission_extra"] {
-        assert_eq!(
-            restore_record(&format!("{base}&action={action}")).unwrap(),
-            base
-        );
+        assert_eq!(restore_record(&format!("{base}&action={action}")).unwrap(), base);
     }
     for raw in [
         "https://lms.s.isct.ac.jp/2025/course/view.php?id=100&action=editsubmission",

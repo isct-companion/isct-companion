@@ -11,7 +11,7 @@ export const sourceRoots = [
   "crates",
 ];
 
-export const sourceExtensions = /\.(?:css|tsx?|swift|kt|rs)$/;
+export const sourceExtensions = /\.(?:s?css|tsx?|swift|kt|rs)$/;
 
 // Paths that are not hand-written product code.
 const excludedPaths = [

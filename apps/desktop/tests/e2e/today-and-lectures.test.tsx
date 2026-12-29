@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { act } from "react";
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { act } from 'react'
+import { afterEach, beforeAll, describe, expect, it } from 'vitest'
 
 import {
   DEVICE,
@@ -11,16 +11,26 @@ import {
   mountApp,
   DEFAULT_TIMETABLE_AXIS,
   lectureListFor,
+  buttonByText,
   required,
   shellQueries,
   todayAgendaFor,
+  typeInto,
   until,
   workspaceFixture,
   type MountedApp,
-} from "@tests/harness";
-import { paths } from "@app/app/routes";
-import { addCivilDays, tokyoDate } from "@app/lib/civil-date";
-import type { Assignment, Course, TaskView, Workspace } from "@app/lib/model";
+  find,
+} from '@tests/harness'
+import { paths } from '@app/lib/paths'
+import type {
+  ExamAccount,
+  ExamAction,
+  ExamAnswer,
+  ExamDocument,
+  ExamView,
+} from '@app/generated/persistence'
+import { addCivilDays, tokyoDate } from '@app/lib/civil-date'
+import type { Assignment, Course, TaskView, Workspace } from '@app/lib/model'
 
 /**
  * Today and the lecture desk, driven through the real shell over a scripted
@@ -30,7 +40,7 @@ import type { Assignment, Course, TaskView, Workspace } from "@app/lib/model";
  * the manual check DESKTOP-TODAY-LECTURE-ASSIGNMENTS.
  */
 
-let app: MountedApp | undefined;
+let app: MountedApp | undefined
 
 /**
  * The shell's first import builds the whole App module graph, which takes far
@@ -44,15 +54,15 @@ beforeAll(async () => {
       workspace: workspaceFixture(),
       queries: shellQueries,
     },
-    { route: paths.home() },
-  );
-  await warm.unmount();
-}, 180_000);
+    { route: paths.home() }
+  )
+  await warm.unmount()
+}, 180_000)
 
 afterEach(async () => {
-  await app?.unmount();
-  app = undefined;
-});
+  await app?.unmount()
+  app = undefined
+})
 
 /* ------------------------------------------------------------------ *
  * Local helpers the harness does not provide.
@@ -60,32 +70,28 @@ afterEach(async () => {
 
 /** The native hide is not what these suites are about; answer it quietly. */
 function nativeNoise(command: string): unknown {
-  return command === "hide_school_web" ? true : undefined;
+  return command === 'hide_school_web' ? true : undefined
 }
 
-function courseRow(
-  id: string,
-  title: string,
-  overrides: Partial<Course> = {},
-): Course {
+function courseRow(id: string, title: string, overrides: Partial<Course> = {}): Course {
   return {
-    kind: "course",
+    kind: 'course',
     id,
     termId: TERM,
     code: id.toUpperCase(),
     title,
-    instructor: "",
+    instructor: '',
     credits: 2,
     creditSplit: { lecture: 2, exercise: 0, lab: 0 },
-    instructionLanguage: "ja",
-    color: "#556b8d",
+    instructionLanguage: 'ja',
+    color: '#556b8d',
     meetings: [],
-    source: { provider: "lms", externalId: id },
+    source: { provider: 'lms', externalId: id },
     rev: 1,
-    updatedAt: "2026-10-05T00:00:00Z",
+    updatedAt: '2026-10-05T00:00:00Z',
     updatedBy: DEVICE,
     ...overrides,
-  };
+  }
 }
 
 function assignmentRow(
@@ -93,156 +99,150 @@ function assignmentRow(
   courseId: string,
   title: string,
   dueAt: string,
-  overrides: Partial<Assignment> = {},
+  overrides: Partial<Assignment> = {}
 ): Assignment {
   return {
-    kind: "assignment",
+    kind: 'assignment',
     id,
     courseId,
     title,
-    details: "",
+    details: '',
     dueAt,
-    submission: "open",
-    source: { provider: "lms", externalId: id },
+    submission: 'open',
+    source: { provider: 'lms', externalId: id },
     rev: 1,
-    updatedAt: "2026-10-05T00:00:00Z",
+    updatedAt: '2026-10-05T00:00:00Z',
     updatedBy: DEVICE,
     ...overrides,
-  };
+  }
 }
 
 /** The scripted host's answer for the lecture workspace's single report. */
 function lectureTasks(): TaskView {
-  const view = emptyTaskView();
-  view.today.dueThisWeekIds = ["a1"];
-  view.record.dueThisWeekIds = ["a1"];
-  view.byTerm[TERM] = view.record;
-  view.pendingIds = ["a1"];
-  return view;
+  const view = emptyTaskView()
+  view.today.dueThisWeekIds = ['a1']
+  view.todayIds = ['a1']
+  view.record.dueThisWeekIds = ['a1']
+  view.byTerm[TERM] = view.record
+  view.pendingIds = ['a1']
+  return view
 }
 
 /* ------------------------------------------------------------------ *
  * Today's assignments.
  * ------------------------------------------------------------------ */
 
-async function mountToday(
-  workspace: Workspace,
-  tasks: TaskView,
-): Promise<MountedApp> {
+async function mountToday(workspace: Workspace, tasks: TaskView): Promise<MountedApp> {
   const mounted = await mountApp(
     {
       workspace,
       queries: {
         ...shellQueries,
         taskView: tasks,
-        todayAgenda: (query) =>
-          todayAgendaFor(query, { tasks: structuredClone(tasks) }),
+        todayAgenda: (query) => todayAgendaFor(query, { tasks: structuredClone(tasks) }),
       },
       handle: nativeNoise,
     },
-    { route: paths.home() },
-  );
-  app = mounted;
-  return mounted;
+    { route: paths.home() }
+  )
+  app = mounted
+  return mounted
 }
 
 async function assignmentsSection(mounted: MountedApp): Promise<HTMLElement> {
-  return required(
-    () =>
-      mounted.host.querySelector<HTMLElement>(
-        '[data-today-section="assignments"]',
-      ),
-    "the Today assignments section",
-  );
+  return find<HTMLElement>(mounted.host, '[data-today-section="assignments"]')
 }
 
 describe("Today's assignments", () => {
   it("restores a previous quarter's hidden assignment from Today's full archive", async () => {
-    const workspace = lectureWorkspace();
-    workspace.courses.push(
-      courseRow("old", "Linear algebra", { termId: "2026-2Q" }),
-    );
+    const workspace = lectureWorkspace()
+    workspace.courses.push(courseRow('old', 'Linear algebra', { termId: '2026-2Q' }))
     workspace.assignments.push(
-      assignmentRow("a2", "old", "Quiz", "2026-08-01T00:00:00Z", {
+      assignmentRow('a2', 'old', 'Quiz', '2026-08-01T00:00:00Z', {
         hidden: true,
-      }),
-    );
-    const tasks = lectureTasks();
-    tasks.record = { ...tasks.record, hiddenIds: ["a2"] };
-    tasks.byTerm["2026-2Q"] = { ...emptyTaskView().record, hiddenIds: ["a2"] };
-    tasks.today = emptyTaskView().today;
-    const mounted = await mountToday(workspace, tasks);
-    const section = await assignmentsSection(mounted);
-    await required(
-      () => section.querySelector(".uiEmpty"),
-      "the initial agenda",
-    );
+      })
+    )
+    const tasks = lectureTasks()
+    tasks.record = { ...tasks.record, hiddenIds: ['a2'] }
+    tasks.byTerm['2026-2Q'] = { ...emptyTaskView().record, hiddenIds: ['a2'] }
+    tasks.today = emptyTaskView().today
+    tasks.todayIds = []
+    const mounted = await mountToday(workspace, tasks)
+    const section = await assignmentsSection(mounted)
+    await until(() => expect(section.textContent).toContain('Nothing due this week'))
 
-    tasks.today.dueThisWeekIds = ["a1"];
+    tasks.today.dueThisWeekIds = ['a1']
+    tasks.todayIds = ['a1']
     await act(async () => {
-      mounted.core.emit("workspace-changed", {
+      mounted.core.emit('workspace-changed', {
         seq: mounted.core.commit().seq,
-        source: "school-pull",
-        changes: ["assignments"],
-      });
-    });
-    // A piece of work is a card; its right-click menu hides it.
-    const card = await required(
-      () => section.querySelector<HTMLElement>(".workCard"),
-      "the refreshed assignment",
-    );
-    await act(async () => {
-      card.dispatchEvent(
-        new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
-      );
-    });
-    await click(
-      await required(
-        () => document.querySelector<HTMLElement>('[role="menuitem"]'),
-        "the card's hide item",
-      ),
-    );
+        source: 'school-pull',
+        changes: ['assignments'],
+      })
+    })
+    // A piece of work is a row; its right-click menu marks and hides it.
+    const choose = async (label: string) => {
+      const row = await find(section, '.workRow')
+      await act(async () => {
+        row.dispatchEvent(
+          new MouseEvent('contextmenu', { bubbles: true, cancelable: true })
+        )
+      })
+      await click(
+        await required(
+          () =>
+            [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+              (item) => item.textContent === label
+            ),
+          label
+        )
+      )
+    }
+    await choose('Mark as done')
     await until(() =>
       expect(mounted.core.intents).toContainEqual({
-        kind: "setAssignmentMark",
-        assignmentId: "a1",
+        kind: 'setAssignmentMark',
+        assignmentId: 'a1',
+        done: true,
+      })
+    )
+    await choose('Hide')
+    await until(() =>
+      expect(mounted.core.intents).toContainEqual({
+        kind: 'setAssignmentMark',
+        assignmentId: 'a1',
         hidden: true,
-      }),
-    );
+      })
+    )
     const all = await required(
       () =>
-        [...section.querySelectorAll<HTMLButtonElement>("header button")].find(
-          (button) => button.textContent?.includes("All assignments"),
+        [...section.querySelectorAll<HTMLButtonElement>('header button')].find((button) =>
+          button.textContent?.includes('All assignments')
         ),
-      "the All assignments link",
-    );
-    await click(all);
-    await until(() => expect(window.location.hash).toContain(paths.lectures()));
-    expect(mounted.host.querySelector(".lectureRow.hidden")).toBeNull();
+      'the All assignments link'
+    )
+    await click(all)
+    await until(() => expect(window.location.hash).toContain(paths.lectures()))
+    expect(mounted.host.querySelector('[data-course-row="hidden"]')).toBeNull()
     const toggle = await required(
       () =>
-        [
-          ...mounted.host.querySelectorAll<HTMLButtonElement>(
-            ".lectureList button",
-          ),
-        ].find((button) => button.textContent?.includes("Hidden assignments")),
-      "the hidden-assignment toggle",
-    );
-    await click(toggle);
-    const hidden = await required(
-      () => mounted.host.querySelector<HTMLElement>(".lectureRow.hidden"),
-      "the folded hidden assignment",
-    );
-    await click(hidden.querySelector("button"));
+        [...mounted.host.querySelectorAll<HTMLButtonElement>('.lectureList button')].find(
+          (button) => button.textContent?.includes('Hidden assignments')
+        ),
+      'the hidden-assignment toggle'
+    )
+    await click(toggle)
+    const hidden = await find<HTMLElement>(mounted.host, '[data-course-row="hidden"]')
+    await click(hidden.querySelector('button'))
     await until(() =>
       expect(mounted.core.intents).toContainEqual({
-        kind: "setAssignmentMark",
-        assignmentId: "a2",
+        kind: 'setAssignmentMark',
+        assignmentId: 'a2',
         hidden: false,
-      }),
-    );
-  }, 20_000);
-});
+      })
+    )
+  }, 20_000)
+})
 
 /* ------------------------------------------------------------------ *
  * The lecture desk.
@@ -253,12 +253,12 @@ function lectureBlock(
   date: string,
   startTime: string,
   endTime: string,
-  room: string,
+  room: string
 ) {
   return {
     key: `${id}-${date}-${startTime}`,
     id,
-    kind: "course" as const,
+    kind: 'course' as const,
     courseId: id,
     date,
     title: `Course ${id}`,
@@ -267,114 +267,161 @@ function lectureBlock(
     roomLabel: room,
     startTime,
     endTime,
-    color: "#556b8d",
+    color: '#556b8d',
     // Core marks every running class "class" (`Occurrence.mark`).
-    mark: "class" as const,
-  };
+    mark: 'class' as const,
+  }
 }
 
 function lectureWorkspace(): Workspace {
   const workspace = workspaceFixture({
     courses: [
-      courseRow("now", "Course now"),
-      courseRow("later", "Course later"),
-      courseRow("friday", "Course friday"),
+      courseRow('now', 'Course now'),
+      courseRow('later', 'Course later'),
+      courseRow('friday', 'Course friday'),
     ],
-  });
-  workspace.assignments = [
-    assignmentRow("a1", "later", "Report", "2026-10-08T15:00:00Z"),
-  ];
-  return workspace;
+  })
+  workspace.assignments = [assignmentRow('a1', 'later', 'Report', '2026-10-08T15:00:00Z')]
+  return workspace
 }
 
 function lectureRows(host: HTMLElement): HTMLElement[] {
-  return [...host.querySelectorAll<HTMLElement>(".lectureList .lectureRow")];
+  return [...host.querySelectorAll<HTMLElement>('.lectureList [data-course-row]')]
 }
 
 async function readyLectureRows(host: HTMLElement): Promise<HTMLElement[]> {
   return required(() => {
-    const rows = lectureRows(host);
-    return rows.length >= 3 ? rows : undefined;
-  }, "the lecture rows");
+    const rows = lectureRows(host)
+    return rows.length >= 3 ? rows : undefined
+  }, 'the lecture rows')
 }
 
-async function assignmentModeButton(
-  host: HTMLElement,
-): Promise<HTMLButtonElement> {
+async function assignmentModeButton(host: HTMLElement): Promise<HTMLInputElement> {
   return required(
     () =>
-      [...host.querySelectorAll<HTMLButtonElement>(".lectureMode button")][1],
-    "the Assignments mode",
-  );
+      host.querySelector<HTMLInputElement>(
+        '[data-lecture-mode] input[value="assignments"]'
+      ),
+    'the Assignments mode'
+  )
 }
 
 describe("Today's calendar", () => {
-  it("rings the next class in the week that holds it, not in another", async () => {
-    const today = tokyoDate(new Date());
-    const later = addCivilDays(today, 14);
-    const next = lectureBlock("c1", later, "10:45", "12:25", "M-124");
+  it('rings the next class in the week that holds it, reached by arrow or date, over the work due', async () => {
+    const today = tokyoDate(new Date())
+    const later = addCivilDays(today, 14)
+    const next = lectureBlock('c1', later, '10:45', '12:25', 'M-124')
+    const workspace = lectureWorkspace()
+    workspace.assignments.push(assignmentRow('a2', 'later', 'Quiz', `${later}T00:00:00Z`))
+    const tasks = lectureTasks()
+    tasks.today.dueThisWeekIds = ['a1', 'a2']
+    tasks.todayIds = ['a1', 'a2']
+    const dueAt = (time: string) => ({
+      at: `${later}T${time}:00+09:00`,
+      state: 'remaining' as const,
+      units: [{ unit: 'days' as const, count: 14 }],
+      countdownTone: 'normal' as const,
+      nextChangeAt: null,
+    })
     app = await mountApp(
       {
-        workspace: lectureWorkspace(),
+        workspace,
         queries: {
           ...shellQueries,
           taskView: lectureTasks(),
-          todayAgenda: (query) => todayAgendaFor(query, { nextClass: next }),
+          todayAgenda: (query) =>
+            todayAgendaFor(query, {
+              nextClass: next,
+              tasks: {
+                ...tasks,
+                deadlines: { a1: dueAt('23:59'), a2: dueAt('09:00') },
+              },
+            }),
           // Each week holds the class on the weekday of the one Core names.
           timetableWeeks: (query) => {
-            const { monday } = query as { monday: string };
+            const { monday } = query as { monday: string }
             const date = [0, 1, 2, 3, 4, 5, 6]
               .map((offset) => addCivilDays(monday, offset))
-              .find((day) => day === later);
+              .find((day) => day === later)
             return [
               {
                 monday,
                 axis: DEFAULT_TIMETABLE_AXIS,
                 agendas: [0, 1, 2, 3, 4, 5, 6].map((offset) => {
-                  const day = addCivilDays(monday, offset);
+                  const day = addCivilDays(monday, offset)
                   return {
                     date: day,
                     occurrences: day === date ? [next] : [],
                     importantDates: [],
                     noClasses: false,
-                  };
+                  }
                 }),
               },
-            ];
+            ]
           },
         },
         handle: nativeNoise,
       },
-      { route: paths.home() },
-    );
-    const { host } = app;
+      { route: paths.home() }
+    )
+    const { host } = app
     // This week does not hold it: nothing in it is ringed.
     await required(
-      () => host.querySelector<HTMLElement>(".calendarWorkspace .ttGrid"),
-      "this week's grid",
-    );
-    expect(host.querySelector(".ttBlock.lead")).toBeNull();
+      () => host.querySelector<HTMLElement>('.calendarWorkspace .ttGrid'),
+      "this week's grid"
+    )
+    expect(host.querySelector('.ttBlock.lead')).toBeNull()
+    expect(host.querySelector('.ttFoot')).toBeNull()
+    // Today stays beside the week: only the lecture list folds away.
+    expect(host.querySelector('[data-home-page] [aria-label="Toggle sidebar"]')).toBe(
+      null
+    )
     // Its own week rings it, and only it.
     for (const _ of [0, 1])
       await click(
-        host.querySelector<HTMLElement>(
-          `.calendarBar [aria-label="Next week"]`,
-        ),
-      );
+        host.querySelector<HTMLElement>(`[data-week-tools] [aria-label="Next week"]`)
+      )
     const ringed = await required(
-      () => host.querySelector<HTMLElement>(".ttBlock.lead"),
-      "the ringed class",
-    );
-    expect(ringed.textContent).toContain("Course c1");
-    expect(host.querySelectorAll(".ttBlock.lead")).toHaveLength(1);
-  });
-});
+      () => host.querySelector<HTMLElement>('.ttBlock.lead'),
+      'the ringed class'
+    )
+    expect(ringed.textContent).toContain('Course c1')
+    expect(host.querySelectorAll('.ttBlock.lead')).toHaveLength(1)
+    // The work due that day stands under the last period in use, and the
+    // evening row nobody has a class in is left out.
+    expect(
+      [...host.querySelectorAll('.ttFoot .ttDueItem')].map((item) => item.textContent)
+    ).toEqual(['9:00Quiz', '23:59Report'])
+    expect(host.querySelector('.ttAxis > :last-child')?.textContent).toContain('9-10')
+    // The way back shows only away from this week; a picked date leads there.
+    const back = () =>
+      buttonByText(host.querySelector('[data-week-tools]')!, 'Back to this week')
+    await click(back())
+    await until(() => expect(host.querySelector('.ttBlock.lead')).toBeNull())
+    expect(back()).toBeFalsy()
+    const range = () =>
+      host.querySelector<HTMLElement>('[data-week-tools] [aria-haspopup="dialog"]')
+    const month = () => document.querySelector<HTMLElement>('.monthCalendar')
+    // The date opens the month, and pressed again closes it.
+    await click(range())
+    await until(() => expect(month()).not.toBeNull())
+    await click(range())
+    await until(() => expect(month()).toBeNull())
+    await click(range())
+    await until(() => expect(month()).not.toBeNull())
+    const day = () => month()!.querySelector<HTMLElement>(`[data-day="${later}"] button`)
+    if (!day()) await click(month()!.querySelector('.rdp-button_next'))
+    await click(day())
+    await until(() => expect(month()).toBeNull())
+    await until(() => expect(host.querySelectorAll('.ttBlock.lead')).toHaveLength(1))
+  })
+})
 
-describe("the lecture desk", () => {
-  it("asks once about data accuracy and marks a calendar session from its right-click menu", async () => {
-    const workspace = lectureWorkspace();
-    delete workspace.settings.dataNoticeAcknowledgedAt;
-    const today = tokyoDate(new Date());
+describe('the lecture desk', () => {
+  it('asks once about data accuracy and marks a calendar session from its right-click menu', async () => {
+    const workspace = lectureWorkspace()
+    delete workspace.settings.dataNoticeAcknowledgedAt
+    const today = tokyoDate(new Date())
     app = await mountApp(
       {
         workspace,
@@ -387,9 +434,7 @@ describe("the lecture desk", () => {
               agendas: [
                 {
                   date: today,
-                  occurrences: [
-                    lectureBlock("now", today, "00:00", "23:59", "R3"),
-                  ],
+                  occurrences: [lectureBlock('now', today, '00:00', '23:59', 'R3')],
                   importantDates: [],
                   noClasses: false,
                 },
@@ -400,63 +445,57 @@ describe("the lecture desk", () => {
         },
         handle: nativeNoise,
       },
-      { route: paths.home() },
-    );
-    const notice = await required(
-      () => document.querySelector<HTMLElement>('[role="dialog"]'),
-      "the data notice",
-    );
+      { route: paths.home() }
+    )
+    const notice = await find<HTMLElement>(document, '[role="dialog"]')
     await click(
-      [...notice.querySelectorAll<HTMLButtonElement>("button")].find(
-        (button) => button.textContent === "I understand",
-      )!,
-    );
+      [...notice.querySelectorAll<HTMLButtonElement>('button')].find(
+        (button) => button.textContent === 'I understand'
+      )!
+    )
     await until(() =>
       expect(app!.core.intents).toContainEqual(
         expect.objectContaining({
-          kind: "updateSettings",
+          kind: 'updateSettings',
           edited: expect.objectContaining({
             dataNoticeAcknowledgedAt: expect.any(String),
           }),
-        }),
-      ),
-    );
+        })
+      )
+    )
 
     const block = await required(
-      () =>
-        app!.host.querySelector<HTMLElement>(
-          ".calendarWorkspace .ttBlock.course",
-        ),
-      "a class on the calendar",
-    );
+      () => app!.host.querySelector<HTMLElement>('.calendarWorkspace .ttBlock.course'),
+      'a class on the calendar'
+    )
     await act(async () => {
       block.dispatchEvent(
-        new MouseEvent("contextmenu", {
+        new MouseEvent('contextmenu', {
           bubbles: true,
           cancelable: true,
           clientX: 40,
           clientY: 40,
-        }),
-      );
-    });
+        })
+      )
+    })
     const cancel = await required(
       () =>
-        [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
-          (item) => item.textContent?.includes("Mark as canceled"),
+        [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) =>
+          item.textContent?.includes('Mark as canceled')
         ),
-      "the session menu's cancel item",
-    );
-    await click(cancel);
+      "the session menu's cancel item"
+    )
+    await click(cancel)
     await until(() =>
       expect(app!.core.intents).toContainEqual({
-        kind: "markSession",
+        kind: 'markSession',
         key: `now-${today}-00:00`,
-        mark: "cancelled",
-      }),
-    );
-  }, 30_000);
+        mark: 'cancelled',
+      })
+    )
+  }, 30_000)
 
-  it("opens only the chosen assignment, also after browsing another quarter", async () => {
+  it('opens only the chosen assignment, also after browsing another quarter', async () => {
     // Regression: the task view answers for the new quarter at once while that
     // quarter's courses are still loading, and the list read a missing course.
     const mounted = await mountApp(
@@ -466,45 +505,326 @@ describe("the lecture desk", () => {
           ...shellQueries,
           lectureList: (_query, core) => ({
             ...lectureListFor(core.workspace),
-            allTerms: [TERM, "2026-4Q"],
+            allTerms: [TERM, '2026-4Q'],
           }),
           taskView: lectureTasks(),
         },
         handle: nativeNoise,
       },
-      { route: paths.lectures() },
-    );
-    app = mounted;
-    await readyLectureRows(mounted.host);
+      { route: paths.lectures() }
+    )
+    app = mounted
+    await readyLectureRows(mounted.host)
     // The desk waits for a choice instead of opening a lecture on its own.
-    expect(window.location.hash).toBe(`#${paths.lectures()}`);
-    expect(mounted.core.intents).toEqual([]);
-    await click(await assignmentModeButton(mounted.host));
+    expect(window.location.hash).toBe(`#${paths.lectures()}`)
+    expect(mounted.core.intents).toEqual([])
+    await click(await assignmentModeButton(mounted.host))
     const work = () =>
-      mounted.host.querySelectorAll(".lectureList button.lectureRow").length;
-    await until(() => expect(work()).toBeGreaterThan(0));
-    const quarter = await required(
-      () =>
-        mounted.host.querySelector<HTMLInputElement>(
-          '.lectureTerm [role="combobox"]',
-        ),
-      "the quarter picker",
-    );
+      mounted.host.querySelectorAll('.lectureList [data-course-row="assignment"] button')
+        .length
+    await until(() => expect(work()).toBeGreaterThan(0))
+    const quarter = await find<HTMLInputElement>(
+      mounted.host,
+      '[data-quarter-select] [role="combobox"]'
+    )
 
-    await chooseOption(quarter, "2026-4Q");
-    await until(() => expect(work()).toBe(0));
-    expect(mounted.host.querySelector(".pageError")).toBeNull();
-    await chooseOption(quarter, TERM);
-    const report = await required(
-      () =>
-        mounted.host.querySelector<HTMLButtonElement>(
-          ".lectureList button.lectureRow",
-        ),
-      "the report in its original quarter",
-    );
-    await click(report);
+    await chooseOption(quarter, '2026-4Q')
+    await until(() => expect(work()).toBe(0))
+    expect(mounted.host.querySelector('.pageError')).toBeNull()
+    await chooseOption(quarter, TERM)
+    const report = await find<HTMLButtonElement>(
+      mounted.host,
+      '.lectureList [data-course-row="assignment"] button'
+    )
+    await click(report)
     await until(() =>
-      expect(window.location.hash).toContain(paths.lectures("later", "a1")),
-    );
-  }, 20_000);
-});
+      expect(window.location.hash).toContain(paths.lectures('later', 'a1'))
+    )
+  }, 20_000)
+
+  it('opens the work due on a lecture from its row, keeping the lectures listed', async () => {
+    const tasks = lectureTasks()
+    tasks.nearestByCourse = { later: 'a1' }
+    tasks.deadlines = {
+      a1: {
+        at: '2026-10-08T15:00:00Z',
+        state: 'remaining',
+        units: [{ unit: 'days', count: 2 }],
+        countdownTone: 'soon',
+        nextChangeAt: null,
+      },
+    }
+    const mounted = await mountApp(
+      {
+        workspace: lectureWorkspace(),
+        queries: { ...shellQueries, taskView: tasks },
+        handle: nativeNoise,
+      },
+      { route: paths.lectures() }
+    )
+    app = mounted
+    await readyLectureRows(mounted.host)
+    await click(
+      await required(
+        () => mounted.host.querySelector<HTMLElement>('[data-course-due]'),
+        'the work due on a lecture'
+      )
+    )
+    await until(() =>
+      expect(window.location.hash).toContain(paths.lectures('later', 'a1'))
+    )
+    expect(lectureRows(mounted.host)).toHaveLength(3)
+    expect(
+      mounted.host.querySelector('[data-course-row] [aria-current="true"]')?.textContent
+    ).toContain('Course later')
+  }, 20_000)
+})
+
+describe('exams', () => {
+  const schedule = {
+    date: '2026-11-30',
+    startTime: '10:45',
+    endTime: '12:25',
+    room: '',
+  }
+  const exam: ExamView = {
+    ...schedule,
+    id: 'e1',
+    key: 'e1',
+    kind: 'exam',
+    origin: 'session',
+    term: TERM,
+    courseId: 'later',
+    autoLinked: false,
+    code: 'LATER',
+    title: 'Final of later',
+    periods: [3, 4],
+    roomLabel: '',
+    color: '#556b8d',
+    status: 'scheduled',
+    source: schedule,
+    edited: false,
+  }
+  /** One sitting of the course's subject, whose question opens as a file no
+   * viewer shows. */
+  const paperOf = (code: string): ExamDocument => ({
+    id: `paper-${code}`,
+    subjects: [{ code, name: code }],
+    teachers: [],
+    allTeachers: true,
+    academicYear: 2025,
+    occasion: 'final',
+    occasionText: '',
+    occasionNumber: 0,
+    variant: '',
+    role: 'question',
+    roleText: '',
+    number: null,
+    note: null,
+    fileName: 'paper.bin',
+    fileType: 'application/octet-stream',
+  })
+  const examShare = (
+    status: ExamAccount['status'],
+    action: ExamAction
+  ): ExamAnswer | undefined => {
+    switch (action.kind) {
+      case 'account':
+        return {
+          kind: 'account',
+          value: {
+            status,
+            email: null,
+            upload: { phase: 'idle', sent: 0, total: 0, cancellable: false },
+          },
+        }
+      case 'courseSubject': {
+        // The site knows no subject by this course's code.
+        if (action.courseId === 'now') return { kind: 'subjects', value: [] }
+        const code = action.courseId.toUpperCase()
+        const document = paperOf(code)
+        return {
+          kind: 'subject',
+          value: {
+            subject: { code, name: code },
+            rows: [],
+            classId: null,
+            webUrl: `https://example.invalid/${code}`,
+            sets: [
+              {
+                ...document,
+                mine: true,
+                showTeachers: false,
+                documents: [document],
+              },
+            ],
+          },
+        }
+      }
+      case 'open':
+        return {
+          kind: 'document',
+          value: {
+            document: paperOf('LATER'),
+            path: 'C:/papers/paper.bin',
+            downloaded: false,
+            saved: false,
+            offline: false,
+            webUrl: 'https://example.invalid/paper',
+            viewer: 'external',
+            exportName: 'paper.bin',
+          },
+        }
+      default:
+        return undefined
+    }
+  }
+  const mountExams = async (
+    status: ExamAccount['status'],
+    route: string
+  ): Promise<MountedApp> => {
+    app = await mountApp(
+      {
+        workspace: lectureWorkspace(),
+        queries: {
+          ...shellQueries,
+          lectureList: (_query, core) => ({
+            ...lectureListFor(core.workspace),
+            exams: [exam],
+            examGroups: { upcomingKeys: ['e1'], classKeys: [], endedKeys: [] },
+          }),
+          taskView: lectureTasks(),
+        },
+        handle: (command, args) =>
+          command === 'exam_share'
+            ? examShare(status, args.action as ExamAction)
+            : nativeNoise(command),
+      },
+      { route }
+    )
+    return app
+  }
+  const page = (host: ParentNode) =>
+    host.querySelector<HTMLElement>('[data-exams][data-active]')!
+
+  const sections = (host: ParentNode) =>
+    [...page(host).querySelectorAll('[data-exam-row]')].map((row) =>
+      row.getAttribute('data-exam-row')
+    )
+
+  it('lists every course of the quarter, those without past papers behind one line at the end', async () => {
+    const { host } = await mountExams('connected', paths.pastExams())
+    const fold = await required(
+      () =>
+        [...page(host).querySelectorAll<HTMLElement>('button')].find((button) =>
+          button.textContent?.startsWith('No past exams')
+        ),
+      'the courses without past papers'
+    )
+    // The exam to come leads and says its day at the row's end.
+    expect(sections(host)).toEqual(['exam:e1', 'course:friday'])
+    expect(page(host).querySelector('[data-exam-date]')?.textContent).toContain('11/30')
+    expect(fold.textContent).toContain('1')
+    await click(fold)
+    expect(sections(host)).toEqual(['exam:e1', 'course:friday', 'course:now'])
+  }, 20_000)
+
+  it("lists an exam's past papers under it, reads one beside the list, and leads on to its course and back", async () => {
+    const { host, core } = await mountExams('connected', paths.exam('e1', TERM))
+    const details = await required(
+      () =>
+        [...host.querySelectorAll<HTMLElement>('.myExamDetails')].find((pane) =>
+          pane.textContent?.includes('Final of later')
+        ),
+      'the exam the address names'
+    )
+    expect(host.querySelector('.rail [aria-current]')?.textContent).toBe('Past exams')
+    // Its papers stand under it with their number, already open.
+    await until(() =>
+      expect(
+        page(host).querySelector('[data-exam-row="exam:e1"] [aria-expanded]')?.textContent
+      ).toContain('Past exams 1')
+    )
+    // A commit on this device asks the partner's site for nothing.
+    const asked = () =>
+      core
+        .commands('exam_share')
+        .filter(({ args }) => (args?.action as ExamAction).kind === 'courseSubject')
+        .length
+    const before = asked()
+    await act(async () =>
+      core.emit('workspace-changed', {
+        seq: core.commit().seq,
+        source: 'school-pull',
+        changes: ['courses', 'assignments', 'settings'],
+      })
+    )
+    expect(asked()).toBe(before)
+
+    // A paper takes the exam's place; an edit in progress outlives it.
+    const room = details.querySelector<HTMLInputElement>('[name="room"]')!
+    await typeInto(room, 'M-101')
+    await click(buttonByText(page(host), 'Questions'))
+    await until(() => expect(page(host).querySelector('.lmsViewer')).not.toBeNull())
+    expect(details.hidden).toBe(true)
+    await click(page(host).querySelector('.lmsViewer [aria-label^="Close"]'))
+    expect(details.hidden).toBe(false)
+    expect(room.value).toBe('M-101')
+
+    await click(buttonByText(details, 'Lectures'))
+    await until(() => expect(window.location.hash).toContain(paths.lectures('later')))
+    // Lectures lists lectures and assignments; exams are the other page's.
+    await readyLectureRows(host)
+    expect(
+      [...host.querySelectorAll('[data-lecture-mode] label')].map(
+        (mode) => mode.textContent
+      )
+    ).toEqual(['Lectures', 'Assignments'])
+    // Back on Past exams the same exam is still open.
+    await click(buttonByText(host.querySelector('.rail')!, 'Past exams'))
+    await until(() => expect(page(host).contains(details)).toBe(true))
+
+    // The lists that are not about one exam are a step away, and back.
+    await click(buttonByText(page(host), 'My library'))
+    expect(page(host).querySelector('h1')?.textContent).toBe('My library')
+    await click(buttonByText(page(host), 'Past exams'))
+    expect(page(host).querySelector('h1')?.textContent).toBe('Past exams')
+  }, 20_000)
+
+  it('opens a course with no exam at its past papers', async () => {
+    const { host } = await mountExams('connected', paths.pastExams('friday'))
+    const panel = await required(
+      () =>
+        page(host)?.querySelector<HTMLElement>(
+          '[data-exam-row="course:friday"]:has([aria-expanded="true"])'
+        ),
+      "the course's papers"
+    )
+    expect(panel.textContent).toContain('Course friday')
+    await until(() => expect(panel.textContent).toContain('2025'))
+    // No other exam poses as this course's.
+    expect(page(host).querySelector('[data-course-row][data-selected]')).toBeNull()
+  }, 20_000)
+
+  it('shows the exams without an account, with the way to connect below', async () => {
+    const { host, core } = await mountExams('disconnected', paths.pastExams())
+    await until(() =>
+      expect(page(host)?.querySelector('footer')?.textContent).toContain(
+        'Connect ScienceTokyoExam'
+      )
+    )
+    // The next exam shows by itself; nothing is asked of the service.
+    expect(
+      page(host).querySelector('[data-course-row][data-selected]')?.textContent
+    ).toContain('Final of later')
+    // The other courses stand there too, with nothing to unfold.
+    expect(sections(host)).toEqual(['exam:e1', 'course:now', 'course:friday'])
+    expect(page(host).querySelector('[data-exam-row] [aria-expanded]')).toBeNull()
+    expect(
+      core
+        .commands('exam_share')
+        .map(({ args }) => (args?.action as ExamAction).kind)
+        .filter((kind) => kind !== 'account' && kind !== 'site')
+    ).toEqual([])
+  }, 20_000)
+})

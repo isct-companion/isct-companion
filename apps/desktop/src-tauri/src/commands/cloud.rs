@@ -58,20 +58,6 @@ impl CloudSignIn for DesktopSignIn {
 }
 
 #[tauri::command]
-pub(crate) async fn cloud_lifecycle(
-    webview: tauri::Webview,
-    app: tauri::AppHandle,
-    kind: String,
-) -> Result<(), CommandError> {
-    require_local_main(&webview)?;
-    if matches!(kind.as_str(), "foreground" | "background") {
-        cloud_sync::CloudSync::changed(&app).await;
-        app.state::<cloud_sync::CloudSync>().resume(&app).await?;
-    }
-    Ok(())
-}
-
-#[tauri::command]
 pub(crate) fn cloud_state(
     webview: tauri::Webview,
     sync: tauri::State<'_, cloud_sync::CloudSync>,

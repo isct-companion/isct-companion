@@ -12,13 +12,7 @@ use serde_json::json;
 use std::collections::BTreeMap;
 
 fn finder(workspace: &Value, offerings: &[Value], request: FinderRequest) -> FinderPage {
-    finder_page(
-        workspace,
-        offerings.to_vec(),
-        SubjectIndex::default(),
-        request,
-    )
-    .unwrap()
+    finder_page(workspace, offerings.to_vec(), SubjectIndex::default(), request).unwrap()
 }
 
 fn ids(rows: &[FinderRowView]) -> Vec<&str> {
@@ -59,19 +53,11 @@ fn isct_data_first_year_eligibility_uses_the_planned_year_and_keeps_all_course_s
         limit: 100,
     };
 
-    let default = finder(
-        &workspace,
-        &offerings,
-        request("2026-3Q", vec![], false, None),
-    );
+    let default = finder(&workspace, &offerings, request("2026-3Q", vec![], false, None));
     assert_eq!((default.stored, default.ineligible), (5, 4));
     assert_eq!(ids(&default.rows), vec!["202623928"]);
     assert!(default.rows[0].eligibility.is_none());
-    let all = finder(
-        &workspace,
-        &offerings,
-        request("2026-3Q", vec![], true, None),
-    );
+    let all = finder(&workspace, &offerings, request("2026-3Q", vec![], true, None));
     assert_eq!(all.total, 5, "explicit all-course search stays visible");
     let humanities = all
         .rows
@@ -109,28 +95,17 @@ fn isct_data_first_year_eligibility_uses_the_planned_year_and_keeps_all_course_s
         ),
     );
     assert_eq!(ids(&pasted.pasted), vec!["202623928"]);
-    assert_eq!(
-        pasted.ineligible_codes,
-        vec!["CSC.T262", "LAH.T202", "LAW.W221", "CSC.T364"]
-    );
+    assert_eq!(pasted.ineligible_codes, vec!["CSC.T262", "LAH.T202", "LAW.W221", "CSC.T364"]);
 
     let mut second_year = workspace.clone();
     second_year["academicProfile"]["admissionYear"] = json!(2025);
     second_year["academicProfile"]["studyEnrollments"][0]["admittedTerm"] = json!("2025-1Q");
-    let second_year = finder(
-        &second_year,
-        &offerings,
-        request("2026-3Q", vec![], false, None),
-    );
+    let second_year = finder(&second_year, &offerings, request("2026-3Q", vec![], false, None));
     assert_eq!((second_year.total, second_year.ineligible), (5, 0));
 
     let mut unknown = workspace;
     unknown["academicProfile"] = json!({});
-    let unknown = finder(
-        &unknown,
-        &offerings,
-        request("2026-3Q", vec![], false, None),
-    );
+    let unknown = finder(&unknown, &offerings, request("2026-3Q", vec![], false, None));
     assert_eq!(unknown.ineligible, 0);
     assert!(unknown.rows.iter().all(|row| row
         .eligibility
@@ -191,35 +166,22 @@ fn a_row_names_what_it_would_clash_with_in_every_quarter_it_joins() {
         "2026-3Q",
         &["202602427", "202602425", "202602444", "202602455"].map(|id| (id, "2026-3Q")),
     );
-    let rows = clashes(
-        &same_quarter,
-        vec![science("202602427"), science("202602455")],
-        &[],
-    );
+    let rows = clashes(&same_quarter, vec![science("202602427"), science("202602455")], &[]);
     assert_eq!(rows["202602427"], ["202602444"]);
     assert!(rows["202602455"].is_empty());
 
     // 202602404 runs in 3Q and 4Q, so it counts in both; a 3Q course does
     // not meet what 4Q holds.
-    let both = drafts(
-        "2026-3Q",
-        &[("202602421", "2026-3Q"), ("202602433", "2026-4Q")],
-    );
+    let both = drafts("2026-3Q", &[("202602421", "2026-3Q"), ("202602433", "2026-4Q")]);
     let rows = clashes(&both, vec![science("202602404"), science("202602427")], &[]);
     assert_eq!(rows["202602404"], ["202602421", "2026-4Q 202602433"]);
     assert!(rows["202602427"].is_empty());
 
     // Added in 3Q, it holds its slot in 4Q too, and a search for free slots
     // leaves out both it and what clashes with it.
-    let placed = drafts(
-        "2026-4Q",
-        &[("202602404", "2026-3Q"), ("202602404", "2026-4Q")],
-    );
+    let placed = drafts("2026-4Q", &[("202602404", "2026-3Q"), ("202602404", "2026-4Q")]);
     let offerings = || vec![science("202602404"), science("202602433")];
-    assert_eq!(
-        clashes(&placed, offerings(), &[])["202602433"],
-        ["202602404"]
-    );
+    assert_eq!(clashes(&placed, offerings(), &[])["202602433"], ["202602404"]);
     assert!(clashes(&placed, offerings(), &["空き"]).is_empty());
 }
 
@@ -248,10 +210,7 @@ fn clashes_follow_the_clock_the_timetable_draws() {
         "updatedBy":"test","termId":"2026-3Q","title":"Work","room":"","days":[2],
         "startTime":"12:00","endTime":"13:00"}]);
     assert_eq!(found(&workspace, science("202602427")), ["Work"]);
-    assert_eq!(
-        clashes(&workspace, vec![science("202602427")], &["空き"]).len(),
-        1
-    );
+    assert_eq!(clashes(&workspace, vec![science("202602427")], &["空き"]).len(), 1);
 
     // 演習 and 実験 of one class meet in turns, so they never clash.
     let half = |code: &str| {
@@ -344,11 +303,7 @@ fn isct_data_catalog_filters_work_with_published_course_levels_and_no_department
     // A word that also names a department narrows the rows by text while it
     // is typed, and the department is still offered as a condition.
     let physics = offering(&isct_data("courses/2026/undergraduate-1.json"), "202601693");
-    let typed = finder(
-        &workspace,
-        &[graduate, physics.clone()],
-        request(json!([]), "物理"),
-    );
+    let typed = finder(&workspace, &[graduate, physics.clone()], request(json!([]), "物理"));
     assert_eq!(typed.live, "物理");
     assert_eq!(ids(&typed.rows), ["202601693"]);
     assert!(typed.suggestions.iter().any(|s| matches!(
@@ -379,20 +334,13 @@ fn isct_data_catalog_filters_work_with_published_course_levels_and_no_department
     let search = |action: Value, input: &str| {
         let request = json!({"year":2026,"term":"2026-1Q","includeIneligible":true,
             "input":input,"action":action});
-        finder(
-            &workspace,
-            physics,
-            serde_json::from_value(request).unwrap(),
-        )
+        finder(&workspace, physics, serde_json::from_value(request).unwrap())
     };
     let first = search(Value::Null, "");
     assert_eq!((first.stored, first.total), (0, 0));
     assert_eq!(outside(search(Value::Null, "物理")), None);
     let code = text(&physics[0], "code");
-    let pasted = search(
-        json!({"kind":"paste","text":format!("{code} ZZZ.Z999")}),
-        "",
-    );
+    let pasted = search(json!({"kind":"paste","text":format!("{code} ZZZ.Z999")}), "");
     assert!(pasted.pasted.is_empty());
     assert_eq!(pasted.other_quarter_codes, [code]);
     assert_eq!(pasted.missing_codes, ["ZZZ.Z999"]);
@@ -479,10 +427,7 @@ fn isct_data_study_guide_marks_reach_offerings_through_code_aliases_and_subjects
                     .map(|mark| (mark.group.clone(), mark.mark.clone()))
             })
     };
-    assert_eq!(
-        mark(&page("eps")),
-        Some(Some(("B".into(), Some("recommended".into()))))
-    );
+    assert_eq!(mark(&page("eps")), Some(Some(("B".into(), Some("recommended".into())))));
     assert_eq!(mark(&page("cs")), Some(None));
     // The registry joins codes of one subject: a syllabus's dual code names
     // one subject, which a mark on either code reaches.

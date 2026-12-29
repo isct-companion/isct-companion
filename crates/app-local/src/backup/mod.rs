@@ -10,7 +10,7 @@ pub enum BackupError {
     Data(#[from] DataError),
     #[error("{0}")]
     Invalid(String),
-    #[error("scheduled export exceeds the 32 MiB safety limit")]
+    #[error("backup exceeds the 32 MiB safety limit")]
     TooLarge,
     #[error(transparent)]
     Json(#[from] serde_json::Error),
@@ -37,10 +37,8 @@ impl BackupService {
     }
 
     pub fn validate(document: &Value) -> Result<(), BackupError> {
-        Ok(
-            app_rules::workspace::backup::validate_sync_document(document)
-                .map_err(DataError::from)?,
-        )
+        Ok(app_rules::workspace::backup::validate_sync_document(document)
+            .map_err(DataError::from)?)
     }
 
     /// Merges another copy record by record. The sync journal records

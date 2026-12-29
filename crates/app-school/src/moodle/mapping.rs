@@ -384,10 +384,7 @@ pub(crate) fn attachment_links(files: Option<&Value>) -> String {
         out.push_str("<a href=\"");
         escape_html(&url, &mut out);
         out.push_str("\">");
-        escape_html(
-            file.get("filename").and_then(Value::as_str).unwrap_or(""),
-            &mut out,
-        );
+        escape_html(file.get("filename").and_then(Value::as_str).unwrap_or(""), &mut out);
         out.push_str("</a>");
     }
     out
@@ -401,6 +398,40 @@ fn text_of_html(html: &str) -> String {
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+/// One submission plugin's setting on an assignment record.
+pub(crate) fn submission_setting<'a>(
+    assignment: &'a Value,
+    plugin: &str,
+    name: &str,
+) -> Option<&'a str> {
+    submission_settings(assignment)
+        .find(|config| {
+            config.get("plugin").and_then(Value::as_str) == Some(plugin)
+                && config.get("name").and_then(Value::as_str) == Some(name)
+        })?
+        .get("value")?
+        .as_str()
+}
+
+fn submission_settings(assignment: &Value) -> impl Iterator<Item = &Value> {
+    assignment
+        .get("configs")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|config| config.get("subtype").and_then(Value::as_str) == Some("assignsubmission"))
+}
+
+/// Whether an assignment is handed in as files, rather than as online text or
+/// outside the LMS; `None` when its record lists no way to hand in.
+pub(crate) fn takes_files(assignment: &Value) -> Option<bool> {
+    if flag(assignment.get("nosubmissions"), false) {
+        return Some(false);
+    }
+    submission_settings(assignment).next()?;
+    Some(submission_setting(assignment, "file", "enabled") == Some("1"))
 }
 
 /// `mod_assign_get_submission_status` as the assignment page showed it.
@@ -462,11 +493,7 @@ pub(crate) fn quiz_state(cmid: u64, attempts: &Value, best: &Value, quiz: Option
         .then(|| {
             let got = number(best.get("grade"))?;
             let max = number(quiz?.get("grade"))?;
-            Some(format!(
-                "{} / {}",
-                format_grade(got, decimals),
-                format_grade(max, decimals)
-            ))
+            Some(format!("{} / {}", format_grade(got, decimals), format_grade(max, decimals)))
         })
         .flatten();
     let submission = if grade.is_some() {

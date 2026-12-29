@@ -36,6 +36,7 @@ pub struct LectureCourse {
     pub id: String,
     pub title: String,
     pub code: String,
+    pub instructor: String,
     pub color: String,
 }
 
@@ -105,12 +106,7 @@ pub(crate) fn lecture_list(
                 && block.term_id.as_deref() == Some(term.as_str())
         }) {
             for slot in block.course_slots() {
-                if now
-                    >= at(
-                        block.end_date.as_deref().unwrap_or(&day.date),
-                        slot.end_time,
-                    )?
-                {
+                if now >= at(block.end_date.as_deref().unwrap_or(&day.date), slot.end_time)? {
                     continue;
                 }
                 if next.get(slot.course_id).is_some_and(|prior| {
@@ -137,6 +133,7 @@ pub(crate) fn lecture_list(
             id: course.meta.id,
             title: course.title,
             code: course.code,
+            instructor: course.instructor,
             color: course.color,
         })
         .collect();

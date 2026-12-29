@@ -39,10 +39,7 @@ fn print_uploads_each_copy_with_the_pjl_header() {
         assert!(control.contains("\nNreport.pdf\n"), "{control}");
         assert_eq!(data.as_slice(), expected);
     }
-    assert_ne!(
-        jobs[0].0[1], jobs[1].0[1],
-        "each upload has its own job number"
-    );
+    assert_ne!(jobs[0].0[1], jobs[1].0[1], "each upload has its own job number");
 }
 
 // Nothing is sent for a document the printer cannot render or a copy count

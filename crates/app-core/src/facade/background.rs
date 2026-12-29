@@ -5,9 +5,7 @@ use super::Core;
 use app_jobs::reminders::{ReminderError, ReminderPort};
 use app_jobs::{
     engine::{OpportunityEnd, WakeDirective},
-    exports::SchedulerError,
     public::updates::{AppUpdate, AppUpdateError},
-    runtime::RuntimeError,
     school::Hint,
     status::SyncSnapshot,
 };
@@ -23,7 +21,7 @@ impl Core {
             self.sessions.network(*network);
         }
         if matches!(hint, Hint::Foreground | Hint::Resume) {
-            self.widgets.changed();
+            self.widgets.returned();
             #[cfg(feature = "mobile-reminders")]
             self.refresh_reminder_port();
         }
@@ -100,14 +98,6 @@ impl Core {
         if self.reminders.mobile_changed() {
             self.sync.duties_changed();
         }
-    }
-
-    /// Runs one of the person's scheduled tasks now.
-    pub async fn run_scheduled(
-        &self,
-        id: String,
-    ) -> Result<Result<String, SchedulerError>, RuntimeError> {
-        self.runtime.run_scheduled(&self.store, id).await
     }
 
     pub fn start_app_updates(&self, running: String) {

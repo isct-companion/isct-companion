@@ -60,10 +60,7 @@ fn settings(sides: Sides, color: ColorMode) -> Settings {
 fn print_job_options_honour_offered_settings_and_fall_back_for_the_rest() {
     let defaults = options_of(&[]).unwrap();
     assert_eq!(defaults.copies, 1);
-    assert_eq!(
-        defaults.settings,
-        settings(Sides::LongEdge, ColorMode::Mono)
-    );
+    assert_eq!(defaults.settings, settings(Sides::LongEdge, ColorMode::Mono));
 
     let offered = options_of(&[
         copies(3),
@@ -72,10 +69,7 @@ fn print_job_options_honour_offered_settings_and_fall_back_for_the_rest() {
     ])
     .unwrap();
     assert_eq!(offered.copies, 3);
-    assert_eq!(
-        offered.settings,
-        settings(Sides::ShortEdge, ColorMode::Color)
-    );
+    assert_eq!(offered.settings, settings(Sides::ShortEdge, ColorMode::Color));
     let one_sided = options_of(&[keyword("sides", "one-sided")]).unwrap();
     assert_eq!(one_sided.settings.sides, Sides::OneSided);
 
@@ -83,17 +77,11 @@ fn print_job_options_honour_offered_settings_and_fall_back_for_the_rest() {
         copies(250),
         keyword("sides", "tumble"),
         keyword("print-color-mode", "auto"),
-        keyword(
-            "multiple-document-handling",
-            "separate-documents-uncollated-copies",
-        ),
+        keyword("multiple-document-handling", "separate-documents-uncollated-copies"),
     ])
     .unwrap();
     assert_eq!(unoffered.copies, CAPABILITIES.max_copies);
-    assert_eq!(
-        unoffered.settings,
-        settings(Sides::LongEdge, ColorMode::Mono)
-    );
+    assert_eq!(unoffered.settings, settings(Sides::LongEdge, ColorMode::Mono));
     assert_eq!(options_of(&[copies(0)]).unwrap().copies, 1);
     assert_eq!(
         options_of(&[keyword("print-color-mode", "bi-level")])
@@ -146,11 +134,7 @@ async fn a_failed_send_aborts_the_job_with_cores_message() {
         Box::new(|message| message.key.to_string()),
     );
     let reply = queue
-        .handle(wire(
-            2,
-            &[(NAME, "job-name", b"report".to_vec())],
-            b"%PDF-1.7 body",
-        ))
+        .handle(wire(2, &[(NAME, "job-name", b"report".to_vec())], b"%PDF-1.7 body"))
         .await
         .unwrap();
     let saved = "tools.campusPrinter.saveTheTokyoTechAccount";
@@ -162,10 +146,7 @@ async fn a_failed_send_aborts_the_job_with_cores_message() {
         })
     );
     let answer = IppParser::new(Cursor::new(reply.body)).parse().unwrap();
-    assert_eq!(
-        answer.header().operation_or_status,
-        StatusCode::SuccessfulOk as i16
-    );
+    assert_eq!(answer.header().operation_or_status, StatusCode::SuccessfulOk as i16);
     assert_eq!(
         job_attribute(&answer, "job-state"),
         Some(&IppValue::Enum(JobState::Aborted.code()))
@@ -175,11 +156,7 @@ async fn a_failed_send_aborts_the_job_with_cores_message() {
     };
 
     let poll = queue
-        .handle(wire(
-            9,
-            &[(INTEGER, "job-id", id.to_be_bytes().to_vec())],
-            b"",
-        ))
+        .handle(wire(9, &[(INTEGER, "job-id", id.to_be_bytes().to_vec())], b""))
         .await
         .unwrap();
     assert_eq!(poll.failed, None);

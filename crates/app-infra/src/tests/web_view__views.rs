@@ -49,11 +49,7 @@ fn a_report_from_before_a_view_moved_on_changes_nothing() {
     assert!(state.navigating());
     assert_eq!(state.main().page().url(), None);
 
-    assert!(views.arrived(
-        page(view, 1),
-        Some(ActionId(2)),
-        "https://site.test/2".into()
-    ));
+    assert!(views.arrived(page(view, 1), Some(ActionId(2)), "https://site.test/2".into()));
     assert!(views.settled(page(view, 1)));
     assert!(!views.settled(page(view, 2)));
 }

@@ -100,11 +100,7 @@ pub fn import_otp(raw: &str) -> Result<Vec<OtpImportAccount>, OtpImportError> {
                 .find(|(key, _)| key == "issuer")
                 .map(|(_, v)| v.into_owned())
                 .unwrap_or_default();
-            Ok(vec![OtpImportAccount {
-                label,
-                issuer,
-                setup: raw.into(),
-            }])
+            Ok(vec![OtpImportAccount { label, issuer, setup: raw.into() }])
         }
         ("otpauth-migration", Some("offline")) => {
             let encoded = url
@@ -158,10 +154,7 @@ pub fn import_otp(raw: &str) -> Result<Vec<OtpImportAccount>, OtpImportError> {
                         Url::parse("otpauth://totp/").map_err(|_| OtpImportError::Invalid)?;
                     setup.set_path(&entry.name);
                     setup.query_pairs_mut().extend_pairs([
-                        (
-                            "secret",
-                            data_encoding::BASE32_NOPAD.encode(&entry.secret).as_str(),
-                        ),
+                        ("secret", data_encoding::BASE32_NOPAD.encode(&entry.secret).as_str()),
                         ("issuer", entry.issuer.as_str()),
                         ("algorithm", algorithm),
                         ("digits", digits),

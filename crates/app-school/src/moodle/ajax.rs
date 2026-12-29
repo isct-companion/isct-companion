@@ -191,7 +191,10 @@ fn view_path(module: &str) -> String {
 
 /// One activity page, as the former reader did: same-origin pages of the
 /// six kinds only, a direct redirect to a file is the file, and a page that
-/// is not this activity is ignored. A failed request fails the key.
+/// is not this activity is ignored. Transient HTTP errors (408, 429, 5xx
+/// other than 500) and failed requests fail the key; 500 and other non-200
+/// answers (such as 403/404) are skipped so one broken or hidden activity
+/// does not fail the course.
 async fn read_page(
     attempt: &Attempt,
     shares: &Mutex<usize>,
@@ -206,14 +209,9 @@ async fn read_page(
     else {
         return Ok(detail);
     };
-    let response = MoodleClient::cookie_send(
-        attempt,
-        Method::GET,
-        target.clone(),
-        Body::None,
-        Limits::page,
-    )
-    .await?;
+    let response =
+        MoodleClient::cookie_send(attempt, Method::GET, target.clone(), Body::None, Limits::page)
+            .await?;
     if (300..400).contains(&response.status) {
         if let Some(location) = response.location() {
             if sign_in_redirect(&location, &target) {
@@ -229,6 +227,11 @@ async fn read_page(
         }
         return Ok(detail);
     }
+    if app_infra::http::host_failing(response.status) && response.status != 500 {
+        return Err(MoodleError::Net(NetError::Http(response.status)));
+    }
+    // 500 means this activity page crashed; failing the key would stall the
+    // course while course/view.php already catches a site outage.
     if response.status != 200
         || !response
             .content_type()
@@ -374,10 +377,7 @@ pub(super) async fn read_assign(
         })
         .collect();
     if work.len() > MAX_STATES {
-        return Err(KeyError::new(
-            "mod/view.php",
-            MoodleError::Malformed("assignment limit"),
-        ));
+        return Err(KeyError::new("mod/view.php", MoodleError::Malformed("assignment limit")));
     }
     let rows: Vec<Result<Option<Value>, KeyError>> = stream::iter(work)
         .map(move |(cmid, module)| async move {

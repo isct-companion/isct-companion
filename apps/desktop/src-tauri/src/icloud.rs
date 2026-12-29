@@ -75,18 +75,13 @@ fn account_request() -> oneshot::Receiver<Result<(), DocumentError>> {
         } else {
             let (code, detail) = match status {
                 CKAccountStatus::NoAccount => (ErrorCode::IcloudSignedOut, "no iCloud account"),
-                CKAccountStatus::Restricted => (
-                    ErrorCode::IcloudRestricted,
-                    "the iCloud account is restricted",
-                ),
-                CKAccountStatus::TemporarilyUnavailable => (
-                    ErrorCode::Unavailable,
-                    "the iCloud account is temporarily unavailable",
-                ),
-                _ => (
-                    ErrorCode::Unavailable,
-                    "the iCloud account status is undetermined",
-                ),
+                CKAccountStatus::Restricted => {
+                    (ErrorCode::IcloudRestricted, "the iCloud account is restricted")
+                }
+                CKAccountStatus::TemporarilyUnavailable => {
+                    (ErrorCode::Unavailable, "the iCloud account is temporarily unavailable")
+                }
+                _ => (ErrorCode::Unavailable, "the iCloud account status is undetermined"),
             };
             Err(DocumentError::failed(code, detail))
         };

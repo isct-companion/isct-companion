@@ -189,9 +189,7 @@ pub fn read(gz: &[u8]) -> Result<Export, InvalidMap> {
         .read_to_end(&mut json)
         .map_err(|error| InvalidMap(format!("not gzip: {error}")))?;
     if json.len() > MAX_JSON_BYTES {
-        return Err(InvalidMap(
-            "the unpacked file exceeds the size limit".into(),
-        ));
+        return Err(InvalidMap("the unpacked file exceeds the size limit".into()));
     }
     serde_json::from_slice(&json).map_err(|error| InvalidMap(error.to_string()))
 }

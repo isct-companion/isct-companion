@@ -51,11 +51,7 @@ impl OneEuro {
     const BETA: f64 = 0.02;
     const D_CUTOFF: f64 = 1.;
     fn new() -> Self {
-        Self {
-            x: None,
-            dx: [0.; 8],
-            t: 0.,
-        }
+        Self { x: None, dx: [0.; 8], t: 0. }
     }
     fn alpha(cutoff: f64, dt: f64) -> f64 {
         let tau = 1. / (2. * std::f64::consts::PI * cutoff);
@@ -222,10 +218,7 @@ impl Tracker {
     pub(crate) fn step(&mut self, planes: &Planes, t: f64) -> TrackStep {
         let size = (planes.luma.width(), planes.luma.height());
         if size != self.size {
-            *self = Self {
-                size,
-                ..Self::default()
-            };
+            *self = Self { size, ..Self::default() };
         }
         self.context.advance(&planes.luma, LEVELS);
         let tracked = if self.has_previous {

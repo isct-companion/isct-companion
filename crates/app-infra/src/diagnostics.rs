@@ -88,10 +88,8 @@ impl Buffer {
     /// Plain text a person can attach to a bug report; continuation lines of
     /// multi-line messages are indented so each entry stays distinguishable.
     fn export(&self, about: &str, exported_at: &str) -> String {
-        let mut text = format!(
-            "{about}\nExported {exported_at} · {} entries\n\n",
-            self.entries.len()
-        );
+        let mut text =
+            format!("{about}\nExported {exported_at} · {} entries\n\n", self.entries.len());
         for entry in &self.entries {
             text.push_str(&format!(
                 "{} {} [{}] {}\n",
@@ -180,11 +178,7 @@ impl log::Log for AppLogger {
     }
     fn log(&self, record: &log::Record<'_>) {
         if self.enabled(record.metadata()) {
-            write(
-                record.level().as_str(),
-                record.target(),
-                &record.args().to_string(),
-            );
+            write(record.level().as_str(), record.target(), &record.args().to_string());
         }
     }
     fn flush(&self) {}

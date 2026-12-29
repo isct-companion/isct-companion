@@ -123,10 +123,8 @@ pub(crate) fn run_install(resources: &Path) -> Result<Install, String> {
         .encode_wide()
         .chain([0])
         .collect();
-    let parameters = HSTRING::from(format!(
-        "install --server {}",
-        app_core::campus_vpn::CAMPUS_APM_HOST
-    ));
+    let parameters =
+        HSTRING::from(format!("install --server {}", app_core::campus_vpn::CAMPUS_APM_HOST));
     let mut info = SHELLEXECUTEINFOW {
         cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32,
         fMask: SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC,
@@ -140,9 +138,7 @@ pub(crate) fn run_install(resources: &Path) -> Result<Install, String> {
         if error.code() == ERROR_CANCELLED.to_hresult() {
             return Ok(Install::Declined);
         }
-        return Err(format!(
-            "the campus VPN helper could not be installed: {error}"
-        ));
+        return Err(format!("the campus VPN helper could not be installed: {error}"));
     }
     let process = info.hProcess;
     if process.is_invalid() {

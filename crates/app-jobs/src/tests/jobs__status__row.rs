@@ -4,15 +4,12 @@ use super::super::{
 };
 use super::*;
 use crate::school::inputs::Inputs;
-use app_rules::freshness::{reference::Subscription, Dataset, Key, KeyState, Outcome};
+use crate::support::{now, stored};
+use app_rules::freshness::{reference::Subscription, Dataset, Key};
 use app_school::session::auth::SchoolAuthProfile;
 use app_school::session::{SchoolSessionState, SignInPresentation};
 use chrono::Duration;
 use std::collections::{HashMap, HashSet};
-
-fn now() -> DateTime<Utc> {
-    "2026-10-20T03:00:00Z".parse().unwrap()
-}
 
 fn timeout() -> SyncFailure {
     SyncFailure {
@@ -81,16 +78,12 @@ fn every_row_of_the_table_wins_over_the_rows_below_it() {
             DataState::NeedsYear,
             DataState::Resetting,
             DataState::Checking,
-            DataState::Maintenance {
-                note: Some("Until 18:00".into())
-            },
+            DataState::Maintenance { note: Some("Until 18:00".into()) },
             DataState::NotConnected,
             DataState::NeedsYou,
             DataState::Offline,
             DataState::Failed { failure: timeout() },
-            DataState::Waiting {
-                held: Held::Cellular
-            },
+            DataState::Waiting { held: Held::Cellular },
             DataState::Current,
             DataState::NeverChecked,
         ]
@@ -112,40 +105,28 @@ fn every_row_of_the_table_wins_over_the_rows_below_it() {
 fn the_other_ways_into_a_row() {
     let state = |facts: StatusFacts<'_>| decide(&facts).state;
     let checked = Some(now());
-    // The planner's own reasons count like the shell facts.
-    assert_eq!(
-        state(StatusFacts {
-            held: Some(&Held::Resetting),
-            ..StatusFacts::default()
-        }),
-        DataState::Resetting
-    );
-    assert_eq!(
-        state(StatusFacts {
-            held: Some(&Held::Account {
-                profile: SchoolAuthProfile::Science,
-                wait: AccountWait::Person,
+    let person = Held::Account {
+        profile: SchoolAuthProfile::Science,
+        wait: AccountWait::Person,
+    };
+    // A maintenance notice still counts when its text is empty.
+    for (held, session, maintenance, expected) in [
+        (Some(&Held::Resetting), None, None, DataState::Resetting),
+        (Some(&person), Some(SchoolSessionState::Normal), None, DataState::NeedsYou),
+        (None, Some(SchoolSessionState::NeedsWeb), None, DataState::NeedsYou),
+        (None, None, Some(""), DataState::Maintenance { note: None }),
+    ] {
+        assert_eq!(
+            state(StatusFacts {
+                held,
+                session,
+                maintenance,
+                ..Default::default()
             }),
-            session: Some(SchoolSessionState::Normal),
-            ..StatusFacts::default()
-        }),
-        DataState::NeedsYou
-    );
-    assert_eq!(
-        state(StatusFacts {
-            session: Some(SchoolSessionState::NeedsWeb),
-            ..StatusFacts::default()
-        }),
-        DataState::NeedsYou
-    );
-    // A notice without text is still maintenance.
-    assert_eq!(
-        state(StatusFacts {
-            maintenance: Some(""),
-            ..StatusFacts::default()
-        }),
-        DataState::Maintenance { note: None }
-    );
+            expected,
+            "{held:?} {session:?} {maintenance:?}"
+        );
+    }
     // Each wait the planner reports, a checked row and a never-read one alike.
     let paused_after_sign_in = Held::Account {
         profile: SchoolAuthProfile::TokyoTech,
@@ -176,21 +157,20 @@ fn the_other_ways_into_a_row() {
     // Cellular allowed: the planner holds nothing, the read's record decides.
     // A key waiting only for another key's data says nothing either.
     for held in [None, Some(&Held::Prerequisite)] {
-        assert_eq!(
-            state(StatusFacts {
-                held,
-                checked_at: checked,
-                ..StatusFacts::default()
-            }),
-            DataState::Current
-        );
-        assert_eq!(
-            state(StatusFacts {
-                held,
-                ..StatusFacts::default()
-            }),
-            DataState::NeverChecked
-        );
+        for (checked_at, expected) in [
+            (checked, DataState::Current),
+            (None, DataState::NeverChecked),
+        ] {
+            assert_eq!(
+                state(StatusFacts {
+                    held,
+                    checked_at,
+                    ..Default::default()
+                }),
+                expected,
+                "{held:?} {checked_at:?}"
+            );
+        }
     }
     // Signed in, with sessions that settle by themselves.
     for session in [
@@ -209,32 +189,6 @@ fn the_other_ways_into_a_row() {
     }
 }
 
-fn stored(
-    dataset: Dataset,
-    name: &str,
-    fetched: Option<DateTime<Utc>>,
-    changed: Option<DateTime<Utc>>,
-    retry_at: Option<DateTime<Utc>>,
-) -> (Key, KeyState) {
-    (
-        Key::new(dataset, name),
-        KeyState {
-            dataset: dataset.name().into(),
-            key: name.into(),
-            fetched_at: fetched,
-            validator: None,
-            outcome: fetched.map(|_| Outcome::Complete),
-            message: None,
-            failures: u32::from(retry_at.is_some()),
-            next_eligible: retry_at,
-            last_error: retry_at.map(|_| app_rules::freshness::failure::ReadFailure::Timeout),
-            last_used: None,
-            changed_at: changed,
-            due_marks: Vec::new(),
-        },
-    )
-}
-
 /// The snapshot gives each official dataset its own row from its own key,
 /// and each source one row from its keys and account.
 #[test]
@@ -242,20 +196,10 @@ fn the_snapshot_decides_each_dataset_and_source() {
     let checked = now() - Duration::hours(1);
     let changed = now() - Duration::days(9);
     let retry_at = now() + Duration::minutes(10);
-    let subscription = |kind, year, enabled| Subscription {
-        kind,
-        year,
-        enabled,
-    };
+    let subscription = |kind, year, enabled| Subscription { kind, year, enabled };
     let inputs = Inputs {
         states: [
-            stored(
-                Dataset::Reference,
-                "calendar/2026",
-                Some(checked),
-                Some(changed),
-                None,
-            ),
+            stored(Dataset::Reference, "calendar/2026", Some(checked), Some(changed), None),
             // Another year's file is not this year's row.
             stored(Dataset::Reference, "exams/2025", Some(checked), None, None),
             stored(
@@ -332,10 +276,7 @@ fn the_snapshot_decides_each_dataset_and_source() {
         ]
     );
     let calendar = &snapshot.references[0].status;
-    assert_eq!(
-        (calendar.checked_at, calendar.changed_at),
-        (Some(checked), Some(changed))
-    );
+    assert_eq!((calendar.checked_at, calendar.changed_at), (Some(checked), Some(changed)));
     // A failed row still shows when it last succeeded.
     assert_eq!(snapshot.references[2].status.checked_at, Some(changed));
     // A never-read file being read has no check time yet.
@@ -353,9 +294,7 @@ fn the_snapshot_decides_each_dataset_and_source() {
     assert_eq!(source("references").checked_at, Some(checked));
     assert_eq!(
         source("kyomu").state,
-        DataState::Maintenance {
-            note: Some("Until 18:00".into())
-        }
+        DataState::Maintenance { note: Some("Until 18:00".into()) }
     );
     assert_eq!(source("kyomu").checked_at, Some(checked));
     assert_eq!(source("lms").state, DataState::NotConnected);

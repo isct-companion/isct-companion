@@ -39,7 +39,7 @@ with `// @vitest-environment jsdom`; everything else runs in plain node.
 | LMS reading workspace, viewers, notes                            | `e2e/lms-workspace`                                |
 | Settings pages                                                   | `e2e/settings`                                     |
 | Today, lectures, grades, syllabus details                        | `e2e/today-and-lectures`                           |
-| Scheduled tasks and their run records                            | `e2e/scheduler`                                    |
+| The weekly event editor                                          | `e2e/weekly-events`                                |
 | The real syllabus site's current markup                          | `live/school-site`                                 |
 
 Add a file only when a whole new area appears. Adding a test to an existing
@@ -100,11 +100,11 @@ import {
   todayAgendaFor,
   repositoryRoot,
   readRepoFile,
-} from "@tests/harness";
+} from '@tests/harness'
 ```
 
 Import production code through the `@app` alias (`@app/lib/model`,
-`@app/platform/desktop-bridge`) so the suite's location stays independent of the
+`@app/api/desktop-bridge`) so the suite's location stays independent of the
 module's.
 
 ### `installFakeCore(options)`

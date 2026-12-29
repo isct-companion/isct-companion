@@ -183,16 +183,10 @@ impl RoomTable {
             .map(|room| room.code.as_deref().is_some_and(|code| coded[code] > 1))
             .collect();
         let lists = document.lists.into_iter().map(|list| {
-            (
-                list.alias,
-                Meaning::List(list.rooms.iter().map(|id| rooms[id]).collect()),
-            )
+            (list.alias, Meaning::List(list.rooms.iter().map(|id| rooms[id]).collect()))
         });
         let meanings = aliases(document.rooms.iter().map(|r| &r.aliases), Meaning::Room)
-            .chain(aliases(
-                document.buildings.iter().map(|b| &b.aliases),
-                Meaning::Building,
-            ))
+            .chain(aliases(document.buildings.iter().map(|b| &b.aliases), Meaning::Building))
             .chain(lists)
             .chain(
                 document

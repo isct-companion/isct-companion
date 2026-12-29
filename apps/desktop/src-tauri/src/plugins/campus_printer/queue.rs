@@ -288,9 +288,7 @@ try {{
             .collect::<Vec<_>>(),
     );
     let file = HSTRING::from(shell.as_os_str());
-    let parameters = HSTRING::from(format!(
-        "-NoProfile -NonInteractive -EncodedCommand {encoded}"
-    ));
+    let parameters = HSTRING::from(format!("-NoProfile -NonInteractive -EncodedCommand {encoded}"));
     let mut info = SHELLEXECUTEINFOW {
         cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32,
         fMask: SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC,

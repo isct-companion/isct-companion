@@ -367,11 +367,7 @@ fn matrix(login: ElementRef<'_>, base: &str) -> Option<MatrixChallenge> {
                 .copied(),
         };
         let (column, row) = cell?;
-        cells.push(MatrixCell {
-            name: name.clone(),
-            row,
-            column,
-        });
+        cells.push(MatrixCell { name: name.clone(), row, column });
     }
     Some(MatrixChallenge {
         form: form_at(login, base),
@@ -391,10 +387,7 @@ fn coordinates(text: &str) -> Vec<(usize, usize)> {
         .filter_map(|capture| {
             let column = capture.get(1)?.as_str().to_ascii_uppercase();
             let row = capture.get(2)?.as_str().parse::<usize>().ok()?;
-            Some((
-                usize::from(column.as_bytes().first()? - b'A'),
-                row.checked_sub(1)?,
-            ))
+            Some((usize::from(column.as_bytes().first()? - b'A'), row.checked_sub(1)?))
         })
         .collect()
 }

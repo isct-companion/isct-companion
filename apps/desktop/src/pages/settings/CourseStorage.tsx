@@ -1,59 +1,67 @@
-import { errorText } from "../../lib/error-text";
-import { useEffect, useState } from "react";
-import { t } from "../../i18n";
-import { UiButton } from "../../components/ui";
-import {
-  chooseStorage,
-  storageInfo,
-  type StorageInfo,
-} from "../../platform/course-storage";
+import { useMutation, useQuery } from '@tanstack/react-query'
+import { Button, Group, Text } from '@mantine/core'
+import { chooseStorage, storageInfo } from '@app/api/course-storage'
+import { deviceClient } from '@app/api/device-client'
+import { t } from '@app/i18n'
+import { errorText } from '@app/lib/error-text'
+import { Row } from './parts'
+
+const STORAGE = ['courseStorage']
+
 export function CourseStorage() {
-  const [info, setInfo] = useState<StorageInfo>();
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  useEffect(() => {
-    void storageInfo()
-      .then(setInfo)
-      .catch((e) => setError(errorText(e)));
-  }, []);
-  const choose = async (reset: boolean) => {
-    setBusy(true);
-    setError("");
-    try {
-      setInfo(await chooseStorage(reset));
-      dispatchEvent(new Event("course-storage-changed"));
-    } catch (error) {
-      setError(errorText(error));
-    } finally {
-      setBusy(false);
-    }
-  };
+  const { data: info, error: readError } = useQuery(
+    { queryKey: STORAGE, queryFn: storageInfo, staleTime: 0 },
+    deviceClient
+  )
+  const {
+    mutate: choose,
+    isPending: busy,
+    error: chooseError,
+  } = useMutation(
+    {
+      mutationFn: (reset: boolean) => chooseStorage(reset),
+      onSuccess: (next) => {
+        deviceClient.setQueryData(STORAGE, next)
+        dispatchEvent(new Event('course-storage-changed'))
+      },
+    },
+    deviceClient
+  )
+  const error = chooseError ?? readError
+
   return (
-    <div className="courseStorageSettings" data-setting="folder">
-      <b>{t("settings.courseStorage.courseFolder")}</b>
-      <p>{info?.root && info.root}</p>
-      <small>{t("settings.courseStorage.changingItOnlyAffectsNew")}</small>
-      <div className="actions">
+    <Row
+      id="folder"
+      group
+      title="settings.courseStorage.courseFolder"
+      hint={
+        <>
+          {info?.root && (
+            <Text inherit c="ink">
+              {info.root}
+            </Text>
+          )}
+          {t('settings.courseStorage.changingItOnlyAffectsNew')}
+          {error && (
+            <Text inherit c="danger" role="alert">
+              {errorText(error)}
+            </Text>
+          )}
+        </>
+      }
+    >
+      <Group gap="space4" justify="flex-end">
         {info?.canChoose && (
-          <UiButton
-            className="button small"
-            disabled={busy}
-            onClick={() => void choose(false)}
-          >
-            {t("settings.courseStorage.chooseFolder")}
-          </UiButton>
+          <Button variant="light" disabled={busy} onClick={() => choose(false)}>
+            {t('settings.courseStorage.chooseFolder')}
+          </Button>
         )}
         {info?.custom && (
-          <UiButton
-            className="textButton"
-            disabled={busy}
-            onClick={() => void choose(true)}
-          >
-            {t("settings.courseStorage.useDocuments")}
-          </UiButton>
+          <Button variant="subtle" disabled={busy} onClick={() => choose(true)}>
+            {t('settings.courseStorage.useDocuments')}
+          </Button>
         )}
-      </div>
-      {error && <p role="alert">{error}</p>}
-    </div>
-  );
+      </Group>
+    </Row>
+  )
 }

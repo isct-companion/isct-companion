@@ -95,10 +95,7 @@ struct Synthetic {
 
 impl Synthetic {
     fn new(base: u64) -> Self {
-        Self {
-            next: base,
-            ids: HashMap::new(),
-        }
+        Self { next: base, ids: HashMap::new() }
     }
 
     fn of(&mut self, real: u64) -> u64 {
@@ -364,11 +361,7 @@ async fn write_surface_survey() {
     // Every assignment's settings and submission status; `inScope` marks
     // the surveyed terms.
     let assignments = transport
-        .call_bulk(
-            &attempt,
-            MoodleFunction::AssignGetAssignments,
-            &json!({"courseids": all_ids}),
-        )
+        .call_bulk(&attempt, MoodleFunction::AssignGetAssignments, &json!({"courseids": all_ids}))
         .await
         .unwrap();
     let mut assign_ids = Synthetic::new(2000);
@@ -448,13 +441,7 @@ async fn write_surface_survey() {
     let mut quiz_ids = Synthetic::new(4000);
     let quiz_work: Vec<(u64, u64, Value)> = list(&quizzes, "quizzes")
         .iter()
-        .map(|quiz| {
-            (
-                int(quiz, "course") as u64,
-                int(quiz, "id") as u64,
-                quiz_config(quiz, now),
-            )
-        })
+        .map(|quiz| (int(quiz, "course") as u64, int(quiz, "id") as u64, quiz_config(quiz, now)))
         .collect();
     let quiz_states: HashMap<u64, Value> = stream::iter(
         quiz_work
@@ -555,9 +542,7 @@ async fn write_surface_survey() {
 
 #[cfg(moodle_envelope_captures)]
 fn envelope_capture(name: &str) -> &'static str {
-    let path = std::path::Path::new(env!("MOODLE_ENVELOPE_CAPTURES")).join(name);
-    let body = std::fs::read_to_string(&path)
-        .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+    let body = crate::support::text(env!("MOODLE_ENVELOPE_CAPTURES"), name);
     // `OneAnswer` serves a body that lives as long as the test.
     Box::leak(body.into_boxed_str())
 }
@@ -574,11 +559,7 @@ async fn captured_maintenance_html_on_the_ajax_and_rest_paths_pauses_the_host() 
     let answering = |status, content_type, body| {
         let auth = Arc::new(SchoolAuthService::new(NoVault));
         let sessions = SchoolSessions::with_transport(
-            Arc::new(crate::session::one_answer::OneAnswer {
-                status,
-                content_type,
-                body,
-            }),
+            Arc::new(crate::session::one_answer::OneAnswer { status, content_type, body }),
             auth.clone(),
         );
         sessions.assume_configured(Science);
@@ -632,23 +613,14 @@ async fn captured_maintenance_html_on_the_ajax_and_rest_paths_pauses_the_host() 
         assert!(notice(&sessions).is_some());
     }
 
-    let (sessions, attempt, _) = answering(
-        200,
-        "text/html; charset=utf-8",
-        envelope_capture("login-page.html"),
-    );
+    let (sessions, attempt, _) =
+        answering(200, "text/html; charset=utf-8", envelope_capture("login-page.html"));
     let answer = cookie().call(&attempt, ajax, &args).await;
-    assert!(
-        matches!(answer, Err(MoodleError::SignInRequired)),
-        "{answer:?}"
-    );
+    assert!(matches!(answer, Err(MoodleError::SignInRequired)), "{answer:?}");
     assert_eq!(notice(&sessions), None);
 
-    let (sessions, attempt, client) = answering(
-        200,
-        "application/json",
-        envelope_capture("rest-invalidtoken.json"),
-    );
+    let (sessions, attempt, client) =
+        answering(200, "application/json", envelope_capture("rest-invalidtoken.json"));
     let answer = TokenTransport::new(client)
         .post(&attempt, &token, rest, &json!({}), Limits::page)
         .await;

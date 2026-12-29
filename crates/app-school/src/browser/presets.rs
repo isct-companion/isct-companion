@@ -29,11 +29,7 @@ const PAGES: [(&str, Option<&str>, SchoolSite); 6] = [
     (TSUBAME_HOST, None, SchoolSite::Tsubame),
     ("isct.ex-tic.com", None, SchoolSite::SciencePortal),
     ("syllabus.s.isct.ac.jp", None, SchoolSite::Syllabus),
-    (
-        GETACCESS_HOST,
-        Some(GETACCESS_RESOURCE_LIST),
-        SchoolSite::TokyoPortal,
-    ),
+    (GETACCESS_HOST, Some(GETACCESS_RESOURCE_LIST), SchoolSite::TokyoPortal),
 ];
 
 /// The site whose look the page at `url` takes: only the pages it was
@@ -85,10 +81,7 @@ fn look(site: SchoolSite, own: &SchoolPageCustomization) -> Option<Look> {
     let preset = of_site(site)?;
     let or = |own: &str, preset: &str| if own.is_empty() { preset } else { own }.to_owned();
     // One scope, so a site's script can use the shared helpers.
-    let script = format!(
-        "(()=>{{{CONTROLS_JS}\n{}\n}})()",
-        or(&own.javascript, preset.js)
-    );
+    let script = format!("(()=>{{{CONTROLS_JS}\n{}\n}})()", or(&own.javascript, preset.js));
     Some(Look {
         // The marker the CSS scopes its rules with (`[data-isct-site="kyomu"]`).
         site: json(&site).trim_matches('"').to_owned(),

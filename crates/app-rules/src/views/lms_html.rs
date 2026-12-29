@@ -247,11 +247,9 @@ pub(crate) fn mark_schedule(html: &str, current: Option<u32>) -> String {
 fn schedule_tables(page: &Html) -> Vec<Vec<(ElementRef<'_>, Option<u32>)>> {
     static NUMBER: LazyLock<Result<Regex, regex::Error>> =
         LazyLock::new(|| Regex::new(r"^(?:第\s*)?(\d{1,2})\s*(?:回目?|$)"));
-    let (Ok(number), Ok(tables), Ok(row_selector)) = (
-        NUMBER.as_ref(),
-        Selector::parse("table"),
-        Selector::parse("tr"),
-    ) else {
+    let (Ok(number), Ok(tables), Ok(row_selector)) =
+        (NUMBER.as_ref(), Selector::parse("table"), Selector::parse("tr"))
+    else {
         return Vec::new();
     };
     let row_number = |row: &ElementRef| {
@@ -346,11 +344,8 @@ pub(crate) fn schedule_dates(html: &str) -> Vec<(u32, u32, u32)> {
     dates
 }
 
-/// A folded lesson's one-line summary: the first line of the section text,
-/// without a short leading label such as "授業計画：" or "Course schedule:".
-pub(crate) fn lesson_summary(html: &str) -> String {
-    static LABEL: LazyLock<Result<Regex, regex::Error>> =
-        LazyLock::new(|| Regex::new(r"^[^：:]{1,16}[：:]\s*"));
+/// The lines of text a section shows, blank ones left out.
+fn text_lines(page: &Html) -> Vec<String> {
     const BLOCKS: [&str; 11] = [
         "p", "div", "li", "tr", "h1", "h2", "h3", "h4", "h5", "h6", "br",
     ];
@@ -373,14 +368,40 @@ pub(crate) fn lesson_summary(html: &str) -> String {
             }
         }
     }
-    let page = Html::parse_fragment(head(html, 20_000));
     let mut text = String::new();
     lines(*page.root_element(), &mut text);
-    let line = text
-        .split('\n')
+    text.split('\n')
         .map(|line| line.split_whitespace().collect::<Vec<_>>().join(" "))
-        .find(|line| !line.is_empty())
-        .unwrap_or_default();
+        .filter(|line| !line.is_empty())
+        .collect()
+}
+
+/// Whether a section's text is a template nobody filled in: every line is a
+/// dash or a short label with at most a dash after it ("授業計画：-"), and it
+/// holds no picture or other media.
+pub(crate) fn unfilled_template(html: &str) -> bool {
+    static BLANK: LazyLock<Result<Regex, regex::Error>> =
+        LazyLock::new(|| Regex::new(r"^(?:[^：:]{1,16}[：:]\s*)?[-‐–—―－]*$"));
+    const MEDIA: [&str; 7] = ["img", "video", "audio", "iframe", "object", "embed", "svg"];
+    let page = Html::parse_fragment(html);
+    let media = page.root_element().descendants().any(|node| {
+        node.value()
+            .as_element()
+            .is_some_and(|element| MEDIA.contains(&element.name()))
+    });
+    !media
+        && BLANK
+            .as_ref()
+            .is_ok_and(|blank| text_lines(&page).iter().all(|line| blank.is_match(line)))
+}
+
+/// A folded lesson's one-line summary: the first line of the section text,
+/// without a short leading label such as "授業計画：" or "Course schedule:".
+pub(crate) fn lesson_summary(html: &str) -> String {
+    static LABEL: LazyLock<Result<Regex, regex::Error>> =
+        LazyLock::new(|| Regex::new(r"^[^：:]{1,16}[：:]\s*"));
+    let page = Html::parse_fragment(head(html, 20_000));
+    let line = text_lines(&page).into_iter().next().unwrap_or_default();
     match LABEL.as_ref() {
         Ok(label) => label.replace(&line, "").into_owned(),
         Err(_) => line,
@@ -440,9 +461,7 @@ pub(crate) fn pictures_only(html: &str) -> bool {
 /// table follows it.
 pub fn lms_blocks(html: &str) -> Vec<LmsBlock> {
     if !html.contains("<img") {
-        return vec![LmsBlock::Text {
-            html: html.to_owned(),
-        }];
+        return vec![LmsBlock::Text { html: html.to_owned() }];
     }
     let mut cut = Cut::default();
     for child in Html::parse_fragment(html).root_element().children() {

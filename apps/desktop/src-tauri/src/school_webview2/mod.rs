@@ -582,10 +582,7 @@ impl Ctx {
                 self.id,
                 url,
                 failure(status, crate::system_events::online()),
-                format!(
-                    "The page could not be loaded (WebView2 status {}).",
-                    status.0
-                ),
+                format!("The page could not be loaded (WebView2 status {}).", status.0),
             );
         }
         self.report_history();
@@ -726,11 +723,7 @@ fn new_window(
         NewWindowDecision::Popup(id) => {
             let deferral = unsafe { args.GetDeferral() }?;
             unsafe { args.SetHandled(true) }?;
-            log::info!(
-                "[school-web] popup opening site={:?} host={}",
-                id.site,
-                host_of(&url)
-            );
+            log::info!("[school-web] popup opening site={:?} host={}", id.site, host_of(&url));
             let key = keep(Pending::NewWindow {
                 args,
                 deferral,
@@ -782,23 +775,18 @@ fn popup_webview(opener: &Ctx, id: BrowserId) -> Result<NativeWebview, String> {
     let label = format!("{}-popup-{}", id.site.webview_label(), id.generation);
     let blank = Url::parse("about:blank").map_err(|e| e.to_string())?;
     let native = opener.host.native();
-    let builder = school_profile(
-        &app,
-        WebviewBuilder::new(&label, WebviewUrl::External(blank)),
-        None,
-    )?
-    // The opener's environment and profile: one cookie store, and
-    // WebView2 loads the request it already started into this webview.
-    .with_environment(opener.environment.clone())
-    .on_download(move |_, event| crate::school_browser_native::download(&native, id, event));
+    let builder =
+        school_profile(&app, WebviewBuilder::new(&label, WebviewUrl::External(blank)), None)?
+            // The opener's environment and profile: one cookie store, and
+            // WebView2 loads the request it already started into this webview.
+            .with_environment(opener.environment.clone())
+            .on_download(move |_, event| {
+                crate::school_browser_native::download(&native, id, event)
+            });
     let builder = decided_by_host(builder, &label);
     // Out of sight until `arrange_popups` places it over its view.
-    main.add_child(
-        builder,
-        tauri::PhysicalPosition::new(0, 0),
-        tauri::PhysicalSize::new(1, 1),
-    )
-    .map_err(|error| error.to_string())
+    main.add_child(builder, tauri::PhysicalPosition::new(0, 0), tauri::PhysicalSize::new(1, 1))
+        .map_err(|error| error.to_string())
 }
 
 /// Runs inside `Webview::with_webview`, which on the main thread holds the
@@ -812,26 +800,14 @@ fn finish_popup(key: u64, platform: &PlatformWebview, webview: NativeWebview) {
             let _ = webview.close();
         });
     };
-    let Some(Pending::NewWindow {
-        args,
-        deferral,
-        opener,
-        id,
-    }) = take(key)
-    else {
+    let Some(Pending::NewWindow { args, deferral, opener, id }) = take(key) else {
         return close(webview);
     };
     let Some(opener) = opener.upgrade() else {
         close(webview);
         return complete_popup(&args, &deferral, None);
     };
-    let ctx = match attach(
-        platform,
-        webview.clone(),
-        id,
-        opener.host.clone(),
-        Role::Popup,
-    ) {
+    let ctx = match attach(platform, webview.clone(), id, opener.host.clone(), Role::Popup) {
         Ok(ctx) => ctx,
         Err(error) => {
             log::error!("[school-web] popup host unavailable: {}", error.message());
@@ -878,13 +854,7 @@ fn complete_popup(
 
 fn fail_popup(key: u64, error: &str) {
     log::error!("[school-web] popup could not be created: {error}");
-    if let Some(Pending::NewWindow {
-        args,
-        deferral,
-        opener,
-        id,
-    }) = take(key)
-    {
+    if let Some(Pending::NewWindow { args, deferral, opener, id }) = take(key) {
         complete_popup(&args, &deferral, None);
         if let Some(opener) = opener.upgrade() {
             opener.host.popup_closed(id);
@@ -908,10 +878,7 @@ pub(crate) fn arrange_popups(placement: Placement) {
             ctx.webview.hide().map_err(|e| e.to_string())
         };
         if let Err(error) = placed {
-            log::warn!(
-                "[school-web] popup not placed site={:?}: {error}",
-                ctx.id.site
-            );
+            log::warn!("[school-web] popup not placed site={:?}: {error}", ctx.id.site);
         }
     }
     if let (true, Some(front)) = (placement.focus, front) {

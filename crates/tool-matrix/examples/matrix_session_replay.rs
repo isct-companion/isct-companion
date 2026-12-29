@@ -279,10 +279,7 @@ mod replay {
             "clock": "event replay on the recording's timeline: Core MatrixCameraDriver (submit/reserve/apply) with measured host stage costs; latest-frame slot; fresh session per window",
             "windows": windows,
         });
-        std::fs::write(
-            out.join("windows.json"),
-            serde_json::to_vec_pretty(&report)?,
-        )?;
+        std::fs::write(out.join("windows.json"), serde_json::to_vec_pretty(&report)?)?;
         Ok(())
     }
 }

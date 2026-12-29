@@ -1,0 +1,21 @@
+/* A web page keeps its address in view, as a browser's address bar. */
+.lmsWebAddress {
+  display: flex;
+  flex: 1 1 160px;
+  align-items: baseline;
+  min-width: 0;
+  padding: var(--space-2) var(--space-5);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  overflow: hidden;
+  white-space: nowrap;
+  font-size: calc(var(--type-note-size) * var(--text));
+  > small {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: var(--muted);
+    font-size: inherit;
+  }
+}

@@ -1,217 +1,193 @@
-import { errorText } from "../../lib/error-text";
-import { MultiSelect } from "../../components/ui";
-import { t } from "../../i18n";
-import type { Workspace } from "../../lib/model";
-import { desktopBridge } from "../../platform/native";
-import { resolveCapabilities } from "../../platform/capabilities";
-import type { ShellRecords } from "../../platform/records";
-import { UiButton, UiSelect } from "../../components/ui";
-import {
-  Row,
-  SettingsGroup,
-  SettingsHeader,
-  Status,
-  Toggle,
-} from "../../components/forms";
+import type { ReactNode } from 'react'
+import { Button, MultiSelect, Select, Switch } from '@mantine/core'
+import { desktopBridge } from '@app/api/desktop-bridge'
+import { Notice } from '@app/components/ui'
+import { t, type MessageKey } from '@app/i18n'
+import { attempt, notify } from '@app/stores/notifications'
+import { useEditSettings, useSettings, type Settings } from '@app/stores/settings'
+import { useSharedRecords } from '@app/stores/shared-records'
+import { Row, SettingsGroup, SettingsHeader } from './parts'
+import { useSettingsPage } from './settings-page'
+import styles from './settings.module.scss'
 
-export function NotificationSettings({
-  data,
-  update,
-  caps,
-  notify,
-}: {
-  data: ShellRecords;
-  update: (f: (d: Workspace) => Workspace) => void;
-  caps: ReturnType<typeof resolveCapabilities>;
-  notify: (message: string) => void;
-}) {
-  const settings = data.settings.notifications;
-  const leadOptions = data.reminderLeadOptions;
-  const assignmentLeads = leadOptions.assignments;
-  const leadLabel = (minutes: number) =>
-    minutes % 1440 === 0
-      ? minutes === 1440
-        ? t("settings.notification.oneDayBefore")
-        : t("settings.notification.daysBefore", { days: minutes / 1440 })
-      : minutes % 60 === 0
-        ? minutes === 60
-          ? t("settings.notification.oneHourBefore")
-          : t("settings.notification.hoursBefore", { hours: minutes / 60 })
-        : t("settings.notification.minutesBefore", { minutes });
-  const capability = caps["local-notifications"];
-  const allowed = settings.localPermission === "granted";
-  const canAsk = capability.support === "supported";
+const HOUR = 60
+const DAY = 24 * HOUR
+
+const minutesBefore = (minutes: number) =>
+  t('settings.notification.minutesBefore', { minutes })
+
+const leadLabel = (minutes: number) => {
+  if (minutes === DAY) return t('settings.notification.oneDayBefore')
+  if (minutes % DAY === 0)
+    return t('settings.notification.daysBefore', { days: minutes / DAY })
+  if (minutes === HOUR) return t('settings.notification.oneHourBefore')
+  if (minutes % HOUR === 0)
+    return t('settings.notification.hoursBefore', { hours: minutes / HOUR })
+  return minutesBefore(minutes)
+}
+
+const leadOptions = (minutes: number[], label = leadLabel) =>
+  minutes.map((value) => ({ value: String(value), label: label(value) }))
+
+export function NotificationSettings() {
+  const settings = useSettings().notifications
+  const { edit } = useEditSettings()
+  const { classes, exams, assignments } = useSharedRecords().reminderLeadOptions
+  const { support, reason } = useSettingsPage().caps['local-notifications']
+  const canAsk = support === 'supported'
+
+  const set = (change: Partial<Settings['notifications']>) =>
+    edit((draft) => void Object.assign(draft.notifications, change))
 
   // Asking again returns the system's real answer (and prompts only the first
   // time), so the stored permission follows System Settings.
-  const requestPermission = async (
-    body = t("settings.notification.notificationsAreOn"),
-    confirmDelivery = false,
-  ) => {
-    if (!desktopBridge || !canAsk) return notify(t(capability.reason));
-    try {
-      const permission = await desktopBridge.requestNotificationPermission();
-      update((draft) => {
-        draft.settings.notifications.localPermission = permission;
-        return draft;
-      });
-      if (permission === "granted") {
-        await desktopBridge.notify("IsctCompanion", body);
-        if (confirmDelivery)
-          notify(t("settings.notification.theSystemAcceptedTheTest"));
-      } else if (permission === "denied") {
-        await desktopBridge.openNotificationSettings();
-        notify(
-          t("settings.notification.allowIsctCompanionNotificationsInSystem"),
-        );
-      } else notify(t("settings.notification.notificationsAreOff"));
-    } catch (error) {
-      notify(errorText(error));
+  const notifyOnceAllowed = async (body: string) => {
+    const permission = await desktopBridge.requestNotificationPermission()
+    set({ localPermission: permission })
+    if (permission === 'granted') {
+      await desktopBridge.notify('IsctCompanion', body)
+      return true
     }
-  };
-
-  const set = (
-    fn: (notifications: Workspace["settings"]["notifications"]) => void,
-  ) =>
-    update((draft) => {
-      fn(draft.settings.notifications);
-      return draft;
-    });
+    if (permission === 'denied') {
+      await desktopBridge.openNotificationSettings()
+      notify.info(t('settings.notification.allowIsctCompanionNotificationsInSystem'))
+    } else notify.info(t('settings.notification.notificationsAreOff'))
+    return false
+  }
+  const allow = () =>
+    attempt(notifyOnceAllowed(t('settings.notification.notificationsAreOn')))
+  const sendTest = async () => {
+    try {
+      if (await notifyOnceAllowed(t('settings.notification.thisIsATestNotification')))
+        notify.info(t('settings.notification.theSystemAcceptedTheTest'))
+    } catch (error) {
+      notify.error(error)
+    }
+  }
+  const setAssignmentLeads = (values: string[]) => {
+    if (values.length >= assignments.minSelected)
+      set({ assignmentLeadMinutes: values.map(Number) })
+  }
 
   return (
     <>
       <SettingsHeader title="common.notifications" />
-      {!canAsk ? (
-        <Status id="permission" tone="warn">
-          {t(capability.reason)}
-        </Status>
-      ) : (
-        !allowed && (
-          <Status
-            id="permission"
-            tone={settings.localPermission === "denied" ? "error" : "warn"}
-            action={
-              <UiButton
-                className="button small primary"
-                onClick={() => void requestPermission()}
-              >
-                {t(
-                  settings.localPermission === "denied"
-                    ? "settings.notification.openNotificationSettings"
-                    : "settings.notification.allowNotifications",
-                )}
-              </UiButton>
-            }
-          >
-            {t(
-              settings.localPermission === "denied"
-                ? "settings.notification.notificationsAreBlockedInSystem"
-                : "settings.notification.notificationsAreOff",
-            )}
-          </Status>
-        )
+      {!canAsk && (
+        <Notice data-setting="permission" tone="warn" role="status" mb="space6">
+          {t(reason)}
+        </Notice>
+      )}
+      {canAsk && settings.localPermission !== 'granted' && (
+        <PermissionNotice denied={settings.localPermission === 'denied'} allow={allow} />
       )}
       <SettingsGroup>
         <Row id="classes" title="settings.notification.classReminders">
-          <Toggle
+          <Switch
             checked={settings.classes}
-            onChange={(value) => set((n) => (n.classes = value))}
+            onChange={(event) => set({ classes: event.currentTarget.checked })}
           />
         </Row>
         {settings.classes && (
-          <div
-            className="settingsSuboptions"
-            role="group"
-            aria-label={t("settings.notification.classReminders")}
-          >
+          <Suboptions of="settings.notification.classReminders">
             <Row id="class-lead" title="settings.main.remindMe">
-              <UiSelect
-                value={settings.classLeadMinutes}
-                onChange={(value) => {
-                  const minutes = Number(value);
-                  set((n) => (n.classLeadMinutes = minutes));
-                }}
-                data={leadOptions.classes.map((minutes) => ({
-                  value: String(minutes),
-                  label: t("settings.notification.minutesBefore", { minutes }),
-                }))}
+              <Select
+                value={String(settings.classLeadMinutes)}
+                onChange={(value) => set({ classLeadMinutes: Number(value) })}
+                data={leadOptions(classes, minutesBefore)}
               />
             </Row>
-          </div>
+          </Suboptions>
         )}
         <Row id="exams" title="settings.notification.examReminders">
-          <Toggle
+          <Switch
             checked={settings.exams}
-            onChange={(value) => set((n) => (n.exams = value))}
+            onChange={(event) => set({ exams: event.currentTarget.checked })}
           />
         </Row>
         {settings.exams && (
-          <div
-            className="settingsSuboptions"
-            role="group"
-            aria-label={t("settings.notification.examReminders")}
-          >
+          <Suboptions of="settings.notification.examReminders">
             <Row id="exam-lead" title="settings.main.remindMe">
-              <UiSelect
-                value={settings.examLeadMinutes}
-                onChange={(value) =>
-                  set((n) => (n.examLeadMinutes = Number(value)))
-                }
-                data={leadOptions.exams.map((minutes) => ({
-                  value: String(minutes),
-                  label: leadLabel(minutes),
-                }))}
+              <Select
+                value={String(settings.examLeadMinutes)}
+                onChange={(value) => set({ examLeadMinutes: Number(value) })}
+                data={leadOptions(exams)}
               />
             </Row>
-          </div>
+          </Suboptions>
         )}
         <Row id="assignments" title="settings.notification.assignmentReminders">
-          <Toggle
+          <Switch
             checked={settings.assignments}
-            onChange={(value) => set((n) => (n.assignments = value))}
+            onChange={(event) => set({ assignments: event.currentTarget.checked })}
           />
         </Row>
         {settings.assignments && (
-          <div
-            className="settingsSuboptions"
-            role="group"
-            aria-label={t("settings.notification.assignmentReminders")}
-          >
+          <Suboptions of="settings.notification.assignmentReminders">
             <Row id="assignment-lead" title="settings.main.remindMe" group>
               <MultiSelect
-                className="assignmentTimes"
-                aria-label={t("settings.notification.assignmentReminderTimes")}
+                aria-label={t('settings.notification.assignmentReminderTimes')}
                 value={settings.assignmentLeadMinutes.map(String)}
-                data={assignmentLeads.presets.map((minutes) => ({
-                  value: String(minutes),
-                  label: leadLabel(minutes),
-                }))}
-                maxValues={assignmentLeads.maxSelected}
-                onChange={(values) => {
-                  if (values.length < assignmentLeads.minSelected) return;
-                  const minutes = values.map(Number);
-                  set((n) => (n.assignmentLeadMinutes = minutes));
-                }}
+                data={leadOptions(assignments.presets)}
+                maxValues={assignments.maxSelected}
+                onChange={setAssignmentLeads}
               />
             </Row>
-          </div>
+          </Suboptions>
         )}
         {canAsk && (
           <Row id="test-notification" title="settings.main.testNotification">
-            <UiButton
-              className="button small"
-              onClick={() =>
-                void requestPermission(
-                  t("settings.notification.thisIsATestNotification"),
-                  true,
-                )
-              }
-            >
-              {t("settings.notification.send")}
-            </UiButton>
+            <Button variant="light" onClick={() => void sendTest()}>
+              {t('settings.notification.send')}
+            </Button>
           </Row>
         )}
       </SettingsGroup>
     </>
-  );
+  )
+}
+
+interface PermissionNoticeProps {
+  /** The system blocks them; otherwise it was never asked. */
+  denied: boolean
+  allow: () => void
+}
+
+function PermissionNotice({ denied, allow }: PermissionNoticeProps) {
+  return (
+    <Notice
+      data-setting="permission"
+      tone={denied ? 'danger' : 'warn'}
+      role="status"
+      mb="space6"
+      action={
+        <Button size="compact-xs" onClick={allow}>
+          {t(
+            denied
+              ? 'settings.notification.openNotificationSettings'
+              : 'settings.notification.allowNotifications'
+          )}
+        </Button>
+      }
+    >
+      {t(
+        denied
+          ? 'settings.notification.notificationsAreBlockedInSystem'
+          : 'settings.notification.notificationsAreOff'
+      )}
+    </Notice>
+  )
+}
+
+interface SuboptionsProps {
+  /** The switch above, which these only matter with. */
+  of: MessageKey
+  children: ReactNode
+}
+
+function Suboptions({ of, children }: SuboptionsProps) {
+  return (
+    <div className={styles.settingsSuboptions} role="group" aria-label={t(of)}>
+      {children}
+    </div>
+  )
 }

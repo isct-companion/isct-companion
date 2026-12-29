@@ -23,13 +23,7 @@ fn published(slot: Slot, room: &str) -> Feed {
     }
 }
 fn base(rows: impl IntoIterator<Item = Feed>) -> Base {
-    Base::fold(
-        COURSE,
-        &default_teaching_periods(),
-        Availability::Complete,
-        rows,
-    )
-    .unwrap()
+    Base::fold(COURSE, &default_teaching_periods(), Availability::Complete, rows).unwrap()
 }
 fn series(days: &[u32]) -> Base {
     base(days.iter().map(|&day| published(at(day), "initial")))
@@ -117,13 +111,8 @@ fn external_priority_withdrawal_and_unknown_are_distinct() {
     rows[2].facts = None;
     assert!(base(rows).get(at(1)).is_none());
     let user = change(&series(&[1]), &empty(), at(1), room("mine"));
-    let waiting = Base::fold(
-        COURSE,
-        &default_teaching_periods(),
-        Availability::Waiting,
-        [],
-    )
-    .unwrap();
+    let waiting =
+        Base::fold(COURSE, &default_teaching_periods(), Availability::Waiting, []).unwrap();
     let agenda = waiting.resolve(&user).unwrap();
     assert!(agenda.waiting && agenda.conflicts.is_empty());
     // One source over one time is one lesson. The catalog's own duplicates
@@ -289,10 +278,7 @@ fn insertion_and_removal_change_position_only_even_after_a_personal_move() {
         assert!(a.conflicts.is_empty());
         assert_eq!(a.sessions[n].reference, reference(s));
         assert_eq!(a.sessions[n].shown.room.as_deref(), Some("mine"));
-        assert!(std::ptr::eq(
-            a.sessions[n].source.unwrap(),
-            next.get(s).unwrap()
-        ));
+        assert!(std::ptr::eq(a.sessions[n].source.unwrap(), next.get(s).unwrap()));
     }
     let moved = change(
         &b,
@@ -309,10 +295,7 @@ fn insertion_and_removal_change_position_only_even_after_a_personal_move() {
     assert_eq!(last.reference, reference(s));
     let revised = change(&b, &moved, s, room("edited again"));
     assert_eq!(revised.len(), 1);
-    assert_eq!(
-        revised.undo(&u, &moved).unwrap_err().code(),
-        crate::error::ErrorCode::Conflict
-    );
+    assert_eq!(revised.undo(&u, &moved).unwrap_err().code(), crate::error::ErrorCode::Conflict);
     assert_eq!(moved.undo(&u, &moved).unwrap(), u);
 }
 
@@ -352,10 +335,7 @@ fn concurrent_publication_only_reviews_the_touched_field_and_rechecks_the_answer
     let c = &a.conflicts[0];
     assert_eq!(c.issue, Issue::Fields(BTreeSet::from([Field::Room])));
     assert_eq!((c.before, c.after), (Some(at(2)), Some(at(5))));
-    assert_eq!(
-        c.prior.room.as_ref().unwrap().base.as_deref(),
-        Some("initial")
-    );
+    assert_eq!(c.prior.room.as_ref().unwrap().base.as_deref(), Some("initial"));
     assert!(new("again")
         .decide(&u, c, Decision::Keep(Field::Room))
         .is_err());
@@ -393,10 +373,7 @@ fn a_suggestion_cannot_rebind_but_a_single_confirmation_survives_other_changes()
     let n = series(&[1, 7, 10, 15]);
     let a = n.resolve(&u).unwrap();
     let c = &a.conflicts[0];
-    assert_eq!(
-        (c.before, c.suggested, c.after),
-        (Some(at(1)), Some(at(7)), Some(at(15)))
-    );
+    assert_eq!((c.before, c.suggested, c.after), (Some(at(1)), Some(at(7)), Some(at(15))));
     assert!(a
         .sessions
         .iter()
@@ -447,10 +424,7 @@ fn inverse_drafts_collapse_and_synced_clears_keep_old_edits_out() {
     let added = u
         .change(&b.extra(&u, at(2)).unwrap(), room("extra"))
         .unwrap();
-    let own = EditRef {
-        added: true,
-        ..reference(at(2))
-    };
+    let own = EditRef { added: true, ..reference(at(2)) };
     let gone = added.hide(&b.open(&added, &own).unwrap()).unwrap();
     assert_eq!(gone, u);
     // Taking one's own lesson away deletes its record and writes nothing
@@ -458,13 +432,7 @@ fn inverse_drafts_collapse_and_synced_clears_keep_old_edits_out() {
     let (put, delete) = writes(&added, &gone);
     assert!(put.is_empty());
     assert_eq!(delete.len(), 1);
-    assert_eq!(
-        added.records()[&delete[0]].target,
-        Target {
-            slot: at(2),
-            added: true
-        }
-    );
+    assert_eq!(added.records()[&delete[0]].target, Target { slot: at(2), added: true });
 
     // A sync may leave only a dependent field of the old addition.
     // Adding a class at the same time starts with a new record.
@@ -644,10 +612,7 @@ fn actual_2026_meetings_keep_their_edit_when_reordered() {
         }
     }
     assert!(checked > 0);
-    eprintln!(
-        "{} offerings, {checked} real meeting projections",
-        all.len()
-    );
+    eprintln!("{} offerings, {checked} real meeting projections", all.len());
 }
 
 #[test]
@@ -707,10 +672,7 @@ fn equal_moves_are_quiet_but_overlapping_replacements_and_competing_moves_need_a
             .iter()
             .map(|s| (s.reference.original, s.shown.when))
             .collect();
-        assert_eq!(
-            shown,
-            vec![(at(1), at(1)), (at(8), at(10)), (at(15), at(15))]
-        );
+        assert_eq!(shown, vec![(at(1), at(1)), (at(8), at(10)), (at(15), at(15))]);
     }
     // A published time that overlaps the original is the same lesson: the
     // school changed its time under the person's move (kgtded).

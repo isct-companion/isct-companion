@@ -1,13 +1,13 @@
-import { t } from "../i18n";
-import type { AppLastInstall } from "../platform/desktop-bridge";
+import type { AppLastInstall } from '@app/generated/persistence'
+import { t } from '@app/i18n'
 
-export function lastInstallText(last: AppLastInstall) {
+export const lastInstallText = (last: AppLastInstall) => {
   switch (last.outcome) {
-    case "installed":
-      return t("app.updatedToVersion", { version: last.version });
-    case "incomplete":
-      return t("app.theUpdateToVersionDid", { version: last.version });
-    case "failed":
-      return t("app.installingVersionFailed", { version: last.version });
+    case 'installed':
+      return t('app.updatedToVersion', { version: last.version })
+    case 'incomplete':
+      return t('app.theUpdateToVersionDid', { version: last.version })
+    case 'failed':
+      return t('app.installingVersionFailed', { version: last.version })
   }
 }

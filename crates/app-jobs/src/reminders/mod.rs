@@ -151,9 +151,7 @@ impl ReminderService {
         now: DateTime<FixedOffset>,
     ) -> Result<bool, ReminderError> {
         if self.0.tasks.is_closed() {
-            return Err(ReminderError::Task(
-                app_infra::tasks::RuntimeTaskError::Stopped,
-            ));
+            return Err(ReminderError::Task(app_infra::tasks::RuntimeTaskError::Stopped));
         }
         let Ok(permit) = self.0.pass.clone().try_acquire_owned() else {
             return Ok(false);

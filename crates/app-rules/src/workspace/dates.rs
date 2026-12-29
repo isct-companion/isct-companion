@@ -22,14 +22,8 @@ impl Term {
 
     pub fn next(self) -> Self {
         match self.quarter {
-            4 => Self {
-                year: self.year + 1,
-                quarter: 1,
-            },
-            quarter => Self {
-                quarter: quarter + 1,
-                ..self
-            },
+            4 => Self { year: self.year + 1, quarter: 1 },
+            quarter => Self { quarter: quarter + 1, ..self },
         }
     }
 

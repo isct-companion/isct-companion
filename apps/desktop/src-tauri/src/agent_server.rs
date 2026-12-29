@@ -104,10 +104,7 @@ impl app_core::ports::AgentListener for AgentListenerPort {
             let Some(access) = self.0.try_state::<AgentAccess>() else {
                 return true;
             };
-            !matches!(
-                access.apply(Ok(enabled)).await,
-                AgentConnection::Failed { .. }
-            )
+            !matches!(access.apply(Ok(enabled)).await, AgentConnection::Failed { .. })
         })
     }
 }
@@ -181,9 +178,7 @@ impl AgentAccess {
                 url: server.connection.url.clone(),
                 token: server.connection.token.clone(),
             },
-            AccessState::Failed(failure) => AgentConnection::Failed {
-                failure: failure.clone(),
-            },
+            AccessState::Failed(failure) => AgentConnection::Failed { failure: failure.clone() },
         }
     }
 
@@ -196,10 +191,9 @@ impl AgentAccess {
             AgentConnection::Listening { url, token } => {
                 AgentClients::new(app, ConnectionInfo { url, token }, self.token_path.clone())
             }
-            AgentConnection::Off => Err(CommandError::new(
-                ErrorCode::AgentDisabled,
-                "agent access is off",
-            )),
+            AgentConnection::Off => {
+                Err(CommandError::new(ErrorCode::AgentDisabled, "agent access is off"))
+            }
             AgentConnection::Failed { failure } => Err(failure.into()),
         }
     }
@@ -237,13 +231,7 @@ impl AgentServer {
         };
         let stop = CancellationToken::new();
         let calls = RuntimeTasks::default();
-        let router = router(
-            core,
-            &connection,
-            address.port(),
-            stop.clone(),
-            calls.clone(),
-        );
+        let router = router(core, &connection, address.port(), stop.clone(), calls.clone());
         let server_stop = stop.clone();
         let server = tauri::async_runtime::spawn(async move {
             if let Err(error) = axum::serve(listener, router)
@@ -285,11 +273,7 @@ fn load_or_create_token(path: &Path) -> std::io::Result<String> {
         Err(error) if error.kind() != ErrorKind::NotFound => return Err(error),
         Err(_) => {}
     }
-    let token = format!(
-        "{}{}",
-        uuid::Uuid::new_v4().simple(),
-        uuid::Uuid::new_v4().simple()
-    );
+    let token = format!("{}{}", uuid::Uuid::new_v4().simple(), uuid::Uuid::new_v4().simple());
     let temporary = path.with_extension(format!("{}.tmp", uuid::Uuid::new_v4().simple()));
     let mut options = OpenOptions::new();
     options.write(true).create_new(true);
@@ -491,9 +475,8 @@ fn client_error(error: AgentError) -> String {
 
 impl ServerHandler for AgentHandler {
     fn get_info(&self) -> ServerConfig {
-        ServerConfig::new(ServerCapabilities::builder().enable_tools().build()).with_server_info(
-            Implementation::new("IsctCompanion", env!("CARGO_PKG_VERSION")),
-        )
+        ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
+            .with_server_info(Implementation::new("IsctCompanion", env!("CARGO_PKG_VERSION")))
     }
 
     async fn list_tools(
@@ -539,10 +522,7 @@ impl ServerHandler for AgentHandler {
         _context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, ErrorData> {
         if self.get_tool(&request.name).is_none() {
-            return Err(ErrorData::invalid_params(
-                "Unknown IsctCompanion tool.",
-                None,
-            ));
+            return Err(ErrorData::invalid_params("Unknown IsctCompanion tool.", None));
         }
         let arguments = Value::Object(request.arguments.unwrap_or_default());
         let result = match self.execute(request.name.into_owned(), arguments).await {

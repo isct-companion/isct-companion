@@ -1,0 +1,32 @@
+/* What a pane holds fills it. */
+.pane {
+  flex-direction: column;
+  > * {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+  }
+}
+/* Columns meet at a hairline (the shell's flat-plane rule), one pixel at every
+   text size; a wider, invisible strip around it takes the drag. */
+.handle {
+  z-index: 1;
+  flex-basis: 1px;
+  background: var(--line);
+  transition: background var(--motion-duration-fast) var(--motion-easing-standard);
+  &::after {
+    content: '';
+    position: absolute;
+    inset: 0 -4px;
+  }
+  &:hover,
+  &:focus-visible,
+  &[data-active] {
+    background: var(--accent);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .handle {
+    transition: none;
+  }
+}

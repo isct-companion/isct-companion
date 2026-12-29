@@ -19,34 +19,21 @@ fn one_photo_goes_up_as_a_pdf_keyed_by_the_photo() {
     let folder = crate::test_support::made_folder("exam-upload");
     let file = photo(&folder, "past exam.png", 800, 5000);
     let original = std::fs::read(&file.path).unwrap();
-    let prepared = prepare(
-        std::slice::from_ref(&file),
-        u64::MAX,
-        &CancellationToken::new(),
-    )
-    .unwrap();
+    let prepared =
+        prepare(std::slice::from_ref(&file), u64::MAX, &CancellationToken::new()).unwrap();
     assert_eq!(prepared.name, "past exam.pdf");
     assert_eq!(prepared.content_type, "application/pdf");
     assert!(prepared.bytes.starts_with(b"%PDF-"));
-    assert_eq!(
-        prepared.hash,
-        data_encoding::HEXLOWER.encode(&Sha256::digest(&original))
-    );
+    assert_eq!(prepared.hash, data_encoding::HEXLOWER.encode(&Sha256::digest(&original)));
     let pages = String::from_utf8_lossy(&prepared.bytes)
         .matches("/Type /Page\n")
         .count()
         + String::from_utf8_lossy(&prepared.bytes)
             .matches("/Type /Page ")
             .count();
-    assert!(
-        pages >= 3,
-        "a 5000px photo spans several pages, got {pages}"
-    );
+    assert!(pages >= 3, "a 5000px photo spans several pages, got {pages}");
 
     let cancelled = CancellationToken::new();
     cancelled.cancel();
-    assert!(matches!(
-        prepare(&[file], u64::MAX, &cancelled),
-        Err(ExamError::Cancelled)
-    ));
+    assert!(matches!(prepare(&[file], u64::MAX, &cancelled), Err(ExamError::Cancelled)));
 }

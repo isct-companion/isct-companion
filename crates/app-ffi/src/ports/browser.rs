@@ -296,9 +296,9 @@ impl BrowserEvents {
             core::NavigationDecision::External(url) => {
                 NavigationDecision::External { url: url.into() }
             }
-            core::NavigationDecision::Deny(reason) => NavigationDecision::Deny {
-                reason: reason.into(),
-            },
+            core::NavigationDecision::Deny(reason) => {
+                NavigationDecision::Deny { reason: reason.into() }
+            }
             core::NavigationDecision::SkipEntry => NavigationDecision::SkipEntry,
         })
     }
@@ -315,15 +315,15 @@ impl BrowserEvents {
             },
         });
         Ok(match decision {
-            core::NewWindowDecision::Popup(id) => NewWindowDecision::Popup {
-                browser: project(id)?,
-            },
+            core::NewWindowDecision::Popup(id) => {
+                NewWindowDecision::Popup { browser: project(id)? }
+            }
             core::NewWindowDecision::External(url) => {
                 NewWindowDecision::External { url: url.into() }
             }
-            core::NewWindowDecision::Deny(reason) => NewWindowDecision::Deny {
-                reason: reason.into(),
-            },
+            core::NewWindowDecision::Deny(reason) => {
+                NewWindowDecision::Deny { reason: reason.into() }
+            }
         })
     }
     /// A navigation in `page`'s view or popup became a download. `had_page`:
@@ -357,9 +357,7 @@ impl Browser {
         Self {
             native,
             shutdown_error: Arc::new(Mutex::new(None)),
-            events: Arc::new(BrowserEvents {
-                listener: Mutex::new(None),
-            }),
+            events: Arc::new(BrowserEvents { listener: Mutex::new(None) }),
         }
     }
 }

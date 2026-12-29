@@ -177,10 +177,7 @@ impl SchoolAuthService {
             })
             .unwrap_or_else(|| {
                 if preserve_previous {
-                    CredentialSummary {
-                        availability,
-                        ..previous
-                    }
+                    CredentialSummary { availability, ..previous }
                 } else {
                     CredentialSummary {
                         availability,

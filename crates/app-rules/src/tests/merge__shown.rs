@@ -31,14 +31,7 @@ fn a_room_of_the_persons_own_shows_on_a_meeting_stored_without_a_clock() {
             "meetings":[{"termIds":["2026-1Q"],"days":[1],"periods":[1,2],"room":"School"}]
         }]
     });
-    complete(
-        &mut workspace,
-        NaiveDate::from_ymd_opt(2026, 4, 13).unwrap(),
-    )
-    .unwrap();
+    complete(&mut workspace, NaiveDate::from_ymd_opt(2026, 4, 13).unwrap()).unwrap();
     let meeting = &workspace["courses"][0]["meetings"][0];
-    assert_eq!(
-        (&meeting["room"], &meeting["schoolRoom"]),
-        (&json!("Mine"), &json!("School"))
-    );
+    assert_eq!((&meeting["room"], &meeting["schoolRoom"]), (&json!("Mine"), &json!("School")));
 }

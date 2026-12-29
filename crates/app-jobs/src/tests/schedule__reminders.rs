@@ -54,11 +54,9 @@ async fn failed_delivery_rolls_back_claim_and_can_retry_after_next_wake() {
     assert!(!read_fired(&path).unwrap().contains_key(&item.key));
 
     tokio::time::advance(std::time::Duration::from_secs(30)).await;
-    assert!(
-        deliver_items(path.clone(), Arc::new(NoopSink), vec![item.clone()], now,)
-            .await
-            .unwrap()
-    );
+    assert!(deliver_items(path.clone(), Arc::new(NoopSink), vec![item.clone()], now,)
+        .await
+        .unwrap());
     assert!(read_fired(&path).unwrap().contains_key(&item.key));
 }
 
@@ -77,9 +75,7 @@ async fn reminder_service_opens_current_history_on_its_first_pass_and_stops_afte
     service.shutdown().await;
     assert!(matches!(
         service.deliver_due(Arc::new(NoopSink), now).await,
-        Err(ReminderError::Task(
-            app_infra::tasks::RuntimeTaskError::Stopped
-        ))
+        Err(ReminderError::Task(app_infra::tasks::RuntimeTaskError::Stopped))
     ));
     drop(service);
 }

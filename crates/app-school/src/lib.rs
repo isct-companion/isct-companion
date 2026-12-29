@@ -48,3 +48,7 @@ pub mod printer;
 
 #[cfg(feature = "test-support")]
 pub mod test_support;
+
+#[cfg(test)]
+#[path = "tests/support.rs"]
+mod support;

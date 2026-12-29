@@ -17,10 +17,7 @@ fn bounded_log_reads_report_gaps_and_do_not_export_secrets() {
         export.starts_with("IsctCompanion 1.0.0\nExported 2026-10-20T00:00:00Z · 2 entries\n\n")
     );
     assert!(export.contains(" ERROR [auth] https://example.org/?access_token=[redacted]"));
-    assert!(
-        export.ends_with(" WARN [sync] first line\n    second line\n"),
-        "{export}"
-    );
+    assert!(export.ends_with(" WARN [sync] first line\n    second line\n"), "{export}");
     for secret in ["private", "123456", "hidden", "private-token"] {
         assert!(!export.contains(secret), "{export}");
     }
@@ -60,10 +57,7 @@ fn logger_keeps_this_projects_crates_and_drops_dependencies() {
     };
     assert!(kept(module_path!(), log::Level::Warn));
     assert!(kept("app_core::net::moodle", log::Level::Info));
-    assert!(kept(
-        "isct_companion_lib::school_webview2",
-        log::Level::Error
-    ));
+    assert!(kept("isct_companion_lib::school_webview2", log::Level::Error));
     assert!(!kept("app_core::net::moodle", log::Level::Debug));
     assert!(!kept("reqwest::connect", log::Level::Warn));
     assert!(!kept("app_core_extra::x", log::Level::Warn));

@@ -204,11 +204,7 @@ pub(crate) fn timetable_year(workspace: &Value, year: i32) -> Result<TimetableYe
         });
         monday += Duration::days(7);
     }
-    Ok(TimetableYear {
-        year,
-        quarters,
-        weeks,
-    })
+    Ok(TimetableYear { year, quarters, weeks })
 }
 
 /// The exception or official calendar row for `date`, its label in the
@@ -247,10 +243,7 @@ fn official_label(row: &Value, language: ContentLanguage) -> Option<String> {
     if let Some(day) = weekday {
         return Some(match language {
             ContentLanguage::Ja => {
-                format!(
-                    "{}曜日の授業",
-                    ["月", "火", "水", "木", "金", "土", "日"][day - 1]
-                )
+                format!("{}曜日の授業", ["月", "火", "水", "木", "金", "土", "日"][day - 1])
             }
             ContentLanguage::En => format!(
                 "{} timetable",
@@ -302,7 +295,14 @@ pub(crate) fn quarter_range(
     let end = boundary(workspace, term.year, &quarter, "quarter-end");
     let next_start = boundary(workspace, next.year, &next_quarter, "quarter-start");
     let from = configured_start.or(start);
-    let to = if let Some(value) = configured_next {
+    // The person sets only starts. The official end stands while it falls
+    // inside the quarter, so a break after it does not become term time.
+    let official_end = end.filter(|end| {
+        configured_next.is_none_or(|next| *end < next) && from.is_none_or(|from| from <= *end)
+    });
+    let to = if let Some(value) = official_end {
+        Some(value.into())
+    } else if let Some(value) = configured_next {
         Some(add_days(value, -1)?)
     } else if let Some(value) = end {
         Some(value.into())

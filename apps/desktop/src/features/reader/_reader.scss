@@ -1,0 +1,234 @@
+/* The document reader shared by course files and past exams: the pane and its
+   bar of tools, the PDF reader and the zooming image viewer. */
+.lmsViewer {
+  position: relative;
+  overflow: hidden;
+  animation: global(paneEnter) var(--motion-duration-slow) var(--motion-easing-emphasized);
+}
+/* Mantine's own is a table, as wide as its longest line. Here it is the
+   column a document stands in: as tall as the document, or just the pane for
+   one that fills it and scrolls inside itself (`data-fill`). */
+.lmsViewerContent {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 100%;
+  &:has([data-fill]) {
+    height: 100%;
+    > .lmsDocument {
+      flex: none;
+      height: 100%;
+    }
+  }
+}
+/* Stays over the pages it searches. */
+.findBar {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  background: var(--surface);
+  &:focus-within {
+    box-shadow: inset 0 -2px 0 var(--accent);
+  }
+}
+.lmsImageViewer {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  background: var(--surface-2);
+  .lmsImageStage {
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    padding: var(--workspace-gutter);
+    overflow: auto;
+    cursor: grab;
+    user-select: none;
+    &[data-dragging] {
+      cursor: grabbing;
+    }
+  }
+}
+/* Auto margins center small scans while keeping large ones scrollable.
+   A white background keeps transparent scans readable in either theme. */
+.lmsImagePreview {
+  display: block;
+  flex: none;
+  margin: auto;
+  max-width: none;
+  max-height: none;
+  object-fit: contain;
+  border-radius: var(--radius-control);
+  background: var(--paper);
+  box-shadow: var(--shadow);
+  cursor: inherit;
+}
+.lmsPdfReader {
+  background: var(--surface-2);
+}
+.lmsPdfPagination {
+  padding-inline: var(--space-3);
+  font-variant-numeric: tabular-nums;
+}
+.lmsPdfPageInput {
+  width: 32px;
+  min-width: 0;
+  height: 24px;
+  min-height: 0;
+  padding: 0;
+  text-align: center;
+}
+.lmsPdfDocument {
+  width: 100%;
+  padding: var(--space-gutter);
+  overflow-x: auto;
+  touch-action: pan-x pan-y;
+}
+/* position: relative bounds the absolutely positioned text layer to its page.
+   The page is paper, so it stays white in dark mode. Pages sit one document
+   padding apart; a page the reader jumps to (go to page, find) clears the
+   sticky search bar above. */
+.lmsPdfPage {
+  position: relative;
+  width: 100%;
+  margin: 0 0 var(--space-gutter);
+  background: var(--paper);
+  box-shadow: var(--shadow);
+  contain: layout paint;
+  scroll-margin-top: 65px;
+}
+.lmsPdfPaper {
+  position: absolute;
+  inset: 0;
+}
+.lmsPdfPage canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: var(--paper);
+}
+/* pdf.js TextLayer: transparent text over the canvas, so it can be selected
+   and copied. Ported from pdfjs-dist 6.5.438 web/pdf_viewer.css (.textLayer;
+   Copyright 2014 Mozilla Foundation, Apache-2.0, see THIRD_PARTY_NOTICES.md),
+   keeping only the rules for what TextLayer itself renders: spans and line
+   breaks. The viewer-only classes (find highlights, marked content,
+   endOfContent, editor modes, role="img" figures) are left out, and the
+   selection takes the accent token instead of the system accent. TextLayer
+   sets each span's --font-height, --scale-x and --rotate; PdfDocument sets
+   --total-scale-factor. */
+.lmsPdfText {
+  color-scheme: only light;
+  position: absolute;
+  text-align: initial;
+  inset: 0;
+  overflow: clip;
+  opacity: 1;
+  line-height: 1;
+  letter-spacing: normal;
+  word-spacing: normal;
+  -webkit-text-size-adjust: none;
+  text-size-adjust: none;
+  forced-color-adjust: none;
+  transform-origin: 0 0;
+  caret-color: CanvasText;
+  z-index: 0;
+  --min-font-size: 1;
+  --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
+  --min-font-size-inv: calc(1 / var(--min-font-size));
+  > :is(span, br) {
+    color: transparent;
+    position: absolute;
+    white-space: pre;
+    cursor: text;
+    transform-origin: 0% 0%;
+    -webkit-user-select: text;
+    user-select: text;
+    z-index: 1;
+    --font-height: 0;
+    font-size: calc(var(--text-scale-factor) * var(--font-height));
+    --scale-x: 1;
+    --rotate: 0deg;
+    transform: rotate(var(--rotate)) scaleX(var(--scale-x))
+      scale(var(--min-font-size-inv));
+  }
+  ::selection {
+    background: color-mix(in srgb, var(--accent) 50%, transparent);
+    color: transparent;
+  }
+  br::selection {
+    background: transparent;
+  }
+}
+.lmsMarkdownDocument {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  background: var(--surface);
+  :global(.milkdown) {
+    --crepe-color-background: var(--surface);
+    --crepe-color-on-background: var(--ink);
+    --crepe-color-surface: var(--surface);
+    --crepe-color-on-surface: var(--ink);
+    --crepe-color-on-surface-variant: var(--muted);
+    --crepe-color-outline: var(--line);
+    --crepe-color-primary: var(--ink);
+    --crepe-color-surface-low: var(--surface-2);
+    --crepe-color-hover: var(--surface-2);
+    --crepe-color-selected: var(--surface-2);
+    --crepe-font-title: inherit;
+    --crepe-font-default: inherit;
+    --crepe-base-font-size: calc(var(--type-heading-size) * var(--text));
+    min-height: 100%;
+    > :global(.ProseMirror) {
+      /* Blocks keep one gap: margins do not collapse in a grid. */
+      display: grid;
+      gap: var(--space-3);
+      min-height: 380px;
+      padding: var(--space-11) 40px 120px;
+      line-height: 1.8;
+      h1 {
+        font-size: calc(var(--type-document-size) * var(--text));
+      }
+      h2 {
+        font-size: calc(var(--type-title-size) * var(--text));
+      }
+    }
+    /* Milkdown's own controls; the text itself shows its caret. */
+    :focus-visible:not(:global(.ProseMirror)) {
+      outline: 2px solid var(--accent);
+    }
+  }
+}
+.lmsDocument {
+  flex: 1 0 auto;
+  padding: var(--space-9) clamp(var(--space-9), 4vw, 48px) var(--space-11);
+  > [data-rich-content] {
+    max-width: 78ch;
+    font-size: calc(var(--type-row-size) * var(--text));
+    line-height: 1.85;
+  }
+}
+/* A file fills the pane; only the text above it keeps a margin. */
+.lmsFileDocument {
+  padding: 0;
+  > [data-rich-content] {
+    margin: var(--space-9);
+  }
+}
+/* Core's notes about the page (popup, failed load) above the native view. */
+.lmsViewerContent > [data-web-notice] {
+  margin: var(--space-4) var(--space-4) 0;
+}
+.lmsAttachmentPreview {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+/* Leave room to scroll and zoom when the image follows a long description. */
+.lmsAttachmentPreview:has(> .lmsImageViewer) {
+  flex: 1;
+  min-height: 50%;
+}

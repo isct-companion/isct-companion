@@ -27,10 +27,7 @@ fn a_copy_never_removes_records_it_lacks_and_drops_legacy_fields() {
             .len(),
         1
     );
-    assert_eq!(
-        merged["schemaVersion"],
-        crate::workspace::backup::BACKUP_SCHEMA_VERSION
-    );
+    assert_eq!(merged["schemaVersion"], crate::workspace::backup::BACKUP_SCHEMA_VERSION);
     assert_eq!(merged["exportedAt"], "2026-01-01T00:00:00Z");
     for field in ["sync", "localNotes"] {
         assert!(merged.get(field).is_none(), "{field}");
@@ -80,10 +77,7 @@ fn edits_deletes_and_ties_converge() {
     let third = theme("warm", "2026-01-03T00:00:00Z");
     let joined = merge(&met, &third);
     assert_eq!(joined, merge(&moss, &merge(&sky, &third)));
-    assert_eq!(
-        joined["tables"]["settings"][0],
-        third["tables"]["settings"][0]
-    );
+    assert_eq!(joined["tables"]["settings"][0], third["tables"]["settings"][0]);
     assert_eq!(merge(&met, &sky), met);
 }
 
@@ -103,16 +97,10 @@ fn of_two_copies_of_one_edit_the_one_naming_a_formal_course_wins() {
     assert!(compare(&formal, &external).is_gt());
     assert!(compare(&external, &formal).is_lt());
     let document = |row: &Value| {
-        merge(
-            &serde_json::json!({"tables": {"plan_items": [row]}}),
-            &serde_json::json!({}),
-        )
+        merge(&serde_json::json!({"tables": {"plan_items": [row]}}), &serde_json::json!({}))
     };
     for (a, b) in [(&external, &formal), (&formal, &external)] {
         let merged = merge(&document(a), &document(b));
-        assert_eq!(
-            merged["tables"]["plan_items"][0]["courseId"],
-            formal["courseId"]
-        );
+        assert_eq!(merged["tables"]["plan_items"][0]["courseId"], formal["courseId"]);
     }
 }

@@ -38,6 +38,7 @@ enum LmsResourceKind {
 /// is the LMS page an LMS source opens on, which a shell offers when it does
 /// not show the file itself.
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(rename = "OpenedMaterial"))]
 #[serde(tag = "state", rename_all = "camelCase")]
 pub enum Material {
     Ready {
@@ -45,10 +46,9 @@ pub enum Material {
         page: SchoolWebTarget,
     },
     /// The file is not in the course folder and was not to be downloaded.
-    Missing {
-        page: SchoolWebTarget,
-    },
+    Missing { page: SchoolWebTarget },
     TooLarge {
+        #[cfg_attr(feature = "ts", ts(type = "number"))]
         bytes: u64,
         page: SchoolWebTarget,
     },
@@ -68,16 +68,11 @@ pub enum Material {
     /// web view of `site`: an LMS activity that is not a file (forum,
     /// feedback, page, an LTI tool, any module Core does not know), or a link
     /// to another school site.
-    Page {
-        site: SchoolSite,
-        url: String,
-    },
+    Page { site: SchoolSite, url: String },
     /// A page outside the school sites: no school view is its own. The
     /// desktop reader shows it in the LMS view, where links out of the LMS
     /// land as well.
-    External {
-        url: String,
-    },
+    External { url: String },
     /// `page` is absent for a source that is not on the LMS.
     Failed {
         reason: MaterialFailure,
@@ -88,9 +83,11 @@ pub enum Material {
 /// A file inside an archive: its path there, the source it opens as, and
 /// its unpacked size.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct ArchiveFile {
     pub name: String,
     pub url: String,
+    #[cfg_attr(feature = "ts", ts(type = "number"))]
     pub bytes: u64,
 }
 
@@ -130,6 +127,7 @@ fn is_zip(file: &LocalFile) -> bool {
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "lowercase")]
 pub enum MaterialFailure {
     Login,
@@ -150,11 +148,7 @@ pub struct CourseMaterials {
 
 impl CourseMaterials {
     pub(crate) fn new(store: DataStore, root: PathBuf, downloads: Downloader) -> Self {
-        Self {
-            store,
-            root,
-            downloads,
-        }
+        Self { store, root, downloads }
     }
 
     /// What `source` opens as. `course` is the course's id; its folder keeps
@@ -501,15 +495,10 @@ fn failed(reason: MaterialFailure, page: Option<SchoolWebTarget>) -> Material {
 /// school host over HTTP never becomes a page the web view then rejects.
 fn link(raw: &str) -> Material {
     if let Some(site) = automation_target(raw).and_then(|url| SchoolSite::for_url(url.as_str())) {
-        return Material::Page {
-            site,
-            url: raw.to_owned(),
-        };
+        return Material::Page { site, url: raw.to_owned() };
     }
     if safe_external_url(raw) {
-        return Material::External {
-            url: raw.to_owned(),
-        };
+        return Material::External { url: raw.to_owned() };
     }
     failed(MaterialFailure::Invalid, None)
 }
@@ -589,12 +578,9 @@ pub(crate) fn stored_folder_files(row: Option<&serde_json::Value>) -> Option<Vec
 }
 
 fn valid_folder_files(files: &[ResolvedFile]) -> bool {
-    files.iter().all(|file| {
-        matches!(
-            lms_resource_url(&file.url),
-            Some((_, LmsResourceKind::File))
-        )
-    })
+    files
+        .iter()
+        .all(|file| matches!(lms_resource_url(&file.url), Some((_, LmsResourceKind::File))))
 }
 
 /// An outside page the system browser may open: HTTPS on the default port,

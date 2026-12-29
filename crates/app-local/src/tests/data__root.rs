@@ -59,10 +59,7 @@ fn retired_flat_files_go_after_the_grace_period_and_ledger_generations_stay() {
         )
         .unwrap();
     assert_eq!(store.root().collect_retired(now).unwrap(), 0);
-    assert!(
-        directory.join("user.db").is_file(),
-        "kept during the grace period"
-    );
+    assert!(directory.join("user.db").is_file(), "kept during the grace period");
     assert_eq!(
         store
             .root()
@@ -73,10 +70,7 @@ fn retired_flat_files_go_after_the_grace_period_and_ledger_generations_stay() {
     assert!(!directory.join("user.db").exists());
     assert!(!directory.join("cache.db").exists());
     assert!(!directory.join(LEGACY_BLOBS).join("0a1b2c").exists());
-    assert!(
-        ledger.join("submissions.db").is_file(),
-        "a ledger generation is never legacy"
-    );
+    assert!(ledger.join("submissions.db").is_file(), "a ledger generation is never legacy");
     drop(store);
 }
 
@@ -116,10 +110,7 @@ fn school_tables_of_another_format_are_emptied_and_the_rest_refused() {
             .query_row(sql, [], |row| row.get(0))
             .unwrap()
     };
-    let (user, school) = (
-        migrations::USER_SCHEMA_VERSION,
-        migrations::SCHOOL_SCHEMA_VERSION,
-    );
+    let (user, school) = (migrations::USER_SCHEMA_VERSION, migrations::SCHOOL_SCHEMA_VERSION);
 
     for written in (1..school - 1).step_by(2) {
         // A build with the map numbers each format one higher.
@@ -140,7 +131,7 @@ fn school_tables_of_another_format_are_emptied_and_the_rest_refused() {
             .unwrap()
             .execute_batch(&format!(
                 "DROP TABLE subjects; DROP TABLE subject_codes; DROP TABLE catalog_files;
-                 DROP TABLE room_table; {older}
+                 DROP TABLE room_table; DROP TABLE syllabus_files; {older}
                  CREATE TABLE timetable_courses(id TEXT PRIMARY KEY);
                  CREATE TABLE memberships(id TEXT PRIMARY KEY);
                  INSERT OR REPLACE INTO offerings(id,value,hash,updated_at,updated_by,rev)
@@ -150,7 +141,9 @@ fn school_tables_of_another_format_are_emptied_and_the_rest_refused() {
                    VALUES('catalog.official','2025/PHY','2025-10-01T00:00:00Z');
                  INSERT INTO sync_runs(run,dataset,key,started_at,finished_at,outcome)
                    VALUES('r','catalog.official','2025/PHY','2025-10-01T00:00:00Z',
-                          '2025-10-01T00:00:01Z','complete');"
+                          '2025-10-01T00:00:01Z','complete');
+                 INSERT OR REPLACE INTO dataset_state(dataset,key,validator)
+                   VALUES('reference','courses/2026','v'),('reference','exams/2026','v');"
             ))
             .unwrap();
         set_version(user, from);
@@ -163,14 +156,8 @@ fn school_tables_of_another_format_are_emptied_and_the_rest_refused() {
                 )
                 .unwrap();
             assert!(DataStore::initialize_dir(directory.clone()).is_err());
-            assert_eq!(
-                file_version(&path).unwrap(),
-                migrations::store_version(user, from)
-            );
-            assert_eq!(
-                count("SELECT count(*) FROM sqlite_master WHERE name='subjects'"),
-                0
-            );
+            assert_eq!(file_version(&path).unwrap(), migrations::store_version(user, from));
+            assert_eq!(count("SELECT count(*) FROM sqlite_master WHERE name='subjects'"), 0);
             assert_eq!(
                 count("SELECT count(*) FROM dataset_state WHERE dataset='catalog.official'"),
                 1
@@ -182,26 +169,32 @@ fn school_tables_of_another_format_are_emptied_and_the_rest_refused() {
         assert_eq!(store.table_rows("lms_courses").unwrap().len(), 1);
         // 教務's offerings stay until Isct-Data's file of their year replaces them.
         assert!(store.catalog_offering("202501234").unwrap().is_some());
-        let states = store.freshness(None).unwrap();
+        // From 9/10 on the stored rows are the same, so only the catalog is
+        // read again, and whole: its offerings do not say yet whether their
+        // syllabus is written.
+        let mut states: Vec<_> = store
+            .freshness(None)
+            .unwrap()
+            .into_iter()
+            .map(|state| (state.key, state.validator, state.due_marks.is_empty()))
+            .collect();
+        states.sort();
+        let same = written >= 9;
         assert_eq!(
-            states
-                .iter()
-                .map(|state| state.dataset.as_str())
-                .collect::<Vec<_>>(),
-            ["kyomu.page"],
-            "format {from}"
-        );
-        // From 9/10 on the stored rows are the same, so nothing is read again.
-        assert_eq!(
-            states[0].due_marks.is_empty(),
-            written >= 9,
+            states,
+            [
+                ("courses/2026".into(), None, false),
+                ("exams/2026".into(), Some("v".into()), same),
+                ("grades".into(), None, same),
+            ],
             "format {from}"
         );
         let (runs, added, unwritten): (i64, i64, i64) = rusqlite::Connection::open(&path)
             .unwrap()
             .query_row(
                 "SELECT (SELECT COUNT(*) FROM sync_runs), (SELECT COUNT(*) FROM subjects)
-                          + (SELECT COUNT(*) FROM room_table),
+                          + (SELECT COUNT(*) FROM room_table)
+                          + (SELECT COUNT(*) FROM syllabus_files),
                         (SELECT COUNT(*) FROM sqlite_master
                          WHERE name IN ('timetable_courses','memberships'))",
                 [],
@@ -236,10 +229,7 @@ fn school_tables_of_another_format_are_emptied_and_the_rest_refused() {
     assert!(store.user_rows("session_records").unwrap().is_empty());
     assert_eq!(store.user_rows("personal_events").unwrap().len(), 1);
     drop(store);
-    assert_eq!(
-        count("PRAGMA user_version"),
-        migrations::store_version(user, school)
-    );
+    assert_eq!(count("PRAGMA user_version"), migrations::store_version(user, school));
 
     set_version(user + 1, school);
     assert!(matches!(

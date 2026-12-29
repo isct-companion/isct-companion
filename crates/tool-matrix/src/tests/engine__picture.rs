@@ -1,19 +1,5 @@
 use super::*;
-
-fn frame<'a>(w: u32, h: u32, y: &'a [u8], uv: &'a [u8]) -> MatrixYuvFrame<'a> {
-    MatrixYuvFrame {
-        width: w,
-        height: h,
-        y,
-        y_row_stride: w,
-        u: uv,
-        v: &uv[1..],
-        uv_row_stride: w,
-        uv_pixel_stride: 2,
-        matrix: MatrixYuvMatrix::Bt601,
-        full_range: true,
-    }
-}
+use crate::test_support::frame;
 
 #[test]
 fn malformed_native_frames_are_rejected_before_conversion() {
@@ -40,14 +26,8 @@ fn malformed_native_frames_are_rejected_before_conversion() {
         },
         frame(16, 16, &y, &uv),
     ] {
-        assert!(matches!(
-            matrix_analysis_from_yuv(&bad),
-            Err(MatrixOcrError::InvalidImage(_))
-        ));
-        assert!(matches!(
-            matrix_full_luma_from_yuv(&bad),
-            Err(MatrixOcrError::InvalidImage(_))
-        ));
+        assert!(matches!(matrix_analysis_from_yuv(&bad), Err(MatrixOcrError::InvalidImage(_))));
+        assert!(matches!(matrix_full_luma_from_yuv(&bad), Err(MatrixOcrError::InvalidImage(_))));
     }
 }
 
@@ -94,10 +74,7 @@ fn camera_full_luma_matches_the_per_pixel_conversion_exactly() {
                     clamp(luma + kb * cb) as u32,
                 );
                 let expected = ((19595 * r + 38470 * g + 7471 * b + 32768) >> 16) as u8;
-                assert_eq!(
-                    actual, expected,
-                    "{matrix:?} full {full_range} at {px},{py}"
-                );
+                assert_eq!(actual, expected, "{matrix:?} full {full_range} at {px},{py}");
             }
         }
     }

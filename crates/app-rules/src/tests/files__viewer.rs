@@ -38,24 +38,15 @@ fn a_file_of_no_known_kind_is_text_only_when_it_reads_as_text() {
     let cut = &"講義".as_bytes()[..4];
     assert_eq!(viewer("README", None, 6, cut), Viewer::Text);
     assert_eq!(viewer("a.out", None, 4, b"\x7fELF\0"), Viewer::External);
-    assert_eq!(
-        viewer("blob", None, 3, &[0xff, 0xfe, 0x41]),
-        Viewer::External
-    );
+    assert_eq!(viewer("blob", None, 3, &[0xff, 0xfe, 0x41]), Viewer::External);
     assert_eq!(viewer("empty", None, 0, b""), Viewer::External);
 }
 
 #[test]
 fn a_validated_type_wins_over_the_uploaders_name_except_markdown_stored_as_text() {
-    assert_eq!(
-        viewer("answers.bat", Some("text/plain"), 9, b"x"),
-        Viewer::Text
-    );
+    assert_eq!(viewer("answers.bat", Some("text/plain"), 9, b"x"), Viewer::Text);
     assert_eq!(viewer("scan", Some("image/jpeg"), 9, b""), Viewer::Image);
-    assert_eq!(
-        viewer("exam.png", Some("application/pdf"), 9, b""),
-        Viewer::Pdf
-    );
+    assert_eq!(viewer("exam.png", Some("application/pdf"), 9, b""), Viewer::Pdf);
     // The exam site stores Markdown as text/plain.
     assert_eq!(
         viewer("notes.markdown", Some("text/plain; charset=utf-8"), 9, b"#"),
@@ -65,23 +56,11 @@ fn a_validated_type_wins_over_the_uploaders_name_except_markdown_stored_as_text(
 
 #[test]
 fn text_too_large_to_read_in_the_app_says_so() {
-    assert_eq!(
-        viewer("big.md", None, MAX_TEXT_BYTES, b"#"),
-        Viewer::Markdown
-    );
-    assert_eq!(
-        viewer("big.md", None, MAX_TEXT_BYTES + 1, b"#"),
-        Viewer::TooLarge
-    );
-    assert_eq!(
-        viewer("log", None, MAX_TEXT_BYTES + 1, b"ok"),
-        Viewer::TooLarge
-    );
+    assert_eq!(viewer("big.md", None, MAX_TEXT_BYTES, b"#"), Viewer::Markdown);
+    assert_eq!(viewer("big.md", None, MAX_TEXT_BYTES + 1, b"#"), Viewer::TooLarge);
+    assert_eq!(viewer("log", None, MAX_TEXT_BYTES + 1, b"ok"), Viewer::TooLarge);
     // Size limits only text, which the shells read whole.
-    assert_eq!(
-        viewer("big.pdf", None, MAX_TEXT_BYTES * 50, b""),
-        Viewer::Pdf
-    );
+    assert_eq!(viewer("big.pdf", None, MAX_TEXT_BYTES * 50, b""), Viewer::Pdf);
 }
 
 #[test]

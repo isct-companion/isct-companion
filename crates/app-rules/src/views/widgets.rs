@@ -9,7 +9,7 @@ use crate::schedule::calendar::academic_year_of;
 use crate::schedule::school_reads::SchoolReads;
 use crate::schedule::tasks::assignment_boundaries;
 use crate::text::locale::ContentLanguage;
-use crate::views::assignment_board::open_assignment_groups;
+use crate::views::assignment_board::open_assignments;
 use crate::views::timetable::calendar_between;
 use crate::views::today::{class_moment, timed_classes, TodayClass, TodayPhase, LOOKAHEAD_DAYS};
 use crate::workspace::changes::WorkspaceChange;
@@ -345,8 +345,8 @@ fn assignment_content(
     time: DateTime<FixedOffset>,
     sources: &[Source],
 ) -> Result<AssignmentContent, RuleError> {
-    let rows = open_assignment_groups(workspace, time)?
-        .into_open()
+    let rows = open_assignments(workspace, time)?
+        .into_iter()
         .map(|item| {
             let overdue = item.overdue();
             Ok(AssignmentRow {
@@ -361,9 +361,7 @@ fn assignment_content(
                     .map(|at| at.to_utc()),
                 overdue,
                 pinned: item.pinned,
-                destination: WidgetDestination::Assignment {
-                    id: item.assignment_id,
-                },
+                destination: WidgetDestination::Assignment { id: item.assignment_id },
             })
         })
         .collect::<Result<Vec<_>, RuleError>>()?;
@@ -376,11 +374,7 @@ fn assignment_content(
             } else {
                 WidgetDestination::Sync
             });
-    Ok(AssignmentContent {
-        freshness,
-        rows,
-        destination,
-    })
+    Ok(AssignmentContent { freshness, rows, destination })
 }
 
 pub fn project(
@@ -418,8 +412,8 @@ pub fn project(
     ];
     // With a fixed workspace, an open assignment can change group or age
     // out after the window starts. Time alone cannot add a new one.
-    let assignment_keys: BTreeSet<_> = open_assignment_groups(workspace, start)?
-        .into_open()
+    let assignment_keys: BTreeSet<_> = open_assignments(workspace, start)?
+        .into_iter()
         .filter_map(|item| rows::shown::<Assignment>(workspace, &item.assignment_id))
         .filter_map(|row| row.lms_course_id)
         .collect();

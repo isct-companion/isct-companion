@@ -1,0 +1,48 @@
+/* A course's details over the timetable (CoursePanel): its head in the
+   course's hue, the facts that decide a timetable, then its syllabus. */
+.coursePanel {
+  container: coursePanel / inline-size;
+  /* Opaque: it opens over the search or the timetable. */
+  background: var(--surface);
+}
+/* Text on the hue is mixed from it, as on Today's card. */
+.onHue {
+  color: color-mix(in srgb, var(--ink) 68%, var(--course, var(--muted)));
+}
+.coursePanelPlaces {
+  border-inline-end: 1px solid color-mix(in srgb, var(--ink) 14%, transparent);
+  > [data-place] {
+    color: inherit;
+  }
+}
+@container coursePanel (max-width: 400px) {
+  .coursePanelPlaces [data-place-label] {
+    display: none;
+  }
+}
+/* A grid, not a Stack: the school's page takes the height the facts leave, so
+   only it scrolls, and nothing above it is squeezed. */
+.coursePanelBody {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--space-7);
+  display: grid;
+  align-content: start;
+  gap: var(--space-7);
+  > * {
+    min-width: 0;
+  }
+  &:has([data-syllabus-frame]) {
+    align-content: stretch;
+    grid-template-rows: auto minmax(360px, 1fr);
+  }
+  > [data-syllabus] > [data-syllabus-frame] {
+    flex: 1;
+  }
+  [data-syllabus-frame] iframe {
+    flex: 1;
+    height: auto;
+    min-height: 0;
+  }
+}

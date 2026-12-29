@@ -132,25 +132,15 @@ impl ExamShare {
         code: &str,
     ) -> Result<SubjectDetails, ExamError> {
         let response: SubjectResponse = self
-            .call(
-                session,
-                self.service(Method::GET, &["subjects", code, "view"])?,
-            )
+            .call(session, self.service(Method::GET, &["subjects", code, "view"])?)
             .await?;
         match response {
             SubjectResponse::Page(details) => Ok(details),
-            SubjectResponse::Moved {
-                moved_to: Value::String(code),
-            } => {
-                self.call(
-                    session,
-                    self.service(Method::GET, &["subjects", &code, "view"])?,
-                )
-                .await
+            SubjectResponse::Moved { moved_to: Value::String(code) } => {
+                self.call(session, self.service(Method::GET, &["subjects", &code, "view"])?)
+                    .await
             }
-            SubjectResponse::Moved {
-                moved_to: Value::Null,
-            } => Err(ExamError::NotFound),
+            SubjectResponse::Moved { moved_to: Value::Null } => Err(ExamError::NotFound),
             SubjectResponse::Moved { .. } => Err(ExamError::Response),
         }
     }

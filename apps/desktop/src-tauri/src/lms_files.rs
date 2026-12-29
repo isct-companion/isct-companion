@@ -149,10 +149,7 @@ pub(crate) async fn save_course_note(
     text: String,
 ) -> Result<LocalFile, CommandError> {
     crate::require_local_main(&webview)?;
-    run_note_mutation(&app, move |service, data| {
-        service.save(&data, context, id, text)
-    })
-    .await
+    run_note_mutation(&app, move |service, data| service.save(&data, context, id, text)).await
 }
 #[tauri::command]
 pub(crate) async fn read_course_note(
@@ -179,10 +176,8 @@ pub(crate) async fn move_course_note(
     restore: bool,
 ) -> Result<bool, CommandError> {
     crate::require_local_main(&webview)?;
-    run_note_mutation(&app, move |service, data| {
-        service.move_note(&data, context, id, restore)
-    })
-    .await
+    run_note_mutation(&app, move |service, data| service.move_note(&data, context, id, restore))
+        .await
 }
 #[tauri::command]
 pub(crate) async fn list_course_notes(

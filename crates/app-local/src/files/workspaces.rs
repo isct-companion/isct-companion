@@ -78,6 +78,7 @@ struct Meta {
 }
 
 #[derive(Clone, Debug, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(rename = "AssignmentWorkspace"))]
 #[serde(rename_all = "camelCase")]
 pub struct WorkspaceInfo {
     pub path: String,
@@ -200,6 +201,27 @@ impl Workspaces {
         Ok(current)
     }
 
+    /// Copies `added` into `submit/`, over any of the same name.
+    pub fn add_files(
+        &self,
+        path: &str,
+        added: &[PathBuf],
+    ) -> Result<WorkspaceInfo, WorkspaceError> {
+        let (dir, meta) = self.workspace_dir(path)?;
+        let submit = files::canonical(&dir.join(SUBMIT_DIR))?;
+        for file in added {
+            let name = file
+                .file_name()
+                .ok_or_else(|| WorkspaceError::Input("The file has no name.".into()))?;
+            let target = submit.join(name);
+            // Copying a file over itself would empty it.
+            if files::canonical(file)? != target {
+                fs::copy(file, target)?;
+            }
+        }
+        info(&dir, &meta)
+    }
+
     /// The files explicitly placed in this assignment's submission area, or
     /// their ZIP.
     pub fn prepare_upload(
@@ -288,11 +310,8 @@ impl Workspaces {
     }
 
     fn workspaces_dir(&self, course: &CourseKey) -> Result<PathBuf, WorkspaceError> {
-        storage::storage_dir(
-            &storage::workspace_root(&self.root),
-            &[&course.term, &course.course],
-        )
-        .map_err(WorkspaceError::from)
+        storage::storage_dir(&storage::workspace_root(&self.root), &[&course.term, &course.course])
+            .map_err(WorkspaceError::from)
     }
 
     fn workspace_dir(&self, path: &str) -> Result<(PathBuf, Meta), WorkspaceError> {
@@ -409,10 +428,7 @@ pub fn digest(path: &Path, name: &str) -> Result<SubmitFile, WorkspaceError> {
 }
 
 fn default_zip_name(dir: &Path) -> String {
-    format!(
-        "{}.zip",
-        dir.file_name().unwrap_or_default().to_string_lossy()
-    )
+    format!("{}.zip", dir.file_name().unwrap_or_default().to_string_lossy())
 }
 
 fn safe_name(raw: &str, fallback: &str) -> String {
@@ -480,9 +496,7 @@ fn unpack(archive: &Path, dir: &Path, stem: &str) -> Result<(), WorkspaceError> 
     let file = fs::File::open(archive)?;
     let mut zip = zip::ZipArchive::new(file)?;
     if zip.len() > MAX_ENTRIES {
-        return Err(WorkspaceError::Archive(
-            "The archive has too many entries".into(),
-        ));
+        return Err(WorkspaceError::Archive("The archive has too many entries".into()));
     }
     let mut entries = Vec::new();
     for index in 0..zip.len() {
@@ -531,9 +545,7 @@ fn unpack(archive: &Path, dir: &Path, stem: &str) -> Result<(), WorkspaceError> 
         let written = io::copy(&mut (&mut entry).take(budget + 1), &mut output)?;
         total = total.saturating_add(written);
         if written > budget {
-            return Err(WorkspaceError::Archive(
-                "The archive is too large to unpack".into(),
-            ));
+            return Err(WorkspaceError::Archive("The archive is too large to unpack".into()));
         }
         #[cfg(unix)]
         if let Some(mode) = entry.unix_mode() {

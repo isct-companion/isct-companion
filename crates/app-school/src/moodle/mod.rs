@@ -146,11 +146,7 @@ pub(crate) fn required_list<'v>(
 
 impl KeyError {
     pub fn new(part: &'static str, error: MoodleError) -> Self {
-        Self {
-            part,
-            error,
-            cookie_side: false,
-        }
+        Self { part, error, cookie_side: false }
     }
 
     /// For `map_err`: the error of the request `part`.
@@ -213,10 +209,7 @@ impl KeyError {
 
 impl OpError for MoodleError {
     fn signed_out(&self) -> bool {
-        matches!(
-            self,
-            Self::SignInRequired | Self::Net(NetError::SignInRequired)
-        )
+        matches!(self, Self::SignInRequired | Self::Net(NetError::SignInRequired))
     }
 }
 
@@ -375,15 +368,11 @@ impl MoodleClient {
             Some(Slot {
                 state: TokenState::Absent { launchable },
                 ..
-            }) => TokenFact::Absent {
-                launchable: *launchable,
-            },
+            }) => TokenFact::Absent { launchable: *launchable },
             Some(Slot {
                 state: TokenState::Held { unavailable, .. },
                 ..
-            }) => TokenFact::Held {
-                unavailable: unavailable.clone(),
-            },
+            }) => TokenFact::Held { unavailable: unavailable.clone() },
         }
     }
 
@@ -425,11 +414,7 @@ impl MoodleClient {
             let added = match slot.as_mut() {
                 Some(Slot {
                     generation: held,
-                    state:
-                        TokenState::Held {
-                            token: current,
-                            unavailable,
-                        },
+                    state: TokenState::Held { token: current, unavailable },
                 }) if *held == generation && current == token => unavailable.insert(function),
                 _ => false,
             };
@@ -543,12 +528,7 @@ impl MoodleClient {
             return Err(MoodleError::SignInRequired);
         }
         let instance = attempt.instance().await?;
-        Ok(Dashboard {
-            html,
-            url,
-            config,
-            instance,
-        })
+        Ok(Dashboard { html, url, config, instance })
     }
 
     /// The timetable grids: the dashboard's current one first, then every
@@ -690,9 +670,7 @@ impl MoodleClient {
         match self.current(generation) {
             Some(Ok(token)) => return Ok(token),
             Some(Err(false)) => {
-                return Err(MoodleError::ServiceUnavailable(
-                    "the LMS offers no token".into(),
-                ))
+                return Err(MoodleError::ServiceUnavailable("the LMS offers no token".into()))
             }
             Some(Err(true)) => {}
             None => match self.vault_token(attempt).await? {
@@ -748,9 +726,7 @@ impl MoodleClient {
             Ok(()) => {}
             Err(Ok(current)) => return Ok(current),
             Err(Err(())) => {
-                return Err(MoodleError::ServiceUnavailable(
-                    "the LMS offers no token".into(),
-                ))
+                return Err(MoodleError::ServiceUnavailable("the LMS offers no token".into()))
             }
         }
         self.persist_token(attempt, None).await;
@@ -813,15 +789,15 @@ impl MoodleClient {
             Err(token::LaunchError::NotLaunch) if sign_in_redirect(&location, &url) => {
                 Err(MoodleError::SignInRequired)
             }
-            Err(token::LaunchError::NotLaunch) => Err(MoodleError::ServiceUnavailable(
-                "launch redirected elsewhere".into(),
-            )),
-            Err(token::LaunchError::Malformed) => Err(MoodleError::ServiceUnavailable(
-                "launch answer malformed".into(),
-            )),
-            Err(token::LaunchError::SignatureMismatch) => Err(MoodleError::ServiceUnavailable(
-                "launch signature mismatch".into(),
-            )),
+            Err(token::LaunchError::NotLaunch) => {
+                Err(MoodleError::ServiceUnavailable("launch redirected elsewhere".into()))
+            }
+            Err(token::LaunchError::Malformed) => {
+                Err(MoodleError::ServiceUnavailable("launch answer malformed".into()))
+            }
+            Err(token::LaunchError::SignatureMismatch) => {
+                Err(MoodleError::ServiceUnavailable("launch signature mismatch".into()))
+            }
         }
     }
 }

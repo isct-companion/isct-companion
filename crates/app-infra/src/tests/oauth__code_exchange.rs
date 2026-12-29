@@ -65,10 +65,7 @@ fn only_the_authorization_with_the_same_redirect_and_state_can_supply_a_code() {
         if good.port().is_some() {
             let mut wrong_port = good.clone();
             wrong_port.set_port(Some(1)).unwrap();
-            assert!(matches!(
-                pending.callback_code(&wrong_port),
-                Err(OAuthError::Callback)
-            ));
+            assert!(matches!(pending.callback_code(&wrong_port), Err(OAuthError::Callback)));
         }
     }
 }

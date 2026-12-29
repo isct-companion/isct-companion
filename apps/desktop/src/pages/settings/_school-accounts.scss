@@ -1,0 +1,46 @@
+.schoolAccount {
+  border-bottom: 1px solid var(--line);
+}
+.matrixGrid {
+  display: grid;
+  grid-template-columns: 20px repeat(10, minmax(28px, 1fr));
+  gap: var(--space-2);
+}
+.matrixGrid > b,
+.matrixRow > b {
+  align-self: center;
+  color: var(--muted);
+  font-family: var(--mantine-font-family-monospace);
+  font-weight: 600;
+  font-size: calc(var(--type-tick-size) * var(--text));
+  line-height: 1;
+  text-align: center;
+}
+.matrixRow {
+  display: contents;
+}
+.matrixCell {
+  min-width: 0;
+  padding: 0;
+  text-align: center;
+  text-transform: uppercase;
+  font-family: var(--mantine-font-family-monospace);
+  font-weight: 700;
+  font-size: calc(var(--type-row-size) * var(--text));
+  line-height: 1;
+  &[data-confidence='high'] {
+    border-color: var(--ok);
+    background: var(--ok-soft);
+    color: var(--ok);
+  }
+  &[data-confidence='medium'] {
+    border-color: var(--warn);
+    background: var(--warn-soft);
+    color: var(--warn);
+  }
+  &[data-confidence='low'] {
+    border-color: var(--danger);
+    background: var(--danger-soft);
+    color: var(--danger);
+  }
+}

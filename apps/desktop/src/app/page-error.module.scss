@@ -1,0 +1,7 @@
+/* A crashed page keeps its place: the banner sits where the page's top was. */
+.pageError {
+  align-self: flex-start;
+  &[data-under-caption] {
+    padding-inline-end: calc(3 * var(--caption-button) + var(--space-4));
+  }
+}

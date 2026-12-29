@@ -106,10 +106,7 @@ pub(crate) fn add_catalog_courses(
             }
         }
     }
-    Ok(CatalogAddReceipt {
-        offering_ids,
-        added,
-    })
+    Ok(CatalogAddReceipt { offering_ids, added })
 }
 
 /// Delete every observed draft named by this action, including copies from

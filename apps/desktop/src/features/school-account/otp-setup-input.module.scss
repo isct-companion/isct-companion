@@ -1,0 +1,75 @@
+/* One of the two ways in; the chosen one is tinted and shows its controls. */
+.otpPath {
+  &[data-selected] {
+    border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+    background: color-mix(in srgb, var(--accent-soft) 45%, var(--surface));
+  }
+  &:not([data-selected]):hover {
+    border-color: var(--line-strong);
+  }
+}
+/* QR codes scan best dark on light, so it keeps its white quiet zone in dark mode too. */
+.otpQr {
+  width: 240px;
+  height: 240px;
+  background: var(--paper);
+}
+/* The code is the copy target too, as in an authenticator. */
+.schoolOtpCodeDigits {
+  display: flex;
+  gap: 0.4em;
+  font-size: calc(var(--type-title-size) * var(--text));
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  line-height: 1;
+  &:not(:disabled):hover {
+    color: var(--accent);
+  }
+  &[data-pending] {
+    color: var(--line-strong);
+  }
+}
+.schoolOtpCountdown {
+  --ring: var(--accent);
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  color: var(--muted);
+  font-size: calc(var(--type-tick-size) * var(--text));
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  &[data-ending] {
+    --ring: var(--danger);
+    color: var(--danger);
+  }
+  > svg {
+    position: absolute;
+    inset: 0;
+    transform: rotate(-90deg);
+  }
+  circle {
+    fill: none;
+    stroke-width: 3;
+  }
+}
+.schoolOtpCountdownTrack {
+  stroke: var(--line);
+}
+.schoolOtpCountdownLeft {
+  stroke: var(--ring);
+  stroke-dasharray: 1;
+  stroke-linecap: round;
+  animation-name: schoolOtpCountdown;
+  animation-timing-function: linear;
+  animation-fill-mode: both;
+  transition: stroke var(--motion-duration-base);
+}
+@keyframes schoolOtpCountdown {
+  to {
+    stroke-dashoffset: 1;
+  }
+}

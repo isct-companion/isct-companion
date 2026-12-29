@@ -1,0 +1,202 @@
+/* stylelint-disable color-no-hex, function-disallowed-list, declaration-property-value-disallowed-list -- the icon's own colours, and the opening's size and pace */
+/* The About page, on purpose not like the rest of the app (slotledger
+   approach/desktop-about-page): the first screen of isctcomp.app
+   brought home. The name and what you act on sit left, in one column; the
+   icon on the right is a toy you can tip, rock and fill. Colours are the app's
+   own tokens, except the icon and its yellow, which keep the icon's colours
+   like an app icon does. It fits the pane and nothing scrolls: where the data
+   comes from, privacy, licenses and the technical details open as dialogs. */
+.aboutCanvas {
+  /* The icon's own yellow, under the name as on the website; dimmed in dark
+     so light text stays readable on it. */
+  --about-butter: #fbd571;
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  /* clip, not hidden: the toy swings past its box and focus must not scroll it. */
+  overflow: clip;
+  container-type: size;
+}
+:root[data-mantine-color-scheme='dark'] .aboutCanvas {
+  --about-butter: rgb(184 154 82 / 0.55);
+}
+/* ---------- composition ---------- */
+.aboutLayout {
+  height: 100%;
+  box-sizing: border-box;
+  padding: clamp(var(--space-8), 5cqh, 48px) clamp(var(--space-10), 6cqw, 88px);
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  align-items: center;
+  column-gap: clamp(var(--space-10), 5cqw, 72px);
+}
+/* ---------- the name and what you act on ---------- */
+.aboutIntro {
+  min-width: 0;
+  max-width: 560px;
+  animation: aboutSettle 480ms var(--motion-easing-emphasized) both;
+}
+.aboutName {
+  margin: clamp(var(--space-3), 1.6cqh, var(--space-7)) 0 0;
+  color: var(--ink);
+  /* "IsctCompanion" is about 6.6em wide: fit it to the column. */
+  font-size: clamp(34px, min(6.4cqw, 10cqh), 76px);
+  font-weight: 750;
+  line-height: 1.1;
+  letter-spacing: -0.035em;
+  white-space: nowrap;
+}
+/* One yellow highlight, drawn like a marker under the word. */
+.aboutMark {
+  padding-inline: 0.04em;
+  background: linear-gradient(
+      transparent 60%,
+      var(--about-butter) 60%,
+      var(--about-butter) 92%,
+      transparent 92%
+    )
+    no-repeat;
+  animation: aboutDraw 700ms 250ms var(--motion-easing-emphasized) both;
+}
+.aboutTagline {
+  margin-top: clamp(var(--space-4), 2cqh, var(--space-8));
+}
+/* ---------- updates ---------- */
+/* The status sits beside the button in a box of fixed height: the column is
+   centred on the page, so a longer status (a native error) must not grow it
+   and slide the button away from a second click. */
+.aboutUpdate {
+  margin-top: clamp(var(--space-8), 4.5cqh, 36px);
+  /* In the line's (larger) font, so it always holds the status at its tallest. */
+  min-height: 4.2em;
+}
+/* A native error can be long; it stays readable here and the page stays put. */
+.aboutStatus {
+  max-height: 4.2em;
+  overflow-y: auto;
+}
+/* ---------- version, then the ways out ---------- */
+.aboutMeta {
+  margin-top: clamp(var(--space-7), 3.5cqh, 28px);
+}
+.aboutLinks {
+  border-top: 1px solid var(--line);
+}
+/* ---------- the secondary pages, in a dialog ---------- */
+.selectable {
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.aboutNoticeText {
+  max-height: 320px;
+  white-space: pre-wrap;
+}
+/* ---------- the icon as a toy ---------- */
+.aboutToy {
+  justify-self: center;
+  width: min(100%, 520px, 70cqh);
+  animation: aboutSettle 480ms 90ms var(--motion-easing-emphasized) both;
+}
+.iconToy {
+  --toy-panel: #fcfbf8;
+  --toy-ink: #2d3038;
+  --toy-stand: #2d3038;
+  --toy-cell: #e3e2de;
+  --toy-cell-hover: #d3d2cd;
+  --toy-on: #7496c3;
+  --toy-top: #fbd571;
+  --toy-hint: #b9cbe2;
+  margin: 0;
+  user-select: none;
+  -webkit-user-select: none;
+}
+/* The icon keeps its own colours; the panel and the yellow are dimmed, and the
+   stand and line, drawn straight on the dark page, turn grey. */
+:root[data-mantine-color-scheme='dark'] .iconToy {
+  --toy-panel: #ebe9e3;
+  --toy-cell: #d8d6d0;
+  --toy-cell-hover: #c9c7c0;
+  --toy-top: #b89a52;
+  --toy-stand: #7d8088;
+}
+.iconToy {
+  svg {
+    display: block;
+    width: 100%;
+    height: auto;
+    overflow: visible;
+    cursor: grab;
+  }
+  &.dragging svg {
+    cursor: grabbing;
+  }
+}
+.iconToyStand {
+  stroke: var(--toy-stand);
+}
+.iconToyInk {
+  stroke: var(--toy-ink);
+}
+.iconToyOutline {
+  fill: var(--toy-ink);
+}
+.iconToyPanel {
+  fill: var(--toy-panel);
+}
+.iconToyTop {
+  fill: var(--toy-top);
+}
+.iconToyCell {
+  fill: var(--toy-cell);
+  cursor: pointer;
+  transition: fill var(--motion-duration-fast) var(--motion-easing-standard);
+  &:hover {
+    fill: var(--toy-cell-hover);
+  }
+  &.on {
+    fill: var(--toy-on);
+  }
+}
+/* Until the first touch, one empty cell glows to invite a tap. */
+.iconToy.idle .iconToyCell.hint:not(.on) {
+  animation: aboutGlow 1.8s var(--motion-easing-standard) infinite alternate;
+}
+/* ---------- motion ---------- */
+@keyframes aboutSettle {
+  from {
+    opacity: 0;
+    translate: 0 10px;
+  }
+}
+@keyframes aboutDraw {
+  from {
+    background-size: 0% 100%;
+  }
+}
+@keyframes aboutGlow {
+  to {
+    fill: var(--toy-hint);
+  }
+}
+/* The app's rule (styles.scss) keeps animations at the fast duration and turns
+   movement into fades: here the pieces fade, the marker is simply there, and
+   the hint cell holds its glow instead of pulsing. */
+@media (prefers-reduced-motion: reduce) {
+  .aboutIntro,
+  .aboutToy {
+    animation-name: aboutFade;
+  }
+  .aboutMark {
+    animation: none;
+  }
+  .iconToy.idle .iconToyCell.hint:not(.on) {
+    animation: none;
+    fill: var(--toy-hint);
+  }
+}
+@keyframes aboutFade {
+  from {
+    opacity: 0;
+  }
+}

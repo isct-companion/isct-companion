@@ -1,0 +1,25 @@
+@layer ui {
+  .fold {
+    justify-self: start;
+    margin-top: var(--space-2);
+  }
+  /* The parts of one list, a hairline between them. */
+  .section {
+    display: flex;
+    flex-direction: column;
+    & + & {
+      margin-top: var(--space-5);
+      padding-top: var(--space-4);
+      border-top: 1px solid var(--line);
+    }
+    > .fold {
+      align-self: flex-start;
+      margin-top: 0;
+    }
+  }
+  /* SearchInput draws its own clear button; the engine's would be a second. */
+  .search::-webkit-search-cancel-button,
+  .search::-webkit-search-decoration {
+    appearance: none;
+  }
+}

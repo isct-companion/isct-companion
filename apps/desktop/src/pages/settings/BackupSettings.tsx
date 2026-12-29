@@ -1,244 +1,169 @@
-import { failureText } from "../../platform/native-error";
-import { useEffect, useState } from "react";
-import { FileButton, PasswordInput, UiButton } from "../../components/ui";
-import {
-  SavedPasswordInput,
-  useSavedSecret,
-} from "../../components/saved-secret";
-import { t, type MessageKey } from "../../i18n";
-import type { Workspace } from "../../lib/model";
-import { errorText } from "../../lib/error-text";
-import { desktopBridge } from "../../platform/native";
-import { saveExportFile } from "../../platform/save-export";
-import { workspaceActions } from "../../store/workspace";
-import { resolveCapabilities } from "../../platform/capabilities";
-import type { CloudSyncProvider } from "../../platform/desktop-bridge";
-import { confirmAction } from "../../components/confirm";
-import {
-  Row,
-  SettingsGroup,
-  SettingsHeader,
-  Toggle,
-} from "../../components/forms";
-import {
-  CREDENTIAL_PASSWORD_LENGTH,
-  type CredentialBackupState,
-} from "../../generated/persistence";
-import { formatDay } from "../../lib/civil-date";
-import { ResetSettings } from "./ResetSettings";
-import { useCloudSync } from "./useCloudSync";
+import type { ReactNode } from 'react'
+import { Button, FileButton, Group, Switch, Text } from '@mantine/core'
+import { desktopBridge } from '@app/api/desktop-bridge'
+import { failureText } from '@app/api/native-error'
+import { confirmAction } from '@app/components/confirm'
+import type {
+  CloudProvider,
+  CloudProviderState,
+  CloudSyncState,
+} from '@app/generated/persistence'
+import { t, type MessageKey } from '@app/i18n'
+import { formatDay } from '@app/lib/civil-date'
+import { errorText } from '@app/lib/error-text'
+import { saveExportFile } from '@app/platform/save-export'
+import { notify } from '@app/stores/notifications'
+import { useSettings } from '@app/stores/settings'
+import { workspaceActions } from '@app/stores/workspace'
+import { DriveCredentialSync } from './DriveCredentialSync'
+import { LinkRow, Row, SettingsGroup, SettingsHeader } from './parts'
+import { useSettingsPage } from './settings-page'
+import { PROVIDER_NAMES, useCloudSync } from './use-cloud-sync'
 
-export const providerName: Record<CloudSyncProvider, string> = {
-  icloud: "iCloud",
-  "google-drive": "Google Drive",
-};
+/** What a service's row says under its name; nothing while it is off. */
+const providerHint = (
+  { failure, enabled, lastSyncedAt }: CloudProviderState,
+  automatic: boolean,
+  when: (iso: string) => string
+): ReactNode => {
+  if (failure)
+    return (
+      <>
+        <Text inherit c="danger">
+          {t('settings.backup.couldNotUpdateThisCloud')}
+        </Text>
+        {/* The provider's own reason (signed out, another workspace, offline):
+            without it every failure looks the same. */}
+        {failureText(failure)}
+        {lastSyncedAt && (
+          <Text inherit>
+            {t('settings.backup.lastSyncedDate', { date: when(lastSyncedAt) })}
+          </Text>
+        )}
+      </>
+    )
+  if (!enabled) return undefined
+  if (lastSyncedAt) return t('settings.backup.syncedDate', { date: when(lastSyncedAt) })
+  return t(
+    automatic ? 'settings.backup.waitingForTheFirstSync' : 'settings.backup.notAutomatic'
+  )
+}
+
+const syncTitle = (sync: CloudSyncState, failed: boolean): MessageKey => {
+  if (sync.syncing) return 'settings.backup.syncing'
+  if (failed) return 'settings.backup.syncNeedsAttention'
+  return sync.uploaded ? 'syncStatus.upToDate' : 'settings.backup.savedOnThisDevice'
+}
 
 /**
  * Sync runs on its own (slotledger approach/cloud-upload-queue): this page only chooses the
  * services; `CloudBackups` offers the versions they keep to restore.
  */
-export function BackupSettings({
-  data,
-  caps,
-  notify,
-  openBackups,
-}: {
-  data: Workspace;
-  caps: ReturnType<typeof resolveCapabilities>;
-  notify: (message: string) => void;
-  openBackups: () => void;
-}) {
-  const locale = data.settings.locale;
-  const {
-    sync,
-    syncError,
-    syncAvailable,
-    busy,
-    run,
-    enabled,
-    upToDate,
-    restoreWarning,
-  } = useCloudSync(caps, notify);
-  const bridge = desktopBridge;
-  const when = (iso: string) => formatDay(iso, locale, { time: true });
-  const setProvider = (provider: CloudSyncProvider, enabled: boolean) =>
-    run(async () => bridge?.setCloudSyncProvider?.(provider, enabled));
-  const setAutomatic = (automatic: boolean) =>
-    run(async () => bridge?.setCloudSyncAutomatic?.(automatic));
-  const syncNow = (direction: "upload" | "pull") =>
-    run(async () => bridge?.syncCloudNow?.(direction));
+export function BackupSettings() {
+  const { locale } = useSettings()
+  const { openSection } = useSettingsPage()
+  const { sync, problem, syncAvailable, busy, run, enabled } = useCloudSync()
 
-  const exportWorkspace = () =>
-    saveExportFile("IsctCompanion.json", workspaceActions.exportData, notify);
-  const importFile = async (file: File) => {
-    if (
-      !(await confirmAction(
-        restoreWarning(t("settings.backup.restoreThisFileOnAll")),
-        t("common.restore"),
-      ))
-    )
-      return;
-    try {
-      await workspaceActions.importData(await file.text());
-      notify(t("settings.backup.backupRestored"));
-    } catch (error) {
-      notify(
-        t("settings.backup.importFailedReason", {
-          reason: errorText(error),
-        }),
-      );
-    }
-  };
-  const providers = sync?.providers ?? [];
+  const when = (iso: string) => formatDay(iso, locale, { time: true })
+  const automatic = sync?.automatic ?? false
   // Keychain sync only helps once iCloud itself works on this device.
-  const icloud = enabled.some(
-    (item) => item.provider === "icloud" && !item.failure,
-  );
-  const drive = enabled.some((item) => item.provider === "google-drive");
-  const latest = sync?.history?.[0];
-  const needsAttention = enabled.some((item) => item.failure);
+  const icloud = enabled.some((item) => item.provider === 'icloud' && !item.failure)
+  const drive = enabled.some((item) => item.provider === 'google-drive')
+  const latest = sync?.history?.[0]
   const lastSynced = enabled
-    .map((item) => item.lastSyncedAt)
-    .filter((value): value is string => Boolean(value))
+    .flatMap((item) => item.lastSyncedAt ?? [])
     .sort()
-    .at(-1);
+    .at(-1)
+
+  const setProvider = (provider: CloudProvider, on: boolean) =>
+    run(() => desktopBridge.setCloudSyncProvider(provider, on))
+  const setAutomatic = (on: boolean) => run(() => desktopBridge.setCloudSyncAutomatic(on))
+  const syncNow = (direction: 'upload' | 'pull') =>
+    run(() => desktopBridge.syncCloudNow(direction))
 
   return (
     <>
       <SettingsHeader title="settings.main.backup" />
       <SettingsGroup
         title="settings.backup.sync"
-        footer={
-          syncAvailable && sync && !drive
-            ? t("settings.backup.loginsWithDrive")
-            : undefined
-        }
+        footer={syncAvailable && sync && !drive && t('settings.backup.loginsWithDrive')}
       >
-        {(!syncAvailable || syncError) && (
-          <Row
-            id="cloud"
-            group
-            title="settings.backup.cloudSync"
-            hint={syncError ?? t(caps["cloud-sync"].reason)}
-          >
-            <span />
-          </Row>
+        {problem && (
+          <Row id="cloud" group title="settings.backup.cloudSync" hint={problem} />
         )}
         {syncAvailable && (
           <Row
             id="sync-automatic"
             title="settings.backup.syncAutomatically"
-            hint={
-              sync?.automatic
-                ? t("settings.backup.pullsOtherDevicesChangesWhen")
-                : t("settings.backup.uploadAndPullByHand")
-            }
+            hint={t(
+              automatic
+                ? 'settings.backup.pullsOtherDevicesChangesWhen'
+                : 'settings.backup.uploadAndPullByHand'
+            )}
           >
-            <Toggle
-              checked={sync?.automatic ?? false}
+            <Switch
+              checked={automatic}
               disabled={busy || !sync}
-              onChange={(value) => void setAutomatic(value)}
+              onChange={(event) => setAutomatic(event.currentTarget.checked)}
             />
           </Row>
         )}
-        {providers.map((item) => (
+        {sync?.providers.map((item) => (
           <Row
             key={item.provider}
-            id={item.provider === "google-drive" ? "cloud" : "icloud"}
-            titleText={providerName[item.provider]}
-            hint={
-              item.failure ? (
-                <span>
-                  <span className="danger">
-                    {t("settings.backup.couldNotUpdateThisCloud")}
-                  </span>
-                  <br />
-                  {/* The provider's own reason (signed out, another workspace,
-                      offline): without it every failure looks the same. */}
-                  {failureText(item.failure)}
-                  {item.lastSyncedAt && (
-                    <>
-                      <br />
-                      {t("settings.backup.lastSyncedDate", {
-                        date: when(item.lastSyncedAt),
-                      })}
-                    </>
-                  )}
-                </span>
-              ) : !item.enabled ? undefined : item.lastSyncedAt ? (
-                t("settings.backup.syncedDate", {
-                  date: when(item.lastSyncedAt),
-                })
-              ) : (
-                t(
-                  sync?.automatic
-                    ? "settings.backup.waitingForTheFirstSync"
-                    : "settings.backup.notAutomatic",
-                )
-              )
-            }
+            id={item.provider === 'google-drive' ? 'cloud' : 'icloud'}
+            titleText={PROVIDER_NAMES[item.provider]}
+            hint={providerHint(item, automatic, when)}
           >
-            <Toggle
+            <Switch
               checked={item.enabled}
               disabled={busy}
-              onChange={(value) => void setProvider(item.provider, value)}
+              onChange={(event) =>
+                setProvider(item.provider, event.currentTarget.checked)
+              }
             />
           </Row>
         ))}
-        {enabled.length > 0 && (
+        {sync && enabled.length > 0 && (
           <Row
             id="sync-now"
             group
-            title={
-              sync?.syncing
-                ? "settings.backup.syncing"
-                : needsAttention
-                  ? "settings.backup.syncNeedsAttention"
-                  : upToDate
-                    ? "syncStatus.upToDate"
-                    : "settings.backup.savedOnThisDevice"
-            }
+            title={syncTitle(
+              sync,
+              enabled.some((item) => item.failure)
+            )}
             hint={
-              lastSynced
-                ? t("settings.backup.lastSyncedDate", {
-                    date: when(lastSynced),
-                  })
-                : undefined
+              lastSynced &&
+              t('settings.backup.lastSyncedDate', { date: when(lastSynced) })
             }
           >
-            <div className="actions">
-              <UiButton
-                className="textButton"
-                disabled={busy || sync?.syncing}
-                onClick={() => void syncNow("upload")}
+            <Group gap="space4" wrap="nowrap">
+              <Button
+                variant="subtle"
+                disabled={busy || sync.syncing}
+                onClick={() => syncNow('upload')}
               >
-                {t("settings.backup.upload")}
-              </UiButton>
-              <UiButton
-                className="textButton"
-                disabled={busy || sync?.syncing}
-                onClick={() => void syncNow("pull")}
+                {t('settings.backup.upload')}
+              </Button>
+              <Button
+                variant="subtle"
+                disabled={busy || sync.syncing}
+                onClick={() => syncNow('pull')}
               >
-                {t("settings.backup.pull")}
-              </UiButton>
-            </div>
+                {t('settings.backup.pull')}
+              </Button>
+            </Group>
           </Row>
         )}
       </SettingsGroup>
       {latest && (
         <SettingsGroup>
-          <Row
+          <LinkRow
             id="cloud-backups"
-            group
             title="settings.backup.cloudBackups"
-            hint={t("settings.backup.latestDate", {
-              date: when(latest.savedAt),
-            })}
-          >
-            <UiButton className="textButton" onClick={openBackups}>
-              {t("settings.backup.view")} ›
-            </UiButton>
-          </Row>
+            hint={t('settings.backup.latestDate', { date: when(latest.savedAt) })}
+            open={() => openSection('cloud-backups')}
+          />
         </SettingsGroup>
       )}
       {(icloud || drive) && (
@@ -248,322 +173,63 @@ export function BackupSettings({
               id="credential-keychain"
               group
               title="settings.backup.icloudKeychain"
-            >
-              <small className="muted">
-                {t("settings.backup.schoolLoginsSyncWithICloud")}
-              </small>
-            </Row>
+              hint={t('settings.backup.schoolLoginsSyncWithICloud')}
+            />
           )}
-          {drive && <DriveCredentialSync notify={notify} />}
+          {drive && <DriveCredentialSync />}
         </SettingsGroup>
       )}
       <SettingsGroup>
-        <Row id="file" group title="settings.backup.backupFile">
-          <div className="actions">
-            <UiButton
-              className="button small"
-              onClick={() => void exportWorkspace()}
-            >
-              {t("settings.backup.export")}
-            </UiButton>
-            <FileButton
-              accept="application/json,.json"
-              onChange={(file) => {
-                if (file) void importFile(file);
-              }}
-            >
-              {(props) => (
-                <UiButton {...props} className="button small">
-                  {t("settings.backup.import")}
-                </UiButton>
-              )}
-            </FileButton>
-          </div>
-        </Row>
+        <BackupFile uploaded={sync?.uploaded ?? false} />
       </SettingsGroup>
-      <ResetSettings
-        locale={locale}
-        cloudProviders={enabled.map((item) => item.provider)}
-        notify={notify}
-      />
     </>
-  );
+  )
 }
 
-/** School logins in an encrypted Drive file. Core decides what a password does
- * and keeps it only on success; this shows the state Core reads back. */
-function DriveCredentialSync({
-  notify,
-}: {
-  notify: (message: string) => void;
-}) {
-  /** Null while Drive is being checked, or when it could not be reached. */
-  const [state, setState] = useState<CredentialBackupState | null>(null);
-  // Password fields show only while setting up, changing or restoring.
-  const [editing, setEditing] = useState(false);
-  const [current, setCurrent] = useState("");
-  const [password, setPassword] = useState("");
-  const [confirmPassword, setConfirmPassword] = useState("");
-  const [busy, setBusy] = useState(false);
-  const saved = useSavedSecret("backup-password");
-  const length = Array.from(password).length;
-  const matches = password === confirmPassword;
-  const restoring = state === "locked";
-  const changing = editing && state === "on";
-  const showFields = editing || restoring;
+interface BackupFileProps {
+  /** What this device holds is in the cloud. */
+  uploaded: boolean
+}
 
-  useEffect(() => {
-    const bridge = desktopBridge;
-    if (!bridge) return;
-    let disposed = false;
-    void bridge
-      .cloudCredentialSyncState()
-      .then((value) => {
-        if (!disposed) setState(value);
-      })
-      .catch(() => undefined);
-    return () => {
-      disposed = true;
-    };
-  }, []);
+/** The workspace as a file: saved from here, or restored over what is stored. */
+function BackupFile({ uploaded }: BackupFileProps) {
+  const exportWorkspace = () =>
+    void saveExportFile('IsctCompanion.json', workspaceActions.exportData, notify.info)
 
-  const reset = () => {
-    saved.hide();
-    setCurrent("");
-    setPassword("");
-    setConfirmPassword("");
-    setEditing(false);
-  };
-  /** Another device may have changed the password or deleted the copy, so the
-   * state is read back after a failure too. */
-  const run = async (done: MessageKey, action: () => Promise<unknown>) => {
-    setBusy(true);
+  const importFile = async (file: File | null) => {
+    if (!file) return
+    // A restore is the newest edit. What this device has not uploaded is in no
+    // cloud backup, so restoring over it cannot be undone from the list.
+    const warning = [
+      t('settings.backup.restoreThisFileOnAll'),
+      ...(uploaded ? [] : [t('settings.backup.restoreIsFinal')]),
+    ].join(' ')
+    if (!(await confirmAction(warning, t('common.restore')))) return
     try {
-      await action();
-      reset();
-      notify(t(done));
+      await workspaceActions.importData(await file.text())
+      notify.info(t('settings.backup.backupRestored'))
     } catch (error) {
-      notify(errorText(error));
+      notify.info(t('settings.backup.importFailedReason', { reason: errorText(error) }))
     }
-    try {
-      const next = await desktopBridge!.cloudCredentialSyncState();
-      if (next !== state) reset();
-      setState(next);
-    } catch {
-      // Unreachable: what is shown stays.
-    } finally {
-      setBusy(false);
-    }
-  };
-  const save = () =>
-    changing
-      ? run("settings.backup.passwordChanged", () =>
-          desktopBridge!.changeCloudCredentialSyncPassword(current, password),
-        )
-      : run("settings.backup.loginCredentialsHaveBeenSynced", () =>
-          desktopBridge!.enableCloudCredentialSync(password),
-        );
-  const turnOff = async () => {
-    if (
-      await confirmAction(
-        t("settings.backup.turnOffCredentialSyncConfirm"),
-        t("settings.backup.turnOff"),
-      )
-    )
-      // Only this device's key is removed; the Drive file stays unlockable.
-      await run("settings.backup.loginCredentialSyncIsDisabled", () =>
-        desktopBridge!.clearCloudCredentialSyncPassword(),
-      );
-  };
-  const remove = async () => {
-    if (
-      await confirmAction(
-        t("settings.backup.deleteCredentialsConfirm"),
-        t("common.delete"),
-      )
-    )
-      await run("settings.backup.loginCredentialsAreDeleted", () =>
-        desktopBridge!.deleteCloudCredentialSync(),
-      );
-  };
-
-  const hint: MessageKey =
-    state === null
-      ? "settings.backup.checkingGoogleDrive"
-      : restoring
-        ? "settings.backup.enterThePasswordSetOn"
-        : changing
-          ? "settings.backup.chooseANewPassword"
-          : editing
-            ? "settings.backup.chooseAPassword"
-            : state === "on"
-              ? "settings.extensions.on"
-              : "settings.main.off";
-  // A backup opens with whatever password made it, which earlier versions
-  // allowed shorter; only a new password meets the length Core requires.
-  const valid = restoring
-    ? length > 0
-    : length >= CREDENTIAL_PASSWORD_LENGTH.min &&
-      length <= CREDENTIAL_PASSWORD_LENGTH.max &&
-      Boolean(confirmPassword) &&
-      matches &&
-      (!changing || Boolean(current));
-  const deleteButton = (
-    <UiButton
-      className="textButton"
-      disabled={busy}
-      onClick={() => void remove()}
-    >
-      {t("common.delete")}
-    </UiButton>
-  );
+  }
 
   return (
-    <>
-      <Row
-        id="credential-sync"
-        group
-        title={
-          restoring
-            ? "settings.backup.restoreLoginCredentials"
-            : "settings.backup.loginCredentialSync"
-        }
-        hint={t(hint, CREDENTIAL_PASSWORD_LENGTH)}
-      >
-        {/* A form, so Enter in a password field saves. */}
-        <form
-          className="actions"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (!busy && valid) void save();
-          }}
+    <Row id="file" group title="settings.backup.backupFile">
+      <Group gap="space4" wrap="nowrap">
+        <Button variant="light" onClick={exportWorkspace}>
+          {t('settings.backup.export')}
+        </Button>
+        <FileButton
+          accept="application/json,.json"
+          onChange={(file) => void importFile(file)}
         >
-          {showFields && (
-            <>
-              {changing && (
-                <PasswordInput
-                  value={current}
-                  autoComplete="current-password"
-                  placeholder={t("settings.backup.currentPassword")}
-                  aria-label={t("settings.backup.currentPassword")}
-                  disabled={busy}
-                  onChange={(event) => setCurrent(event.currentTarget.value)}
-                />
-              )}
-              <PasswordInput
-                value={password}
-                minLength={
-                  restoring ? undefined : CREDENTIAL_PASSWORD_LENGTH.min
-                }
-                autoComplete={restoring ? "current-password" : "new-password"}
-                placeholder={t(
-                  restoring
-                    ? "settings.backup.encryptionPassword"
-                    : "settings.backup.newPassword",
-                )}
-                aria-label={t("settings.backup.credentialEncryptionPassword")}
-                disabled={busy}
-                onChange={(event) => setPassword(event.currentTarget.value)}
-              />
-              {!restoring && (
-                <PasswordInput
-                  value={confirmPassword}
-                  minLength={CREDENTIAL_PASSWORD_LENGTH.min}
-                  autoComplete="new-password"
-                  placeholder={t("settings.backup.confirmPassword")}
-                  aria-label={t(
-                    "settings.backup.confirmCredentialEncryptionPassword",
-                  )}
-                  disabled={busy}
-                  onChange={(event) =>
-                    setConfirmPassword(event.currentTarget.value)
-                  }
-                />
-              )}
-              {/* The way out left, the primary action right. A forgotten
-                  password is a reason to delete. */}
-              {restoring ? (
-                deleteButton
-              ) : (
-                <UiButton
-                  className="textButton"
-                  disabled={busy}
-                  onClick={reset}
-                >
-                  {t("common.cancel")}
-                </UiButton>
-              )}
-              <UiButton
-                type="submit"
-                className="button small primary"
-                disabled={busy || !valid}
-              >
-                {t(
-                  restoring
-                    ? "common.restore"
-                    : changing
-                      ? "common.save"
-                      : "settings.backup.turnOn",
-                )}
-              </UiButton>
-            </>
+          {(props) => (
+            <Button variant="light" {...props}>
+              {t('settings.backup.import')}
+            </Button>
           )}
-          {!showFields && state === "off" && (
-            <UiButton
-              className="button small"
-              disabled={busy}
-              onClick={() => setEditing(true)}
-            >
-              {t("settings.backup.setUp")}
-            </UiButton>
-          )}
-          {!showFields && state === "on" && (
-            <>
-              <UiButton
-                className="textButton"
-                disabled={busy}
-                onClick={() => setEditing(true)}
-              >
-                {t("settings.backup.changePassword")}
-              </UiButton>
-              <UiButton
-                className="textButton"
-                disabled={busy}
-                onClick={() => void turnOff()}
-              >
-                {t("settings.backup.turnOff")}
-              </UiButton>
-              {deleteButton}
-            </>
-          )}
-        </form>
-      </Row>
-      {!showFields && state === "on" && (
-        <Row
-          id="credential-sync-password"
-          group
-          title="settings.backup.encryptionPassword"
-        >
-          <SavedPasswordInput
-            readOnly
-            saved={saved}
-            kept
-            value=""
-            autoComplete="off"
-            aria-label={t("settings.backup.encryptionPassword")}
-          />
-        </Row>
-      )}
-      {showFields && !restoring && confirmPassword && !matches && (
-        <div className="alert" role="alert">
-          {t("settings.backup.theTwoPasswordsDoNot")}
-        </div>
-      )}
-      {showFields && (
-        <div className="alert" role="note">
-          {t("settings.backup.encryptedWithThisPasswordBefore")}
-        </div>
-      )}
-    </>
-  );
+        </FileButton>
+      </Group>
+    </Row>
+  )
 }

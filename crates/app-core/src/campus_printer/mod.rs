@@ -104,13 +104,7 @@ impl Core {
         let Some(student) = account.student() else {
             return CampusPrintOutcome::Account { account };
         };
-        let send = printer::send(
-            self.campus_print_turn.clone(),
-            student,
-            document,
-            title,
-            options,
-        );
+        let send = printer::send(self.campus_print_turn.clone(), student, document, title, options);
         match self.runtime.tasks().run(send).await {
             Ok(outcome) => outcome,
             Err(RuntimeTaskError::Stopped | RuntimeTaskError::Unavailable) => {

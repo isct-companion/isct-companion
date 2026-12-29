@@ -59,10 +59,7 @@ pub(super) fn printer(
         ("uri-authentication-supported", keyword("none")?),
         ("uri-security-supported", keyword("none")?),
         ("printer-uuid", IppValue::new_uri(printer_uuid.to_string())?),
-        (
-            "printer-location",
-            IppValue::new_text_without_language("Local computer")?,
-        ),
+        ("printer-location", IppValue::new_text_without_language("Local computer")?),
         (
             "printer-name",
             IppValue::new_name_without_language("IsctCompanion Campus Printer")?,
@@ -80,14 +77,8 @@ pub(super) fn printer(
         ("printer-is-accepting-jobs", IppValue::Boolean(true)),
         ("printer-up-time", IppValue::Integer(uptime)),
         ("charset-configured", IppValue::new_charset("utf-8")?),
-        (
-            "charset-supported",
-            IppValue::Array(vec![IppValue::new_charset("utf-8")?]),
-        ),
-        (
-            "natural-language-configured",
-            IppValue::new_natural_language("en")?,
-        ),
+        ("charset-supported", IppValue::Array(vec![IppValue::new_charset("utf-8")?])),
+        ("natural-language-configured", IppValue::new_natural_language("en")?),
         (
             "generated-natural-language-supported",
             IppValue::Array(vec![IppValue::new_natural_language("en")?]),
@@ -105,18 +96,12 @@ pub(super) fn printer(
                     .collect(),
             ),
         ),
-        (
-            "document-format-default",
-            IppValue::new_mime_media_type("application/pdf")?,
-        ),
+        ("document-format-default", IppValue::new_mime_media_type("application/pdf")?),
         (
             "document-format-supported",
             IppValue::Array(vec![IppValue::new_mime_media_type("application/pdf")?]),
         ),
-        (
-            "compression-supported",
-            IppValue::Array(vec![keyword("none")?]),
-        ),
+        ("compression-supported", IppValue::Array(vec![keyword("none")?])),
         ("multiple-document-jobs-supported", IppValue::Boolean(false)),
         (
             "multiple-document-handling-default",
@@ -133,24 +118,12 @@ pub(super) fn printer(
         ),
         ("media-default", keyword(media[0].keyword())?),
         ("media-supported", keywords(media.map(Media::keyword))?),
-        (
-            "sides-default",
-            keyword(super::keyword(&SIDES, defaults.sides))?,
-        ),
+        ("sides-default", keyword(super::keyword(&SIDES, defaults.sides))?),
         ("sides-supported", keywords(SIDES.map(|(_, name)| name))?),
-        (
-            "print-color-mode-default",
-            keyword(super::keyword(&COLORS, defaults.color))?,
-        ),
-        (
-            "print-color-mode-supported",
-            keywords(COLORS.map(|(_, name)| name))?,
-        ),
+        ("print-color-mode-default", keyword(super::keyword(&COLORS, defaults.color))?),
+        ("print-color-mode-supported", keywords(COLORS.map(|(_, name)| name))?),
         ("color-supported", IppValue::Boolean(true)),
-        (
-            "printer-resolution-default",
-            IppValue::new_resolution(300, 300, 3),
-        ),
+        ("printer-resolution-default", IppValue::new_resolution(300, 300, 3)),
         (
             "printer-resolution-supported",
             IppValue::Array(vec![IppValue::new_resolution(300, 300, 3)]),
@@ -177,14 +150,8 @@ pub(super) fn printer(
             IppValue::Array(media.into_iter().map(media_col).collect::<Result<_, _>>()?),
         ),
         ("media-col-default", media_col(media[0])?),
-        (
-            "media-col-ready",
-            IppValue::Array(vec![media_col(media[0])?]),
-        ),
-        (
-            "media-ready",
-            IppValue::Array(vec![keyword(media[0].keyword())?]),
-        ),
+        ("media-col-ready", IppValue::Array(vec![media_col(media[0])?])),
+        ("media-ready", IppValue::Array(vec![keyword(media[0].keyword())?])),
         (
             "media-size-supported",
             IppValue::Array(
@@ -211,44 +178,20 @@ pub(super) fn printer(
                 .collect::<Result<_, _>>()?,
             ),
         ),
-        (
-            "media-top-margin-supported",
-            IppValue::Array(vec![IppValue::Integer(MARGIN)]),
-        ),
+        ("media-top-margin-supported", IppValue::Array(vec![IppValue::Integer(MARGIN)])),
         (
             "media-bottom-margin-supported",
             IppValue::Array(vec![IppValue::Integer(MARGIN)]),
         ),
-        (
-            "media-left-margin-supported",
-            IppValue::Array(vec![IppValue::Integer(MARGIN)]),
-        ),
-        (
-            "media-right-margin-supported",
-            IppValue::Array(vec![IppValue::Integer(MARGIN)]),
-        ),
-        (
-            "media-source-supported",
-            IppValue::Array(vec![keyword("auto")?]),
-        ),
-        (
-            "media-type-supported",
-            IppValue::Array(vec![keyword("stationery")?]),
-        ),
+        ("media-left-margin-supported", IppValue::Array(vec![IppValue::Integer(MARGIN)])),
+        ("media-right-margin-supported", IppValue::Array(vec![IppValue::Integer(MARGIN)])),
+        ("media-source-supported", IppValue::Array(vec![keyword("auto")?])),
+        ("media-type-supported", IppValue::Array(vec![keyword("stationery")?])),
         ("output-bin-default", keyword("face-down")?),
-        (
-            "output-bin-supported",
-            IppValue::Array(vec![keyword("face-down")?]),
-        ),
-        (
-            "document-format-preferred",
-            IppValue::new_mime_media_type("application/pdf")?,
-        ),
+        ("output-bin-supported", IppValue::Array(vec![keyword("face-down")?])),
+        ("document-format-preferred", IppValue::new_mime_media_type("application/pdf")?),
         ("print-quality-default", IppValue::Enum(4)),
-        (
-            "print-quality-supported",
-            IppValue::Array(vec![IppValue::Enum(4)]),
-        ),
+        ("print-quality-supported", IppValue::Array(vec![IppValue::Enum(4)])),
     ];
     values.push((
         "job-creation-attributes-supported",
@@ -268,10 +211,9 @@ pub(super) fn printer(
         ),
     ));
     for (name, value) in values {
-        response.attributes_mut().add(
-            DelimiterTag::PrinterAttributes,
-            IppAttribute::with_name(name, value)?,
-        );
+        response
+            .attributes_mut()
+            .add(DelimiterTag::PrinterAttributes, IppAttribute::with_name(name, value)?);
     }
     Ok(())
 }

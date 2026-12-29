@@ -12,10 +12,7 @@ pub(super) fn project(corners: &[Point; 4], u: f64, v: f64) -> Point {
     let (g, h) = if determinant.abs() < 1e-8 {
         (0., 0.)
     } else {
-        (
-            (dx * cy - cx * dy) / determinant,
-            (bx * dy - dx * by) / determinant,
-        )
+        ((dx * cy - cx * dy) / determinant, (bx * dy - dx * by) / determinant)
     };
     let z = g * u + h * v + 1.;
     Point {

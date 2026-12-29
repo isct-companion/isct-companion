@@ -45,10 +45,7 @@ pub(super) fn save_calendar_exception(
         return Err("calendar exception label is required".into());
     }
     let kind = string(&draft, "type")?.to_string();
-    if !matches!(
-        kind.as_str(),
-        "no-class" | "holiday" | "break" | "replacement"
-    ) {
+    if !matches!(kind.as_str(), "no-class" | "holiday" | "break" | "replacement") {
         return Err("calendar exception type is invalid".into());
     }
     if kind == "replacement"
@@ -72,33 +69,10 @@ pub(super) fn save_calendar_exception(
     if kind != "replacement" {
         object.remove("replacementDay");
     }
-    save_simple_record(
-        write,
-        current,
-        "exceptions",
-        "calendar_exceptions",
-        draft,
-        editing,
-        |_| Ok(()),
-    )
+    save_simple_record(write, current, "exceptions", "calendar_exceptions", draft, editing, |_| {
+        Ok(())
+    })
     .map(|_| ())
-}
-
-/// Turns a scheduled task on or off; its definition and run record stay as
-/// stored.
-pub(super) fn set_scheduled_task_enabled(
-    write: &WorkspaceWrite<'_, '_>,
-    current: &Value,
-    task_id: &str,
-    enabled: bool,
-) -> Result<(), DataError> {
-    let task = visible_row(current, "scheduledTasks", task_id)
-        .ok_or_else(|| DataError::conflict("scheduled task no longer exists"))?;
-    let mut updated = task.clone();
-    object_mut(&mut updated, "scheduled task")?.insert("enabled".into(), Value::Bool(enabled));
-    write
-        .put("scheduled_tasks", updated, revision(task))
-        .map(|_| ())
 }
 
 pub(super) fn set_subscription(
@@ -158,9 +132,7 @@ pub(super) fn save_intensive(
             row["courseId"] == course_id && row.get("deletedAt").is_none_or(Value::is_null)
         })
     {
-        return Err(DataError::conflict(
-            "this course's intensive dates were set elsewhere",
-        ));
+        return Err(DataError::conflict("this course's intensive dates were set elsewhere"));
     }
     save_simple_record(
         write,
@@ -177,14 +149,19 @@ pub(super) fn save_intensive(
     .map(|_| ())
 }
 
-/// Hides, pins or completes one assignment.
+/// The current instant as records store it.
+pub(super) fn now_iso() -> String {
+    clock::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
+}
+
+/// Hides, pins or marks done one assignment, keeping what is not given.
 pub(super) fn set_assignment_mark(
     write: &WorkspaceWrite<'_, '_>,
     current: &Value,
     assignment_id: &str,
     hidden: Option<bool>,
     pinned: Option<bool>,
-    completed_at: Option<String>,
+    done: Option<bool>,
 ) -> Result<(), DataError> {
     let assignment = visible_row(current, "assignments", assignment_id)
         .ok_or_else(|| "assignment was not found".to_string())?;
@@ -192,6 +169,12 @@ pub(super) fn set_assignment_mark(
         .get("sourceKey")
         .and_then(Value::as_str)
         .unwrap_or(assignment_id);
+    let completed_at = assignment.get("completedAt").and_then(Value::as_str);
+    let completed_at = match done {
+        Some(false) => None,
+        Some(true) => completed_at.map(str::to_owned).or_else(|| Some(now_iso())),
+        None => completed_at.map(str::to_owned),
+    };
     let mark_id = write.overlay_id("assignment_marks", assignment)?;
     write.put("assignment_marks", json!({
         "id":mark_id,
@@ -199,7 +182,7 @@ pub(super) fn set_assignment_mark(
         "assignmentId":assignment_id,
         "hidden":hidden.unwrap_or_else(|| assignment.get("hidden").and_then(Value::as_bool).unwrap_or(false)),
         "pinned":pinned.unwrap_or_else(|| assignment.get("pinned").and_then(Value::as_bool).unwrap_or(false)),
-        "completedAt":completed_at.or_else(|| assignment.get("completedAt").and_then(Value::as_str).map(str::to_string))
+        "completedAt":completed_at
     }), None).map(|_| ())
 }
 
@@ -216,10 +199,7 @@ pub(super) fn record_lesson(
 ) -> Result<(), DataError> {
     let mut marks = lesson_marks(current, course_id)?;
     marks.retain(|mark| !lesson_plan::same_class(&mark.occurrence, &occurrence));
-    marks.push(LessonAnchor {
-        occurrence,
-        section_id,
-    });
+    marks.push(LessonAnchor { occurrence, section_id });
     set_lesson_marks(write, current, course_id, marks)
 }
 

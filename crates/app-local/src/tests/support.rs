@@ -12,6 +12,66 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use crate::store::{sync_state, DataError, WorkspaceChangeSource};
+use app_rules::freshness::{Key, KeyState, Outcome};
+
+/// Seed through the same overlay indexes as an incoming record.
+pub fn seed_row(
+    tx: &rusqlite::Transaction<'_>,
+    table: &str,
+    value: &Value,
+) -> Result<(), DataError> {
+    let mut row = json!({"rev":1,"updatedAt":"2026-10-01T00:00:00Z","updatedBy":"school"});
+    row.as_object_mut()
+        .unwrap()
+        .extend(value.as_object().unwrap().clone());
+    crate::store::upsert_row(tx, table, &row, true).map(|_| ())
+}
+
+pub fn seed(store: &DataStore, table: &str, value: &Value) {
+    store.write(None, |tx| seed_row(tx, table, value)).unwrap();
+}
+
+pub fn row<'a>(rows: &'a [Value], id: &str) -> &'a Value {
+    rows.iter()
+        .find(|row| row["id"] == id)
+        .unwrap_or_else(|| panic!("missing row {id}"))
+}
+
+pub fn manual_course(id: &str, term: &str, extra: Value) -> Value {
+    let mut row = json!({"id":id,"termId":term,"source":{"provider":"manual"}});
+    row.as_object_mut()
+        .unwrap()
+        .extend(extra.as_object().unwrap().clone());
+    app_rules::test_support::course(row)
+}
+
+pub fn save_at(store: &DataStore, table: &str, row: Value, rev: u64) -> Result<Value, DataError> {
+    store.put_user_record_checked(table, row, WorkspaceChangeSource::UserIntent, Some(rev))
+}
+
+pub fn completed(
+    conn: &rusqlite::Connection,
+    key: &Key,
+    validator: Option<&str>,
+    at: chrono::DateTime<chrono::Utc>,
+) -> Result<(), DataError> {
+    sync_state::commit(
+        conn,
+        key,
+        sync_state::Commit {
+            validator,
+            outcome: Outcome::Complete,
+            message: None,
+        },
+        at,
+    )
+}
+
+pub fn key_state(store: &DataStore, key: &Key) -> Option<KeyState> {
+    sync_state::get(&store.test_connection(), key).unwrap()
+}
+
 /// An empty data store in a folder of its own.
 pub fn data(name: &str) -> DataStore {
     DataStore::initialize_dir(folder(name)).unwrap().0
@@ -87,17 +147,14 @@ pub fn enrolled(store: &DataStore) -> (String, app_rules::views::course_detail::
     }))
     .unwrap();
     store
-        .write(
-            Some(crate::store::WorkspaceChangeSource::SchoolPull),
-            |transaction| {
-                crate::ingest::lms::apply_lms_enrolment(
-                    transaction,
-                    &enrolment,
-                    app_infra::clock::now(),
-                )
-                .map_err(|error| crate::store::DataError::from(error.to_string()))
-            },
-        )
+        .write(Some(crate::store::WorkspaceChangeSource::SchoolPull), |transaction| {
+            crate::ingest::lms::apply_lms_enrolment(
+                transaction,
+                &enrolment,
+                app_infra::clock::now(),
+            )
+            .map_err(|error| crate::store::DataError::from(error.to_string()))
+        })
         .unwrap();
     let workspace = store.load_fields(&["courses"]).unwrap();
     let row = &workspace["courses"][0];
@@ -130,13 +187,7 @@ pub mod workspace {
     /// A workspace of `assignment`, without a brief or handouts.
     pub fn created(service: &Workspaces, assignment: &str) -> WorkspaceInfo {
         service
-            .create(
-                &course(),
-                assignment.into(),
-                "Report".into(),
-                String::new(),
-                Vec::new(),
-            )
+            .create(&course(), assignment.into(), "Report".into(), String::new(), Vec::new())
             .unwrap()
     }
 }
@@ -154,11 +205,7 @@ pub mod backup {
             let root = crate::test_support::made_folder("core-backup");
             let store = DataStore::initialize_dir(root.clone()).unwrap().0;
             let backup = BackupService::new(store.clone());
-            Self {
-                root,
-                backup,
-                store,
-            }
+            Self { root, backup, store }
         }
     }
     impl Fixture {

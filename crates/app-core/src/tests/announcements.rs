@@ -71,10 +71,8 @@ fn a_closed_alert_stays_closed_across_reopen_and_one_that_may_not_be_closed_stay
     // may not be closed refused the close and still shows.
     assert_eq!(ids(&view_at(&data, now)), ["older", "fixed"]);
     // A later file that makes the closed alert unclosable brings it back.
-    data.write(None, |transaction| {
-        store(transaction, &[alert("newer", 1, until, false)])
-    })
-    .unwrap();
+    data.write(None, |transaction| store(transaction, &[alert("newer", 1, until, false)]))
+        .unwrap();
     assert_eq!(ids(&view_at(&data, now)), ["newer"]);
     assert!(view_at(&data, until).items.is_empty());
     data.write(None, |transaction| store(transaction, &[]))

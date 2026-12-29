@@ -84,12 +84,14 @@ pub(crate) fn workspace_root(root: &Path) -> PathBuf {
 }
 
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct LocalFile {
     pub id: String,
     pub name: String,
     pub section: String,
     pub path: String,
+    #[cfg_attr(feature = "ts", ts(type = "number"))]
     pub bytes: u64,
     pub cached: bool,
     pub text: Option<String>,
@@ -106,9 +108,7 @@ pub fn component(value: &str) -> Result<&str, StorageError> {
             character.is_ascii_alphanumeric() || matches!(character, '-' | '_' | '.')
         })
     {
-        return Err(StorageError::Input(
-            "Invalid course folder component".into(),
-        ));
+        return Err(StorageError::Input("Invalid course folder component".into()));
     }
     Ok(value)
 }

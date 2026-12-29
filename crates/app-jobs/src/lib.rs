@@ -25,8 +25,6 @@ pub mod cloud;
 
 pub mod reminders;
 
-pub mod exports;
-
 pub mod cleanup;
 
 pub mod status;
@@ -36,3 +34,7 @@ pub mod events;
 pub mod sync;
 
 pub mod runtime;
+
+#[cfg(test)]
+#[path = "tests/support.rs"]
+mod support;

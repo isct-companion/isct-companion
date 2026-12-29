@@ -98,7 +98,7 @@ pub(crate) async fn exam_upload_pick_files(
     let Some(paths) = crate::native_dialog::pick_files(
         &webview.window(),
         title,
-        &["pdf", "jpg", "jpeg", "png", "webp", "heic", "heif", "txt"],
+        Some(&["pdf", "jpg", "jpeg", "png", "webp", "heic", "heif", "txt"]),
     )
     .await?
     else {

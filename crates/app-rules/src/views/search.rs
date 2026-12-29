@@ -200,10 +200,7 @@ pub(crate) fn course_search(
             &[
                 serde_json::json!(lesson.title),
                 Value::String(lesson.label.clone()),
-                html_field(
-                    &lesson.summary_html,
-                    lesson.original_summary_html.as_deref(),
-                ),
+                html_field(&lesson.summary_html, lesson.original_summary_html.as_deref()),
             ],
             query,
         );

@@ -1,8 +1,8 @@
 use super::*;
-use crate::{
-    engine::{matrix_analysis_from_yuv, matrix_full_luma_from_yuv, matrix_picture, matrix_vision},
-    picture::MatrixYuvMatrix,
+use crate::engine::{
+    matrix_analysis_from_yuv, matrix_full_luma_from_yuv, matrix_picture, matrix_vision,
 };
+use crate::test_support::{alphabet, frame};
 use std::time::Duration;
 
 const CARD: &[u8] = include_bytes!("fixtures/matrix-card.jpg");
@@ -36,23 +36,6 @@ fn nv12(rgb: &image::RgbImage) -> (Vec<u8>, Vec<u8>) {
     }
     (y, uv)
 }
-fn frame<'a>(w: u32, h: u32, y: &'a [u8], uv: &'a [u8]) -> MatrixYuvFrame<'a> {
-    MatrixYuvFrame {
-        width: w,
-        height: h,
-        y,
-        y_row_stride: w,
-        u: uv,
-        v: &uv[1..],
-        uv_row_stride: w,
-        uv_pixel_stride: 2,
-        matrix: MatrixYuvMatrix::Bt601,
-        full_range: true,
-    }
-}
-fn letter(cell: usize) -> String {
-    ((b'A' + (cell % 26) as u8) as char).to_string()
-}
 
 /// A still photo and live frames of the same card go through one detector,
 /// one cut and one model. The photo reads every cell; the live session
@@ -63,7 +46,7 @@ fn a_photo_and_live_frames_of_one_card_read_the_same_letters() {
     let driver = MatrixCameraDriver::new(matrix_vision());
     let photo = driver.scan_photo(CARD, |_, _| true).unwrap();
     for (cell, vote) in photo.cells.iter().enumerate() {
-        assert_eq!(vote.text, letter(cell), "photo cell {cell}");
+        assert_eq!(vote.text, alphabet(cell).to_string(), "photo cell {cell}");
     }
 
     let rgb = image::load_from_memory(CARD).unwrap().to_rgb8();

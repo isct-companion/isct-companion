@@ -2,21 +2,7 @@ use super::*;
 fn frame(usable: impl Fn(usize) -> bool, marker: u8) -> MatrixCaptureFrame {
     MatrixCaptureFrame {
         frame_id: marker.into(),
-        quads: (0..CELLS)
-            .map(|i| {
-                let x = (i % 10) as f64 / 10.;
-                let y = (i / 10) as f64 / 7.;
-                [
-                    MatrixPoint { x, y },
-                    MatrixPoint { x: x + 0.09, y },
-                    MatrixPoint {
-                        x: x + 0.09,
-                        y: y + 0.13,
-                    },
-                    MatrixPoint { x, y: y + 0.13 },
-                ]
-            })
-            .collect(),
+        quads: crate::test_support::grid(),
         glyphs: (0..CELLS)
             .map(|i| MatrixCaptureGlyph {
                 gray: vec![marker; GRAY_PIXELS],
@@ -53,21 +39,14 @@ fn streaming_batches_are_exclusive_fair_and_keep_capture_open() {
     // A producer is free to replace queued candidates while OCR owns its batch.
     for i in 1..5 {
         scanner
-            .observe(
-                &id,
-                Some(frame(|_| true, i)),
-                now + Duration::from_millis(i as u64 * 100),
-            )
+            .observe(&id, Some(frame(|_| true, i)), now + Duration::from_millis(i as u64 * 100))
             .unwrap();
     }
     let at = now + Duration::from_millis(400);
     let snapshot = scanner.apply(&id, &batch, read(&batch, "A"), at).unwrap();
     assert_eq!(snapshot.phase, MatrixCameraPhase::Capturing);
     assert_eq!(snapshot.cells[0].text, "A");
-    assert_eq!(
-        scanner.batch(&id, at).unwrap().unwrap().cells,
-        (10..20).collect::<Vec<_>>()
-    );
+    assert_eq!(scanner.batch(&id, at).unwrap().unwrap().cells, (10..20).collect::<Vec<_>>());
     assert!(scanner
         .diagnostics(&id, at)
         .unwrap()
@@ -234,10 +213,7 @@ fn tracked_frames_own_the_outline_and_keyframes_follow_the_sampling_interval() {
     };
     let at = |ms| now + Duration::from_millis(ms);
     let miss = scanner.track(&id, tracked(1, false, false), now).unwrap();
-    assert_eq!(
-        (miss.sequence, miss.bounds_frame_id, miss.keyframe_frame_id),
-        (1, None, None)
-    );
+    assert_eq!((miss.sequence, miss.bounds_frame_id, miss.keyframe_frame_id), (1, None, None));
     // A located frame is drawn at once, before any cells were admitted.
     let hit = scanner.track(&id, tracked(2, true, true), at(10)).unwrap();
     assert_eq!((hit.sequence, hit.bounds_frame_id), (2, Some(2)));
@@ -249,10 +225,7 @@ fn tracked_frames_own_the_outline_and_keyframes_follow_the_sampling_interval() {
     assert_eq!((kept.sequence, kept.keyframe_frame_id), (3, None));
     // The next keyframe waits for the sampling interval; unqualified frames never ask.
     let soon = scanner.track(&id, tracked(3, true, true), at(60)).unwrap();
-    assert_eq!(
-        (soon.bounds_frame_id, soon.keyframe_frame_id),
-        (Some(3), None)
-    );
+    assert_eq!((soon.bounds_frame_id, soon.keyframe_frame_id), (Some(3), None));
     let moving = scanner
         .track(&id, tracked(4, true, false), at(130))
         .unwrap();
@@ -283,10 +256,7 @@ fn tracked_frames_own_the_outline_and_keyframes_follow_the_sampling_interval() {
         .take(36)
         .for_each(|g| g.acuity = 0.1);
     let dropped = scanner.observe(&id, Some(blurred), at(605)).unwrap();
-    assert_eq!(
-        (dropped.keyframe_frame_id, dropped.total_samples),
-        (None, asked.total_samples)
-    );
+    assert_eq!((dropped.keyframe_frame_id, dropped.total_samples), (None, asked.total_samples));
     assert_eq!(
         scanner
             .track(&id, tracked(8, true, true), at(610))

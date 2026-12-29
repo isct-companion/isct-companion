@@ -92,9 +92,7 @@ impl Inner {
             .sites
             .iter()
             .find_map(|site| site.state.guard().notice.clone())?;
-        Some(SchoolMaintenance {
-            notice: Some(notice),
-        })
+        Some(SchoolMaintenance { notice: Some(notice) })
     }
 
     /// Brings the published snapshot up to date and returns it, telling
@@ -115,10 +113,7 @@ impl Inner {
                 }
                 None => (
                     published
-                        .insert(SchoolSessionSnapshot {
-                            revision: 1,
-                            profiles,
-                        })
+                        .insert(SchoolSessionSnapshot { revision: 1, profiles })
                         .clone(),
                     true,
                 ),

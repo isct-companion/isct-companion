@@ -9,10 +9,11 @@ description = "IsctCompanion's SQLite store, ingest transactions, backups and lo
 default = []
 operations = ["app-rules/operations"]
 agent = ["operations", "desktop-workspaces", "app-rules/agent"]
+ts = ["dep:ts-rs", "app-rules/ts"]
 demo = ["app-infra/demo", "app-rules/demo"]
 campus-map = ["app-rules/campus-map"]
 desktop-workspaces = ["app-rules/desktop-workspaces"]
-test-support = ["app-infra/test-support"]
+test-support = ["app-infra/test-support", "app-rules/test-support"]
 
 [dependencies]
 log = "0.4"
@@ -21,6 +22,7 @@ app-infra = { path = "../app-infra" }
 app-rules = { path = "../app-rules" }
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
+ts-rs = { version = "12", features = ["serde-compat"], optional = true }
 thiserror = "2"
 url = "2.5"
 chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }
@@ -34,6 +36,7 @@ zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 
 [dev-dependencies]
+app-rules = { path = "../app-rules", features = ["test-support"] }
 app-infra = { path = "../app-infra", features = ["test-support"] }
 
 [lints]

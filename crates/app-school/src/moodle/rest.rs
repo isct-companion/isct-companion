@@ -5,7 +5,7 @@ use super::{
     lms_url,
     mapping::{
         assign_state, attachment_links, folder_tree, forum_post, plain_html, quiz_state,
-        structure_from_contents, BodyBudget, ModuleInfo, DETAIL_MODULES,
+        structure_from_contents, takes_files, BodyBudget, ModuleInfo, DETAIL_MODULES,
     },
     reader::{remove_detail, set_detail, MAX_STATES, WORKERS},
     KeyError, MoodleClient, MoodleError, MoodleFunction,
@@ -199,13 +199,7 @@ pub(super) async fn read_course(
     let mut resources: HashMap<u64, String> = HashMap::new();
     let mut forums: Vec<(u64, u64)> = Vec::new();
     if wanted("page") {
-        let value = bulk(
-            transport,
-            attempt,
-            MoodleFunction::PageGetPagesByCourses,
-            &ids,
-        )
-        .await?;
+        let value = bulk(transport, attempt, MoodleFunction::PageGetPagesByCourses, &ids).await?;
         for page in records(&value, "pages") {
             if let Some(cmid) = id_of(page.get("coursemodule")) {
                 let content = plain_html(page.get("content").and_then(Value::as_str).unwrap_or(""));
@@ -214,13 +208,8 @@ pub(super) async fn read_course(
         }
     }
     if wanted("resource") {
-        let value = bulk(
-            transport,
-            attempt,
-            MoodleFunction::ResourceGetResourcesByCourses,
-            &ids,
-        )
-        .await?;
+        let value =
+            bulk(transport, attempt, MoodleFunction::ResourceGetResourcesByCourses, &ids).await?;
         for resource in records(&value, "resources") {
             if let Some(cmid) = id_of(resource.get("coursemodule")) {
                 bodies.insert(cmid, intro(resource));
@@ -228,13 +217,8 @@ pub(super) async fn read_course(
         }
     }
     if wanted("folder") {
-        let value = bulk(
-            transport,
-            attempt,
-            MoodleFunction::FolderGetFoldersByCourses,
-            &ids,
-        )
-        .await?;
+        let value =
+            bulk(transport, attempt, MoodleFunction::FolderGetFoldersByCourses, &ids).await?;
         for folder in records(&value, "folders") {
             let Some(cmid) = id_of(folder.get("coursemodule")) else {
                 continue;
@@ -247,13 +231,7 @@ pub(super) async fn read_course(
         }
     }
     if wanted("url") {
-        let value = bulk(
-            transport,
-            attempt,
-            MoodleFunction::UrlGetUrlsByCourses,
-            &ids,
-        )
-        .await?;
+        let value = bulk(transport, attempt, MoodleFunction::UrlGetUrlsByCourses, &ids).await?;
         for link in records(&value, "urls") {
             let Some(cmid) = id_of(link.get("coursemodule")) else {
                 continue;
@@ -269,13 +247,7 @@ pub(super) async fn read_course(
         }
     }
     if wanted("assign") {
-        let value = bulk(
-            transport,
-            attempt,
-            MoodleFunction::AssignGetAssignments,
-            &ids,
-        )
-        .await?;
+        let value = bulk(transport, attempt, MoodleFunction::AssignGetAssignments, &ids).await?;
         for listed in records(&value, "courses") {
             for assignment in records(listed, "assignments") {
                 let Some(cmid) = id_of(assignment.get("cmid")) else {
@@ -346,10 +318,7 @@ pub(super) async fn read_course(
         }
         let body = if let Some(entries) = posts.remove(cmid) {
             budget
-                .forum(
-                    bodies.get(cmid).map(String::as_str).unwrap_or_default(),
-                    entries,
-                )
+                .forum(bodies.get(cmid).map(String::as_str).unwrap_or_default(), entries)
                 .map(|(intro, posts)| {
                     set_detail(&mut state, "cm", *cmid, "forumPosts", json!(posts));
                     intro
@@ -363,13 +332,7 @@ pub(super) async fn read_course(
             None => {}
         }
         if let Some(resource) = resources.get(cmid) {
-            set_detail(
-                &mut state,
-                "cm",
-                *cmid,
-                "resourceUrl",
-                resource.clone().into(),
-            );
+            set_detail(&mut state, "cm", *cmid, "resourceUrl", resource.clone().into());
         }
     }
     Ok(state)
@@ -407,8 +370,16 @@ fn intro(record: &Value) -> String {
 
 /// One assignment or quiz whose own state `lms.assign` reads.
 enum Work {
-    Assign { cmid: u64, id: u64 },
-    Quiz { cmid: u64, id: u64, quiz: Value },
+    Assign {
+        cmid: u64,
+        id: u64,
+        takes_files: Option<bool>,
+    },
+    Quiz {
+        cmid: u64,
+        id: u64,
+        quiz: Value,
+    },
 }
 
 /// `lms.assign/{id}` over REST: every assignment and quiz of the course, from
@@ -420,37 +391,25 @@ pub(super) async fn read_assign(
     course: u64,
 ) -> Result<Vec<Value>, KeyError> {
     let ids = json!({"courseids": [course]});
-    let assignments = bulk(
-        transport,
-        attempt,
-        MoodleFunction::AssignGetAssignments,
-        &ids,
-    )
-    .await?;
-    let quizzes = bulk(
-        transport,
-        attempt,
-        MoodleFunction::QuizGetQuizzesByCourses,
-        &ids,
-    )
-    .await?;
+    let assignments = bulk(transport, attempt, MoodleFunction::AssignGetAssignments, &ids).await?;
+    let quizzes = bulk(transport, attempt, MoodleFunction::QuizGetQuizzesByCourses, &ids).await?;
     let mut work = Vec::new();
     for listed in records(&assignments, "courses") {
         for assignment in records(listed, "assignments") {
             if let (Some(cmid), Some(id)) =
                 (id_of(assignment.get("cmid")), id_of(assignment.get("id")))
             {
-                work.push(Work::Assign { cmid, id });
+                work.push(Work::Assign {
+                    cmid,
+                    id,
+                    takes_files: takes_files(assignment),
+                });
             }
         }
     }
     for quiz in records(&quizzes, "quizzes") {
         if let (Some(cmid), Some(id)) = (id_of(quiz.get("coursemodule")), id_of(quiz.get("id"))) {
-            work.push(Work::Quiz {
-                cmid,
-                id,
-                quiz: quiz.clone(),
-            });
+            work.push(Work::Quiz { cmid, id, quiz: quiz.clone() });
         }
     }
     if work.len() > MAX_STATES {
@@ -462,13 +421,16 @@ pub(super) async fn read_assign(
     let rows: Vec<Result<Option<Value>, KeyError>> = stream::iter(work)
         .map(move |work| async move {
             match work {
-                Work::Assign { cmid, id } => {
+                Work::Assign { cmid, id, takes_files } => {
                     let function = MoodleFunction::AssignGetSubmissionStatus;
                     let status = transport
                         .call(attempt, function, &json!({"assignid": id}))
                         .await
                         .map_err(KeyError::at(function.name()))?;
-                    Ok::<_, KeyError>(assign_state(cmid, &status))
+                    Ok::<_, KeyError>(assign_state(cmid, &status).map(|mut row| {
+                        row["takesFiles"] = json!(takes_files);
+                        row
+                    }))
                 }
                 Work::Quiz { cmid, id, quiz } => {
                     let function = MoodleFunction::QuizGetUserAttempts;

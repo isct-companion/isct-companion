@@ -20,32 +20,16 @@ fn page_queries(course: &str) -> Vec<(&'static str, WorkspaceQuery)> {
     vec![
         (
             "workspaceOverview",
-            WorkspaceQuery::WorkspaceOverview {
-                term: "2026-2Q".into(),
-            },
+            WorkspaceQuery::WorkspaceOverview { term: "2026-2Q".into() },
         ),
-        (
-            "planningWeek",
-            WorkspaceQuery::PlanningWeek {
-                term: "2026-2Q".into(),
-            },
-        ),
+        ("planningWeek", WorkspaceQuery::PlanningWeek { term: "2026-2Q".into() }),
         ("timetableWeeks", schedule_view()),
-        (
-            "todayAgenda",
-            WorkspaceQuery::TodayAgenda {
-                date: None,
-                now: now.into(),
-            },
-        ),
+        ("todayAgenda", WorkspaceQuery::TodayAgenda { date: None, now: now.into() }),
         ("taskView", WorkspaceQuery::TaskView { now: now.into() }),
         ("today", WorkspaceQuery::Today { now: now.into() }),
         (
             "assignmentBoard",
-            WorkspaceQuery::AssignmentBoard {
-                now: now.into(),
-                term: None,
-            },
+            WorkspaceQuery::AssignmentBoard { now: now.into(), term: None },
         ),
         (
             "courseDetail",
@@ -68,10 +52,7 @@ fn page_queries(course: &str) -> Vec<(&'static str, WorkspaceQuery)> {
                 query: "report".into(),
             },
         ),
-        (
-            "timetableYear",
-            WorkspaceQuery::TimetableYear { year: 2026 },
-        ),
+        ("timetableYear", WorkspaceQuery::TimetableYear { year: 2026 }),
     ]
 }
 
@@ -114,10 +95,7 @@ fn desktop_reads(
             "shell overview",
             vec![query(json!({ "kind": "workspaceOverview", "term": "" }))?],
         ),
-        (
-            "announcements",
-            vec![query(json!({ "kind": "announcements" }))?],
-        ),
+        ("announcements", vec![query(json!({ "kind": "announcements" }))?]),
         ("scheduled tasks", vec![records(&["scheduledTasks"])?]),
         (
             "courses records",
@@ -144,10 +122,7 @@ fn desktop_reads(
                 })
                 .collect::<Result<_, _>>()?,
         ),
-        (
-            "planning week",
-            vec![query(json!({ "kind": "planningWeek", "term": term }))?],
-        ),
+        ("planning week", vec![query(json!({ "kind": "planningWeek", "term": term }))?]),
         (
             "today agenda",
             vec![query(
@@ -176,11 +151,7 @@ fn replay_desktop(
         let _ = serde_json::to_vec(&answer.values)?;
         parts.push(format!("{name}={}", start.elapsed().as_millis()));
     }
-    Ok(format!(
-        "total_ms={} {}",
-        all.elapsed().as_millis(),
-        parts.join(" ")
-    ))
+    Ok(format!("total_ms={} {}", all.elapsed().as_millis(), parts.join(" ")))
 }
 
 /// The id and edit version of the row of `field` titled `title`.
@@ -257,10 +228,7 @@ fn desktop_mutations(
         }))?,
     )?;
     let event = edited_row(store, "events", "probe event")?;
-    run(
-        "remove event",
-        intent(json!({ "kind": "deleteEvent", "event": event }))?,
-    )?;
+    run("remove event", intent(json!({ "kind": "deleteEvent", "event": event }))?)?;
     run(
         "add course",
         intent(json!({
@@ -327,12 +295,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // one every field read together gives.
     let core = app_core::Core::new(
         store.clone(),
-        std::sync::Arc::new(
-            app_school::session::auth::SchoolAuthService::with_status_cache(
-                NoVault,
-                std::path::Path::new(&path).join("probe-credential-status.json"),
-            ),
-        ),
+        std::sync::Arc::new(app_school::session::auth::SchoolAuthService::with_status_cache(
+            NoVault,
+            std::path::Path::new(&path).join("probe-credential-status.json"),
+        )),
     );
     // `--desktop` measures only the desktop's commits and what it reads after.
     if args.next().as_deref() == Some("--desktop") {
@@ -409,16 +375,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     for term in ["2026-1Q", "2026-2Q", "2026-3Q", "2026-4Q"] {
         let start = Instant::now();
-        service.commit(WorkspaceIntent::SelectTerm {
-            term_id: term.into(),
-        })?;
+        service.commit(WorkspaceIntent::SelectTerm { term_id: term.into() })?;
         let mutation_ms = start.elapsed().as_millis();
         let start = Instant::now();
         let _ = core.schedule_query(vec![WorkspaceQuery::PlanningWeek { term: term.into() }])?;
-        println!(
-            "{term}: mutation_ms={mutation_ms} planning_ms={}",
-            start.elapsed().as_millis()
-        );
+        println!("{term}: mutation_ms={mutation_ms} planning_ms={}", start.elapsed().as_millis());
     }
     // The right-click mark, then the calendar's refresh after it.
     let key = session_key.ok_or("No class session in the probe's range")?;

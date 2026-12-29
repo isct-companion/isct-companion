@@ -92,15 +92,10 @@ pub(crate) fn apply_edit<T: Eq + Clone>(
         return Ok(());
     }
     if value != previous {
-        return Err(RuleError::conflict(
-            "The edited field changed on another device",
-        ));
+        return Err(RuleError::conflict("The edited field changed on another device"));
     }
     *value = match edit {
-        Edit::Set(mine) if &mine != seen => Some(Difference {
-            base: seen.clone(),
-            mine,
-        }),
+        Edit::Set(mine) if &mine != seen => Some(Difference { base: seen.clone(), mine }),
         _ => None,
     };
     Ok(())

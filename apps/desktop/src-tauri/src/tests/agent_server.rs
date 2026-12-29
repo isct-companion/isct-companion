@@ -28,20 +28,14 @@ impl Fixture {
         let store = DataStore::initialize_dir(root.clone()).unwrap().0;
         let core = Arc::new(Core::new(
             store,
-            Arc::new(SchoolAuthService::with_status_cache(
-                Vault,
-                root.join("auth.json"),
-            )),
+            Arc::new(SchoolAuthService::with_status_cache(Vault, root.join("auth.json"))),
         ));
         Self { root, core }
     }
     fn enabled(&self, enabled: bool) {
         self.core
             .store
-            .put_workspace_setting(
-                "devicePreferences",
-                json!({"agentAccess":{"enabled":enabled}}),
-            )
+            .put_workspace_setting("devicePreferences", json!({"agentAccess":{"enabled":enabled}}))
             .unwrap();
     }
 }
@@ -63,10 +57,7 @@ fn client_errors_keep_the_code_and_redact_diagnostic_details() {
     ] {
         let error = AgentError::from(CoreFailure::new(code, "private path or query"));
         let reply: serde_json::Value = serde_json::from_str(&client_error(error)).unwrap();
-        assert_eq!(
-            reply,
-            json!({"code": code.name(), "message": INTERNAL_ERROR})
-        );
+        assert_eq!(reply, json!({"code": code.name(), "message": INTERNAL_ERROR}));
     }
     let invalid = AgentError::from(CoreFailure::new(ErrorCode::InvalidInput, "missing term"));
     let reply: serde_json::Value = serde_json::from_str(&client_error(invalid)).unwrap();
@@ -92,10 +83,7 @@ fn token_is_persistent_private_and_atomically_published() {
     #[cfg(unix)]
     {
         use std::os::unix::{fs::symlink, fs::PermissionsExt};
-        assert_eq!(
-            std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
-            0o600
-        );
+        assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
         let alias = fixture.root.join("alias-token");
         symlink(&path, &alias).unwrap();
         assert!(load_or_create_token(&alias).is_err());
@@ -146,12 +134,10 @@ async fn http_protocol_permissions_mutations_and_shutdown() {
         "protocolVersion":"2025-11-25", "capabilities":{}, "clientInfo":{"name":"acceptance", "version":"1"}
     })).await;
     assert!(init["result"]["capabilities"]["tools"].is_object());
-    assert!(
-        rpc(&client, &connection, "tools/list", json!({})).await["result"]["tools"]
-            .as_array()
-            .unwrap()
-            .is_empty()
-    );
+    assert!(rpc(&client, &connection, "tools/list", json!({})).await["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .is_empty());
     let call = |name: &str, args: Value| {
         let params = json!({"name":name,"arguments":args});
         rpc(&client, &connection, "tools/call", params)
@@ -189,10 +175,7 @@ async fn http_protocol_permissions_mutations_and_shutdown() {
     let save_tool = listed_tool("submission_save");
     assert_eq!(save_tool["annotations"]["destructiveHint"], true);
     assert_eq!(save_tool["annotations"]["openWorldHint"], true);
-    assert_eq!(
-        save_tool["_meta"]["anthropic/requiresUserInteraction"],
-        true
-    );
+    assert_eq!(save_tool["_meta"]["anthropic/requiresUserInteraction"], true);
     let grades = call("grades", json!({})).await;
     assert_eq!(grades["result"]["structuredContent"], json!({"grades": []}));
     app_core::process::diagnostics::info("mcp-test", "Log probe token=example-secret");
@@ -218,10 +201,7 @@ async fn http_protocol_permissions_mutations_and_shutdown() {
     .await;
     assert!(created["result"]["structuredContent"]["id"].is_string());
     let templates = call("courses", json!({"year":2026,"quarter":"3Q"})).await;
-    assert_eq!(
-        templates["result"]["structuredContent"]["events"][0]["title"],
-        "HTTP fixture"
-    );
+    assert_eq!(templates["result"]["structuredContent"]["events"][0]["title"], "HTTP fixture");
     let denied = call("school_pull", json!({})).await;
     assert!(denied.get("error").is_some() || denied["result"]["isError"] == true);
     let no_token = client
@@ -249,15 +229,10 @@ async fn http_protocol_permissions_mutations_and_shutdown() {
             .unwrap();
         assert_eq!(denied.status().as_u16(), 403);
     }
-    let oversized = request(
-        &client,
-        &connection,
-        "ping",
-        json!({"large":"x".repeat(MAX_REQUEST)}),
-    )
-    .send()
-    .await
-    .unwrap();
+    let oversized = request(&client, &connection, "ping", json!({"large":"x".repeat(MAX_REQUEST)}))
+        .send()
+        .await
+        .unwrap();
     assert_eq!(oversized.status().as_u16(), 413);
     fixture.enabled(false);
     assert_eq!(call("today", json!({})).await["result"]["isError"], true);
@@ -274,11 +249,9 @@ async fn http_protocol_permissions_mutations_and_shutdown() {
         .await
         .unwrap();
     assert_eq!(restarted.connection().token, connection.token);
-    assert!(
-        AgentServer::bind(fixture.core.clone(), fixture.root.join("agent-token"), port)
-            .await
-            .is_err()
-    );
+    assert!(AgentServer::bind(fixture.core.clone(), fixture.root.join("agent-token"), port)
+        .await
+        .is_err());
     restarted.shutdown().await;
     fixture.core.shutdown().await;
 }

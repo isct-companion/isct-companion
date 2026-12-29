@@ -22,6 +22,19 @@ use app_school::{
 use std::sync::Arc;
 
 impl Core {
+    /// Reads an assignment's live LMS file limits through the plan engine so
+    /// holds refuse it at once and equal requests share one read.
+    #[cfg(feature = "agent")]
+    pub async fn hand_in_limits(
+        &self,
+        browser: &SchoolBrowserEngine,
+        assignment: &str,
+    ) -> Result<app_school::moodle::submission::HandInLimits, app_school::browser::SubmissionError>
+    {
+        crate::assignments::submission_reads::limits(browser, &self.store, &self.sync, assignment)
+            .await
+    }
+
     /// Attaches the shell's school web view: the pages the person opens.
     pub fn attach_school_browser(
         &self,
@@ -51,12 +64,10 @@ impl Core {
         let plan = self.sync.hints();
         engine.on_kyomu_left(Arc::new(move || plan.kyomu_web_left()));
         let (plan, store) = (self.sync.hints(), self.store.clone());
-        engine.on_hand_in_left(Arc::new(move |activity| {
-            match store.lms_course_of(activity) {
-                Ok(Some(course)) => plan.hand_in_left(course),
-                Ok(None) => {}
-                Err(error) => diagnostics::report("school_browser", &error),
-            }
+        engine.on_hand_in_left(Arc::new(move |activity| match store.lms_course_of(activity) {
+            Ok(Some(course)) => plan.hand_in_left(course),
+            Ok(None) => {}
+            Err(error) => diagnostics::report("school_browser", &error),
         }));
         *owner = Some(engine.clone());
         Ok(engine)

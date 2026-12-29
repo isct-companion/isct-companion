@@ -356,11 +356,9 @@ fn login_form(
 async fn saved_account(
     auth: Arc<SchoolAuthService>,
 ) -> Result<Option<SchoolCredentials>, WifiError> {
-    Ok(
-        tokio::task::spawn_blocking(move || auth.load(SchoolAuthProfile::TokyoTech))
-            .await
-            .map_err(|error| WifiError::System(error.to_string()))??,
-    )
+    Ok(tokio::task::spawn_blocking(move || auth.load(SchoolAuthProfile::TokyoTech))
+        .await
+        .map_err(|error| WifiError::System(error.to_string()))??)
 }
 
 async fn sign_in(

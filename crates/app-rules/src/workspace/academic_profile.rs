@@ -30,11 +30,8 @@ pub(crate) fn validate_academic_profile(profile: &Value) -> Result<Value, RuleEr
             "Academic profile has an invalid admission year".into(),
         ));
     }
-    let grade_path = required_array(
-        input,
-        "gradePath",
-        "Academic profile needs a grade path array",
-    )?;
+    let grade_path =
+        required_array(input, "gradePath", "Academic profile needs a grade path array")?;
     let mut grades = HashSet::new();
     let mut normalized_grades = Vec::new();
     for (index, row) in grade_path.iter().enumerate() {
@@ -63,17 +60,11 @@ pub(crate) fn validate_academic_profile(profile: &Value) -> Result<Value, RuleEr
                 ))
             })?;
         if !grades.insert(grade.to_owned()) {
-            return Err(RuleError::InvalidInput(
-                "Grade labels must be unique".into(),
-            ));
+            return Err(RuleError::InvalidInput("Grade labels must be unique".into()));
         }
         normalized_grades.push(serde_json::json!({"grade":grade,"academicYear":year}));
     }
-    let years = required_array(
-        input,
-        "years",
-        "Academic profile needs a configured years array",
-    )?;
+    let years = required_array(input, "years", "Academic profile needs a configured years array")?;
     let mut configured = HashSet::new();
     let mut normalized_years = Vec::new();
     for (index, row) in years.iter().enumerate() {
@@ -91,9 +82,7 @@ pub(crate) fn validate_academic_profile(profile: &Value) -> Result<Value, RuleEr
                 ))
             })?;
         if !configured.insert(year) {
-            return Err(RuleError::InvalidInput(
-                "Configured academic years must be unique".into(),
-            ));
+            return Err(RuleError::InvalidInput("Configured academic years must be unique".into()));
         }
         let starts = object
             .get("quarterStarts")

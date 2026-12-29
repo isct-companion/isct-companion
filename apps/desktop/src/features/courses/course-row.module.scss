@@ -1,0 +1,85 @@
+.courseMark {
+  flex: none;
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: var(--radius-course-marker);
+  background: var(--course, var(--muted));
+  &[data-outlined] {
+    border: 1px solid var(--course, var(--muted));
+    background: none;
+  }
+}
+/* The whole row answers the pointer and takes the fill, whatever stands at its
+   end: its opening button reaches every edge, and a button in `trailing` lies
+   over that. */
+.courseRow {
+  position: relative;
+  border-radius: var(--radius-control);
+  &:not([data-course-row='hidden']):hover {
+    background: var(--surface-2);
+  }
+  &[data-tone='done'] {
+    background: color-mix(in srgb, var(--ok-soft) 70%, transparent);
+  }
+  &[data-tone='missed'] {
+    background: color-mix(in srgb, var(--danger-soft) 70%, transparent);
+  }
+  &[data-tone='closed'],
+  &[data-course-row='hidden'] {
+    .open {
+      color: var(--muted);
+    }
+    .courseMark {
+      opacity: 0.4;
+    }
+  }
+  &[data-selected] {
+    background: var(--surface-3);
+    /* The selected row's fill is the quiet chip's own. */
+    [data-due='normal'] {
+      background: var(--surface);
+    }
+  }
+}
+.open {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+  &,
+  &:hover,
+  &[aria-current] {
+    background: none;
+  }
+}
+.open[type='button'] {
+  &::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: var(--radius-control);
+  }
+  /* The press and the ring go where the click does: over the whole row. */
+  &:active {
+    box-shadow: none;
+    &::after {
+      box-shadow: inset 0 0 0 100vmax var(--state-press);
+    }
+  }
+  &:focus-visible {
+    outline: none;
+    &::after {
+      outline: 2px solid var(--accent);
+      outline-offset: -2px;
+    }
+  }
+}
+.trailing {
+  flex: none;
+  padding-inline-end: var(--space-5);
+  > [type='button'] {
+    position: relative;
+    z-index: 1;
+    border-radius: var(--radius-chip);
+  }
+}

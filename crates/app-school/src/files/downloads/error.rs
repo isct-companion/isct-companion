@@ -46,10 +46,7 @@ impl OpError for FetchError {
 pub(super) fn run_error(error: RunError<FetchError>) -> FetchError {
     match error {
         RunError::Op(error) => error,
-        RunError::Blocked(Blocked {
-            wait: AccountWait::Person,
-            ..
-        }) => FetchError::Login,
+        RunError::Blocked(Blocked { wait: AccountWait::Person, .. }) => FetchError::Login,
         RunError::Blocked(_) | RunError::Offline => FetchError::Network,
         RunError::Net(error) => session_error(error),
         RunError::Cancelled => FetchError::Cancelled,

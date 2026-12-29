@@ -38,9 +38,9 @@ impl Ledger {
         LedgerStore::open(path)
             .map(Self)
             .map_err(|error| match error {
-                StoreOpenError::UnsupportedFormat {
-                    found, expected, ..
-                } => SubmissionError::UnsupportedLedger { found, expected },
+                StoreOpenError::UnsupportedFormat { found, expected, .. } => {
+                    SubmissionError::UnsupportedLedger { found, expected }
+                }
                 StoreOpenError::Io(message) => SubmissionError::Storage(message),
                 error => SubmissionError::Storage(error.to_string()),
             })

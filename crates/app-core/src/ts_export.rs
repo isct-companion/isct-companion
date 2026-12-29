@@ -57,6 +57,12 @@ pub fn typescript() -> Result<String, TsExportError> {
             auth::OtpImportAccount::decl(&cfg),
             crate::saved_secrets::SavedSecret::decl(&cfg),
         ],
+        school_web(&cfg),
+        cloud(&cfg),
+        files(&cfg),
+        #[cfg(feature = "desktop-workspaces")]
+        workspaces(&cfg),
+        shell(&cfg),
     ];
     for declaration in declarations.into_iter().flatten() {
         out.push_str("export ");
@@ -79,39 +85,99 @@ pub fn typescript() -> Result<String, TsExportError> {
     )?;
     // The desktop's viewers, the same on macOS and Windows.
     constant(&mut out, "FILE_KINDS: FileKindEntry[]", &viewer::catalog())?;
-    literal(
-        &mut out,
-        "COURSE_PALETTE",
-        &app_rules::workspace::colors::COURSE_PALETTE,
-    )?;
-    literal(
-        &mut out,
-        "CREDENTIAL_PASSWORD_LENGTH",
-        &credentials::PASSWORD_LENGTH,
-    )?;
+    literal(&mut out, "COURSE_PALETTE", &app_rules::workspace::colors::COURSE_PALETTE)?;
+    literal(&mut out, "CREDENTIAL_PASSWORD_LENGTH", &credentials::PASSWORD_LENGTH)?;
     constant(
         &mut out,
         "DEFAULT_TEACHING_PERIODS: TeachingPeriod[]",
         &app_rules::workspace::periods::default_teaching_periods(),
     )?;
-    constant(
-        &mut out,
-        "DEFAULT_REMINDER_LEAD_OPTIONS: ReminderLeadOptions",
-        &reminder_leads,
-    )?;
+    constant(&mut out, "DEFAULT_REMINDER_LEAD_OPTIONS: ReminderLeadOptions", &reminder_leads)?;
     constant(&mut out, "EMPTY_WORKSPACE: Workspace", &empty_workspace)?;
-    constant(
-        &mut out,
-        "SCHOOL_START_URLS: Record<SchoolSite, string>",
-        &StartUrls,
-    )?;
-    literal(
-        &mut out,
-        "REFERENCE_KINDS",
-        &app_rules::freshness::reference::REFERENCE_KINDS,
-    )?;
+    constant(&mut out, "SCHOOL_START_URLS: Record<SchoolSite, string>", &StartUrls)?;
+    literal(&mut out, "REFERENCE_KINDS", &app_rules::freshness::reference::REFERENCE_KINDS)?;
     out.pop();
     Ok(out)
+}
+
+fn school_web(cfg: &Config) -> Vec<String> {
+    use app_infra::web_view::LoadFailure;
+    use app_school::browser::*;
+    vec![
+        LoadFailure::decl(cfg),
+        SchoolWebTarget::decl(cfg),
+        SchoolWebProblem::decl(cfg),
+        SchoolWebAction::decl(cfg),
+        SchoolWebAccess::decl(cfg),
+        SchoolWebFailure::decl(cfg),
+        SchoolOtpStage::decl(cfg),
+        SchoolOtpEnrollment::decl(cfg),
+        SchoolOtpIntent::decl(cfg),
+        SchoolWebPage::decl(cfg),
+        SchoolWebEntry::decl(cfg),
+        crate::events::SchoolDownloadState::decl(cfg),
+        crate::events::SchoolDownloadEvent::decl(cfg),
+    ]
+}
+
+fn cloud(cfg: &Config) -> Vec<String> {
+    use app_jobs::cloud::*;
+    use app_local::store::*;
+    vec![
+        CloudProvider::decl(cfg),
+        FormatMismatch::decl(cfg),
+        ProviderState::decl(cfg),
+        DeliveryStatus::decl(cfg),
+        Delivery::decl(cfg),
+        Direction::decl(cfg),
+        Task::decl(cfg),
+        CloudVersion::decl(cfg),
+        CloudHistoryEntry::decl(cfg),
+        SyncState::decl(cfg),
+        RestoreText::decl(cfg),
+        RestoreField::decl(cfg),
+        RestoreItem::decl(cfg),
+        RestoreEffect::decl(cfg),
+        RestoreSection::decl(cfg),
+        RestoreChanges::decl(cfg),
+        RestorePreview::decl(cfg),
+    ]
+}
+
+fn files(cfg: &Config) -> Vec<String> {
+    use crate::course_files::materials;
+    vec![
+        app_local::files::storage::LocalFile::decl(cfg),
+        app_rules::school::lms::ResolvedFile::decl(cfg),
+        materials::ArchiveFile::decl(cfg),
+        materials::MaterialFailure::decl(cfg),
+        materials::Material::decl(cfg),
+    ]
+}
+
+/// Only the desktop has these; `isctcomp` prints the rest without them.
+#[cfg(feature = "desktop-workspaces")]
+fn workspaces(cfg: &Config) -> Vec<String> {
+    use crate::assignments::workspaces;
+    vec![
+        app_local::files::workspaces::WorkspaceInfo::decl(cfg),
+        workspaces::HandInView::decl(cfg),
+        workspaces::MissingAttachment::decl(cfg),
+        workspaces::CreatedWorkspace::decl(cfg),
+        app_school::moodle::submission::HandInLimits::decl(cfg),
+    ]
+}
+
+fn shell(cfg: &Config) -> Vec<String> {
+    vec![
+        app_local::store::WorkspaceChangeSource::decl(cfg),
+        app_jobs::public::updates::LastInstall::decl(cfg),
+        crate::reset::ResetScope::decl(cfg),
+        crate::reset::ResetReport::decl(cfg),
+        crate::about::ProjectLink::decl(cfg),
+        #[cfg(feature = "campus-printer")]
+        app_school::printer::PrinterAccount::decl(cfg),
+    ]
 }
 
 /// `export const <head> = <value>;`, the value pretty-printed for review.
@@ -147,6 +213,7 @@ impl Serialize for StartUrls {
     }
 }
 
-#[cfg(test)]
+// The checked-in file is the desktop's, with every type it has.
+#[cfg(all(test, feature = "desktop-workspaces", feature = "campus-printer"))]
 #[path = "tests/ts_export.rs"]
 mod tests;

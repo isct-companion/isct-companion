@@ -59,13 +59,7 @@ fn creates_once_and_preserves_existing_student_files() {
         Err(HandInError::Workspace(WorkspaceError::Storage(_)))
     ));
     assert!(service
-        .create(
-            &course(),
-            "assignment-1".into(),
-            "new".into(),
-            String::new(),
-            vec![]
-        )
+        .create(&course(), "assignment-1".into(), "new".into(), String::new(), vec![])
         .is_err());
 }
 
@@ -116,10 +110,7 @@ fn archive_paths_cannot_escape_and_junk_is_ignored() {
     let output = fixture.0.join("output");
     fs::create_dir_all(&output).unwrap();
     unpack(&source, &output, "src").unwrap();
-    assert_eq!(
-        fs::read_to_string(output.join("problem/Main.java")).unwrap(),
-        "class Main {}"
-    );
+    assert_eq!(fs::read_to_string(output.join("problem/Main.java")).unwrap(), "class Main {}");
     assert!(!fixture.0.join("evil").exists());
     assert!(!output.join("__MACOSX").exists());
 
@@ -170,7 +161,22 @@ fn upload_names_only_the_matching_assignments_submit_files_and_supports_zip() {
     let workspace = created(&service, "a1");
     let root = PathBuf::from(&workspace.path);
     fs::write(root.join("private.txt"), "not for submission").unwrap();
-    fs::write(root.join("submit/report.txt"), "my report").unwrap();
+    // Handed over from elsewhere, then as a newer version, then from `submit/`
+    // itself.
+    let report = fixture.0.join("report.txt");
+    let submitted = root.join("submit/report.txt");
+    for (text, from) in [
+        ("draft", &report),
+        ("my report", &report),
+        ("my report", &submitted),
+    ] {
+        fs::write(&report, text).unwrap();
+        let added = service
+            .add_files(&workspace.path, std::slice::from_ref(from))
+            .unwrap();
+        assert_eq!(added.submit_files, ["report.txt"]);
+        assert_eq!(fs::read_to_string(&submitted).unwrap(), text);
+    }
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;

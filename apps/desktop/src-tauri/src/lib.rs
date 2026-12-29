@@ -14,9 +14,6 @@ const _: () = assert!(
     "app-core's `demo` feature must match the desktop app's"
 );
 
-#[cfg(all(feature = "dev-school-drag-diagnostics", not(debug_assertions)))]
-compile_error!("the `dev-school-drag-diagnostics` feature is for debug builds only");
-
 use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 
 use app_core::{error::ErrorCode, school::SchoolAuthService, store::DataStore};
@@ -31,6 +28,7 @@ mod command_error;
 mod downloads;
 mod exam_files;
 mod exam_share;
+mod hand_in;
 pub(crate) use command_error::{failed, CommandError};
 mod commands;
 mod desktop_updates;
@@ -81,13 +79,12 @@ mod window_close_macos;
 mod window_close_windows;
 mod workspaces;
 
-/// The frontend's build-time identity: shell kind and operating system, both
-/// fixed when this binary is compiled, so the UI never sniffs user agents.
+/// The operating system and tools this binary was compiled for, so the UI
+/// never sniffs user agents.
 /// The window material is decided here too, once, before the page loads.
 fn native_bootstrap() -> String {
     format!(
-        "Object.defineProperty(window,'__ISCT_COMPANION_NATIVE_TARGET__',{{value:'native-desktop',writable:false,configurable:false}});\
-         Object.defineProperty(window,'__ISCT_COMPANION_NATIVE_OS__',{{value:'{}',writable:false,configurable:false}});\
+        "Object.defineProperty(window,'__ISCT_COMPANION_NATIVE_OS__',{{value:'{}',writable:false,configurable:false}});\
          Object.defineProperty(window,'__ISCT_COMPANION_WINDOW_MATERIAL__',{{value:'{}',writable:false,configurable:false}});         Object.defineProperty(window,'__ISCT_COMPANION_TOOLS__',{{value:Object.freeze({}),writable:false,configurable:false}});{}",
         std::env::consts::OS,
         window_material().unwrap_or(""),
@@ -112,7 +109,7 @@ fn demo_clock() -> &'static str {
 }
 
 /// The system material drawn behind the transparent page, which then keeps
-/// only its content opaque (styles.css `[data-window-material]`).
+/// only its content opaque (styles.scss `[data-window-material]`).
 #[cfg(target_os = "windows")]
 fn window_material() -> Option<&'static str> {
     // Windows 11 is build 22000; earlier builds have no Mica, and a
@@ -246,13 +243,7 @@ fn owned_macos_menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<t
     // Cocoa's predefined Quit calls terminate: directly, bypassing ExitRequested.
     // Keep the native menu, but route Quit / Cmd-Q through our owned shutdown.
     app_menu.remove_at(position)?;
-    app_menu.append(&MenuItem::with_id(
-        app,
-        "owned-quit",
-        label,
-        true,
-        Some("CmdOrCtrl+Q"),
-    )?)?;
+    app_menu.append(&MenuItem::with_id(app, "owned-quit", label, true, Some("CmdOrCtrl+Q"))?)?;
     Ok(menu)
 }
 
@@ -284,11 +275,7 @@ pub fn run() {
         .manage(widgets_macos::WidgetLinks::default());
     let builder = builder
         .register_asynchronous_uri_scheme_protocol("lmsfile", |context, request, responder| {
-            log::info!(
-                "[lms-file] protocol {} from {}",
-                request.method(),
-                context.webview_label()
-            );
+            log::info!("[lms-file] protocol {} from {}", request.method(), context.webview_label());
             if context.webview_label() != "main" {
                 responder.respond(
                     tauri::http::Response::builder()
@@ -387,6 +374,9 @@ pub fn run() {
             workspaces::prepare_workspace_submission,
             workspaces::delete_workspace,
             workspaces::clean_workspaces,
+            hand_in::hand_in_limits,
+            hand_in::pick_hand_in_files,
+            hand_in::drop_hand_in_files,
             commands::platform::recognize_matrix_image,
             commands::matrix_camera::begin_matrix_camera,
             commands::matrix_camera::track_matrix_camera_frame,
@@ -436,7 +426,6 @@ pub fn run() {
             exam_files::exam_open_file,
             exam_files::exam_retain_file,
             exam_files::exam_save_copy,
-            commands::cloud::cloud_lifecycle,
             commands::cloud::cloud_state,
             commands::cloud::set_cloud_enabled,
             commands::cloud::sync_cloud,
@@ -451,8 +440,8 @@ pub fn run() {
             commands::read_models::schedule_query,
             commands::read_models::finder_query,
             commands::read_models::prepare_finder,
+            commands::read_models::course_syllabus,
             commands::workspace::commit,
-            commands::workspace::run_scheduled_task,
             commands::reset::reset,
             commands::reset::reset_preview,
             commands::backup::export_backup,
@@ -555,10 +544,7 @@ pub fn run() {
             plugins::campus_printer::queue::start(app.handle());
             {
                 let main_url = app_url();
-                // File drops belong to WebKit's page/file inputs, including
-                // child school views. No shell listener consumes Tauri drops.
-                let window =
-                    WebviewWindowBuilder::new(app, "main", main_url).disable_drag_drop_handler();
+                let window = WebviewWindowBuilder::new(app, "main", main_url);
                 #[cfg(target_os = "windows")]
                 let window = if window_material().is_some() {
                     window.transparent(true).effects(

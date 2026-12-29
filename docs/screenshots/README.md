@@ -125,8 +125,8 @@ Setting up each shot, by hand or with a screen-control agent:
   - `desktop-today`: Today, left column scrolled to the top.
   - `desktop-lecture`: Lectures → Lectures tab → Artificial Intelligence →
     lecture 11's PDF "探索アルゴリズム / Search algorithms".
-  - `desktop-exams`: Lectures → Exams tab → Artificial Intelligence.
-  - `desktop-past-exams`: Past exams → Artificial Intelligence → 2025 Final →
+  - `desktop-exams`: Past exams → Artificial Intelligence.
+  - `desktop-past-exams`: the same exam → its 2025 Final →
     Questions; collapse 中国語 if it opened.
   - `desktop-planner`: Timetable → Tuesday 1-2. A click on the slot toggles
     it: the candidates list shows the conditions Quarter, Department and Time

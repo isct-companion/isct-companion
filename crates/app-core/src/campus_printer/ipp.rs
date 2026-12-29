@@ -358,20 +358,11 @@ impl CampusPrintQueue {
         let mut group = IppAttributeGroup::new(DelimiterTag::JobAttributes);
         for (name, val) in [
             ("job-id", IppValue::Integer(job.id)),
-            (
-                "job-uri",
-                IppValue::new_uri(format!("{}/jobs/{}", self.uri, job.id))?,
-            ),
+            ("job-uri", IppValue::new_uri(format!("{}/jobs/{}", self.uri, job.id))?),
             ("job-printer-uri", IppValue::new_uri(self.uri.clone())?),
             ("job-state", IppValue::Enum(job.state.code())),
-            (
-                "job-state-message",
-                IppValue::new_text_without_language(job.message.clone())?,
-            ),
-            (
-                "job-state-reasons",
-                IppValue::new_keyword(job.state.reason())?,
-            ),
+            ("job-state-message", IppValue::new_text_without_language(job.message.clone())?),
+            ("job-state-reasons", IppValue::new_keyword(job.state.reason())?),
             (
                 "job-printer-up-time",
                 IppValue::Integer(self.started.elapsed().as_secs() as i32),
@@ -453,10 +444,7 @@ fn chosen<T: Copy>(attributes: &IppAttributes, name: &str, table: &[(T, &str)]) 
 /// `application/octet-stream`. Core checks the bytes either way.
 fn document_format(attributes: &IppAttributes) -> Result<(), StatusCode> {
     if value(attributes, "document-format").is_some_and(|v| {
-        !matches!(
-            v.to_string().as_str(),
-            "application/pdf" | "application/octet-stream"
-        )
+        !matches!(v.to_string().as_str(), "application/pdf" | "application/octet-stream")
     }) {
         return Err(StatusCode::ClientErrorDocumentFormatNotSupported);
     }

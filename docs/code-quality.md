@@ -42,7 +42,34 @@ never the generated outputs.
   confirm dialog, form row). Before writing markup and CSS for one, look in
   `apps/desktop/src/components/ui`; extend the existing component rather
   than restyling a copy.
-- Radix and the other existing libraries come first (AGENTS.md §1).
+- Mantine comes first on the desktop (AGENTS.md §1). Pages import its
+  components from `@mantine/core` directly; how they look and their defaults
+  are set once, in `components/ui/theme.tsx`, as theme values and named
+  variants. A wrapper in `components/ui` has to carry behaviour or put several
+  parts together; one that only passes props on is a finding.
+- Our own desktop UI is styled with CSS Modules in SCSS: one
+  `<area>.module.scss` per feature area or shared component, its files as
+  partials. Only `src/styles.scss` is global. Another area reaches an element
+  through a prop or a `data-` attribute, never through its class, and two
+  modules never rely on which of them loads last.
+- The desktop writes a recurring part one way:
+  - layout: `Group`, `Stack` and `SimpleGrid` with the theme's spacing keys; a
+    pane's bar, foot and tool row are `Group`'s `bar`, `foot` and `tools`
+    variants;
+  - text: a hint is `Text size="sm" c="muted"`, a detail beside it `size="xs"`,
+    a heading `Title`. A field's label, hint and error are the control's own
+    `label`, `description` and `error`;
+  - a row that opens something is `NavLink component="button"`; a course's row
+    is `CourseRow`, a headed list `ListSection`, facts `DataList`;
+  - a message in the page is `Notice` or `ErrorBanner`, nothing to show is
+    `EmptyState`, a result or an undo is a toast;
+  - a form's foot ends with the main button, Cancel before it in muted text,
+    and what deletes or resets stands at its start.
+- `yarn lint` checks both halves with Stylelint
+  (`apps/desktop/stylelint.config.js`): raw colours, radii, type sizes, spacing
+  and durations, and rules that find a control by its tag instead of a class
+  or the theme. A value with no role stays only behind a `stylelint-disable`
+  that says why.
 
 ## 3. Where logic lives
 
@@ -56,7 +83,7 @@ compile time (§3). Review for the two smells that break them
   several files, or in desktop and iOS and Android. Move it to one owner,
   usually Core, and let the others call it.
 - **Divergent change — one file, many reasons.** A file edited for unrelated
-  features (a large page, the bridge, `App.tsx`, `styles.css`) is split along
+  features (a large page, the bridge, `App.tsx`, `styles.scss`) is split along
   the reasons it changes, so each part has one owner.
 - **Shells do not decide.** TypeScript, Swift and Kotlin that compute what is
   due, what is valid or what to show next duplicate Core. Move the decision
@@ -76,7 +103,94 @@ they look alike. Two copies that would diverge on the next product change
 stay separate. An abstraction that grows flags and special cases for each
 caller is a finding too; inline it back.
 
-## 5. How Rust reads
+## 5. Review checklist
+
+1. Raw colour, radius, spacing or font size outside `design/tokens`?
+2. A feature-local token or component that restates a global one?
+3. The same rule implemented in more than one file or shell?
+4. A shell making a decision Core should own?
+5. A file that changes for unrelated reasons?
+6. Unused files, exports or dependencies left behind?
+7. Is each merge of duplicates the same concept (§4)?
+8. A UI change made in one shell only, without a decision that keeps the
+   feature there (AGENTS.md §2)?
+
+9. Does a default build register a listener, retain state, run a script or
+   format a log only for developer tooling? Trace both ends of the boundary,
+   including the frontend build and native callbacks.
+10. Does desktop code follow §6: data read where it is used, named actions,
+    data shaped before the JSX, one order inside?
+11. Can a reader who does not know Rust tell what a new main function does (§7)?
+
+A finding names the place, the rule above it breaks and the owner it should
+move to.
+
+## 6. How the desktop frontend is written
+
+A page reads top to bottom: what it knows, what it derives, what it does, what
+it shows.
+
+### Data
+
+- **Data passes down one level at most.** A component gives its own child what
+  the child shows. Anything needed two levels down, a callback included, is
+  read where it is used, through a hook.
+- **Where to read it:**
+  - records most pages show: `useSharedRecords()`; settings: `useSettings()`;
+  - what one page or section shows: `useScheduleQuery`, `useRecords`, or a
+    `useQuery` on `deviceClient` for what the native side answers;
+  - which editor, tab or panel is open across components: a zustand store in
+    `stores/`;
+  - opening another page: `useOpenPage()`, `useOpenSettings()`.
+- **Reads go through the query cache.** No `useEffect` with a `useState` and an
+  "is this still wanted" flag to load something. An effect is for what lies
+  outside React: a listener, a timer, a window, the focus. Core's answers stay
+  in the cache; zustand holds no copy of them.
+- **Writes are named actions** in `stores/<area>-actions.ts`
+  (`courseActions.removePlan(id, term)`). A component does not build an intent.
+  One that nothing on the page waits for goes through `attempt` or
+  `attemptUndoable`, which show the failure.
+- **A component for one kind of record takes the record**
+  (`<AssignmentCard assignment={…} />`). A component several kinds share takes
+  the fields it shows (`<CourseRow title={…} meta={…} />`).
+- **Data is shaped before the JSX.** Build the rows, options or groups the
+  screen shows as plain values with named fields, then map over them. JSX does
+  not filter, sort, look up or join.
+
+### Components
+
+- **Logic moves to a hook when there is enough of it**: a read, several states
+  and the actions that work on them go to `use-<name>.ts` beside the component,
+  which returns named values and actions. A component with one or two states
+  keeps them.
+- **One order inside**: stores and context, queries, state, derived values,
+  effects, actions, then the result. What a dependency needs earlier comes
+  earlier.
+- **Past about 150 lines, look for a part with a name of its own** and give it
+  its own component. Do not cut one thought in two to meet the number.
+- **Repeated rows are a list of data** and one `map`. Rows that differ in what
+  they contain stay written out; a table that grows a flag for each row is
+  worse (§4).
+- **Fixed tables live outside the component**: options, icons by kind, label
+  keys by status. A lookup replaces a chain of conditions on one value.
+- **Leave early.** Guard clauses instead of nested branches, and no conditional
+  inside another (ESLint checks).
+- **Handlers have names** (`save`, `openCourse`). JSX refers to them, or calls
+  one in a single line.
+- **Props are a named `interface`** above the component
+  (`interface CourseRowProps`). No `any`.
+
+### Style
+
+- Components and hooks are `function` declarations; helpers and handlers are
+  arrow functions (`const showPeriod = (…) => …`). A generic, an overload, an
+  assertion, or a helper used above its own definition stays a `function`.
+- Comments say why, in a sentence or two. What a line does is said by names.
+- Imports come in three groups: packages, `@app` and `@repo`, then `./`.
+- Layout is Prettier's (`apps/desktop/.prettierrc.json`); `yarn format` applies
+  it.
+
+## 7. How Rust reads
 
 Someone who does not know Rust should get the gist of a main function: what
 it does and in what order. The gist is enough. Ordinary Rust such as an
@@ -120,23 +234,3 @@ fn save_course(…) -> Result<(), DataError> {
 
 Apply this to new code and to functions a change already rewrites; do not
 rename or restyle the rest for its own sake.
-
-## 6. Review checklist
-
-1. Raw colour, radius, spacing or font size outside `design/tokens`?
-2. A feature-local token or component that restates a global one?
-3. The same rule implemented in more than one file or shell?
-4. A shell making a decision Core should own?
-5. A file that changes for unrelated reasons?
-6. Unused files, exports or dependencies left behind?
-7. Is each merge of duplicates the same concept (§4)?
-8. A UI change made in one shell only, without a decision that keeps the
-   feature there (AGENTS.md §2)?
-
-9. Does a default build register a listener, retain state, run a script or
-   format a log only for developer tooling? Trace both ends of the boundary,
-   including the frontend build and native callbacks.
-10. Can a reader who does not know Rust tell what a new main function does (§5)?
-
-A finding names the place, the rule above it breaks and the owner it should
-move to.

@@ -51,6 +51,7 @@ use std::{
 const IDLE_LIMIT: Duration = Duration::from_secs(30);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[cfg_attr(feature = "operations", derive(schemars::JsonSchema))]
 #[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum ResetScope {
@@ -65,9 +66,12 @@ pub enum ResetScope {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct ResetReport {
+    #[cfg_attr(feature = "ts", ts(type = "number"))]
     pub removed_rows: u64,
+    #[cfg_attr(feature = "ts", ts(type = "number"))]
     pub freed_bytes: u64,
 }
 
@@ -193,11 +197,7 @@ pub(crate) fn downloads_folder(
     scope: ResetScope,
     files: &CourseFiles,
 ) -> Result<Option<PathBuf>, ResetError> {
-    let ResetScope::SchoolCaches {
-        delete_downloads: true,
-        ..
-    } = scope
-    else {
+    let ResetScope::SchoolCaches { delete_downloads: true, .. } = scope else {
         return Ok(None);
     };
     files

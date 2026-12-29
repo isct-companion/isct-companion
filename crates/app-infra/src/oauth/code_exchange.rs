@@ -141,10 +141,7 @@ impl CodeExchange {
                     "invalid_request" => " invalid_request",
                     _ => "",
                 });
-            return Err(OAuthError::Rejected {
-                status: status.as_u16(),
-                detail,
-            });
+            return Err(OAuthError::Rejected { status: status.as_u16(), detail });
         }
         let bytes = crate::http::read_response_limited(response, 1024 * 1024)
             .await
@@ -227,10 +224,7 @@ impl PendingAuthorization {
 
     #[cfg(not(target_os = "ios"))]
     pub(super) fn is_answered_by(&self, callback: &Url) -> bool {
-        matches!(
-            self.callback_code(callback),
-            Ok(_) | Err(OAuthError::Cancelled)
-        )
+        matches!(self.callback_code(callback), Ok(_) | Err(OAuthError::Cancelled))
     }
 }
 

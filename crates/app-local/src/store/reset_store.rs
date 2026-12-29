@@ -20,9 +20,7 @@ fn rows_in(connection: &Connection, tables: &[&str]) -> Result<u64, DataError> {
     let mut rows = 0;
     for table in tables {
         rows += connection
-            .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
-                row.get::<_, i64>(0)
-            })
+            .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| row.get::<_, i64>(0))
             .map(|count| count.max(0) as u64)
             .map_err(DataError::from)?;
     }
@@ -31,11 +29,9 @@ fn rows_in(connection: &Connection, tables: &[&str]) -> Result<u64, DataError> {
 
 fn cache_setting_rows(connection: &Connection) -> Result<u64, DataError> {
     connection
-        .query_row(
-            &format!("SELECT COUNT(*) FROM settings WHERE {CACHE_SETTINGS}"),
-            [],
-            |row| row.get::<_, i64>(0),
-        )
+        .query_row(&format!("SELECT COUNT(*) FROM settings WHERE {CACHE_SETTINGS}"), [], |row| {
+            row.get::<_, i64>(0)
+        })
         .map(|count| count.max(0) as u64)
         .map_err(DataError::from)
 }
@@ -146,10 +142,7 @@ impl DataStore {
                 .map_err(DataError::from)?;
             Ok::<_, DataError>(settings)
         })?;
-        Ok(Cleared {
-            rows: rows + settings,
-            bytes,
-        })
+        Ok(Cleared { rows: rows + settings, bytes })
     }
 
     /// Empties the cache and sync tables, then deletes every user row,

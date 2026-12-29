@@ -19,10 +19,7 @@ fn a_key_is_fresh_only_after_a_complete_commit() {
     let db = database();
     let course = Key::new(Dataset::LmsCourse, "123");
     let ttl = ttl(&course, Term::Current);
-    assert_eq!(
-        due(get(&db, &course).unwrap().as_ref(), ttl, at(0)),
-        Due::Missing
-    );
+    assert_eq!(due(get(&db, &course).unwrap().as_ref(), ttl, at(0)), Due::Missing);
 
     // A failure stores no freshness and backs the key off.
     let next = fail(&db, &course, &ReadFailure::Http(503), at(0)).unwrap();
@@ -62,11 +59,7 @@ fn a_key_is_fresh_only_after_a_complete_commit() {
     .unwrap();
     let state = get(&db, &course).unwrap().unwrap();
     assert_eq!(
-        (
-            state.failures,
-            state.next_eligible,
-            state.last_error.as_ref()
-        ),
+        (state.failures, state.next_eligible, state.last_error.as_ref()),
         (0, None, None)
     );
     assert_eq!(due(Some(&state), ttl, at(2)), Due::Fresh);
@@ -173,10 +166,7 @@ fn a_change_marks_its_dependents_and_only_a_later_read_answers_them() {
     let changed = at(1) + Duration::seconds(1);
     // An unchanged read keeps the last real change.
     run(&grades, at(2), RunOutcome::Complete, 0);
-    assert_eq!(
-        get(&db, &grades).unwrap().unwrap().changed_at,
-        Some(changed)
-    );
+    assert_eq!(get(&db, &grades).unwrap().unwrap().changed_at, Some(changed));
     assert_eq!(marks(&gpa), [changed, changed + Duration::days(1)]);
     assert_eq!(
         marks(&Key::new(Dataset::KyomuPage, "requirements")),

@@ -6,18 +6,10 @@
 /// part of a restore preview. The names are the merge history's, kept in
 /// stored records: renaming one forgets when its fields were written.
 pub(crate) const GROUPS: &[(&str, &str, &[&str])] = &[
-    (
-        "schedule_overrides",
-        "when",
-        &["date", "periods", "startTime", "endTime"],
-    ),
+    ("schedule_overrides", "when", &["date", "periods", "startTime", "endTime"]),
     ("calendar_exceptions", "day", &["type", "replacementDay"]),
     ("personal_events", "when", &["days", "startTime", "endTime"]),
-    (
-        "intensive_schedules",
-        "when",
-        &["from", "to", "periods", "days"],
-    ),
+    ("intensive_schedules", "when", &["from", "to", "periods", "days"]),
     ("manual_courses", "credits", &["credits", "creditSplit"]),
 ];
 /// Lists merged item by item: the field, and what names an item (the item

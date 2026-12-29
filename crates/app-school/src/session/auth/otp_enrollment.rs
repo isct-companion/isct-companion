@@ -144,11 +144,7 @@ impl SchoolAuthService {
                 self.adopt(&mut accounts, Some(payload))?;
             }
             self.note(&accounts);
-            self.record_summary(
-                SCIENCE,
-                Some(&credentials),
-                CredentialAvailability::Available,
-            );
+            self.record_summary(SCIENCE, Some(&credentials), CredentialAvailability::Available);
             // The verified bundle already took effect; a device-local cleanup
             // failure cannot turn it back into an unsaved credential.
             let _ = self.delete_enrollment();

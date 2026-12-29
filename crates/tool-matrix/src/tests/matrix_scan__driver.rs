@@ -1,4 +1,5 @@
 use super::*;
+use crate::test_support::alphabet;
 use crate::{
     picture::{MatrixAnalysis, MatrixCaptureGlyph, MatrixFullLuma, MatrixPicture, MatrixYuvMatrix},
     readings::MatrixConfidence,
@@ -96,20 +97,7 @@ impl MatrixVision for Scripted {
         assert_eq!((luma.width, luma.height), (128, 64));
         self.cuts.fetch_add(1, Ordering::Relaxed);
         Ok(MatrixCut {
-            quads: (0..CELLS)
-                .map(|i| {
-                    let (x, y) = ((i % 10) as f64 / 10., (i / 10) as f64 / 7.);
-                    [
-                        MatrixPoint { x, y },
-                        MatrixPoint { x: x + 0.09, y },
-                        MatrixPoint {
-                            x: x + 0.09,
-                            y: y + 0.13,
-                        },
-                        MatrixPoint { x, y: y + 0.13 },
-                    ]
-                })
-                .collect(),
+            quads: crate::test_support::grid(),
             glyphs: (0..CELLS).map(self.glyph).collect(),
         })
     }
@@ -162,21 +150,10 @@ fn scripted(
     });
     (Arc::new(MatrixCameraDriver::new(vision.clone())), vision)
 }
-fn letter(cell: usize) -> String {
-    ((b'A' + (cell % 26) as u8) as char).to_string()
-}
 fn yuv<'a>(y: &'a [u8], uv: &'a [u8]) -> MatrixYuvFrame<'a> {
     MatrixYuvFrame {
-        width: 64,
-        height: 32,
-        y,
-        y_row_stride: 64,
-        u: uv,
-        v: &uv[1..],
-        uv_row_stride: 64,
-        uv_pixel_stride: 2,
         matrix: MatrixYuvMatrix::Bt709,
-        full_range: true,
+        ..crate::test_support::frame(64, 32, y, uv)
     }
 }
 
@@ -213,18 +190,14 @@ fn desktop_and_native_transports_drive_one_session_to_the_same_votes() {
             if last.phase == MatrixCameraPhase::Complete {
                 break;
             }
-            assert_eq!(
-                last.bounds_frame_id,
-                Some(frame_id),
-                "outline from this frame"
-            );
+            assert_eq!(last.bounds_frame_id, Some(frame_id), "outline from this frame");
             std::thread::sleep(Duration::from_millis(20));
         }
         assert_eq!(last.phase, MatrixCameraPhase::Complete, "native={native}");
         let done = consumer.join().unwrap().unwrap();
         assert!(!done.timed_out, "native={native}");
         for (cell, vote) in done.cells.iter().enumerate() {
-            assert_eq!(vote.text, letter(cell), "native={native} cell {cell}");
+            assert_eq!(vote.text, alphabet(cell).to_string(), "native={native} cell {cell}");
             assert!(vote.stable);
         }
         // Both transports must cut enough independent samples for consensus.
@@ -309,11 +282,7 @@ fn a_keyframe_is_cut_only_for_the_frame_core_requested() {
     let second = driver.track(&id, 2, full.planes(), 10.).unwrap();
     assert_eq!(second.keyframe_frame_id, Some(2));
     driver.keyframe(&id, 1, full.full()).unwrap();
-    assert_eq!(
-        vision.cuts.load(Ordering::Relaxed),
-        0,
-        "superseded keyframe dropped"
-    );
+    assert_eq!(vision.cuts.load(Ordering::Relaxed), 0, "superseded keyframe dropped");
     let cut = driver.keyframe(&id, 2, full.full()).unwrap();
     assert_eq!(vision.cuts.load(Ordering::Relaxed), 1);
     assert_eq!(cut.total_samples, CELLS);
@@ -338,10 +307,7 @@ fn a_keyframe_is_cut_only_for_the_frame_core_requested() {
     assert_eq!(back.keyframe_frame_id, Some(5));
     // A stopped session drops its tracker and pending keyframe.
     driver.stop(&id);
-    assert!(matches!(
-        driver.track(&id, 6, full.planes(), 240.),
-        Err(MatrixScanError::Ended)
-    ));
+    assert!(matches!(driver.track(&id, 6, full.planes(), 240.), Err(MatrixScanError::Ended)));
 }
 
 /// A photo is one live frame: the same glare gate, texture gate and evidence
@@ -375,19 +341,13 @@ fn a_photo_is_read_with_the_live_admission_and_evidence_rules() {
         if matches!(cell, 0 | 1 | 2 | 69) {
             assert!(vote.text.is_empty(), "cell {cell} must be left for review");
         } else {
-            assert_eq!(vote.text, letter(cell));
+            assert_eq!(vote.text, alphabet(cell).to_string());
             assert_eq!(vote.level, MatrixConfidence::High);
         }
         assert!(!vote.stable, "one photo is one observation");
     }
     // A background without letter texture is not a Matrix, as on camera.
-    let (blank, _) = scripted(
-        |cell| MatrixCaptureGlyph {
-            contrast: 0.,
-            ..clear(cell)
-        },
-        None,
-    );
+    let (blank, _) = scripted(|cell| MatrixCaptureGlyph { contrast: 0., ..clear(cell) }, None);
     assert!(matches!(
         blank.scan_photo(b"photo", |_, _| true),
         Err(MatrixScanError::Unreadable(_))

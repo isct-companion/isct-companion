@@ -100,12 +100,8 @@ pub(crate) fn class_week_monday(
     if weekday < 5 {
         return Ok(monday);
     }
-    let weekend = calendar_between(
-        workspace,
-        school,
-        &add_days(&monday, 5)?,
-        &add_days(&monday, 6)?,
-    )?;
+    let weekend =
+        calendar_between(workspace, school, &add_days(&monday, 5)?, &add_days(&monday, 6)?)?;
     if weekday < class_week_length(workspace, &monday, &weekend)? {
         Ok(monday)
     } else {

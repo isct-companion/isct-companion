@@ -17,13 +17,7 @@ pub fn is_description(row: &Value) -> bool {
 pub fn description<'a>(rows: &'a [Value], offering: &str) -> Option<&'a Value> {
     rows.iter()
         .filter(|row| is_description(row) && row["offeringId"] == offering)
-        .max_by_key(|row| {
-            (
-                row["deletedAt"].is_null(),
-                text(row, "updatedAt"),
-                text(row, "id"),
-            )
-        })
+        .max_by_key(|row| (row["deletedAt"].is_null(), text(row, "updatedAt"), text(row, "id")))
 }
 
 /// The academic year is part of the school's offering number. Catalog-only
@@ -53,12 +47,7 @@ pub(crate) fn project_courses(
         array(workspace, "memberships")
             .iter()
             .filter(|row| row["deletedAt"].is_null() && row["status"] != "withdrawn")
-            .map(|row| {
-                (
-                    text(row, "courseId").to_owned(),
-                    text(row, "termId").to_owned(),
-                )
-            }),
+            .map(|row| (text(row, "courseId").to_owned(), text(row, "termId").to_owned())),
     );
     let mut projected = HashSet::new();
     let courses = workspace["courses"]
@@ -68,11 +57,8 @@ pub(crate) fn project_courses(
     // Keep their IDs for sync and project their shared course only once.
     let mut used = HashSet::new();
     for plan in plans {
-        let (id, term, offering) = (
-            text(plan, "courseId"),
-            text(plan, "termId"),
-            text(plan, "offeringId"),
-        );
+        let (id, term, offering) =
+            (text(plan, "courseId"), text(plan, "termId"), text(plan, "offeringId"));
         if id.is_empty() || offering.is_empty() || !used.insert((id, term)) {
             continue;
         }

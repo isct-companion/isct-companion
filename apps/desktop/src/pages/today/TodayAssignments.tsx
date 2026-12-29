@@ -1,126 +1,159 @@
-import { EyeOff } from "lucide-react";
-import type { CSSProperties } from "react";
-import { DueChip } from "../../components/DueChip";
-import { assignmentRowStatus, submissionLabel } from "../../lib/academic";
-import { t } from "../../i18n";
+import { useState, type CSSProperties } from 'react'
 import {
-  ContextMenu,
+  Box,
+  Button,
   EmptyState,
-  Skeleton,
-  UiButton,
-  cx,
-} from "../../components/ui";
-import { type Assignment, type Workspace } from "../../lib/model";
-import { type TaskView } from "../../platform/core-query";
+  Group,
+  NavLink,
+  Stack,
+  Text,
+  Title,
+} from '@mantine/core'
+import clsx from 'clsx'
+import { DueChip } from '@app/features/assignments/DueChip'
+import { assignmentMenu } from '@app/features/assignments/marks'
+import { submissionLabel } from '@app/lib/academic'
+import { t } from '@app/i18n'
+import { ContextMenu, MoreToggle, Skeleton, useReveal } from '@app/components/ui'
+import type { Assignment } from '@app/lib/model'
+import { formatJst, jstClock, monthDay, tokyoDate } from '@app/lib/civil-date'
+import type { TaskView } from '@app/api/core-query'
+import { CourseMark } from '@app/features/courses/CourseRow'
+import { useOpenPage } from '@app/features/navigation'
+import { useSettings } from '@app/stores/settings'
+import { useSharedRecords } from '@app/stores/shared-records'
+import { useOpenItem } from './use-open-item'
+import styles from './today.module.scss'
 
-/** Cards shown before the rest go behind "All assignments". */
-const CARDS = 6;
+/** Pieces of work shown before the rest fold. */
+const SHOWN = 12
 
-/** The work to hand in as a stack of cards, a piece of work each: what is
- * missed first, then Core's groups nearest first. The week calendar beside
- * it shows the day each is due; these say what to do first. */
-export function TodayAssignments({
-  data,
-  taskView,
-  tasksLoading,
-  tasksReveal,
-  selection,
-  openTask,
-  hideAssignment,
-  openAssignments,
-}: {
-  data: Workspace;
-  taskView?: TaskView;
-  tasksLoading: boolean;
-  tasksReveal?: string;
-  selection?: { assignmentId?: string };
-  openTask: (assignmentId: string) => void;
-  hideAssignment: (assignmentId: string) => void;
-  openAssignments?: () => void;
-}) {
-  const groups = taskView?.today;
-  const byAssignment = new Map(data.assignments.map((item) => [item.id, item]));
-  const ordered = [
-    ...new Set([
-      ...(groups?.pastRecentIds ?? []),
-      ...(groups?.pinnedIds ?? []),
-      ...(groups?.dueTodayIds ?? []),
-      ...(groups?.dueTomorrowIds ?? []),
-      ...(groups?.dueThisWeekIds ?? []),
-      ...(groups?.dueNextWeekIds ?? []),
-      ...(groups?.laterIds ?? []),
-      ...(groups?.undatedIds ?? []),
-    ]),
-  ].flatMap((id) => byAssignment.get(id) ?? []);
-  const shown = ordered.slice(0, CARDS);
-  const card = (assignment: Assignment) => {
-    const course = data.courses.find((item) => item.id === assignment.courseId);
-    const due = taskView?.deadlines?.[assignment.id];
-    const state = taskView?.states?.[assignment.id];
-    const { submitted, tone } = assignmentRowStatus(state, due);
-    const selected = selection?.assignmentId === assignment.id;
-    return (
-      <ContextMenu
-        key={assignment.id}
-        actions={[
-          {
-            label: t("common.hide"),
-            icon: EyeOff,
-            run: () => hideAssignment(assignment.id),
-          },
-        ]}
-      >
-        <UiButton
-          className={cx("workCard", tone.trim(), selected && "selected")}
-          style={{ "--course": course?.color } as CSSProperties}
-          aria-current={selected ? "true" : undefined}
-          onClick={() => openTask(assignment.id)}
-        >
-          <small className="workCourse">{course?.title ?? "LMS"}</small>
-          <b>{assignment.title}</b>
-          <span className="workFoot">
-            {due && (
-              <DueChip
-                due={due}
-                submitted={submitted}
-                locale={data.settings.locale}
-              />
-            )}
-            <small>{submissionLabel(assignment, t, state)}</small>
-          </span>
-        </UiButton>
-      </ContextMenu>
-    );
-  };
+interface WorkDay {
+  /** None for work without a deadline. */
+  day?: string
+  missed: boolean
+  items: Assignment[]
+}
+
+/** Neighbours due the same day share one date. */
+const byDay = (work: readonly Assignment[], tasks: TaskView | undefined) => {
+  const days: WorkDay[] = []
+  for (const assignment of work) {
+    const due = tasks?.deadlines?.[assignment.id]
+    const day = due && tokyoDate(new Date(due.at))
+    const missed = due?.state === 'overdue'
+    const last = days.at(-1)
+    if (last && last.day === day && last.missed === missed) last.items.push(assignment)
+    else days.push({ day, missed, items: [assignment] })
+  }
+  return days
+}
+
+interface TodayAssignmentsProps {
+  tasks?: TaskView
+  loading: boolean
+}
+
+/** The work to hand in, by the day it is due: the date leads as it does in
+ * the week beside it, and work due the same day shares it. Core orders it. */
+export function TodayAssignments({ tasks, loading }: TodayAssignmentsProps) {
+  const { locale } = useSettings()
+  const { openAssignments } = useOpenPage()
+  const { assignments } = useSharedRecords()
+  const reveal = useReveal(loading)
+  const [expanded, setExpanded] = useState(false)
+  const byId = new Map(assignments.map((item) => [item.id, item]))
+  const work = (tasks?.todayIds ?? []).flatMap((id) => byId.get(id) ?? [])
+  const days = byDay(expanded ? work : work.slice(0, SHOWN), tasks)
   return (
-    <section
-      className="todaySection dueSection"
-      data-today-section="assignments"
-    >
-      <header>
-        <h2>{t("common.assignments")}</h2>
-        <span>{ordered.length || t("today.allClear")}</span>
-        {openAssignments && (
-          <UiButton className="textButton" onClick={openAssignments}>
-            {t("common.allAssignments")} ›
-          </UiButton>
-        )}
-      </header>
-      {tasksLoading ? (
-        <Skeleton count={3} />
-      ) : ordered.length === 0 ? (
-        <EmptyState compact>{t("today.nothingDueThisWeek")}</EmptyState>
-      ) : (
-        <div className={cx("workCards", tasksReveal)}>
-          {shown.map(card)}
-          {ordered.length > CARDS && openAssignments && (
-            <UiButton className="workCard more" onClick={openAssignments}>
-              <b>+{ordered.length - CARDS}</b>
-              <small>{t("common.allAssignments")} ›</small>
-            </UiButton>
+    <Box component="section" pt="space10" pb="space4" data-today-section="assignments">
+      <Group component="header" gap="space3" mb="space2">
+        <Title order={2} size="h3">
+          {t('common.assignments')}
+        </Title>
+        <Text component="span" size="xs" c="muted" me="auto">
+          {work.length || t('today.allClear')}
+        </Text>
+        <Button variant="subtle" onClick={openAssignments}>
+          {t('common.allAssignments')} ›
+        </Button>
+      </Group>
+      {loading && <Skeleton count={3} />}
+      {!loading && work.length === 0 && (
+        <EmptyState size="sm" description={t('today.nothingDueThisWeek')} />
+      )}
+      {!loading && work.length > 0 && (
+        <div className={reveal}>
+          {days.map(({ day, missed, items }) => (
+            <div className={styles.workDay} key={`${day}:${items[0].id}`}>
+              <Stack
+                gap={0}
+                pt="space2"
+                className={clsx(styles.workDate, missed && styles.missed)}
+              >
+                <b>{day ? monthDay(day) : '—'}</b>
+                {day && <small>{formatJst(day, locale, { weekday: 'short' })}</small>}
+              </Stack>
+              <div>
+                {items.map((item) => (
+                  <WorkRow key={item.id} assignment={item} tasks={tasks} />
+                ))}
+              </div>
+            </div>
+          ))}
+          {work.length > SHOWN && (
+            <MoreToggle
+              open={expanded}
+              count={work.length - SHOWN}
+              onToggle={() => setExpanded((value) => !value)}
+            />
           )}
         </div>
       )}
-    </section>
-  );
+    </Box>
+  )
+}
+
+interface WorkRowProps {
+  assignment: Assignment
+  tasks?: TaskView
+}
+
+function WorkRow({ assignment, tasks }: WorkRowProps) {
+  const { courses } = useSharedRecords()
+  const { openAssignment } = useOpenItem()
+  const course = courses.find((item) => item.id === assignment.courseId)
+  const due = tasks?.deadlines?.[assignment.id]
+  const state = tasks?.states?.[assignment.id]
+  const description = [
+    assignment.pinned && t('common.pinned'),
+    course?.title ?? 'LMS',
+    // Open work is what this list is for; only another status is said.
+    assignment.submission !== 'open' && submissionLabel(assignment, t, state),
+  ]
+  return (
+    <ContextMenu actions={assignmentMenu(assignment, state)}>
+      <NavLink
+        component="button"
+        type="button"
+        className={styles.workRow}
+        style={{ '--course': course?.color } as CSSProperties}
+        leftSection={<CourseMark />}
+        label={assignment.title}
+        description={description.filter(Boolean).join(' · ')}
+        rightSection={
+          due && (
+            <Stack gap={0} align="flex-end">
+              <DueChip due={due} brief />
+              {/* A deadline at 0:00 ends the night before its date. */}
+              <Text component="time" size="xs" c="muted">
+                {jstClock(new Date(due.at))}
+              </Text>
+            </Stack>
+          )
+        }
+        onClick={() => openAssignment(assignment.id)}
+      />
+    </ContextMenu>
+  )
 }

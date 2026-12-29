@@ -46,6 +46,7 @@ impl RestoreKind {
 
 /// A name or value to show; shells translate and format, Core picks.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum RestoreText {
     /// As the person or the school wrote it.
@@ -62,6 +63,7 @@ pub enum RestoreText {
 /// With neither only the fact is shown: the value is no short text (a style
 /// sheet).
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct RestoreField {
     /// None on an item that says it all itself, such as the theme or what a
@@ -72,6 +74,7 @@ pub struct RestoreField {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct RestoreItem {
     /// What sort of thing it is: a course, a class day, a setting.
@@ -84,6 +87,7 @@ pub struct RestoreItem {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "kebab-case")]
 pub enum RestoreEffect {
     /// Deleted since, and back after the restore.
@@ -94,6 +98,7 @@ pub enum RestoreEffect {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct RestoreSection {
     pub effect: RestoreEffect,
@@ -103,6 +108,7 @@ pub struct RestoreSection {
 
 /// No sections: the version holds what this device shows now.
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct RestoreChanges {
     /// Those with items, in the order returned, changed, removed.
@@ -144,9 +150,7 @@ fn color(value: &Value) -> Option<RestoreText> {
     value
         .as_str()
         .filter(|color| is_hex_color(color))
-        .map(|color| RestoreText::Color {
-            color: color.into(),
-        })
+        .map(|color| RestoreText::Color { color: color.into() })
 }
 fn switch(on: bool) -> RestoreText {
     label(if on {
@@ -764,12 +768,7 @@ fn fields(table: &str, row: &Value) -> Fields {
 fn preference<'a>(
     key: &str,
     value: &Value,
-) -> (
-    &'a str,
-    Option<&'a str>,
-    Option<&'a str>,
-    Option<RestoreText>,
-) {
+) -> (&'a str, Option<&'a str>, Option<&'a str>, Option<RestoreText>) {
     let minutes = |value: &Value| {
         value.as_u64().map(|minutes| match minutes {
             0 => "0 min".to_owned(),

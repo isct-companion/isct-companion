@@ -80,10 +80,6 @@ fn eligibility_follows_the_2026_guides_for_each_stage_and_term() {
     ];
     for (workspace, term, code, status, reason) in cases {
         let result = catalog_course_eligibility(workspace, term, &json!({"code":code}));
-        assert_eq!(
-            (result.status, result.reason),
-            (status, reason),
-            "{term} {code}"
-        );
+        assert_eq!((result.status, result.reason), (status, reason), "{term} {code}");
     }
 }

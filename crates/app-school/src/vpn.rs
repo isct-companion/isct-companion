@@ -356,9 +356,9 @@ pub(crate) fn project(report: HelperReport, own_helper: Option<&Path>) -> VpnSta
             Some(detail) => VpnState::Error(VpnError::Tunnel(detail)),
             None => VpnState::Disconnected,
         },
-        HelperState::Error => VpnState::Error(VpnError::Tunnel(
-            report.detail.unwrap_or_else(|| "unknown".into()),
-        )),
+        HelperState::Error => {
+            VpnState::Error(VpnError::Tunnel(report.detail.unwrap_or_else(|| "unknown".into())))
+        }
     }
 }
 
@@ -466,10 +466,7 @@ impl VpnService {
     /// read as the campus network and tear standby down mid-sign-in.
     pub fn network(&self, addresses: impl IntoIterator<Item = IpAddr>) -> bool {
         if self.logging_in.load(Ordering::SeqCst)
-            || matches!(
-                self.state(),
-                VpnState::Connected { .. } | VpnState::Connecting
-            )
+            || matches!(self.state(), VpnState::Connected { .. } | VpnState::Connecting)
         {
             return self.on_campus();
         }
@@ -603,10 +600,7 @@ impl VpnService {
 
     pub fn next_due(&self) -> Option<DateTime<Utc>> {
         let session = match self.state() {
-            VpnState::Connected {
-                expires_at: Some(end),
-                ..
-            } => {
+            VpnState::Connected { expires_at: Some(end), .. } => {
                 if *self.warned.guard() != Some(end) && app_infra::clock::now() < end {
                     Some(end - Duration::minutes(ENDING_NOTICE_MINUTES))
                 } else {
@@ -626,11 +620,7 @@ impl VpnService {
 
     pub fn watch(&self, now: DateTime<Utc>) -> VpnCheck {
         let before = self.state();
-        if let VpnState::Connected {
-            expires_at: Some(end),
-            ..
-        } = before
-        {
+        if let VpnState::Connected { expires_at: Some(end), .. } = before {
             if now >= end {
                 *self.end_checked.guard() = Some(end);
             }
@@ -659,13 +649,7 @@ impl VpnService {
                 VpnState::Connected { .. },
                 VpnState::Disconnected | VpnState::Error(VpnError::Tunnel(_)),
             ) => Some(VpnNotice::Ended),
-            (
-                _,
-                VpnState::Connected {
-                    expires_at: Some(end),
-                    ..
-                },
-            ) => self.ending(*end, now),
+            (_, VpnState::Connected { expires_at: Some(end), .. }) => self.ending(*end, now),
             _ => None,
         }
     }
@@ -678,9 +662,7 @@ impl VpnService {
             return None;
         }
         *warned = Some(end);
-        Some(VpnNotice::EndingSoon {
-            minutes: (left + 59) / 60,
-        })
+        Some(VpnNotice::EndingSoon { minutes: (left + 59) / 60 })
     }
 
     /// The login step failed before the helper was asked: the error is the

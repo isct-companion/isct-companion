@@ -1,31 +1,32 @@
-import { Printer } from "lucide-react";
-import { useState } from "react";
-import { t, type MessageKey } from "../../i18n";
-import { desktopBridge } from "../../platform/native";
+import { Printer } from 'lucide-react'
+import { Button } from '@mantine/core'
+import { t } from '@app/i18n'
 import {
+  desktopBridge,
   nativeOs,
   type CampusPrinterStatus,
-  type PrinterAccount,
-} from "../../platform/desktop-bridge";
-import { accountText } from "../../features/campus-print";
-import { InfoTip, UiButton } from "../../components/ui";
-import { ToolCard } from "./ToolCard";
-import { errorText } from "../../lib/error-text";
-import { useToolStatus } from "../../platform/use-tool-status";
-import { useBriefFlag } from "../../components/use-brief-flag";
+} from '@app/api/desktop-bridge'
+import { accountText } from '@app/features/campus-print'
+import { InfoTip } from '@app/components/ui'
+import { useBriefFlag } from '@app/hooks/use-brief-flag'
+import { ToolCard, type ToolTone } from './ToolCard'
+import { useToolRun } from './use-tool-run'
 
-/** What the last Add said, kept as data so it follows a language switch. */
-type Result =
-  | { kind: "key"; key: MessageKey }
-  | { kind: "account"; account: PrinterAccount }
-  | { kind: "error"; text: string };
-
-const resultText = (result: Result) =>
-  result.kind === "key"
-    ? t(result.key)
-    : result.kind === "account"
-      ? accountText(result.account)
-      : result.text;
+/** One line: what stops printing first, else that it can print and whose ID it
+ * bills. Ready to print is the one good state; an account problem asks for
+ * something from the person. */
+const printerState = (
+  status: CampusPrinterStatus | undefined
+): { line: string; tone?: ToolTone } => {
+  const offCampus = { line: t('tools.campusPrinter.connectScienceTokyo') }
+  if (!status) return offCampus
+  const account = accountText(status.account)
+  if (status.account.kind !== 'ready') return { line: account, tone: 'warn' }
+  if (status.reach !== 'reachable') return offCampus
+  if (!status.installed)
+    return { line: `${t('tools.campusPrinter.addToPrint')} · ${account}` }
+  return { line: `${t('tools.campusPrinter.readyToPrint')} · ${account}`, tone: 'ok' }
+}
 
 /**
  * The campus printer: Core verifies the Tokyo Tech account, tries the
@@ -33,129 +34,78 @@ const resultText = (result: Result) =>
  * is shown again and on Check, never in the background. The system print
  * dialog sends jobs through the queue; adding again updates it in place.
  */
-export function CampusPrinter({
-  notify,
-}: {
-  notify: (message: string) => void;
-}) {
-  const windows = nativeOs() === "windows";
-  const [added, setAdded] = useBriefFlag();
-  const { status, setStatus, checking, check } =
-    useToolStatus<CampusPrinterStatus>(async () =>
-      desktopBridge?.campusPrinterStatus?.(),
-    );
-  const [adding, setAdding] = useState(false);
-  const [result, setResult] = useState<Result>();
+export function CampusPrinter() {
+  const windows = nativeOs() === 'windows'
+  const [added, setAdded] = useBriefFlag()
+  const {
+    status,
+    setStatus,
+    checking,
+    check,
+    running: adding,
+    run,
+    result,
+    checkAgain,
+  } = useToolRun<CampusPrinterStatus>(desktopBridge.campusPrinterStatus)
 
-  const add = async () => {
-    setAdding(true);
-    setResult(undefined);
-    try {
-      const outcome = await desktopBridge?.installCampusPrinter?.(
-        t("tools.campusPrinter.adminPrompt"),
-      );
-      if (!outcome) return;
-      if (outcome.kind === "account") {
-        setStatus((current) =>
-          current ? { ...current, account: outcome.account } : current,
-        );
-        setResult({ kind: "account", account: outcome.account });
-      } else if (outcome.kind === "added") {
-        setAdded(true);
-        void check();
-      } else
-        setResult({
-          kind: "key",
-          key:
-            outcome.kind === "cancelled"
-              ? "tools.campusPrinter.cancelled"
-              : "tools.campusPrinter.couldNotAdd",
-        });
-    } catch (error) {
-      const message = errorText(error);
-      setResult({ kind: "error", text: message });
-      notify(message);
-    } finally {
-      setAdding(false);
-    }
-  };
+  const add = () =>
+    run(async () => {
+      const outcome = await desktopBridge.installCampusPrinter(
+        t('tools.campusPrinter.adminPrompt')
+      )
+      switch (outcome.kind) {
+        case 'added':
+          setAdded(true)
+          void check()
+          return undefined
+        case 'account':
+          setStatus((current) => current && { ...current, account: outcome.account })
+          return () => accountText(outcome.account)
+        case 'cancelled':
+          return () => t('tools.campusPrinter.cancelled')
+        case 'failed':
+          return () => t('tools.campusPrinter.couldNotAdd')
+      }
+    })
 
-  const ready = status?.account.kind === "ready";
-  const reachable = status?.reach === "reachable";
-  // One line: what stops printing first, else that it can print and whose
-  // ID it bills. A failed Add takes its place until the next check.
-  const line = checking
-    ? t("settings.academicCalendar.checking")
-    : result
-      ? resultText(result)
-      : !status
-        ? t("tools.campusPrinter.connectScienceTokyo")
-        : !ready
-          ? accountText(status.account)
-          : !reachable
-            ? t("tools.campusPrinter.connectScienceTokyo")
-            : `${t(
-                status.installed
-                  ? "tools.campusPrinter.readyToPrint"
-                  : "tools.campusPrinter.addToPrint",
-              )} · ${accountText(status.account)}`;
-  // Ready to print is the one good state; an account problem asks for
-  // something from the person. An Add outcome stays neutral.
-  const tone =
-    checking || result || !status
-      ? undefined
-      : ready && reachable && status.installed
-        ? "ok"
-        : !ready
-          ? "warn"
-          : undefined;
+  const ready = status?.account.kind === 'ready'
+  const state = printerState(status)
+  // A failed Add takes the line's place until the next check, and stays neutral.
+  const shown = checking ? t('settings.academicCalendar.checking') : result
   return (
     <ToolCard
-      icon={<Printer aria-hidden strokeWidth={1.75} />}
+      icon={Printer}
       title="tools.campusPrinter.campusPrinter"
       info={
-        <InfoTip label={t("tools.campusPrinter.printerRulesLabel")}>
+        <InfoTip label={t('tools.campusPrinter.printerRulesLabel')}>
           {t(
             windows
-              ? "tools.campusPrinter.printerRulesWindows"
-              : "tools.campusPrinter.printerRulesMac",
+              ? 'tools.campusPrinter.printerRulesWindows'
+              : 'tools.campusPrinter.printerRulesMac'
           )}
         </InfoTip>
       }
-      status={line}
-      tone={tone}
-      note="tools.campusPrinter.printerHint"
+      status={shown ?? state.line}
+      tone={shown ? undefined : state.tone}
+      note={t('tools.campusPrinter.printerHint')}
       actions={
         <>
-          {/* The page checks when shown; this is for a change made since. */}
-          {!adding && (
-            <UiButton
-              className="button small"
-              disabled={checking}
-              onClick={() => {
-                setResult(undefined);
-                void check();
-              }}
-            >
-              {t("tools.checkAgain")}
-            </UiButton>
-          )}
+          {checkAgain}
           {ready && (
-            <UiButton
-              className="button small primary"
+            <Button
               disabled={adding || checking}
               aria-busy={adding || undefined}
               onClick={() => void add()}
             >
               {t(
                 added
-                  ? "tools.campusPrinter.added"
-                  : "tools.campusPrinter.addSystemPrinter",
+                  ? 'tools.campusPrinter.added'
+                  : 'tools.campusPrinter.addSystemPrinter'
               )}
-            </UiButton>
+            </Button>
           )}
         </>
       }
     />
-  );
+  )
 }

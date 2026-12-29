@@ -16,39 +16,36 @@ import {
   ImageIcon,
   Link,
   MessagesSquare,
-  Minus,
   Music,
   NotebookPen,
   Plus,
   Presentation,
   RefreshCw,
-  Search,
   Share,
   Trash2,
+  Upload,
   Video,
-  X,
   type LucideIcon,
-} from "lucide-react";
-import type { ReactNode } from "react";
-import type { FileFamily } from "../../lib/file-types";
+} from 'lucide-react'
+import type { ReactNode } from 'react'
+import type { FileFamily } from '@app/lib/file-types'
+import styles from './lms.module.scss'
 
 /** LMS glyphs, all from lucide (slotledger approach/press-feedback-native). */
 const glyphs: Record<
   | FileFamily
-  | "chevron"
-  | "plus"
-  | "minus"
-  | "close"
-  | "search"
-  | "refresh"
-  | "back"
-  | "download"
-  | "external"
-  | "open"
-  | "copy"
-  | "share"
-  | "trash"
-  | "code",
+  | 'chevron'
+  | 'plus'
+  | 'refresh'
+  | 'back'
+  | 'download'
+  | 'external'
+  | 'open'
+  | 'copy'
+  | 'share'
+  | 'trash'
+  | 'upload'
+  | 'code',
   LucideIcon
 > = {
   pdf: FileText,
@@ -69,55 +66,48 @@ const glyphs: Record<
   note: NotebookPen,
   chevron: ChevronRight,
   plus: Plus,
-  minus: Minus,
-  close: X,
-  search: Search,
   refresh: RefreshCw,
   back: ArrowLeft,
   download: Download,
   trash: Trash2,
+  upload: Upload,
   code: Code,
   external: ExternalLink,
   open: AppWindow,
   copy: Copy,
   share: Share,
-};
-export type IconName = keyof typeof glyphs;
+}
+export type IconName = keyof typeof glyphs
 
-export function LmsIcon({
-  name,
-  size = 16,
-  className,
-}: {
-  name: IconName;
-  size?: number;
-  className?: string;
-}) {
-  const Glyph = glyphs[name];
-  return (
-    <Glyph
-      className={className}
-      size={size}
-      strokeWidth={1.75}
-      aria-hidden="true"
-      focusable="false"
-    />
-  );
+interface LmsIconProps {
+  name: IconName
+  size?: number
+  className?: string
 }
 
-/** Tinted tile for an outline row or an attachment card; `data-family` selects
- * the tint in CSS. `children` lie over the icon. */
-export function FileTile({
-  family,
-  children,
-}: {
-  family: FileFamily;
-  children?: ReactNode;
-}) {
+export function LmsIcon({ name, size = 16, className }: LmsIconProps) {
+  const Glyph = glyphs[name]
+  return <Glyph className={className} size={size} aria-hidden="true" focusable="false" />
+}
+
+interface FileTileProps {
+  family: FileFamily
+  large?: boolean
+  children?: ReactNode
+}
+
+/** Tinted tile of a file's row, or of the card about it (`large`);
+ * `data-family` selects the tint in CSS. `children` lie over the icon. */
+export function FileTile({ family, large, children }: FileTileProps) {
   return (
-    <span className="lmsFileTile" data-family={family} aria-hidden="true">
-      <LmsIcon name={family} size={18} />
+    <span
+      className={styles.lmsFileTile}
+      data-family={family}
+      data-large={large || undefined}
+      aria-hidden="true"
+    >
+      <LmsIcon name={family} size={large ? 20 : 16} />
       {children}
     </span>
-  );
+  )
 }

@@ -95,21 +95,17 @@ pub(super) fn refresh(
         for rowid in rowids {
             if table == "course_keys" {
                 let course: Option<String> = transaction
-                    .query_row(
-                        "SELECT course_id FROM course_keys WHERE rowid=?1",
-                        [rowid],
-                        |row| row.get(0),
-                    )
+                    .query_row("SELECT course_id FROM course_keys WHERE rowid=?1", [rowid], |row| {
+                        row.get(0)
+                    })
                     .optional()?;
                 ids.extend(course);
                 continue;
             }
             let raw: Option<String> = transaction
-                .query_row(
-                    &format!("SELECT value FROM {table} WHERE rowid=?1"),
-                    [rowid],
-                    |row| row.get(0),
-                )
+                .query_row(&format!("SELECT value FROM {table} WHERE rowid=?1"), [rowid], |row| {
+                    row.get(0)
+                })
                 .optional()?;
             let Some(value) = raw.and_then(|raw| serde_json::from_str::<Value>(&raw).ok()) else {
                 continue;
@@ -131,10 +127,7 @@ pub(super) fn rebuild(transaction: &Transaction<'_>) -> Result<(), DataError> {
         return Ok(());
     }
     transaction.execute("DELETE FROM merge_state", [])?;
-    transaction.execute(
-        "INSERT INTO merge_state(built) VALUES (?1)",
-        [PROJECTION_VERSION],
-    )?;
+    transaction.execute("INSERT INTO merge_state(built) VALUES (?1)", [PROJECTION_VERSION])?;
     Ok(())
 }
 
@@ -184,9 +177,10 @@ fn courses_fed_by(
         "plan_items" => ids.extend(catalog_drafts::course_id(transaction, value)?),
         "manual_courses" => {
             ids.push(text(value, "id").to_owned());
-            ids.extend(keyed(year_of(value, "year").and_then(|year| {
-                course_ids::offering_key(year, text(value, "offeringId"))
-            }))?);
+            ids.extend(keyed(
+                year_of(value, "year")
+                    .and_then(|year| course_ids::offering_key(year, text(value, "offeringId"))),
+            )?);
         }
         _ => ids.push(text(value, "courseId").to_owned()),
     }

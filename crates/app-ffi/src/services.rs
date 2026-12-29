@@ -79,17 +79,14 @@ impl Session {
                 .await?;
             Ok(OperationResult::SchoolFile {
                 file: match file {
-                    app_core::school::SchoolFile::Saved {
-                        path,
-                        name,
-                        mime_type,
-                        viewer,
-                    } => SchoolFile::Saved {
-                        path: path.to_string_lossy().into_owned(),
-                        name,
-                        mime_type,
-                        viewer: crate::json::project_input(viewer)?,
-                    },
+                    app_core::school::SchoolFile::Saved { path, name, mime_type, viewer } => {
+                        SchoolFile::Saved {
+                            path: path.to_string_lossy().into_owned(),
+                            name,
+                            mime_type,
+                            viewer: crate::json::project_input(viewer)?,
+                        }
+                    }
                     app_core::school::SchoolFile::External { url } => SchoolFile::External { url },
                 },
             })

@@ -175,9 +175,7 @@ impl SchoolBrowserEngine {
         _site: SchoolSite,
         _initial: Url,
     ) -> Result<BrowserId, SchoolBrowserError> {
-        Err(SchoolBrowserError::Platform(
-            "The demo has no school web.".into(),
-        ))
+        Err(SchoolBrowserError::Platform("The demo has no school web.".into()))
     }
 
     #[cfg(not(feature = "demo"))]
@@ -211,13 +209,7 @@ impl SchoolBrowserEngine {
         site: SchoolSite,
         surface: &str,
     ) -> Result<Option<SchoolSite>, SchoolBrowserError> {
-        self.change_front(
-            Some(SchoolWebSurface {
-                site,
-                id: surface.into(),
-            }),
-            None,
-        )
+        self.change_front(Some(SchoolWebSurface { site, id: surface.into() }), None)
     }
 
     /// A surface can release only its own presentation.

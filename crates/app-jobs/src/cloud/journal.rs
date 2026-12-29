@@ -349,10 +349,7 @@ impl JournalStore {
             .providers
             .sort_by_key(|provider| provider.provider != CloudProvider::GoogleDrive);
         persist(&path, &journal)?;
-        Ok(Self {
-            path,
-            value: Mutex::new(journal),
-        })
+        Ok(Self { path, value: Mutex::new(journal) })
     }
 
     pub(super) fn change<T>(

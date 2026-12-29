@@ -19,10 +19,7 @@ fn response(headers: &[(reqwest::header::HeaderName, &str)], body: &[u8]) -> Res
 #[test]
 fn text_decodes_by_the_declared_charset() {
     let (shift_jis, _, _) = encoding_rs::SHIFT_JIS.encode("履修申告 教務Web");
-    let page = response(
-        &[(CONTENT_TYPE, "text/html; charset=Shift_JIS")],
-        &shift_jis,
-    );
+    let page = response(&[(CONTENT_TYPE, "text/html; charset=Shift_JIS")], &shift_jis);
     assert_eq!(page.text().unwrap(), "履修申告 教務Web");
 
     let quoted = response(

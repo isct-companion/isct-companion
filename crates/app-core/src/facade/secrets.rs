@@ -19,12 +19,7 @@ impl Core {
     /// The saved secret in plain text, behind the device check. It is read
     /// only once that passed, so a sign-out meanwhile leaves nothing to show.
     pub async fn read_saved_secret(&self, secret: SavedSecret) -> Result<String, SavedSecretError> {
-        saved_secrets::reveal(
-            &self.owner_gate,
-            secret,
-            self.auth.clone(),
-            self.sessions.clone(),
-        )
-        .await
+        saved_secrets::reveal(&self.owner_gate, secret, self.auth.clone(), self.sessions.clone())
+            .await
     }
 }

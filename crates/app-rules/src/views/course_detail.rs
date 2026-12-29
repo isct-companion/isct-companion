@@ -242,10 +242,8 @@ pub fn course_detail(workspace: &Value, school: &SchoolReads, course_id: &str) -
         .filter(|exam| exam.course_id.as_deref() == Some(course_id))
         .partition(|exam| exam.kind == "class");
     // The same classes as the timetable's.
-    course.meetings = covering_meetings(
-        course.meetings,
-        &teaching_periods(workspace).unwrap_or_default(),
-    );
+    course.meetings =
+        covering_meetings(course.meetings, &teaching_periods(workspace).unwrap_or_default());
     let mut room_conflicts = Vec::new();
     for meeting in &course.meetings {
         if let Some(conflict) = class_room::conflict(&course, meeting, &school.rooms) {
@@ -352,6 +350,8 @@ pub struct AssignmentDetail {
     pub due_at: Option<String>,
     pub deadline: Option<TaskDeadlineView>,
     pub state: AssignmentState,
+    /// Handed in, graded or marked done.
+    pub finished: bool,
     pub hand_in_availability: HandInAvailability,
     /// Stored LMS statuses for the agent assignment read. Shells use state.
     pub submission: Option<String>,
@@ -394,6 +394,7 @@ pub fn assignment_detail(
             .unwrap_or_default(),
         deadline: due_at(&assignment).map(|due| deadline_view(due, now)),
         state,
+        finished: state.is_finished(),
         hand_in_availability: hand_in_availability(&assignment, state),
         course_id: assignment.course_id,
         title: assignment.title,

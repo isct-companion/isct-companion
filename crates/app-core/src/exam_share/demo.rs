@@ -125,10 +125,9 @@ pub(crate) fn act(action: ExamAction, store: &DataStore) -> Result<ExamAnswer, E
             downloaded: Vec::new(),
             submitted: Vec::new(),
         }),
-        ExamAction::Requests { .. } => ExamAnswer::Requests(ExamRequestPage {
-            items: Vec::new(),
-            cursor: None,
-        }),
+        ExamAction::Requests { .. } => {
+            ExamAnswer::Requests(ExamRequestPage { items: Vec::new(), cursor: None })
+        }
         // The forms (and their choices) need the service.
         _ => return Err(ExamError::Unavailable),
     })

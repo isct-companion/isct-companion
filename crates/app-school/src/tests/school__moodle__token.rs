@@ -11,10 +11,7 @@ fn answer(engine: &impl Engine, parts: &str) -> String {
 fn signature_is_md5_of_wwwroot_then_passport_in_lowercase_hex() {
     // RFC 1321 vectors: the two inputs are concatenated in this order.
     assert_eq!(launch_signature("", ""), "d41d8cd98f00b204e9800998ecf8427e");
-    assert_eq!(
-        launch_signature("a", "bc"),
-        "900150983cd24fb0d6963f7d28e17f72"
-    );
+    assert_eq!(launch_signature("a", "bc"), "900150983cd24fb0d6963f7d28e17f72");
 }
 
 #[test]
@@ -63,10 +60,7 @@ fn launch_answer_yields_only_a_token_signed_for_this_passport() {
     ] {
         assert_eq!(
             parse_launch_location(
-                &answer(
-                    &STANDARD,
-                    &format!("{}:::{token}", launch_signature(root, pass))
-                ),
+                &answer(&STANDARD, &format!("{}:::{token}", launch_signature(root, pass))),
                 WWWROOT,
                 &passport,
             )

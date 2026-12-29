@@ -1,81 +1,98 @@
-import { useState } from "react";
-import { t } from "../../i18n";
-import { MoreToggle, UiButton } from "../../components/ui";
-import type { RecentItem, RecentKind } from "../../generated/persistence";
+import type { CSSProperties } from 'react'
+import { Button, Group, NavLink, ScrollArea, Stack, Text, Title } from '@mantine/core'
+import { t } from '@app/i18n'
+import { CourseMark } from '@app/features/courses/CourseRow'
+import { useOpenPage } from '@app/features/navigation'
+import type { RecentItem } from '@app/generated/persistence'
+import { attempt } from '@app/stores/notifications'
+import { recentActions } from '@app/stores/session-actions'
+import { useOpenItem } from './use-open-item'
+import styles from './today.module.scss'
 
-/** Today's new grades and materials as a small table under the work: Core's
- * first few, the rest in a fold. A row opens what it names. */
-export function TodayRecent({
-  first,
-  more,
-  open,
-  openTask,
-  markSeen,
-  markAllSeen,
-}: {
-  first: readonly RecentItem[];
-  more: readonly RecentItem[];
-  open: (courseId: string) => void;
-  openTask: (assignmentId: string) => void;
-  /** Absent when the workspace is read-only: rows only open. */
-  markSeen?: (list: RecentKind, id: string) => void;
-  markAllSeen?: () => void;
-}) {
-  const [expanded, setExpanded] = useState(false);
-  if (first.length === 0) return null;
-  const row = (item: RecentItem) => {
-    const grade = item.type === "grade";
-    const id = grade ? item.assignmentId : item.materialId;
-    const title = grade
-      ? [item.title, item.grade].filter(Boolean).join(" · ")
-      : item.title;
-    return (
-      <tr key={`${item.type}:${id}`}>
-        <td>
-          <i style={{ background: item.color ?? "var(--muted)" }} />
-        </td>
-        <td>
-          <UiButton
-            className="recentOpen"
-            onClick={() => {
-              markSeen?.(item.type, id);
-              if (grade) openTask(id);
-              else open(item.courseId);
-            }}
-          >
-            {title}
-          </UiButton>
-        </td>
-        <td>{item.courseTitle}</td>
-        <td className={grade ? "graded" : undefined}>
-          {t(grade ? "common.graded" : "today.material")}
-        </td>
-      </tr>
-    );
-  };
+const idOf = (item: RecentItem) =>
+  item.type === 'grade' ? item.assignmentId : item.materialId
+
+interface TodayRecentProps {
+  items: readonly RecentItem[]
+}
+
+/** The new grades and materials under the week, a row each, all in one list
+ * that scrolls. A row opens what it names. */
+export function TodayRecent({ items }: TodayRecentProps) {
+  if (items.length === 0) return null
   return (
-    <section className="todaySection todayFeed" aria-label={t("today.new")}>
-      <header>
-        <h2>{t("today.new")}</h2>
-        {markAllSeen && (
-          <UiButton className="textButton" onClick={markAllSeen}>
-            {t("today.markAllAsRead")}
-          </UiButton>
-        )}
-      </header>
-      <table className="recentTable">
-        <tbody>
-          {first.map(row)}
-          {expanded && more.map(row)}
-        </tbody>
-      </table>
-      {more.length > 0 && (
-        <MoreToggle
-          open={expanded}
-          count={more.length}
-          onToggle={() => setExpanded((value) => !value)}
-        />
-      )}
-    </section>
-  );
+    <Stack
+      component="section"
+      gap={0}
+      className={styles.weekFeed}
+      aria-label={t('today.new')}
+      style={{ '--items': items.length } as CSSProperties}
+    >
+      <Group
+        component="header"
+        justify="space-between"
+        wrap="nowrap"
+        flex="none"
+        h="var(--head)"
+        px="space6"
+      >
+        <Title order={2} size="h4" c="muted">
+          {t('today.new')} · {items.length}
+        </Title>
+        <Button variant="subtle" onClick={() => attempt(recentActions.markAllSeen())}>
+          {t('today.markAllAsRead')}
+        </Button>
+      </Group>
+      <ScrollArea scrollbars="y">
+        <Stack component="ul" gap={0} px="space3" pb="space3">
+          {items.map((item) => (
+            <li key={`${item.type}:${idOf(item)}`}>
+              <RecentRow item={item} />
+            </li>
+          ))}
+        </Stack>
+      </ScrollArea>
+    </Stack>
+  )
+}
+
+interface RecentRowProps {
+  item: RecentItem
+}
+
+function RecentRow({ item }: RecentRowProps) {
+  const { openLecture } = useOpenPage()
+  const { openAssignment } = useOpenItem()
+  const grade = item.type === 'grade'
+  const open = () => {
+    attempt(recentActions.markSeen(item.type, idOf(item)))
+    if (item.type === 'grade') openAssignment(item.assignmentId)
+    else openLecture(item.courseId)
+  }
+  return (
+    <NavLink
+      component="button"
+      type="button"
+      h="var(--row)"
+      px="space3"
+      style={{ '--course': item.color } as CSSProperties}
+      leftSection={<CourseMark />}
+      label={
+        <Group component="span" gap="spaceRowGap" wrap="nowrap" fz="sm">
+          <Text component="span" inherit truncate flex={1}>
+            {grade ? [item.title, item.grade].filter(Boolean).join(' · ') : item.title}
+          </Text>
+          <Text component="span" inherit truncate w="32%" c="muted">
+            {item.courseTitle}
+          </Text>
+        </Group>
+      }
+      rightSection={
+        <Text size="xs" w="4.5em" ta="right" c={grade ? 'ok' : 'muted'}>
+          {t(grade ? 'common.graded' : 'today.material')}
+        </Text>
+      }
+      onClick={open}
+    />
+  )
 }

@@ -39,12 +39,16 @@ const USER_BEFORE_SESSION_RECORDS: i64 = 3;
 /// wrote (a course and its memberships are `merged_rows`), and add
 /// `room_changes`.
 /// Versions 13/14 add `room_table`.
+/// Versions 15/16 add `syllabus_files`.
+/// Versions 17/18 store with each offering whether its syllabus is written.
 #[cfg(not(feature = "campus-map"))]
-pub(crate) const SCHOOL_SCHEMA_VERSION: i64 = 13;
+pub(crate) const SCHOOL_SCHEMA_VERSION: i64 = 17;
 #[cfg(feature = "campus-map")]
-pub(crate) const SCHOOL_SCHEMA_VERSION: i64 = 14;
-/// From this format on, an upgrade changes no stored row: nothing is read again.
+pub(crate) const SCHOOL_SCHEMA_VERSION: i64 = 18;
+/// From this format on, only the course catalog is read again by an upgrade.
 const SAME_ROWS_FROM: i64 = 9;
+/// From this format on, a stored offering says whether its syllabus is written.
+const SYLLABUS_WRITTEN_FROM: i64 = 17;
 pub(super) const STORE_VERSION: i64 = store_version(USER_SCHEMA_VERSION, SCHOOL_SCHEMA_VERSION);
 
 /// `PRAGMA user_version` of a store: its user and school formats, which change
@@ -104,6 +108,7 @@ pub(crate) const CACHE_TABLES: &[&str] = &[
     "catalog_files",
     "room_changes",
     "room_table",
+    "syllabus_files",
     "merged_rows",
     "merge_state",
     #[cfg(feature = "campus-map")]
@@ -323,8 +328,9 @@ CREATE TABLE class_schedules (
 /// registry (`d/ty6xqz`), every subject id with the subject it was merged into
 /// and the subject each printed code belongs to, and the stored copy of each
 /// course file of a year, the hash it was read at and how many offerings it
-/// had (7/8); the room changes the reminder plan tells (11/12); and the room
-/// table's file (`store::room_table_store`, 13/14).
+/// had (7/8); the room changes the reminder plan tells (11/12); the room
+/// table's file (`store::room_table_store`, 13/14); and the syllabus files
+/// opened on this device (`store::syllabus_store`, 15/16).
 const ADDED_SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS announcements (
   format INTEGER PRIMARY KEY, data TEXT NOT NULL
@@ -338,6 +344,9 @@ CREATE TABLE IF NOT EXISTS catalog_files (
 CREATE TABLE IF NOT EXISTS room_changes (offering_id TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS room_table (
   format INTEGER PRIMARY KEY, data TEXT NOT NULL, rooms INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS syllabus_files (
+  source TEXT PRIMARY KEY, hash TEXT NOT NULL, checked_at TEXT NOT NULL, data TEXT NOT NULL
 );
 "#;
 
@@ -393,9 +402,7 @@ pub(super) fn create(path: &Path) -> Result<(), DataError> {
     transaction.commit()?;
     let check: String = connection.query_row("PRAGMA quick_check", [], |row| row.get(0))?;
     if check != "ok" {
-        return Err(DataError::storage(format!(
-            "The new store failed its check: {check}"
-        )));
+        return Err(DataError::storage(format!("The new store failed its check: {check}")));
     }
     Ok(())
 }
@@ -411,7 +418,7 @@ fn create_school(connection: &Connection) -> Result<(), DataError> {
 }
 
 /// Brings school tables of an older format of this build (1/2 of 1.4.0, 3/4,
-/// 5/6, 7/8, 9/10, 11/12) forward in place, inside the caller's transaction: every school row
+/// 5/6, 7/8, 9/10, 11/12, 13/14, 15/16) forward in place, inside the caller's transaction: every school row
 /// stays, so an upgrade is not seen even offline or signed out. Returns
 /// `false` for any other format (a newer one, or the other build's).
 ///
@@ -422,7 +429,8 @@ fn create_school(connection: &Connection) -> Result<(), DataError> {
 /// exists) go. Below 9/10 every other key falls due now, so the first sync
 /// reads again what an older version stored while its rows stay on screen;
 /// from 9/10 on a store holds what this format stores, beside two tables
-/// nothing wrote (9/10).
+/// nothing wrote (9/10) and, below 17/18, offerings that do not say whether
+/// their syllabus is written: the course catalog alone is read again.
 ///
 /// The offerings 教務 stored stay: they name the courses on the timetable
 /// until Isct-Data's course file of their year replaces them (`apply_courses`
@@ -442,9 +450,8 @@ pub(super) fn upgrade_school(transaction: &Transaction<'_>, from: i64) -> Result
     };
     for column in ["changed_at", "due_marks"] {
         if !columns.iter().any(|known| known == column) {
-            transaction.execute_batch(&format!(
-                "ALTER TABLE dataset_state ADD COLUMN {column} TEXT;"
-            ))?;
+            transaction
+                .execute_batch(&format!("ALTER TABLE dataset_state ADD COLUMN {column} TEXT;"))?;
         }
     }
     transaction.execute_batch(
@@ -473,6 +480,20 @@ pub(super) fn upgrade_school(transaction: &Transaction<'_>, from: i64) -> Result
             }
         }
     }
+    if from < SYLLABUS_WRITTEN_FROM {
+        // Without its validator a catalog is downloaded whole.
+        let keys: Vec<String> = transaction
+            .prepare(
+                "UPDATE dataset_state SET validator=NULL
+                 WHERE dataset='reference' AND key LIKE 'courses/%' RETURNING key",
+            )?
+            .query_map([], |row| row.get(0))?
+            .collect::<Result<_, _>>()?;
+        for key in keys {
+            let key = Key::new(Dataset::Reference, key);
+            crate::store::sync_state::mark_due(transaction, &key, app_infra::clock::now())?;
+        }
+    }
     transaction.pragma_update(None, "user_version", STORE_VERSION)?;
     Ok(true)
 }
@@ -491,11 +512,7 @@ pub(super) fn upgrade_user(
         return Ok(false);
     }
     transaction.execute_batch(SESSION_RECORDS_SCHEMA)?;
-    transaction.pragma_update(
-        None,
-        "user_version",
-        store_version(USER_SCHEMA_VERSION, school),
-    )?;
+    transaction.pragma_update(None, "user_version", store_version(USER_SCHEMA_VERSION, school))?;
     Ok(true)
 }
 

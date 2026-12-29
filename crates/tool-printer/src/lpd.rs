@@ -72,17 +72,13 @@ impl fmt::Display for LpdError {
             Self::Rejected { step, code } => {
                 write!(f, "printer rejected {step} (reply code {code})")
             }
-            Self::Transfer {
-                step,
-                error: Some(error),
-            } => write!(f, "{step} failed: {error}"),
+            Self::Transfer { step, error: Some(error) } => write!(f, "{step} failed: {error}"),
             Self::Transfer { step, error: None } => {
                 write!(f, "printer closed the connection after {step}")
             }
-            Self::DataChanged { sent, announced } => write!(
-                f,
-                "print data changed while sending: {sent} bytes instead of {announced}"
-            ),
+            Self::DataChanged { sent, announced } => {
+                write!(f, "print data changed while sending: {sent} bytes instead of {announced}")
+            }
         }
     }
 }
@@ -119,25 +115,16 @@ pub(crate) fn send(
 
     let mut step = |bytes: &[u8], name| command(&mut stream, &mut replies, bytes, name);
     step(format!("\x02{queue}\n").as_bytes(), "receive job")?;
-    step(
-        format!("\x02{control_len} cf{suffix}\n").as_bytes(),
-        "control file header",
-    )?;
+    step(format!("\x02{control_len} cf{suffix}\n").as_bytes(), "control file header")?;
     step(&control, "control file")?;
-    step(
-        format!("\x03{data_len} df{suffix}\n").as_bytes(),
-        "data file header",
-    )?;
+    step(format!("\x03{data_len} df{suffix}\n").as_bytes(), "data file header")?;
 
     let sent = io::copy(data, &mut stream).map_err(|error| LpdError::Transfer {
         step: "print data",
         error: Some(error),
     })?;
     if sent != data_len {
-        return Err(LpdError::DataChanged {
-            sent,
-            announced: data_len,
-        });
+        return Err(LpdError::DataChanged { sent, announced: data_len });
     }
     command(&mut stream, &mut replies, &[0], DATA_END)
 }
@@ -150,14 +137,10 @@ fn command(
 ) -> Result<(), LpdError> {
     stream
         .write_all(bytes)
-        .map_err(|error| LpdError::Transfer {
-            step,
-            error: Some(error),
-        })?;
-    let reply = replies.fill_buf().map_err(|error| LpdError::Transfer {
-        step,
-        error: Some(error),
-    })?;
+        .map_err(|error| LpdError::Transfer { step, error: Some(error) })?;
+    let reply = replies
+        .fill_buf()
+        .map_err(|error| LpdError::Transfer { step, error: Some(error) })?;
     match reply.first().copied() {
         Some(0) => {
             replies.consume(1);
@@ -181,10 +164,7 @@ fn connect(server: SocketAddr) -> io::Result<TcpStream> {
     let start = NEXT.load(Ordering::Relaxed);
     let span = RESERVED_TOP - RESERVED_BOTTOM + 1;
     let taken = |e: &io::Error| {
-        matches!(
-            e.kind(),
-            io::ErrorKind::AddrInUse | io::ErrorKind::AddrNotAvailable
-        )
+        matches!(e.kind(), io::ErrorKind::AddrInUse | io::ErrorKind::AddrNotAvailable)
     };
     for offset in 0..span {
         let port = RESERVED_BOTTOM + (start - RESERVED_BOTTOM + span - offset) % span;
@@ -226,11 +206,7 @@ fn connect(server: SocketAddr) -> io::Result<TcpStream> {
 
 #[cfg(windows)]
 fn new_socket(server: SocketAddr) -> io::Result<Socket> {
-    Socket::new(
-        Domain::for_address(server),
-        Type::STREAM,
-        Some(Protocol::TCP),
-    )
+    Socket::new(Domain::for_address(server), Type::STREAM, Some(Protocol::TCP))
 }
 
 #[cfg(windows)]

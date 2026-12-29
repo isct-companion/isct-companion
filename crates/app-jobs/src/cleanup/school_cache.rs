@@ -34,10 +34,7 @@ pub(crate) fn gc(connection: &Connection, now: DateTime<Utc>) -> Result<GcReport
     if ran_recently {
         return Ok(GcReport::default());
     }
-    let mut report = GcReport {
-        ran: true,
-        ..GcReport::default()
-    };
+    let mut report = GcReport { ran: true, ..GcReport::default() };
     for state in sync_state::list(connection, Some(Dataset::LmsCourse))? {
         if !unused(&state, now, COURSE_DETAILS_UNUSED_DAYS) {
             continue;
@@ -57,11 +54,7 @@ pub(crate) fn gc(connection: &Connection, now: DateTime<Utc>) -> Result<GcReport
         report.courses_stripped += 1;
     }
     report.runs_deleted = sync_state::drop_runs(connection, now - Duration::days(RUNS_KEPT_DAYS))?;
-    sync_state::record_gc(
-        connection,
-        now,
-        report.courses_stripped + report.runs_deleted,
-    )?;
+    sync_state::record_gc(connection, now, report.courses_stripped + report.runs_deleted)?;
     Ok(report)
 }
 

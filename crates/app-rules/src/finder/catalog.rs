@@ -74,10 +74,6 @@ impl FinderCatalog {
                 Arc::new(IndexedCourse::new(course, rooms))
             })
             .collect();
-        Self {
-            courses,
-            subjects,
-            language,
-        }
+        Self { courses, subjects, language }
     }
 }
