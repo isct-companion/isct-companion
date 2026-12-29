@@ -50,7 +50,6 @@ import app.isctcompanion.core.AssignmentDetail
 import app.isctcompanion.core.DeadlineState
 import app.isctcompanion.design.AssignmentDeadlineTag
 import app.isctcompanion.core.HandInAvailability
-import app.isctcompanion.core.AssignmentState as CoreAssignmentState
 import app.isctcompanion.core.LessonItemKind
 import app.isctcompanion.core.SchoolSite
 import app.isctcompanion.core.WebRouter
@@ -182,6 +181,5 @@ fun AssignmentBody(assignment: AssignmentDetail, showsState: Boolean = true) {
 /** 提出済 / the grade, or the countdown, in the deadline chip's colours. */
 @Composable
 private fun AssignmentState(assignment: AssignmentDetail) {
-    val done = assignment.state == CoreAssignmentState.SUBMITTED || assignment.state == CoreAssignmentState.GRADED
-    AssignmentDeadlineTag(assignment.deadline, done, assignment.grade)
+    AssignmentDeadlineTag(assignment.deadline, assignment.state, assignment.finished, assignment.grade)
 }

@@ -1211,6 +1211,8 @@ fn task_view_strictly_classifies_today_and_lecture_work() {
             {"id":"invalid","courseId":"course","title":"Invalid","dueAt":"yesterday"},
             {"id":"undated","courseId":"course","title":"Undated","dueAt":null},
             {"id":"online-text","courseId":"course","title":"Online text","dueAt":null,"takesFiles":false},
+            {"id":"marked","courseId":"course","title":"Handed in on paper","dueAt":"2026-04-12T09:00:00+09:00","acceptsSubmission":true,"completedAt":"2026-04-11T00:00:00Z"},
+            {"id":"marked-graded","courseId":"course","title":"Marked, then graded","dueAt":"2026-04-12T08:00:00+09:00","submission":"graded","completedAt":"2026-04-11T00:00:00Z"},
             {"id":"lms-done","courseId":"course","title":"LMS done","dueAt":"2026-04-15T10:00:00+09:00","submissionStatus":"submitted"},
             {"id":"graded","courseId":"course","title":"Graded","dueAt":"2026-04-01T10:00:00+09:00","submission":"graded","deletedAt":"2026-04-02T00:00:00Z"}
         ]),
@@ -1238,6 +1240,8 @@ fn task_view_strictly_classifies_today_and_lecture_work() {
     assert!(view.today.undated_ids.is_empty());
     assert_eq!(view.today.past_recent_ids, vec!["orphan", "missed"]);
     assert!(view.today.past_earlier_ids.is_empty() && view.today.hidden_ids.is_empty());
+    // Pinned, then missed, then the nearest deadline first, for every shell.
+    assert_eq!(view.today_ids, vec!["past", "later", "orphan", "missed", "soon"]);
     // The full archive includes every state and folds past work older than two weeks.
     assert_eq!(view.record.pinned_ids, vec!["later"]);
     assert_eq!(view.record.due_today_ids, vec!["soon"]);
@@ -1247,17 +1251,36 @@ fn task_view_strictly_classifies_today_and_lecture_work() {
         view.record.undated_ids,
         vec!["undated-done", "invalid", "undated", "online-text"]
     );
-    assert_eq!(view.record.past_recent_ids, vec!["orphan", "past", "past-done", "missed"]);
+    assert_eq!(
+        view.record.past_recent_ids,
+        vec![
+            "orphan",
+            "past",
+            "marked",
+            "marked-graded",
+            "past-done",
+            "missed"
+        ]
+    );
     assert_eq!(view.record.past_earlier_ids, vec!["old"]);
     assert_eq!(view.record.hidden_ids, vec!["hidden"]);
     assert!(!view.deadlines.contains_key("undated-done"));
-    // One submitted rule for every shell, including the LMS status field.
+    // One finished rule for every shell: the LMS status field, and work the
+    // person marked done. What the LMS says wins over the mark.
     assert_eq!(
         view.states
             .iter()
-            .filter_map(|(id, state)| state.is_submitted().then_some(id.as_str()))
+            .filter_map(|(id, state)| state.is_finished().then_some(id.as_str()))
             .collect::<Vec<_>>(),
-        vec!["done", "lms-done", "old", "past-done", "undated-done"]
+        vec![
+            "done",
+            "lms-done",
+            "marked",
+            "marked-graded",
+            "old",
+            "past-done",
+            "undated-done"
+        ]
     );
     for (id, state, availability) in [
         ("soon", AssignmentState::Open, HandInAvailability::PrepareDraft),
@@ -1266,6 +1289,8 @@ fn task_view_strictly_classifies_today_and_lecture_work() {
         ("past", AssignmentState::Closed, HandInAvailability::OpenLms),
         ("missed", AssignmentState::Overdue, HandInAvailability::PrepareDraft),
         ("lms-done", AssignmentState::Submitted, HandInAvailability::OpenLms),
+        ("marked", AssignmentState::Done, HandInAvailability::OpenLms),
+        ("marked-graded", AssignmentState::Graded, HandInAvailability::OpenLms),
         ("past-done", AssignmentState::Graded, HandInAvailability::OpenLms),
         ("undated", AssignmentState::Open, HandInAvailability::Unavailable),
     ] {
@@ -1330,7 +1355,8 @@ fn task_view_strictly_classifies_today_and_lecture_work() {
     let unpinned = assignment_board(&data, after, None).unwrap();
     assert!(!unpinned
         .today
-        .into_open()
+        .past_recent
+        .iter()
         .any(|row| row.assignment_id == "soon"));
     data["assignments"][report]["pinned"] = json!(true);
     data["assignments"][report]["submission"] = json!("submitted");
@@ -1341,7 +1367,7 @@ fn task_view_strictly_classifies_today_and_lecture_work() {
         .record
         .past_recent
         .iter()
-        .any(|row| row.assignment_id == "soon" && row.submitted));
+        .any(|row| row.assignment_id == "soon" && row.finished));
     assert_eq!(view.nearest_by_course["course"], "soon");
     assert_eq!(
         view.deadlines["soon"].units,
@@ -1815,7 +1841,7 @@ fn today_moves_through_the_day_and_board_resolves_the_task_timeline() {
     assert_eq!(assignment_ids(&board.record.past_earlier), ["ancient"]);
     assert_eq!(assignment_ids(&board.record.hidden), ["gone"]);
     assert_eq!(board.record.past_recent[1].grade.as_deref(), Some("8/10"));
-    assert!(board.record.past_recent[1].submitted);
+    assert!(board.record.past_recent[1].finished);
     // Another quarter, asked by name, is read from the same timeline: none of
     // 1Q's work, and a malformed name is refused.
     let other = |term: &str| {

@@ -33,7 +33,6 @@ export function Today({
   openEvent,
   openTask,
   openAssignments,
-  hideAssignment,
   active,
 }: {
   data: Workspace;
@@ -45,7 +44,6 @@ export function Today({
   openTask: (assignmentId: string) => void;
   /** Lecture Desk's full assignment archive. */
   openAssignments?: () => void;
-  hideAssignment: (assignmentId: string) => void;
   active: boolean;
 }) {
   const dashboard = useTodayAgenda(null, active);
@@ -167,7 +165,6 @@ export function Today({
               tasksLoading={tasksLoading}
               tasksReveal={tasksReveal}
               openTask={openTask}
-              hideAssignment={hideAssignment}
               openAssignments={openAssignments}
             />
           </>

@@ -28,7 +28,6 @@ import {
   jstClock,
   tokyoDate,
 } from "../../lib/civil-date";
-import { attentionOrder } from "../../lib/academic";
 import { withoutIdleEvening } from "../../lib/timetable-layout";
 import type { Workspace } from "../../lib/model";
 import { MonthCalendar } from "../../components/MonthCalendar";
@@ -138,7 +137,7 @@ export function CalendarView({
       late: boolean;
     }[]
   >();
-  for (const id of attentionOrder(agenda?.tasks.today)) {
+  for (const id of agenda?.tasks.todayIds ?? []) {
     const deadline = agenda?.tasks.deadlines?.[id];
     const assignment = data.assignments.find((item) => item.id === id);
     if (!deadline || !assignment) continue;

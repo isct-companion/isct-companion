@@ -259,7 +259,9 @@ pub enum WorkspaceIntent {
         #[cfg_attr(feature = "ts", ts(optional))]
         editing: Option<EditedRow>,
     },
-    /// Hides or pins an assignment on the person's own lists.
+    /// Hides, pins or marks done an assignment on the person's own lists.
+    /// `done` is for work the LMS never hears of; what the LMS says is handed
+    /// in stays so.
     SetAssignmentMark {
         assignment_id: String,
         #[serde(default)]
@@ -270,9 +272,7 @@ pub enum WorkspaceIntent {
         pinned: Option<bool>,
         #[serde(default)]
         #[cfg_attr(feature = "ts", ts(optional))]
-        // Stored and synced, but no page shows it.
-        #[cfg_attr(feature = "operations", schemars(skip))]
-        completed_at: Option<String>,
+        done: Option<bool>,
     },
     /// Sets the lesson of one class (`ClassLesson.occurrence`, any class of
     /// the course's quarters); later classes count on from it
@@ -789,8 +789,8 @@ fn apply_intent(
             assignment_id,
             hidden,
             pinned,
-            completed_at,
-        } => set_assignment_mark(write, current, &assignment_id, hidden, pinned, completed_at),
+            done,
+        } => set_assignment_mark(write, current, &assignment_id, hidden, pinned, done),
         WorkspaceIntent::RecordLesson {
             course_id,
             occurrence,
@@ -820,10 +820,8 @@ fn apply_intent(
                 .get("importStatus")
                 .cloned()
                 .unwrap_or_else(|| json!({}));
-            object_mut(&mut status, "import status")?.insert(
-                "timetableReviewedAt".into(),
-                Value::String(clock::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true)),
-            );
+            object_mut(&mut status, "import status")?
+                .insert("timetableReviewedAt".into(), Value::String(now_iso()));
             write.save_setting("importStatus", &status)
         }
         WorkspaceIntent::MarkRecentSeen { list, id } => {

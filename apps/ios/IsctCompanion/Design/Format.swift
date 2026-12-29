@@ -152,7 +152,7 @@ struct DeadlineChip: View {
     let item: DeadlineItem
 
     var body: some View {
-        AssignmentDeadlineTag(deadline: item.deadline, submitted: item.submitted, grade: item.grade)
+        AssignmentDeadlineTag(deadline: item.deadline, state: item.state, finished: item.finished, grade: item.grade)
     }
 
     static func colors(_ tone: String) -> (Color, Color) {
@@ -167,7 +167,8 @@ struct DeadlineChip: View {
 
 struct AssignmentDeadlineTag: View {
     let deadline: TaskDeadlineView?
-    let submitted: Bool
+    let state: AssignmentState
+    let finished: Bool
     let grade: String?
     @Environment(AppModel.self) private var model
     @State private var visible = true
@@ -175,15 +176,20 @@ struct AssignmentDeadlineTag: View {
 
     var body: some View {
         let current = display?.at == deadline?.at ? display ?? deadline : deadline
-        let (ink, fill) = DeadlineChip.colors(submitted ? "done" : current?.countdownTone ?? "normal")
-        Tag(text: submitted ? grade ?? t("common.submitted") : current.map(Format.countdown) ?? t("common.noDeadline"),
-            ink: ink, fill: fill)
+        let (ink, fill) = DeadlineChip.colors(finished ? "done" : current?.countdownTone ?? "normal")
+        Tag(text: label(current), ink: ink, fill: fill)
             .onScrollVisibilityChange(threshold: 0.01) { visible = $0 }
             .onChange(of: [deadline?.at, deadline?.nextChangeAt]) { display = nil }
-            .onDeadline(submitted || !visible ? nil : current?.nextChangeAt) {
+            .onDeadline(finished || !visible ? nil : current?.nextChangeAt) {
                 guard let at = current?.at, let updated = await model.deadlineDisplay(at: at), !Task.isCancelled else { return }
                 display = updated
             }
+    }
+
+    private func label(_ current: TaskDeadlineView?) -> String {
+        if state == .done { return t("common.done") }
+        if finished { return grade ?? t("common.submitted") }
+        return current.map(Format.countdown) ?? t("common.noDeadline")
     }
 }
 
@@ -233,7 +239,7 @@ struct DeadlineRow: View {
             VStack(alignment: .leading, spacing: Theme.space1) {
                 Text(item.title)
                     .font(.body)
-                    .foregroundStyle(item.submitted ? Theme.muted : Theme.ink)
+                    .foregroundStyle(item.finished ? Theme.muted : Theme.ink)
                     .lineLimit(2)
                 Text(subtitle)
                     .font(.subheadline)

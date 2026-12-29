@@ -57,7 +57,6 @@ function LectureDeskBody({
   select,
   active,
   renderWorkspace,
-  restoreAssignment,
   assignmentsRequest,
   railHovered = false,
 }: {
@@ -77,7 +76,6 @@ function LectureDeskBody({
     sidebarToggle?: ReactNode,
   ) => ReactNode;
   /** Brings a hidden assignment back to Today and this list. */
-  restoreAssignment?: (assignmentId: string) => void;
   /** Changes when Today asks for the full assignment archive. */
   assignmentsRequest?: number;
 }) {
@@ -318,7 +316,6 @@ function LectureDeskBody({
                 needle={needle}
                 entry={entry}
                 choose={choose}
-                restoreAssignment={restoreAssignment}
               />
             )}
             {mode === "lectures" && listLoading && <Skeleton count={5} />}

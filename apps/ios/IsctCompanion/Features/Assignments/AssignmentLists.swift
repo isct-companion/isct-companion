@@ -41,9 +41,9 @@ struct TodayAssignmentSections: View {
                 .padding(.top, Theme.space4)
             }
             group(t("common.pinned"), board.today.pinned)
+            group(t("common.overdue"), board.today.pastRecent)
             ForEach(board.today.upcoming) { group($0.title, $0.items) }
             group(t("common.noDeadline"), board.today.undated)
-            group(t("common.overdue"), board.today.pastRecent)
         }
     }
 
@@ -102,7 +102,7 @@ extension DeadlineGroups {
 
     /// The rows 今日 shows, in its order.
     var openRows: [DeadlineItem] {
-        pinned + dueToday + dueTomorrow + dueThisWeek + dueNextWeek + later + undated + pastRecent
+        pinned + pastRecent + dueToday + dueTomorrow + dueThisWeek + dueNextWeek + later + undated
     }
 
     /// Nothing left to do among the groups 今日 shows.
@@ -242,7 +242,7 @@ struct AssignmentListRow<Content: View>: View {
     }
 }
 
-/// Pin and hide (or restore) as menu items: a row's context menu and the
+/// Mark done, pin and hide (or restore) as menu items: a row's context menu and the
 /// assignment page's menu, the way to them without the swipes.
 struct AssignmentMarkButtons: View {
     let item: DeadlineItem
@@ -255,6 +255,13 @@ struct AssignmentMarkButtons: View {
         if hidden {
             Button(t("common.restore"), systemImage: "eye") { setHidden(false) }
         } else {
+            if item.doneOffered {
+                let done = item.state == .done
+                Button(t(done ? "common.markNotDone" : "common.markDone"), systemImage: "checkmark.circle") {
+                    acted()
+                    Task { await model.setDone(item, !done) }
+                }
+            }
             if item.pinOffered {
                 Button(item.pinned ? t("common.unpin") : t("common.pin"), systemImage: "pin") {
                     acted()

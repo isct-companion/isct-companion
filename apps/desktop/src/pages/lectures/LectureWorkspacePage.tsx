@@ -1,6 +1,5 @@
 import { refresh } from "../../api/sync-intents";
 import { notify } from "../../stores/notifications";
-import { t } from "../../i18n";
 import type { CourseEntry } from "../../features/lms";
 import { TitleRow } from "../../components/TitleRow";
 import { LectureDesk } from "./LectureDesk";
@@ -104,27 +103,6 @@ export function LectureWorkspacePage({
       }
       active={active}
       assignmentsRequest={assignmentsRequest}
-      restoreAssignment={
-        readOnly
-          ? undefined
-          : (assignmentId) => {
-              academicIntent({
-                kind: "setAssignmentMark",
-                assignmentId,
-                hidden: false,
-              });
-              const title =
-                data.assignments.find((row) => row.id === assignmentId)
-                  ?.title ?? "";
-              notify.undoable(t("app.shownTitle", { title }), () =>
-                academicIntent({
-                  kind: "setAssignmentMark",
-                  assignmentId,
-                  hidden: true,
-                }),
-              );
-            }
-      }
       select={(courseId, assignmentId, term) =>
         openLecture(courseId, { assignmentId, term })
       }

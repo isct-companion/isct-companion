@@ -98,9 +98,9 @@ fun LazyListScope.todayAssignments(board: AssignmentBoard?, now: Instant, titled
         }
     }
     assignmentGroup(t("common.pinned"), today.pinned, now)
+    assignmentGroup(t("common.overdue"), today.pastRecent, now)
     today.upcomingGroups().forEach { (title, rows) -> assignmentGroup(title, rows, now) }
     assignmentGroup(t("common.noDeadline"), today.undated, now)
-    assignmentGroup(t("common.overdue"), today.pastRecent, now)
     if (today.isOpenEmpty()) {
         item(key = "assignments-empty") {
             EmptyState(Icons.Rounded.CheckCircle, t("assignments.noUnsubmittedAssignments"))

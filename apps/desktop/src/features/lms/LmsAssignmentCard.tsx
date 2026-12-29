@@ -14,6 +14,8 @@ import { type OpenedContent } from "./reading-state";
 import { RichContent, type LinkedFolders } from "./RichContent";
 import type { Assignment } from "../../lib/model";
 import { t } from "../../i18n";
+import { assignmentRowStatus } from "../../lib/academic";
+import { markAssignment } from "../assignments/marks";
 import { AssignmentWorkspaceFooter } from "./AssignmentWorkspaceCard";
 import { LmsIcon } from "./LmsIcon";
 import { type AssignmentDetail } from "../../api/core-query";
@@ -51,7 +53,8 @@ export function LmsAssignmentCard({
   workspaces: boolean;
 }) {
   const { locale } = useSettings();
-  const done = assignmentState === "submitted" || assignmentState === "graded";
+  const { finished, doneOffered } = assignmentRowStatus(assignmentState);
+  const marked = assignmentState === "done";
   const due = deadline ? new Date(deadline.at) : undefined;
   const state =
     assignmentState &&
@@ -59,6 +62,7 @@ export function LmsAssignmentCard({
       open: "open",
       overdue: "missed",
       closed: "missed",
+      done: "done",
       submitted: "done",
       graded: "graded",
     }[assignmentState];
@@ -122,7 +126,7 @@ export function LmsAssignmentCard({
             </Text>
           )}
         </Box>
-        {deadline && !done ? (
+        {deadline && !finished ? (
           <DueChip due={deadline} />
         ) : (
           state && (
@@ -138,11 +142,13 @@ export function LmsAssignmentCard({
               {t(
                 state === "graded"
                   ? "common.graded"
-                  : state === "done"
-                    ? "common.submitted"
-                    : state === "missed"
-                      ? "lms.notSubmitted"
-                      : "common.noDeadline",
+                  : marked
+                    ? "common.done"
+                    : state === "done"
+                      ? "common.submitted"
+                      : state === "missed"
+                        ? "lms.notSubmitted"
+                        : "common.noDeadline",
               )}
               {state === "graded" && a.grade && ` ${a.grade}`}
             </Badge>
@@ -169,6 +175,17 @@ export function LmsAssignmentCard({
           state={assignmentState}
           availability={availability}
           dueAt={deadline?.at}
+          mark={
+            // Work handed in on paper never shows as submitted on the LMS.
+            doneOffered && (
+              <Button
+                variant="subtle"
+                onClick={() => markAssignment(a, "done", !marked)}
+              >
+                {t(marked ? "common.markNotDone" : "common.markDone")}
+              </Button>
+            )
+          }
           submit={
             a.sourceUrl && availability !== "unavailable" ? submit : undefined
           }
@@ -177,11 +194,11 @@ export function LmsAssignmentCard({
         <Group component="footer" gap="space8" mt="space4">
           {a.sourceUrl && availability !== "unavailable" && (
             <Button
-              variant={done ? "subtle" : "filled"}
+              variant={finished ? "subtle" : "filled"}
               rightSection={<LmsIcon name="external" size={14} />}
               onClick={() => submit()}
             >
-              {t(done ? "lms.viewInLMS" : "common.submitInLMS")}
+              {t(finished ? "lms.viewInLMS" : "common.submitInLMS")}
             </Button>
           )}
         </Group>

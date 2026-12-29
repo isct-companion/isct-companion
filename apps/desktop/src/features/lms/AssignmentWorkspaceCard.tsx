@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { useWindowEvent } from "@mantine/hooks";
 import { t } from "../../i18n";
 import type {
@@ -42,12 +48,15 @@ export function AssignmentWorkspaceFooter({
   state,
   availability,
   dueAt,
+  mark,
   submit,
 }: {
   assignment: { id: string };
   state: AssignmentState | undefined;
   availability?: HandInAvailability;
   dueAt?: string;
+  /** The button that marks the work done, or takes that back. */
+  mark?: ReactNode;
   /** Opens the assignment in the LMS; undefined when it has no LMS page. */
   submit?: (preparedUrl?: string) => void;
 }) {
@@ -277,6 +286,7 @@ export function AssignmentWorkspaceFooter({
             {t(busy ? "lms.creatingWorkspace" : "lms.createWorkspace")}
           </Button>
         )}
+        {mark}
       </Group>
       {missing.length > 0 && (
         <Text size="sm" c="danger" mt="space3" role="status">

@@ -125,6 +125,7 @@ function assignmentRow(
 function lectureTasks(): TaskView {
   const view = emptyTaskView();
   view.today.dueThisWeekIds = ["a1"];
+  view.todayIds = ["a1"];
   view.record.dueThisWeekIds = ["a1"];
   view.byTerm[TERM] = view.record;
   view.pendingIds = ["a1"];
@@ -175,6 +176,7 @@ describe("Today's assignments", () => {
     tasks.record = { ...tasks.record, hiddenIds: ["a2"] };
     tasks.byTerm["2026-2Q"] = { ...emptyTaskView().record, hiddenIds: ["a2"] };
     tasks.today = emptyTaskView().today;
+    tasks.todayIds = [];
     const mounted = await mountToday(workspace, tasks);
     const section = await assignmentsSection(mounted);
     await until(() =>
@@ -182,6 +184,7 @@ describe("Today's assignments", () => {
     );
 
     tasks.today.dueThisWeekIds = ["a1"];
+    tasks.todayIds = ["a1"];
     await act(async () => {
       mounted.core.emit("workspace-changed", {
         seq: mounted.core.commit().seq,
@@ -189,14 +192,33 @@ describe("Today's assignments", () => {
         changes: ["assignments"],
       });
     });
-    // A piece of work is a row; its right-click menu hides it.
-    const row = await find(section, ".workRow");
-    await act(async () => {
-      row.dispatchEvent(
-        new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+    // A piece of work is a row; its right-click menu marks and hides it.
+    const choose = async (label: string) => {
+      const row = await find(section, ".workRow");
+      await act(async () => {
+        row.dispatchEvent(
+          new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+        );
+      });
+      await click(
+        await required(
+          () =>
+            [
+              ...document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+            ].find((item) => item.textContent === label),
+          label,
+        ),
       );
-    });
-    await click(await find(document, '[role="menuitem"]'));
+    };
+    await choose("Mark as done");
+    await until(() =>
+      expect(mounted.core.intents).toContainEqual({
+        kind: "setAssignmentMark",
+        assignmentId: "a1",
+        done: true,
+      }),
+    );
+    await choose("Hide");
     await until(() =>
       expect(mounted.core.intents).toContainEqual({
         kind: "setAssignmentMark",
@@ -318,6 +340,7 @@ describe("Today's calendar", () => {
     );
     const tasks = lectureTasks();
     tasks.today.dueThisWeekIds = ["a1", "a2"];
+    tasks.todayIds = ["a1", "a2"];
     const dueAt = (time: string) => ({
       at: `${later}T${time}:00+09:00`,
       state: "remaining" as const,

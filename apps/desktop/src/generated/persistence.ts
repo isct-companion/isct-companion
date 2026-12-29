@@ -1124,7 +1124,11 @@ export type AssignmentDetail = { assignmentId: string, courseId: string,
 /**
  * The course's name as every shell shows it (`CourseDetail::title`).
  */
-courseTitle: string, title: string, dueAt: string | null, deadline: TaskDeadlineView | null, state: AssignmentState, handInAvailability: HandInAvailability, 
+courseTitle: string, title: string, dueAt: string | null, deadline: TaskDeadlineView | null, state: AssignmentState, 
+/**
+ * Handed in, graded or marked done.
+ */
+finished: boolean, handInAvailability: HandInAvailability, 
 /**
  * Stored LMS statuses for the agent assignment read. Shells use state.
  */
@@ -1143,7 +1147,7 @@ bodyHtml: string, originalBodyHtml: string | null,
  */
 details: string, attachments: Array<AssignmentAttachment>, };
 
-export type AssignmentState = "open" | "overdue" | "closed" | "submitted" | "graded";
+export type AssignmentState = "open" | "overdue" | "closed" | "done" | "submitted" | "graded";
 
 export type HandInAvailability = "unavailable" | "openLms" | "prepareDraft";
 
@@ -1615,7 +1619,7 @@ pastEarlierIds: Array<string>, hiddenIds: Array<string>, };
 
 export type TaskView = { deadlines: { [key in string]: TaskDeadlineView }, states: { [key in string]: AssignmentState }, handInAvailability: { [key in string]: HandInAvailability }, nearestByCourse: { [key in string]: string }, 
 /**
- * Upcoming unsubmitted assignments, in deadline order.
+ * Upcoming unfinished assignments, in deadline order.
  */
 pendingIds: Array<string>, 
 /**
@@ -1623,7 +1627,12 @@ pendingIds: Array<string>,
  */
 today: AssignmentGroups, 
 /**
- * All visible assignment records, including hidden and submitted work.
+ * Today's work in the order every list and widget shows it: pinned, then
+ * missed, then the nearest deadline first.
+ */
+todayIds: Array<string>, 
+/**
+ * All visible assignment records, including hidden and finished work.
  */
 record: AssignmentGroups, 
 /**
@@ -1644,7 +1653,15 @@ export type DeadlineItem = { assignmentId: string, courseId: string | null, cour
  * Whether a swipe or menu may pin or unpin it: pinning it would show it
  * in a pinned group (hidden work shows in none), or it is pinned already.
  */
-pinOffered: boolean, submitted: boolean, state: AssignmentState, handInAvailability: HandInAvailability, hidden: boolean, grade: string | null, sourceUrl: string | null, };
+pinOffered: boolean, 
+/**
+ * Handed in, graded or marked done.
+ */
+finished: boolean, 
+/**
+ * Whether a menu may mark it done, or take the mark back.
+ */
+doneOffered: boolean, state: AssignmentState, handInAvailability: HandInAvailability, hidden: boolean, grade: string | null, sourceUrl: string | null, };
 
 export type MaterialItem = { materialId: string, courseId: string, courseTitle: string | null, color: string | null, title: string, 
 /**
@@ -1889,7 +1906,7 @@ ifChanged?: boolean, } | { "kind": "markSession", key: string, mark: "exam" | "q
  * The form's `ClassRoom::seen`: the published room it showed. A room
  * the school changed since is then the person's to decide.
  */
-seen?: string, } | { "kind": "decideSession", review: string, version: string, decision: SessionDecision, } | { "kind": "undoMarkSession", key: string, } | { "kind": "linkExam", examKey: string, courseId?: string, } | { "kind": "removeExam", examKey: string, } | { "kind": "saveIntensiveSchedule", courseId: string, draft: unknown, editing?: EditedRow, } | { "kind": "setAssignmentMark", assignmentId: string, hidden?: boolean, pinned?: boolean, completedAt?: string, } | { "kind": "recordLesson", courseId: string, occurrence: string, sectionId: number, } | { "kind": "removeLessonMark", courseId: string, occurrence: string, } | { "kind": "setLessonMarks", courseId: string, marks: Array<LessonAnchor>, } | { "kind": "editClassDays", courseId: string, draft: ClassDayDraft, } | { "kind": "undoClassDays", courseId: string, } | { "kind": "markTimetableReviewed" } | { "kind": "markRecentSeen", list: RecentKind, id: string, } | { "kind": "markAllRecentSeen" } | { "kind": "setClassGroup", semester: string, group: ClassGroup | null, } | { "kind": "dismissAnnouncement", id: string, };
+seen?: string, } | { "kind": "decideSession", review: string, version: string, decision: SessionDecision, } | { "kind": "undoMarkSession", key: string, } | { "kind": "linkExam", examKey: string, courseId?: string, } | { "kind": "removeExam", examKey: string, } | { "kind": "saveIntensiveSchedule", courseId: string, draft: unknown, editing?: EditedRow, } | { "kind": "setAssignmentMark", assignmentId: string, hidden?: boolean, pinned?: boolean, done?: boolean, } | { "kind": "recordLesson", courseId: string, occurrence: string, sectionId: number, } | { "kind": "removeLessonMark", courseId: string, occurrence: string, } | { "kind": "setLessonMarks", courseId: string, marks: Array<LessonAnchor>, } | { "kind": "editClassDays", courseId: string, draft: ClassDayDraft, } | { "kind": "undoClassDays", courseId: string, } | { "kind": "markTimetableReviewed" } | { "kind": "markRecentSeen", list: RecentKind, id: string, } | { "kind": "markAllRecentSeen" } | { "kind": "setClassGroup", semester: string, group: ClassGroup | null, } | { "kind": "dismissAnnouncement", id: string, };
 
 export type EditedRow = { id: string, version: string, };
 

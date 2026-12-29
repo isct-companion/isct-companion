@@ -41,6 +41,7 @@ export function emptyTaskView(): TaskView {
   });
   return {
     today: groups(),
+    todayIds: [],
     record: groups(),
     byTerm: {},
     pendingIds: [],

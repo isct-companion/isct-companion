@@ -66,17 +66,6 @@ export function HomePage({
   "data" | "announcements" | "openAssignments"
 >) {
   const openSettings = useOpenSettings();
-  const setHidden = (assignmentId: string, hidden: boolean) =>
-    academicIntentOrThrow({ kind: "setAssignmentMark", assignmentId, hidden });
-  const hideAssignment = (assignmentId: string) =>
-    void setHidden(assignmentId, true).then(
-      () =>
-        notify.undoable(
-          t("today.assignmentHidden"),
-          () => void setHidden(assignmentId, false).catch(notify.error),
-        ),
-      notify.error,
-    );
   const today = tokyoToday();
   const dashboard = useTodayAgenda(null, active);
   const agenda = dashboard.value?.today === today ? dashboard.value : undefined;
@@ -127,7 +116,6 @@ export function HomePage({
                   courseEditors.editEvent({ event, term: event.termId })
           }
           openTask={openTask}
-          hideAssignment={hideAssignment}
           openAssignments={openAssignments}
         />
         <CalendarView

@@ -1,11 +1,7 @@
-import { EyeOff } from "lucide-react";
 import { useState, type CSSProperties } from "react";
 import { DueChip } from "../../features/assignments/DueChip";
-import {
-  assignmentRowStatus,
-  attentionOrder,
-  submissionLabel,
-} from "../../lib/academic";
+import { assignmentMenu } from "../../features/assignments/marks";
+import { submissionLabel } from "../../lib/academic";
 import { t } from "../../i18n";
 import {
   Box,
@@ -29,15 +25,13 @@ import styles from "./today.module.scss";
 const SHOWN = 12;
 
 /** The work to hand in, by the day it is due: the date leads as it does in
- * the week beside it, and work due the same day shares it. What is missed
- * comes first, then Core's groups nearest first. */
+ * the week beside it, and work due the same day shares it. Core orders it. */
 export function TodayAssignments({
   data,
   taskView,
   tasksLoading,
   tasksReveal,
   openTask,
-  hideAssignment,
   openAssignments,
 }: {
   data: Workspace;
@@ -46,12 +40,11 @@ export function TodayAssignments({
   tasksReveal?: string;
 
   openTask: (assignmentId: string) => void;
-  hideAssignment: (assignmentId: string) => void;
   openAssignments?: () => void;
 }) {
   const [expanded, setExpanded] = useState(false);
   const byAssignment = new Map(data.assignments.map((item) => [item.id, item]));
-  const ordered = attentionOrder(taskView?.today).flatMap(
+  const ordered = (taskView?.todayIds ?? []).flatMap(
     (id) => byAssignment.get(id) ?? [],
   );
   const shown = expanded ? ordered : ordered.slice(0, SHOWN);
@@ -70,22 +63,15 @@ export function TodayAssignments({
     const course = data.courses.find((item) => item.id === assignment.courseId);
     const due = taskView?.deadlines?.[assignment.id];
     const state = taskView?.states?.[assignment.id];
-    const { submitted } = assignmentRowStatus(state, due);
     // Open work is what this list is for; only another status is said.
     const status =
-      submitted || assignment.submission !== "open"
+      assignment.submission !== "open"
         ? submissionLabel(assignment, t, state)
         : undefined;
     return (
       <ContextMenu
         key={assignment.id}
-        actions={[
-          {
-            label: t("common.hide"),
-            icon: EyeOff,
-            run: () => hideAssignment(assignment.id),
-          },
-        ]}
+        actions={assignmentMenu(assignment, state)}
       >
         <NavLink
           component="button"
@@ -94,13 +80,17 @@ export function TodayAssignments({
           style={{ "--course": course?.color } as CSSProperties}
           leftSection={<CourseMark />}
           label={assignment.title}
-          description={[course?.title ?? "LMS", status]
+          description={[
+            assignment.pinned && t("common.pinned"),
+            course?.title ?? "LMS",
+            status,
+          ]
             .filter(Boolean)
             .join(" · ")}
           rightSection={
             due && (
               <Stack gap={0} align="flex-end">
-                <DueChip due={due} submitted={submitted} brief />
+                <DueChip due={due} brief />
                 {/* A deadline at 0:00 ends the night before its date. */}
                 <Text component="time" size="xs" c="muted">
                   {jstClock(new Date(due.at))}

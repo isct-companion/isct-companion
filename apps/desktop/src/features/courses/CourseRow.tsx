@@ -1,5 +1,6 @@
 import { Group, NavLink, Text } from "@mantine/core";
 import type { CSSProperties, ReactNode } from "react";
+import { ContextMenu, type MenuAction } from "../../components/ui";
 import styles from "./course-row.module.scss";
 
 /** The square that says a row belongs to a course (slotledger
@@ -26,6 +27,7 @@ export function CourseRow({
   now,
   tone,
   trailing,
+  actions = [],
   expanded,
   onOpen,
 }: {
@@ -41,6 +43,8 @@ export function CourseRow({
   /** How the work stands; `closed` fades a row that no longer matters. */
   tone?: "done" | "missed" | "closed";
   trailing?: ReactNode;
+  /** The right-click menu. */
+  actions?: readonly MenuAction[];
   /** Opening it unfolds what stands under it; true while that shows. */
   expanded?: boolean;
   onOpen?: () => void;
@@ -60,29 +64,31 @@ export function CourseRow({
     leftSection: <CourseMark />,
   };
   return (
-    <Group
-      className={styles.courseRow}
-      gap={0}
-      wrap="nowrap"
-      data-course-row={kind}
-      data-selected={selected || undefined}
-      data-tone={tone}
-      style={{ "--course": color } as CSSProperties}
-    >
-      {onOpen ? (
-        <NavLink
-          component="button"
-          type="button"
-          className={styles.open}
-          aria-current={selected ? "true" : undefined}
-          aria-expanded={expanded}
-          onClick={onOpen}
-          {...text}
-        />
-      ) : (
-        <NavLink component="div" className={styles.open} {...text} />
-      )}
-      {trailing && <div className={styles.trailing}>{trailing}</div>}
-    </Group>
+    <ContextMenu actions={actions}>
+      <Group
+        className={styles.courseRow}
+        gap={0}
+        wrap="nowrap"
+        data-course-row={kind}
+        data-selected={selected || undefined}
+        data-tone={tone}
+        style={{ "--course": color } as CSSProperties}
+      >
+        {onOpen ? (
+          <NavLink
+            component="button"
+            type="button"
+            className={styles.open}
+            aria-current={selected ? "true" : undefined}
+            aria-expanded={expanded}
+            onClick={onOpen}
+            {...text}
+          />
+        ) : (
+          <NavLink component="div" className={styles.open} {...text} />
+        )}
+        {trailing && <div className={styles.trailing}>{trailing}</div>}
+      </Group>
+    </ContextMenu>
   );
 }

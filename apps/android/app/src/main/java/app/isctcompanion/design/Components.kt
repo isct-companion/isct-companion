@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
@@ -70,6 +71,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.isctcompanion.LocalModel
 import app.isctcompanion.LocalNavigator
+import app.isctcompanion.core.AssignmentState
 import app.isctcompanion.core.DeadlineItem
 import app.isctcompanion.core.RoomConflict
 import app.isctcompanion.core.TaskDeadlineView
@@ -106,20 +108,30 @@ fun InlineDisclosure(label: String, content: @Composable () -> Unit) {
  * tone's soft fill on a card already tinted with it, where it would vanish. */
 @Composable
 fun DeadlineChip(item: DeadlineItem, fill: Color? = null) {
-    AssignmentDeadlineTag(item.deadline, item.submitted, item.grade, fill)
+    AssignmentDeadlineTag(item.deadline, item.state, item.finished, item.grade, fill)
 }
 
 @Composable
-fun AssignmentDeadlineTag(deadline: TaskDeadlineView?, submitted: Boolean, grade: String?, fill: Color? = null) {
+fun AssignmentDeadlineTag(
+    deadline: TaskDeadlineView?,
+    state: AssignmentState,
+    finished: Boolean,
+    grade: String?,
+    fill: Color? = null,
+) {
     val model = LocalModel.current
     var visible by remember { mutableStateOf(false) }
     var current by remember(deadline) { mutableStateOf(deadline) }
-    LaunchedAt(current?.nextChangeAt?.takeIf { visible && !submitted }) {
+    LaunchedAt(current?.nextChangeAt?.takeIf { visible && !finished }) {
         current?.let { model.deadlineDisplay(it.at) }?.let { current = it }
     }
-    val (ink, soft) = toneColors(if (submitted) "done" else current?.countdownTone ?: "normal")
+    val (ink, soft) = toneColors(if (finished) "done" else current?.countdownTone ?: "normal")
     Tag(
-        if (submitted) grade ?: t("common.submitted") else current?.let(Format::countdown) ?: t("common.noDeadline"),
+        when {
+            state == AssignmentState.DONE -> t("common.done")
+            finished -> grade ?: t("common.submitted")
+            else -> current?.let(Format::countdown) ?: t("common.noDeadline")
+        },
         color = ink, soft = fill ?: soft,
         modifier = Modifier.onGloballyPositioned { visible = !it.boundsInWindow().isEmpty },
     )
@@ -244,7 +256,7 @@ fun DeadlineRow(
             Text(
                 item.title,
                 style = MaterialTheme.typography.bodyLarge,
-                color = if (item.submitted) Theme.colors.muted else Theme.colors.ink,
+                color = if (item.finished) Theme.colors.muted else Theme.colors.ink,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -302,6 +314,13 @@ fun DeadlineLink(item: DeadlineItem, chevron: Boolean = false, hidden: Boolean =
                     model.setHidden(item, false)
                 }
             } else {
+                if (item.doneOffered) {
+                    val done = item.state == AssignmentState.DONE
+                    MenuItem(t(if (done) "common.markNotDone" else "common.markDone"), Icons.Rounded.CheckCircle) {
+                        menu = false
+                        model.setDone(item, !done)
+                    }
+                }
                 if (item.pinOffered) {
                     MenuItem(if (item.pinned) t("common.unpin") else t("common.pin"), Icons.Rounded.PushPin) {
                         menu = false

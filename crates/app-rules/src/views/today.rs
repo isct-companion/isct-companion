@@ -19,7 +19,7 @@ use crate::schedule::tasks::{
 };
 use crate::school::lms::ForumPost;
 use crate::text::locale::ContentLanguage;
-use crate::views::assignment_board::open_assignment_groups;
+use crate::views::assignment_board::open_assignments;
 use crate::views::course_content::{item_source, kind_of, LessonItemKind};
 use crate::views::timetable::{calendar_between_with_options, class_week_monday, DatedAgenda};
 use crate::workspace::contracts::{Assignment, Course};
@@ -85,7 +85,10 @@ pub struct DeadlineItem {
     /// Whether a swipe or menu may pin or unpin it: pinning it would show it
     /// in a pinned group (hidden work shows in none), or it is pinned already.
     pub pin_offered: bool,
-    pub submitted: bool,
+    /// Handed in, graded or marked done.
+    pub finished: bool,
+    /// Whether a menu may mark it done, or take the mark back.
+    pub done_offered: bool,
     pub state: AssignmentState,
     pub hand_in_availability: HandInAvailability,
     pub hidden: bool,
@@ -286,8 +289,9 @@ pub(crate) fn deadline_item_with_course(
         due_at: deadline.as_ref().map(|deadline| deadline.at.clone()),
         deadline,
         pinned,
-        pin_offered: pinned || (!hidden && shows_when_pinned(state.is_submitted(), due, now)),
-        submitted: state.is_submitted(),
+        pin_offered: pinned || (!hidden && shows_when_pinned(state.is_finished(), due, now)),
+        finished: state.is_finished(),
+        done_offered: state.done_offered(),
         state,
         hand_in_availability: hand_in_availability(row, state),
         hidden,
@@ -340,9 +344,7 @@ fn open_deadlines(
     workspace: &Value,
     now: DateTime<FixedOffset>,
 ) -> Result<Vec<DeadlineItem>, RuleError> {
-    let mut rows: Vec<_> = open_assignment_groups(workspace, now)?
-        .into_open()
-        .collect();
+    let mut rows = open_assignments(workspace, now)?;
     // Dated rows by deadline, undated pinned rows last.
     rows.sort_by(|a, b| {
         a.due_at

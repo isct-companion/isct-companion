@@ -12,6 +12,8 @@
   "common.clear": "Clear",
   "common.courseAndSyllabusLanguage": "Course and syllabus language",
   "common.forward": "Forward",
+  "common.markDone": "Mark as done",
+  "common.markNotDone": "Mark as not done",
   "common.openInDefaultApp": "Open in default app",
   "common.close": "Close",
   "common.connectSchoolAccounts": "Connect school accounts",

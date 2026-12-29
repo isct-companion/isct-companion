@@ -1,6 +1,10 @@
 import { Button } from "@mantine/core";
 import { DueChip } from "../../features/assignments/DueChip";
 import type { Assignment, TermId, Workspace } from "../../lib/model";
+import {
+  assignmentMenu,
+  markAssignment,
+} from "../../features/assignments/marks";
 import { assignmentRowStatus, submissionLabel } from "../../lib/academic";
 import { AssignmentGroupList } from "../../features/assignments/AssignmentGroupList";
 import { t } from "../../i18n";
@@ -17,7 +21,6 @@ export function LectureAssignments({
   needle,
   entry,
   choose,
-  restoreAssignment,
 }: {
   data: Workspace;
   taskView?: TaskView;
@@ -26,7 +29,6 @@ export function LectureAssignments({
   needle: string;
   entry: CourseEntry | null;
   choose: (courseId: string, assignmentId?: string) => void;
-  restoreAssignment?: (assignmentId: string) => void;
 }) {
   const groups = shownTerm ? taskView?.byTerm[shownTerm] : taskView?.record;
   const byAssignment = new Map(data.assignments.map((item) => [item.id, item]));
@@ -38,7 +40,7 @@ export function LectureAssignments({
     const course = courseById.get(assignment.courseId);
     const due = taskView?.deadlines?.[assignment.id];
     const state = taskView?.states?.[assignment.id];
-    const { submitted, tone } = assignmentRowStatus(state, due);
+    const { finished, tone } = assignmentRowStatus(state, due);
     return (
       <CourseRow
         key={assignment.id}
@@ -48,7 +50,19 @@ export function LectureAssignments({
         color={course?.color}
         tone={tone}
         selected={entry?.assignmentId === assignment.id}
-        trailing={due && <DueChip due={due} submitted={submitted} />}
+        actions={assignmentMenu(assignment, state)}
+        trailing={
+          due && (
+            <DueChip
+              due={due}
+              finished={
+                finished
+                  ? t(state === "done" ? "common.done" : "common.submitted")
+                  : undefined
+              }
+            />
+          )
+        }
         onOpen={() => choose(assignment.courseId, assignment.id)}
       />
     );
@@ -65,7 +79,7 @@ export function LectureAssignments({
         trailing={
           <Button
             variant="subtle"
-            onClick={() => restoreAssignment?.(assignment.id)}
+            onClick={() => markAssignment(assignment, "hidden", false)}
           >
             {t("common.restore")}
           </Button>
@@ -79,7 +93,7 @@ export function LectureAssignments({
       groups={groups}
       assignments={byAssignment}
       row={workRow}
-      hiddenRow={restoreAssignment ? hiddenRow : undefined}
+      hiddenRow={hiddenRow}
       matches={needle ? matchesWork : undefined}
       pastLabel={t("lectures.pastDeadline")}
       empty={t(

@@ -13,11 +13,12 @@ import { type BadgeColor } from "../../components/ui";
 /** Core supplies each display and its next refresh instant. */
 export function DueChip({
   due,
-  submitted = false,
+  finished,
   brief = false,
 }: {
   due: TaskDeadlineView;
-  submitted?: boolean;
+  /** What to say instead once nothing is left to do. */
+  finished?: string;
   /** Whole days only while days are left: the date stands beside it. */
   brief?: boolean;
 }) {
@@ -29,7 +30,7 @@ export function DueChip({
   }>();
   const view = refresh?.initial === due ? refresh.view : due;
   useEffect(() => {
-    if (submitted || !inViewport || !view.nextChangeAt) return;
+    if (finished || !inViewport || !view.nextChangeAt) return;
     let cancelled = false;
     const timer = setTimeout(
       () => {
@@ -50,9 +51,9 @@ export function DueChip({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [due, inViewport, submitted, view]);
+  }, [due, finished, inViewport, view]);
 
-  const tone = submitted
+  const tone = finished
     ? "done"
     : view.state === "overdue"
       ? "overdue"
@@ -70,7 +71,7 @@ export function DueChip({
         }),
       })}
     >
-      {submitted ? t("common.submitted") : countdownText(view, locale, brief)}
+      {finished ?? countdownText(view, locale, brief)}
     </Badge>
   );
 }
