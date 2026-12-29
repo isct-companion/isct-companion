@@ -1,8 +1,7 @@
 import type { ComponentProps } from "react";
 import { ResizableWorkspace } from "../../components/ResizableWorkspace";
 import { notify } from "../../stores/notifications";
-import { Button, Group, Text } from "@mantine/core";
-import frame from "../../components/page.module.scss";
+import { Button, Group, Stack, Text } from "@mantine/core";
 import type { CourseEntry } from "../../features/lms";
 import { t, type MessageKey } from "../../i18n";
 import type { WorkspaceIntent } from "../../lib/workspace-intents";
@@ -89,7 +88,7 @@ export function HomePage({
     if (assignment) openLecture(assignment.courseId, { assignmentId });
   };
   return (
-    <div className={frame.page} data-home-page>
+    <Stack variant="column" gap={0} data-home-page>
       {needsSetup && (
         // One line: the welcome sheet already offered this, so after
         // "Later" the page only keeps the way back to it.
@@ -179,6 +178,6 @@ export function HomePage({
           }}
         />
       </ResizableWorkspace>
-    </div>
+    </Stack>
   );
 }

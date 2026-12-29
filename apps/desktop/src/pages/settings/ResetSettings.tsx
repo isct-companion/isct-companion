@@ -2,13 +2,14 @@ import type { ResetReport, ResetScope } from "../../generated/persistence";
 import {
   Button,
   Checkbox,
-  Group,
   List,
   Paper,
   Radio,
   Stack,
   Text,
 } from "@mantine/core";
+import { useForm } from "@mantine/form";
+import { FormActions } from "../../components/ui";
 import { invoke } from "../../api/native-error";
 import { useEffect, useState } from "react";
 import { intlLocale, t, type MessageKey } from "../../i18n";
@@ -100,13 +101,18 @@ export function ResetSettings({
     (item) => item.provider,
   );
   const [open, setOpen] = useState<Kind>();
-  const [signOutWeb, setSignOutWeb] = useState(false);
-  const [deleteDownloads, setDeleteDownloads] = useState(false);
-  const [acknowledged, setAcknowledged] = useState(false);
-  const [after, setAfter] = useState<AfterReset>("restore");
+  const form = useForm({
+    initialValues: {
+      signOutWeb: false,
+      deleteDownloads: false,
+      acknowledged: false,
+      after: "restore" as AfterReset,
+    },
+  });
+  const { signOutWeb, deleteDownloads, acknowledged, after } = form.values;
+  const resetting = form.submitting;
   /** `undefined` while estimating, `null` when no estimate is available. */
   const [preview, setPreview] = useState<ResetReport | null>();
-  const [resetting, setResetting] = useState(false);
   const cloudOn = cloudProviders.length > 0;
 
   const scopeOf = (kind: Kind): ResetScope =>
@@ -141,10 +147,7 @@ export function ResetSettings({
 
   const show = (kind: Kind) => {
     setOpen(kind);
-    setSignOutWeb(false);
-    setDeleteDownloads(false);
-    setAcknowledged(false);
-    setAfter("restore");
+    form.reset();
   };
 
   const restoreFromCloud = async () => {
@@ -157,7 +160,6 @@ export function ResetSettings({
   const reset = async () => {
     if (!open) return;
     const kind = open;
-    setResetting(true);
     try {
       await invoke<ResetReport>("reset", { scope: scopeOf(kind) });
       await workspaceActions.refreshSchool();
@@ -179,8 +181,6 @@ export function ResetSettings({
       );
     } catch (error) {
       notify(errorText(error));
-    } finally {
-      setResetting(false);
     }
   };
 
@@ -205,7 +205,7 @@ export function ResetSettings({
       ))
     )
       return;
-    await reset();
+    form.onSubmit(reset)();
   };
 
   const deletes: ResetItem[] =
@@ -271,30 +271,23 @@ export function ResetSettings({
         {open === "school-caches" && (
           <>
             <Checkbox
-              checked={signOutWeb}
+              {...form.getInputProps("signOutWeb", { type: "checkbox" })}
               disabled={resetting}
               label={t("settings.reset.caches.signOut")}
               description={t("settings.reset.caches.signOutHint")}
-              onChange={({ currentTarget: { checked } }) =>
-                setSignOutWeb(checked)
-              }
             />
             <Checkbox
-              checked={deleteDownloads}
+              {...form.getInputProps("deleteDownloads", { type: "checkbox" })}
               disabled={resetting}
               label={t("settings.reset.caches.downloads")}
               description={t("settings.reset.caches.downloadsHint")}
-              onChange={({ currentTarget: { checked } }) =>
-                setDeleteDownloads(checked)
-              }
             />
           </>
         )}
         {open === "everything" && cloudOn && (
           <Radio.Group
             label={t("settings.reset.full.cloudQuestion")}
-            value={after}
-            onChange={(value) => setAfter(value as AfterReset)}
+            {...form.getInputProps("after")}
           >
             <Stack gap="space5">
               <Radio
@@ -314,37 +307,29 @@ export function ResetSettings({
         )}
         {open === "everything" && (
           <Checkbox
-            checked={acknowledged}
+            {...form.getInputProps("acknowledged", { type: "checkbox" })}
             disabled={resetting}
             label={t("settings.reset.full.acknowledge")}
-            onChange={({ currentTarget: { checked } }) =>
-              setAcknowledged(checked)
-            }
           />
         )}
-        <Group justify="flex-end" gap="space4">
-          <Button
-            variant="subtle"
-            color="muted"
-            disabled={resetting}
-            onClick={() => setOpen(undefined)}
-          >
-            {t("settings.reset.cancel")}
-          </Button>
-          <Button
-            color="danger"
-            disabled={resetting || (open === "everything" && !acknowledged)}
-            onClick={() => void confirmReset()}
-          >
-            {t(
-              resetting
-                ? "settings.reset.resetting"
-                : open === "everything"
-                  ? "settings.reset.full.confirm"
-                  : "settings.reset.caches.confirm",
-            )}
-          </Button>
-        </Group>
+        {/* Not a `form`, so that Enter in a checkbox never resets. */}
+        <FormActions
+          busy={resetting}
+          onCancel={() => setOpen(undefined)}
+          submit={t(
+            resetting
+              ? "settings.reset.resetting"
+              : open === "everything"
+                ? "settings.reset.full.confirm"
+                : "settings.reset.caches.confirm",
+          )}
+          submitProps={{
+            type: "button",
+            color: "danger",
+            disabled: open === "everything" && !acknowledged,
+            onClick: () => void confirmReset(),
+          }}
+        />
       </Stack>
     </Paper>
   );

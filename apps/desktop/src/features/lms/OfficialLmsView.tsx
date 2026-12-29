@@ -1,6 +1,6 @@
 import { openExternalUrl } from "../../platform/external-url";
 import { errorText } from "../../lib/error-text";
-import { EmptyState, Group } from "@mantine/core";
+import { Box, EmptyState, Group } from "@mantine/core";
 import { IconButton } from "../../components/ui";
 import { Globe } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -128,7 +128,7 @@ export function OfficialLmsView({
           openAccounts={openAccounts}
         />
       )}
-      <div className={styles.lmsOfficialHost} ref={host}>
+      <Box pos="relative" flex={1} mih={300} data-fill ref={host}>
         {!available ? (
           <EmptyState
             icon={<Globe />}
@@ -152,7 +152,7 @@ export function OfficialLmsView({
             )}
           </>
         )}
-      </div>
+      </Box>
     </>
   );
 }

@@ -22,15 +22,21 @@ import {
   TextInput,
   Tooltip,
 } from "@mantine/core";
-import { IconButton, Modal, Notice, RemovablePill } from "../../components/ui";
+import { useForm } from "@mantine/form";
+import { useListState } from "@mantine/hooks";
+import {
+  FormActions,
+  IconButton,
+  Modal,
+  Notice,
+  RemovablePill,
+} from "../../components/ui";
 import { lookup, t, type MessageKey } from "../../i18n";
 import type {
   ExamAction,
   ExamAnswer,
-  ExamAnswerSource,
   ExamChoices,
   ExamOccasion,
-  ExamProvenance,
   ExamReportReason,
   ExamRequestDraft,
   ExamRole,
@@ -69,12 +75,16 @@ export function RequestDialog({
   close: () => void;
   submit: (draft: ExamRequestDraft) => Promise<void>;
 }) {
-  const [classId, setClassId] = useState("");
-  const [year, setYear] = useState("");
-  const [occasion, setOccasion] = useState("");
-  const [role, setRole] = useState("");
-  const [description, setDescription] = useState("");
-  const [sending, setSending] = useState(false);
+  // "" and "any" stand for no choice.
+  const form = useForm({
+    initialValues: {
+      classId: "",
+      year: "",
+      occasion: "",
+      role: "any",
+      description: "",
+    },
+  });
   const classes = subject.rows.flatMap((row) =>
     row.classIds.slice(0, 1).map((id) => ({
       value: String(id),
@@ -87,26 +97,23 @@ export function RequestDialog({
   return (
     <Modal opened onClose={close} title={t("examShare.newRequest")}>
       <form
-        onSubmit={async (event) => {
-          event.preventDefault();
-          setSending(true);
-          await submit({
+        onSubmit={form.onSubmit((values) =>
+          submit({
             subjectCode: subject.subject.code,
-            classId: Number(classId) || null,
-            academicYear: Number(year) || null,
-            occasion: (occasion || null) as ExamOccasion | null,
-            wantedRole: (role || null) as ExamRole | null,
-            description: description.trim(),
-          });
-          setSending(false);
-        }}
+            classId: Number(values.classId) || null,
+            academicYear: Number(values.year) || null,
+            occasion: (values.occasion || null) as ExamOccasion | null,
+            wantedRole:
+              values.role === "any" ? null : (values.role as ExamRole),
+            description: values.description.trim(),
+          }),
+        )}
       >
         <Stack>
           {classes.length > 1 && (
             <Select
               label={t("examShare.class")}
-              value={classId}
-              onChange={(value) => value !== null && setClassId(value)}
+              {...form.getInputProps("classId")}
               data={[
                 { value: "", label: t("examShare.allClasses") },
                 ...classes,
@@ -116,8 +123,7 @@ export function RequestDialog({
           <SimpleGrid cols={2} spacing="space6">
             <Select
               label={t("examShare.year")}
-              value={year}
-              onChange={(value) => value !== null && setYear(value)}
+              {...form.getInputProps("year")}
               data={[
                 { value: "", label: t("examShare.allYears") },
                 ...years(choices),
@@ -125,8 +131,7 @@ export function RequestDialog({
             />
             <Select
               label={t("examShare.occasion")}
-              value={occasion}
-              onChange={(value) => value !== null && setOccasion(value)}
+              {...form.getInputProps("occasion")}
               data={[
                 { value: "", label: t("examShare.allOccasions") },
                 ...choices.requestOccasions.map((value) => ({
@@ -138,8 +143,7 @@ export function RequestDialog({
           </SimpleGrid>
           <Input.Wrapper label={t("examShare.fileType")}>
             <SegmentedControl
-              value={role || "any"}
-              onChange={(value) => setRole(value === "any" ? "" : value)}
+              {...form.getInputProps("role")}
               data={[
                 { value: "any", label: t("examShare.anyRole") },
                 ...choices.requestRoles.map((value) => ({
@@ -153,17 +157,13 @@ export function RequestDialog({
             label={t("examShare.description")}
             rows={3}
             maxLength={hint(choices.limits.requestDescription)}
-            value={description}
-            onChange={(e) => setDescription(e.currentTarget.value)}
+            {...form.getInputProps("description")}
           />
-          <Group justify="flex-end" gap="space4">
-            <Button variant="subtle" color="muted" onClick={close}>
-              {t("common.cancel")}
-            </Button>
-            <Button type="submit" loading={sending}>
-              {t("examShare.sendRequest")}
-            </Button>
-          </Group>
+          <FormActions
+            onCancel={close}
+            submit={t("examShare.sendRequest")}
+            submitProps={{ loading: form.submitting }}
+          />
         </Stack>
       </form>
     </Modal>
@@ -179,25 +179,21 @@ export function ReportDialog({
   close: () => void;
   submit: (reason: ExamReportReason, detail: string) => Promise<void>;
 }) {
-  const [reason, setReason] = useState(choices.reportReasons.at(0));
-  const [detail, setDetail] = useState("");
-  const [sending, setSending] = useState(false);
+  const form = useForm({
+    initialValues: { reason: choices.reportReasons.at(0), detail: "" },
+  });
   return (
     <Modal opened onClose={close} title={t("examShare.report")}>
       <form
-        onSubmit={async (event) => {
-          event.preventDefault();
-          if (!reason) return;
-          setSending(true);
-          await submit(reason, detail.trim());
-          setSending(false);
-        }}
+        onSubmit={form.onSubmit(({ reason, detail }) =>
+          reason ? submit(reason, detail.trim()) : undefined,
+        )}
       >
         <Stack>
           <Radio.Group
             label={t("examShare.reportReason")}
-            value={reason ?? ""}
-            onChange={(value) => setReason(value as ExamReportReason)}
+            {...form.getInputProps("reason")}
+            value={form.values.reason ?? ""}
           >
             <Stack gap="space5">
               {choices.reportReasons.map((value) => (
@@ -213,17 +209,13 @@ export function ReportDialog({
             label={t("examShare.description")}
             rows={3}
             maxLength={hint(choices.limits.reportDetail)}
-            value={detail}
-            onChange={(e) => setDetail(e.currentTarget.value)}
+            {...form.getInputProps("detail")}
           />
-          <Group justify="flex-end" gap="space4">
-            <Button variant="subtle" color="muted" onClick={close}>
-              {t("common.cancel")}
-            </Button>
-            <Button type="submit" color="danger" loading={sending}>
-              {t("examShare.sendReport")}
-            </Button>
-          </Group>
+          <FormActions
+            onCancel={close}
+            submit={t("examShare.sendReport")}
+            submitProps={{ color: "danger", loading: form.submitting }}
+          />
         </Stack>
       </form>
     </Modal>
@@ -252,14 +244,19 @@ export function UploadDialog({
   close: () => void;
   cancel: () => void;
 }) {
-  const [files, setFiles] = useState<ExamUploadFile[]>([]);
-  const [form, setForm] = useState(initial);
+  // Apart from the form, which copies its values on every change: Core is
+  // asked about the files only when this list itself changes.
+  const [files, fileList] = useListState<ExamUploadFile>();
+  // A Core edit answers new values; what went wrong with the files stays.
+  const form = useForm({
+    initialValues: initial,
+    clearInputErrorOnChange: false,
+  });
   const [query, setQuery] = useState("");
   const [matches, setMatches] = useState<ExamSubject[]>();
   const [choosing, setChoosing] = useState(false);
   const [finding, setFinding] = useState(false);
-  const [pickerError, setPickerError] = useState("");
-  const { draft } = form;
+  const { draft, subjects, teachers } = form.values;
   const { limits } = choices;
   const role = choices.roles.find((choice) => choice.role === draft.role);
   const occasions = role?.occasions ?? [];
@@ -291,17 +288,18 @@ export function UploadDialog({
   }, [choosing, files, run]);
 
   const update = (change: Partial<ExamUploadDraft>) =>
-    setForm((previous) => ({
-      ...previous,
-      draft: { ...previous.draft, ...change },
-    }));
+    form.setFieldValue("draft", (previous) => ({ ...previous, ...change }));
 
   /** Core applies the edits that follow a rule and answers the whole form. */
   const edit = async (change: ExamUploadEdit) => {
     setFinding(true);
     try {
-      const answer = await run({ kind: "editUpload", form, edit: change });
-      if (answer?.kind === "uploadForm") setForm(answer.value);
+      const answer = await run({
+        kind: "editUpload",
+        form: form.getValues(),
+        edit: change,
+      });
+      if (answer?.kind === "uploadForm") form.setValues(answer.value);
       return answer?.kind === "uploadForm";
     } finally {
       setFinding(false);
@@ -310,7 +308,7 @@ export function UploadDialog({
 
   const chooseFiles = async () => {
     setChoosing(true);
-    setPickerError("");
+    form.clearFieldError("files");
     try {
       const pick = desktopBridge?.examUploadPickFiles;
       if (!pick) throw new Error(t("examShare.upload.failedFiles"));
@@ -318,26 +316,18 @@ export function UploadDialog({
       // Each pick adds pages after the ones already chosen; a file picked
       // again keeps its place.
       if (picked)
-        setFiles((previous) => [
+        fileList.setState((previous) => [
           ...previous,
           ...picked.filter(
             (file) => !previous.some(({ path }) => path === file.path),
           ),
         ]);
     } catch (failure) {
-      setPickerError(errorText(failure));
+      form.setFieldError("files", errorText(failure));
     } finally {
       setChoosing(false);
     }
   };
-
-  /** Pages go into the PDF in this order; a chip moves one place. */
-  const move = (from: number, to: number) =>
-    setFiles((previous) => {
-      const next = previous.slice();
-      [next[from], next[to]] = [next[to], next[from]];
-      return next;
-    });
 
   const searchSubjects = async () => {
     if (disabled || !query.trim()) return;
@@ -353,47 +343,44 @@ export function UploadDialog({
     }
   };
 
-  const setName = (
-    index: number,
-    key: "familyName" | "givenName",
-    value: string,
-  ) =>
-    update({
-      newTeachers: draft.newTeachers.map((entry, position) =>
-        position === index ? { ...entry, [key]: value } : entry,
-      ),
-    });
-
   return (
     <Modal
       opened
-      onClose={() => {
-        if (!waiting) close();
-      }}
+      busy={waiting}
+      onClose={close}
       closeOnClickOutside={false}
-      closeOnEscape={!waiting}
       withCloseButton={!waiting}
       size="lg"
       title={
-        form.request
+        form.values.request
           ? t("examShare.upload.answerRequest")
           : t("examShare.uploadTitle", {
-              subject: form.subjects[0]?.subject.name ?? "",
+              subject: subjects[0]?.subject.name ?? "",
             })
       }
     >
       <form
-        onSubmit={(event) => {
-          event.preventDefault();
+        onSubmit={form.onSubmit(({ draft }) => {
           if (canSubmit) void submit({ kind: "upload", files, draft });
-        }}
+        })}
       >
         <Stack>
           <Input.Wrapper
             label={t("examShare.uploadFiles")}
             description={t("examShare.upload.fileSelection")}
-            error={pickerError || undefined}
+            // An empty selection is where the dialog starts, not a mistake; the
+            // disabled send button says enough.
+            error={
+              form.errors.files ||
+              (readiness?.reasonKey &&
+                files.length > 0 &&
+                !pending &&
+                !running &&
+                lookup(readiness.reasonKey))
+            }
+            errorProps={{ role: "status" }}
           >
+            {/* Pages go into the PDF in this order. */}
             <Group
               component="ol"
               gap="space3"
@@ -423,7 +410,9 @@ export function UploadDialog({
                         label={t("examShare.upload.moveEarlier")}
                         disabled={disabled || index === 0}
                         aria-label={`${t("examShare.upload.moveEarlier")} ${file.name}`}
-                        onClick={() => move(index, index - 1)}
+                        onClick={() =>
+                          fileList.reorder({ from: index, to: index - 1 })
+                        }
                       >
                         <ChevronLeft size={12} aria-hidden />
                       </IconButton>
@@ -432,7 +421,9 @@ export function UploadDialog({
                         label={t("examShare.upload.moveLater")}
                         disabled={disabled || index + 1 === files.length}
                         aria-label={`${t("examShare.upload.moveLater")} ${file.name}`}
-                        onClick={() => move(index, index + 1)}
+                        onClick={() =>
+                          fileList.reorder({ from: index, to: index + 1 })
+                        }
                       >
                         <ChevronRight size={12} aria-hidden />
                       </IconButton>
@@ -443,9 +434,7 @@ export function UploadDialog({
                       size="xs"
                       disabled={disabled}
                       aria-label={`${t("common.remove")} ${file.name}`}
-                      onClick={() =>
-                        setFiles(files.filter(({ path }) => path !== file.path))
-                      }
+                      onClick={() => fileList.remove(index)}
                     />
                   </Tooltip>
                 </Group>
@@ -465,7 +454,7 @@ export function UploadDialog({
           </Input.Wrapper>
           <Input.Wrapper label={t("examShare.upload.subjects")}>
             <Group gap="space3">
-              {form.subjects.map(({ subject, removable }) =>
+              {subjects.map(({ subject, removable }) =>
                 removable ? (
                   <RemovablePill
                     key={subject.code}
@@ -486,7 +475,7 @@ export function UploadDialog({
               )}
             </Group>
             {(limits.subjects === null ||
-              form.subjects.length < limits.subjects) && (
+              subjects.length < limits.subjects) && (
               <TextInput
                 type="search"
                 mt="space3"
@@ -561,8 +550,7 @@ export function UploadDialog({
               label={t("examShare.upload.roleText")}
               maxLength={hint(limits.metadataText)}
               disabled={disabled}
-              value={draft.roleText}
-              onChange={(e) => update({ roleText: e.currentTarget.value })}
+              {...form.getInputProps("draft.roleText")}
             />
           )}
           <Group grow gap="space6">
@@ -585,12 +573,9 @@ export function UploadDialog({
               <Select
                 key={draft.occasion === null ? "unpicked" : "picked"}
                 label={t("examShare.occasion")}
-                value={draft.occasion}
                 placeholder={t("examShare.upload.pickOccasion")}
                 disabled={disabled}
-                onChange={(value) =>
-                  update({ occasion: value as ExamOccasion })
-                }
+                {...form.getInputProps("draft.occasion")}
                 data={occasions.map((value) => ({
                   value,
                   label: t(`examShare.occasion.${value}`),
@@ -617,8 +602,7 @@ export function UploadDialog({
               label={t("examShare.upload.occasionText")}
               maxLength={hint(limits.metadataText)}
               disabled={disabled}
-              value={draft.occasionText}
-              onChange={(e) => update({ occasionText: e.currentTarget.value })}
+              {...form.getInputProps("draft.occasionText")}
             />
           )}
           <Input.Wrapper label={t("examShare.teacher")}>
@@ -634,7 +618,7 @@ export function UploadDialog({
                 )
               }
             />
-            {form.teachers.length > 0 && (
+            {teachers.length > 0 && (
               <Chip.Group
                 multiple
                 value={draft.teacherIds}
@@ -644,7 +628,7 @@ export function UploadDialog({
                 }}
               >
                 <Group gap="space3" mt="space3">
-                  {form.teachers.map((teacher) => (
+                  {teachers.map((teacher) => (
                     <Chip
                       key={teacher.id}
                       value={teacher.id}
@@ -656,39 +640,33 @@ export function UploadDialog({
                 </Group>
               </Chip.Group>
             )}
-            {draft.newTeachers.map((teacher, index) => (
+            {draft.newTeachers.map((_, index) => (
               <Group key={index} mt="space3" wrap="nowrap">
                 <TextInput
                   flex={1}
                   aria-label={t("examShare.upload.familyName")}
                   placeholder={t("examShare.upload.familyName")}
                   maxLength={hint(limits.metadataText)}
-                  value={teacher.familyName}
                   disabled={teachersDisabled}
-                  onChange={(e) =>
-                    setName(index, "familyName", e.currentTarget.value)
-                  }
+                  {...form.getInputProps(
+                    `draft.newTeachers.${index}.familyName`,
+                  )}
                 />
                 <TextInput
                   flex={1}
                   aria-label={t("examShare.upload.givenName")}
                   placeholder={t("examShare.upload.givenName")}
                   maxLength={hint(limits.metadataText)}
-                  value={teacher.givenName}
                   disabled={teachersDisabled}
-                  onChange={(e) =>
-                    setName(index, "givenName", e.currentTarget.value)
-                  }
+                  {...form.getInputProps(
+                    `draft.newTeachers.${index}.givenName`,
+                  )}
                 />
                 <IconButton
                   label={t("common.remove")}
                   disabled={teachersDisabled}
                   onClick={() =>
-                    update({
-                      newTeachers: draft.newTeachers.filter(
-                        (_, position) => position !== index,
-                      ),
-                    })
+                    form.removeListItem("draft.newTeachers", index)
                   }
                 >
                   <X size={16} aria-hidden />
@@ -705,11 +683,9 @@ export function UploadDialog({
                   draft.newTeachers.length >= limits.newTeachers)
               }
               onClick={() =>
-                update({
-                  newTeachers: [
-                    ...draft.newTeachers,
-                    { familyName: "", givenName: "" },
-                  ],
+                form.insertListItem("draft.newTeachers", {
+                  familyName: "",
+                  givenName: "",
                 })
               }
             >
@@ -718,11 +694,8 @@ export function UploadDialog({
           </Input.Wrapper>
           <Input.Wrapper label={t("examShare.upload.provenance")}>
             <SegmentedControl
-              value={draft.provenance}
               disabled={disabled}
-              onChange={(value) =>
-                update({ provenance: value as ExamProvenance })
-              }
+              {...form.getInputProps("draft.provenance")}
               data={choices.provenances.map((value) => ({
                 value,
                 label: t(`examShare.upload.${value}` as MessageKey),
@@ -732,11 +705,9 @@ export function UploadDialog({
           {answerSources.length > 0 && (
             <Input.Wrapper label={t("examShare.upload.answerSource")}>
               <SegmentedControl
-                value={draft.answerSource ?? ""}
                 disabled={disabled}
-                onChange={(value) =>
-                  update({ answerSource: value as ExamAnswerSource })
-                }
+                {...form.getInputProps("draft.answerSource")}
+                value={draft.answerSource ?? ""}
                 data={answerSources.map((value) => ({
                   value,
                   label: t(`examShare.upload.${value}` as MessageKey),
@@ -749,52 +720,30 @@ export function UploadDialog({
               label={t("examShare.upload.variant")}
               maxLength={hint(limits.metadataText)}
               disabled={disabled}
-              value={draft.variant}
-              onChange={(e) => update({ variant: e.currentTarget.value })}
+              {...form.getInputProps("draft.variant")}
             />
             <TextInput
               label={t("examShare.upload.note")}
               maxLength={hint(limits.note)}
               disabled={disabled}
-              value={draft.note}
-              onChange={(e) => update({ note: e.currentTarget.value })}
+              {...form.getInputProps("draft.note")}
             />
           </SimpleGrid>
           <Text size="sm" c="muted">
             {t("examShare.uploadPublic")}
           </Text>
-          {/* An empty selection is where the dialog starts, not a mistake;
-              the disabled send button says enough. */}
-          {readiness?.reasonKey &&
-            !(
-              files.length === 0 &&
-              readiness.reasonKey === "error.exam-share-upload-no-files"
-            ) &&
-            !pending &&
-            !running && (
-              <Text size="sm" c="danger" role="status">
-                {lookup(readiness.reasonKey)}
-              </Text>
-            )}
           {running && <UploadProgress status={status} cancel={cancel} />}
           {pending && !running && (
             <UploadRecovery
               recover={() => void submit({ kind: "recoverUpload" })}
             />
           )}
-          <Group justify="flex-end" gap="space4">
-            <Button
-              variant="subtle"
-              color="muted"
-              disabled={waiting}
-              onClick={close}
-            >
-              {t("common.cancel")}
-            </Button>
-            <Button type="submit" loading={running} disabled={!canSubmit}>
-              {t("examShare.upload.title")}
-            </Button>
-          </Group>
+          <FormActions
+            busy={waiting}
+            onCancel={close}
+            submit={t("examShare.upload.title")}
+            submitProps={{ loading: running, disabled: !canSubmit }}
+          />
         </Stack>
       </form>
     </Modal>

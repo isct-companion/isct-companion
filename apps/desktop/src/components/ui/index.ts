@@ -2,6 +2,7 @@
    only what it lacks: parts put together or behaviour added. */
 export * from "./blocked";
 export * from "./controls";
+export * from "./forms";
 export * from "./overlays";
 export * from "./Skeleton";
 export type { BadgeColor } from "./theme";

@@ -79,7 +79,7 @@ export function CloudBackups({
             <Button
               variant="light"
               disabled={busy || sync?.syncing}
-              onClick={() => void restore(version)}
+              onClick={() => restore(version)}
             >
               {t(
                 comparing === version.id

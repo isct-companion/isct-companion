@@ -2,11 +2,6 @@
   flex: 0 0 210px;
   border-right: 1px solid var(--line);
 }
-.settingsNav {
-  flex: 1;
-  min-height: 0;
-  padding: var(--space-4) var(--space-3);
-}
 /* The sections or the search results scroll; the search field stays. */
 .settingsNavList {
   min-height: 0;
@@ -81,12 +76,6 @@
     background: var(--surface-2);
   }
 }
-.calendarDate {
-  width: 112px;
-  color: var(--muted);
-  font-size: calc(var(--type-note-size) * var(--text));
-  font-variant-numeric: tabular-nums;
-}
 .diagnosticLogs {
   height: min(60vh, 620px);
   min-height: 280px;
@@ -127,17 +116,10 @@
       color-mix(in srgb, var(--line-strong) 60%, transparent);
   }
 }
-/* In a dark window the swatches show the dark sets, same rule as the
-   appearance itself (chosen dark, or system dark unless light is chosen). */
-:root[data-appearance="dark"] .themeSwatch {
+/* In a dark window the swatches show the dark sets. */
+:root[data-mantine-color-scheme="dark"] .themeSwatch {
   --swatch-bg: var(--swatch-bg-dark);
   --swatch-surface: var(--swatch-surface-dark);
-}
-@media (prefers-color-scheme: dark) {
-  :root:not([data-appearance="light"]) .themeSwatch {
-    --swatch-bg: var(--swatch-bg-dark);
-    --swatch-surface: var(--swatch-surface-dark);
-  }
 }
 .themeSwatch[aria-checked="true"] {
   box-shadow:

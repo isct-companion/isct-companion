@@ -316,7 +316,10 @@ function SettingsBody({
         <Stack
           component="nav"
           gap="space7"
-          className={styles.settingsNav}
+          flex={1}
+          mih={0}
+          px="space3"
+          py="space4"
           aria-label={t("settings.main.settingsSections")}
         >
           <SearchInput

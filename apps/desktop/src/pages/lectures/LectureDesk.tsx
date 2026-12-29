@@ -5,6 +5,7 @@ import { BookOpen, ListChecks } from "lucide-react";
 import { DueChip } from "../../features/assignments/DueChip";
 import {
   EmptyState,
+  Flex,
   SegmentedControl,
   Stack,
   Tooltip,
@@ -15,9 +16,10 @@ import styles from "./lectures.module.scss";
 import {
   ResizableWorkspace,
   WorkspaceSidebarToggle,
+  type WorkspaceSplitter,
 } from "../../components/ResizableWorkspace";
+import { ScrollColumn } from "../../components/ScrollColumn";
 import { KeptPage } from "../../components/KeptPage";
-import { usePanelRef } from "react-resizable-panels";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { TermId, Workspace } from "../../lib/model";
 import {
@@ -82,7 +84,7 @@ function LectureDeskBody({
   /** Changes when Today asks for the full assignment archive. */
   assignmentsRequest?: number;
 }) {
-  const sidebar = usePanelRef();
+  const splitter = useRef<WorkspaceSplitter>(null);
   const [collapsed, setCollapsed] = useState(false);
   const [floating, setFloating] = useState(false);
   const [listHovered, setListHovered] = useState(false);
@@ -207,7 +209,7 @@ function LectureDeskBody({
 
   const sidebarToggle = (
     <WorkspaceSidebarToggle
-      panel={sidebar}
+      splitter={splitter}
       collapsed={collapsed}
       controls="lecture-sidebar"
       onToggle={() => {
@@ -224,8 +226,12 @@ function LectureDeskBody({
   ) : undefined;
 
   return (
-    <div
+    <Flex
       className={styles.lectureDesk}
+      pos="relative"
+      w="100%"
+      h="100%"
+      mih={0}
       data-sidebar-collapsed={collapsed}
       data-sidebar-floating={collapsed && floating}
       onKeyDown={(event) => {
@@ -240,13 +246,14 @@ function LectureDeskBody({
         enabled
         firstSize={220}
         firstCollapsible
-        firstPanelRef={sidebar}
+        splitterRef={splitter}
         onFirstCollapse={setCollapsed}
         firstMin={210}
         firstMax="45%"
         secondMin="45%"
       >
-        <nav
+        <ScrollColumn
+          component="nav"
           id="lecture-sidebar"
           className={styles.lectureList}
           aria-label={t("common.lectures")}
@@ -258,47 +265,53 @@ function LectureDeskBody({
             if (!event.currentTarget.contains(event.relatedTarget))
               setListFocused(false);
           }}
+          head={
+            <>
+              {/* Folded, the content's title row carries these buttons. */}
+              {!collapsed && (
+                <TitleRow nav sidebar={sidebarToggle}>
+                  <h1>{t("common.lectures")}</h1>
+                </TitleRow>
+              )}
+              <Stack gap={0} px="space3">
+                <QuarterSelect
+                  value={allAssignments ? "all" : shownTerm}
+                  terms={terms}
+                  all={mode === "assignments"}
+                  onChange={(value) => {
+                    setQuery("");
+                    setAllQuarters(value === "all");
+                    if (value !== "all") setShownTerm(value as TermId);
+                  }}
+                />
+                <SegmentedControl
+                  data-lecture-mode
+                  fullWidth
+                  size="xs"
+                  my="space3"
+                  aria-label={t("lectures.show")}
+                  value={mode}
+                  onChange={(item) => {
+                    setMode(item as typeof mode);
+                    setQuery("");
+                  }}
+                  data={[
+                    { value: "lectures", label: t("common.lectures") },
+                    { value: "assignments", label: t("common.assignments") },
+                  ]}
+                />
+                <SearchInput
+                  mb="space4"
+                  aria-label={t("common.filter")}
+                  placeholder={t("lectures.filter")}
+                  value={query}
+                  onChange={setQuery}
+                />
+              </Stack>
+            </>
+          }
         >
-          {/* Folded, the content's title row carries these buttons. */}
-          {!collapsed && (
-            <TitleRow nav sidebar={sidebarToggle}>
-              <h1>{t("common.lectures")}</h1>
-            </TitleRow>
-          )}
-          <QuarterSelect
-            value={allAssignments ? "all" : shownTerm}
-            terms={terms}
-            all={mode === "assignments"}
-            onChange={(value) => {
-              setQuery("");
-              setAllQuarters(value === "all");
-              if (value !== "all") setShownTerm(value as TermId);
-            }}
-          />
-          <SegmentedControl
-            data-lecture-mode
-            fullWidth
-            size="xs"
-            my="space3"
-            aria-label={t("lectures.show")}
-            value={mode}
-            onChange={(item) => {
-              setMode(item as typeof mode);
-              setQuery("");
-            }}
-            data={[
-              { value: "lectures", label: t("common.lectures") },
-              { value: "assignments", label: t("common.assignments") },
-            ]}
-          />
-          <SearchInput
-            mb="space4"
-            aria-label={t("common.filter")}
-            placeholder={t("lectures.filter")}
-            value={query}
-            onChange={setQuery}
-          />
-          <Stack gap="space1" className={styles.lectureRows}>
+          <Stack gap="space1" px="space3" pb="space5">
             {mode === "assignments" && (
               <LectureAssignments
                 data={data}
@@ -368,8 +381,8 @@ function LectureDeskBody({
               />
             )}
           </Stack>
-        </nav>
-        <Stack gap={0} className={styles.lectureContent}>
+        </ScrollColumn>
+        <Stack variant="column" gap={0} className={styles.lectureContent}>
           {!entry && <TitleRow>{contentStart}</TitleRow>}
           {/* The list says when there is nothing to choose. */}
           {!entry && mode === "lectures" && shown.length > 0 && (
@@ -407,7 +420,7 @@ function LectureDeskBody({
           ))}
         </Stack>
       </ResizableWorkspace>
-    </div>
+    </Flex>
   );
 }
 

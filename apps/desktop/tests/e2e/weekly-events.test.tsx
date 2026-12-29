@@ -8,6 +8,7 @@ import {
   planningWeekFor,
   DEFAULT_TIMETABLE_AXIS,
   shellQueries,
+  typeInto,
   until,
   workspaceFixture,
   type FakeCore,
@@ -248,6 +249,16 @@ describe("The weekly event editor", () => {
     const { core } = app;
 
     await openEventEditor(app);
+    // What is missing shows in its field, which takes the focus.
+    const title = modal()!.querySelector<HTMLInputElement>("input[required]")!;
+    await typeInto(title, "");
+    await click(await enabledSave());
+    expect(title.getAttribute("aria-invalid")).toBe("true");
+    expect(modal()!.textContent).toContain("Give the event a title.");
+    expect(document.activeElement).toBe(title);
+    expect(core.commands("commit")).toHaveLength(0);
+
+    await typeInto(title, event.title);
     await click(await enabledSave());
     await until(() =>
       expect(

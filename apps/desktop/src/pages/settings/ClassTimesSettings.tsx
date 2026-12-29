@@ -1,12 +1,16 @@
-import { useState } from "react";
+import { isNotEmpty, useForm } from "@mantine/form";
 import { t } from "../../i18n";
 import { Button, Fieldset, Group, Stack, Text, TextInput } from "@mantine/core";
+import { FormActions } from "../../components/ui";
 import { SettingsHeader } from "./parts";
 import {
   DEFAULT_TEACHING_PERIODS,
   type TeachingPeriod,
 } from "../../generated/persistence";
-import { errorText } from "../../lib/error-text";
+import {
+  focusFirstError,
+  useFormGuard,
+} from "../../hooks/use-submission-guard";
 import type { AcademicProfile } from "../../lib/model";
 
 /** The first column, under its heading. */
@@ -27,37 +31,28 @@ export function ClassTimesSettings({
   back: () => void;
 }) {
   /** `times` is null for the official times; `shown` is the profile the edit
-   * started from. */
-  const [editing, setEditing] = useState<{
-    shown: AcademicProfile;
+   * started from, absent until something is edited. */
+  const form = useForm<{
+    shown?: AcademicProfile;
     times: TeachingPeriod[] | null;
-  }>();
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
-  const custom = editing ? editing.times : (profile.teachingPeriods ?? null);
+  }>({
+    initialValues: { shown: undefined, times: null },
+    // Why a save failed stays on screen while the times are corrected.
+    clearInputErrorOnChange: false,
+    validate: {
+      times: {
+        startTime: isNotEmpty(t("forms.required")),
+        endTime: isNotEmpty(t("forms.required")),
+      },
+    },
+  });
+  const run = useFormGuard(form);
+  const { submitting: saving } = form;
+  const { shown } = form.values;
+  const custom = shown ? form.values.times : (profile.teachingPeriods ?? null);
   const times = custom ?? DEFAULT_TEACHING_PERIODS;
   const edit = (next: TeachingPeriod[] | null) =>
-    setEditing({ shown: editing?.shown ?? profile, times: next });
-  const stop = () => {
-    setEditing(undefined);
-    setError("");
-  };
-  const commit = async () => {
-    if (!editing || saving) return;
-    setSaving(true);
-    try {
-      await save(editing.shown, {
-        ...editing.shown,
-        teachingPeriods: editing.times,
-      });
-      stop();
-      notify(t("settings.classTimes.saved"));
-    } catch (reason) {
-      setError(errorText(reason));
-    } finally {
-      setSaving(false);
-    }
-  };
+    form.setValues({ shown: shown ?? profile, times: next });
   return (
     <>
       <SettingsHeader
@@ -65,88 +60,92 @@ export function ClassTimesSettings({
         title="settings.classTimes.title"
         description="settings.classTimes.setsTheClockTimesFor"
       />
-      <Fieldset
-        variant="unstyled"
-        data-setting="teaching-periods"
-        disabled={saving}
+      <form
+        noValidate
+        onSubmit={form.onSubmit(
+          ({ shown, times }) =>
+            run(async () => {
+              if (!shown) return;
+              await save(shown, { ...shown, teachingPeriods: times });
+              form.reset();
+              notify(t("settings.classTimes.saved"));
+            }),
+          focusFirstError,
+        )}
       >
-        <Stack gap="space3">
-          <Group gap="space4" wrap="nowrap" aria-hidden>
-            <Text size="sm" c="muted" w={PERIODS_WIDTH}>
-              {t("settings.classTimes.periods")}
-            </Text>
-            <Text size="sm" c="muted" flex={1}>
-              {t("common.startTime")}
-            </Text>
-            <Text size="sm" c="muted" flex={1}>
-              {t("common.endTime")}
-            </Text>
-          </Group>
-          {times.map((slot, index) => {
-            const periods = slot.periods.join("–");
-            return (
-              <Group key={periods} gap="space4" wrap="nowrap">
-                <Text fw={500} w={PERIODS_WIDTH}>
-                  {periods}
-                </Text>
-                {(["startTime", "endTime"] as const).map((field) => (
-                  <TextInput
-                    key={field}
-                    flex={1}
-                    type="time"
-                    value={slot[field]}
-                    aria-label={t(
-                      field === "startTime"
-                        ? "settings.classTimes.periodsStartTime"
-                        : "settings.classTimes.periodsEndTime",
-                      { periods },
-                    )}
-                    onChange={(event) =>
-                      edit(
-                        times.map((row, at) =>
-                          at === index
-                            ? { ...row, [field]: event.target.value }
-                            : row,
-                        ),
-                      )
-                    }
-                  />
-                ))}
-              </Group>
-            );
-          })}
-        </Stack>
-      </Fieldset>
-      {error && (
-        <Text size="sm" c="danger" role="alert" mt="space4">
-          {error}
-        </Text>
-      )}
-      <Group justify="flex-end" gap="space4" mt="space6">
-        {custom && (
-          <Button
-            variant="subtle"
-            mr="auto"
-            disabled={saving}
-            onClick={() => edit(null)}
-          >
-            {t("settings.classTimes.useOfficialTimes")}
-          </Button>
-        )}
-        {editing && (
-          <Button
-            variant="subtle"
-            color="muted"
-            disabled={saving}
-            onClick={stop}
-          >
-            {t("common.cancel")}
-          </Button>
-        )}
-        <Button disabled={saving || !editing} onClick={() => void commit()}>
-          {t("common.save")}
-        </Button>
-      </Group>
+        <Fieldset data-setting="teaching-periods" disabled={saving}>
+          <Stack gap="space3">
+            <Group gap="space4" wrap="nowrap" aria-hidden>
+              <Text size="sm" c="muted" w={PERIODS_WIDTH}>
+                {t("settings.classTimes.periods")}
+              </Text>
+              <Text size="sm" c="muted" flex={1}>
+                {t("common.startTime")}
+              </Text>
+              <Text size="sm" c="muted" flex={1}>
+                {t("common.endTime")}
+              </Text>
+            </Group>
+            {times.map((slot, index) => {
+              const periods = slot.periods.join("–");
+              return (
+                <Group key={periods} gap="space4" wrap="nowrap">
+                  <Text fw={500} w={PERIODS_WIDTH}>
+                    {periods}
+                  </Text>
+                  {(["startTime", "endTime"] as const).map((field) => (
+                    <TextInput
+                      key={field}
+                      flex={1}
+                      type="time"
+                      required
+                      {...form.getInputProps(`times.${index}.${field}`)}
+                      value={slot[field]}
+                      aria-label={t(
+                        field === "startTime"
+                          ? "settings.classTimes.periodsStartTime"
+                          : "settings.classTimes.periodsEndTime",
+                        { periods },
+                      )}
+                      onChange={(event) => {
+                        form.clearFieldError(`times.${index}.${field}`);
+                        edit(
+                          times.map((row, at) =>
+                            at === index
+                              ? { ...row, [field]: event.target.value }
+                              : row,
+                          ),
+                        );
+                      }}
+                    />
+                  ))}
+                </Group>
+              );
+            })}
+          </Stack>
+        </Fieldset>
+        <FormActions
+          error={form.errors.root}
+          mt="space6"
+          busy={saving}
+          start={
+            custom && (
+              <Button
+                variant="subtle"
+                disabled={saving}
+                onClick={() => {
+                  form.clearErrors();
+                  edit(null);
+                }}
+              >
+                {t("settings.classTimes.useOfficialTimes")}
+              </Button>
+            )
+          }
+          onCancel={shown && form.reset}
+          submitProps={{ disabled: !shown }}
+        />
+      </form>
     </>
   );
 }

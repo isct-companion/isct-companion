@@ -1,6 +1,7 @@
 import { errorText } from "../../lib/error-text";
 import { ReaderMessage, ReaderTools } from "../reader/ReaderPane";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { useDebouncedCallback, useWindowEvent } from "@mantine/hooks";
 import { t } from "../../i18n";
 import { readNote, saveNote, moveNote, type CourseFolder } from "./files";
 import styles from "./lms.module.scss";
@@ -99,13 +100,13 @@ export function NoteEditor({
     text: "",
     dirty: false,
   });
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const mounted = useRef(true);
   const loadedNote = useRef<string | undefined>(undefined);
   const savedCallback = useRef(onSaved);
   savedCallback.current = onSaved;
+  const autosave = useDebouncedCallback(() => flush(), 800);
   const flush = () => {
-    clearTimeout(timer.current);
+    autosave.cancel();
     if (removed.current || !draft.current.dirty) return;
     const value = draft.current.text;
     draft.current.dirty = false;
@@ -175,19 +176,17 @@ export function NoteEditor({
           }
         });
     }
-    const leave = () => flush();
-    window.addEventListener("pagehide", leave);
     return () => {
       cancelled = true;
       mounted.current = false;
-      window.removeEventListener("pagehide", leave);
       flush();
     };
     // A tab is keyed by note ID; context is fixed for its lifetime.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, context.courseId, context.section, reload]);
+  useWindowEvent("pagehide", flush);
   const remove = async () => {
-    clearTimeout(timer.current);
+    autosave.cancel();
     removed.current = true;
     setDeleting(true);
     try {
@@ -256,8 +255,7 @@ export function NoteEditor({
               writeRecovery(id, value);
               setText(value);
               setStatus(t("lms.unsavedChanges"));
-              clearTimeout(timer.current);
-              timer.current = setTimeout(flush, 800);
+              autosave();
             }}
           />
         </Suspense>

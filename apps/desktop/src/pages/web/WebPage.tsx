@@ -22,10 +22,12 @@ import {
   Button,
   EmptyState,
   Group,
+  Stack,
   Text,
   TextInput,
   Tooltip,
 } from "@mantine/core";
+import { useLocalStorage } from "@mantine/hooks";
 import { ErrorBanner, IconButton } from "../../components/ui";
 import { ExternalCue } from "../../components/ExternalLink";
 import { t } from "../../i18n";
@@ -51,8 +53,6 @@ import { errorText } from "../../lib/error-text";
 import { useAppModalOpen } from "../../components/ui/modal-state";
 import { TitleRow } from "../../components/TitleRow";
 import styles from "./web.module.scss";
-import clsx from "clsx";
-import frame from "../../components/page.module.scss";
 
 const clamp = (value: number, minimum: number, maximum: number) =>
   Math.min(maximum, Math.max(minimum, value));
@@ -113,14 +113,11 @@ export function Web({
   /** The address outside the embedded view (preview, separate window). */
   const [currentUrl, setCurrentUrl] = useState(initialUrl);
   const [address, setAddress] = useState(initialUrl);
-  const [zoom, setStoredZoom] = useState(
-    () => Number(localStorage.getItem(ZOOM)) || 1,
-  );
-  const setZoom = (value: number) => {
-    localStorage.setItem(ZOOM, String(value));
-    setStoredZoom(value);
-  };
-  const resolvedZoom = clamp(zoom, 0.5, 2);
+  const [zoom, setZoom] = useLocalStorage<number>({
+    key: ZOOM,
+    getInitialValueInEffect: false,
+  });
+  const resolvedZoom = clamp(Number(zoom) || 1, 0.5, 2);
   const host = useRef<HTMLDivElement>(null);
   const addressInput = useRef<HTMLInputElement>(null);
   const editingAddress = useRef(false);
@@ -339,8 +336,11 @@ export function Web({
 
   const frameable = site !== "science-lms";
   return (
-    <section
-      className={clsx(frame.page, styles.webPage)}
+    <Stack
+      component="section"
+      variant="column"
+      gap={0}
+      className={styles.webPage}
       aria-label={t(siteName[site])}
     >
       {/* The school sites are tabs in the window's top row, as a browser's
@@ -510,6 +510,6 @@ export function Web({
           </EmptyState>
         )}
       </div>
-    </section>
+    </Stack>
   );
 }

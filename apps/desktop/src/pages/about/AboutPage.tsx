@@ -9,7 +9,7 @@ import {
 } from "lucide-react";
 import { useState, type ComponentProps } from "react";
 import { TitleRow } from "../../components/TitleRow";
-import { Button, Group, Switch, Text } from "@mantine/core";
+import { Button, Group, Stack, Switch, Text, Title } from "@mantine/core";
 import { ErrorBanner, InfoTip } from "../../components/ui";
 import { ExternalCue } from "../../components/ExternalLink";
 import { openExternalUrl } from "../../platform/external-url";
@@ -28,7 +28,6 @@ import {
   type AboutSheet,
 } from "./AboutSheets";
 import styles from "./about.module.scss";
-import frame from "../../components/page.module.scss";
 
 /** Opens one of the project's pages (Core keeps the addresses) in the
  * system browser. */
@@ -68,6 +67,12 @@ function LinkChip({
  * (`-dev.<time>+<commit>`) is left to the technical details. */
 const releaseVersion = (version: string) => version.split(/[-+]/)[0];
 
+const PHASE_COLOR: Record<string, "accent" | "danger" | undefined> = {
+  available: "accent",
+  ready: "accent",
+  error: "danger",
+};
+
 /** The app itself: its name and version, what it is and that it is
  * unofficial, updates, where it lives and how to support it; where its data
  * comes from, privacy, licenses and the technical details open over it. A
@@ -103,7 +108,7 @@ export function About({
         } MB`
       : "";
   return (
-    <div className={frame.page}>
+    <Stack variant="column" gap={0}>
       <TitleRow nav />
       <div className={styles.aboutCanvas}>
         <div className={styles.aboutLayout}>
@@ -111,9 +116,9 @@ export function About({
             <Text fw={600} c="muted">
               {t("settings.main.about")}
             </Text>
-            <h1 className={styles.aboutName}>
+            <Title order={1} className={styles.aboutName}>
               Isct<span className={styles.aboutMark}>Companion</span>
-            </h1>
+            </Title>
             <Text size="lg" c="muted" className={styles.aboutTagline}>
               {t("about.tagline")}
             </Text>
@@ -165,7 +170,12 @@ export function About({
                     {t("settings.about.checkForUpdates")}
                   </Button>
                 )}
-                <span
+                <Text
+                  size="sm"
+                  lh={1.4}
+                  c={PHASE_COLOR[phase] ?? "muted"}
+                  flex={1}
+                  miw={0}
                   className={styles.aboutStatus}
                   role="status"
                   data-phase={phase}
@@ -176,7 +186,7 @@ export function About({
                   {status?.phase === "error" && status.failure
                     ? ` · ${failureText(status.failure)}`
                     : ""}
-                </span>
+                </Text>
               </Group>
             )}
             {status?.lastInstall &&
@@ -258,7 +268,13 @@ export function About({
               <span>{t("about.meta")}</span>
             </Group>
 
-            <Group component="nav" gap="space3" className={styles.aboutLinks}>
+            <Group
+              component="nav"
+              gap="space3"
+              mt="space7"
+              pt="space7"
+              className={styles.aboutLinks}
+            >
               <LinkChip
                 id="website"
                 label={t("about.website")}
@@ -310,6 +326,6 @@ export function About({
         </div>
       </div>
       <AboutSheetDialog sheet={sheet} onClose={() => setSheet(null)} />
-    </div>
+    </Stack>
   );
 }

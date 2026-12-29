@@ -11,8 +11,11 @@ import {
 } from "@mantine/core";
 import { type ContextMenu, Modal, useForwarded } from "../../components/ui";
 import { useAppModalOpen } from "../../components/ui/modal-state";
-import { useHotkeys } from "@mantine/hooks";
-import { useLocalStorage } from "usehooks-ts";
+import {
+  readLocalStorageValue,
+  useHotkeys,
+  useLocalStorage,
+} from "@mantine/hooks";
 import { useLayoutEffect, useState } from "react";
 import { ExternalCue } from "../../components/ExternalLink";
 import i18n, { t, type MessageKey } from "../../i18n";
@@ -44,14 +47,21 @@ type GuideState = {
 /** This device's calendar day; the guide is per device, not per campus. */
 const localDay = () => new Date().toLocaleDateString("sv");
 
+const stored = { key: GUIDE_KEY, getInitialValueInEffect: false };
+
 function useGuide() {
-  return useLocalStorage<GuideState>(GUIDE_KEY, {});
+  const [guide = {}, setGuide] = useLocalStorage<GuideState>(stored);
+  // A change starts from what is stored, not from this component's copy: that
+  // is behind while its page is hidden, or when another tip just mounted.
+  const update = (change: (now: GuideState) => GuideState) =>
+    setGuide(change(readLocalStorageValue<GuideState>(stored) ?? {}));
+  return [guide, update] as const;
 }
 
 /** Clears what this device has seen; the welcome sheet and tips come back. */
 export function useResetGuide() {
   const [, setGuide] = useGuide();
-  return () => setGuide({});
+  return () => setGuide(() => ({}));
 }
 
 /**

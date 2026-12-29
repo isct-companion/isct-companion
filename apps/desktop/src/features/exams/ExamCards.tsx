@@ -6,7 +6,6 @@ import { ExamEditor } from "./ExamEditor";
 import { t } from "../../i18n";
 import { shownDate } from "../../lib/civil-date";
 import { CourseMark } from "../courses/CourseRow";
-import styles from "./exams.module.scss";
 
 /** A class the exam timetable lists in the exam period is not an exam. */
 export const examKindLabel = (exam: Pick<ExamView, "kind">) =>
@@ -48,47 +47,54 @@ export function ExamCards({ exams }: { exams: ExamView[] }) {
           component="article"
           key={exam.key}
           padding="space6"
-          className={styles.examCard}
-          data-kind={exam.kind}
-          style={{ "--course": exam.color } as React.CSSProperties}
+          style={
+            {
+              "--course": exam.color,
+              overflowWrap: "anywhere",
+              // A class session from the exam timetable, not an exam.
+              borderStyle: exam.kind === "class" ? "dashed" : undefined,
+            } as React.CSSProperties
+          }
         >
-          <Group gap="space4" wrap="nowrap">
-            <CourseMark />
-            <Text size="xs" c="muted" flex={1}>
-              {examKindLabel(exam)}
-              {exam.status === "cancelled"
-                ? ` · ${t("exam.status.cancelled")}`
-                : ""}
-              {exam.conflict && (
-                <Text component="span" inherit c="warn" fw={700}>
-                  {" · "}
-                  {examConflictLabel(exam)}
-                </Text>
-              )}
-            </Text>
-            <Button variant="subtle" onClick={() => setEditingKey(exam.key)}>
-              {t("common.edit")}
-            </Button>
-          </Group>
-          <Text fw={600}>{exam.title || exam.code}</Text>
-          <Text size="xs" c="muted">
-            {exam.code}
-            {!exam.courseId ? ` · ${t("common.notLinked")}` : ""}
-            {exam.edited ? ` · ${t("exam.edited")}` : ""}
-          </Text>
-          <Text component="time" size="sm" dateTime={exam.date}>
-            {examWhen(exam)}
-          </Text>
-          {exam.roomLabel && (
+          <Stack gap="space2">
+            <Group gap="space4" wrap="nowrap">
+              <CourseMark />
+              <Text size="xs" c="muted" flex={1}>
+                {examKindLabel(exam)}
+                {exam.status === "cancelled"
+                  ? ` · ${t("exam.status.cancelled")}`
+                  : ""}
+                {exam.conflict && (
+                  <Text component="span" inherit c="warn" fw={700}>
+                    {" · "}
+                    {examConflictLabel(exam)}
+                  </Text>
+                )}
+              </Text>
+              <Button variant="subtle" onClick={() => setEditingKey(exam.key)}>
+                {t("common.edit")}
+              </Button>
+            </Group>
+            <Text fw={600}>{exam.title || exam.code}</Text>
             <Text size="xs" c="muted">
-              {exam.roomLabel}
+              {exam.code}
+              {!exam.courseId ? ` · ${t("common.notLinked")}` : ""}
+              {exam.edited ? ` · ${t("exam.edited")}` : ""}
             </Text>
-          )}
-          {exam.notes && (
-            <Text size="xs" c="muted">
-              {exam.notes}
+            <Text component="time" size="sm" dateTime={exam.date}>
+              {examWhen(exam)}
             </Text>
-          )}
+            {exam.roomLabel && (
+              <Text size="xs" c="muted">
+                {exam.roomLabel}
+              </Text>
+            )}
+            {exam.notes && (
+              <Text size="xs" c="muted">
+                {exam.notes}
+              </Text>
+            )}
+          </Stack>
         </Card>
       ))}
       <Modal

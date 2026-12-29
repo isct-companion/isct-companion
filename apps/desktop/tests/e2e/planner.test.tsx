@@ -34,6 +34,7 @@ import {
 import { paths } from "@app/app/routes";
 import type {
   Condition,
+  CourseCheck,
   Factor,
   FinderAction,
   FinderCourse,
@@ -220,7 +221,7 @@ async function clickSlot(app: MountedApp, column: number, append: boolean) {
 }
 
 function pills(host: HTMLElement): string[] {
-  return textOf(host, ".finderPill").map((text) => text.replace(/×$/, ""));
+  return textOf(host, "[data-condition]").map((text) => text.replace(/×$/, ""));
 }
 
 /* ------------------------------------------------------------------ *
@@ -426,7 +427,7 @@ describe("the course planner", () => {
     // condition waits as a pill.
     expect(input.value).toBe("");
     expect(host.querySelectorAll('[role="option"]')).toHaveLength(0);
-    expect(host.querySelector(".finderPill.pending")?.textContent).toBe(
+    expect(host.querySelector("[data-condition][aria-busy]")?.textContent).toBe(
       "graph",
     );
     await act(async () => {
@@ -434,7 +435,7 @@ describe("the course planner", () => {
       await gate;
     });
     await settled(() => expect(pills(host)).toEqual(["Time graph"]));
-    expect(host.querySelector(".finderPill.pending")).toBeNull();
+    expect(host.querySelector("[data-condition][aria-busy]")).toBeNull();
 
     // An IME composition is shown but not searched until it ends; the input
     // event a webview sends after the end does not search it again.
@@ -751,8 +752,9 @@ describe("the course planner", () => {
       segmentByText(host.querySelector(".coursePanel")!, "School page"),
     );
     expect(
-      host.querySelector<HTMLAnchorElement>(".coursePanel .syllabusOutside")
-        ?.href,
+      host.querySelector<HTMLAnchorElement>(
+        ".coursePanel [data-syllabus-frame] a",
+      )?.href,
     ).toBe(clashing.syllabusUrl);
     // It covers the timetable rather than replacing it.
     expect(host.querySelector(".coursesLeft .ttCard")).not.toBeNull();
@@ -859,7 +861,7 @@ describe("the course planner", () => {
       side.querySelector(':scope > header button[aria-label="Close"]'),
     );
     expect(row()).not.toBeNull();
-    expect(host.querySelector(".finderRow, .finderPill")).toBeNull();
+    expect(host.querySelector(".finderRow, [data-condition]")).toBeNull();
     await enablePlanning(app);
 
     const block = await find<HTMLButtonElement>(host, ".ttBlock.course");
@@ -1035,7 +1037,7 @@ describe("a clashing course", () => {
     // The header count is a way in, not just a number.
     await click(await find<HTMLButtonElement>(host, "[data-conflicts]"));
     await settled(() =>
-      expect(panel()?.querySelector("header b")?.textContent).toBe(
+      expect(panel()?.querySelector("header h2")?.textContent).toBe(
         "Graph Algorithms",
       ),
     );
@@ -1046,13 +1048,13 @@ describe("a clashing course", () => {
     expect(core.intentsOf("removeCatalogPlans")[0]).toMatchObject({
       courseIds: [sectioned.id],
     });
-    expect(panel()?.querySelector("header b")?.textContent).toBe(
+    expect(panel()?.querySelector("header h2")?.textContent).toBe(
       "Graph Algorithms",
     );
 
     await click(button("Open")!);
     await settled(() =>
-      expect(panel()?.querySelector("header b")?.textContent).toBe(
+      expect(panel()?.querySelector("header h2")?.textContent).toBe(
         "Clashing Lecture",
       ),
     );
@@ -1109,20 +1111,26 @@ function meetingCourse(
   } as Course;
 }
 
-async function openEditorFor(course: Course): Promise<MountedApp> {
+async function openEditorFor(
+  course: Course,
+  courseCheck?: CourseCheck,
+): Promise<MountedApp> {
   const mounted = await mountPlanner({
     workspace: workspaceFixture({
       courses: [course],
       planItems: [planItemFor(course)],
     }),
     // Core's placement actions for a course the person made.
-    queries: plannerQueries([FALLBACK], {
-      [course.id]: {
-        canRemovePlan: true,
-        owned: true,
-        timetable: { kind: "manual", visible: true },
-      },
-    }),
+    queries: {
+      ...plannerQueries([FALLBACK], {
+        [course.id]: {
+          canRemovePlan: true,
+          owned: true,
+          timetable: { kind: "manual", visible: true },
+        },
+      }),
+      ...(courseCheck && { courseCheck }),
+    },
   });
   await click(await find<HTMLButtonElement>(mounted.host, ".ttBlock.course"));
   const panelEdit = await findButton(
@@ -1183,6 +1191,39 @@ describe("the course editor", () => {
       });
     },
   );
+
+  it("shows what Core finds wrong with a meeting in that meeting's row", async () => {
+    // Core counts the meetings it was sent; the row without weekdays was not.
+    const course = meetingCourse({
+      periods: [],
+      startTime: "10:20",
+      endTime: "09:10",
+    });
+    const [meeting] = course.meetings;
+    app = await openEditorFor(
+      { ...course, meetings: [{ ...meeting, days: [] }, meeting] },
+      { problem: "times", meeting: 0 },
+    );
+    const drawer = await find<HTMLElement>(document, '[role="dialog"]');
+    await click(await findButton(drawer, "Save"));
+    const alert = await until(() => {
+      const node = drawer.querySelector<HTMLElement>('[role="alert"]');
+      if (!node) throw new Error("the problem is not shown");
+      return node;
+    });
+    expect(alert.textContent).toBe("A meeting must end after it starts.");
+    const ends = [
+      ...drawer.querySelectorAll<HTMLInputElement>('[aria-label="Ends"]'),
+    ];
+    expect(ends).toHaveLength(2);
+    expect(ends[1].closest("fieldset > div > div")?.contains(alert)).toBe(true);
+    expect(document.activeElement).toBe(ends[1]);
+    expect(app.core.intentsOf("saveCourse")).toHaveLength(0);
+    await press(drawer, "Escape");
+    await until(() =>
+      expect(document.querySelector('[role="dialog"]')).toBeNull(),
+    );
+  });
 
   it("returns focus to Edit when the editor is dismissed", async () => {
     // The Title field may take focus as the drawer commits, before Mantine
@@ -1261,34 +1302,25 @@ describe("the year and quarter picker", () => {
     });
     const { host, core } = app;
 
-    const expanded = await find(
-      host,
-      ".yearQuarterGroup.expanded .yearQuarterYear",
-    );
+    const openYear = '[data-year] > [aria-expanded="true"]';
+    const expanded = await find(host, openYear);
     expect(expanded.textContent).toBe("2026");
 
     // Hovering a year leaves the toolbar as it is; clicking opens the year
     // but must not select a quarter.
-    const past = host.querySelectorAll<HTMLElement>(".yearQuarterGroup")[0];
+    const past = host.querySelector<HTMLElement>('[data-year="2025"]')!;
     const hover = new Event("pointerover", { bubbles: true });
     Object.defineProperty(hover, "pointerType", { value: "mouse" });
     await act(async () => past.dispatchEvent(hover));
-    expect(
-      host.querySelector(".yearQuarterGroup.expanded .yearQuarterYear")
-        ?.textContent,
-    ).toBe("2026");
-    await click(past.querySelector<HTMLButtonElement>(".yearQuarterYear")!);
+    expect(host.querySelector(openYear)?.textContent).toBe("2026");
+    await click(past.querySelector<HTMLButtonElement>("[aria-expanded]")!);
 
-    expect(host.querySelectorAll(".yearQuarterGroup.expanded")).toHaveLength(1);
+    expect(host.querySelectorAll(openYear)).toHaveLength(1);
+    expect(host.querySelector(openYear)?.textContent).toBe("2025");
+    // The folded year still names the quarter shown.
     expect(
-      host.querySelector(".yearQuarterGroup.expanded .yearQuarterYear")
-        ?.textContent,
-    ).toBe("2025");
-    expect(
-      host
-        .querySelector('[aria-label="2026 3Q"]')
-        ?.getAttribute("aria-selected"),
-    ).toBe("true");
+      host.querySelector('[data-year="2026"] > [aria-expanded]')?.textContent,
+    ).toBe("20263Q");
     expect(
       core.intents.filter((candidate) => candidate.kind === "selectTerm"),
     ).toHaveLength(0);
@@ -1320,7 +1352,7 @@ describe("the year and quarter picker", () => {
       expect(
         host
           .querySelector('[aria-label="2025 2Q"]')
-          ?.getAttribute("aria-selected"),
+          ?.getAttribute("aria-pressed"),
       ).toBe("true");
       await act(async () => vi.advanceTimersByTimeAsync(100));
     } finally {
@@ -1331,7 +1363,7 @@ describe("the year and quarter picker", () => {
       expect(
         host
           .querySelector('[aria-label="2025 2Q"]')
-          ?.getAttribute("aria-selected"),
+          ?.getAttribute("aria-pressed"),
       ).toBe("true"),
     );
     expect(
@@ -1339,10 +1371,7 @@ describe("the year and quarter picker", () => {
         .filter((candidate) => candidate.kind === "selectTerm")
         .map((intent) => intent.termId),
     ).toEqual(["2025-1Q", "2025-2Q"]);
-    expect(
-      host.querySelector(".yearQuarterGroup.expanded .yearQuarterYear")
-        ?.textContent,
-    ).toBe("2025");
+    expect(host.querySelector(openYear)?.textContent).toBe("2025");
     failNextSelection = true;
     await click(
       host.querySelector<HTMLButtonElement>('[aria-label="2025 4Q"]')!,
@@ -1352,7 +1381,7 @@ describe("the year and quarter picker", () => {
     expect(
       host
         .querySelector('[aria-label="2025 4Q"]')
-        ?.getAttribute("aria-selected"),
+        ?.getAttribute("aria-pressed"),
     ).toBe("true");
     expect(timetableTitles(host)).toContain("Cached 2025-4Q");
     await act(async () => rejectSelection!(new Error("Selection save failed")));
@@ -1360,7 +1389,7 @@ describe("the year and quarter picker", () => {
       expect(
         host
           .querySelector('[aria-label="2025 2Q"]')
-          ?.getAttribute("aria-selected"),
+          ?.getAttribute("aria-pressed"),
       ).toBe("true"),
     );
     expect(timetableTitles(host)).toContain("Cached 2025-2Q");

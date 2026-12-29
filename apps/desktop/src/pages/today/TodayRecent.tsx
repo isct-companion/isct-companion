@@ -1,6 +1,14 @@
 import type { CSSProperties } from "react";
 import { t } from "../../i18n";
-import { Button, Group, NavLink, Stack, Text, Title } from "@mantine/core";
+import {
+  Button,
+  Group,
+  NavLink,
+  ScrollArea,
+  Stack,
+  Text,
+  Title,
+} from "@mantine/core";
 import { CourseMark } from "../../features/courses/CourseRow";
 import type { RecentItem, RecentKind } from "../../generated/persistence";
 import styles from "./today.module.scss";
@@ -61,7 +69,9 @@ export function TodayRecent({
     );
   };
   return (
-    <section
+    <Stack
+      component="section"
+      gap={0}
       className={styles.weekFeed}
       aria-label={t("today.new")}
       style={{ "--items": items.length } as CSSProperties}
@@ -83,9 +93,11 @@ export function TodayRecent({
           </Button>
         )}
       </Group>
-      <Stack component="ul" gap={0} className={styles.recentList}>
-        {items.map(row)}
-      </Stack>
-    </section>
+      <ScrollArea scrollbars="y">
+        <Stack component="ul" gap={0} px="space3" pb="space3">
+          {items.map(row)}
+        </Stack>
+      </ScrollArea>
+    </Stack>
   );
 }

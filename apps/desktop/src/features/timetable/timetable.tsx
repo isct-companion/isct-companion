@@ -7,7 +7,7 @@ import { t, type MessageKey } from "../../i18n";
 import { alternationLabel } from "../../lib/alternation";
 import { periodsLabel } from "../../lib/periods";
 import type { Alternation } from "../../lib/model";
-import { Badge, UnstyledButton } from "@mantine/core";
+import { Badge, Box, Group, Stack, Text, UnstyledButton } from "@mantine/core";
 import { ContextMenu, type MenuAction } from "../../components/ui";
 import { GuideTip } from "../guide/guide";
 import { zoomFrom } from "./course-zoom";
@@ -163,6 +163,7 @@ export function WeekTimetable({
   const rows = axis ? axisRows(axis) : [];
   const nowOffset =
     now && axis ? nowPercent(axis, jstMinutes(new Date(now))) : undefined;
+  const noticed = days.some((column) => column.calendarNotice);
   // The right-click marks are invisible until someone is told: the tip
   // points at the first class drawn that has them.
   const tipBlock = actionsFor
@@ -176,12 +177,10 @@ export function WeekTimetable({
         )?.block.key
     : undefined;
   return (
-    <div
-      className={clsx(
-        styles.tt,
-        days.some((column) => column.calendarNotice) &&
-          styles.hasCalendarNotice,
-      )}
+    <Stack
+      variant="column"
+      gap={0}
+      className={clsx(styles.tt, noticed && styles.hasCalendarNotice)}
       data-compact={compact || undefined}
       style={{ "--days": days.length } as React.CSSProperties}
     >
@@ -192,27 +191,56 @@ export function WeekTimetable({
       >
         <div className={styles.ttCorner} />
         {days.map((column) => (
-          <div
+          <Group
+            justify="center"
+            gap="space3"
+            wrap={noticed ? "wrap" : "nowrap"}
+            p={noticed ? "space2" : undefined}
+            c="muted"
             className={clsx(
               styles.ttHead,
-              column.isToday && styles.today,
               column.noClasses && styles.noClasses,
             )}
             key={column.label}
           >
-            <b>{t(dayShort[dayNames.indexOf(column.label)])}</b>
+            {/* Today is the filled date and the now line; the column itself
+                stays plain. A planning week has no dates: its weekday name
+                carries today. */}
+            <Text
+              component="b"
+              size="sm"
+              fw={600}
+              c={column.isToday && !column.date ? "accent" : "ink"}
+            >
+              {t(dayShort[dayNames.indexOf(column.label)])}
+            </Text>
             {column.date && (
-              <small title={column.date}>{Number(column.date.slice(-2))}</small>
+              <Text
+                component="small"
+                size="xs"
+                px={column.isToday ? "space3" : undefined}
+                bdrs="xl"
+                className={clsx(column.isToday && styles.today)}
+                title={column.date}
+              >
+                {Number(column.date.slice(-2))}
+              </Text>
             )}
             {column.calendarNotice && (
-              <span
-                className={styles.ttCalendarNotice}
+              <Text
+                component="span"
+                fz="calc(var(--type-tick-size) * var(--text))"
+                lh={1.4}
+                ta="center"
+                truncate
+                flex="0 0 100%"
+                miw={0}
                 title={column.calendarNotice}
               >
                 {column.calendarNotice}
-              </span>
+              </Text>
             )}
-          </div>
+          </Group>
         ))}
         <div className={styles.ttAxis}>
           {rows.map((period) => (
@@ -465,9 +493,20 @@ export function WeekTimetable({
         ))}
         {foot && (
           <>
-            <div className={styles.ttFootLabel}>{foot.label}</div>
+            <Text
+              fz="calc(var(--type-tick-size) * var(--text))"
+              c="muted"
+              ta="center"
+              p="space2"
+              miw={0}
+              className={styles.ttFootLabel}
+            >
+              {foot.label}
+            </Text>
             {days.map((column) => (
-              <div
+              <Box
+                p="space2"
+                miw={0}
                 className={clsx(
                   styles.ttFoot,
                   column.noClasses && styles.noClasses,
@@ -475,11 +514,11 @@ export function WeekTimetable({
                 key={column.label}
               >
                 {foot.cell(column)}
-              </div>
+              </Box>
             ))}
           </>
         )}
       </div>
-    </div>
+    </Stack>
   );
 }

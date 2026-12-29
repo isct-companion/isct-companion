@@ -1,8 +1,0 @@
-.examCard {
-  gap: var(--space-2);
-  overflow-wrap: anywhere;
-  /* A class session from the exam timetable, not an exam. */
-  &[data-kind="class"] {
-    border-style: dashed;
-  }
-}

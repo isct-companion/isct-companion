@@ -5,9 +5,10 @@ import { clearZoom } from "../features/timetable/course-zoom";
 
 /**
  * Page changes switch at once and the new page enters by CSS
- * (`data-page-enters`, shell.module.scss): a View Transition takes the clicks while
- * it starts, so only a course zoom asks for one. Any other navigation ends
- * the zoom that is still paired.
+ * (`data-page-enters`, shell.module.scss). React's <ViewTransition> would hold
+ * the next page change until the running one ends and cancel a course zoom,
+ * so only that zoom asks for a View Transition. Any other navigation ends the
+ * zoom that is still paired.
  */
 export function usePageNavigate() {
   const navigate = useNavigate();

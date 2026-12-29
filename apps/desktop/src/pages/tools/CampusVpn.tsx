@@ -1,7 +1,9 @@
 import { Clock, Route, ShieldCheck } from "lucide-react";
+import { useMutation } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { t, type MessageKey } from "../../i18n";
 import { desktopBridge } from "../../api/native";
+import { queryClient } from "../../api/query-client";
 import { wallNow } from "../../lib/clock";
 import { useClock } from "../../hooks/use-clock";
 import type { VpnStatus } from "../../api/desktop-bridge";
@@ -73,7 +75,14 @@ const vpnState = (vpn: VpnStatus | undefined, busy: boolean): VpnState =>
  */
 export function CampusVpn({ notify }: { notify: (message: string) => void }) {
   const [vpn, setVpn] = useState<VpnStatus>();
-  const [vpnBusy, setVpnBusy] = useState(false);
+  // One action at a time; a failed one shows as a toast.
+  const { mutate: act, isPending: vpnBusy } = useMutation(
+    {
+      mutationFn: (action: () => Promise<void>) => action(),
+      onError: (error) => notify(errorText(error)),
+    },
+    queryClient,
+  );
   const vpnConnected = vpn?.state === "connected";
   useClock(vpnConnected && Boolean(vpn?.expiresAt));
 
@@ -132,76 +141,48 @@ export function CampusVpn({ notify }: { notify: (message: string) => void }) {
   // campus VPN with the saved Tokyo Tech account and connects.
   const connectVpn = async () => {
     if (!desktopBridge?.vpnConnect) return;
-    setVpnBusy(true);
-    try {
-      const next = await readyHelper();
-      if (!next) return;
-      setVpn(next);
-      // Any error here is the last attempt's, which the helper keeps reporting
-      // until the next start. `vpn_connect` itself stops on a helper it cannot
-      // use, before it spends a login.
-      if (next.state === "connected") return;
-      // On campus the school's network reaches campus hosts already; a
-      // tunnel would only take one of its few VPN ports.
-      if (
-        next.onCampus &&
-        !(await confirmAction(
-          t("tools.campusWifi.vpnOnCampusBody"),
-          t("tools.campusWifi.vpnConnectAnyway"),
-          { title: t("tools.campusWifi.vpnOnCampusTitle"), danger: false },
-        ))
-      )
-        return;
-      setVpn({ state: "connecting" });
-      const outcome = await desktopBridge.vpnConnect();
-      setVpn(outcome);
-      if (outcome.error) notify(vpnErrorText(outcome));
-    } catch (error) {
-      notify(errorText(error));
-    } finally {
-      setVpnBusy(false);
-    }
+    const next = await readyHelper();
+    if (!next) return;
+    setVpn(next);
+    // Any error here is the last attempt's, which the helper keeps reporting
+    // until the next start. `vpn_connect` itself stops on a helper it cannot
+    // use, before it spends a login.
+    if (next.state === "connected") return;
+    // On campus the school's network reaches campus hosts already; a
+    // tunnel would only take one of its few VPN ports.
+    if (
+      next.onCampus &&
+      !(await confirmAction(
+        t("tools.campusWifi.vpnOnCampusBody"),
+        t("tools.campusWifi.vpnConnectAnyway"),
+        { title: t("tools.campusWifi.vpnOnCampusTitle"), danger: false },
+      ))
+    )
+      return;
+    setVpn({ state: "connecting" });
+    const outcome = await desktopBridge.vpnConnect();
+    setVpn(outcome);
+    if (outcome.error) notify(vpnErrorText(outcome));
   };
 
   // Installs or updates the helper only: automatic management connects by
   // itself once it is there.
   const installHelper = async () => {
-    setVpnBusy(true);
-    try {
-      const next = await readyHelper();
-      if (next) setVpn(next);
-    } catch (error) {
-      notify(errorText(error));
-    } finally {
-      setVpnBusy(false);
-    }
+    const next = await readyHelper();
+    if (next) setVpn(next);
   };
 
   const disconnectVpn = async () => {
     if (!desktopBridge?.vpnDisconnect) return;
-    setVpnBusy(true);
-    try {
-      setVpn(await desktopBridge.vpnDisconnect());
-    } catch (error) {
-      notify(errorText(error));
-    } finally {
-      setVpnBusy(false);
-    }
+    setVpn(await desktopBridge.vpnDisconnect());
   };
 
   // Standby needs the current helper, as a connect does.
   const setOnDemand = async (enabled: boolean) => {
     if (!desktopBridge?.vpnOnDemand) return;
-    setVpnBusy(true);
-    try {
-      if (enabled && !(await readyHelper())) return;
-      setVpn(await desktopBridge.vpnOnDemand(enabled));
-      await saveVpnOnDemand(enabled);
-    } catch (error) {
-      notify(errorText(error));
-    } finally {
-      setVpnBusy(false);
-    }
+    if (enabled && !(await readyHelper())) return;
+    setVpn(await desktopBridge.vpnOnDemand(enabled));
+    await saveVpnOnDemand(enabled);
   };
 
   // Persist first, then let Core take it and route it; Core normalizes, so
@@ -240,7 +221,7 @@ export function CampusVpn({ notify }: { notify: (message: string) => void }) {
       <Button
         variant="light"
         disabled={vpnBusy}
-        onClick={() => void installHelper()}
+        onClick={() => act(installHelper)}
       >
         {t(helperActionLabel(vpn?.error))}
       </Button>
@@ -251,7 +232,7 @@ export function CampusVpn({ notify }: { notify: (message: string) => void }) {
       <Button
         variant={vpnConnected ? "light" : "filled"}
         disabled={vpnBusy}
-        onClick={() => void (vpnConnected ? disconnectVpn() : connectVpn())}
+        onClick={() => act(vpnConnected ? disconnectVpn : connectVpn)}
       >
         {t(
           vpnConnected
@@ -291,7 +272,7 @@ export function CampusVpn({ notify }: { notify: (message: string) => void }) {
               checked={Boolean(vpn.onDemand)}
               disabled={vpnBusy}
               onChange={({ currentTarget: { checked: enabled } }) =>
-                void setOnDemand(enabled)
+                act(() => setOnDemand(enabled))
               }
             />
           )}

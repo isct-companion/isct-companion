@@ -18,6 +18,7 @@ import {
   Loader,
   Menu,
   Space,
+  Stack,
   Text,
   Tooltip,
 } from "@mantine/core";
@@ -61,7 +62,6 @@ import {
   subjectLabel,
   type Call,
 } from "./ExamList";
-import frame from "../../components/page.module.scss";
 
 /** What the list column shows: the exams with their past papers, or one of
  * the two ScienceTokyoExam lists its foot leads to. */
@@ -480,8 +480,10 @@ export function Exams({
     ),
   };
   return (
-    <section
-      className={frame.page}
+    <Stack
+      component="section"
+      variant="column"
+      gap={0}
       data-exams
       data-active={active || undefined}
     >
@@ -534,6 +536,6 @@ export function Exams({
           close={closeUpload}
         />
       )}
-    </section>
+    </Stack>
   );
 }

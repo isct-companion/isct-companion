@@ -17,9 +17,9 @@ import styles from "./theme.module.scss";
 /**
  * Mantine in the app's own look. Every value is one of the design tokens'
  * CSS variables (design/tokens), which switch themselves for light, dark,
- * the background theme and the text size. Mantine therefore runs in one
- * fixed colour scheme (UiProvider) and never decides a colour itself; its
- * `gray` scale, which its own rules reach for, is our neutrals.
+ * the background theme and the text size. Mantine is told which scheme is
+ * shown (app/use-appearance.ts); its `gray` and `dark` scales, which its own
+ * rules for the two reach for, are our neutrals.
  */
 
 /** Mantine wants ten shades a colour; a role has one, and its tints come from
@@ -64,7 +64,7 @@ const spacing = {
 
 declare module "@mantine/core" {
   export interface MantineThemeColorsOverride {
-    colors: Record<BadgeColor | "gray", MantineColorsTuple>;
+    colors: Record<BadgeColor | "gray" | "dark", MantineColorsTuple>;
   }
 }
 
@@ -131,6 +131,20 @@ export const theme = createTheme({
       "var(--muted)",
       "var(--ink)",
       "var(--ink)",
+    ],
+    /* By what Mantine draws with each: text, quiet text (1–3), lines, what is
+       chosen or pressed, a hover or a control's ground, the page, a track. */
+    dark: [
+      "var(--ink)",
+      "var(--muted)",
+      "var(--muted)",
+      "var(--muted)",
+      "var(--line)",
+      "var(--surface-3)",
+      "var(--surface-2)",
+      "var(--surface)",
+      "var(--surface-2)",
+      "var(--bg)",
     ],
   },
   white: "var(--surface)",
@@ -320,6 +334,13 @@ export const theme = createTheme({
         events: { hover: true, focus: true, touch: false },
       },
       classNames: { tooltip: styles.tooltip },
+      // The page's colours the other way round, in both schemes.
+      vars: () => ({
+        tooltip: {
+          "--tooltip-bg": "var(--ink)",
+          "--tooltip-color": "var(--surface)",
+        },
+      }),
     },
     Modal: {
       defaultProps: () => ({
@@ -372,7 +393,10 @@ export const theme = createTheme({
       }),
     },
     Pill: { defaultProps: { radius: "xs" } },
-    Card: { defaultProps: { radius: "md", withBorder: true } },
+    Card: {
+      defaultProps: { radius: "md", withBorder: true },
+      classNames: { root: styles.card },
+    },
     /* A row of a list that opens something: a title, one muted line under it,
        what marks it before and a tag after. */
     NavLink: {
@@ -404,6 +428,11 @@ export const theme = createTheme({
       defaultProps: { variant: "light" },
       classNames: { root: styles.alert, icon: styles.alertIcon },
     },
+    // Narrow enough to stay in the gap beside a list's rows.
+    ScrollArea: {
+      defaultProps: { scrollbarSize: 8 },
+      classNames: { thumb: styles.scrollThumb },
+    },
     // Inside a sentence, in that sentence's own type.
     Anchor: { defaultProps: { inherit: true } },
     Table: { defaultProps: { fz: "sm", verticalSpacing: "space3" } },
@@ -418,37 +447,39 @@ export const theme = createTheme({
   },
 });
 
-/* All under `light`, the one scheme the app gives Mantine: Mantine writes its
-   own shades of every colour there, over anything in `variables`. Our themes
-   change what the tokens below hold. */
+/* Written under each scheme: Mantine writes its own shades of every colour
+   there, over anything in `variables`. The tokens they hold follow the scheme
+   themselves, so both get the same. */
+const schemeVariables = {
+  ...Object.fromEntries(
+    Object.entries(roles).flatMap(([name, { ink, soft }]) =>
+      Object.entries({
+        text: ink,
+        filled: ink,
+        "filled-hover": `color-mix(in srgb, ${ink} 88%, var(--ink))`,
+        light: soft,
+        "light-hover": `color-mix(in srgb, ${ink} 10%, ${soft})`,
+        "light-color": ink,
+        outline: ink,
+        "outline-hover": soft,
+      }).map(([shade, value]) => [`--mantine-color-${name}-${shade}`, value]),
+    ),
+  ),
+  "--mantine-color-text": "var(--ink)",
+  "--mantine-color-body": "var(--surface)",
+  "--mantine-color-error": "var(--danger)",
+  "--mantine-color-success": "var(--ok)",
+  "--mantine-color-placeholder": "var(--muted)",
+  "--mantine-color-dimmed": "var(--muted)",
+  "--mantine-color-anchor": "var(--accent)",
+  "--mantine-color-disabled": "var(--surface-3)",
+  "--mantine-color-disabled-color":
+    "color-mix(in srgb, var(--muted) 55%, transparent)",
+  "--mantine-color-disabled-border": "var(--line)",
+};
 export const cssVariablesResolver: CSSVariablesResolver = () => ({
   variables: {},
-  light: {
-    ...Object.fromEntries(
-      Object.entries(roles).flatMap(([name, { ink, soft }]) =>
-        Object.entries({
-          text: ink,
-          filled: ink,
-          "filled-hover": `color-mix(in srgb, ${ink} 88%, var(--ink))`,
-          light: soft,
-          "light-hover": `color-mix(in srgb, ${ink} 10%, ${soft})`,
-          "light-color": ink,
-          outline: ink,
-          "outline-hover": soft,
-        }).map(([shade, value]) => [`--mantine-color-${name}-${shade}`, value]),
-      ),
-    ),
-    "--mantine-color-text": "var(--ink)",
-    "--mantine-color-body": "var(--surface)",
-    "--mantine-color-error": "var(--danger)",
-    "--mantine-color-success": "var(--ok)",
-    "--mantine-color-placeholder": "var(--muted)",
-    "--mantine-color-dimmed": "var(--muted)",
-    "--mantine-color-anchor": "var(--accent)",
-    "--mantine-color-disabled": "var(--surface-3)",
-    "--mantine-color-disabled-color":
-      "color-mix(in srgb, var(--muted) 55%, transparent)",
-    "--mantine-color-disabled-border": "var(--line)",
-  },
-  dark: {},
+  light: schemeVariables,
+  // White is a ground in light and the brightest text in dark.
+  dark: { ...schemeVariables, "--mantine-color-white": "var(--ink)" },
 });

@@ -1,11 +1,5 @@
 /* Stepping weeks slides the grid in from the arrow's side (approach/
    motion-week-swipe); the first draw and a reload do not move. */
-.weekPane {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
 .weekSlide {
   animation: weekSlide var(--motion-duration-slow)
     var(--motion-easing-emphasized) backwards;
@@ -25,20 +19,15 @@
   }
 }
 .calendarWorkspace {
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
-}
-.calendarWorkspace {
   .ttCard {
     /* A week sliding in must not show a scrollbar for its way there. */
     overflow: hidden auto;
   }
   /* Today's week: the whole day. A row is 40px while the new items under it
    have height left to give; then it shrinks to 28px, where a class still
-   shows two lines of title and its room. Height nobody needs is the week's. */
+   shows two lines of title and its room. Height nobody needs is the week's.
+     Not a ScrollArea: these heights divide the scroller's own, and a
+     ScrollArea's content is as tall as what is in it. */
   &:has([data-compact]) {
     overflow: hidden auto;
   }

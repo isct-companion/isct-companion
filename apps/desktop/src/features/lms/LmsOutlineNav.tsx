@@ -1,12 +1,22 @@
-import type { ComponentProps, RefObject } from "react";
-import { Button, Tooltip, UnstyledButton } from "@mantine/core";
+import type { ComponentProps, Ref } from "react";
+import {
+  Button,
+  Group,
+  NavLink,
+  ScrollArea,
+  Stack,
+  Tooltip,
+} from "@mantine/core";
 import { ContextMenu } from "../../components/ui";
 import { t } from "../../i18n";
 import { ACTIVITIES, type Section } from "./use-outline-reading";
 import styles from "./lms.module.scss";
 import clsx from "clsx";
 
-/** The numbered lessons, down the outline's left edge. */
+/** The numbered lessons, down the outline's left edge. Not Mantine's
+ * TableOfContents: it draws its buttons itself, with no place for the tip and
+ * the menu around each, and marks the heading nearest to its offset rather
+ * than the lesson being read (use-outline-reading.ts). */
 export function LessonRail({
   lessons,
   atIndex,
@@ -23,10 +33,17 @@ export function LessonRail({
   due: (lesson: Section) => boolean;
   actions: (lesson: Section) => ComponentProps<typeof ContextMenu>["actions"];
   goLesson: (id: number) => void;
-  rail: RefObject<HTMLElement | null>;
+  rail: Ref<HTMLDivElement>;
 }) {
   return (
-    <nav
+    <Stack
+      component="nav"
+      gap={0}
+      justify="safe center"
+      flex="none"
+      w="max-content"
+      mih={0}
+      py="space6"
       className={styles.lmsLessonRail}
       aria-label={t("lms.lessons")}
       ref={rail}
@@ -41,24 +58,33 @@ export function LessonRail({
           position="right"
         >
           <ContextMenu actions={actions(l)}>
-            <UnstyledButton
+            <NavLink
+              component="button"
+              type="button"
               className={clsx(
                 styles.lmsLessonStop,
                 atIndex >= 0 && index <= atIndex && styles.held,
-                l.id === current && styles.current,
                 due(l) && styles.due,
               )}
+              classNames={{
+                section: styles.lmsLessonTick,
+                body: styles.lmsLessonBody,
+              }}
+              color="accent"
+              active={l.id === current}
               aria-current={l.id === current ? "step" : undefined}
               onClick={() => goLesson(l.id)}
-            >
-              <span className={styles.lmsRailLabel} data-label={l.label}>
-                <span>{l.label}</span>
-              </span>
-            </UnstyledButton>
+              leftSection={<span />}
+              label={
+                <span className={styles.lmsRailLabel} data-label={l.label}>
+                  <span>{l.label}</span>
+                </span>
+              }
+            />
           </ContextMenu>
         </Tooltip>
       ))}
-    </nav>
+    </Stack>
   );
 }
 
@@ -88,9 +114,13 @@ export function SectionTabs({
     </Button>
   );
   return (
-    <nav className={styles.lmsSectionTabs} aria-label={t("lms.lessons")}>
-      {sections.map((section) => tab(section.id, section.title))}
-      {hasActivities && tab(ACTIVITIES, t("lms.activities"))}
+    <nav aria-label={t("lms.lessons")}>
+      <ScrollArea type="never" scrollbars="x">
+        <Group gap="space2" wrap="nowrap" px="space6" pb="space4">
+          {sections.map((section) => tab(section.id, section.title))}
+          {hasActivities && tab(ACTIVITIES, t("lms.activities"))}
+        </Group>
+      </ScrollArea>
     </nav>
   );
 }

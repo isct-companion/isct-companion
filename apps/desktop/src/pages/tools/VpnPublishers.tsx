@@ -1,5 +1,6 @@
 import { Pencil } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useForm } from "@mantine/form";
+import { useState } from "react";
 import { t } from "../../i18n";
 import {
   ActionIcon,
@@ -31,31 +32,28 @@ export function VpnPublishers({
   onChange: (list: string[] | undefined) => Promise<VpnStatus | undefined>;
 }) {
   const [open, setOpen] = useState(false);
-  const [draft, setDraft] = useState("");
-  const [invalid, setInvalid] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const invalid = () => t("tools.campusWifi.vpnPublisherInvalid");
+  const form = useForm({
+    initialValues: { host: "" },
+    validate: { host: (host) => !host.trim() && invalid() },
+  });
+  const busy = form.submitting;
 
   const change = async (list: string[] | undefined) => {
-    setBusy(true);
+    form.setSubmitting(true);
     try {
       return await onChange(list);
     } finally {
-      setBusy(false);
+      form.setSubmitting(false);
     }
   };
 
-  const add = async (event: FormEvent) => {
-    event.preventDefault();
-    if (!draft.trim()) {
-      setInvalid(true);
-      return;
-    }
-    const next = await change([...publishers, draft]);
-    if (next && (next.publishers?.length ?? 0) > publishers.length) {
-      setDraft("");
-      setInvalid(false);
-    } else setInvalid(true);
-  };
+  const add = form.onSubmit(async ({ host }) => {
+    const next = await change([...publishers, host]);
+    if (next && (next.publishers?.length ?? 0) > publishers.length)
+      form.reset();
+    else form.setFieldError("host", invalid());
+  });
 
   return (
     <Popover opened={open} onChange={setOpen} position="bottom-end" width={300}>
@@ -91,30 +89,21 @@ export function VpnPublishers({
               </RemovablePill>
             ))}
           </Group>
-          <Group
-            component="form"
-            gap="space3"
-            align="flex-start"
-            wrap="nowrap"
-            onSubmit={(event) => void add(event)}
-          >
-            <TextInput
-              size="xs"
-              flex={1}
-              aria-label={t("tools.campusWifi.vpnPublishersTitle")}
-              value={draft}
-              placeholder="nature.com"
-              error={invalid && t("tools.campusWifi.vpnPublisherInvalid")}
-              errorProps={{ role: "alert" }}
-              onChange={(event) => {
-                setDraft(event.currentTarget.value);
-                setInvalid(false);
-              }}
-            />
-            <Button variant="light" type="submit" disabled={busy}>
-              {t("tools.campusWifi.vpnPublisherAdd")}
-            </Button>
-          </Group>
+          <form onSubmit={add}>
+            <Group gap="space3" align="flex-start" wrap="nowrap">
+              <TextInput
+                size="xs"
+                flex={1}
+                aria-label={t("tools.campusWifi.vpnPublishersTitle")}
+                placeholder="nature.com"
+                errorProps={{ role: "alert" }}
+                {...form.getInputProps("host")}
+              />
+              <Button variant="light" type="submit" disabled={busy}>
+                {t("tools.campusWifi.vpnPublisherAdd")}
+              </Button>
+            </Group>
+          </form>
           {!isDefault && (
             <Button
               mr="auto"

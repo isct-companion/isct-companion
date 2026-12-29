@@ -64,6 +64,16 @@
     justify-content: flex-end;
     border-top: 1px solid var(--line);
   }
+  /* A page or pane: it fills what holds it, and gives way so that a part of
+     it can scroll. */
+  .stack[data-variant="column"] {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+  }
+  .scrollThumb {
+    background: var(--line-strong);
+  }
   /* A list laid out by one of these draws no bullets. */
   .group,
   .stack {
@@ -146,6 +156,11 @@
   }
   .popover {
     max-width: calc(100vw - 24px);
+  }
+  /* Mantine's dark ground for these is the colour a row in them hovers to. */
+  .popover,
+  .card {
+    background: var(--surface);
   }
   /* A tip may be a sentence, or lines of their own. */
   .tooltip {

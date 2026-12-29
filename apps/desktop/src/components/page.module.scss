@@ -16,9 +16,3 @@
   flex-direction: column;
   gap: 0;
 }
-/* A column below its title row: the part that scrolls. */
-.pageBody {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-}

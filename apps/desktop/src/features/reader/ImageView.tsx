@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { useDrag, useElementSize, useMergedRef } from "@mantine/hooks";
 import { t } from "../../i18n";
 import { useReleaseSource } from "./use-release-source";
 import { ReaderTools } from "./ReaderPane";
@@ -42,20 +43,13 @@ export function ImageView({
   const stage = useRef<HTMLDivElement>(null);
   const image = useReleaseSource<HTMLImageElement>(src);
   const [natural, setNatural] = useState<{ width: number; height: number }>();
-  const [room, setRoom] = useState(0);
   const [zoom, setZoom] = useState(1);
   const zoomRef = useRef(1);
   // The spot under the pointer when a zoom started, kept there after the
   // size changes (zoom-anchor.ts).
   const anchor = useRef<ZoomAnchor | undefined>(undefined);
 
-  useEffect(() => {
-    const element = stage.current;
-    if (!element) return;
-    const observer = new ResizeObserver(() => setRoom(element.clientWidth));
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, []);
+  const { ref: sized, width: room } = useElementSize({ box: "content-box" });
 
   const zoomAt = useCallback(
     (value: number, x?: number, y?: number) => {
@@ -77,8 +71,9 @@ export function ImageView({
     if (point) restoreAnchor(point);
   }, [zoom]);
 
-  // Ctrl-wheel (and trackpad pinch, which Chromium reports that way) and
-  // WebKit's gesture events; a plain wheel keeps scrolling.
+  // By hand: Mantine has no pinch or zoom. Ctrl-wheel (and trackpad pinch,
+  // which Chromium reports that way) and WebKit's gesture events; a plain
+  // wheel keeps scrolling.
   useEffect(() => {
     const element = stage.current;
     if (!element) return;
@@ -116,48 +111,28 @@ export function ImageView({
   }, [zoomAt]);
 
   // Dragging pans whatever overflows.
-  const drag = useRef<
-    { x: number; y: number; left: number; top: number } | undefined
-  >(undefined);
-  const [dragging, setDragging] = useState(false);
+  const from = useRef({ left: 0, top: 0 });
+  const { ref: dragged, active: dragging } = useDrag<HTMLDivElement>(
+    ({ first, movement: [x, y] }) => {
+      const element = stage.current;
+      if (!element) return;
+      if (first)
+        from.current = { left: element.scrollLeft, top: element.scrollTop };
+      element.scrollLeft = from.current.left - x;
+      element.scrollTop = from.current.top - y;
+    },
+  );
+  const stageRef = useMergedRef(stage, sized, dragged);
 
-  const fit =
-    natural && room ? Math.min(1, Math.max(room - 24, 1) / natural.width) : 1;
+  const fit = natural && room ? Math.min(1, room / natural.width) : 1;
   const width = natural ? natural.width * fit * zoom : undefined;
 
   return (
-    <div className={styles.lmsImageViewer}>
+    <div className={styles.lmsImageViewer} data-fill>
       <div
-        ref={stage}
+        ref={stageRef}
         className={styles.lmsImageStage}
         data-dragging={dragging || undefined}
-        onPointerDown={(event) => {
-          const element = stage.current;
-          if (event.button !== 0 || !element) return;
-          drag.current = {
-            x: event.clientX,
-            y: event.clientY,
-            left: element.scrollLeft,
-            top: element.scrollTop,
-          };
-          element.setPointerCapture(event.pointerId);
-          setDragging(true);
-        }}
-        onPointerMove={(event) => {
-          const element = stage.current;
-          const from = drag.current;
-          if (!element || !from) return;
-          element.scrollLeft = from.left - (event.clientX - from.x);
-          element.scrollTop = from.top - (event.clientY - from.y);
-        }}
-        onPointerUp={() => {
-          drag.current = undefined;
-          setDragging(false);
-        }}
-        onPointerCancel={() => {
-          drag.current = undefined;
-          setDragging(false);
-        }}
         onDoubleClick={(event) =>
           zoomAt(zoomRef.current > 1 ? 1 : 2, event.clientX, event.clientY)
         }

@@ -10,6 +10,7 @@ import {
   Text,
   Title,
 } from "@mantine/core";
+import { ScrollColumn } from "../../components/ScrollColumn";
 import { TitleRow } from "../../components/TitleRow";
 import { ErrorBanner, Skeleton } from "../../components/ui";
 import { confirmAction } from "../../components/confirm";
@@ -27,7 +28,6 @@ import {
   type ViewProps,
 } from "./ExamList";
 import { useExamRequests } from "./exam-queries";
-import frame from "../../components/page.module.scss";
 import styles from "./exams-page.module.scss";
 
 const requestFacts = (item: ExamRequest) =>
@@ -120,58 +120,53 @@ export function RequestList({
         )
       }
       detail={
-        pane || (
+        pane ||
+        (chosen ? (
+          <ScrollColumn head={<TitleRow />}>
+            <RequestDetail
+              item={chosen}
+              opening={opening === chosen.answerExamId}
+              reading={!!chosen.answerExamId && reading === chosen.answerExamId}
+              view={() => chosen.answerExamId && open(chosen.answerExamId)}
+              answer={() => openUpload({ kind: "request", request: chosen })}
+              setOpen={async (next) => {
+                const answer = await call({
+                  kind: "setRequestOpen",
+                  id: chosen.id,
+                  open: next,
+                  mine,
+                });
+                if (answer?.kind === "requests") await show(answer.value);
+              }}
+              remove={async () => {
+                if (
+                  !(await confirmAction(
+                    t("examShare.deleteRequest"),
+                    t("common.delete"),
+                  ))
+                )
+                  return;
+                const answer = await call({
+                  kind: "deleteRequest",
+                  id: chosen.id,
+                  mine,
+                });
+                if (answer?.kind === "requests") {
+                  setSelected(undefined);
+                  await show(answer.value);
+                }
+              }}
+            />
+          </ScrollColumn>
+        ) : (
           <>
             <TitleRow />
-            {chosen ? (
-              <div className={frame.pageBody}>
-                <RequestDetail
-                  item={chosen}
-                  opening={opening === chosen.answerExamId}
-                  reading={
-                    !!chosen.answerExamId && reading === chosen.answerExamId
-                  }
-                  view={() => chosen.answerExamId && open(chosen.answerExamId)}
-                  answer={() =>
-                    openUpload({ kind: "request", request: chosen })
-                  }
-                  setOpen={async (next) => {
-                    const answer = await call({
-                      kind: "setRequestOpen",
-                      id: chosen.id,
-                      open: next,
-                      mine,
-                    });
-                    if (answer?.kind === "requests") await show(answer.value);
-                  }}
-                  remove={async () => {
-                    if (
-                      !(await confirmAction(
-                        t("examShare.deleteRequest"),
-                        t("common.delete"),
-                      ))
-                    )
-                      return;
-                    const answer = await call({
-                      kind: "deleteRequest",
-                      id: chosen.id,
-                      mine,
-                    });
-                    if (answer?.kind === "requests") {
-                      setSelected(undefined);
-                      await show(answer.value);
-                    }
-                  }}
-                />
-              </div>
-            ) : (
-              <EmptyState
-                icon={<Inbox />}
-                description={t("examShare.pickRequest")}
-              />
-            )}
+            <EmptyState
+              icon={<Inbox />}
+              description={t("examShare.pickRequest")}
+            />
           </>
-        )
+        ))
       }
     />
   );

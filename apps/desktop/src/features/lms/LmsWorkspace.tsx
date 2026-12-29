@@ -5,7 +5,7 @@ import { formatJst } from "../../lib/civil-date";
 import { ExamCards } from "../exams/ExamCards";
 import { PlaceButton } from "../courses/PlaceButton";
 import { CalendarDays, Files } from "lucide-react";
-import { useResizeObserver } from "usehooks-ts";
+import { useElementSize } from "@mantine/hooks";
 import type { CourseEntry } from "./course-entry";
 import { LmsHeader } from "./LmsHeader";
 import { LessonRail, SectionTabs } from "./LmsOutlineNav";
@@ -13,21 +13,22 @@ import { LmsReader } from "./LmsReader";
 import { LmsSection } from "./LmsSection";
 import { useCourseView } from "./use-course-view";
 import { ResizableWorkspace } from "../../components/ResizableWorkspace";
-import { Button, EmptyState, Group, Text, Title } from "@mantine/core";
+import {
+  Button,
+  EmptyState,
+  Group,
+  ScrollArea,
+  Stack,
+  Text,
+  Title,
+} from "@mantine/core";
 import { SearchInput } from "../../components/ui";
 import { type OpenedContent } from "./reading-state";
 import { useCourseNotes } from "./use-course-notes";
 import type { LinkedFolders } from "./RichContent";
 import { openedPost } from "./ForumActivity";
 import { FolderRow } from "./FolderRow";
-import {
-  lazy,
-  Suspense,
-  useMemo,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
+import { lazy, Suspense, useMemo, useState, type ReactNode } from "react";
 import type { Assignment, Course, Workspace } from "../../lib/model";
 import { t } from "../../i18n";
 import { detectPlatform } from "../../api/capabilities";
@@ -120,10 +121,8 @@ export function LmsWorkspaceBody({
   // Outline and viewer take turns when the workspace pane is narrow. A saved
   // reader restored into a narrow pane starts on the viewer, not hidden.
   const [viewing, setViewing] = useState(Boolean(saved?.opened));
-  const workspaceRef = useRef<HTMLDivElement>(null!);
-  const workspaceSize = useResizeObserver({ ref: workspaceRef });
-  const narrow =
-    (workspaceSize.width ?? 0) > 0 && (workspaceSize.width ?? 0) < 640;
+  const { ref: workspaceRef, width } = useElementSize();
+  const narrow = width > 0 && width < 640;
   const readerOnly = narrow && viewing;
   const viewerActive = active && (!narrow || viewing);
 
@@ -181,12 +180,13 @@ export function LmsWorkspaceBody({
     paged,
     shownId,
     lessonId,
-    rail,
+    outlineId,
+    railRef,
     goLesson,
     revealAssignment,
     recordPosition,
     followScroll,
-    restAfterScroll,
+    stopScroll,
   } = reading;
   const locale = data.settings.locale;
   const edits =
@@ -352,7 +352,7 @@ export function LmsWorkspaceBody({
         firstMin={220}
         secondMin={260}
       >
-        <aside className={styles.lmsOutline}>
+        <Stack component="aside" gap={0} mih={0} className={styles.lmsOutline}>
           <LmsHeader
             course={course}
             entry={entry}
@@ -370,7 +370,7 @@ export function LmsWorkspaceBody({
           />
           {/* The lessons run down the outline's left edge: a narrow
                 column of numbers instead of a full-width rail. */}
-          <div className={styles.lmsOutlineBody}>
+          <Group gap={0} align="stretch" wrap="nowrap" flex={1} mih={0}>
             {lessons.length > 0 && !query.trim() && (
               <LessonRail
                 lessons={lessons}
@@ -379,10 +379,10 @@ export function LmsWorkspaceBody({
                 due={pendingIn}
                 actions={lessonActions}
                 goLesson={goLesson}
-                rail={rail}
+                rail={railRef}
               />
             )}
-            <div className={styles.lmsOutlineMain}>
+            <Stack gap={0} flex={1} miw={0} mih={0}>
               <Group
                 className={styles.lmsCourseBar}
                 gap="space2"
@@ -445,13 +445,23 @@ export function LmsWorkspaceBody({
                   />
                 )}
 
-              <div
-                className={styles.lmsOutlineScroll}
-                ref={outline}
-                onScroll={(event) => {
-                  recordPosition(event.currentTarget);
-                  followScroll(event.currentTarget);
-                  restAfterScroll(event.currentTarget);
+              <ScrollArea
+                flex={1}
+                mih={0}
+                viewportRef={outline}
+                viewportProps={{
+                  id: outlineId,
+                  onScroll: (event) => {
+                    recordPosition(event.currentTarget);
+                    followScroll(event.currentTarget);
+                  },
+                }}
+                // The person's own hand ends a scroll of the app's.
+                onPointerDown={stopScroll}
+                onKeyDown={stopScroll}
+                classNames={{
+                  viewport: styles.lmsOutlineScroll,
+                  content: styles.lmsOutlineContent,
                 }}
               >
                 {fileMenu && (
@@ -551,7 +561,7 @@ export function LmsWorkspaceBody({
                     ) : null;
                   })()}
                 </div>
-              </div>
+              </ScrollArea>
               {data.settings.lmsBilingualFilter && (
                 <Group variant="foot">
                   <Button
@@ -564,9 +574,9 @@ export function LmsWorkspaceBody({
                   </Button>
                 </Group>
               )}
-            </div>
-          </div>
-        </aside>
+            </Stack>
+          </Group>
+        </Stack>
         {opened && shown && (
           <LmsReader
             opened={opened}

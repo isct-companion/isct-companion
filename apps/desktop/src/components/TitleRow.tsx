@@ -1,7 +1,7 @@
 import { useMemo, type ReactNode } from "react";
 import { ArrowLeft, ArrowRight } from "lucide-react";
 import { useLocation, useNavigate, useNavigationType } from "react-router";
-import { ActionIcon, Tooltip } from "@mantine/core";
+import { ActionIcon, Group, Tooltip } from "@mantine/core";
 import { t } from "../i18n";
 import styles from "./title-row.module.scss";
 import clsx from "clsx";
@@ -35,14 +35,20 @@ export function TitlebarNav({ sidebar }: { sidebar?: ReactNode }) {
   const navigate = useNavigate();
   const ends = useHistoryEnds();
   return (
-    <div className={styles.titlebarNav}>
+    <Group
+      className={styles.titlebarNav}
+      gap="space1"
+      wrap="nowrap"
+      flex="none"
+      me="space2"
+    >
       <Tooltip label={t("common.back")}>
         <ActionIcon
           aria-label={t("common.back")}
           disabled={!ends.back}
           onClick={() => void navigate(-1)}
         >
-          <ArrowLeft />
+          <ArrowLeft size={17} />
         </ActionIcon>
       </Tooltip>
       <Tooltip label={t("common.forward")}>
@@ -51,11 +57,11 @@ export function TitlebarNav({ sidebar }: { sidebar?: ReactNode }) {
           disabled={!ends.forward}
           onClick={() => void navigate(1)}
         >
-          <ArrowRight />
+          <ArrowRight size={17} />
         </ActionIcon>
       </Tooltip>
       {sidebar}
-    </div>
+    </Group>
   );
 }
 
@@ -79,15 +85,19 @@ export function TitleRow({
   children?: ReactNode;
 }) {
   return (
-    <header
-      className={clsx(
-        className ? [styles.titleRow, className] : styles.titleRow,
-      )}
+    <Group
+      component="header"
+      className={clsx(styles.titleRow, className)}
+      gap="space3"
+      wrap="nowrap"
+      flex="none"
+      h="var(--titlebar)"
+      miw={0}
       data-title-row
       data-tauri-drag-region="deep"
     >
       {nav && <TitlebarNav sidebar={sidebar} />}
       {children}
-    </header>
+    </Group>
   );
 }

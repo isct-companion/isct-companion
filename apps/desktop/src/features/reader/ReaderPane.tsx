@@ -3,7 +3,14 @@ import { createPortal } from "react-dom";
 import { t } from "../../i18n";
 import { TitleRow } from "../../components/TitleRow";
 import styles from "./reader.module.scss";
-import { CloseButton, Group, Text, Tooltip } from "@mantine/core";
+import {
+  CloseButton,
+  Group,
+  ScrollArea,
+  Stack,
+  Text,
+  Tooltip,
+} from "@mantine/core";
 
 const ToolsHost = createContext<HTMLElement | null>(null);
 
@@ -28,7 +35,11 @@ export function ReaderPane({
 }) {
   const [host, setHost] = useState<HTMLElement | null>(null);
   return (
-    <section
+    <Stack
+      component="section"
+      gap={0}
+      miw={0}
+      mih={0}
       className={styles.lmsViewer}
       data-reader-pane
       aria-label={t("lms.openedContent")}
@@ -53,9 +64,15 @@ export function ReaderPane({
         </Tooltip>
       </Group>
       <ToolsHost.Provider value={host}>
-        <div className={styles.lmsViewerBody}>{children}</div>
+        <ScrollArea
+          flex={1}
+          mih={0}
+          classNames={{ content: styles.lmsViewerContent }}
+        >
+          {children}
+        </ScrollArea>
       </ToolsHost.Provider>
-    </section>
+    </Stack>
   );
 }
 

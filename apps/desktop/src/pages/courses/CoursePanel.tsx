@@ -16,10 +16,11 @@ import {
   Group,
   Stack,
   Text,
+  Title,
 } from "@mantine/core";
 import { Notice } from "../../components/ui";
 import type { ReactNode } from "react";
-import { useEventListener } from "usehooks-ts";
+import { useWindowEvent } from "@mantine/hooks";
 import { examWhen } from "../../features/exams/ExamCards";
 import { dayShort } from "../../features/timetable/timetable";
 import { t } from "../../i18n";
@@ -83,7 +84,7 @@ function PlanningPanel({
 }) {
   // Escape closes the panel unless an overlay above it takes the key first.
   // The listener goes with the page: a hidden Activity removes it.
-  useEventListener("keydown", (event) => {
+  useWindowEvent("keydown", (event) => {
     if (event.key !== "Escape" || event.defaultPrevented) return;
     if (
       document.querySelector('[role="dialog"], [role="menu"], [role="listbox"]')
@@ -92,19 +93,48 @@ function PlanningPanel({
     close();
   });
   return (
-    <aside
+    <Stack
+      component="aside"
+      gap={0}
       className={styles.coursePanel}
       style={color ? ({ "--course": color } as React.CSSProperties) : undefined}
     >
-      <header className={courseHue.courseHue}>
-        <div>
-          <span>{subtitle}</span>
-          {places && <div className={styles.coursePanelPlaces}>{places}</div>}
+      <Stack
+        component="header"
+        gap="space2"
+        px="space7"
+        pt="space4"
+        pb="space6"
+        className={courseHue.courseHue}
+      >
+        {/* The code, then where else the course opens, then Close by itself:
+            only Close leaves the course. The buttons' glyphs, not their
+            boxes, end where the text column does. */}
+        <Group gap="space3" wrap="nowrap" me="calc(-1 * var(--space-4))">
+          <Text size="sm" flex={1} truncate className={styles.onHue}>
+            {subtitle}
+          </Text>
+          {places && (
+            <Group
+              gap={0}
+              wrap="nowrap"
+              pe="space3"
+              className={styles.coursePanelPlaces}
+            >
+              {places}
+            </Group>
+          )}
           <CloseButton aria-label={t("common.close")} onClick={close} />
-        </div>
-        <b>{title}</b>
-        {instructor && <span>{instructor}</span>}
-      </header>
+        </Group>
+        <Title order={2} fz="xl" fw={600} lh={1.3}>
+          {title}
+        </Title>
+        {instructor && (
+          <Text size="sm" className={styles.onHue}>
+            {instructor}
+          </Text>
+        )}
+      </Stack>
       {notice}
       <div className={styles.coursePanelBody}>{children}</div>
       {foot && (
@@ -112,7 +142,7 @@ function PlanningPanel({
           {foot}
         </Group>
       )}
-    </aside>
+    </Stack>
   );
 }
 

@@ -3,10 +3,10 @@ import { LucideProvider } from "lucide-react";
 import type { ReactNode } from "react";
 import { cssVariablesResolver, theme } from "./theme";
 
-/** Mantine asks its manager for the colour scheme to use; ours is fixed, so
- * nothing is read from or written to this window's storage. */
-const fixedScheme = {
-  get: () => "light" as const,
+/** The colour scheme is a setting Core keeps (app/use-appearance.ts hands it
+ * on), so Mantine's manager stores none; until it is read, the system's. */
+const coreKeepsScheme = {
+  get: () => "auto" as const,
   set() {},
   subscribe() {},
   unsubscribe() {},
@@ -20,8 +20,7 @@ export function UiProvider({ children }: { children: ReactNode }) {
     <MantineProvider
       theme={theme}
       cssVariablesResolver={cssVariablesResolver}
-      forceColorScheme="light"
-      colorSchemeManager={fixedScheme}
+      colorSchemeManager={coreKeepsScheme}
       withGlobalClasses={false}
     >
       <LucideProvider strokeWidth={1.75}>

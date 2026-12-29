@@ -9,7 +9,7 @@ import {
   SlidersHorizontal,
   Wrench,
 } from "lucide-react";
-import { NavLink, Tooltip, Stack } from "@mantine/core";
+import { AppShell, NavLink, Stack, Tooltip } from "@mantine/core";
 import { t } from "../i18n";
 import type { Page } from "../lib/route-contract";
 import { railPageOrder, shortcutHint } from "../platform/shortcuts";
@@ -84,14 +84,19 @@ export function AppRail({
     );
   };
   return (
-    <aside className={styles.rail}>
-      <Stack component="nav" gap="space2" w="100%" aria-label={t("app.pages")}>
+    <AppShell.Navbar
+      className={styles.rail}
+      px="space4"
+      pb="space5"
+      aria-label={t("app.pages")}
+    >
+      <AppShell.Section component={Stack} gap="space2" grow>
         {railPagesFor(platform).map(link)}
-      </Stack>
-      <Stack gap="space2" mt="auto" w="100%">
+      </AppShell.Section>
+      <AppShell.Section component={Stack} gap="space2">
         {(["settings", "about"] as const).map(link)}
         {children}
-      </Stack>
-    </aside>
+      </AppShell.Section>
+    </AppShell.Navbar>
   );
 }

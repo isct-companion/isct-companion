@@ -1,33 +1,4 @@
 /* Lecture Desk: this quarter's lectures beside the open lecture's workspace. */
-.lectureDesk {
-  position: relative;
-  display: flex;
-  width: 100%;
-  min-height: 0;
-  height: 100%;
-}
-.lectureList {
-  flex: 0 0 220px;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  > * {
-    flex: none;
-  }
-  > :not([data-title-row], .lectureRows) {
-    margin-inline: var(--space-3);
-  }
-  /* Only the rows scroll, under the quarter and the filter. */
-  > .lectureRows {
-    flex: 1;
-    min-height: 0;
-    overflow: auto;
-    padding: 0 var(--space-3) var(--space-5);
-    > * {
-      flex: none;
-    }
-  }
-}
 .lectureRowDue {
   padding: var(--space-3) 0;
   &:hover [data-due] {
@@ -42,23 +13,16 @@
   }
 }
 .lectureContent {
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
   overflow: hidden;
   contain: layout paint;
 }
 .lectureSlot {
   height: 100%;
-  min-height: 0;
-  /* A course chosen here, or an exam on its page: only its pane enters (styles.scss paneEnter,
-   a plain fade under Reduce Motion); the list and the page stay still. */
+  /* A course chosen here: only its pane enters (styles.scss paneEnter, a plain
+   fade under Reduce Motion); the list and the page stay still. */
   &.entering {
     animation: global(paneEnter) var(--motion-duration-slow)
       var(--motion-easing-emphasized);
-  }
-  &[hidden] {
-    display: none;
   }
 }
 .lectureDesk {

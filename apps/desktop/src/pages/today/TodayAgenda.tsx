@@ -2,7 +2,7 @@ import { zoomFrom } from "../../features/timetable/course-zoom";
 import { CalendarCheck, ChevronRight } from "lucide-react";
 import { t } from "../../i18n";
 import { periodsLabel } from "../../lib/periods";
-import { EmptyState, Badge, UnstyledButton } from "@mantine/core";
+import { Badge, EmptyState, Stack, Text, UnstyledButton } from "@mantine/core";
 import { Skeleton } from "../../components/ui";
 import { type PersonalEvent, type Workspace } from "../../lib/model";
 import { addCivilDays as addDays, formatJst } from "../../lib/civil-date";
@@ -93,12 +93,7 @@ export function TodayAgenda({
       .join(" · ");
     return (
       <UnstyledButton
-        className={clsx(
-          styles.dayAgendaRow,
-          courseHueStyles.courseHue,
-          block.conflict && styles.conflict,
-        )}
-
+        className={clsx(styles.dayAgendaRow, courseHueStyles.courseHue)}
         style={{ "--course": block.color } as React.CSSProperties}
         disabled={inert}
         onClick={(event) => openBlock(block, event.currentTarget)}
@@ -109,9 +104,17 @@ export function TodayAgenda({
           {timeLabel(block.startTime)}
         </time>
         <CourseMark />
-        <span className={styles.agendaCourse}>
-          <b>{block.title}</b>
-          <small>
+        <Stack component="span" gap="space2" miw={0}>
+          <Text component="b" fw={700} lh="normal" truncate>
+            {block.title}
+          </Text>
+          <Text
+            component="small"
+            size="xs"
+            lh="normal"
+            c={block.conflict ? "danger" : "muted"}
+            truncate
+          >
             {exam && (
               <Badge
                 className={styles.agendaTag}
@@ -122,8 +125,8 @@ export function TodayAgenda({
               </Badge>
             )}
             {detail || (exam ? "" : "—")}
-          </small>
-        </span>
+          </Text>
+        </Stack>
         {!inert && <ChevronRight size={16} aria-hidden />}
       </UnstyledButton>
     );

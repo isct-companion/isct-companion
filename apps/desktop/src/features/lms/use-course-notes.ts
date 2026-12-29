@@ -1,6 +1,7 @@
 import type { LocalFile } from "../../generated/persistence";
 import { errorText } from "../../lib/error-text";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useWindowEvent } from "@mantine/hooks";
 import { t } from "../../i18n";
 import { notify } from "../../stores/notifications";
 import { listNotes, moveNote, saveNote, type CourseFolder } from "./files";
@@ -32,12 +33,11 @@ export function useCourseNotes(
     [courseId, sections],
   );
   useEffect(() => {
-    if (!active) return;
-    refreshNotes();
-    window.addEventListener("course-storage-changed", refreshNotes);
-    return () =>
-      window.removeEventListener("course-storage-changed", refreshNotes);
+    if (active) refreshNotes();
   }, [active, refreshNotes]);
+  useWindowEvent("course-storage-changed", () => {
+    if (active) refreshNotes();
+  });
   /** Says that a note is gone; Undo puts it back and opens it. */
   const noteDeleted = (note: OpenedContent) => {
     refreshNotes();

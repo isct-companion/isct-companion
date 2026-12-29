@@ -1,4 +1,4 @@
-import { Center } from "@mantine/core";
+import { AppShell, Center } from "@mantine/core";
 // First: a page's own rules come after the shell's.
 import styles from "./shell.module.scss";
 import { zoomArmed } from "../features/timetable/course-zoom";
@@ -393,7 +393,13 @@ export function WorkspaceApp() {
     </>
   );
   return (
-    <div className={styles.app} data-density={data.settings.density}>
+    <AppShell
+      // At no window width does the rail give way: this app has no phone layout.
+      navbar={{ width: "var(--rail)", breakpoint: 0 }}
+      withBorder={false}
+      transitionDuration={0}
+      data-density={data.settings.density}
+    >
       <AppRail
         page={page}
         platform={platform}
@@ -408,10 +414,13 @@ export function WorkspaceApp() {
           refresh={canSync ? () => refresh({ kind: "everything" }) : undefined}
         />
       </AppRail>
-      <main
+      <AppShell.Main
+        className={styles.workspaceMain}
+        display="flex"
+        pos="relative"
+        h="100dvh"
         data-page-enters={routes.pageEnters || undefined}
         data-dialog-open={dialogOpen || undefined}
-        className={styles.workspaceMain}
         data-page={page}
       >
         {keep("lectures", lecturesPage)}
@@ -432,9 +441,9 @@ export function WorkspaceApp() {
         )}
         {keep("settings", settingsPage)}
         {keep("about", aboutPage)}
-      </main>
+      </AppShell.Main>
       {overlays}
-    </div>
+    </AppShell>
   );
 }
 

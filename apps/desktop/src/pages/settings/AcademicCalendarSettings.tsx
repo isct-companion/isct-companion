@@ -37,19 +37,26 @@ import {
   Text,
   TextInput,
 } from "@mantine/core";
+import { isNotEmpty, useForm } from "@mantine/form";
+import { focusFirstError } from "../../hooks/use-submission-guard";
 import { Notice } from "../../components/ui";
 import { InlineEditor, SettingsGroup, SettingsHeader } from "./parts";
 import { QuarterSettings } from "./QuarterSettings";
 import { useSubscriptionViews } from "./subscription-status";
-import styles from "./settings.module.scss";
 
 type Draft = Pick<
   CalendarException,
   "date" | "type" | "replacementDay" | "label"
 >;
-/** `row` is the exception as the editor opened on it; absent for a new one. */
-type Editing = { row?: EditedRow; draft: Draft; fixedDate?: boolean };
-const blank: Draft = { date: "", type: "no-class", label: "" };
+/** What the form edits: `row` is the exception as the editor opened on it,
+ * absent for a new one. */
+type Editing = { row?: EditedRow; fixedDate?: boolean };
+const blank: Draft = {
+  date: "",
+  type: "no-class",
+  replacementDay: undefined,
+  label: "",
+};
 
 function weekdayName(day: number, locale: Workspace["settings"]["locale"]) {
   // 2024-01-01 was a Monday; day 1 = Monday … 7 = Sunday.
@@ -113,6 +120,18 @@ export function AcademicCalendarSettings({
     setYear(subscription.year);
   }, [subscription?.year]);
   const [editing, setEditing] = useState<Editing | null>(null);
+  const form = useForm<Draft>({
+    initialValues: blank,
+    validate: {
+      // The calendar editor has always rejected years below 0100.
+      date: (date) =>
+        (!isCivilDate(date) || date < "0100-01-01") && t("forms.required"),
+      replacementDay: (day, { type }) =>
+        type === "replacement" && !day && t("forms.required"),
+      label: isNotEmpty(t("forms.required")),
+    },
+  });
+  const draft = form.values;
   const [showPast, setShowPast] = useState(false);
   const view = useScheduleQuery({
     kind: "academicYear",
@@ -178,17 +197,8 @@ export function AcademicCalendarSettings({
       )
     );
 
-  const save = async () => {
+  const save = async (draft: Draft) => {
     if (readOnly || !editing) return;
-    const { draft } = editing;
-    // The calendar editor has always rejected years below 0100.
-    if (
-      !isCivilDate(draft.date) ||
-      draft.date < "0100-01-01" ||
-      !draft.label.trim() ||
-      (draft.type === "replacement" && !draft.replacementDay)
-    )
-      return notify(t("settings.academicCalendar.fillInTheDateType"));
     const values = {
       ...draft,
       label: draft.label.trim(),
@@ -209,7 +219,7 @@ export function AcademicCalendarSettings({
   };
   const remove = async (exception: EditedRow, revertsChange: boolean) => {
     if (readOnly || !editing) return;
-    const { date, label } = editing.draft;
+    const { date, label } = draft;
     const confirmed = await confirmAction(
       revertsChange
         ? t("settings.academicCalendar.useOfficialConfirm", { date })
@@ -226,40 +236,39 @@ export function AcademicCalendarSettings({
       appNotify.error(error);
     }
   };
-  const beginEdit = (day: CalendarDayView) =>
-    setEditing(
-      day.exception
-        ? {
-            row: editedRow(day.exception),
-            fixedDate: day.origin === "changed",
-            draft: {
-              date: day.date,
-              type: day.exception.type,
-              replacementDay: day.exception.replacementDay,
-              label: day.exception.label,
-            },
-          }
-        : {
-            fixedDate: true,
-            draft: {
-              date: day.date,
-              type: day.type === "holiday" ? "no-class" : day.type,
-              replacementDay: day.replacementDay,
-              label: day.label,
-            },
+  const open = (next: Editing, values: Draft) => {
+    form.setValues(values);
+    setEditing(next);
+  };
+  const beginEdit = ({ exception, ...day }: CalendarDayView) =>
+    exception
+      ? open(
+          { row: editedRow(exception), fixedDate: day.origin === "changed" },
+          {
+            date: day.date,
+            type: exception.type,
+            replacementDay: exception.replacementDay,
+            label: exception.label,
           },
-    );
+        )
+      : open(
+          { fixedDate: true },
+          {
+            date: day.date,
+            type: day.type === "holiday" ? "no-class" : day.type,
+            replacementDay: day.replacementDay,
+            label: day.label,
+          },
+        );
 
   const editingException = editing?.row
     ? view.days.find((day) => day.exception?.id === editing.row?.id)
     : undefined;
-  const change = (draft: Partial<Draft>) =>
-    editing &&
-    setEditing({ ...editing, draft: { ...editing.draft, ...draft } });
   const revertsChange = editingException?.origin === "changed";
   const editor = editing && !readOnly && (
     <InlineEditor
-      onSubmit={() => void save()}
+      saving={form.submitting}
+      onSubmit={form.onSubmit(save, focusFirstError)}
       onCancel={() => setEditing(null)}
       secondary={
         editing.row &&
@@ -267,7 +276,7 @@ export function AcademicCalendarSettings({
           <Button
             variant="subtle"
             color={revertsChange ? undefined : "danger"}
-            mr="auto"
+            disabled={form.submitting}
             onClick={() => void remove(editing.row!, revertsChange)}
           >
             {revertsChange
@@ -283,20 +292,17 @@ export function AcademicCalendarSettings({
           required
           type="date"
           disabled={editing.fixedDate}
-          value={editing.draft.date}
-          onChange={(event) => change({ date: event.target.value })}
+          {...form.getInputProps("date")}
         />
         <Select
           label={t("settings.academicCalendar.whatHappens")}
-          value={editing.draft.type}
+          {...form.getInputProps("type")}
           onChange={(value) => {
             const type = value as Draft["type"];
-            change({
+            form.setValues({
               type,
               replacementDay:
-                type === "replacement"
-                  ? editing.draft.replacementDay || 1
-                  : undefined,
+                type === "replacement" ? draft.replacementDay || 1 : undefined,
             });
           }}
           data={[
@@ -311,11 +317,14 @@ export function AcademicCalendarSettings({
             { value: "break", label: t("settings.academicCalendar.break") },
           ]}
         />
-        {editing.draft.type === "replacement" && (
+        {draft.type === "replacement" && (
           <Select
             label={t("settings.academicCalendar.useTheTimetableOf")}
-            value={String(editing.draft.replacementDay ?? "")}
-            onChange={(value) => change({ replacementDay: Number(value) })}
+            {...form.getInputProps("replacementDay")}
+            value={String(draft.replacementDay ?? "")}
+            onChange={(value) =>
+              form.setFieldValue("replacementDay", Number(value))
+            }
             data={[1, 2, 3, 4, 5, 6].map((day) => ({
               value: String(day),
               label: weekdayName(day, locale),
@@ -326,9 +335,8 @@ export function AcademicCalendarSettings({
       <TextInput
         label={t("settings.academicCalendar.name")}
         required
-        value={editing.draft.label}
         placeholder={t("settings.academicCalendar.exampleName")}
-        onChange={(event) => change({ label: event.target.value })}
+        {...form.getInputProps("label")}
       />
     </InlineEditor>
   );
@@ -340,7 +348,7 @@ export function AcademicCalendarSettings({
     editing !== null &&
     (day.exception
       ? editing.row?.id === day.exception.id
-      : !editing.row && editing.fixedDate && editing.draft.date === day.date);
+      : !editing.row && editing.fixedDate && draft.date === day.date);
 
   return (
     <>
@@ -389,7 +397,7 @@ export function AcademicCalendarSettings({
             variant="subtle"
             mb="space2"
             disabled={editing !== null && !editing.row && !editing.fixedDate}
-            onClick={() => setEditing({ draft: { ...blank } })}
+            onClick={() => open({}, blank)}
           >
             ＋ {t("settings.academicCalendar.addADay")}
           </Button>
@@ -420,9 +428,18 @@ export function AcademicCalendarSettings({
             const note = ORIGIN_NOTE[day.origin];
             const row = {
               leftSection: (
-                <time className={styles.calendarDate} dateTime={day.date}>
+                <Text
+                  component="time"
+                  dateTime={day.date}
+                  display="block"
+                  w={112}
+                  size="sm"
+                  lh="inherit"
+                  c="muted"
+                  style={{ fontVariantNumeric: "tabular-nums" }}
+                >
                   {formatDay(day.date, locale, { weekday: "short" })}
-                </time>
+                </Text>
               ),
               label: day.label,
               description: [

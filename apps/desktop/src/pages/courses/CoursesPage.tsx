@@ -3,14 +3,10 @@ import { nativeOs } from "../../api/desktop-bridge";
 import { TitleRow } from "../../components/TitleRow";
 import { ResizableWorkspace } from "../../components/ResizableWorkspace";
 import { t } from "../../i18n";
-import { useRef, useLayoutEffect, type ReactNode } from "react";
-import { Badge, Button, Group, Text } from "@mantine/core";
+import { useRef, type ReactNode } from "react";
+import { Badge, Button, Flex, Group, Stack, Text } from "@mantine/core";
 import { IconButton } from "../../components/ui";
-import {
-  useLocalStorage,
-  useDebounceCallback,
-  useEventCallback,
-} from "usehooks-ts";
+import { useDebouncedCallback, useLocalStorage } from "@mantine/hooks";
 
 import { WeekTimetable, type Block } from "../../features/timetable/timetable";
 
@@ -35,7 +31,6 @@ import { useClock } from "../../hooks/use-clock";
 import { confirmAction } from "../../components/confirm";
 import { withRecords } from "../../api/records";
 import styles from "./courses.module.scss";
-import frame from "../../components/page.module.scss";
 import timetableStyles from "../../features/timetable/timetable.module.scss";
 
 /**
@@ -103,17 +98,11 @@ function CoursesBody({
   pullProgress?: PageProgress;
 }) {
   const lastQuarterClick = useRef(-Infinity);
-  const commitTerm = useDebounceCallback(
-    useEventCallback((termId: TermId) => {
+  const commitTerm = useDebouncedCallback(
+    (termId: TermId) => {
       void mutate({ kind: "selectTerm", termId }).catch(() => undefined);
-    }),
-    100,
-  );
-  useLayoutEffect(
-    () => () => {
-      commitTerm.flush();
     },
-    [commitTerm],
+    { delay: 100, flushOnUnmount: true },
   );
   const selectTerm = (termId: TermId) => {
     onSelectTerm(termId);
@@ -140,10 +129,11 @@ function CoursesBody({
   // Intensive or unpublished times have no grid cell; they get their own lane.
   const unscheduled = scheduled.filter((course) => !course.meetings.length);
   const conflictCount = planning?.conflictCount ?? 0;
-  const [weekLength, setWeekLength] = useLocalStorage<"5" | "7">(
-    "isct-companion-courses-week-length",
-    "5",
-  );
+  const [weekLength, setWeekLength] = useLocalStorage<"5" | "7">({
+    key: "isct-companion-courses-week-length",
+    defaultValue: "5",
+    getInitialValueInEffect: false,
+  });
   // The quarter running now marks today's weekday, which shows the now line.
   const now = useClock();
   const allColumns = planningColumns(
@@ -166,7 +156,7 @@ function CoursesBody({
     }
   };
   return (
-    <div className={frame.page} data-quarter-page>
+    <Stack variant="column" gap={0} data-quarter-page>
       <TitleRow nav>
         <h1 title={t("courses.planCoursesForThisQuarter")}>
           {t("common.timetable")}
@@ -272,7 +262,7 @@ function CoursesBody({
         secondMin={280}
         secondMax="55%"
       >
-        <div className={styles.coursesLeft}>
+        <Stack gap={0} pos="relative" className={styles.coursesLeft}>
           <section className={timetableStyles.ttCard}>
             <Group variant="bar" wrap="nowrap">
               {canEdit && onIntensive ? (
@@ -295,7 +285,12 @@ function CoursesBody({
                   {t("timetable.intensiveUnscheduled")}
                 </Text>
               )}
-              <div className={styles.intensiveCourses}>
+              <Group
+                gap="space3"
+                wrap="nowrap"
+                miw={0}
+                className={styles.intensiveCourses}
+              >
                 {unscheduled.map((course) => (
                   <Button
                     size="compact-sm"
@@ -314,7 +309,7 @@ function CoursesBody({
                     {t("courses.none")}
                   </Text>
                 )}
-              </div>
+              </Group>
               <Button
                 variant="default"
                 size="compact-xs"
@@ -345,15 +340,21 @@ function CoursesBody({
             />
           </section>
           {leftPanel && (
-            <div className={styles.coursesSidePanel}>{leftPanel}</div>
+            <Flex pos="absolute" inset={0} className={styles.coursesSidePanel}>
+              {leftPanel}
+            </Flex>
           )}
-        </div>
-        <div className={styles.coursesSide}>
+        </Stack>
+        <Stack gap={0} pos="relative" className={styles.coursesSide}>
           {side}
-          {panel && <div className={styles.coursesSidePanel}>{panel}</div>}
-        </div>
+          {panel && (
+            <Flex pos="absolute" inset={0} className={styles.coursesSidePanel}>
+              {panel}
+            </Flex>
+          )}
+        </Stack>
       </ResizableWorkspace>
-    </div>
+    </Stack>
   );
 }
 

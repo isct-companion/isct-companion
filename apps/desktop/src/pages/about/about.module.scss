@@ -17,13 +17,8 @@
   overflow: clip;
   container-type: size;
 }
-:root[data-appearance="dark"] .aboutCanvas {
+:root[data-mantine-color-scheme="dark"] .aboutCanvas {
   --about-butter: rgb(184 154 82 / 0.55);
-}
-@media (prefers-color-scheme: dark) {
-  :root:not([data-appearance="light"]) .aboutCanvas {
-    --about-butter: rgb(184 154 82 / 0.55);
-  }
 }
 /* ---------- composition ---------- */
 .aboutLayout {
@@ -77,28 +72,14 @@
 }
 /* A native error can be long; it stays readable here and the page stays put. */
 .aboutStatus {
-  flex: 1;
-  min-width: 0;
   max-height: 4.2em;
   overflow-y: auto;
-  color: var(--muted);
-  font-size: calc(var(--type-note-size) * var(--text));
-  line-height: 1.4;
-  &[data-phase="available"],
-  &[data-phase="ready"] {
-    color: var(--accent);
-  }
-  &[data-phase="error"] {
-    color: var(--danger);
-  }
 }
 /* ---------- version, then the ways out ---------- */
 .aboutMeta {
   margin-top: clamp(var(--space-7), 3.5cqh, 28px);
 }
 .aboutLinks {
-  margin-top: var(--space-7);
-  padding-top: var(--space-7);
   border-top: 1px solid var(--line);
 }
 /* ---------- the secondary pages, in a dialog ---------- */
@@ -107,20 +88,8 @@
   user-select: text;
   -webkit-user-select: text;
 }
-.aboutNotices {
-  border-top: 1px solid var(--line);
-  li {
-    border-bottom: 1px solid var(--line);
-  }
-}
 .aboutNoticeText {
-  margin: 0 0 var(--space-5);
   max-height: 320px;
-  overflow: auto;
-  padding: var(--space-5);
-  border-radius: var(--radius-control);
-  background: var(--surface-2);
-  font-size: calc(var(--type-note-size) * var(--text));
   white-space: pre-wrap;
 }
 /* ---------- the icon as a toy ---------- */
@@ -144,21 +113,12 @@
 }
 /* The icon keeps its own colours; the panel and the yellow are dimmed, and the
    stand and line, drawn straight on the dark page, turn grey. */
-:root[data-appearance="dark"] .iconToy {
+:root[data-mantine-color-scheme="dark"] .iconToy {
   --toy-panel: #ebe9e3;
   --toy-cell: #d8d6d0;
   --toy-cell-hover: #c9c7c0;
   --toy-top: #b89a52;
   --toy-stand: #7d8088;
-}
-@media (prefers-color-scheme: dark) {
-  :root:not([data-appearance="light"]) .iconToy {
-    --toy-panel: #ebe9e3;
-    --toy-cell: #d8d6d0;
-    --toy-cell-hover: #c9c7c0;
-    --toy-top: #b89a52;
-    --toy-stand: #7d8088;
-  }
 }
 .iconToy {
   svg {

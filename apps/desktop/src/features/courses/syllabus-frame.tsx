@@ -1,4 +1,4 @@
-import { EmptyState } from "@mantine/core";
+import { Anchor, EmptyState, Stack } from "@mantine/core";
 import { FileText } from "lucide-react";
 import { ExternalCue, ExternalLink } from "../../components/ExternalLink";
 import { t } from "../../i18n";
@@ -26,7 +26,11 @@ export function SyllabusFrame({
       />
     );
   return (
-    <section
+    <Stack
+      component="section"
+      gap="space3"
+      mih={0}
+      flex={fill ? 1 : undefined}
       className={styles.syllabusFrame}
       data-syllabus-frame
       data-fill={fill || undefined}
@@ -38,10 +42,10 @@ export function SyllabusFrame({
         src={url}
         referrerPolicy="no-referrer"
       />
-      <ExternalLink className={styles.syllabusOutside} href={url}>
+      <Anchor component={ExternalLink} size="sm" ta="end" href={url}>
         {t("common.openInBrowser")}
         <ExternalCue />
-      </ExternalLink>
-    </section>
+      </Anchor>
+    </Stack>
   );
 }

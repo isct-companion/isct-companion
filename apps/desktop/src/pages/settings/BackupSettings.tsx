@@ -10,7 +10,8 @@ import {
   Switch,
   Text,
 } from "@mantine/core";
-import { Notice } from "../../components/ui";
+import { useForm } from "@mantine/form";
+import { FormActions, Notice } from "../../components/ui";
 import {
   SavedPasswordInput,
   useSavedSecret,
@@ -138,9 +139,7 @@ export function BackupSettings({
             <Switch
               checked={sync?.automatic ?? false}
               disabled={busy || !sync}
-              onChange={(event) =>
-                void setAutomatic(event.currentTarget.checked)
-              }
+              onChange={(event) => setAutomatic(event.currentTarget.checked)}
             />
           </Row>
         )}
@@ -183,7 +182,7 @@ export function BackupSettings({
               checked={item.enabled}
               disabled={busy}
               onChange={(event) =>
-                void setProvider(item.provider, event.currentTarget.checked)
+                setProvider(item.provider, event.currentTarget.checked)
               }
             />
           </Row>
@@ -213,14 +212,14 @@ export function BackupSettings({
               <Button
                 variant="subtle"
                 disabled={busy || sync?.syncing}
-                onClick={() => void syncNow("upload")}
+                onClick={() => syncNow("upload")}
               >
                 {t("settings.backup.upload")}
               </Button>
               <Button
                 variant="subtle"
                 disabled={busy || sync?.syncing}
-                onClick={() => void syncNow("pull")}
+                onClick={() => syncNow("pull")}
               >
                 {t("settings.backup.pull")}
               </Button>
@@ -278,6 +277,8 @@ export function BackupSettings({
   );
 }
 
+const NO_PASSWORDS = { current: "", password: "", confirm: "" };
+
 /** School logins in an encrypted Drive file. Core decides what a password does
  * and keeps it only on success; this shows the state Core reads back. */
 function DriveCredentialSync({
@@ -289,16 +290,30 @@ function DriveCredentialSync({
   const [state, setState] = useState<CredentialBackupState | null>(null);
   // Password fields show only while setting up, changing or restoring.
   const [editing, setEditing] = useState(false);
-  const [current, setCurrent] = useState("");
-  const [password, setPassword] = useState("");
-  const [confirmPassword, setConfirmPassword] = useState("");
-  const [busy, setBusy] = useState(false);
   const saved = useSavedSecret("backup-password");
-  const length = Array.from(password).length;
-  const matches = password === confirmPassword;
   const restoring = state === "locked";
   const changing = editing && state === "on";
   const showFields = editing || restoring;
+  // A backup opens with whatever password made it, which earlier versions
+  // allowed shorter; only a new password meets the length Core requires. What
+  // is missing keeps the main button off, so no rule needs a message.
+  const form = useForm({
+    initialValues: NO_PASSWORDS,
+    validate: {
+      current: (current) => changing && !current,
+      password: (password) => {
+        const length = Array.from(password).length;
+        return restoring
+          ? !length
+          : length < CREDENTIAL_PASSWORD_LENGTH.min ||
+              length > CREDENTIAL_PASSWORD_LENGTH.max;
+      },
+      confirm: (confirm, { password }) =>
+        !restoring && (!confirm || confirm !== password),
+    },
+  });
+  const { password, confirm } = form.values;
+  const busy = form.submitting;
 
   useEffect(() => {
     const bridge = desktopBridge;
@@ -317,15 +332,14 @@ function DriveCredentialSync({
 
   const reset = () => {
     saved.hide();
-    setCurrent("");
-    setPassword("");
-    setConfirmPassword("");
+    // Not `form.reset`, which would also end the run that empties them.
+    form.setValues(NO_PASSWORDS);
     setEditing(false);
   };
   /** Another device may have changed the password or deleted the copy, so the
    * state is read back after a failure too. */
   const run = async (done: MessageKey, action: () => Promise<unknown>) => {
-    setBusy(true);
+    form.setSubmitting(true);
     try {
       await action();
       reset();
@@ -340,10 +354,10 @@ function DriveCredentialSync({
     } catch {
       // Unreachable: what is shown stays.
     } finally {
-      setBusy(false);
+      form.setSubmitting(false);
     }
   };
-  const save = () =>
+  const save = ({ current, password }: typeof NO_PASSWORDS) =>
     changing
       ? run("settings.backup.passwordChanged", () =>
           desktopBridge!.changeCloudCredentialSyncPassword(current, password),
@@ -387,20 +401,10 @@ function DriveCredentialSync({
             : state === "on"
               ? "settings.extensions.on"
               : "settings.main.off";
-  // A backup opens with whatever password made it, which earlier versions
-  // allowed shorter; only a new password meets the length Core requires.
-  const valid = restoring
-    ? length > 0
-    : length >= CREDENTIAL_PASSWORD_LENGTH.min &&
-      length <= CREDENTIAL_PASSWORD_LENGTH.max &&
-      Boolean(confirmPassword) &&
-      matches &&
-      (!changing || Boolean(current));
   const deleteButton = (
     <Button
       variant="subtle"
       color="danger"
-      mr={restoring ? "auto" : undefined}
       disabled={busy}
       onClick={() => void remove()}
     >
@@ -421,112 +425,96 @@ function DriveCredentialSync({
         hint={t(hint, CREDENTIAL_PASSWORD_LENGTH)}
       >
         {/* A form, so Enter in a password field saves. */}
-        <Stack
-          component="form"
-          gap="space4"
-          w={showFields ? 280 : undefined}
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (!busy && valid) void save();
-          }}
-        >
-          {showFields && (
-            <>
-              {changing && (
-                <PasswordInput
-                  value={current}
-                  autoComplete="current-password"
-                  placeholder={t("settings.backup.currentPassword")}
-                  aria-label={t("settings.backup.currentPassword")}
-                  disabled={busy}
-                  onChange={(event) => setCurrent(event.currentTarget.value)}
-                />
-              )}
-              <PasswordInput
-                value={password}
-                minLength={
-                  restoring ? undefined : CREDENTIAL_PASSWORD_LENGTH.min
-                }
-                autoComplete={restoring ? "current-password" : "new-password"}
-                placeholder={t(
-                  restoring
-                    ? "settings.backup.encryptionPassword"
-                    : "settings.backup.newPassword",
-                )}
-                aria-label={t("settings.backup.credentialEncryptionPassword")}
-                disabled={busy}
-                onChange={(event) => setPassword(event.currentTarget.value)}
-              />
-              {!restoring && (
-                <PasswordInput
-                  value={confirmPassword}
-                  minLength={CREDENTIAL_PASSWORD_LENGTH.min}
-                  autoComplete="new-password"
-                  placeholder={t("settings.backup.confirmPassword")}
-                  aria-label={t(
-                    "settings.backup.confirmCredentialEncryptionPassword",
-                  )}
-                  disabled={busy}
-                  onChange={(event) =>
-                    setConfirmPassword(event.currentTarget.value)
-                  }
-                />
-              )}
-              <Group justify="flex-end" gap="space4">
-                {/* A forgotten password is a reason to delete. */}
-                {restoring ? (
-                  deleteButton
-                ) : (
-                  <Button
-                    variant="subtle"
-                    color="muted"
+        <form onSubmit={form.onSubmit(save)}>
+          <Stack gap="space4" w={showFields ? 280 : undefined}>
+            {showFields && (
+              <>
+                {changing && (
+                  <PasswordInput
+                    {...form.getInputProps("current")}
+                    autoComplete="current-password"
+                    placeholder={t("settings.backup.currentPassword")}
+                    aria-label={t("settings.backup.currentPassword")}
                     disabled={busy}
-                    onClick={reset}
-                  >
-                    {t("common.cancel")}
-                  </Button>
+                  />
                 )}
-                <Button type="submit" disabled={busy || !valid}>
-                  {t(
+                <PasswordInput
+                  {...form.getInputProps("password")}
+                  minLength={
+                    restoring ? undefined : CREDENTIAL_PASSWORD_LENGTH.min
+                  }
+                  autoComplete={restoring ? "current-password" : "new-password"}
+                  placeholder={t(
+                    restoring
+                      ? "settings.backup.encryptionPassword"
+                      : "settings.backup.newPassword",
+                  )}
+                  aria-label={t("settings.backup.credentialEncryptionPassword")}
+                  disabled={busy}
+                />
+                {!restoring && (
+                  <PasswordInput
+                    {...form.getInputProps("confirm")}
+                    error={
+                      confirm &&
+                      confirm !== password &&
+                      t("settings.backup.theTwoPasswordsDoNot")
+                    }
+                    minLength={CREDENTIAL_PASSWORD_LENGTH.min}
+                    autoComplete="new-password"
+                    placeholder={t("settings.backup.confirmPassword")}
+                    aria-label={t(
+                      "settings.backup.confirmCredentialEncryptionPassword",
+                    )}
+                    disabled={busy}
+                  />
+                )}
+                <FormActions
+                  busy={busy}
+                  // A forgotten password is a reason to delete.
+                  start={restoring && deleteButton}
+                  onCancel={restoring ? undefined : reset}
+                  submit={t(
                     restoring
                       ? "common.restore"
                       : changing
                         ? "common.save"
                         : "settings.backup.turnOn",
                   )}
-                </Button>
-              </Group>
-            </>
-          )}
-          {!showFields && state === "off" && (
-            <Button
-              variant="light"
-              disabled={busy}
-              onClick={() => setEditing(true)}
-            >
-              {t("settings.backup.setUp")}
-            </Button>
-          )}
-          {!showFields && state === "on" && (
-            <Group justify="flex-end" gap="space4">
+                  submitProps={{ disabled: !form.isValid() }}
+                />
+              </>
+            )}
+            {!showFields && state === "off" && (
               <Button
-                variant="subtle"
+                variant="light"
                 disabled={busy}
                 onClick={() => setEditing(true)}
               >
-                {t("settings.backup.changePassword")}
+                {t("settings.backup.setUp")}
               </Button>
-              <Button
-                variant="subtle"
-                disabled={busy}
-                onClick={() => void turnOff()}
-              >
-                {t("settings.backup.turnOff")}
-              </Button>
-              {deleteButton}
-            </Group>
-          )}
-        </Stack>
+            )}
+            {!showFields && state === "on" && (
+              <Group justify="flex-end" gap="space4">
+                <Button
+                  variant="subtle"
+                  disabled={busy}
+                  onClick={() => setEditing(true)}
+                >
+                  {t("settings.backup.changePassword")}
+                </Button>
+                <Button
+                  variant="subtle"
+                  disabled={busy}
+                  onClick={() => void turnOff()}
+                >
+                  {t("settings.backup.turnOff")}
+                </Button>
+                {deleteButton}
+              </Group>
+            )}
+          </Stack>
+        </form>
       </Row>
       {!showFields && state === "on" && (
         <Row
@@ -543,11 +531,6 @@ function DriveCredentialSync({
             aria-label={t("settings.backup.encryptionPassword")}
           />
         </Row>
-      )}
-      {showFields && !restoring && confirmPassword && !matches && (
-        <Notice tone="warn" mt="space5">
-          {t("settings.backup.theTwoPasswordsDoNot")}
-        </Notice>
       )}
       {showFields && (
         <Notice tone="warn" mt="space5" role="note">

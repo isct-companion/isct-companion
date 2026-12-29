@@ -1,16 +1,6 @@
-.webTabs {
-  position: relative;
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
-}
 .webTabSlot {
   position: relative;
-  flex: 0 0 auto;
-  display: flex;
-  align-items: center;
+  flex: none;
   /* A tab under More (SiteTabs): out of the row, its width still measured. */
   &[data-folded] {
     position: absolute;
@@ -43,46 +33,15 @@
     color: var(--accent);
   }
 }
-.webTab {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  height: 30px;
-  max-width: 180px;
-  padding: 0 var(--space-5);
-  border: 0;
-  border-radius: var(--radius-control);
-  background: none;
-  color: var(--muted);
-  font-size: calc(var(--type-note-size) * var(--text));
-  font-weight: 600;
-  white-space: nowrap;
-  > span {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  > svg {
-    flex: 0 0 auto;
-    width: 14px;
-    height: 14px;
-  }
-  /* An open group names the site it holds as well. */
-  &.group.active {
-    max-width: 260px;
-  }
+.webTab:hover {
+  color: var(--ink);
 }
-.webTabName {
-  width: 128px;
-}
-.webTab {
-  &:hover {
-    background: var(--surface-3);
-    color: var(--ink);
+.webTabSection {
+  margin-inline: 0;
+  &[data-position="left"] {
+    margin-inline-end: var(--space-3);
   }
-  &.active {
-    background: var(--surface);
-    color: var(--ink);
-    box-shadow: 0 0 0 1px var(--line);
+  &[data-position="right"] {
+    margin-inline-start: var(--space-3);
   }
 }

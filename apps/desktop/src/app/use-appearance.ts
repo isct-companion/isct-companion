@@ -1,3 +1,4 @@
+import { useMantineColorScheme } from "@mantine/core";
 import { useEffect, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import i18n from "../i18n";
@@ -36,6 +37,13 @@ export function useAppearance(data: Workspace | undefined) {
   const theme = data?.settings.theme ?? "warm";
   const textSize = data?.settings.textSize ?? "medium";
   const background = data?.settings.customization?.background;
+  const { setColorScheme } = useMantineColorScheme();
+  // Mantine's components, which follow the system's changes under "auto". On
+  // its own: `setColorScheme` is a new function after each change.
+  useEffect(() => {
+    if (appearance)
+      setColorScheme(appearance === "system" ? "auto" : appearance);
+  }, [appearance, setColorScheme]);
   // The generated dark CSS follows system changes through a media query.
   useEffect(() => {
     if (!appearance) return;

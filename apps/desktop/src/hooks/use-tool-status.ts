@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useEventListener } from "usehooks-ts";
+import { useWindowEvent } from "@mantine/hooks";
 
 /**
  * A tool's network state, read when the page is shown and again whenever
@@ -32,7 +32,7 @@ export function useToolStatus<T>(read: () => Promise<T | undefined>) {
       latest.current++;
     };
   }, [check]);
-  useEventListener("focus", () => void check());
+  useWindowEvent("focus", () => void check());
 
   return { status, setStatus, checking, check };
 }

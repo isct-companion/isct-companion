@@ -8,19 +8,23 @@ import {
   signInText,
 } from "../../features/sync/sync-text";
 import { Camera, ImageUp, Undo2 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   Badge,
+  Box,
   Button,
   ColorSwatch,
   FileButton,
   Group,
+  Input,
   SimpleGrid,
   Stack,
   Text,
   TextInput,
 } from "@mantine/core";
-import { type BadgeColor, IconButton } from "../../components/ui";
+import { useForm } from "@mantine/form";
+import { focusFirstError } from "../../hooks/use-submission-guard";
+import { type BadgeColor, FormActions, IconButton } from "../../components/ui";
 import {
   SavedPasswordInput,
   SavedSecretButtons,
@@ -147,8 +151,10 @@ function MatrixEditor({
   disabled,
   onScanState,
   onKeepSaved,
+  error,
 }: {
   disabled: boolean;
+  error?: ReactNode;
   /** While a saved Matrix is being replaced: drops the new grid and keeps
    * the saved one. */
   onKeepSaved?: () => void;
@@ -167,6 +173,7 @@ function MatrixEditor({
   // A saved card stays one line until it is shown or changed.
   const [changing, setChanging] = useState(false);
   const open = !masked || changing;
+  const firstBlank = value.findIndex((letter) => !letter);
   const onBeginEdit = () => {
     setChanging(false);
     beginEdit();
@@ -382,6 +389,8 @@ function MatrixEditor({
                     disabled={recognizing || disabled || cameraOpen}
                     aria-label={`${String.fromCharCode(65 + column)}${row + 1}`}
                     data-trace-sensitive
+                    // The form focuses the first cell left blank.
+                    data-path={index === firstBlank ? "matrix" : undefined}
                     data-confidence={masked ? undefined : confidence[index]}
                     title={
                       masked
@@ -459,6 +468,7 @@ function MatrixEditor({
           ))}
         </div>
       )}
+      {error && <Input.Error role="alert">{error}</Input.Error>}
     </Stack>
   );
 }
@@ -467,8 +477,6 @@ function Account({
   profile,
   title,
   summary,
-  draft,
-  setDraft,
   refresh,
   notify,
   showLoginPage,
@@ -476,8 +484,6 @@ function Account({
   profile: SchoolAuthProfile;
   title: string;
   summary: SchoolCredentialStatus["science"];
-  draft: Draft;
-  setDraft: (draft: Draft) => void;
   refresh: () => Promise<void>;
   notify: (message: string) => void;
   showLoginPage: (
@@ -485,21 +491,49 @@ function Account({
     options?: { unsigned: true } | { otpUsername: string },
   ) => void;
 }) {
-  const [busy, setBusy] = useState(false);
   const [retrying, setRetrying] = useState(false);
   // The update prompt and other automatic dialogs never cover the form while
   // the person signs in.
   useHoldAutomaticDialogs();
-  // A save that could not run at all (the vault, the command); the session
-  // snapshot says nothing about it.
-  const [error, setError] = useState("");
   // The last Connect's outcome, until the next edit or Connect.
   const [outcome, setOutcome] = useState<SchoolConnectOutcome | null>(null);
-  const edit = (next: Draft) => {
-    setOutcome(null);
-    setDraft(next);
-  };
   const [matrixReplacing, setMatrixReplacing] = useState(false);
+  // Its `root` error is a save that could not run at all (the vault, the
+  // command); the session snapshot says nothing about it. An edit leaves it.
+  // The secrets are never its initial values, so emptying the form keeps none.
+  const form = useForm<Draft, SchoolCredentials>({
+    initialValues: emptyDraft(),
+    clearInputErrorOnChange: false,
+    validate: {
+      matrix: (cells) => {
+        const count = cells.filter(Boolean).length;
+        return (
+          profile === "tokyo-tech" &&
+          ((count > 0 && count < MATRIX_SIZE) ||
+            (matrixReplacing && count === 0)) &&
+          t("settings.schoolAccounts.fillAll70MatrixCells")
+        );
+      },
+    },
+    transformValues: ({ matrix, ...values }) => ({
+      ...values,
+      matrix: matrix.join(""),
+    }),
+  });
+  const { values: draft, submitting: busy, setValues } = form;
+  const edit = (next: Partial<Draft>) => {
+    setOutcome(null);
+    if (next.matrix) form.clearFieldError("matrix");
+    setValues(next);
+  };
+  // Each status read fills in the saved ID where the field is empty.
+  useEffect(
+    () =>
+      setValues((current) => ({
+        username: current.username || summary.username,
+      })),
+    [setValues, summary],
+  );
   const password = useSavedSecret(
     profile === "science" ? "science-password" : "tokyo-tech-password",
   );
@@ -559,34 +593,18 @@ function Account({
     </>
   );
   const savedCells = matrix.value ? [...matrix.value.replace(/\s/g, "")] : null;
-  const credentials = (): SchoolCredentials => ({
-    username: draft.username,
-    password: draft.password,
-    otpSecret: draft.otpSecret,
-    matrix: draft.matrix.join(""),
-  });
-  const validateMatrix = () => {
-    const count = draft.matrix.filter(Boolean).length;
-    if (
-      profile === "tokyo-tech" &&
-      ((count > 0 && count < MATRIX_SIZE) || (matrixReplacing && count === 0))
-    ) {
-      notify(t("settings.schoolAccounts.fillAll70MatrixCells"));
-      return false;
-    }
-    return true;
-  };
-  const connect = async () => {
-    if (!desktopBridge || scanning || !validateMatrix()) return;
-    setBusy(true);
-    setError("");
+  const connect = async (credentials: SchoolCredentials) => {
+    if (!desktopBridge || !canConnect) return;
     setOutcome(null);
     try {
-      const next = await desktopBridge.connectSchool(profile, credentials());
+      const next = await desktopBridge.connectSchool(profile, credentials);
       // Only a connection saved the draft. Any other outcome keeps it, so
       // the person can correct it (or add the OTP setup) and connect again.
       if (next.kind === "connected") {
-        setDraft({ ...emptyDraft(), username: draft.username.trim() });
+        setValues({
+          ...emptyDraft(),
+          username: credentials.username.trim(),
+        });
         setMatrixReplacing(false);
         hideSaved();
       }
@@ -594,10 +612,8 @@ function Account({
       setOutcome(next);
       await refresh();
     } catch (reason) {
-      setError(errorText(reason));
+      form.setFieldError("root", errorText(reason));
       await refresh().catch(() => undefined);
-    } finally {
-      setBusy(false);
     }
   };
   const retry = async () => {
@@ -623,12 +639,13 @@ function Account({
         )))
     )
       return;
-    setBusy(true);
+    form.setSubmitting(true);
     try {
       await desktopBridge.deleteSchoolCredentials(profile);
-      setError("");
       setOutcome(null);
-      setDraft(emptyDraft());
+      // Not `form.reset`, which would also end the busy state too early.
+      setValues(emptyDraft());
+      form.clearFieldError("root");
       setMatrixReplacing(false);
       hideSaved();
       await refresh();
@@ -638,15 +655,18 @@ function Account({
       // says so and offers to forget again (every step is redone). Any
       // other failure shows here.
       if (!(errorCode(reason) === "sign-out-incomplete"))
-        setError(errorText(reason));
+        form.setFieldError("root", errorText(reason));
       await refresh().catch(() => undefined);
     } finally {
-      setBusy(false);
+      form.setSubmitting(false);
     }
   };
   return (
-    <section
+    <Box
+      component="section"
       className={styles.schoolAccount}
+      pt="space6"
+      pb="space8"
       data-setting={profile === "science" ? "science" : "tokyo-tech"}
     >
       <Group component="header" justify="space-between" wrap="nowrap">
@@ -716,9 +736,9 @@ function Account({
           {t("schoolSession.retry.otherDevice")}
         </Text>
       )}
-      {error && (
+      {form.errors.root && (
         <Text c="danger" size="sm" role="alert">
-          {error}
+          {form.errors.root}
         </Text>
       )}
       {summary.availability === "missing" && (
@@ -732,95 +752,87 @@ function Account({
         </Text>
       )}
       {/* A form, so Enter in any field connects. */}
-      <Stack
-        component="form"
-        gap="space7"
-        mt="space6"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (canConnect) void connect();
-        }}
-      >
-        <SimpleGrid cols={2} spacing="space5">
-          <TextInput
-            label={t("settings.schoolAccounts.id")}
-            value={draft.username}
-            autoCapitalize="none"
-            autoComplete="username"
-            onChange={(event) =>
-              edit({ ...draft, username: event.target.value })
-            }
-          />
-          {/* A saved secret shows as fixed dots; typing replaces it, blank keeps it. */}
-          <SavedPasswordInput
-            label={t("settings.main.password")}
-            saved={password}
-            kept={summary.saved}
-            value={draft.password}
-            autoComplete="current-password"
-            onEdit={(next) => edit({ ...draft, password: next })}
-          />
-        </SimpleGrid>
-        {profile === "science" && (
-          <OtpSetupInput
-            value={draft.otpSecret}
-            saved={summary.hasOtp}
-            otpOnly={!summary.saved}
-            canShowCode={!session?.signOutPending}
-            disabled={busy}
-            onScanState={setScanning}
-            openSetup={() => {
-              edit({ ...draft, otpSecret: "" });
-              showLoginPage("science-portal", {
-                otpUsername: draft.username,
-              });
-            }}
-            onChange={(otpSecret) => edit({ ...draft, otpSecret })}
-          />
-        )}
-        {profile === "tokyo-tech" && (
-          <MatrixEditor
-            disabled={busy}
-            onScanState={setScanning}
-            value={matrixReplacing || !savedCells ? draft.matrix : savedCells}
-            masked={summary.hasMatrix && !matrixReplacing && !savedCells}
-            saved={summary.hasMatrix && !matrixReplacing ? matrix : undefined}
-            onBeginEdit={() => {
-              setMatrixReplacing(true);
-              matrix.hide();
-            }}
-            onChange={(matrix) => edit({ ...draft, matrix })}
-            notify={notify}
-            onKeepSaved={
-              summary.hasMatrix && matrixReplacing
-                ? () => {
-                    setMatrixReplacing(false);
-                    edit({ ...draft, matrix: emptyDraft().matrix });
-                  }
-                : undefined
-            }
-          />
-        )}
-        <Group justify="flex-end" gap="space4">
-          {(summary.saved || summary.hasOtp) && !session?.signOutPending && (
-            <Button
-              variant="subtle"
-              color="danger"
-              ml="-space6"
-              mr="auto"
-              disabled={busy || scanning}
-              onClick={() => void forget()}
-            >
-              {t("settings.schoolAccounts.forget")}
-            </Button>
+      <form onSubmit={form.onSubmit(connect, focusFirstError)}>
+        <Stack mt="space6">
+          <SimpleGrid cols={2} spacing="space5">
+            <TextInput
+              label={t("settings.schoolAccounts.id")}
+              value={draft.username}
+              autoCapitalize="none"
+              autoComplete="username"
+              onChange={(event) => edit({ username: event.target.value })}
+            />
+            {/* A saved secret shows as fixed dots; typing replaces it, blank keeps it. */}
+            <SavedPasswordInput
+              label={t("settings.main.password")}
+              saved={password}
+              kept={summary.saved}
+              value={draft.password}
+              autoComplete="current-password"
+              onEdit={(password) => edit({ password })}
+            />
+          </SimpleGrid>
+          {profile === "science" && (
+            <OtpSetupInput
+              value={draft.otpSecret}
+              saved={summary.hasOtp}
+              otpOnly={!summary.saved}
+              canShowCode={!session?.signOutPending}
+              disabled={busy}
+              onScanState={setScanning}
+              openSetup={() => {
+                edit({ otpSecret: "" });
+                showLoginPage("science-portal", {
+                  otpUsername: draft.username,
+                });
+              }}
+              onChange={(otpSecret) => edit({ otpSecret })}
+            />
           )}
-          {offersConnect && (
-            <Button type="submit" disabled={!canConnect} loading={busy}>
-              {t("tools.campusWifi.connect")}
-            </Button>
+          {profile === "tokyo-tech" && (
+            <MatrixEditor
+              disabled={busy}
+              onScanState={setScanning}
+              value={matrixReplacing || !savedCells ? draft.matrix : savedCells}
+              error={form.errors.matrix}
+              masked={summary.hasMatrix && !matrixReplacing && !savedCells}
+              saved={summary.hasMatrix && !matrixReplacing ? matrix : undefined}
+              onBeginEdit={() => {
+                setMatrixReplacing(true);
+                matrix.hide();
+              }}
+              onChange={(matrix) => edit({ matrix })}
+              notify={notify}
+              onKeepSaved={
+                summary.hasMatrix && matrixReplacing
+                  ? () => {
+                      setMatrixReplacing(false);
+                      edit({ matrix: emptyDraft().matrix });
+                    }
+                  : undefined
+              }
+            />
           )}
-        </Group>
-      </Stack>
+          <FormActions
+            start={
+              (summary.saved || summary.hasOtp) &&
+              !session?.signOutPending && (
+                <Button
+                  variant="subtle"
+                  color="danger"
+                  ml="-space6"
+                  disabled={busy || scanning}
+                  onClick={() => void forget()}
+                >
+                  {t("settings.schoolAccounts.forget")}
+                </Button>
+              )
+            }
+            submit={offersConnect && t("tools.campusWifi.connect")}
+            submitProps={{ disabled: !canConnect, loading: busy }}
+          />
+        </Stack>
+      </form>
       {outcome && (
         <div>
           <Text size="sm" c={OUTCOME_COLOR[outcome.kind]} role="status">
@@ -831,7 +843,7 @@ function Account({
           ) && openPageActions(outcome.presentation.recovery)}
         </div>
       )}
-    </section>
+    </Box>
   );
 }
 
@@ -865,20 +877,8 @@ export function SchoolAccounts({
       disposed = true;
     };
   }, []);
-  const [science, setScience] = useState(emptyDraft);
-  const [tokyoTech, setTokyoTech] = useState(emptyDraft);
   const refresh = async () => {
-    if (!desktopBridge) return;
-    const next = await desktopBridge.schoolCredentialStatus();
-    setStatus(next);
-    setScience((current) => ({
-      ...current,
-      username: current.username || next.science.username,
-    }));
-    setTokyoTech((current) => ({
-      ...current,
-      username: current.username || next.tokyoTech.username,
-    }));
+    if (desktopBridge) setStatus(await desktopBridge.schoolCredentialStatus());
   };
   useEffect(() => {
     const read = () => void refresh().catch((error) => appNotify.error(error));
@@ -900,8 +900,6 @@ export function SchoolAccounts({
         profile="science"
         title={t("web.site.sciencePortal")}
         summary={(status ?? emptyStatus).science}
-        draft={science}
-        setDraft={setScience}
         refresh={refresh}
         notify={notify}
         showLoginPage={showLoginPage}
@@ -910,8 +908,6 @@ export function SchoolAccounts({
         profile="tokyo-tech"
         title={t("webRouter.tokyoTechPortal")}
         summary={(status ?? emptyStatus).tokyoTech}
-        draft={tokyoTech}
-        setDraft={setTokyoTech}
         refresh={refresh}
         notify={notify}
         showLoginPage={showLoginPage}

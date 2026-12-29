@@ -16,7 +16,7 @@ import { textLanguage } from "@app/features/reader/TextDocument";
 import {
   gravityTarget,
   sectionAt,
-  springStep,
+  springAt,
   stiffnessFor,
 } from "@app/features/lms/spring-scroll";
 import {
@@ -369,21 +369,26 @@ describe("note persistence", () => {
 describe("outline scroll gravity", () => {
   it("settles a section boundary at the top or bottom edge and leaves the rest alone", () => {
     const height = 500;
-    const boundaries = [1000, 1600];
+    const tops = [0, 1000, 1600];
     // A boundary in the top band comes to the top: just above the outline is
     // drawn back down; just below it is pulled up.
-    expect(gravityTarget(940, height, boundaries)).toBe(1000);
-    expect(gravityTarget(1050, height, boundaries)).toBe(1000);
+    const second = { section: 1, alignment: "start", top: 1000 };
+    expect(gravityTarget(940, height, tops)).toEqual(second);
+    expect(gravityTarget(1050, height, tops)).toEqual(second);
     // A section end in the bottom band comes back so the old section ends at the bottom.
-    expect(gravityTarget(560, height, boundaries)).toBe(500);
+    expect(gravityTarget(560, height, tops)).toEqual({
+      section: 0,
+      alignment: "end",
+      top: 500,
+    });
     // The middle of a section, and an outline already on a boundary, stay put.
-    expect(gravityTarget(1250, height, boundaries)).toBeUndefined();
-    expect(gravityTarget(750, height, boundaries)).toBeUndefined();
-    expect(gravityTarget(1000, height, boundaries)).toBeUndefined();
+    expect(gravityTarget(1250, height, tops)).toBeUndefined();
+    expect(gravityTarget(750, height, tops)).toBeUndefined();
+    expect(gravityTarget(1000, height, tops)).toBeUndefined();
     // A start near the top wins over the next start near the bottom.
-    expect(gravityTarget(940, height, [1000, 1400])).toBe(1000);
+    expect(gravityTarget(940, height, [0, 1000, 1400])).toEqual(second);
     // The settled position stays inside the scrollable range.
-    expect(gravityTarget(940, height, boundaries, 1300)).toBe(800);
+    expect(gravityTarget(940, height, tops, 1300)?.top).toBe(800);
   });
 
   it("reads the lesson at the outline's top, however short, and otherwise the last to reach its upper third", () => {
@@ -404,25 +409,21 @@ describe("outline scroll gravity", () => {
 
 describe("spring scroll", () => {
   it("arrives within about a third of a second, springing a little past its place, softer for long jumps", () => {
-    let state = { position: 0, velocity: 0 };
+    const stiffness = stiffnessFor(400);
     let arrivedAt: number | undefined;
     let furthest = 0;
     for (let frame = 1; frame <= 120; frame++) {
-      state = springStep(
-        state.position,
-        state.velocity,
-        400,
-        1 / 60,
-        stiffnessFor(400),
-      );
-      furthest = Math.max(furthest, state.position);
+      const position = 400 * springAt(frame / 60, stiffness);
+      const next = 400 * springAt((frame + 1) / 60, stiffness);
+      furthest = Math.max(furthest, position);
       if (
         arrivedAt == null &&
-        Math.abs(state.position - 400) < 0.5 &&
-        Math.abs(state.velocity) < 8
+        Math.abs(position - 400) < 0.5 &&
+        Math.abs(next - position) * 60 < 8
       )
         arrivedAt = frame / 60;
     }
+    expect(springAt(0, stiffness)).toBeCloseTo(0);
     expect(arrivedAt).toBeGreaterThan(0.2);
     expect(arrivedAt).toBeLessThan(0.6);
     // It springs a little past its place (the settle's bounce), never far.

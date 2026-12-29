@@ -1,39 +1,13 @@
-/* Exams: one window-fitted page, a list on the left and the exam or its
-   paper on the right. Each column runs up to the window's top row and only
-   its body scrolls. */
-.column {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  min-width: 0;
-  min-height: 0;
-  /* The reader fills the column and scrolls inside; left at its content
-     height it would grow past it and nothing could scroll. */
-  > [data-reader-pane] {
-    flex: 1;
-    min-height: 0;
-  }
-}
-/* The quarter and the search stay put over the scrolling list. */
-.list {
+/* The reader fills its column and scrolls inside; left at its content height
+   it would grow past it and nothing could scroll. */
+.detail > [data-reader-pane] {
   flex: 1;
   min-height: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-5);
-  padding: var(--space-5);
 }
-.myExamDetails {
-  height: 100%;
-  /* Hidden under an open paper, not unmounted. */
-  &:not([hidden]) {
-    display: flex;
-    flex-direction: column;
-  }
-  &.entering {
-    animation: global(paneEnter) var(--motion-duration-slow)
-      var(--motion-easing-emphasized);
-  }
+/* An exam chosen from the list: only its pane moves. */
+.myExamDetails.entering {
+  animation: global(paneEnter) var(--motion-duration-slow)
+    var(--motion-easing-emphasized);
 }
 /* Row tools appear with the row, so a long list stays quiet. */
 .rowTool {

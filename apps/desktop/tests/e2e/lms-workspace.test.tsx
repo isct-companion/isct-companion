@@ -377,7 +377,7 @@ describe("a course file", () => {
     const field = () =>
       waitFor(() =>
         required(
-          pdf.host.querySelector<HTMLInputElement>(".lmsPdfPassword input"),
+          pdf.host.querySelector<HTMLInputElement>("input[type=password]"),
           "the password field",
         ),
       );

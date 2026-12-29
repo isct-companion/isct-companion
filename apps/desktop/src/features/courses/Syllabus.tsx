@@ -1,6 +1,6 @@
 import { FileText } from "lucide-react";
 import { useState, type CSSProperties, type ReactNode } from "react";
-import { useLocalStorage } from "usehooks-ts";
+import { useLocalStorage } from "@mantine/hooks";
 import type { SyllabusBook, SyllabusView } from "../../generated/persistence";
 import { t } from "../../i18n";
 import { courseSyllabus } from "../../api/course-syllabus";
@@ -37,10 +37,11 @@ export function Syllabus({
   embedded?: boolean;
 }) {
   // Kept from course to course: who reads the school's page reads it for all.
-  const [view, setView] = useLocalStorage<"app" | "school">(
-    "isct-companion-syllabus-view",
-    "app",
-  );
+  const [view, setView] = useLocalStorage<"app" | "school">({
+    key: "isct-companion-syllabus-view",
+    defaultValue: "app",
+    getInitialValueInEffect: false,
+  });
   const { value, pending } = useViewQuery(
     ["courseSyllabus", url],
     () => courseSyllabus(url ?? ""),
@@ -109,9 +110,9 @@ function SyllabusBody({ syllabus }: { syllabus: SyllabusView }) {
   const numbered = lessons.length > 1;
   const hidden = lessons.length - LESSONS_SHOWN;
   return (
-    <div className={styles.syllabus}>
+    <Stack gap="space7" maw={720} className={styles.syllabus}>
       {(syllabus.summary || syllabus.keywords.length > 0) && (
-        <div className={styles.syllabusLead}>
+        <Stack gap="space5" lh={1.65}>
           {syllabus.summary && <p>{syllabus.summary}</p>}
           <Group
             gap="space2"
@@ -122,7 +123,7 @@ function SyllabusBody({ syllabus }: { syllabus: SyllabusView }) {
               <Badge key={index}>{word}</Badge>
             ))}
           </Group>
-        </div>
+        </Stack>
       )}
       <Part
         title={t("syllabus.grading")}
@@ -152,7 +153,7 @@ function SyllabusBody({ syllabus }: { syllabus: SyllabusView }) {
             )}
           </div>
         )}
-        <ul>
+        <Stack component="ul" gap="space4">
           {grading.map((item, index) => (
             <li
               key={index}
@@ -164,7 +165,7 @@ function SyllabusBody({ syllabus }: { syllabus: SyllabusView }) {
               {item.percent !== null && <b>{item.percent}%</b>}
             </li>
           ))}
-        </ul>
+        </Stack>
         {syllabus.gradingDiffers && (
           <small className={styles.syllabusCaution}>
             {t("syllabus.gradingDiffers")}
@@ -182,7 +183,9 @@ function SyllabusBody({ syllabus }: { syllabus: SyllabusView }) {
         aside={numbered && <small>{lessons.length}</small>}
         shown={lessons.length > 0}
       >
-        <ol
+        <Stack
+          component="ol"
+          gap="space4"
           data-numbered={numbered || undefined}
           data-folded={(hidden > 0 && !allLessons) || undefined}
         >
@@ -195,7 +198,7 @@ function SyllabusBody({ syllabus }: { syllabus: SyllabusView }) {
               </li>
             ),
           )}
-        </ol>
+        </Stack>
         {hidden > 0 && (
           <MoreToggle
             className={styles.syllabusMore}
@@ -216,14 +219,14 @@ function SyllabusBody({ syllabus }: { syllabus: SyllabusView }) {
         unread={unread.includes("references")}
       />
       <Part title={t("syllabus.related")} shown={related.length > 0}>
-        <ul>
+        <Stack component="ul" gap="space4">
           {related.map((course, index) => (
             <li key={index} className={styles.syllabusRow}>
               <span>{course.title ?? course.code}</span>
               {course.title && <small>{course.code}</small>}
             </li>
           ))}
-        </ul>
+        </Stack>
       </Part>
       {syllabus.more.length > 0 && (
         <footer>
@@ -236,7 +239,7 @@ function SyllabusBody({ syllabus }: { syllabus: SyllabusView }) {
           </small>
         </footer>
       )}
-    </div>
+    </Stack>
   );
 }
 
@@ -258,7 +261,7 @@ function Part({
 }) {
   if (!shown && !unread) return null;
   return (
-    <section>
+    <Stack component="section" gap="space4" miw={0}>
       <Group component="header" align="baseline" gap="space4">
         <Title order={3} size="h2">
           {title}
@@ -269,7 +272,7 @@ function Part({
       {unread && (
         <small className={styles.syllabusCaution}>{t("syllabus.unread")}</small>
       )}
-    </section>
+    </Stack>
   );
 }
 
@@ -284,7 +287,7 @@ function Books({
 }) {
   return (
     <Part title={title} shown={books.length > 0} unread={unread}>
-      <ul>
+      <Stack component="ul" gap="space4">
         {books.map((book, index) => (
           <li key={index}>
             <span>{book.title}</span>
@@ -294,7 +297,7 @@ function Books({
             )}
           </li>
         ))}
-      </ul>
+      </Stack>
     </Part>
   );
 }

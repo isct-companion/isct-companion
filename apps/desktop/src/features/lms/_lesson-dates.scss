@@ -3,8 +3,7 @@
    cancelled or closed day is grey, striped and struck through. An added day
    takes the accent and a remove button, an unsaved change the ink border. */
 .classDayChip {
-  display: inline-flex;
-  align-items: stretch;
+  font-variant-numeric: tabular-nums;
   border: 1px solid var(--line);
   border-radius: var(--radius-chip);
   background: var(--surface);
@@ -29,46 +28,7 @@
     border-color: var(--accent);
     box-shadow: 0 0 0 1px var(--accent);
   }
-}
-.classDayChipMain {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 0;
-  padding: var(--space-2) var(--space-4);
-  border: 0;
-  border-radius: var(--radius-chip);
-  background: none;
-  color: var(--ink);
-  text-align: start;
-}
-.classDayChipDate {
-  font-size: calc(var(--type-note-size) * var(--text));
-  font-variant-numeric: tabular-nums;
-  color: var(--muted);
-}
-.classDayChipLesson {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  font-size: calc(var(--type-block-size) * var(--text));
-  font-weight: var(--type-block-weight);
-}
-.classDayChip.off {
-  background: var(--not-held-fill);
-  .classDayChipMain {
-    color: var(--muted);
+  &.off {
+    background: var(--not-held-fill);
   }
-  .classDayChipDate,
-  .classDayChipLesson {
-    text-decoration: line-through;
-  }
-}
-.classDayChipRemove {
-  display: inline-flex;
-  align-items: center;
-  padding: 0 var(--space-3) 0 0;
-  border: 0;
-  background: none;
-  color: var(--accent);
 }

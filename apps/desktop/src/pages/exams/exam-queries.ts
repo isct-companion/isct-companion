@@ -14,7 +14,7 @@ import type {
   ExamSubject,
   ExamSubjectPage,
 } from "../../generated/persistence";
-import { useDebounceValue } from "usehooks-ts";
+import { useDebouncedValue } from "@mantine/hooks";
 import type { Call } from "./ExamList";
 
 /**
@@ -225,7 +225,7 @@ export function useSubjectSearch(
   connected: boolean,
   call: Call,
 ) {
-  const [debounced] = useDebounceValue(needle, 300);
+  const [debounced] = useDebouncedValue(needle, 300);
   const query = useQuery(
     {
       queryKey: ["search", debounced],

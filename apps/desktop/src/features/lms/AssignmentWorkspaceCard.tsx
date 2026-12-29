@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useEventListener } from "usehooks-ts";
+import { useWindowEvent } from "@mantine/hooks";
 import { t } from "../../i18n";
 import type {
   AssignmentState,
@@ -96,7 +96,7 @@ export function AssignmentWorkspaceFooter({
     return () => clearTimeout(timer);
   }, [dueAt, load]);
   // Folders are also edited in Finder and VS Code; look again on return.
-  useEventListener("focus", () => void load());
+  useWindowEvent("focus", () => void load());
   useEffect(() => setZipName(workspace?.zipName ?? ""), [workspace?.zipName]);
 
   const update = (next: AssignmentWorkspace) => {

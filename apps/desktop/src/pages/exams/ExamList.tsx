@@ -10,8 +10,8 @@ import type {
   ExamTeacher,
   ExamUploadStart,
 } from "../../generated/persistence";
-import { Group, NavLink, Stack } from "@mantine/core";
-import frame from "../../components/page.module.scss";
+import { Box, Group, NavLink, Stack } from "@mantine/core";
+import { ScrollColumn } from "../../components/ScrollColumn";
 import styles from "./exams-page.module.scss";
 
 /** `quiet` keeps a failure from the toast: the caller shows it in place. */
@@ -101,7 +101,7 @@ export function Workspace({
   detail,
 }: {
   label: string;
-  /** Stays put over the scrolling list. */
+  /** The quarter, the search: stays put over the scrolling list. */
   top?: ReactNode;
   list: ReactNode;
   /** Brings its own title row. */
@@ -117,15 +117,26 @@ export function Workspace({
       firstMax="45%"
       secondMin="40%"
     >
-      <div className={styles.column}>
+      <Stack variant="column" gap={0}>
         {chrome?.head}
-        <nav className={styles.list} aria-label={label}>
-          {top}
-          <div className={frame.pageBody}>{list}</div>
-        </nav>
+        <ScrollColumn
+          component="nav"
+          aria-label={label}
+          head={
+            top && (
+              <Box px="space5" pt="space5">
+                {top}
+              </Box>
+            )
+          }
+        >
+          <Box p="space5">{list}</Box>
+        </ScrollColumn>
         {chrome?.foot}
-      </div>
-      <div className={styles.column}>{detail}</div>
+      </Stack>
+      <Stack variant="column" gap={0} className={styles.detail}>
+        {detail}
+      </Stack>
     </ResizableWorkspace>
   );
 }

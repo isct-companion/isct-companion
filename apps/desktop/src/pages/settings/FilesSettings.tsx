@@ -1,4 +1,5 @@
 import { errorText } from "../../lib/error-text";
+import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { Button, Group, NumberInput, Text } from "@mantine/core";
 import { confirmAction } from "../../components/confirm";
@@ -8,6 +9,7 @@ import { Row, SettingsGroup, SettingsHeader } from "./parts";
 import { CourseStorage } from "./CourseStorage";
 import { t } from "../../i18n";
 import { cleanWorkspaces } from "../../api/course-storage";
+import { queryClient } from "../../api/query-client";
 
 export function FilesSettings({
   data,
@@ -57,8 +59,11 @@ export function FilesSettings({
 
 /** Workspaces hold the student's own work, so cleanup is manual and only takes month-old ones. */
 function CleanWorkspaces() {
-  const [busy, setBusy] = useState(false);
-  const [result, setResult] = useState("");
+  const clean = useMutation({ mutationFn: cleanWorkspaces }, queryClient);
+  const result = clean.error
+    ? errorText(clean.error)
+    : clean.data !== undefined &&
+      t("settings.files.removedCountWorkspaces", { count: clean.data });
   return (
     <Group gap="space5" wrap="nowrap">
       {result && (
@@ -68,27 +73,15 @@ function CleanWorkspaces() {
       )}
       <Button
         variant="light"
-        disabled={busy}
+        disabled={clean.isPending}
         onClick={async () => {
           if (
-            !(await confirmAction(
+            await confirmAction(
               t("settings.files.deleteEveryWorkspaceUnchangedFor"),
               t("common.remove"),
-            ))
+            )
           )
-            return;
-          setBusy(true);
-          try {
-            setResult(
-              t("settings.files.removedCountWorkspaces", {
-                count: await cleanWorkspaces(),
-              }),
-            );
-          } catch (error) {
-            setResult(errorText(error));
-          } finally {
-            setBusy(false);
-          }
+            clean.mutate();
         }}
       >
         {t("settings.files.removeMonthOldWorkspaces")}

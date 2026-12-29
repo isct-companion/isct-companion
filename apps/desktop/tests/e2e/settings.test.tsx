@@ -575,6 +575,11 @@ describe("Matrix input", () => {
     await flush();
     expect(mounted.core.commands("connect_school")).toHaveLength(0);
     expect(grid()).toBe("L");
+    // The card says why, and the first blank cell takes the focus.
+    expect(card.querySelector('[role="alert"]')?.textContent).toContain(
+      "Fill in all 70 letters",
+    );
+    expect(document.activeElement).toBe(inputs[1]);
 
     // A whole Matrix pasted into a middle cell fills the grid from A1, as
     // Core read it from the pasted text.

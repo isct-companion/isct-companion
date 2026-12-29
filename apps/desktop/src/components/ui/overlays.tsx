@@ -32,8 +32,9 @@ const focusedElement = () =>
   document.activeElement instanceof HTMLElement ? document.activeElement : null;
 
 /** Gives focus back on close to what had it before opening. Mantine's own
- * return looks after the dialog has committed, when a field may already have
- * taken focus, and misses a dialog that is mounted open. */
+ * `useFocusReturn` (9.9.2) looks after the dialog has committed, when a field
+ * may already have taken focus, and does nothing for a dialog that is mounted
+ * open or unmounted while open, as most of ours are. */
 function useFocusReturn(opened: boolean) {
   const [origin, setOrigin] = useState(() =>
     opened ? focusedElement() : null,
@@ -51,24 +52,34 @@ function useFocusReturn(opened: boolean) {
   }, [opened, origin]);
 }
 
+type DialogProps = {
+  /** While what it holds is being saved, nothing closes the dialog. */
+  busy?: boolean;
+};
+
 /** What both kinds of dialog need beyond Mantine's: the count that hides
- * native school pages under them, focus given back, and a name even without a
- * title. */
-function useDialog<P extends { opened: boolean; title?: ReactNode }>(props: P) {
+ * native school pages under them, focus given back, a name even without a
+ * title, and staying open while busy. */
+function useDialog<
+  P extends { opened: boolean; onClose: () => void; title?: ReactNode },
+>({ busy, ...props }: P & DialogProps) {
   useAppModalLayer(props.opened);
   useFocusReturn(props.opened);
   return {
     ...props,
+    onClose: () => {
+      if (!busy) props.onClose();
+    },
     title: props.title || <VisuallyHidden>{t("ui.confirm")}</VisuallyHidden>,
   };
 }
 
 /** A dialog. Mark the field that takes focus on opening `data-autofocus`; the
  * first control does otherwise. */
-export const Modal = (props: ModalProps) => (
+export const Modal = (props: ModalProps & DialogProps) => (
   <MantineModal {...useDialog(props)} />
 );
-export const Drawer = (props: DrawerProps) => (
+export const Drawer = (props: DrawerProps & DialogProps) => (
   <MantineDrawer {...useDialog(props)} />
 );
 

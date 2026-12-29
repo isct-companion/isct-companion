@@ -1,4 +1,5 @@
 import { CloseButton, Group, Text, TextInput } from "@mantine/core";
+import { getHotkeyHandler } from "@mantine/hooks";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import { IconButton } from "../../components/ui";
 import { t } from "../../i18n";
@@ -47,15 +48,10 @@ export function FindBar({
         value={term}
         onChange={(event) => onTerm(event.currentTarget.value)}
         onFocus={(event) => event.currentTarget.select()}
-        onKeyDown={(event) => {
-          if (event.key === "Escape") {
-            event.preventDefault();
-            onClose();
-          } else if (event.key === "Enter" && event.shiftKey) {
-            event.preventDefault();
-            if (!disabled) onFind(-1);
-          }
-        }}
+        onKeyDown={getHotkeyHandler([
+          ["Escape", onClose],
+          ["shift+Enter", () => !disabled && onFind(-1)],
+        ])}
       />
       <Text component="span" size="sm" c="muted" role="status">
         {status}

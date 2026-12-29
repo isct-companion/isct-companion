@@ -1,7 +1,14 @@
 import { CalendarDays, ChevronLeft, ChevronRight, MapPin } from "lucide-react";
 import { TitleRow } from "../../components/TitleRow";
 import { useState, type CSSProperties, type ReactNode } from "react";
-import { Popover, Group, Button, Tooltip, UnstyledButton } from "@mantine/core";
+import {
+  Button,
+  Group,
+  Popover,
+  Stack,
+  Tooltip,
+  UnstyledButton,
+} from "@mantine/core";
 import { ErrorBanner, Skeleton, IconButton } from "../../components/ui";
 import {
   CLOCK,
@@ -165,7 +172,10 @@ export function CalendarView({
     ...columns.map(({ date }) => (date && dueByDay.get(date)?.length) || 0),
   );
   return (
-    <section
+    <Stack
+      component="section"
+      variant="column"
+      gap={0}
       className={styles.calendarWorkspace}
       aria-label={t("today.calendar")}
       style={
@@ -247,9 +257,11 @@ export function CalendarView({
             {t("today.scheduleLoadFailed")}
           </ErrorBanner>
         ) : (
-          <div
+          <Stack
             key={from}
-            className={clsx(styles.weekPane, slide && styles.weekSlide)}
+            variant="column"
+            gap={0}
+            className={slide ? styles.weekSlide : undefined}
             style={{ "--slide": slide } as CSSProperties}
           >
             <WeekTimetable
@@ -288,7 +300,7 @@ export function CalendarView({
               now={now}
               zoom
             />
-          </div>
+          </Stack>
         )}
       </div>
       {feed}
@@ -299,6 +311,6 @@ export function CalendarView({
           close={() => setRoomOf(undefined)}
         />
       )}
-    </section>
+    </Stack>
   );
 }

@@ -31,6 +31,7 @@ export class PageErrorBoundary extends Component<
     return (
       <ErrorBanner
         className={styles.pageError}
+        w="100%"
         data-title-row
         title={error.message}
         onRetry={() => this.setState({ error: undefined })}

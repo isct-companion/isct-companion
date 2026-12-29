@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { Button, Group, Progress, Stack, Text } from "@mantine/core";
-import { ErrorBanner, Modal } from "../../components/ui";
+import { Button, Progress, Stack, Text } from "@mantine/core";
+import { ErrorBanner, FormActions, Modal } from "../../components/ui";
 import type {
   MatrixScanOutline,
   MatrixVote,
@@ -90,20 +90,18 @@ export function MatrixCamera({
                 : t("matrixCamera.pointTheCameraAtThe")}
             </Text>
           )}
-          <Group justify="flex-end" gap="space4">
-            <Button variant="subtle" color="muted" onClick={onClose}>
-              {t("common.cancel")}
-            </Button>
-            {error && (
-              <Button onClick={() => setAttempt((value) => value + 1)}>
-                {t("common.tryAgain")}
-              </Button>
-            )}
-          </Group>
+          <FormActions
+            onCancel={onClose}
+            submit={error ? t("common.tryAgain") : false}
+            submitProps={{
+              type: "button",
+              onClick: () => setAttempt((value) => value + 1),
+            }}
+          />
         </Stack>
       </Modal>
       {processing && (
-        <Stack gap="space4" className={styles.matrixCameraProcessing}>
+        <Stack gap="space4" flex="1 0 100%" miw={0}>
           <Text size="sm" role="status">
             {t("matrixCamera.processingMatrixYouCanPut")}
           </Text>

@@ -1,11 +1,15 @@
-import { useRef, useState } from "react";
+import { isNotEmpty, useForm } from "@mantine/form";
+import { useState } from "react";
 import { t } from "../../i18n";
 import { confirmAction } from "../../components/confirm";
 import { InlineEditor, SettingsGroup } from "./parts";
 import { Button, Paper, SimpleGrid, Text, TextInput } from "@mantine/core";
 import type { AcademicYearConfig } from "../../generated/persistence";
 import { formatDay } from "../../lib/civil-date";
-import { errorText } from "../../lib/error-text";
+import {
+  focusFirstError,
+  useFormGuard,
+} from "../../hooks/use-submission-guard";
 import type { AcademicProfile, Workspace } from "../../lib/model";
 import type { AcademicYearCalendar } from "../../api/core-query";
 import styles from "./settings.module.scss";
@@ -36,41 +40,42 @@ export function QuarterSettings({
   const own = profile.years.find((row) => row.academicYear === year);
   const [editing, setEditing] = useState<{
     shown: AcademicProfile;
-    starts: Starts;
     first: keyof Starts;
   }>();
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
-  const form = useRef<HTMLFormElement>(null);
+  const required = isNotEmpty(t("forms.required"));
+  const form = useForm<Starts>({
+    initialValues: { "1Q": "", "2Q": "", "3Q": "", "4Q": "" },
+    validate: {
+      "1Q": required,
+      "2Q": required,
+      "3Q": required,
+      "4Q": required,
+    },
+  });
+  const run = useFormGuard(form);
+  const saving = form.submitting;
 
   const edit = (quarter: keyof Starts) => {
     if (editing) {
-      const field = form.current?.elements.namedItem(quarter);
-      if (field instanceof HTMLElement) field.focus();
+      form.getInputNode(quarter)?.focus();
       return;
     }
     const official = (id: keyof Starts) =>
       quarters.find((row) => row.quarter === id)?.from ?? "";
-    setEditing({
-      shown: profile,
-      first: quarter,
-      starts: own?.quarterStarts ?? {
+    form.setValues(
+      own?.quarterStarts ?? {
         "1Q": official("1Q"),
         "2Q": official("2Q"),
         "3Q": official("3Q"),
         "4Q": official("4Q"),
       },
-    });
-  };
-  const stop = () => {
-    setEditing(undefined);
-    setError("");
+    );
+    setEditing({ shown: profile, first: quarter });
   };
   /** Without `starts` the year follows the official calendar again. */
   const store = async (starts?: Starts) => {
-    if (!editing || saving) return;
-    setSaving(true);
-    try {
+    if (!editing) return;
+    await run(async () => {
       const { shown } = editing;
       const others = shown.years.filter((row) => row.academicYear !== year);
       await save(shown, {
@@ -79,13 +84,9 @@ export function QuarterSettings({
           ? [...others, { academicYear: year, quarterStarts: starts }]
           : others,
       });
-      stop();
+      setEditing(undefined);
       notify(t("settings.academicCalendar.calendarSaved"));
-    } catch (reason) {
-      setError(errorText(reason));
-    } finally {
-      setSaving(false);
-    }
+    });
   };
   const takeOfficial = async () => {
     const confirmed = await confirmAction(
@@ -153,16 +154,14 @@ export function QuarterSettings({
       )}
       {editing && (
         <InlineEditor
-          ref={form}
           saving={saving}
-          error={error}
-          onSubmit={() => void store(editing.starts)}
-          onCancel={stop}
+          error={form.errors.root}
+          onSubmit={form.onSubmit((starts) => store(starts), focusFirstError)}
+          onCancel={() => setEditing(undefined)}
           secondary={
             own && (
               <Button
                 variant="subtle"
-                mr="auto"
                 disabled={saving}
                 onClick={() => void takeOfficial()}
               >
@@ -184,16 +183,7 @@ export function QuarterSettings({
                 name={quarter}
                 autoFocus={quarter === editing.first}
                 disabled={saving}
-                value={editing.starts[quarter]}
-                onChange={(event) =>
-                  setEditing({
-                    ...editing,
-                    starts: {
-                      ...editing.starts,
-                      [quarter]: event.target.value,
-                    },
-                  })
-                }
+                {...form.getInputProps(quarter)}
               />
             ))}
           </SimpleGrid>

@@ -1,9 +1,11 @@
 import { errorCode, failureText } from "../../api/native-error";
 import { Server, ServerOff } from "lucide-react";
+import { useMutation } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { t, type MessageKey } from "../../i18n";
 import type { Workspace } from "../../lib/model";
 import { desktopBridge } from "../../api/native";
+import { queryClient } from "../../api/query-client";
 import type {
   AgentClient,
   AgentClientStatus,
@@ -167,20 +169,22 @@ function AssistantList({ notify }: { notify: (message: string) => void }) {
   const { status, checking, check } = useToolStatus<AgentClientStatus[]>(
     async () => desktopBridge?.agentClients?.(),
   );
-  const [busy, setBusy] = useState(false);
-  const change = async (client: AgentClient, install: boolean) => {
-    const { name, done } = ASSISTANTS[client];
-    setBusy(true);
-    try {
-      if (install) await desktopBridge?.installAgentClient?.(client);
-      else await desktopBridge?.removeAgentClient?.(client);
-      notify(t(install ? done : "settings.agent.removed", { name }));
-    } catch (error) {
-      notify(errorText(error));
-    }
-    await check();
-    setBusy(false);
-  };
+  const { mutate: change, isPending: busy } = useMutation(
+    {
+      mutationFn: async (change: { client: AgentClient; install: boolean }) => {
+        if (change.install)
+          await desktopBridge?.installAgentClient?.(change.client);
+        else await desktopBridge?.removeAgentClient?.(change.client);
+      },
+      onSuccess: (_, { client, install }) => {
+        const { name, done } = ASSISTANTS[client];
+        notify(t(install ? done : "settings.agent.removed", { name }));
+      },
+      onError: (error) => notify(errorText(error)),
+      onSettled: () => check(),
+    },
+    queryClient,
+  );
   if (!status?.length)
     return (
       <EmptyState
@@ -209,7 +213,7 @@ function AssistantList({ notify }: { notify: (message: string) => void }) {
           <Button
             variant="light"
             disabled={busy}
-            onClick={() => void change(client, !installed)}
+            onClick={() => change({ client, install: !installed })}
           >
             {installed ? t("common.remove") : t("settings.agent.install")}
           </Button>

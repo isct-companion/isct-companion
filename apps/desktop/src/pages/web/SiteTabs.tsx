@@ -7,6 +7,7 @@ import {
 import {
   attachInstruction,
   extractInstruction,
+  type Operation,
 } from "@atlaskit/pragmatic-drag-and-drop-hitbox/list-item";
 import { ChevronDown, Folder } from "lucide-react";
 import {
@@ -15,12 +16,19 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type ComponentPropsWithoutRef,
   type MouseEvent,
   type ReactNode,
 } from "react";
-import { useLocalStorage } from "usehooks-ts";
 import { notify } from "../../stores/notifications";
-import { TextInput, UnstyledButton } from "@mantine/core";
+import {
+  Button,
+  Group,
+  Text,
+  TextInput,
+  type ButtonProps,
+} from "@mantine/core";
+import { useLocalStorage } from "@mantine/hooks";
 import type { SchoolSite } from "../../generated/persistence";
 import { t } from "../../i18n";
 import { siteName } from "../../lib/school-sites";
@@ -46,14 +54,13 @@ import {
   ungroup,
   type SiteTab,
   type TabLayout,
-  type TabPlacement,
   type TabRowSizes,
 } from "./site-tabs";
 import styles from "./web.module.scss";
-import clsx from "clsx";
 
 /** View state of this device, never synced, like the page's zoom. */
 const LAYOUT = "isct-companion-school-site-tabs";
+const DEFAULT = defaultLayout();
 /** The More button among the places a tab can be dropped. */
 const MORE = "more";
 
@@ -61,7 +68,7 @@ const showMenu = (entries: NativeMenuEntry[], below?: Element) =>
   void popupNativeMenu(entries, below).catch(notify.error);
 
 /** Where the dragged tab would land now. */
-type Drop = { target: string; placement: TabPlacement };
+type Drop = { target: string; placement: Operation };
 
 /**
  * The school sites as tabs in the window's top row, arranged by the person
@@ -70,9 +77,11 @@ type Drop = { target: string; placement: TabPlacement };
  * what they drop on it, and what a narrow window has no room for, less the
  * current site.
  * Every menu is native, because the school page is a native view over any
- * HTML one. Mantine's OverflowList folds a plain list, not one that is also
- * dragged and keeps its current tab, so the row measures itself; a folded tab
- * stays laid out, unseen, to keep its width known.
+ * HTML one. The tabs are buttons in a nav, not Mantine's Tabs: a group's tab
+ * and More open menus, and none of them has a panel. What fits is worked out
+ * here, not by OverflowList, which folds from one end whatever tab is current
+ * or dragged, or by Scroller, which hides tabs without naming them. A folded
+ * tab stays laid out, unseen, to keep its width known.
  */
 export function SiteTabs({
   site,
@@ -81,11 +90,16 @@ export function SiteTabs({
   site: SchoolSite;
   choose: (site: SchoolSite) => void;
 }) {
-  const [layout, setLayout] = useLocalStorage<TabLayout>(
-    LAYOUT,
-    defaultLayout,
-    { deserializer: readTabs },
-  );
+  // No `defaultValue`: Mantine would store it, and the row would no longer
+  // follow this version's order.
+  const [saved, setSaved] = useLocalStorage<TabLayout>({
+    key: LAYOUT,
+    deserialize: readTabs,
+    getInitialValueInEffect: false,
+  });
+  const layout = saved ?? DEFAULT;
+  const setLayout = (change: (now: TabLayout) => TabLayout) =>
+    setSaved((now) => change(now ?? DEFAULT));
   const { row: tabs, more } = layout;
   const setTabs = (change: (now: SiteTab[]) => SiteTab[]) =>
     setLayout((now) => ({ ...now, row: change(now.row) }));
@@ -94,7 +108,7 @@ export function SiteTabs({
   /** The tab being dragged; More shows meanwhile, to drop it on. */
   const [dragged, setDragged] = useState<string>();
   const [drop, setDrop] = useState<Drop>();
-  const row = useRef<HTMLElement>(null);
+  const row = useRef<HTMLDivElement>(null);
   const moreSlot = useRef<HTMLDivElement>(null);
   const sizes = useRowSizes(row, layout, naming);
 
@@ -188,7 +202,7 @@ export function SiteTabs({
           {
             kind: "action",
             text: t("web.tabs.restoreDefault"),
-            run: () => setLayout(defaultLayout()),
+            run: () => setLayout(defaultLayout),
           },
         ];
 
@@ -322,17 +336,12 @@ export function SiteTabs({
     if (!isGroup(tab)) {
       const name = t(siteName[tab]);
       return (
-        <UnstyledButton
-          className={clsx(
-            site === tab ? [styles.webTab, styles.active] : styles.webTab,
-          )}
-          aria-current={site === tab ? "page" : undefined}
-          title={name}
+        <TabButton
+          label={name}
+          current={site === tab}
           onClick={() => choose(tab)}
           onContextMenu={(event) => arrange(event, tab)}
-        >
-          <span>{name}</span>
-        </UnstyledButton>
+        />
       );
     }
     if (naming === tab.id)
@@ -352,30 +361,27 @@ export function SiteTabs({
       ? `${tab.name} · ${t(siteName[site])}`
       : tab.name;
     return (
-      <UnstyledButton
-        className={clsx(
-          holdsCurrent
-            ? [styles.webTab, styles.group, styles.active]
-            : [styles.webTab, styles.group],
-        )}
-        aria-current={holdsCurrent ? "page" : undefined}
-        aria-haspopup="menu"
-        title={label}
+      <TabButton
+        label={label}
+        current={holdsCurrent}
+        menu
+        leftSection={<Folder size={14} aria-hidden />}
         onClick={(event) =>
           showMenu(tab.sites.map(siteEntry), event.currentTarget)
         }
         onContextMenu={(event) => arrange(event, tab)}
-      >
-        <Folder aria-hidden="true" />
-        <span>{label}</span>
-        <ChevronDown aria-hidden="true" />
-      </UnstyledButton>
+      />
     );
   };
 
   return (
-    <nav
-      className={styles.webTabs}
+    <Group
+      component="nav"
+      pos="relative"
+      gap="space1"
+      wrap="nowrap"
+      flex={1}
+      miw={0}
       aria-label={t("web.schoolServices")}
       ref={row}
     >
@@ -388,6 +394,7 @@ export function SiteTabs({
             group={isGroup(tab)}
             fixed={naming === key}
             folded={!shown.includes(index)}
+            dragging={dragged === key}
             drop={drop?.target === key ? drop.placement : undefined}
           >
             {content(tab)}
@@ -400,24 +407,50 @@ export function SiteTabs({
         data-folded={underMore.length || dragged ? undefined : ""}
         data-drop={drop?.target === MORE ? drop.placement : undefined}
       >
-        <UnstyledButton
-          className={clsx(
-            styles.webTab,
-            currentPutAway && [styles.group, styles.active],
-          )}
-          aria-current={currentPutAway ? "page" : undefined}
-          aria-haspopup="menu"
-          title={moreLabel}
+        <TabButton
+          label={moreLabel}
+          current={currentPutAway}
+          menu
           onClick={openMore}
           onContextMenu={openMore}
-        >
-          <span>{moreLabel}</span>
-          <ChevronDown aria-hidden="true" />
-        </UnstyledButton>
+        />
       </div>
-    </nav>
+    </Group>
   );
 }
+
+/** One tab: a site, or a menu of them (`menu`). */
+const TabButton = ({
+  label,
+  current,
+  menu,
+  ...props
+}: Pick<ButtonProps, "leftSection"> &
+  Pick<ComponentPropsWithoutRef<"button">, "onClick" | "onContextMenu"> & {
+    label: string;
+    current: boolean;
+    menu?: boolean;
+  }) => (
+  <Button
+    {...props}
+    variant={current ? "default" : "subtle"}
+    color="muted"
+    px="space5"
+    fw={600}
+    // An open menu's tab names the site it holds as well.
+    maw={menu && current ? 260 : 180}
+    className={styles.webTab}
+    classNames={{ section: styles.webTabSection }}
+    rightSection={menu && <ChevronDown size={14} aria-hidden />}
+    aria-current={current ? "page" : undefined}
+    aria-haspopup={menu ? "menu" : undefined}
+    title={label}
+  >
+    <Text component="span" inherit lh="sm" truncate>
+      {label}
+    </Text>
+  </Button>
+);
 
 /** A tab's place in the row: what a drag picks up and drops on. */
 function TabSlot({
@@ -425,6 +458,7 @@ function TabSlot({
   group,
   fixed,
   folded,
+  dragging,
   drop,
   children,
 }: {
@@ -433,11 +467,11 @@ function TabSlot({
   /** Not draggable while its name is typed: a drag there selects text. */
   fixed: boolean;
   folded: boolean;
-  drop: TabPlacement | undefined;
+  dragging: boolean;
+  drop: Operation | undefined;
   children: ReactNode;
 }) {
   const slot = useRef<HTMLDivElement>(null);
-  const [dragging, setDragging] = useState(false);
   useEffect(() => {
     const element = slot.current;
     if (!element || fixed) return;
@@ -445,8 +479,6 @@ function TabSlot({
       draggable({
         element,
         getInitialData: () => ({ tab, group }),
-        onDragStart: () => setDragging(true),
-        onDrop: () => setDragging(false),
       }),
       dropTargetForElements({
         element,
@@ -499,7 +531,8 @@ function GroupNameInput({
     <TextInput
       ref={input}
       size="xs"
-      className={styles.webTabName}
+      w={128}
+      data-tab-name
       aria-label={t("web.tabs.groupName")}
       defaultValue={name}
       maxLength={40}
@@ -516,7 +549,8 @@ function GroupNameInput({
 }
 
 /** The row's widths, measured again when it, a tab, the text size or the
- * language changes. */
+ * language changes. Mantine's `useResizeObserver` follows one element and
+ * answers a frame late; this one follows every tab, before the row is drawn. */
 function useRowSizes(
   row: React.RefObject<HTMLElement | null>,
   layout: TabLayout,

@@ -27,7 +27,8 @@ export function KeptPage({
 }) {
   const parent = usePageLayer();
   // A node that exists from the first render, so no overlay ever mounts
-  // into body first and has to move.
+  // into body first and has to move. Mantine's Portal makes its node in an
+  // effect, which is too late for that.
   const [layer] = useState(() => {
     const node = document.createElement("div");
     node.className = styles.pageLayer!;

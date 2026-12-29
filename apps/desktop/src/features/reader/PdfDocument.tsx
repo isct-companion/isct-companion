@@ -1,6 +1,7 @@
 import { errorText } from "../../lib/error-text";
 import { Minus, Plus, Search } from "lucide-react";
 import {
+  Box,
   Button,
   Divider,
   NumberInput,
@@ -10,6 +11,13 @@ import {
   Stack,
   Text,
 } from "@mantine/core";
+import {
+  getHotkeyHandler,
+  useDebouncedValue,
+  useElementSize,
+  useIntersection,
+  useMergedRef,
+} from "@mantine/hooks";
 import { IconButton } from "../../components/ui";
 import { FindBar } from "./FindBar";
 import { ReaderMessage, ReaderTools } from "./ReaderPane";
@@ -62,20 +70,11 @@ function PdfPage({
   width: number;
   ratio: number;
 }) {
-  const host = useRef<HTMLDivElement>(null);
   const paper = useRef<HTMLDivElement>(null);
   const text = useRef<HTMLDivElement>(null);
-  const [visible, setVisible] = useState(number === 1);
+  const { ref: seen, entry } = useIntersection({ rootMargin: "200px" });
+  const visible = entry ? entry.isIntersecting : number === 1;
   const [error, setError] = useState("");
-  useEffect(() => {
-    if (typeof IntersectionObserver === "undefined") return;
-    const observer = new IntersectionObserver(
-      (entries) => setVisible(entries[0].isIntersecting),
-      { rootMargin: "200px" },
-    );
-    if (host.current) observer.observe(host.current);
-    return () => observer.disconnect();
-  }, []);
   // Leaving the viewport releases the decoded bitmap.
   useEffect(() => {
     if (visible) return;
@@ -157,7 +156,7 @@ function PdfPage({
   return (
     <div
       className={styles.lmsPdfPage}
-      ref={host}
+      ref={seen}
       style={{ aspectRatio: `${1 / ratio}` }}
       data-pdf-page={number}
     >
@@ -186,7 +185,11 @@ export function PdfDocument({
 }) {
   const host = useRef<HTMLDivElement>(null);
   const [pdf, setPdf] = useState<PDFDocumentProxy>();
-  const [width, setWidth] = useState(600);
+  // The first size applies at once; later ones settle before pages re-render.
+  const { ref: sized, width: room } = useElementSize({ box: "content-box" });
+  const [settled] = useDebouncedValue(room, 150);
+  const width = Math.max(200, Math.round(settled || room || 600));
+  const hostRef = useMergedRef(host, sized);
   // Height/width of each page; mixed portrait/landscape decks are common.
   const [ratios, setRatios] = useState<number[]>([]);
   const [error, setError] = useState("");
@@ -304,24 +307,8 @@ export function PdfDocument({
       void task.destroy();
     };
   }, [src]);
-  useEffect(() => {
-    // First size applies at once; later ones settle before pages re-render.
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let measured = false;
-    const observer = new ResizeObserver((entries) => {
-      const next = Math.max(200, Math.round(entries[0].contentRect.width));
-      clearTimeout(timer);
-      if (!measured) {
-        measured = true;
-        setWidth(next);
-      } else timer = setTimeout(() => setWidth(next), 150);
-    });
-    if (host.current) observer.observe(host.current);
-    return () => {
-      clearTimeout(timer);
-      observer.disconnect();
-    };
-  }, []);
+  // By hand: Mantine's `useIntersection` watches one element, and the page
+  // shown is the one with the most of itself in view.
   useEffect(() => {
     if (!pdf || !host.current || typeof IntersectionObserver === "undefined")
       return;
@@ -346,6 +333,7 @@ export function PdfDocument({
       .forEach((element) => observer.observe(element));
     return () => observer.disconnect();
   }, [pdf]);
+  // By hand: Mantine has no pinch or zoom.
   useEffect(() => {
     const viewport = host.current;
     if (!viewport) return;
@@ -558,9 +546,7 @@ export function PdfDocument({
               value={pageInput}
               onChange={(value) => setPageInput(String(value))}
               onBlur={goToPage}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") goToPage();
-              }}
+              onKeyDown={getHotkeyHandler([["Enter", goToPage]])}
             />
             <Text component="span" size="sm">
               / {pdf?.numPages || "—"}
@@ -632,17 +618,15 @@ export function PdfDocument({
           onClose={closeSearch}
         />
       )}
-      <div className={styles.lmsPdfDocument} ref={host} aria-label={title}>
-        <div
-          className={styles.lmsPdfPages}
-          data-pdf-pages
-          style={{ width: `${zoom * 100}%` }}
-        >
+      <div className={styles.lmsPdfDocument} ref={hostRef} aria-label={title}>
+        <Box data-pdf-pages w={`${zoom * 100}%`} miw={200} mx="auto">
           {locked ? (
             <Stack
               component="form"
               gap="spaceRowGap"
-              className={styles.lmsPdfPassword}
+              w="min(100%, 320px)"
+              mx="auto"
+              my="spaceCard"
               onSubmit={(event) => {
                 event.preventDefault();
                 if (!password) return;
@@ -691,7 +675,7 @@ export function PdfDocument({
           ) : (
             <ReaderMessage role="status">{t("lms.loadingPDF")}</ReaderMessage>
           )}
-        </div>
+        </Box>
       </div>
     </div>
   );

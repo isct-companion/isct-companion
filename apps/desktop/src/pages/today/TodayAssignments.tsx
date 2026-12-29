@@ -146,14 +146,18 @@ export function TodayAssignments({
         <div className={tasksReveal}>
           {days.map(({ day, missed, items }) => (
             <div className={styles.workDay} key={`${day}:${items[0].id}`}>
-              <div className={clsx(styles.workDate, missed && styles.missed)}>
+              <Stack
+                gap={0}
+                pt="space2"
+                className={clsx(styles.workDate, missed && styles.missed)}
+              >
                 <b>{day ? monthDay(day) : "—"}</b>
                 {day && (
                   <small>
                     {formatJst(day, data.settings.locale, { weekday: "short" })}
                   </small>
                 )}
-              </div>
+              </Stack>
               <div>{items.map(row)}</div>
             </div>
           ))}

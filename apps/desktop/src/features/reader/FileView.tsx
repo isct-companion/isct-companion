@@ -127,9 +127,11 @@ function MediaView({ kind, src }: { kind: "video" | "audio"; src: string }) {
       preload="metadata"
     />
   ) : (
-    <audio
+    <Box
+      component="audio"
       ref={media as React.RefObject<HTMLAudioElement>}
-      className={styles.audio}
+      display="block"
+      w="100%"
       src={src}
       controls
       preload="metadata"

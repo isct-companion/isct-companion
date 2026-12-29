@@ -38,6 +38,8 @@ export const queryClient = new QueryClient({
       refetchOnWindowFocus: false,
       refetchOnReconnect: false,
     },
+    // The same for what a button does.
+    mutations: { networkMode: "always" },
   },
 });
 

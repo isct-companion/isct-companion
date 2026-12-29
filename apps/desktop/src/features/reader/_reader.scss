@@ -2,20 +2,25 @@
    bar of tools, the PDF reader and the zooming image viewer. */
 .lmsViewer {
   position: relative;
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
   overflow: hidden;
   animation: global(paneEnter) var(--motion-duration-slow)
     var(--motion-easing-emphasized);
 }
-.lmsViewerBody {
+/* Mantine's own is a table, as wide as its longest line. Here it is the
+   column a document stands in: as tall as the document, or just the pane for
+   one that fills it and scrolls inside itself (`data-fill`). */
+.lmsViewerContent {
   display: flex;
   flex-direction: column;
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
+  min-width: 0;
+  min-height: 100%;
+  &:has([data-fill]) {
+    height: 100%;
+    > .lmsDocument {
+      flex: none;
+      height: 100%;
+    }
+  }
 }
 /* Stays over the pages it searches. */
 .findBar {
@@ -81,15 +86,6 @@
   padding: var(--space-gutter);
   overflow-x: auto;
   touch-action: pan-x pan-y;
-}
-.lmsPdfPages {
-  min-width: 200px;
-  margin: 0 auto;
-}
-/* A PDF's open password, asked where its pages will show. */
-.lmsPdfPassword {
-  width: min(100%, 320px);
-  margin: var(--space-card) auto;
 }
 /* position: relative bounds the absolutely positioned text layer to its page.
    The page is paper, so it stays white in dark mode. Pages sit one document
@@ -208,7 +204,7 @@
   }
 }
 .lmsDocument {
-  min-height: 100%;
+  flex: 1 0 auto;
   padding: var(--space-9) clamp(var(--space-9), 4vw, 48px) var(--space-11);
   > [data-rich-content] {
     max-width: 78ch;
@@ -224,7 +220,7 @@
   }
 }
 /* Core's notes about the page (popup, failed load) above the native view. */
-.lmsViewerBody > [data-web-notice] {
+.lmsViewerContent > [data-web-notice] {
   margin: var(--space-4) var(--space-4) 0;
 }
 .lmsAttachmentPreview {
@@ -233,9 +229,6 @@
   min-height: 0;
 }
 /* Leave room to scroll and zoom when the image follows a long description. */
-.lmsFileDocument:has(> .lmsAttachmentPreview > .lmsImageViewer) {
-  height: 100%;
-}
 .lmsAttachmentPreview:has(> .lmsImageViewer) {
   flex: 1;
   min-height: 50%;

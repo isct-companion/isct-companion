@@ -547,7 +547,7 @@ describe("the lecture desk", () => {
     await until(() => expect(work()).toBeGreaterThan(0));
     const quarter = await find<HTMLInputElement>(
       mounted.host,
-      '.lectureTerm [role="combobox"]',
+      '[data-quarter-select] [role="combobox"]',
     );
 
     await chooseOption(quarter, "2026-4Q");

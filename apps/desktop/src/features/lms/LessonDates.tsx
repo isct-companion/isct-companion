@@ -12,7 +12,12 @@ import {
   Stack,
 } from "@mantine/core";
 import clsx from "clsx";
-import { IconButton, MenuActions, Modal } from "../../components/ui";
+import {
+  FormActions,
+  IconButton,
+  MenuActions,
+  Modal,
+} from "../../components/ui";
 import { CalendarDays, Redo2, Undo2, X } from "lucide-react";
 import type {
   ClassDayDraft,
@@ -221,6 +226,7 @@ export function LessonDatesDialog({
       ) : (
         <Group component="ul" gap="space3">
           {classes.map((day) => {
+            const struck = day.meets ? undefined : "line-through";
             return (
               <Menu
                 key={day.occurrence}
@@ -232,7 +238,11 @@ export function LessonDatesDialog({
                 }}
                 position="bottom-start"
               >
-                <li
+                <Group
+                  component="li"
+                  gap={0}
+                  align="stretch"
+                  wrap="nowrap"
                   className={clsx(
                     styles.classDayChip,
                     !day.meets && styles.off,
@@ -244,7 +254,10 @@ export function LessonDatesDialog({
                 >
                   <Menu.Target>
                     <UnstyledButton
-                      className={styles.classDayChipMain}
+                      px="space4"
+                      py="space2"
+                      bdrs="xs"
+                      c={day.meets ? "ink" : "muted"}
                       aria-pressed={picked.has(day.occurrence)}
                       onClick={(event) => {
                         if (event.shiftKey || event.ctrlKey || event.metaKey) {
@@ -255,13 +268,27 @@ export function LessonDatesDialog({
                         } else setMenuFor(day.occurrence);
                       }}
                     >
-                      <span className={styles.classDayChipDate}>
+                      <Text
+                        component="span"
+                        display="block"
+                        size="sm"
+                        lh="inherit"
+                        c="muted"
+                        td={struck}
+                      >
                         {formatJst(day.occurrence, locale, {
                           date: true,
                           weekday: "short",
                         })}
-                      </span>
-                      <span className={styles.classDayChipLesson}>
+                      </Text>
+                      <Group
+                        component="span"
+                        gap="space2"
+                        wrap="nowrap"
+                        fz="xs"
+                        fw="var(--type-block-weight)"
+                        td={struck}
+                      >
                         {/* The timetable's tags: an exam solid, a quiz
                           outlined before its lesson. */}
                         {day.status === "exam" ? (
@@ -280,12 +307,14 @@ export function LessonDatesDialog({
                         ) : (
                           statusText(day)
                         )}
-                      </span>
+                      </Group>
                     </UnstyledButton>
                   </Menu.Target>
                   {day.status === "added" && (
                     <UnstyledButton
-                      className={styles.classDayChipRemove}
+                      pe="space3"
+                      lh={0}
+                      c="accent"
                       aria-label={t("lessonDates.removeDate", {
                         date: dateDay(day.date, locale),
                       })}
@@ -296,7 +325,7 @@ export function LessonDatesDialog({
                       <X size={12} aria-hidden />
                     </UnstyledButton>
                   )}
-                </li>
+                </Group>
                 <Menu.Dropdown>
                   <MenuActions
                     actions={DAY_TYPES.map(([mark, label]) => ({
@@ -374,46 +403,46 @@ export function LessonDatesDialog({
           </Button>
         )}
       </Group>
-      <Group justify="flex-end" gap="space4" mt="space7">
-        <Group gap="space1" mr="auto">
-          <IconButton
-            label={t("common.undo")}
-            disabled={!undo}
-            onClick={() => {
-              if (!undo) return;
-              setRedo(draft);
-              setDraft(undo);
-              setUndo(null);
-            }}
-          >
-            <Undo2 size={16} aria-hidden />
-          </IconButton>
-          <IconButton
-            label={t("lessonDates.redo")}
-            disabled={!redo}
-            onClick={() => {
-              if (!redo) return;
-              setUndo(draft);
-              setDraft(redo);
-              setRedo(null);
-            }}
-          >
-            <Redo2 size={16} aria-hidden />
-          </IconButton>
-        </Group>
-        <Button variant="subtle" color="muted" onClick={close}>
-          {t("common.cancel")}
-        </Button>
-        <Button
-          disabled={!view?.unsaved}
-          onClick={() => {
+      <FormActions
+        mt="space7"
+        onCancel={close}
+        submitProps={{
+          type: "button",
+          disabled: !view?.unsaved,
+          onClick: () => {
             edits.saveDays(draft);
             close();
-          }}
-        >
-          {t("common.save")}
-        </Button>
-      </Group>
+          },
+        }}
+        start={
+          <Group gap="space1">
+            <IconButton
+              label={t("common.undo")}
+              disabled={!undo}
+              onClick={() => {
+                if (!undo) return;
+                setRedo(draft);
+                setDraft(undo);
+                setUndo(null);
+              }}
+            >
+              <Undo2 size={16} aria-hidden />
+            </IconButton>
+            <IconButton
+              label={t("lessonDates.redo")}
+              disabled={!redo}
+              onClick={() => {
+                if (!redo) return;
+                setUndo(draft);
+                setDraft(redo);
+                setRedo(null);
+              }}
+            >
+              <Redo2 size={16} aria-hidden />
+            </IconButton>
+          </Group>
+        }
+      />
     </Modal>
   );
 }

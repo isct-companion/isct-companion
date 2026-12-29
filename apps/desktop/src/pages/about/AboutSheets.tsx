@@ -1,8 +1,17 @@
 import type { ProjectLink } from "../../generated/persistence";
 import { useEffect, useState } from "react";
-import { Button, DataList, Group, Stack, Text, Title } from "@mantine/core";
+import {
+  Accordion,
+  Button,
+  Code,
+  DataList,
+  Group,
+  Stack,
+  Text,
+  Title,
+} from "@mantine/core";
 import clsx from "clsx";
-import { Disclosure, Modal } from "../../components/ui";
+import { Modal } from "../../components/ui";
 import { ExternalCue } from "../../components/ExternalLink";
 import { notify } from "../../stores/notifications";
 import { t } from "../../i18n";
@@ -154,43 +163,31 @@ function Licenses() {
           <Text size="sm" c="muted">
             {t("about.licenses.thirdPartyHint")}
           </Text>
-          <Stack component="ul" gap={0} className={styles.aboutNotices}>
+          {/* A license text is drawn only while it is open: hundreds of them
+              would make the dialog slow to open. */}
+          <Accordion multiple>
             {notices.components.map((item, index) => (
-              <ComponentRow key={index} item={item} texts={notices.texts} />
+              <Accordion.Item key={index} value={String(index)}>
+                <Accordion.Control>
+                  {item.name}{" "}
+                  <Text component="span" size="sm" c="muted">
+                    {item.version} {item.license}
+                  </Text>
+                </Accordion.Control>
+                <Accordion.Panel>
+                  <Code
+                    block
+                    className={clsx(styles.selectable, styles.aboutNoticeText)}
+                  >
+                    {item.texts.map((i) => notices.texts[i]).join("\n\n")}
+                  </Code>
+                </Accordion.Panel>
+              </Accordion.Item>
             ))}
-          </Stack>
+          </Accordion>
         </>
       )}
     </>
-  );
-}
-
-/** One component; its license text is drawn only while it is open, since
- * hundreds of full licenses would make the dialog slow to open. */
-function ComponentRow({
-  item,
-  texts,
-}: {
-  item: Notices["components"][number];
-  texts: string[];
-}) {
-  return (
-    <li>
-      <Disclosure
-        label={
-          <>
-            {item.name}{" "}
-            <Text component="span" size="sm" c="muted">
-              {item.version} {item.license}
-            </Text>
-          </>
-        }
-      >
-        <pre className={clsx(styles.selectable, styles.aboutNoticeText)}>
-          {item.texts.map((index) => texts[index]).join("\n\n")}
-        </pre>
-      </Disclosure>
-    </li>
   );
 }
 

@@ -1,9 +1,3 @@
-.tt {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
 .ttGrid {
   flex: 1;
   min-height: 0;
@@ -14,33 +8,11 @@
 .ttCorner,
 .ttHead {
   border-bottom: 1px solid var(--line);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-3);
-  font-size: calc(var(--type-note-size) * var(--text));
-  color: var(--muted);
 }
-.ttHead {
-  b {
-    font-weight: 600;
-    color: var(--ink);
-  }
-  small {
-    font-size: calc(var(--type-block-size) * var(--text));
-  }
-  /* Today is the filled date and the now line; the column itself stays plain. */
-  /* A planning week has no dates: its weekday name carries today. */
-  &.today:not(:has(small)) b {
-    color: var(--accent);
-  }
-  &.today small {
-    padding: 0 var(--space-3);
-    border-radius: 999px;
-    background: var(--accent);
-    color: var(--accent-ink);
-    font-weight: 600;
-  }
+.today {
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 600;
 }
 .ttAxis,
 .ttCol {
@@ -289,9 +261,6 @@
 .ttFoot.noClasses {
   background: color-mix(in srgb, var(--muted) 8%, var(--surface));
 }
-.ttHead.noClasses {
-  color: var(--muted);
-}
 .ttBlock.cancelled {
   --course: var(--muted) !important;
   background: var(--not-held-fill);
@@ -336,23 +305,9 @@
     grid-template-rows: minmax(50px, auto) minmax(0, 1fr);
   }
   &.hasCalendarNotice .ttHead {
-    flex-wrap: wrap;
     align-content: center;
-    gap: 1px var(--space-3);
-    padding: var(--space-2);
+    row-gap: 1px;
   }
-}
-.ttCalendarNotice {
-  display: block;
-  flex-basis: 100%;
-  min-width: 0;
-  color: var(--muted);
-  font-size: calc(var(--type-tick-size) * var(--text));
-  line-height: 1.4;
-  text-align: center;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 .tt {
   /* A day's line runs from its name to the work due on it. */
@@ -367,15 +322,8 @@
    colour. */
 .ttFootLabel,
 .ttFoot {
-  min-width: 0;
   max-height: calc(var(--due) + var(--space-4));
-  padding: var(--space-2);
   border-top: 1px solid var(--line);
-}
-.ttFootLabel {
-  color: var(--muted);
-  font-size: calc(var(--type-tick-size) * var(--text));
-  text-align: center;
 }
 .ttFoot {
   display: grid;

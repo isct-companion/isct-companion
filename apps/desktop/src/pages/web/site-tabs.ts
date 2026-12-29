@@ -1,3 +1,5 @@
+import type { Operation } from "@atlaskit/pragmatic-drag-and-drop-hitbox/list-item";
+import { reorderWithEdge } from "@atlaskit/pragmatic-drag-and-drop-hitbox/util/reorder-with-edge";
 import type { SchoolSite } from "../../generated/persistence";
 
 /** Sites under one name, opened from a drop-down like a bookmark folder. */
@@ -6,8 +8,6 @@ export type SiteGroup = { id: string; name: string; sites: SchoolSite[] };
 export type SiteTab = SchoolSite | SiteGroup;
 /** The row in order, and what the person put away under More. */
 export type TabLayout = { row: SiteTab[]; more: SiteTab[] };
-/** Where a dragged tab lands on another one; `combine` is into a group. */
-export type TabPlacement = "reorder-before" | "reorder-after" | "combine";
 
 /** The row before anyone arranges it: the sites students open most first. */
 export const defaultTabs: readonly SchoolSite[] = [
@@ -43,7 +43,7 @@ export const isDefaultLayout = ({ row, more }: TabLayout) =>
  * end, and anything unreadable is the default. A list alone is a row saved
  * before More could be arranged.
  */
-export function readTabs(saved: string): TabLayout {
+export function readTabs(saved = ""): TabLayout {
   let stored: unknown;
   try {
     stored = JSON.parse(saved);
@@ -103,18 +103,24 @@ export function showInRow(
 export function placeTab(
   tabs: readonly SiteTab[],
   moved: string,
-  placement: TabPlacement,
+  placement: Operation,
   target: string,
 ): SiteTab[] {
-  const tab = tabs.find((entry) => tabKey(entry) === moved);
+  const startIndex = tabs.findIndex((entry) => tabKey(entry) === moved);
+  const tab = tabs[startIndex];
   if (!tab || moved === target) return [...tabs];
-  return tabs.flatMap((entry) => {
-    if (entry === tab) return [];
-    if (tabKey(entry) !== target) return [entry];
-    if (placement === "reorder-before") return [tab, entry];
-    if (placement === "combine" && isGroup(entry) && !isGroup(tab))
-      return [{ ...entry, sites: [...entry.sites, tab] }];
-    return [entry, tab];
+  const indexOfTarget = tabs.findIndex((entry) => tabKey(entry) === target);
+  const group = tabs[indexOfTarget];
+  if (placement === "combine" && group && isGroup(group) && !isGroup(tab))
+    return tabs
+      .with(indexOfTarget, { ...group, sites: [...group.sites, tab] })
+      .toSpliced(startIndex, 1);
+  return reorderWithEdge({
+    list: [...tabs],
+    startIndex,
+    indexOfTarget,
+    closestEdgeOfTarget: placement === "reorder-before" ? "left" : "right",
+    axis: "horizontal",
   });
 }
 

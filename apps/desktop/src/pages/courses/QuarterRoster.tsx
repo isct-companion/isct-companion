@@ -1,11 +1,18 @@
-import { Badge, Button, EmptyState, Group, NavLink, Text } from "@mantine/core";
+import {
+  Badge,
+  Box,
+  Button,
+  EmptyState,
+  Group,
+  NavLink,
+  Text,
+} from "@mantine/core";
 import { CalendarDays } from "lucide-react";
 import { CourseMark } from "../../features/courses/CourseRow";
 import { dayShort } from "../../features/timetable/timetable";
 import type { CourseConflict } from "../../generated/persistence";
 import { t } from "../../i18n";
 import type { Course } from "../../lib/model";
-import styles from "./courses.module.scss";
 
 /** When a course meets, in the timetable's own terms: `Mon · Thu 3-4`. */
 function meets(course: Course) {
@@ -47,7 +54,13 @@ export function QuarterRoster({
   const listed = [...courses].sort((a, b) => rank(a) - rank(b));
   return (
     <>
-      <div className={styles.quarterRoster}>
+      <Box
+        flex={1}
+        mih={0}
+        px="space4"
+        py="space3"
+        style={{ overflowY: "auto" }}
+      >
         {courses.length === 0 && (
           <EmptyState
             icon={<CalendarDays />}
@@ -78,7 +91,7 @@ export function QuarterRoster({
             onClick={() => open(course.id)}
           />
         ))}
-      </div>
+      </Box>
       {register && (
         <Group component="footer" variant="foot">
           <Text size="sm" c="muted" me="auto">

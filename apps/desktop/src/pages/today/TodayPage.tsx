@@ -1,6 +1,7 @@
+import { ScrollColumn } from "../../components/ScrollColumn";
 import { TitleRow } from "../../components/TitleRow";
 import { t } from "../../i18n";
-import { Group, NavLink, Paper, Space, Stack, Text } from "@mantine/core";
+import { Box, Group, NavLink, Paper, Space, Stack, Text } from "@mantine/core";
 import { ErrorBanner, useReveal } from "../../components/ui";
 import { type PersonalEvent, type Workspace } from "../../lib/model";
 import { formatJst, tokyoDate } from "../../lib/civil-date";
@@ -16,8 +17,6 @@ import { TodayAgenda } from "./TodayAgenda";
 import { TodayAssignments } from "./TodayAssignments";
 import { TodayNotices } from "./TodayNotices";
 import styles from "./today.module.scss";
-import clsx from "clsx";
-import frame from "../../components/page.module.scss";
 
 const teachingLabel = {
   teachingDay: "today.teachingDay",
@@ -72,25 +71,28 @@ export function Today({
     agenda?.calendarNotice || (agenda ? t(teachingLabel[agenda.dayKind]) : "");
 
   return (
-    <div className={clsx(frame.page, styles.todayPage)}>
-      <TitleRow nav className={styles.todayHeader}>
-        <h1>
-          {formatJst(viewDate, data.settings.locale, {
-            date: true,
-          })}
-          <Text component="span" inherit fw={500} c="muted" ms="space4">
+    <ScrollColumn
+      className={styles.todayPage}
+      head={
+        <TitleRow nav className={styles.todayHeader}>
+          <h1>
             {formatJst(viewDate, data.settings.locale, {
-              weekday: "long",
+              date: true,
             })}
+            <Text component="span" inherit fw={500} c="muted" ms="space4">
+              {formatJst(viewDate, data.settings.locale, {
+                weekday: "long",
+              })}
+            </Text>
+          </h1>
+          <Space flex={1} />
+          <Text component="span" size="sm" c="muted" flex="none">
+            {stateLabel}
           </Text>
-        </h1>
-        <Space flex={1} />
-        <Text component="span" size="sm" c="muted" flex="none">
-          {stateLabel}
-        </Text>
-      </TitleRow>
-
-      <div className={styles.todayFlow}>
+        </TitleRow>
+      }
+    >
+      <Box className={styles.todayFlow} px="space6" pt="space4" pb={36}>
         <AnnouncementBanners items={urgentNotices} />
         {/* "No new notices" waits for the read, and never stands under a
             critical one. */}
@@ -170,7 +172,7 @@ export function Today({
             />
           </>
         )}
-      </div>
-    </div>
+      </Box>
+    </ScrollColumn>
   );
 }

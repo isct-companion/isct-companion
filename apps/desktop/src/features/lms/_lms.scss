@@ -33,34 +33,18 @@
     }
   }
 }
-.lmsOutline {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-}
-.lmsOutlineBody {
-  display: flex;
-  flex: 1;
-  min-height: 0;
-}
-.lmsOutlineMain {
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
-}
 .lmsOutlineScroll {
   position: relative;
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
   overflow-anchor: none;
   padding: 0 var(--space-6) 60px;
-  /* From the search's own edge, beside the lesson numbers. */
-  > * {
-    max-width: 960px;
-  }
+}
+/* Mantine's own is a table, as wide as its longest line: titles would run on
+   instead of ending in an ellipsis. From the search's own edge, beside the
+   lesson numbers. */
+.lmsOutlineContent {
+  display: block;
+  min-width: 0;
+  max-width: 960px;
   /* A teacher's own heading does not outsize its section's. */
   [data-rich-content] h2 {
     font-size: calc(var(--type-heading-size) * var(--text));

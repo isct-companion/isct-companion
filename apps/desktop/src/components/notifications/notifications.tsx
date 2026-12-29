@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { t } from "../../i18n";
 import { trackNativeModals, useSurfaceBlocked } from "../ui/modal-state";
-import { Button, CloseButton, Group, Paper } from "@mantine/core";
+import { Affix, Button, Group, Notification } from "@mantine/core";
 import {
   closeNotice,
   useNotices,
@@ -14,7 +14,8 @@ import styles from "./notifications.module.scss";
 const DURATION = 4000;
 
 /** Keeps a single remaining-time countdown across hover/focus and modal/window
- * blocks, so Undo (and feedback) only consume time while visible and usable. */
+ * blocks, so Undo (and feedback) only consume time while visible and usable.
+ * Mantine's `useTimeout` starts over each time instead of going on. */
 function NoticeToast({
   notice,
   blocked,
@@ -45,11 +46,15 @@ function NoticeToast({
   }, [notice, paused, blocked]);
   if (blocked) return null;
   return (
-    <Paper
+    <Notification
+      // The region around it is the live one; an alert here would say it twice.
+      role="group"
       withBorder
-      shadow="md"
       radius="lg"
       className={styles.toast}
+      classNames={{ description: styles.message }}
+      onClose={() => closeNotice(notice)}
+      closeButtonProps={{ "aria-label": t("common.close") }}
       data-tone={notice.tone}
       onPointerEnter={() => setPaused(true)}
       onPointerLeave={() => setPaused(false)}
@@ -73,12 +78,8 @@ function NoticeToast({
             {notice.action.label}
           </Button>
         )}
-        <CloseButton
-          aria-label={t("common.close")}
-          onClick={() => closeNotice(notice)}
-        />
       </Group>
-    </Paper>
+    </Notification>
   );
 }
 
@@ -93,11 +94,15 @@ export function Notifications() {
   const blocked = useSurfaceBlocked();
   useEffect(trackNativeModals, []);
   useEffect(() => () => useNotices.setState({ items: [] }), []);
-  const region = useRef<HTMLElement>(null);
+  const region = useRef<HTMLDivElement>(null);
   useHotkeys([["F8", () => region.current?.focus()]], []);
   return (
-    <section
+    <Affix
       ref={region}
+      withinPortal={false}
+      position={{ bottom: "var(--space-8)", left: "50%" }}
+      zIndex={500}
+      role="region"
       className={styles.region}
       tabIndex={-1}
       aria-label={t("common.notifications")}
@@ -107,6 +112,6 @@ export function Notifications() {
       {notice && (
         <NoticeToast key={notice.revision} notice={notice} blocked={blocked} />
       )}
-    </section>
+    </Affix>
   );
 }

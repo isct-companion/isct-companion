@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useIntersectionObserver } from "usehooks-ts";
+import { useInViewport } from "@mantine/hooks";
 import type { TaskDeadlineView } from "../../generated/persistence";
 import { countdownText } from "../../lib/deadline-text";
 import { formatJst } from "../../lib/civil-date";
@@ -22,14 +22,14 @@ export function DueChip({
   brief?: boolean;
   locale: string;
 }) {
-  const { ref, isIntersecting } = useIntersectionObserver();
+  const { ref, inViewport } = useInViewport();
   const [refresh, setRefresh] = useState<{
     initial: TaskDeadlineView;
     view: TaskDeadlineView;
   }>();
   const view = refresh?.initial === due ? refresh.view : due;
   useEffect(() => {
-    if (submitted || !isIntersecting || !view.nextChangeAt) return;
+    if (submitted || !inViewport || !view.nextChangeAt) return;
     let cancelled = false;
     const timer = setTimeout(
       () => {
@@ -50,7 +50,7 @@ export function DueChip({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [due, isIntersecting, submitted, view]);
+  }, [due, inViewport, submitted, view]);
 
   const tone = submitted
     ? "done"

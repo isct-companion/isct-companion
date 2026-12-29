@@ -1,16 +1,6 @@
-.app {
-  height: 100dvh;
-  overflow: hidden;
-}
 .workspaceMain {
-  position: relative;
   isolation: isolate;
-  min-width: 0;
-  height: 100dvh;
   overflow: hidden;
-  padding: 0;
-  padding-inline-start: var(--rail);
-  display: flex;
   /* The content plane: one sheet under the title row and beside the rail,
    rounded only where it tucks under that chrome. Columns on it are split
    by hairlines, not cards or gaps. */

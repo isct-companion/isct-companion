@@ -5,7 +5,7 @@ import {
   AnnouncementClose,
   AnnouncementIcon,
 } from "../../features/announcements/AnnouncementBanners";
-import { Stack, Text, UnstyledButton } from "@mantine/core";
+import { Group, ScrollArea, Stack, Text, UnstyledButton } from "@mantine/core";
 import { MoreToggle } from "../../components/ui";
 import type { AnnouncementView } from "../../generated/persistence";
 import { t } from "../../i18n";
@@ -14,6 +14,8 @@ import styles from "./today.module.scss";
 
 /** How many show before the rest fold: more would push the day down. */
 const SHOWN = 2;
+
+const cell = { gap: "space4", wrap: "nowrap", flex: 1, miw: 0 } as const;
 
 /** One announcement as a strip. Most only have something to say, and say it
  * here in full; one with more text than two lines, or a link, opens in
@@ -57,21 +59,23 @@ function Notice({ item }: { item: AnnouncementView }) {
   const Chevron = reading ? ChevronDown : ChevronRight;
   return (
     <article className={styles.noticeRow} data-severity={item.severity}>
-      <div className={styles.noticeLine}>
+      <Group gap="space4" wrap="nowrap" className={styles.noticeLine}>
         {clipped || reading || item.action ? (
-          <UnstyledButton
+          <Group
+            component={UnstyledButton}
+            {...cell}
             className={styles.noticeToggle}
             aria-expanded={reading}
             onClick={() => setReading((value) => !value)}
           >
             {line}
             <Chevron size={14} aria-hidden />
-          </UnstyledButton>
+          </Group>
         ) : (
-          <div>{line}</div>
+          <Group {...cell}>{line}</Group>
         )}
         <AnnouncementClose item={item} className={styles.noticeClose} />
-      </div>
+      </Group>
       {reading && (
         <Stack gap="space3" className={styles.noticeBody}>
           <AnnouncementBody item={item} />
@@ -91,10 +95,14 @@ export function TodayNotices({
   const [all, setAll] = useState(false);
   if (items.length === 0)
     return (
-      <p className={clsx(styles.noticeRow, styles.none)}>
+      <Group
+        component="p"
+        {...cell}
+        className={clsx(styles.noticeRow, styles.none)}
+      >
         <Megaphone size={16} aria-hidden />
         {t("today.noNotices")}
-      </p>
+      </Group>
     );
   return (
     <Stack
@@ -104,11 +112,19 @@ export function TodayNotices({
       mb="space4"
       aria-label={t("today.notices")}
     >
-      <div className={styles.noticeList}>
-        {(all ? items : items.slice(0, SHOWN)).map((item) => (
-          <Notice key={item.id} item={item} />
-        ))}
-      </div>
+      {/* However many there are, or however long the one opened, the class and
+          the work stay on screen: past this height the notices scroll. */}
+      <ScrollArea.Autosize
+        w="100%"
+        mah="calc(min(40vh, 240px * var(--text)))"
+        scrollbars="y"
+      >
+        <Stack gap="space2">
+          {(all ? items : items.slice(0, SHOWN)).map((item) => (
+            <Notice key={item.id} item={item} />
+          ))}
+        </Stack>
+      </ScrollArea.Autosize>
       {items.length > SHOWN && (
         <MoreToggle
           open={all}

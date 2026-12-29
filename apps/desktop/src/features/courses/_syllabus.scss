@@ -3,16 +3,10 @@
    with them small and muted, and the course's hue on its shares. */
 .syllabus {
   --hue: var(--course, var(--accent));
-  display: grid;
-  gap: var(--space-7);
-  max-width: 720px;
   color: var(--ink);
   font-size: calc(var(--type-row-size) * var(--text));
   line-height: 1.5;
   > section {
-    display: grid;
-    gap: var(--space-4);
-    min-width: 0;
     padding-top: var(--space-7);
     border-top: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
     &:first-child {
@@ -32,11 +26,6 @@
     color: var(--warn);
   }
 }
-.syllabusLead {
-  display: grid;
-  gap: var(--space-5);
-  line-height: 1.65;
-}
 .syllabusKeywords {
   > span {
     white-space: normal;
@@ -47,13 +36,6 @@
   white-space: pre-line;
 }
 .syllabus {
-  :is(ul, ol) {
-    display: grid;
-    gap: var(--space-4);
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
   li {
     display: grid;
     min-width: 0;

@@ -251,6 +251,30 @@ describe("shell navigation", () => {
     );
   }, 20_000);
 
+  it("shows the controls in the chosen light or dark, or the system's", async () => {
+    const workspace = workspaceFixture();
+    workspace.settings.appearance = "dark";
+    app = await mountApp(shellOptions({ workspace, apply: applySettings }), {
+      route: paths.settings("appearance"),
+    });
+    const scheme = () => document.documentElement.dataset.mantineColorScheme;
+    await until(() => expect(scheme()).toBe("dark"));
+    const choose = async (value: string) =>
+      click(
+        await find<HTMLInputElement>(
+          app!.host,
+          `input[type="radio"][value="${value}"]`,
+        ),
+      );
+    await choose("light");
+    await until(() => expect(scheme()).toBe("light"));
+    await choose("dark");
+    await until(() => expect(scheme()).toBe("dark"));
+    // The harness's system is light.
+    await choose("system");
+    await until(() => expect(scheme()).toBe("light"));
+  }, 20_000);
+
   it("retains settings disclosure, scroll and controls while the page is hidden", async () => {
     app = await mountApp(
       shellOptions({
@@ -303,14 +327,17 @@ describe("shell navigation", () => {
     );
     const term = await find<HTMLInputElement>(
       host,
-      '.lectureTerm [role="combobox"]',
+      '[data-quarter-select] [role="combobox"]',
     );
     // A quarter change clears the filter, so the filter is typed after it.
     await typeInto(filter, "algebra");
     await chooseOption(term, "2026-2Q");
     expect(filter.value).toBe("");
     await typeInto(filter, "graph");
-    const list = await find<HTMLElement>(host, ".lectureList");
+    const list = await find<HTMLElement>(
+      host,
+      ".lectureList [data-scrollarea-viewport]",
+    );
     list.scrollTop = 128;
 
     await app.go(paths.home());
@@ -318,10 +345,14 @@ describe("shell navigation", () => {
 
     expect(host.querySelector('input[aria-label="Filter"]')).toBe(filter);
     expect(filter.value).toBe("graph");
-    expect(host.querySelector(".lectureList")).toBe(list);
+    expect(host.querySelector(".lectureList [data-scrollarea-viewport]")).toBe(
+      list,
+    );
     expect(list.scrollTop).toBe(128);
     // The same picker node: the quarter chosen above was never reset.
-    expect(host.querySelector('.lectureTerm [role="combobox"]')).toBe(term);
+    expect(host.querySelector('[data-quarter-select] [role="combobox"]')).toBe(
+      term,
+    );
   }, 20_000);
 
   it("hides an open menu with its page and brings it back still working", async () => {
@@ -469,7 +500,9 @@ describe("keyboard shortcuts", () => {
     const study = await required(
       () =>
         [
-          ...host.querySelectorAll<HTMLButtonElement>(".settingsNav button"),
+          ...host.querySelectorAll<HTMLButtonElement>(
+            'nav[aria-label="Settings sections"] button',
+          ),
         ].find((button) => button.textContent?.trim() === "Study"),
       "the Study settings entry",
     );
@@ -767,7 +800,7 @@ describe("store failures", () => {
     await arrange(library);
     await pick(i18n.t("web.tabs.newGroup"));
     const input = await required(
-      () => app!.host.querySelector<HTMLInputElement>(".webTabName input"),
+      () => app!.host.querySelector<HTMLInputElement>("input[data-tab-name]"),
       "the group's name field",
     );
     await typeInto(input, "Rare");
@@ -942,9 +975,11 @@ describe("store failures", () => {
     );
     const { core } = app;
     const banner = (title: string) =>
-      [...document.querySelectorAll<HTMLElement>(".noticeList > article")].find(
-        (node) => node.textContent?.includes(title),
-      );
+      [
+        ...document.querySelectorAll<HTMLElement>(
+          'section[aria-label="Notices"] article',
+        ),
+      ].find((node) => node.textContent?.includes(title));
     const closable = await until(() => {
       expect(banner("Closable alert")).toBeDefined();
       return banner("Closable alert")!;
@@ -1378,36 +1413,10 @@ describe("workspace column sizing", () => {
     // jsdom has no layout engine; give the real splitter a measured 1000px workspace.
     const width = vi
       .spyOn(HTMLElement.prototype, "offsetWidth", "get")
-      .mockImplementation(function (this: HTMLElement) {
-        return this.matches("[data-separator]")
-          ? 20
-          : this.matches("[data-panel]")
-            ? 490
-            : 1000;
-      });
-    const height = vi
-      .spyOn(HTMLElement.prototype, "offsetHeight", "get")
-      .mockReturnValue(600);
+      .mockReturnValue(1000);
     const rect = vi
       .spyOn(HTMLElement.prototype, "getBoundingClientRect")
-      .mockImplementation(function (this: HTMLElement) {
-        if (this.matches('[data-panel][id$="-first"]'))
-          return new DOMRect(0, 0, 392, 600);
-        if (this.matches('[data-panel][id$="-second"]'))
-          return new DOMRect(412, 0, 588, 600);
-        if (this.matches("[data-separator]"))
-          return new DOMRect(392, 0, 20, 600);
-        return new DOMRect(0, 0, 1000, 600);
-      });
-    const left = vi
-      .spyOn(HTMLElement.prototype, "offsetLeft", "get")
-      .mockImplementation(function (this: HTMLElement) {
-        return this.matches('[data-panel][id$="-second"]')
-          ? 412
-          : this.matches("[data-separator]")
-            ? 392
-            : 0;
-      });
+      .mockReturnValue(new DOMRect(0, 0, 1000, 600));
     const browserObserver = window.ResizeObserver;
     window.ResizeObserver = class implements ResizeObserver {
       constructor(private callback: ResizeObserverCallback) {}
@@ -1429,7 +1438,13 @@ describe("workspace column sizing", () => {
       disconnect() {}
     };
     localStorage.clear();
-    function Workbench({ enabled = true }: { enabled?: boolean }) {
+    function Workbench({
+      enabled = true,
+      firstSize = "40%",
+    }: {
+      enabled?: boolean;
+      firstSize?: number | `${number}%`;
+    }) {
       const [collapsed, setCollapsed] = useState(false);
       return (
         <ResizableWorkspace
@@ -1437,7 +1452,7 @@ describe("workspace column sizing", () => {
           firstCollapsible
           onFirstCollapse={setCollapsed}
           enabled={enabled}
-          firstSize="40%"
+          firstSize={firstSize}
           firstMin="20%"
           secondMin="30%"
         >
@@ -1482,6 +1497,26 @@ describe("workspace column sizing", () => {
       await probe.unmount();
       probe = await mount(<Workbench />);
       expect(Number(separator().getAttribute("aria-valuenow"))).toBe(expanded);
+      await probe.unmount();
+      // A layout saved in percent, before Mantine's Splitter, is taken over
+      // once, in pixels for a pane that keeps them. A double click resets.
+      const oldKey = "react-resizable-panels:workspace:test-columns";
+      localStorage.setItem(
+        oldKey,
+        JSON.stringify({ "test-columns-first": 30, "test-columns-second": 70 }),
+      );
+      probe = await mount(<Workbench firstSize={320} />);
+      expect(separator().getAttribute("aria-valuenow")).toBe("300");
+      expect(localStorage.getItem(oldKey)).toBeNull();
+      await probe.unmount();
+      probe = await mount(<Workbench firstSize={320} />);
+      expect(separator().getAttribute("aria-valuenow")).toBe("300");
+      await act(async () =>
+        separator().dispatchEvent(
+          new MouseEvent("dblclick", { bubbles: true }),
+        ),
+      );
+      expect(separator().getAttribute("aria-valuenow")).toBe("320");
       await probe.unmount();
       probe = undefined;
       const matchMedia = vi
@@ -1556,9 +1591,7 @@ describe("workspace column sizing", () => {
       await probe?.unmount();
       probe = undefined;
       width.mockRestore();
-      height.mockRestore();
       rect.mockRestore();
-      left.mockRestore();
       window.ResizeObserver = browserObserver;
       localStorage.clear();
     }

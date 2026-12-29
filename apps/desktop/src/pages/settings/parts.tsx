@@ -15,12 +15,11 @@ import {
   createContext,
   useContext,
   useId,
-  type FormEvent,
+  type ComponentProps,
   type ReactNode,
-  type Ref,
 } from "react";
 import { createPortal } from "react-dom";
-import { InfoTip } from "../../components/ui";
+import { FormActions, InfoTip } from "../../components/ui";
 import { t, type MessageKey } from "../../i18n";
 import styles from "./settings.module.scss";
 
@@ -197,7 +196,6 @@ export function LinkRow({
 /** The form that opens under what it edits: its fields, why it could not be
  * saved, and Cancel and Save at the end. */
 export function InlineEditor({
-  ref,
   saving,
   error,
   secondary,
@@ -205,51 +203,34 @@ export function InlineEditor({
   onCancel,
   children,
 }: {
-  ref?: Ref<HTMLFormElement>;
   saving?: boolean;
-  error?: string;
+  error?: ReactNode;
   /** Another way out, at the start: delete, or the official value again. */
   secondary?: ReactNode;
-  onSubmit: () => void;
+  onSubmit: ComponentProps<"form">["onSubmit"];
   onCancel: () => void;
   children: ReactNode;
 }) {
   return (
     <Paper
-      component="form"
-      ref={ref}
       withBorder
       className={styles.panel}
       p="space6"
       mt="space3"
       mb="space5"
-      onSubmit={(event: FormEvent) => {
-        event.preventDefault();
-        onSubmit();
-      }}
     >
-      <Stack gap="space5">
-        {children}
-        {error && (
-          <Text size="sm" c="danger" role="alert">
-            {error}
-          </Text>
-        )}
-        <Group justify="flex-end" gap="space4">
-          {secondary}
-          <Button
-            variant="subtle"
-            color="muted"
-            disabled={saving}
-            onClick={onCancel}
-          >
-            {t("common.cancel")}
-          </Button>
-          <Button type="submit" disabled={saving}>
-            {t("common.save")}
-          </Button>
-        </Group>
-      </Stack>
+      {/* What is missing shows in its field, not in the webview's bubble. */}
+      <form noValidate onSubmit={onSubmit}>
+        <Stack gap="space5">
+          {children}
+          <FormActions
+            error={error}
+            busy={saving}
+            start={secondary}
+            onCancel={onCancel}
+          />
+        </Stack>
+      </form>
     </Paper>
   );
 }

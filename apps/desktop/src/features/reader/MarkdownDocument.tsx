@@ -225,7 +225,12 @@ export function MarkdownDocument({
           </Group>
         </ReaderTools>
       )}
-      <div className={styles.lmsMarkdownDocument} data-markdown ref={root}>
+      <div
+        className={styles.lmsMarkdownDocument}
+        data-markdown
+        data-fill
+        ref={root}
+      >
         {error && (
           <Text size="sm" c="danger" p="space9" role="alert">
             {error}
