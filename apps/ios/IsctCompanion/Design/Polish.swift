@@ -242,8 +242,11 @@ private struct FittedSheet: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            // Without the bottom inset: the system adds the safe area below a
+            // detent itself, and the inset grows by the keyboard, for which it
+            // already lifts the sheet.
             .onScrollGeometryChange(for: CGFloat.self) { geometry in
-                geometry.contentSize.height + geometry.contentInsets.top + geometry.contentInsets.bottom
+                geometry.contentSize.height + geometry.contentInsets.top
             } action: { _, fitted in
                 height = fitted
             }
