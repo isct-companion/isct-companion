@@ -6,6 +6,7 @@ use super::{Value, WorkspaceService};
 use app_rules::merge::document::{records, DELETED, SETTINGS};
 use app_rules::merge::local_edit;
 use app_rules::merge::old_copy::convert;
+use app_rules::merge::units::split;
 use app_rules::workspace::backup::{backup_document, USER_BACKUP_TABLES};
 use app_rules::workspace::fields::{Stamp, HISTORY, LEGACY_ID};
 use automerge::AutoCommit;
@@ -28,7 +29,7 @@ pub(super) fn merge(a: &Value, b: &Value) -> Value {
 /// An edit of the row `prior` into `row`, on `device` at `at`. Returns
 /// whether it changed anything.
 pub(super) fn edit(table: &str, prior: &Value, row: &mut Value, at: &str, device: &str) -> bool {
-    let changed = local_edit::changes(table, Some(prior), row, &BTreeSet::new());
+    let changed = local_edit::changes(&split(table, prior), split(table, row), &BTreeSet::new());
     let deleted = prior[DELETED] != row[DELETED];
     if changed.is_empty() && !deleted {
         return false;
@@ -58,18 +59,16 @@ fn written_out(mut doc: AutoCommit, at: Value) -> Value {
     for table in USER_BACKUP_TABLES.iter().chain([&SETTINGS]) {
         tables.insert((*table).to_owned(), json!([]));
     }
-    for (table, held) in records(&mut doc, None).unwrap() {
-        let Some(Value::Array(rows)) = tables.get_mut(&table) else {
-            continue;
-        };
-        for (id, record) in held {
+    for (table, rows) in &mut tables {
+        let rows = rows.as_array_mut().unwrap();
+        for (id, record) in records(&mut doc, table).unwrap() {
             let setting = table == SETTINGS;
-            let mut row = record.row(if setting { &id } else { &table });
+            let mut row = record.row(if setting { &id } else { table });
             row.insert(if setting { "key" } else { "id" }.into(), json!(id));
             row.insert("rev".into(), json!(1));
             let mut history = record.history(1);
             // It gave these rows ids of their own.
-            if matches!(&*table, "schedule_overrides" | "course_overrides") {
+            if matches!(table.as_str(), "schedule_overrides" | "course_overrides") {
                 let made = json!(format!("made {id}"));
                 let own = row.remove(LEGACY_ID).unwrap_or(made);
                 row.insert("id".into(), own);

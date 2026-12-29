@@ -30,6 +30,7 @@ pub fn identity(table: &str, row: &Value) -> Option<String> {
         "intensive_schedules" => text(row, "courseId"),
         "course_overrides" => text(row, "courseId").or_else(|| text(row, "sourceKey")),
         "assignment_marks" => text(row, "sourceKey"),
+        "calendar_exceptions" => text(row, "date"),
         _ => return text(row, "id").map(str::to_owned),
     };
     about.map(|about| format!("{table}:{about}"))

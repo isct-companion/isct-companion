@@ -3,6 +3,7 @@ use super::catalog_store::catalog_offering_in;
 use super::*;
 use app_rules::merge::old_copy::OldEdit;
 use app_rules::workspace::backup::USER_BACKUP_TABLES;
+use app_rules::workspace::checks::current_shape;
 use app_rules::workspace::fields::Written;
 use app_rules::workspace::records::{content_value, not_deleted};
 use app_rules::workspace::{course_ids, dates::Term};
@@ -82,7 +83,7 @@ fn put_rewriting(
         }
     }
     normalize_optional_nulls(&mut value);
-    let mut value = local_edit::over(table, edited, value, &BTreeSet::new());
+    let mut value = current_shape(table, value);
     let device = device_id(transaction, actor)?;
     value["rev"] = (previous.as_ref().map_or(0, revision) + 1).into();
     value["updatedAt"] = now().into();
@@ -103,12 +104,17 @@ fn put_rewriting(
     }
     let mut doc = user_document::load(transaction)?;
     let held = user_document::rows_of(transaction, &mut doc, table)?;
+    let mut next = user_document::units(transaction, table, &value)?;
+    if let Some(edited) = edited {
+        let edited = user_document::synced(transaction, table, edited)?;
+        local_edit::keep_unread(table, &edited, &mut next);
+    }
     let mut edits = user_document::edits(
         transaction,
         table,
         held.get(&id),
         previous.as_ref(),
-        &value,
+        (&value, next),
         rewritten,
     )?;
     if let Some(renamed) = &renamed {
@@ -265,8 +271,14 @@ impl WorkspaceWrite<'_, '_> {
 
     /// Merges edits that come with the time they were made at, as a
     /// conversion's do, into the document. They are no edit made now.
-    pub(super) fn adopt(&self, edits: Vec<(Value, Vec<OldEdit>)>) -> Result<(), DataError> {
-        user_document::adopt(self.transaction, edits)
+    /// With `restored` they are part of a restore (`user_document::adopt`).
+    pub(super) fn adopt(
+        &self,
+        edits: Vec<(Value, Vec<OldEdit>)>,
+        restored: bool,
+    ) -> Result<(), DataError> {
+        let device = restored.then(|| device_id(self.transaction, self.actor));
+        user_document::adopt(self.transaction, edits, device.transpose()?.as_deref())
     }
 
     /// Every stored row of a user table, deleted ones included.

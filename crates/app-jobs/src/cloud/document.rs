@@ -8,7 +8,7 @@ use app_rules::{
     workspace::backup::{parse_import, BACKUP_SCHEMA_VERSION, MIN_BACKUP_SCHEMA_VERSION},
 };
 use automerge::AutoCommit;
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::{future::Future, pin::Pin};
 
@@ -210,7 +210,7 @@ struct Kept {
     /// The tags of the objects `document` was read from; none for the old file.
     tags: Vec<String>,
     /// The old file with its format raised, and the tag of what it replaces.
-    fence: Option<(Vec<u8>, String)>,
+    fence: Option<(Vec<u8>, Vec<String>)>,
     old: bool,
 }
 
@@ -233,8 +233,12 @@ impl<T: ObjectStore> DocumentCloud<T> {
         if kept.document.is_some() {
             return Ok(kept);
         }
+        let old = self.objects(provider, OLD_FILE_NAME).await?;
+        if old.is_empty() {
+            kept.fence = Some((OldFile::closed(&self.device_name).fence()?, Vec::new()));
+        }
         let mut fenced = false;
-        for object in self.objects(provider, OLD_FILE_NAME).await? {
+        for object in old {
             let file = OldFile::parse(&object.bytes)?;
             if let Some(found) = file.convert()? {
                 join(&mut kept.document, found)?;
@@ -243,7 +247,7 @@ impl<T: ObjectStore> DocumentCloud<T> {
             fenced |= file.fenced();
             // An older version stops at any one of several files.
             if kept.fence.is_none() {
-                kept.fence = Some((file.fence()?, object.tag));
+                kept.fence = Some((file.fence()?, vec![object.tag]));
             }
         }
         kept.fence = kept.fence.filter(|_| !fenced);
@@ -291,8 +295,7 @@ impl<T: ObjectStore> DocumentCloud<T> {
             // The old file first: an older version must not write to it once
             // its content is in the document.
             let mut wrote = Ok(());
-            if let Some((bytes, tag)) = kept.fence {
-                let replaces = vec![tag];
+            if let Some((bytes, replaces)) = kept.fence {
                 let fence = self.store.write(provider, OLD_FILE_NAME, bytes, replaces);
                 wrote = fence.await;
             }
@@ -376,6 +379,15 @@ impl OldFile {
             Some(_) => Ok(Self(file)),
             None => Err(DocumentError::InvalidFormat),
         }
+    }
+
+    /// The file of a cloud that never had one, with no records: without it an
+    /// older version would start its own copy there. It has what version 1.4.3
+    /// needs to read the format.
+    fn closed(device_name: &str) -> Self {
+        let now = app_infra::clock::now().to_rfc3339();
+        Self(json!({"format": "IsctCompanion", "formatVersion": 3, "revision": 1,
+            "updatedAt": now, "updatedBy": device_name, "document": {}}))
     }
 
     fn fenced(&self) -> bool {

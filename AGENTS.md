@@ -9,6 +9,11 @@ hand-rolling an equivalent: routing is react-router, notifications are Radix
 Toast, page keep-alive is React's `<Activity>`, UI text goes through i18next.
 Where no library fits, say why in a short comment.
 
+Once a foundation library (UI components, Automerge, …) is chosen, use it
+fully. Before writing code around it, read its current API to see how far it
+goes, and restructure our side to fit it rather than keeping an older mechanism
+beside it. Write only what it cannot do.
+
 ## 2. Extract shared logic behind one interface
 
 When two places (desktop and mobile, iOS and Android, two pages) need the same

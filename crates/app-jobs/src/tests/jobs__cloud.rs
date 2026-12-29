@@ -432,8 +432,7 @@ fn old_file(device: &Fixture, schema: u64) -> Value {
 }
 
 fn document_titles(document: &mut AutoCommit) -> Vec<String> {
-    let mut found = records(document, Some("personal_events")).unwrap();
-    let events = found.remove("personal_events").unwrap_or_default();
+    let events = records(document, "personal_events").unwrap();
     let rows: Vec<Value> = events
         .values()
         .map(|record| Value::Object(record.row("personal_events")))

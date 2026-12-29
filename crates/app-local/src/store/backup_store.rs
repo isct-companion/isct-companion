@@ -1,6 +1,6 @@
 use super::workspace_write::revision;
 use super::*;
-use app_rules::merge::document::{self, DELETED, SETTINGS};
+use app_rules::merge::document::{self, Origin, DELETED, SETTINGS};
 use app_rules::workspace::backup::{backup_document, is_backup_setting, USER_BACKUP_TABLES};
 use app_rules::workspace::checks::current_shape;
 use app_rules::workspace::fields::HISTORY;
@@ -20,9 +20,7 @@ impl DataStore {
         for table in USER_BACKUP_TABLES {
             tables.insert((*table).into(), synced_rows(&transaction, &mut doc, table)?.into());
         }
-        let records = document::records(&mut doc, Some(SETTINGS))?
-            .remove(SETTINGS)
-            .unwrap_or_default();
+        let records = document::records(&mut doc, SETTINGS)?;
         let mut settings = read_settings_export(&transaction)?;
         settings.retain(|row| row["key"].as_str().is_some_and(is_backup_setting));
         for row in &mut settings {
@@ -70,7 +68,7 @@ impl DataStore {
         self.write(Some(source), |transaction| {
             restore_state(transaction, &mut state, head.as_mut())
         })?;
-        self.convert_legacy_sessions(source)
+        self.convert_sessions(source, true)
     }
 
     /// What `restore` would change here: the restore itself runs, is compared
@@ -132,8 +130,7 @@ fn restore_state(
                 continue;
             }
             let previous = current.map(|held| &held.row);
-            let named = copy.record.0.keys().cloned().collect();
-            let next = local_edit::over(table, previous, copy.row.clone(), &named);
+            let next = user_document::units(transaction, table, &copy.row)?;
             // What the copy says was cleared and this device never saw is
             // cleared here too: an older copy could still bring it.
             let known = |unit: &str| current.is_some_and(|held| held.record.0.contains_key(unit));
@@ -147,7 +144,7 @@ fn restore_state(
                 table,
                 current,
                 previous,
-                &next,
+                (&copy.row, next),
                 &cleared,
             )?);
         }
@@ -160,7 +157,7 @@ fn restore_state(
         }
     }
     edits.extend(restored_settings(transaction, state)?);
-    user_document::restore(transaction, &mut doc, edits, &device)?;
+    user_document::commit(transaction, &mut doc, edits, (&device, Origin::Restore))?;
     course_keys::settle(transaction)?;
     Ok(())
 }
@@ -169,9 +166,7 @@ fn restored_settings(
     transaction: &Transaction<'_>,
     state: &mut AutoCommit,
 ) -> Result<Vec<(String, Value)>, DataError> {
-    let kept = document::records(state, Some(SETTINGS))?
-        .remove(SETTINGS)
-        .unwrap_or_default();
+    let kept = document::records(state, SETTINGS)?;
     let local = read_settings_export(transaction)?;
     let mut edits = Vec::new();
     // A synced preference the copy lacks was at its default then (it gets a
@@ -185,7 +180,11 @@ fn restored_settings(
         };
         let default = defaults["settings"].pointer(pointer).cloned();
         let default = default.unwrap_or(Value::Null);
-        edits.extend(user_document::setting_edits(key, Some(current), &default, &BTreeSet::new()));
+        edits.extend(user_document::setting_edits(
+            key,
+            Some(current),
+            user_document::setting_units(key, &default),
+        ));
     }
     for (key, record) in &kept {
         if !is_backup_setting(key) {
@@ -194,8 +193,7 @@ fn restored_settings(
         let value = record.row(key).remove("value").unwrap_or(Value::Null);
         validate_setting(key, &value)?;
         let current = local.iter().find(|row| row["key"] == key.as_str());
-        let named = record.0.keys().cloned().collect();
-        edits.extend(user_document::setting_edits(key, current, &value, &named));
+        edits.extend(user_document::setting_edits(key, current, record.units()));
     }
     Ok(edits)
 }
@@ -206,9 +204,7 @@ fn synced_rows(
     doc: &mut AutoCommit,
     table: &str,
 ) -> Result<Vec<Value>, DataError> {
-    let records = document::records(doc, Some(table))?
-        .remove(table)
-        .unwrap_or_default();
+    let records = document::records(doc, table)?;
     let mut rows = Vec::new();
     for row in read_rows(transaction, table)? {
         let id = &string_field(&row, "id")?.to_owned();

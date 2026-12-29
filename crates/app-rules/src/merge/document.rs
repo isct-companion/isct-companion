@@ -195,56 +195,23 @@ pub fn read(doc: &AutoCommit, times: &Times, key: &str) -> Result<Vec<Edit>, Rul
     Ok(edits)
 }
 
-/// The fields whose edits had not seen each other and differ, each with its
-/// values, the one that shows first.
-pub fn unseen_edits(doc: &mut AutoCommit) -> Result<Vec<(String, Vec<Edit>)>, RuleError> {
-    let times = Times::of(doc);
-    let mut found = Vec::new();
-    for key in doc.keys(ROOT) {
-        if parse_key(&key).is_none() {
-            continue;
-        }
-        let mut edits = read(doc, &times, &key)?;
-        let mut values: Vec<Value> = Vec::new();
-        edits.retain(|edit| {
-            // What a device started with (time 0) is no one's edit.
-            let new = edit.at.0 > 0 && !values.contains(&edit.value);
-            if new {
-                values.push(edit.value.clone());
-            }
-            new
-        });
-        if edits.len() > 1 {
-            found.push((key, edits));
-        }
-    }
-    Ok(found)
-}
-
 /// One record of the document: the edit of each field that shows, cleared
 /// ones included.
 #[derive(Clone, Debug, Default)]
 pub struct Record(pub BTreeMap<String, Edit>);
 
-/// The records of each table, by id.
-pub type Records = BTreeMap<String, BTreeMap<String, Record>>;
-
-/// Reads the records of `table`, or of every table.
-pub fn records(doc: &mut AutoCommit, table: Option<&str>) -> Result<Records, RuleError> {
+/// Reads the records of `table`, by id.
+pub fn records(doc: &mut AutoCommit, table: &str) -> Result<BTreeMap<String, Record>, RuleError> {
     let times = Times::of(doc);
-    let mut found = Records::new();
-    for key in doc.keys(ROOT) {
-        let Some((of, id, unit)) = parse_key(&key) else {
+    let mut found = BTreeMap::<String, Record>::new();
+    // Every key of the table: `0` is what follows a slash.
+    for item in doc.map_range(ROOT, format!("{table}/")..format!("{table}0")) {
+        let Some((_, id, unit)) = parse_key(&item.key) else {
             continue;
         };
-        if table.is_some_and(|table| table != of) {
-            continue;
+        if let Some(edit) = read(doc, &times, &item.key)?.into_iter().next() {
+            found.entry(id).or_default().0.insert(unit.to_owned(), edit);
         }
-        let Some(edit) = read(doc, &times, &key)?.into_iter().next() else {
-            continue;
-        };
-        let record = found.entry(of.to_owned()).or_default().entry(id);
-        record.or_default().0.insert(unit.to_owned(), edit);
     }
     Ok(found)
 }
@@ -433,9 +400,7 @@ pub fn recovery_points(doc: &mut AutoCommit, now: DateTime<Utc>) -> Result<Vec<P
     points.reverse();
     let dates: Vec<String> = points.iter().map(|(at, _)| time(*at)).collect();
     let expired = expired(dates.iter().map(String::as_str), now);
-    let names = records(doc, Some(DEVICES))?
-        .remove(DEVICES)
-        .unwrap_or_default();
+    let names = records(doc, DEVICES)?;
     let named = |id: &str| {
         names
             .get(id)?

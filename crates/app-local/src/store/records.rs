@@ -279,7 +279,11 @@ pub(super) fn save_setting(
         .into_iter()
         .find(|row| row["key"] == key);
     if is_backup_setting(key) {
-        let edits = user_document::setting_edits(key, previous.as_ref(), value, &BTreeSet::new());
+        let mut next = user_document::setting_units(key, value);
+        if let Some(previous) = &previous {
+            local_edit::keep_unread(key, previous, &mut next);
+        }
+        let edits = user_document::setting_edits(key, previous.as_ref(), next);
         let mut doc = user_document::load(transaction)?;
         return user_document::write(transaction, &mut doc, SETTINGS, edits, device_id);
     }

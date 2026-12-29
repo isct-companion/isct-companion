@@ -14,12 +14,8 @@ fn document_with(title: &str) -> AutoCommit {
 }
 
 fn events(document: &mut AutoCommit) -> Vec<String> {
-    let mut found = records(document, Some("personal_events")).unwrap();
-    found
-        .remove("personal_events")
-        .unwrap()
-        .into_keys()
-        .collect()
+    let found = records(document, "personal_events").unwrap();
+    found.into_keys().collect()
 }
 
 /// Objects as Drive keeps them: several may have one name, and only the first
@@ -116,6 +112,42 @@ async fn files_of_one_name_become_one_and_an_unchanged_copy_is_not_written_again
 
     cloud.push(DRIVE, merged, "laptop").await.unwrap();
     assert_eq!(*cloud.store.writes.lock().unwrap(), once);
+}
+
+/// A cloud that never had an old file gets one an older version cannot read,
+/// or that version would start its own copy beside the document.
+#[tokio::test]
+async fn an_empty_cloud_is_closed_to_older_versions_too() {
+    let cloud = cloud(Objects::default());
+    cloud
+        .push(DRIVE, document_with("local"), "laptop")
+        .await
+        .unwrap();
+    let writes = |cloud: &DocumentCloud<Objects>| -> Vec<String> {
+        let writes = cloud.store.writes.lock().unwrap();
+        writes.iter().map(|(name, _)| name.clone()).collect()
+    };
+    assert_eq!(writes(&cloud), [OLD_FILE_NAME, CLOUD_FILE_NAME]);
+    let old = cloud.store.read(DRIVE, OLD_FILE_NAME).await.unwrap();
+    let file: Value = serde_json::from_slice(&old[0].bytes).unwrap();
+    // What 1.4.3 checks before it reads the format.
+    assert_eq!((&file["format"], &file["formatVersion"]), (&json!("IsctCompanion"), &json!(3)));
+    assert_eq!((&file["revision"], &file["updatedBy"]), (&json!(1), &json!("Laptop")));
+    chrono::DateTime::parse_from_rfc3339(file["updatedAt"].as_str().unwrap()).unwrap();
+    assert_eq!(file["document"]["schemaVersion"], 11);
+    // Interrupted before the document was written, it is an empty cloud.
+    cloud
+        .store
+        .stored
+        .lock()
+        .unwrap()
+        .retain(|(name, _)| name == OLD_FILE_NAME);
+    let mut again = cloud
+        .push(DRIVE, document_with("local"), "laptop")
+        .await
+        .unwrap();
+    assert_eq!(events(&mut again), ["local"]);
+    assert_eq!(writes(&cloud), [OLD_FILE_NAME, CLOUD_FILE_NAME, CLOUD_FILE_NAME]);
 }
 
 /// Another device writes between the read and the write, which must take its

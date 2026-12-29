@@ -34,12 +34,14 @@ impl Device {
     }
 
     fn record(&mut self) -> Record {
-        let mut found = records(&mut self.doc, None).unwrap();
-        found
-            .get_mut("course_overrides")
-            .unwrap()
-            .remove(COURSE)
-            .unwrap()
+        let mut found = records(&mut self.doc, "course_overrides").unwrap();
+        found.remove(COURSE).unwrap()
+    }
+
+    /// Every value of the field no edit has replaced, the one that shows first.
+    fn values(&mut self, field: &str) -> Vec<Edit> {
+        let times = Times::of(&mut self.doc);
+        read(&self.doc, &times, &field_key("course_overrides", COURSE, field)).unwrap()
     }
 
     fn shows(&mut self, field: &str) -> Value {
@@ -63,7 +65,7 @@ fn first_edits_of_one_object_on_two_devices_keep_both_fields() {
     synced(&mut phone, &mut laptop);
     assert_eq!(phone.shows("color"), "#111111");
     assert_eq!(phone.shows("title"), "Mine");
-    assert_eq!(unseen_edits(&mut phone.doc).unwrap(), []);
+    assert_eq!(phone.values("color").len(), 1);
 }
 
 /// Automerge itself would show the value with the most edits before it.
@@ -77,21 +79,14 @@ fn of_edits_that_did_not_see_each_other_the_later_shows_and_the_other_is_kept() 
     laptop.put("color", json!("#444444"));
     synced(&mut phone, &mut laptop);
     assert_eq!(phone.shows("color"), "#444444");
-    let unseen = unseen_edits(&mut laptop.doc).unwrap();
-    let [(key, edits)] = &unseen[..] else {
-        panic!("{unseen:?}")
-    };
-    assert_eq!(*key, field_key("course_overrides", COURSE, "color"));
-    let kept: Vec<_> = edits
-        .iter()
-        .map(|edit| (&edit.value, &*edit.at.2))
-        .collect();
+    let kept = laptop.values("color");
+    let kept: Vec<_> = kept.iter().map(|edit| (&edit.value, &*edit.at.2)).collect();
     assert_eq!(kept, [(&json!("#444444"), "laptop"), (&json!("#333333"), "phone")]);
     // Choosing the other is an edit that saw both.
     laptop.put("color", json!("#333333"));
     synced(&mut phone, &mut laptop);
     assert_eq!(phone.shows("color"), "#333333");
-    assert_eq!(unseen_edits(&mut phone.doc).unwrap(), []);
+    assert_eq!(phone.values("color").len(), 1);
 }
 
 /// A choice can decide a field and leave it as it was.

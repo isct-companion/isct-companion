@@ -28,8 +28,7 @@ fn record(table: &str, copies: &[Value]) -> (String, Record) {
     for copy in copies {
         doc.merge(&mut convert(copy).unwrap()).unwrap();
     }
-    let found = records(&mut doc, Some(table)).unwrap().remove(table);
-    let mut found = found.unwrap_or_default().into_iter();
+    let mut found = records(&mut doc, table).unwrap().into_iter();
     let one = found.next().unwrap();
     assert_eq!(found.count(), 0);
     one
@@ -90,8 +89,8 @@ fn devices_converting_apart_in_any_order_and_late_come_to_the_same() {
         // Converting a copy again adds nothing.
         doc.merge(&mut convert(&copies[order[0]]).unwrap()).unwrap();
         assert_eq!(version(&mut doc), held);
-        let found = records(&mut doc, None).unwrap();
-        documents.push(found["course_overrides"][&id].row("course_overrides"));
+        let found = records(&mut doc, "course_overrides").unwrap();
+        documents.push(found[&id].row("course_overrides"));
     }
     assert_eq!(documents[0], documents[1]);
     assert_eq!(documents[0], documents[2]);
@@ -196,7 +195,7 @@ fn the_defaults_a_new_device_starts_with_give_way_to_any_edit() {
     let theme = setting(1, JAN[1], "laptop", "preference.theme", json!("sky"));
     let mut doc = convert(&old).unwrap();
     doc.merge(&mut convert(&theme).unwrap()).unwrap();
-    let found = &records(&mut doc, None).unwrap()[SETTINGS];
+    let found = &records(&mut doc, SETTINGS).unwrap();
     let value = |key: &str| Value::Object(found[key].row(key))["value"].clone();
     assert_eq!(value("preference.theme"), "sky");
     assert_eq!(value("preference.departmentId"), "cs");

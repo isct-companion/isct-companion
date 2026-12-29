@@ -53,13 +53,14 @@ devices' edits all reach the store as a document that is merged into this one.
   something together (a start and an end time) are one key; `lessonLog`,
   `extraClasses` and `terms` have one key per item.
 - What an edit is about names its record, so two devices that first edit the
-  same exam, course or assignment write the same record. Records one device
+  same exam, course or assignment, or mark the same day without classes, write
+  the same record. Records one device
   makes, such as an event, keep the id it gave them. Courses go by their
   external keys; each device's own ids stay on it.
 - Of two edits of one field, one that had seen the other wins, whatever the
   clocks say; of two that had not, the one recorded later. `document::read` is
   the only place that decides this. Automerge keeps the value that lost, and
-  `document::unseen_edits` lists such fields.
+  `read` returns it after the one that shows.
 - A cleared field is `null` and a deleted record has a `deletedAt` field, both
   compared by time like any edit. A deleted record stays deleted unless it was
   edited later.
@@ -72,7 +73,8 @@ never written into a document that has synced. Converting one copy anywhere,
 any number of times, gives the same changes.
 
 A backup file stays readable JSON of the user tables, with each record's edit
-times in `history`.
+times in `history`. Restoring one from before class-session records existed
+converts its session changes as part of the restore, as edits made now.
 
 ## Reset
 
@@ -138,7 +140,8 @@ hands it over once the system confirmed the device's owner (`saved_secrets`).
 - `IsctCompanion.json` is the copy versions before the document wrote. It is
   read once, when the provider holds no document yet, and never deleted. Its
   format number is then raised and the rest of it left as it was, so older
-  versions stop and ask for an update.
+  versions stop and ask for an update. A cloud that never had this file gets one
+  without records, for the same reason.
 - `IsctCompanion.credentials.json` is optional and contains only an authenticated
   encrypted school-credential bundle.
 - A new credential encryption password is 12–128 characters (Core's

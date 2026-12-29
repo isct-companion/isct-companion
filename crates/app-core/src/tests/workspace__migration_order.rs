@@ -3,7 +3,7 @@
 
 use super::*;
 use lesson_plan::ClassStatus;
-use occurrence::SessionMark::Class;
+use occurrence::SessionMark::{Cancelled, Class};
 
 #[derive(Clone, Copy, Debug)]
 enum OldEdit {
@@ -799,4 +799,38 @@ fn a_change_placed_on_different_lessons_waits_for_the_person() {
         );
         assert!(reviews(&view).is_empty());
     }
+}
+
+/// A device that has converted a class change imports the backup it came
+/// from: the change shows as the backup has it, and stays when the old copy
+/// arrives again.
+#[test]
+fn a_backup_of_the_old_format_restores_changes_this_device_has_converted() {
+    let (source, key, _) = device_with_old_change(json!({"mark":"cancelled","room":"Studio 2"}));
+    let old = old_version::copy_of(&source);
+    let device = upgraded(&old);
+    let restore = || {
+        app_local::backup::BackupService::new(device.store.clone())
+            .restore(&old, store::WorkspaceChangeSource::CloudRestore)
+            .unwrap();
+        device.read_back().unwrap()
+    };
+    assert_day(&day(&restore(), &key), Cancelled, "Studio 2");
+    let live = |table: &str| -> Vec<Value> {
+        let rows = device.store.user_rows(table).unwrap().into_iter();
+        rows.filter(|row| row["deletedAt"].is_null()).collect()
+    };
+    assert_eq!((live("session_records").len(), live("schedule_overrides").len()), (1, 0));
+    // An edit made since goes back too.
+    mutate(
+        &device,
+        WorkspaceIntent::MarkSession {
+            key: key.clone(),
+            mark: "class".into(),
+        },
+    );
+    assert_day(&day(&device.read_back().unwrap(), &key), Class, "Studio 2");
+    assert_day(&day(&restore(), &key), Cancelled, "Studio 2");
+    let merged = merged_on_a_third_device(&device, &upgraded(&old));
+    assert_day(&day(&merged, &key), Cancelled, "Studio 2");
 }

@@ -4287,7 +4287,7 @@ fn an_old_change_names_the_meeting_that_meets_that_day() {
 /// record, hidden by B's later clear, and choosing it again stores it.
 #[test]
 fn a_value_chosen_again_after_another_records_clear_is_written() {
-    use crate::merge::local_edit::changes;
+    use crate::merge::{local_edit::changes, units::split};
     use occurrence::SessionChange;
     let mut w = workspace();
     let date = "2026-04-13";
@@ -4309,7 +4309,9 @@ fn a_value_chosen_again_after_another_records_clear_is_written() {
             row["history"] = prev
                 .as_ref()
                 .map_or(json!({"fields": {}}), |r| r["history"].clone());
-            for unit in changes("session_records", prev.as_ref(), &row, &[].into()).into_keys() {
+            let units = |row| split("session_records", row);
+            let old = prev.as_ref().map(units).unwrap_or_default();
+            for unit in changes(&old, units(&row), &[].into()).into_keys() {
                 row["history"]["fields"][unit] = json!([ms, 0, device]);
             }
             rows.retain(|r| r["id"] != row["id"]);

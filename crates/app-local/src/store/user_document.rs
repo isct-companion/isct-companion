@@ -11,7 +11,7 @@ use super::*;
 use app_rules::merge::document::{self, field_key, Origin, Record, DELETED, SETTINGS};
 use app_rules::merge::drafts::{is_description, offering_key};
 use app_rules::merge::old_copy::{self, OldEdit};
-use app_rules::merge::units::identity;
+use app_rules::merge::units::{identity, split, Units};
 use app_rules::workspace::backup::{is_backup_setting, USER_BACKUP_TABLES};
 use app_rules::workspace::fields::HISTORY;
 use automerge::AutoCommit;
@@ -104,9 +104,7 @@ pub(super) fn rows_of(
     doc: &mut AutoCommit,
     table: &str,
 ) -> Result<BTreeMap<String, Held>, DataError> {
-    let records = document::records(doc, Some(table))?
-        .remove(table)
-        .unwrap_or_default();
+    let records = document::records(doc, table)?;
     let was_stale = is_stale(transaction)?;
     loop {
         transaction.execute("UPDATE user_document SET stale=0 WHERE stale=1", [])?;
@@ -224,9 +222,7 @@ pub(super) fn generate_table(
 }
 
 fn generate_settings(transaction: &Transaction<'_>, doc: &mut AutoCommit) -> Result<(), DataError> {
-    let records = document::records(doc, Some(SETTINGS))?
-        .remove(SETTINGS)
-        .unwrap_or_default();
+    let records = document::records(doc, SETTINGS)?;
     let mut stored: BTreeMap<String, Value> = BTreeMap::new();
     for row in read_settings_export(transaction)? {
         let key = string_field(&row, "key")?;
@@ -285,46 +281,57 @@ pub(super) fn record_name(
     })
 }
 
-fn synced(connection: &Connection, table: &str, row: &Value) -> Result<Value, DataError> {
+pub(super) fn synced(
+    connection: &Connection,
+    table: &str,
+    row: &Value,
+) -> Result<Value, DataError> {
     let mut row = row.clone();
     course_keys::to_synced(connection, table, &mut row)?;
     Ok(row)
 }
 
-/// What the document's edit that turns the row `previous` into `next` writes.
-/// `rewritten` fields count as written though their value stays.
+/// The fields of `row` as the document has them.
+pub(super) fn units(connection: &Connection, table: &str, row: &Value) -> Result<Units, DataError> {
+    Ok(split(table, &synced(connection, table, row)?))
+}
+
+/// What the document's edit that turns the row `previous` into one of the
+/// fields `next`, with the id `id`, writes. `rewritten` fields count as
+/// written though their value stays.
 pub(super) fn edits(
     transaction: &Transaction<'_>,
     table: &str,
     held: Option<&Held>,
     previous: Option<&Value>,
-    next: &Value,
+    (row, next): (&Value, Units),
     rewritten: &BTreeSet<String>,
 ) -> Result<Vec<(String, Value)>, DataError> {
-    let old = previous
-        .map(|row| synced(transaction, table, row))
-        .transpose()?;
-    let new = synced(transaction, table, next)?;
-    let mut changes = local_edit::changes(table, old.as_ref(), &new, rewritten);
+    let old = previous.map(|row| units(transaction, table, row));
+    let mut changes = local_edit::changes(&old.transpose()?.unwrap_or_default(), next, rewritten);
     if previous.is_some_and(|row| row["deletedAt"].is_string()) {
         changes.insert(DELETED.into(), Value::Null);
     }
-    let name = record_name(transaction, table, string_field(next, "id")?, held, next)?;
+    let name = record_name(transaction, table, string_field(row, "id")?, held, row)?;
     Ok(changes
         .into_iter()
         .map(|(unit, value)| (field_key(table, &name, &unit), value))
         .collect())
 }
 
-/// What the document's edit of the setting `key` into `value` writes.
+/// The fields of the setting `key` as the document has them.
+pub(super) fn setting_units(key: &str, value: &Value) -> Units {
+    split(key, &json!({"key": key, "value": value}))
+}
+
+/// What the document's edit of the setting `key` into `next` writes.
 pub(super) fn setting_edits(
     key: &str,
     previous: Option<&Value>,
-    value: &Value,
-    named: &BTreeSet<String>,
+    next: Units,
 ) -> Vec<(String, Value)> {
-    let next = local_edit::over(key, previous, json!({"key": key, "value": value}), named);
-    local_edit::changes(key, previous, &next, &BTreeSet::new())
+    let old = previous.map(|row| split(key, row)).unwrap_or_default();
+    local_edit::changes(&old, next, &BTreeSet::new())
         .into_iter()
         .map(|(unit, value)| (field_key(SETTINGS, key, &unit), value))
         .collect()
@@ -351,15 +358,15 @@ pub(super) fn write(
     }
 }
 
-/// Commits a restore, which is one edit, and generates everything from it.
-pub(super) fn restore(
+/// Commits one edit of any records and generates everything from it.
+pub(super) fn commit(
     transaction: &Transaction<'_>,
     doc: &mut AutoCommit,
     edits: Vec<(String, Value)>,
-    device: &str,
+    (device, origin): (&str, Origin),
 ) -> Result<(), DataError> {
     if !edits.is_empty() {
-        document::write(doc, edits, app_infra::clock::now(), device, Origin::Restore)?;
+        document::write(doc, edits, app_infra::clock::now(), device, origin)?;
         store(transaction, doc)?;
     }
     generate(transaction, doc)
@@ -380,14 +387,21 @@ pub(super) fn deletion(
 /// Merges edits made earlier, each group with the row it is of, as a document
 /// of their own (`merge::old_copy`). One the document shows already, at that
 /// time or later, adds nothing.
+///
+/// A restore on the device `restored` deletes the records its copy lacks and
+/// brings back the old rows they were made from. What those rows say is then
+/// what the person restored: it is written as an edit made now, or the
+/// deletion and what was converted before would stay the later.
 pub(super) fn adopt(
     transaction: &Transaction<'_>,
     edits: Vec<(Value, Vec<OldEdit>)>,
+    restored: Option<&str>,
 ) -> Result<(), DataError> {
     refresh(transaction)?;
     let mut doc = load(transaction)?;
     let mut tables = BTreeMap::new();
     let mut found = Vec::new();
+    let mut now = BTreeMap::new();
     for (row, edits) in edits {
         let id = string_field(&row, "id")?;
         for mut edit in edits {
@@ -398,6 +412,17 @@ pub(super) fn adopt(
                 }
             }
             .get(id);
+            if let Some(held) = held.filter(|_| restored.is_some()) {
+                let name = record_name(transaction, &edit.table, id, Some(held), &row)?;
+                let key = |unit: &str| field_key(&edit.table, &name, unit);
+                if held.record.deleted_at().is_some() {
+                    for unit in held.record.0.keys() {
+                        now.entry(key(unit)).or_insert(Value::Null);
+                    }
+                }
+                now.insert(key(&edit.unit), edit.value);
+                continue;
+            }
             let shown = held.and_then(|held| held.record.0.get(&edit.unit));
             if shown.is_some_and(|shown| shown.at >= edit.at) {
                 continue;
@@ -410,7 +435,11 @@ pub(super) fn adopt(
     earlier
         .apply_changes(old_copy::changes(found)?)
         .map_err(app_rules::error::RuleError::from)?;
-    merge(transaction, &mut doc, &mut earlier)
+    merge(transaction, &mut doc, &mut earlier)?;
+    if let Some(device) = restored {
+        commit(transaction, &mut doc, now.into_iter().collect(), (device, Origin::Edit))?;
+    }
+    Ok(())
 }
 
 /// Merges another document into the store's.

@@ -18,6 +18,15 @@ impl DataStore {
     /// Converts what the workspace still holds in the old session format.
     /// Nothing is written when nothing is left to convert.
     pub fn convert_legacy_sessions(&self, source: WorkspaceChangeSource) -> Result<(), DataError> {
+        self.convert_sessions(source, false)
+    }
+
+    /// `restored` says that a restore just brought the old rows back.
+    pub(super) fn convert_sessions(
+        &self,
+        source: WorkspaceChangeSource,
+        restored: bool,
+    ) -> Result<(), DataError> {
         // Everything the agenda reads to place a course's lessons: its
         // placements in plans and registrations, and the terms' dates in
         // the settings, besides the calendar, courses and exams.
@@ -57,7 +66,7 @@ impl DataStore {
             for (course_id, dates) in &conversion.converted_dates {
                 made.extend(without_extra_classes(&stored, course_id, dates));
             }
-            write.adopt(made)?;
+            write.adopt(made, restored)?;
             log::info!(
                 target: "app_local::store",
                 "Converted {} session changes and the added dates of {} courses",

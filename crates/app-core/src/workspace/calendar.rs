@@ -69,15 +69,7 @@ pub(super) fn save_calendar_exception(
     if kind != "replacement" {
         object.remove("replacementDay");
     }
-    let new = editing.is_none();
-    save_simple_record(write, current, "exceptions", "calendar_exceptions", draft, editing, |row| {
-        // Two devices that mark the same date make one exception. One moved
-        // to another date keeps the id of its first.
-        let id = format!("calendar-exception:{date}");
-        let taken = |held: &Value| is_live(held) && held["id"] == id.as_str();
-        if new && !write.rows("calendar_exceptions")?.iter().any(taken) {
-            row.insert("id".into(), id.into());
-        }
+    save_simple_record(write, current, "exceptions", "calendar_exceptions", draft, editing, |_| {
         Ok(())
     })
     .map(|_| ())
