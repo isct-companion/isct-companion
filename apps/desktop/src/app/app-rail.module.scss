@@ -1,0 +1,37 @@
+/* The window chrome: the rail and the title row share the window's own
+   background; the content sits on one plane beside and below them. */
+.rail {
+  padding-top: var(--titlebar);
+  background: none;
+  user-select: none;
+}
+/* Without traffic lights (Windows keeps its caption buttons at the right)
+   the rail needs no room above its pages. */
+:root:not([data-os='macos']) .rail {
+  padding-top: var(--space-5);
+}
+/* Each entry is a tile: its icon over its name. A name wider than the rail
+   (English "Past exams") wraps to a second line. */
+.railLink {
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-4) 0 var(--space-3);
+  color: var(--muted);
+  font-size: calc(var(--type-block-size) * var(--text));
+  font-weight: 600;
+  line-height: 1.2;
+  text-align: center;
+  &:hover {
+    color: var(--ink);
+  }
+  &[data-active] {
+    color: var(--accent);
+  }
+  > [data-position='left'] {
+    margin: 0;
+  }
+  svg {
+    width: 20px;
+    height: 20px;
+  }
+}

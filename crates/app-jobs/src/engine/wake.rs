@@ -34,7 +34,7 @@ pub struct BackgroundRequest {
 pub enum BackgroundWork {
     /// School and reference reads and cloud sync.
     Network,
-    /// Reminders, the person's tasks and maintenance.
+    /// Reminders and maintenance.
     Local,
 }
 

@@ -1,0 +1,9 @@
+.tools {
+  padding: var(--space-8) var(--space-gutter) var(--space-10);
+  /* What the system says of a failure can carry a path with no break. */
+  overflow-wrap: anywhere;
+}
+.publishers {
+  max-height: 160px;
+  overflow-y: auto;
+}

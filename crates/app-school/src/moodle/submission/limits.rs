@@ -7,11 +7,13 @@ use serde::Serialize;
 
 /// The assignment's file limits, shown for reference when handing files in.
 #[derive(Clone, Debug, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct HandInLimits {
     /// 0 when the assignment sets none.
     pub max_files: u32,
     /// Per file; 0 when the assignment sets none.
+    #[cfg_attr(feature = "ts", ts(type = "number"))]
     pub max_file_bytes: u64,
     /// `filetypeslist` entries; empty accepts any.
     pub file_types: Vec<String>,

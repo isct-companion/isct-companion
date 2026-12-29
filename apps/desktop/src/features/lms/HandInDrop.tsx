@@ -1,85 +1,86 @@
-import { useCallback, useRef, useState } from "react";
-import { t } from "../../i18n";
-import { useFileDrop } from "../../platform/use-file-drop";
-import { fileSize } from "./file-row";
-import { LmsIcon } from "./LmsIcon";
+import { useRef } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { Button, Group, Text } from '@mantine/core'
+import { deviceClient } from '@app/api/device-client'
+import type { CreatedWorkspace, HandInLimits } from '@app/generated/persistence'
+import { t } from '@app/i18n'
+import { useFileDrop } from '@app/hooks/use-file-drop'
+import { fileSize } from './file-row'
+import { LmsIcon } from './LmsIcon'
 import {
   dropHandInFiles,
   pickHandInFiles,
   readHandInLimits,
-  type CreatedWorkspace,
-  type HandInLimits,
-} from "./assignment-workspace";
+} from './assignment-workspace'
+import styles from './lms.module.scss'
 
-function formatLimits(limits: HandInLimits): string {
-  const parts: string[] = [];
-  if (limits.maxFiles > 0) {
-    parts.push(t("handIn.limitMaxFiles", { count: limits.maxFiles }));
-  }
-  if (limits.maxFileBytes > 0) {
-    parts.push(
-      t("handIn.limitMaxSize", { size: fileSize(limits.maxFileBytes) }),
-    );
-  }
+const formatLimits = ({ maxFiles, maxFileBytes, fileTypes }: HandInLimits) => {
+  const parts: string[] = []
+  if (maxFiles > 0) parts.push(t('handIn.limitMaxFiles', { count: maxFiles }))
+  if (maxFileBytes > 0)
+    parts.push(t('handIn.limitMaxSize', { size: fileSize(maxFileBytes) }))
   // A line may break between limits, not inside "250 MB".
-  const whole = parts.map((part) => part.replaceAll(" ", "\u00a0"));
-  const types = limits.fileTypes.filter((entry) => entry && entry !== "*");
-  if (types.length > 0) {
-    whole.push(types.join(", "));
-  }
-  return whole.join("\u00a0· ");
+  const whole = parts.map((part) => part.replaceAll(' ', '\u00a0'))
+  const types = fileTypes.filter((entry) => entry && entry !== '*')
+  if (types.length > 0) whole.push(types.join(', '))
+  return whole.join('\u00a0· ')
+}
+
+interface HandInDropProps {
+  assignmentId: string
+  busy: boolean
+  add: (files: () => Promise<CreatedWorkspace | null>) => void
 }
 
 /** Takes files, dropped or chosen, into the assignment's `submit/`. */
-export function HandInDrop({
-  assignmentId,
-  busy,
-  add,
-}: {
-  assignmentId: string;
-  busy: boolean;
-  add: (files: () => Promise<CreatedWorkspace | null>) => void;
-}) {
-  const [limits, setLimits] = useState<HandInLimits | null>(null);
-  const limitsAsked = useRef(false);
-  const area = useRef<HTMLDivElement>(null);
-
-  const requestLimits = useCallback(() => {
-    if (limitsAsked.current) return;
-    limitsAsked.current = true;
-    // Shown for reference only: a failed read is asked again on the next visit.
-    readHandInLimits(assignmentId)
-      .then(setLimits)
-      .catch(() => (limitsAsked.current = false));
-  }, [assignmentId]);
-
+export function HandInDrop({ assignmentId, busy, add }: HandInDropProps) {
+  const area = useRef<HTMLDivElement>(null)
+  // Shown for reference only, so asked for when the person comes near: a
+  // failed read is asked again on the next visit.
+  const limits = useQuery(
+    {
+      queryKey: ['hand-in-limits', assignmentId],
+      queryFn: () => readHandInLimits(assignmentId),
+      enabled: false,
+    },
+    deviceClient
+  )
+  const requestLimits = () => {
+    if (!limits.data && !limits.isFetching) void limits.refetch()
+  }
   const over = useFileDrop(area, !busy, requestLimits, (files) =>
-    add(() => dropHandInFiles(assignmentId, files)),
-  );
-  const limitLine = limits ? formatLimits(limits) : "";
+    add(() => dropHandInFiles(assignmentId, files))
+  )
+  const limitLine = limits.data && formatLimits(limits.data)
 
   return (
     <div
       ref={area}
-      className="lmsHandInDrop"
+      className={styles.lmsHandInDrop}
       data-drag={over || undefined}
       onPointerEnter={requestLimits}
       onFocus={requestLimits}
     >
-      <div className="lmsHandInRow">
-        <LmsIcon name="upload" size={16} />
-        <div className="lmsHandInText">
-          <span>{t("handIn.dropFiles")}</span>
-          {limitLine && <p className="lmsHandInLimits">{limitLine}</p>}
+      <Group gap="space4">
+        <LmsIcon name="upload" />
+        <div className={styles.lmsHandInText}>
+          <Text size="sm" lh={1.35}>
+            {t('handIn.dropFiles')}
+          </Text>
+          {limitLine && (
+            <Text size="xs" lh={1.35} c="muted">
+              {limitLine}
+            </Text>
+          )}
         </div>
-        <button
-          type="button"
+        <Button
+          variant="default"
           disabled={busy}
           onClick={() => add(() => pickHandInFiles(assignmentId))}
         >
-          {t("handIn.chooseFiles")}
-        </button>
-      </div>
+          {t('handIn.chooseFiles')}
+        </Button>
+      </Group>
     </div>
-  );
+  )
 }

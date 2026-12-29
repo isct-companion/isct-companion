@@ -1,26 +1,146 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { useEventListener } from "usehooks-ts";
-import { t } from "../../i18n";
-import type { AssignmentState } from "../../generated/persistence";
-import { confirmAction } from "../../components/confirm";
-import { useSubmissionGuard } from "../../components/use-submission-guard";
-import { SegmentedControl, Tooltip, UiInput } from "../../components/ui";
-import { wallNow } from "../../platform/use-clock";
-import { HandInDrop } from "./HandInDrop";
-import { FileTile, LmsIcon } from "./LmsIcon";
+import { useState, type ReactNode } from 'react'
 import {
-  createWorkspace,
-  deleteWorkspace,
-  findWorkspace,
-  openWorkspace,
-  prepareSubmission,
-  setWorkspaceSubmission,
-  workspaceMissing,
-  type AssignmentWorkspace,
-  type CreatedWorkspace,
-  type HandInView,
-} from "./assignment-workspace";
-import type { HandInAvailability } from "../../generated/persistence";
+  Box,
+  Button,
+  Card,
+  Group,
+  SegmentedControl,
+  Stack,
+  Text,
+  TextInput,
+} from '@mantine/core'
+import { confirmAction } from '@app/components/confirm'
+import { IconButton } from '@app/components/ui'
+import type {
+  AssignmentState,
+  AssignmentWorkspace,
+  HandInAvailability,
+} from '@app/generated/persistence'
+import { t } from '@app/i18n'
+import { createWorkspace } from './assignment-workspace'
+import { HandInDrop } from './HandInDrop'
+import { FileTile, LmsIcon } from './LmsIcon'
+import { useHandIn, type HandIn } from './use-hand-in'
+
+interface ZipNameProps {
+  saved: string
+  save: (name: string) => void
+}
+
+/** The ZIP's name, saved when the field is left. */
+function ZipName({ saved, save }: ZipNameProps) {
+  const [name, setName] = useState(saved)
+  return (
+    <TextInput
+      w={200}
+      aria-label={t('lms.zipFileName')}
+      value={name}
+      spellCheck={false}
+      onChange={(event) => setName(event.target.value)}
+      onBlur={() => name !== saved && save(name)}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter') event.currentTarget.blur()
+      }}
+    />
+  )
+}
+
+interface WorkspaceCardProps {
+  workspace: AssignmentWorkspace
+  handIn: HandIn
+}
+
+/** The assignment's folder: what is in it, where to open it, and how it is
+ * handed in. */
+function WorkspaceCard({ workspace, handIn }: WorkspaceCardProps) {
+  const { name, path, submitFiles, zip, zipName } = workspace
+  const remove = async () => {
+    const confirmed = await confirmAction(
+      t('lms.deleteTheWorkspaceNameAnd', { name }),
+      t('common.delete')
+    )
+    if (confirmed) handIn.remove(path)
+  }
+  return (
+    <Card
+      component="section"
+      maw={520}
+      mt="space5"
+      p="space6"
+      aria-label={t('lms.workspace')}
+    >
+      <Stack gap="space5">
+        <Group component="header" gap="space5" wrap="nowrap">
+          <FileTile family="folder" />
+          <Box flex={1} miw={0}>
+            <Text size="md" fw={600} truncate title={name}>
+              {name}
+            </Text>
+            <Text size="xs" c="muted">
+              {submitFiles.length
+                ? t('lms.submitCountFiles', { count: submitFiles.length })
+                : t('lms.submitIsEmpty')}
+            </Text>
+          </Box>
+          <IconButton
+            color="danger"
+            label={t('lms.deleteWorkspace')}
+            disabled={handIn.busy}
+            onClick={() => void remove()}
+          >
+            <LmsIcon name="trash" />
+          </IconButton>
+        </Group>
+        <Group gap="space4">
+          <Button
+            variant="default"
+            onClick={() => handIn.openIn('vscode')}
+            leftSection={<LmsIcon name="code" size={14} />}
+          >
+            {t('lms.openInVSCode')}
+          </Button>
+          <Button
+            variant="default"
+            onClick={() => handIn.openIn('finder')}
+            leftSection={<LmsIcon name="folder" size={14} />}
+          >
+            {t('lms.openFolder')}
+          </Button>
+        </Group>
+        <Group gap="space4">
+          <SegmentedControl
+            aria-label={t('lms.handInAs')}
+            size="xs"
+            value={zip ? 'zip' : 'files'}
+            onChange={(next) => handIn.handInAs(next === 'zip', zipName)}
+            data={[
+              { value: 'files', label: t('lms.files') },
+              { value: 'zip', label: t('lms.zip') },
+            ]}
+          />
+          {zip && (
+            <ZipName
+              key={zipName}
+              saved={zipName}
+              save={(next) => handIn.handInAs(true, next)}
+            />
+          )}
+        </Group>
+      </Stack>
+    </Card>
+  )
+}
+
+interface AssignmentWorkspaceFooterProps {
+  assignment: { id: string }
+  state: AssignmentState | undefined
+  availability?: HandInAvailability
+  dueAt?: string
+  /** The button that marks the work done, or takes that back. */
+  mark?: ReactNode
+  /** Opens the assignment in the LMS; undefined when it has no LMS page. */
+  submit?: (preparedUrl?: string) => void
+}
 
 /**
  * Desktop assignment footer: the assignment workspace and a handoff to the official draft upload area.
@@ -30,241 +150,68 @@ export function AssignmentWorkspaceFooter({
   state,
   availability,
   dueAt,
+  mark,
   submit,
-}: {
-  assignment: { id: string };
-  state: AssignmentState | undefined;
-  availability?: HandInAvailability;
-  dueAt?: string;
-  /** Opens the assignment in the LMS; undefined when it has no LMS page. */
-  submit?: (preparedUrl?: string) => void;
-}) {
-  const [view, setView] = useState<HandInView>();
-  const workspace = view?.workspace;
-  // The workspace on screen, to tell a folder deleted in Finder from one never made.
-  const shown = useRef<AssignmentWorkspace | null>(null);
-  const [lost, setLost] = useState<string>();
-  /** Attachments Core could not download when it created the workspace. */
-  const [missing, setMissing] = useState<string[]>([]);
-  const { busy, error, run } = useSubmissionGuard();
-  const [zipName, setZipName] = useState("");
-  const request = useRef(0);
-  const load = useCallback(async () => {
-    const generation = ++request.current;
-    const next = await findWorkspace(assignment.id).catch(() => undefined);
-    if (generation !== request.current) return;
-    if (!next) {
-      setView(undefined);
-      return;
-    }
-    if (next.workspace) setLost(undefined);
-    else if (shown.current) setLost(shown.current.name);
-    shown.current = next.workspace;
-    setView(next);
-  }, [assignment.id, state, availability]);
-  useEffect(() => {
-    void load();
-    return () => {
-      request.current += 1;
-    };
-  }, [load]);
-  useEffect(() => {
-    if (!dueAt) return;
-    const due = Date.parse(dueAt);
-    if (!(due > wallNow())) return;
-    let timer: ReturnType<typeof setTimeout>;
-    const arm = () => {
-      const delay = due - wallNow();
-      if (delay <= 0) void load();
-      else timer = setTimeout(arm, Math.min(delay, 2_147_483_647));
-    };
-    arm();
-    return () => clearTimeout(timer);
-  }, [dueAt, load]);
-  // Folders are also edited in Finder and VS Code; look again on return.
-  useEventListener("focus", () => void load());
-  useEffect(() => setZipName(workspace?.zipName ?? ""), [workspace?.zipName]);
-
-  const update = (next: AssignmentWorkspace) => {
-    shown.current = next;
-    setView((current) => current && { ...current, workspace: next });
-  };
-  /** A folder that vanished becomes the notice below, not an OS error. */
-  const act = (work: () => Promise<unknown>) =>
-    run(async () => {
-      try {
-        await work();
-      } catch (cause) {
-        if (!workspaceMissing(cause)) throw cause;
-        await load();
-      }
-    });
-  /** Whatever creates the folder: what it could not download, then the folder. */
-  const create = (work: () => Promise<CreatedWorkspace | null>) =>
-    void run(async () => {
-      const created = await work();
-      if (!created) return;
-      setMissing(created.missing.map((file) => file.name));
-      await load();
-    });
-  const prepare = () =>
-    act(async () => {
-      if (!workspace) return;
-      const prepared = await prepareSubmission(workspace.path, assignment.id);
-      update(prepared.workspace);
-      submit?.(prepared.url);
-    });
-  const saveSubmission = (zip: boolean, name = zipName) => {
-    if (!workspace) return;
-    void act(async () =>
-      update(await setWorkspaceSubmission(workspace.path, zip, name)),
-    );
-  };
-  const draft = view?.handIn === "prepareDraft";
-
+}: AssignmentWorkspaceFooterProps) {
+  const handIn = useHandIn(assignment.id, { state, availability, dueAt })
+  const { view, workspace, lost, missing, busy, error } = handIn
+  const draft = view?.handIn === 'prepareDraft'
   return (
     <>
-      {workspace && (
-        <section className="lmsWorkspaceCard" aria-label={t("lms.workspace")}>
-          <header>
-            <FileTile family="folder" />
-            <div>
-              <b>{workspace.name}</b>
-              <small>
-                {workspace.submitFiles.length
-                  ? t("lms.submitCountFiles", {
-                      count: workspace.submitFiles.length,
-                    })
-                  : t("lms.submitIsEmpty")}
-              </small>
-            </div>
-            <Tooltip label={t("lms.deleteWorkspace")}>
-              <button
-                type="button"
-                className="lmsIconButton"
-                aria-label={t("lms.deleteWorkspace")}
-                disabled={busy}
-                onClick={async () => {
-                  if (
-                    !(await confirmAction(
-                      t("lms.deleteTheWorkspaceNameAnd", {
-                        name: workspace.name,
-                      }),
-                      t("common.delete"),
-                    ))
-                  )
-                    return;
-                  void run(async () => {
-                    await deleteWorkspace(workspace.path);
-                    shown.current = null;
-                    await load();
-                  });
-                }}
-              >
-                <LmsIcon name="trash" size={15} />
-              </button>
-            </Tooltip>
-          </header>
-          <div className="lmsWorkspaceActions">
-            <button
-              type="button"
-              onClick={() =>
-                void act(() => openWorkspace(workspace.path, "vscode"))
-              }
-            >
-              <LmsIcon name="code" size={14} />
-              {t("lms.openInVSCode")}
-            </button>
-            <button
-              type="button"
-              onClick={() =>
-                void act(() => openWorkspace(workspace.path, "finder"))
-              }
-            >
-              <LmsIcon name="folder" size={14} />
-              {t("lms.openFolder")}
-            </button>
-          </div>
-          <div className="lmsWorkspaceSubmit">
-            <SegmentedControl
-              aria-label={t("lms.handInAs")}
-              size="xs"
-              value={workspace.zip ? "zip" : "files"}
-              onChange={(next) => saveSubmission(next === "zip")}
-              data={[
-                { value: "files", label: t("lms.files") },
-                { value: "zip", label: t("lms.zip") },
-              ]}
-            />
-            {workspace.zip && (
-              <UiInput
-                aria-label={t("lms.zipFileName")}
-                value={zipName}
-                spellCheck={false}
-                onChange={(event) => setZipName(event.target.value)}
-                onBlur={() =>
-                  zipName !== workspace.zipName && saveSubmission(true)
-                }
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") event.currentTarget.blur();
-                }}
-              />
-            )}
-          </div>
-        </section>
-      )}
-      {submit && availability === "prepareDraft" && (
-        <HandInDrop assignmentId={assignment.id} busy={busy} add={create} />
+      {workspace && <WorkspaceCard workspace={workspace} handIn={handIn} />}
+      {submit && availability === 'prepareDraft' && (
+        <HandInDrop assignmentId={assignment.id} busy={busy} add={handIn.create} />
       )}
       {draft && (
-        <p className="lmsWorkspaceHint">{t("lms.filesUploadToTheLMS")}</p>
+        <Text size="sm" c="muted" mt="space4">
+          {t('lms.filesUploadToTheLMS')}
+        </Text>
       )}
-      {lost && !workspace && (
-        <p className="lmsWorkspaceHint" role="status">
-          {t("lms.theWorkspaceFolderNameIs", { name: lost })}
-        </p>
+      {lost && (
+        <Text size="sm" c="muted" mt="space4" role="status">
+          {t('lms.theWorkspaceFolderNameIs', { name: lost })}
+        </Text>
       )}
-      <footer>
+      <Group component="footer" gap="space2" mt="space4">
         {submit && draft && (
-          <button
-            type="button"
-            className="lmsSubmit"
+          <Button
+            rightSection={<LmsIcon name="external" size={14} />}
             disabled={busy}
-            onClick={() => void prepare()}
+            onClick={() => handIn.prepare(submit)}
           >
-            {t("lms.prepareInLMS")} <LmsIcon name="external" size={13} />
-          </button>
+            {t('lms.prepareInLMS')}
+          </Button>
         )}
         {submit && (
-          <button
-            type="button"
-            className="lmsTextLink"
+          <Button
+            variant="subtle"
+            rightSection={<LmsIcon name="external" size={14} />}
             onClick={() => submit()}
           >
-            {t("lms.viewInLMS")} <LmsIcon name="external" size={13} />
-          </button>
+            {t('lms.viewInLMS')}
+          </Button>
         )}
         {view && !workspace && (
-          <button
-            type="button"
-            className="lmsTextLink"
+          <Button
+            variant="subtle"
             disabled={busy}
-            onClick={() => create(() => createWorkspace(assignment.id))}
+            onClick={() => handIn.create(() => createWorkspace(assignment.id))}
           >
-            {t(busy ? "lms.creatingWorkspace" : "lms.createWorkspace")}
-          </button>
+            {t(busy ? 'lms.creatingWorkspace' : 'lms.createWorkspace')}
+          </Button>
         )}
-      </footer>
+        {mark}
+      </Group>
       {missing.length > 0 && (
-        <p className="lmsWorkspaceError" role="status">
-          {t("lms.attachmentsNotDownloaded", { names: missing.join(", ") })}
-        </p>
+        <Text size="sm" c="danger" mt="space3" role="status">
+          {t('lms.attachmentsNotDownloaded', { names: missing.join(', ') })}
+        </Text>
       )}
       {error && (
-        <p className="lmsWorkspaceError" role="alert">
+        <Text size="sm" c="danger" mt="space3" role="alert">
           {error}
-        </p>
+        </Text>
       )}
     </>
-  );
+  )
 }

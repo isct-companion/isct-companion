@@ -79,13 +79,12 @@ mod window_close_macos;
 mod window_close_windows;
 mod workspaces;
 
-/// The frontend's build-time identity: shell kind and operating system, both
-/// fixed when this binary is compiled, so the UI never sniffs user agents.
+/// The operating system and tools this binary was compiled for, so the UI
+/// never sniffs user agents.
 /// The window material is decided here too, once, before the page loads.
 fn native_bootstrap() -> String {
     format!(
-        "Object.defineProperty(window,'__ISCT_COMPANION_NATIVE_TARGET__',{{value:'native-desktop',writable:false,configurable:false}});\
-         Object.defineProperty(window,'__ISCT_COMPANION_NATIVE_OS__',{{value:'{}',writable:false,configurable:false}});\
+        "Object.defineProperty(window,'__ISCT_COMPANION_NATIVE_OS__',{{value:'{}',writable:false,configurable:false}});\
          Object.defineProperty(window,'__ISCT_COMPANION_WINDOW_MATERIAL__',{{value:'{}',writable:false,configurable:false}});         Object.defineProperty(window,'__ISCT_COMPANION_TOOLS__',{{value:Object.freeze({}),writable:false,configurable:false}});{}",
         std::env::consts::OS,
         window_material().unwrap_or(""),
@@ -110,7 +109,7 @@ fn demo_clock() -> &'static str {
 }
 
 /// The system material drawn behind the transparent page, which then keeps
-/// only its content opaque (styles.css `[data-window-material]`).
+/// only its content opaque (styles.scss `[data-window-material]`).
 #[cfg(target_os = "windows")]
 fn window_material() -> Option<&'static str> {
     // Windows 11 is build 22000; earlier builds have no Mica, and a
@@ -441,8 +440,8 @@ pub fn run() {
             commands::read_models::schedule_query,
             commands::read_models::finder_query,
             commands::read_models::prepare_finder,
+            commands::read_models::course_syllabus,
             commands::workspace::commit,
-            commands::workspace::run_scheduled_task,
             commands::reset::reset,
             commands::reset::reset_preview,
             commands::backup::export_backup,

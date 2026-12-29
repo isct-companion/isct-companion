@@ -84,12 +84,14 @@ pub(crate) fn workspace_root(root: &Path) -> PathBuf {
 }
 
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct LocalFile {
     pub id: String,
     pub name: String,
     pub section: String,
     pub path: String,
+    #[cfg_attr(feature = "ts", ts(type = "number"))]
     pub bytes: u64,
     pub cached: bool,
     pub text: Option<String>,

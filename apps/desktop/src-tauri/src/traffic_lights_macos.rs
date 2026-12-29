@@ -1,5 +1,5 @@
 //! The traffic lights centred in the shell's title row (`--titlebar` in
-//! styles.css). Tauri's `traffic_light_position` only reaches the webview,
+//! styles.scss). Tauri's `traffic_light_position` only reaches the webview,
 //! which leaves the buttons where AppKit put them in this window, and AppKit
 //! lays the title bar out again on every resize; so the host places them
 //! after the window is built and after each change of size or focus.

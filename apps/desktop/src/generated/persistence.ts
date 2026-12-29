@@ -662,6 +662,8 @@ export type ExamRole = "question" | "answer" | "both" | "notes" | "other";
 
 export type ExamOccasion = "final" | "midterm" | "quiz" | "report" | "other" | "none";
 
+export type ExamFreshness = "kept" | "recent" | "latest";
+
 export type ExamProvenance = "original" | "reconstructed";
 
 export type ExamAnswerSource = "unknown" | "official" | "student";
@@ -738,11 +740,11 @@ export type ExamUploadStatus = { phase: ExamUploadPhase, sent: number, total: nu
  */
 cancellable: boolean, };
 
-export type ExamAction = { "kind": "account" } | { "kind": "site" } | { "kind": "choices" } | { "kind": "connect" } | { "kind": "cancelConnect" } | { "kind": "acceptTerms" } | { "kind": "decline" } | { "kind": "disconnect" } | { "kind": "deleteAccount" } | { "kind": "search", query: string, } | { "kind": "subject", code: string, 
+export type ExamAction = { "kind": "account" } | { "kind": "knownAccount" } | { "kind": "site" } | { "kind": "choices" } | { "kind": "connect" } | { "kind": "cancelConnect" } | { "kind": "acceptTerms" } | { "kind": "decline" } | { "kind": "disconnect" } | { "kind": "deleteAccount" } | { "kind": "search", query: string, } | { "kind": "subject", code: string, 
 /**
  * A page's `class_id`, when refreshing it.
  */
-classId: number | null, } | { "kind": "courseSubject", courseId: string, } | { "kind": "open", id: string, download: boolean, } | { "kind": "library" } | { "kind": "save", id: string, saved: boolean, } | { "kind": "removeDownload", id: string, } | { "kind": "deleteSubmission", id: string, } | { "kind": "report", id: string, reason: ExamReportReason, detail: string, } | { "kind": "requests", mine: boolean, cursor: ExamRequestCursor | null, } | { "kind": "createRequest", draft: ExamRequestDraft, } | { "kind": "setRequestOpen", id: string, open: boolean, mine: boolean, } | { "kind": "deleteRequest", id: string, mine: boolean, } | { "kind": "uploadForm", start: ExamUploadStart, } | { "kind": "editUpload", form: ExamUploadForm, edit: ExamUploadEdit, } | { "kind": "uploadReadiness", files: Array<ExamUploadFile>, } | { "kind": "upload", files: Array<ExamUploadFile>, draft: ExamUploadDraft, } | { "kind": "cancelUpload" } | { "kind": "recoverUpload" };
+classId: number | null, freshness: ExamFreshness, } | { "kind": "courseSubject", courseId: string, freshness: ExamFreshness, } | { "kind": "open", id: string, download: boolean, } | { "kind": "library" } | { "kind": "save", id: string, saved: boolean, } | { "kind": "removeDownload", id: string, } | { "kind": "deleteSubmission", id: string, } | { "kind": "report", id: string, reason: ExamReportReason, detail: string, } | { "kind": "requests", mine: boolean, cursor: ExamRequestCursor | null, } | { "kind": "createRequest", draft: ExamRequestDraft, } | { "kind": "setRequestOpen", id: string, open: boolean, mine: boolean, } | { "kind": "deleteRequest", id: string, mine: boolean, } | { "kind": "uploadForm", start: ExamUploadStart, } | { "kind": "editUpload", form: ExamUploadForm, edit: ExamUploadEdit, } | { "kind": "uploadReadiness", files: Array<ExamUploadFile>, } | { "kind": "upload", files: Array<ExamUploadFile>, draft: ExamUploadDraft, } | { "kind": "cancelUpload" } | { "kind": "recoverUpload" };
 
 export type ExamAnswer = { "kind": "account", "value": ExamAccount } | { "kind": "subjects", "value": Array<ExamSubject> } | { "kind": "subject", "value": ExamSubjectPage } | { "kind": "document", "value": ExamLocalDocument } | { "kind": "library", "value": ExamLibrary } | { "kind": "saved", "value": boolean } | { "kind": "requests", "value": ExamRequestPage } | { "kind": "site", "value": ExamSitePages } | { "kind": "choices", "value": ExamChoices } | { "kind": "uploadForm", "value": ExamUploadForm } | { "kind": "uploadReadiness", "value": ExamUploadReadiness } | { "kind": "uploaded", "value": string | null } | { "kind": "done" };
 
@@ -1073,11 +1075,62 @@ lmsCourseId: number | null, syllabusUrl: string | null,
  */
 contentLanguage: "ja" | "en", };
 
+export type SyllabusPart = "summary" | "grading" | "textbooks" | "references" | "practice" | "officeHours" | "other";
+
+export type CourseSyllabus = { "kind": "structured", syllabus: SyllabusView, } | { "kind": "unwritten" } | { "kind": "schoolPage" };
+
+export type SyllabusView = { summary: string | null, keywords: Array<string>, grading: Array<SyllabusGradingItem>, 
+/**
+ * The course is only passed or failed.
+ */
+passFail: boolean, 
+/**
+ * The Japanese and the English page give different shares.
+ */
+gradingDiffers: boolean, 
+/**
+ * What the school asks for before or while taking it, in its words.
+ */
+prerequisites: string | null, lessons: Array<SyllabusLesson>, textbooks: Array<SyllabusBook>, references: Array<SyllabusBook>, related: Array<SyllabusCourse>, 
+/**
+ * Parts with something the copy could not read: unknown, not absent.
+ */
+unread: Array<SyllabusPart>, 
+/**
+ * Parts the school's page says more about.
+ */
+more: Array<SyllabusPart>, };
+
+export type SyllabusGradingItem = { label: string, 
+/**
+ * Its share. The shares given add up to 100; a page may name items
+ * without one beside them.
+ */
+percent: number | null, };
+
+export type SyllabusLesson = { topic: string | null, 
+/**
+ * What to do for it.
+ */
+work: string | null, };
+
+export type SyllabusBook = { title: string, 
+/**
+ * Who wrote it, the edition, the publisher and the year, as far as given.
+ */
+detail: string, isbn: Array<string>, };
+
+export type SyllabusCourse = { code: string, title: string | null, };
+
 export type AssignmentDetail = { assignmentId: string, courseId: string, 
 /**
  * The course's name as every shell shows it (`CourseDetail::title`).
  */
-courseTitle: string, title: string, dueAt: string | null, deadline: TaskDeadlineView | null, state: AssignmentState, handInAvailability: HandInAvailability, 
+courseTitle: string, title: string, dueAt: string | null, deadline: TaskDeadlineView | null, state: AssignmentState, 
+/**
+ * Handed in, graded or marked done.
+ */
+finished: boolean, handInAvailability: HandInAvailability, 
 /**
  * Stored LMS statuses for the agent assignment read. Shells use state.
  */
@@ -1096,7 +1149,7 @@ bodyHtml: string, originalBodyHtml: string | null,
  */
 details: string, attachments: Array<AssignmentAttachment>, };
 
-export type AssignmentState = "open" | "overdue" | "closed" | "submitted" | "graded";
+export type AssignmentState = "open" | "overdue" | "closed" | "done" | "submitted" | "graded";
 
 export type HandInAvailability = "unavailable" | "openLms" | "prepareDraft";
 
@@ -1188,7 +1241,8 @@ labelNumber: number | null,
 summaryHtml: string, originalSummaryHtml: string | null, 
 /**
  * The first line of that text without a short leading label
- * (授業計画：, Course schedule:), which heads a folded lesson.
+ * (授業計画：, Course schedule:), which heads a folded lesson. A section
+ * without text has what its title says after the lesson number.
  */
 summary: string, items: Array<LessonItem>, 
 /**
@@ -1567,7 +1621,7 @@ pastEarlierIds: Array<string>, hiddenIds: Array<string>, };
 
 export type TaskView = { deadlines: { [key in string]: TaskDeadlineView }, states: { [key in string]: AssignmentState }, handInAvailability: { [key in string]: HandInAvailability }, nearestByCourse: { [key in string]: string }, 
 /**
- * Upcoming unsubmitted assignments, in deadline order.
+ * Upcoming unfinished assignments, in deadline order.
  */
 pendingIds: Array<string>, 
 /**
@@ -1575,7 +1629,12 @@ pendingIds: Array<string>,
  */
 today: AssignmentGroups, 
 /**
- * All visible assignment records, including hidden and submitted work.
+ * Today's work in the order every list and widget shows it: pinned, then
+ * missed, then the nearest deadline first.
+ */
+todayIds: Array<string>, 
+/**
+ * All visible assignment records, including hidden and finished work.
  */
 record: AssignmentGroups, 
 /**
@@ -1596,7 +1655,15 @@ export type DeadlineItem = { assignmentId: string, courseId: string | null, cour
  * Whether a swipe or menu may pin or unpin it: pinning it would show it
  * in a pinned group (hidden work shows in none), or it is pinned already.
  */
-pinOffered: boolean, submitted: boolean, state: AssignmentState, handInAvailability: HandInAvailability, hidden: boolean, grade: string | null, sourceUrl: string | null, };
+pinOffered: boolean, 
+/**
+ * Handed in, graded or marked done.
+ */
+finished: boolean, 
+/**
+ * Whether a menu may mark it done, or take the mark back.
+ */
+doneOffered: boolean, state: AssignmentState, handInAvailability: HandInAvailability, hidden: boolean, grade: string | null, sourceUrl: string | null, };
 
 export type MaterialItem = { materialId: string, courseId: string, courseTitle: string | null, color: string | null, title: string, 
 /**
@@ -1711,7 +1778,7 @@ hasExam: boolean, };
 
 export type ExamCourseList = { courses: Array<ExamCourse>, };
 
-export type LectureCourse = { id: string, title: string, code: string, color: string, };
+export type LectureCourse = { id: string, title: string, code: string, instructor: string, color: string, };
 
 export type LectureMeeting = { date: string, startTime: string, 
 /**
@@ -1841,7 +1908,7 @@ ifChanged?: boolean, } | { "kind": "markSession", key: string, mark: "exam" | "q
  * The form's `ClassRoom::seen`: the published room it showed. A room
  * the school changed since is then the person's to decide.
  */
-seen?: string, } | { "kind": "decideSession", review: string, version: string, decision: SessionDecision, } | { "kind": "undoMarkSession", key: string, } | { "kind": "linkExam", examKey: string, courseId?: string, } | { "kind": "removeExam", examKey: string, } | { "kind": "setScheduledTaskEnabled", taskId: string, enabled: boolean, } | { "kind": "saveIntensiveSchedule", courseId: string, draft: unknown, editing?: EditedRow, } | { "kind": "setAssignmentMark", assignmentId: string, hidden?: boolean, pinned?: boolean, completedAt?: string, } | { "kind": "recordLesson", courseId: string, occurrence: string, sectionId: number, } | { "kind": "removeLessonMark", courseId: string, occurrence: string, } | { "kind": "setLessonMarks", courseId: string, marks: Array<LessonAnchor>, } | { "kind": "editClassDays", courseId: string, draft: ClassDayDraft, } | { "kind": "undoClassDays", courseId: string, } | { "kind": "markTimetableReviewed" } | { "kind": "markRecentSeen", list: RecentKind, id: string, } | { "kind": "markAllRecentSeen" } | { "kind": "setClassGroup", semester: string, group: ClassGroup | null, } | { "kind": "dismissAnnouncement", id: string, };
+seen?: string, } | { "kind": "decideSession", review: string, version: string, decision: SessionDecision, } | { "kind": "undoMarkSession", key: string, } | { "kind": "linkExam", examKey: string, courseId?: string, } | { "kind": "removeExam", examKey: string, } | { "kind": "saveIntensiveSchedule", courseId: string, draft: unknown, editing?: EditedRow, } | { "kind": "setAssignmentMark", assignmentId: string, hidden?: boolean, pinned?: boolean, done?: boolean, } | { "kind": "recordLesson", courseId: string, occurrence: string, sectionId: number, } | { "kind": "removeLessonMark", courseId: string, occurrence: string, } | { "kind": "setLessonMarks", courseId: string, marks: Array<LessonAnchor>, } | { "kind": "editClassDays", courseId: string, draft: ClassDayDraft, } | { "kind": "undoClassDays", courseId: string, } | { "kind": "markTimetableReviewed" } | { "kind": "markRecentSeen", list: RecentKind, id: string, } | { "kind": "markAllRecentSeen" } | { "kind": "setClassGroup", semester: string, group: ClassGroup | null, } | { "kind": "dismissAnnouncement", id: string, };
 
 export type EditedRow = { id: string, version: string, };
 
@@ -2000,6 +2067,245 @@ export type OtpImportAccount = { label: string, issuer: string,
 setup: string, };
 
 export type SavedSecret = "science-password" | "tokyo-tech-password" | "matrix" | "otp-setup" | "otp-link" | "otp-qr" | "backup-password";
+
+export type SchoolLoadFailure = "cancelled" | "offline" | "host-not-found" | "unreachable" | "insecure" | "cleartext" | "other";
+
+export type SchoolWebTarget = { site: SchoolSite, url: string, };
+
+export type SchoolWebProblem = "unreachable" | "rejected" | "storage" | "still-sign-in";
+
+export type SchoolWebAction = "retry" | "update-password";
+
+export type SchoolWebAccess = { "kind": "signing-in" } | { "kind": "problem", 
+/**
+ * What the panel's colour and icon stand for.
+ */
+problem: SchoolWebProblem, 
+/**
+ * The locale key of the panel's title.
+ */
+title: string, 
+/**
+ * Nobody signs the account in before then.
+ */
+time: string | null, action: SchoolWebAction | null, };
+
+export type SchoolWebFailure = { 
+/**
+ * The address it was going to, offered for Retry and Open in browser.
+ */
+url: string | null, reason: SchoolLoadFailure, };
+
+export type SchoolOtpStage = "sign-in" | "checking" | "setting-up" | "saving" | "complete" | "account-mismatch" | "incomplete" | "unknown" | "save-failed";
+
+export type SchoolOtpEnrollment = { id: number, stage: SchoolOtpStage, owner: string | null, };
+
+export type SchoolOtpIntent = "stop" | "retry-save";
+
+export type SchoolWebPage = { site: SchoolSite, 
+/**
+ * Grows with every change; a surface keeps the newest it has seen.
+ */
+revision: number, 
+/**
+ * `None` until the view has a page.
+ */
+url: string | null, 
+/**
+ * Popups open over the view.
+ */
+popups: number, 
+/**
+ * Whether the app's Back does something: step back, or close a popup
+ * at the start of its history. When it does not, Core sends nothing.
+ */
+back: boolean, forward: boolean, 
+/**
+ * The page in front did not load.
+ */
+notice: SchoolWebFailure | null, 
+/**
+ * A web operation runs for the view, or what its last one left to say.
+ */
+access: SchoolWebAccess | null, 
+/**
+ * The page in front is a sign-in page Core could sign in with the saved
+ * credentials and is not signing in now: the account card's one-tap
+ * sign-in (Reload) shows, whether the person signs in by hand there or
+ * the automatic one got stuck (`hhdakh`).
+ */
+signIn: boolean, 
+/**
+ * The person signs the account in by hand in a view of its own, which
+ * stands in for all the account's sites: the surface says so, with a
+ * Cancel (`close_popup`). One an App OTP setup is for is told by `otp`.
+ */
+byHand: boolean, 
+/**
+ * The school account the site signs in with, where "Open Settings"
+ * leads; `None` for a public site.
+ */
+account: SchoolAuthProfile | null, otp: SchoolOtpEnrollment | null, 
+/**
+ * The site's styles (experimental), the app's own look and the person's
+ * CSS and script: whether this device applies them, or `None` when
+ * there are none, so a shell shows the switch only where it does
+ * something.
+ */
+styles: boolean | null, };
+
+export type SchoolWebEntry = { "kind": "resume" } | { "kind": "go", url: string, } | { "kind": "return", url: string, } | { "kind": "unsigned" } | { "kind": "otpSetup", username: string, };
+
+export type SchoolDownloadState = "started" | "done" | "failed";
+
+export type SchoolDownloadEvent = { site: SchoolSite, state: SchoolDownloadState, name: string, path?: string, };
+
+export type CloudProvider = "google-drive" | "icloud";
+
+export type FormatMismatch = { found: number, supported: number, };
+
+export type CloudProviderState = { provider: CloudProvider, enabled: boolean, lastSyncedAt: string | null, failure: CoreFailure | null, syncedVersion: string | null, 
+/**
+ * Set while the provider's copy is in a newer build's backup format: it
+ * neither reads nor uploads until this app is updated, and its next
+ * successful sync clears it.
+ */
+blocked: FormatMismatch | null, };
+
+export type CloudDeliveryStatus = "pending" | "running" | "completed";
+
+export type CloudDelivery = { provider: CloudProvider, status: CloudDeliveryStatus, attempts: number, retryAt: number, failure: CoreFailure | null, };
+
+export type CloudDirection = "upload" | "pull";
+
+export type CloudTask = { id: string, direction: CloudDirection, version: string, createdAt: string, deliveries: Array<CloudDelivery>, };
+
+export type CloudVersion = { id: string, provider: CloudProvider, savedAt: string, device: string, version: string, };
+
+export type CloudHistoryEntry = { 
+/**
+ * Restores this version (from the newest cloud copy that listed it).
+ */
+id: string, savedAt: string, 
+/**
+ * The device that saved it: its name, or its kind (`Mac`, `Windows`,
+ * `iPhone`, `Android`) for a device that gave none.
+ */
+device: string, providers: Array<CloudProvider>, };
+
+export type CloudSyncState = { syncing: boolean, automatic: boolean, localVersion: string, providers: Array<CloudProviderState>, versions: Array<CloudVersion>, 
+/**
+ * The restore list, newest first, deduplicated across clouds.
+ * Each provider applies retention when writing its own history.
+ */
+history: Array<CloudHistoryEntry>, tasks: Array<CloudTask>, 
+/**
+ * A cloud is on, every one that is holds this device's content and no
+ * transfer is unfinished: nothing here is missing from the restore list.
+ * Derived for readers only.
+ */
+uploaded: boolean, };
+
+export type RestoreText = { "kind": "text", text: string, } | { "kind": "label", key: string, } | { "kind": "date", date: string, } | { "kind": "color", color: string, };
+
+export type RestoreField = { 
+/**
+ * None on an item that says it all itself, such as the theme or what a
+ * day's class becomes.
+ */
+name: RestoreText | null, before: Array<RestoreText>, after: Array<RestoreText>, };
+
+export type RestoreItem = { 
+/**
+ * What sort of thing it is: a course, a class day, a setting.
+ */
+category: RestoreText, name: RestoreText, 
+/**
+ * Which one of that name: its quarter, date or course.
+ */
+detail: RestoreText | null, 
+/**
+ * What differs; empty on an item that comes back or goes.
+ */
+fields: Array<RestoreField>, };
+
+export type RestoreEffect = "returned" | "changed" | "removed";
+
+export type RestoreSection = { effect: RestoreEffect, title: RestoreText, items: Array<RestoreItem>, };
+
+export type RestoreChanges = { 
+/**
+ * Those with items, in the order returned, changed, removed.
+ */
+sections: Array<RestoreSection>, };
+
+export type RestorePreview = { changes: RestoreChanges, 
+/**
+ * This device holds edits no cloud backup has, so restoring over them
+ * cannot be undone from the list.
+ */
+unsaved: boolean, };
+
+export type LocalFile = { id: string, name: string, section: string, path: string, bytes: number, cached: boolean, text: string | null, 
+/**
+ * How the shells show it (`file_preview`).
+ */
+viewer: Viewer, };
+
+export type ResolvedFile = { name: string, url: string, };
+
+export type ArchiveFile = { name: string, url: string, bytes: number, };
+
+export type MaterialFailure = "login" | "invalid" | "network" | "timeout" | "cancelled" | "unresolved" | "denied";
+
+export type OpenedMaterial = { "state": "ready", file: LocalFile, page: SchoolWebTarget, } | { "state": "missing", page: SchoolWebTarget, } | { "state": "tooLarge", bytes: number, page: SchoolWebTarget, } | { "state": "folder", files: Array<ResolvedFile>, page: SchoolWebTarget, } | { "state": "archive", file: LocalFile, files: Array<ArchiveFile>, page: SchoolWebTarget, } | { "state": "page", site: SchoolSite, url: string, } | { "state": "external", url: string, } | { "state": "failed", reason: MaterialFailure, page: SchoolWebTarget | null, };
+
+export type AssignmentWorkspace = { path: string, name: string, 
+/**
+ * Names directly inside `submit/`.
+ */
+submitFiles: Array<string>, zip: boolean, zipName: string, };
+
+export type HandInView = { workspace: AssignmentWorkspace | null, handIn: HandInAvailability, };
+
+export type MissingAttachment = { name: string, 
+/**
+ * A stable code only. Diagnostic text can contain local paths.
+ */
+reason: ErrorCode, };
+
+export type CreatedWorkspace = { workspace: AssignmentWorkspace, 
+/**
+ * Listed in `ASSIGNMENT.md` as not downloaded; creating again does not
+ * fetch them, opening them in the app does.
+ */
+missing: Array<MissingAttachment>, };
+
+export type HandInLimits = { 
+/**
+ * 0 when the assignment sets none.
+ */
+maxFiles: number, 
+/**
+ * Per file; 0 when the assignment sets none.
+ */
+maxFileBytes: number, 
+/**
+ * `filetypeslist` entries; empty accepts any.
+ */
+fileTypes: Array<string>, };
+
+export type WorkspaceChangeSource = "user-intent" | "reference-pull" | "school-pull" | "scheduler" | "mcp" | "cloud-sync" | "cloud-restore" | "reset";
+
+export type AppLastInstall = { "outcome": "installed", version: string, } | { "outcome": "incomplete", version: string, } | { "outcome": "failed", version: string, };
+
+export type ResetScope = { "kind": "school-caches", sign_out_web: boolean, delete_downloads: boolean, } | { "kind": "everything" };
+
+export type ResetReport = { removedRows: number, freedBytes: number, };
+
+export type ProjectLink = "website" | "source" | "license" | "notice" | "privacy" | "data" | "sponsor";
+
+export type PrinterAccount = { "kind": "ready", studentId: string, } | { "kind": "not-connected" } | { "kind": "not-student-id" } | { "kind": "needs-attention" } | { "kind": "unverified" };
 
 export const COURSE_FILE_POLICY: CourseFilePolicy = {
   "autoDownloadLimitMb": {

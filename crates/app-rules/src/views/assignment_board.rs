@@ -30,23 +30,6 @@ pub struct DeadlineGroups {
     pub hidden: Vec<DeadlineItem>,
 }
 
-impl DeadlineGroups {
-    pub(crate) fn into_open(self) -> impl Iterator<Item = DeadlineItem> {
-        [
-            self.pinned,
-            self.due_today,
-            self.due_tomorrow,
-            self.due_this_week,
-            self.due_next_week,
-            self.later,
-            self.undated,
-            self.past_recent,
-        ]
-        .into_iter()
-        .flatten()
-    }
-}
-
 /// Global Today, the requested archive, and current-quarter hand-in targets.
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
@@ -95,12 +78,14 @@ fn deadline_groups(
     }
 }
 
-pub(crate) fn open_assignment_groups(
+/// Today's work as rows, in `TaskView::today_ids` order.
+pub(crate) fn open_assignments(
     workspace: &Value,
     now: DateTime<FixedOffset>,
-) -> Result<DeadlineGroups, RuleError> {
-    let view = task_view(workspace, now)?;
-    Ok(deadline_groups(&view.today, &item_lookup(workspace, now)))
+) -> Result<Vec<DeadlineItem>, RuleError> {
+    let ids = task_view(workspace, now)?.today_ids;
+    let item = item_lookup(workspace, now);
+    Ok(ids.iter().filter_map(|id| item(id)).collect())
 }
 
 pub(crate) fn assignment_board(

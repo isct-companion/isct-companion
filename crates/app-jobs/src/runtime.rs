@@ -1,11 +1,10 @@
 //! Own the background services through shutdown and leave scheduling to the plan engine.
 use crate::cloud::CloudSlot;
-use crate::exports::{ScheduledExporter, Scheduler, SchedulerError};
 use crate::school::Hint;
 use crate::sync::PlanHints;
 use app_infra::tasks::{RuntimeTaskError, RuntimeTasks};
 use app_rules::error::{Coded, ErrorCode};
-use std::{future::Future, sync::Arc};
+use std::future::Future;
 
 #[derive(Debug, thiserror::Error)]
 pub enum RuntimeError {
@@ -13,9 +12,6 @@ pub enum RuntimeError {
     Task(#[from] RuntimeTaskError),
     #[error("Cloud sync is already attached to this runtime.")]
     CloudAlreadyAttached,
-    /// No shell attached a scheduled-export port.
-    #[error("Scheduled tasks are unavailable here.")]
-    NoExporter,
 }
 
 impl Coded for RuntimeError {
@@ -23,7 +19,6 @@ impl Coded for RuntimeError {
         match self {
             RuntimeError::Task(e) => e.code(),
             RuntimeError::CloudAlreadyAttached => ErrorCode::Internal,
-            RuntimeError::NoExporter => ErrorCode::Unavailable,
         }
     }
 }
@@ -38,7 +33,6 @@ pub struct CoreRuntime {
     plan: PlanHints,
     cloud: CloudSlot,
     pub downloads: app_school::files::downloads::Downloader,
-    scheduler: Arc<Scheduler>,
     tasks: RuntimeTasks,
     lifecycle: tokio::sync::Mutex<()>,
 }
@@ -49,7 +43,6 @@ impl CoreRuntime {
             plan,
             cloud: CloudSlot::default(),
             downloads: app_school::files::downloads::Downloader::default(),
-            scheduler: Arc::default(),
             tasks: RuntimeTasks::default(),
             lifecycle: tokio::sync::Mutex::new(()),
         }
@@ -73,16 +66,6 @@ impl CoreRuntime {
         self.cloud.clone()
     }
 
-    /// The shell's scheduled-export port, for every scheduled task.
-    pub fn attach_exporter(&self, exporter: Arc<dyn ScheduledExporter>) {
-        self.scheduler.attach(exporter);
-        self.plan.duties_changed();
-    }
-
-    pub fn scheduler(&self) -> Arc<Scheduler> {
-        self.scheduler.clone()
-    }
-
     /// Local content changed: the next cloud pass captures it, a few
     /// seconds on so a burst of commits makes one capture.
     pub fn request_cloud_capture(&self) {
@@ -90,12 +73,6 @@ impl CoreRuntime {
             cloud.request_capture();
             self.plan.duties_changed();
         }
-    }
-
-    /// The person's scheduled tasks changed: plan their occurrences again.
-    pub fn scheduled_tasks_changed(&self) {
-        self.scheduler.changed();
-        self.plan.duties_changed();
     }
 
     /// Work Core owns past its caller (an LMS write, a print job):
@@ -111,24 +88,6 @@ impl CoreRuntime {
         work: impl Future<Output = T> + Send + 'static,
     ) -> Result<T, RuntimeTaskError> {
         self.tasks.run(work).await
-    }
-
-    /// Runs one scheduled task now, as the person asked.
-    pub async fn run_scheduled(
-        self: &Arc<Self>,
-        store: &app_local::store::DataStore,
-        id: String,
-    ) -> Result<Result<String, SchedulerError>, RuntimeError> {
-        let services = self
-            .scheduler
-            .services(store)
-            .ok_or(RuntimeError::NoExporter)?;
-        let runtime = self.clone();
-        let ran = self
-            .run(async move { runtime.scheduler.run_now(&services, &id).await })
-            .await?;
-        self.scheduled_tasks_changed();
-        Ok(ran)
     }
 
     pub async fn suspend(&self) {
@@ -162,6 +121,5 @@ impl CoreRuntime {
         };
         tokio::join!(plan, self.downloads.shutdown(), cloud);
         self.tasks.wait().await;
-        self.scheduler.detach();
     }
 }

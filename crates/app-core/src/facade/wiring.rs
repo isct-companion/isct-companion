@@ -21,7 +21,6 @@ use app_infra::diagnostics;
 use app_jobs::{
     cleanup::{Cleaner, Maintenance},
     cloud::Cloud,
-    exports::Scheduled,
     public::{updates::UpdateChecks, AnnouncementBoundary},
     reminders::ReminderService,
     runtime::CoreRuntime,
@@ -127,10 +126,6 @@ impl Core {
         // Every deadline of Core, run by the one engine.
         sync.register(Arc::new(sessions.clone()));
         sync.register(Arc::new(reminders.clone()));
-        sync.register(Arc::new(Scheduled {
-            scheduler: runtime.scheduler(),
-            store: store.clone(),
-        }));
         sync.register(Arc::new(Cloud(runtime.cloud_slot())));
         #[cfg(not(feature = "demo"))]
         let exam_share = ExamShareSlot::default();

@@ -1,80 +1,41 @@
-import { createElement, Fragment, type ComponentType } from "react";
-import { matchRoutes, replace, type RouteObject } from "react-router";
-import type { Course } from "../lib/model";
-import type { Page, Section } from "../lib/route-contract";
+import { createElement, Fragment, type ComponentType } from 'react'
+import { matchRoutes, replace, type RouteObject } from 'react-router'
+import type { Course } from '@app/lib/model'
+import type { Page } from '@app/lib/route-contract'
+import { paths, routePatterns } from '@app/lib/paths'
 import {
-  sectionParent,
-  sectionSupported,
-  visibleSections,
+  isSection,
+  settingsSection,
   type SectionContext,
-} from "../pages/settings/registry";
+} from '@app/pages/settings/registry'
 
-export const routePatterns = {
-  home: "/home",
-  timetable: "/timetable",
-  lectures: "/lectures",
-  exam: "/lectures/exams/:examTerm/:examKey",
-  course: "/lectures/:courseId",
-  assignment: "/lectures/:courseId/assignments/:aid",
-  web: "/web",
-  tools: "/tools",
-  pastExams: "/past-exams",
-  pastExamCourse: "/past-exams/course/:examCourseId",
-  settings: "/settings",
-  section: "/settings/:section",
-  about: "/about",
-} as const;
-const encode = encodeURIComponent;
-export const paths = {
-  home: () => routePatterns.home,
-  timetable: () => routePatterns.timetable,
-  exam: (key: string, term: string) =>
-    `${routePatterns.lectures}/exams/${encode(term)}/${encode(key)}`,
-  lectures: (courseId?: string, assignmentId?: string) =>
-    courseId
-      ? `${routePatterns.lectures}/${encode(courseId)}${assignmentId ? `/assignments/${encode(assignmentId)}` : ""}`
-      : routePatterns.lectures,
-  web: () => routePatterns.web,
-  tools: () => routePatterns.tools,
-  pastExams: (courseId?: string) =>
-    courseId
-      ? `${routePatterns.pastExams}/course/${encode(courseId)}`
-      : routePatterns.pastExams,
-  settings: (section?: Section) =>
-    section ? `${routePatterns.settings}/${section}` : routePatterns.settings,
-  about: () => routePatterns.about,
-  page: (page: Page) => paths[page](),
-};
+type RouteId = keyof typeof routePatterns
 
 const definitions = Object.entries(routePatterns).map(([id, path]) => ({
   id,
   path,
-}));
-export function parseRoute(location: string) {
-  const [pathname] = location.replace(/^#/, "").split("?");
-  const match = matchRoutes(definitions, pathname)?.at(-1);
-  const id = match?.route.id;
-  const page: Page =
-    id === "timetable"
-      ? "timetable"
-      : id === "course" ||
-          id === "assignment" ||
-          id === "lectures" ||
-          id === "exam"
-        ? "lectures"
-        : id === "settings" || id === "section"
-          ? "settings"
-          : id === "web"
-            ? "web"
-            : id === "tools"
-              ? "tools"
-              : id === "pastExams" || id === "pastExamCourse"
-                ? "pastExams"
-                : id === "about"
-                  ? "about"
-                  : "home";
+}))
+const pageOf: Record<RouteId, Page> = {
+  home: 'home',
+  timetable: 'timetable',
+  lectures: 'lectures',
+  course: 'lectures',
+  assignment: 'lectures',
+  web: 'web',
+  tools: 'tools',
+  pastExams: 'pastExams',
+  exam: 'pastExams',
+  pastExamCourse: 'pastExams',
+  settings: 'settings',
+  section: 'settings',
+  about: 'about',
+}
+
+export const parseRoute = (location: string) => {
+  const [pathname] = location.replace(/^#/, '').split('?')
+  const match = matchRoutes(definitions, pathname)?.at(-1)
   return {
-    page,
+    page: match ? pageOf[match.route.id as RouteId] : 'home',
     matched: Boolean(match),
     section: match?.params.section,
     courseId: match?.params.courseId,
@@ -82,81 +43,46 @@ export function parseRoute(location: string) {
     assignmentId: match?.params.aid,
     examKey: match?.params.examKey,
     examTerm: match?.params.examTerm,
-  };
+  }
 }
 
-const sections = new Set<string>([
-  "general",
-  "accounts",
-  "study",
-  "notifications",
-  "calendar",
-  "appearance",
-  "files",
-  "backup",
-  "cloud-backups",
-  "sources",
-  "automation",
-  "developer",
-  "agent",
-  "extensions",
-  "diagnostics",
-]);
-export function isSection(value: string | undefined): value is Section {
-  return value !== undefined && sections.has(value);
+interface RedirectOptions {
+  context?: SectionContext
+  courses?: Pick<Course, 'id'>[]
 }
-export function settingsSection(
-  value: string | undefined,
-  context: SectionContext,
-): Section {
-  if (
-    isSection(value) &&
-    sectionSupported(value, context) &&
-    visibleSections(context).some((item) => item.id === sectionParent(value))
-  )
-    return value;
-  return "general";
+
+const redirectTarget = (
+  route: ReturnType<typeof parseRoute>,
+  { context, courses }: RedirectOptions
+) => {
+  if (!route.matched) return paths.home()
+  if (route.page === 'settings') {
+    const shown =
+      isSection(route.section) &&
+      (!context || settingsSection(route.section, context) === route.section)
+    return shown ? undefined : paths.settings('general')
+  }
+  const courseId = route.courseId ?? route.examCourseId
+  if (!courseId || !courses || courses.some((course) => course.id === courseId))
+    return undefined
+  return route.examCourseId ? paths.pastExams() : paths.lectures()
 }
 
 /** Runtime validation waits for courses/capabilities; redirects always replace history. */
-export function routeRedirect(
-  location: string,
-  options: {
-    context?: SectionContext;
-    courses?: Pick<Course, "id">[];
-  } = {},
-) {
-  const route = parseRoute(location);
-  let target: string | undefined;
-  if (!route.matched) target = paths.home();
-  else if (route.page === "settings" && !isSection(route.section))
-    target = paths.settings("general");
-  else if (
-    route.page === "settings" &&
-    options.context &&
-    settingsSection(route.section, options.context) !== route.section
-  )
-    target = paths.settings("general");
-  else if (
-    (route.courseId || route.examCourseId) &&
-    options.courses &&
-    !options.courses.some(
-      (course) => course.id === (route.courseId ?? route.examCourseId),
-    )
-  )
-    target = route.examCourseId ? paths.pastExams() : paths.lectures();
-  return target
-    ? target + (location.includes("?") ? `?${location.split("?")[1]}` : "")
-    : undefined;
+export const routeRedirect = (location: string, options: RedirectOptions = {}) => {
+  const target = redirectTarget(parseRoute(location), options)
+  if (!target) return undefined
+  const query = location.split('?')[1]
+  return query === undefined ? target : `${target}?${query}`
 }
 
 /** Shared data route table. The layout owns Activities instead of rendering an Outlet. */
-export function workspaceRoutes(Layout: ComponentType): RouteObject[] {
-  const toHome: RouteObject["loader"] = ({ request }) =>
-    replace(paths.home() + new URL(request.url).search);
+export const workspaceRoutes = (Layout: ComponentType): RouteObject[] => {
+  const toHome: RouteObject['loader'] = ({ request }) =>
+    replace(paths.home() + new URL(request.url).search)
   return [
     {
-      path: "/",
+      path: '/',
       Component: Layout,
       children: [
         { index: true, loader: toHome },
@@ -164,17 +90,15 @@ export function workspaceRoutes(Layout: ComponentType): RouteObject[] {
           id,
           path,
           element: createElement(Fragment),
-          ...(id === "settings"
+          ...(id === 'settings'
             ? {
                 loader: ({ request }: { request: Request }) =>
-                  replace(
-                    paths.settings("general") + new URL(request.url).search,
-                  ),
+                  replace(paths.settings('general') + new URL(request.url).search),
               }
             : {}),
         })),
-        { path: "*", loader: toHome },
+        { path: '*', loader: toHome },
       ],
     },
-  ];
+  ]
 }

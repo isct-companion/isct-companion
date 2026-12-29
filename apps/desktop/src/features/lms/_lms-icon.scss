@@ -1,0 +1,53 @@
+.lmsFileTile {
+  --tint: var(--muted);
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 32px;
+  height: 32px;
+  overflow: hidden;
+  border-radius: var(--radius-control);
+  background: color-mix(in srgb, var(--tint) 12%, var(--surface));
+  color: var(--tint);
+  &[data-large] {
+    width: 40px;
+    height: 40px;
+  }
+  /* File-kind tints identify the document type, like course colours identify the
+   course. */
+  &[data-family='pdf'] {
+    --tint: var(--file-pdf);
+  }
+  &[data-family='image'] {
+    --tint: var(--file-image);
+  }
+  &:is([data-family='video'], [data-family='audio']) {
+    --tint: var(--file-media);
+  }
+  &:is([data-family='doc'], [data-family='page']) {
+    --tint: var(--file-doc);
+  }
+  &[data-family='slides'] {
+    --tint: var(--file-slides);
+  }
+  &[data-family='sheet'] {
+    --tint: var(--file-sheet);
+  }
+  &:is(
+    [data-family='text'],
+    [data-family='markdown'],
+    [data-family='archive'],
+    [data-family='file']
+  ) {
+    --tint: var(--file-text);
+  }
+  &:is(
+    [data-family='link'],
+    [data-family='forum'],
+    [data-family='folder'],
+    [data-family='note']
+  ) {
+    --tint: var(--accent);
+  }
+}

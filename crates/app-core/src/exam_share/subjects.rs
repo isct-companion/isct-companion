@@ -2,6 +2,7 @@
 use super::remote::{RemoteSubject, SubjectRecords};
 use super::*;
 use app_rules::text::locale::ContentLanguage;
+use serde::Serialize;
 
 fn present_subject(
     records: SubjectRecords,
@@ -35,8 +36,8 @@ enum SubjectResponse {
     },
 }
 
-#[derive(Deserialize)]
-struct Subjects {
+#[derive(Clone, Deserialize, Serialize)]
+pub(super) struct Subjects {
     subjects: Vec<RemoteSubject>,
 }
 
@@ -49,15 +50,27 @@ impl Subjects {
     }
 }
 
-#[derive(Deserialize)]
+/// What the service knows by a course's codes or a subject's own.
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
-enum ResolvedSubject {
+pub(super) enum ResolvedSubject {
     Subject(SubjectRecords),
     Candidates(Subjects),
 }
 
 impl ResolvedSubject {
-    fn present(
+    fn none() -> Self {
+        Self::Candidates(Subjects { subjects: vec![] })
+    }
+
+    pub(super) fn code(&self) -> Option<&str> {
+        match self {
+            Self::Subject(page) => Some(&page.subject.code),
+            Self::Candidates(_) => None,
+        }
+    }
+
+    pub(super) fn present(
         self,
         class_id: Option<u32>,
         language: ContentLanguage,
@@ -71,16 +84,89 @@ impl ResolvedSubject {
     }
 }
 
+enum Lookup {
+    Code(String),
+    Course(Vec<String>),
+}
+
+/// Whose past papers are asked for.
+pub(super) struct SubjectQuery {
+    lookup: Lookup,
+    /// The class whose teachers come first.
+    pub(super) class_id: Option<u32>,
+    pub(super) freshness: ExamFreshness,
+}
+
+impl SubjectQuery {
+    pub(super) fn subject(code: String, class_id: Option<u32>) -> Self {
+        Self {
+            lookup: Lookup::Code(code),
+            class_id,
+            freshness: ExamFreshness::Recent,
+        }
+    }
+
+    pub(super) fn course(codes: Vec<String>, class_id: Option<u32>) -> Self {
+        Self {
+            lookup: Lookup::Course(codes),
+            class_id,
+            freshness: ExamFreshness::Recent,
+        }
+    }
+
+    /// Nothing for an action that asks for no subject.
+    pub(super) fn of(action: &ExamAction, store: &DataStore) -> Result<Option<Self>, ExamError> {
+        let (query, freshness) = match action {
+            ExamAction::Subject { code, class_id, freshness } => {
+                (Self::subject(code.clone(), *class_id), *freshness)
+            }
+            ExamAction::CourseSubject { course_id, freshness } => {
+                let (codes, class_id) = course_subject(store, course_id)?;
+                (Self::course(codes, class_id), *freshness)
+            }
+            _ => return Ok(None),
+        };
+        Ok(Some(Self { freshness, ..query }))
+    }
+
+    pub(super) fn code_key(code: &str) -> String {
+        format!("code:{code}")
+    }
+
+    /// The class is part of a course's question: the service resolves by it.
+    pub(super) fn key(&self) -> String {
+        match &self.lookup {
+            Lookup::Code(code) => Self::code_key(code),
+            Lookup::Course(codes) => {
+                format!("course:{}:{}", codes.join(","), self.class_id.unwrap_or_default())
+            }
+        }
+    }
+}
+
 impl ExamShare {
-    pub(super) async fn resolve_course(
+    pub(super) async fn fetch_subject(
+        &self,
+        session: &mut Session,
+        query: &SubjectQuery,
+    ) -> Result<ResolvedSubject, ExamError> {
+        match &query.lookup {
+            Lookup::Code(code) => {
+                let details = self.subject_details(session, code).await?;
+                Ok(ResolvedSubject::Subject(details.page))
+            }
+            Lookup::Course(codes) => self.resolve_course(session, codes, query.class_id).await,
+        }
+    }
+
+    async fn resolve_course(
         &self,
         session: &mut Session,
         codes: &[String],
         class_id: Option<u32>,
-        language: ContentLanguage,
-    ) -> Result<ExamAnswer, ExamError> {
+    ) -> Result<ResolvedSubject, ExamError> {
         if codes.is_empty() {
-            return Ok(ExamAnswer::Subjects(vec![]));
+            return Ok(ResolvedSubject::none());
         }
         let mut request = self
             .service(Method::GET, &["subjects", "resolve"])?
@@ -88,10 +174,9 @@ impl ExamShare {
         if let Some(id) = class_id {
             request = request.query(&[("classId", id)]);
         }
-        match self.call::<ResolvedSubject>(session, request).await {
-            Ok(resolved) => resolved.present(class_id, language),
-            Err(ExamError::SubjectNotFound) => Ok(ExamAnswer::Subjects(vec![])),
-            Err(error) => Err(error),
+        match self.call(session, request).await {
+            Err(ExamError::SubjectNotFound) => Ok(ResolvedSubject::none()),
+            resolved => resolved,
         }
     }
 
@@ -113,17 +198,6 @@ impl ExamShare {
             )
             .await?;
         Ok(hits.present(language))
-    }
-
-    pub(super) async fn subject(
-        &self,
-        session: &mut Session,
-        code: &str,
-        class_id: Option<u32>,
-        language: ContentLanguage,
-    ) -> Result<ExamSubjectPage, ExamError> {
-        let details = self.subject_details(session, code).await?;
-        present_subject(details.page, class_id, language)
     }
 
     async fn subject_details(

@@ -1,0 +1,44 @@
+.webTabSlot {
+  position: relative;
+  flex: none;
+  /* A tab under More (SiteTabs): out of the row, its width still measured. */
+  &[data-folded] {
+    position: absolute;
+    left: 0;
+    visibility: hidden;
+  }
+  &[data-dragging] {
+    opacity: 0.4;
+  }
+  /* Where a dragged tab lands: a line beside a tab, or More filled. */
+  &[data-drop] {
+    z-index: 1;
+  }
+  &:is([data-drop='before'], [data-drop='after'])::after {
+    content: '';
+    position: absolute;
+    inset-block: var(--space-2);
+    width: 2px;
+    border-radius: 999px;
+    background: var(--accent);
+  }
+  &[data-drop='before']::after {
+    left: -2px;
+  }
+  &[data-drop='after']::after {
+    right: -2px;
+  }
+  &[data-drop='into'] > .webTab {
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+}
+.webTab:hover {
+  color: var(--ink);
+}
+.webTabSection {
+  margin-inline: 0;
+  &[data-position='right'] {
+    margin-inline-start: var(--space-3);
+  }
+}

@@ -43,8 +43,8 @@ pub enum Level {
     Read,
     /// Changes the person's own data on this device.
     Local,
-    /// Signs in to the school, or reads from it what this device does not
-    /// have yet.
+    /// Signs in to the school, or reads from it, or from the published data,
+    /// what this device does not have yet.
     Network,
     /// Cannot be taken back: the person is told what it does and agrees each
     /// time (`Operation::call`). No argument answers for them.
@@ -225,6 +225,19 @@ pub fn operations() -> Vec<Operation> {
             async move { answer(&core.finder_query(parse(arguments)?).map_err(coded)?) }.boxed()
         },
     ));
+    list.push(single::<SyllabusLink>(
+        "courses",
+        "syllabus",
+        "A course's syllabus: grading, prerequisites, lessons and books, or why there is none to read",
+        Level::Network,
+        |core, _, arguments| {
+            async move {
+                let SyllabusLink { url } = parse(arguments)?;
+                answer(&core.course_syllabus(&url).await.map_err(coded)?)
+            }
+            .boxed()
+        },
+    ));
     list.push(single::<NoArguments>(
         "backup",
         "export",
@@ -397,6 +410,13 @@ pub fn operations() -> Vec<Operation> {
 
 #[derive(Deserialize, JsonSchema)]
 struct NoArguments {}
+
+#[derive(Deserialize, JsonSchema)]
+struct SyllabusLink {
+    /// The course's `syllabusUrl`, as `courses.search` and
+    /// `query.course-detail` answer it.
+    url: String,
+}
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]

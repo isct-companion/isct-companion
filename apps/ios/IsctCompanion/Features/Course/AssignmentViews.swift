@@ -169,7 +169,8 @@ private struct AssignmentState: View {
     var body: some View {
         AssignmentDeadlineTag(
             deadline: assignment.deadline,
-            submitted: assignment.state == .submitted || assignment.state == .graded,
+            state: assignment.state,
+            finished: assignment.finished,
             grade: assignment.grade
         )
     }

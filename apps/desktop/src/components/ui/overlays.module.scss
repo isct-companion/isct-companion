@@ -1,0 +1,30 @@
+@layer ui {
+  /* Keeps unchecked menu items aligned with a checked one's mark. */
+  .menuMark {
+    display: inline-flex;
+    width: 14px;
+  }
+  .infoTip {
+    display: inline-grid;
+    place-items: center;
+    padding: var(--space-1);
+    border: 0;
+    border-radius: 50%;
+    background: none;
+    color: var(--muted);
+    cursor: help;
+    &:hover {
+      color: var(--ink);
+    }
+  }
+  .infoTipContent {
+    max-width: min(300px, 100vw - 24px);
+    padding: var(--space-6);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-panel);
+    background: var(--surface);
+    color: var(--ink);
+    font-size: calc(var(--type-block-size) * var(--text));
+    line-height: 1.5;
+  }
+}

@@ -1,0 +1,14 @@
+/* The school's syllabus page, as the school renders it, with a way out. */
+.syllabusFrame iframe {
+  width: 100%;
+  height: 70vh;
+  min-height: 360px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  /* stylelint-disable-next-line color-no-hex -- a school page assumes a white canvas, in either theme */
+  background: #fff;
+}
+.syllabusFrame[data-fill] iframe {
+  flex: 1;
+  height: auto;
+}

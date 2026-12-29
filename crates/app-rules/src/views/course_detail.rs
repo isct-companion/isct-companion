@@ -350,6 +350,8 @@ pub struct AssignmentDetail {
     pub due_at: Option<String>,
     pub deadline: Option<TaskDeadlineView>,
     pub state: AssignmentState,
+    /// Handed in, graded or marked done.
+    pub finished: bool,
     pub hand_in_availability: HandInAvailability,
     /// Stored LMS statuses for the agent assignment read. Shells use state.
     pub submission: Option<String>,
@@ -392,6 +394,7 @@ pub fn assignment_detail(
             .unwrap_or_default(),
         deadline: due_at(&assignment).map(|due| deadline_view(due, now)),
         state,
+        finished: state.is_finished(),
         hand_in_availability: hand_in_availability(&assignment, state),
         course_id: assignment.course_id,
         title: assignment.title,

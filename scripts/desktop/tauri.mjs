@@ -28,10 +28,7 @@ if (demo && !dev && !(command[0] === "build" && debug && flags.includes("--no-si
 const packageVersion = JSON.parse(
   readFileSync(path.join(root, "package.json"), "utf8"),
 ).version;
-const version =
-  dev || debug
-    ? (process.env.ISCT_DEV_VERSION ?? developmentVersion(packageVersion))
-    : undefined;
+const version = dev || debug ? developmentVersion(packageVersion) : undefined;
 const bundleCommand = command[0] === "build" || command[0] === "bundle";
 const noSign = flags.includes("--no-sign");
 const packagesApp = bundleCommand && !flags.includes("--no-bundle");

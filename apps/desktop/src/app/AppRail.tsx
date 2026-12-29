@@ -1,113 +1,97 @@
-import type { ReactElement, ReactNode } from "react";
+import type { ReactElement, ReactNode } from 'react'
 import {
   BookOpen,
   CalendarDays,
-  Files,
+  ClipboardPen,
   Globe,
   House,
   Info,
   SlidersHorizontal,
   Wrench,
-} from "lucide-react";
-import { Tooltip, UiButton } from "../components/ui";
-import { t } from "../i18n";
-import type { Page } from "../lib/route-contract";
-import { railPageOrder, shortcutHint } from "../lib/shortcuts";
-import { availableTools } from "../platform/available-tools";
-import type { Platform } from "../platform/capabilities";
-import { nativeOs } from "../platform/desktop-bridge";
-import { desktopBridge } from "../platform/native";
+} from 'lucide-react'
+import { AppShell, NavLink, Stack, Tooltip } from '@mantine/core'
+import { t, type MessageKey } from '@app/i18n'
+import type { Page } from '@app/lib/route-contract'
+import { railPageOrder, shortcutHint } from '@app/platform/shortcuts'
+import { nativeOs, nativeTools } from '@app/api/desktop-bridge'
+import styles from './app-rail.module.scss'
 
-/** The rail pages this build shows. */
-export const railPagesFor = (platform: Platform) =>
-  railPageOrder.filter(
-    (p) =>
-      (p !== "tools" || availableTools(platform).length > 0) &&
-      (p !== "pastExams" || desktopBridge !== undefined),
-  );
+/** The rail pages this build shows: Tools only where it has any. */
+export const railPages = () =>
+  railPageOrder.filter((p) => p !== 'tools' || nativeTools().length > 0)
 
 // Home orients (today and the week); Lectures is where a course is studied.
 const icons: Record<Page, ReactElement> = {
-  timetable: <CalendarDays aria-hidden strokeWidth={1.75} />,
-  home: <House aria-hidden strokeWidth={1.75} />,
-  lectures: <BookOpen aria-hidden strokeWidth={1.75} />,
-  web: <Globe aria-hidden strokeWidth={1.75} />,
-  tools: <Wrench aria-hidden strokeWidth={1.75} />,
-  pastExams: <Files aria-hidden strokeWidth={1.75} />,
-  settings: <SlidersHorizontal aria-hidden strokeWidth={1.75} />,
-  about: <Info aria-hidden strokeWidth={1.75} />,
-};
+  timetable: <CalendarDays aria-hidden />,
+  home: <House aria-hidden />,
+  lectures: <BookOpen aria-hidden />,
+  web: <Globe aria-hidden />,
+  tools: <Wrench aria-hidden />,
+  pastExams: <ClipboardPen aria-hidden />,
+  settings: <SlidersHorizontal aria-hidden />,
+  about: <Info aria-hidden />,
+}
+
+const names: Record<Page, MessageKey> = {
+  home: 'common.today',
+  timetable: 'common.timetable',
+  lectures: 'common.lectures',
+  web: 'common.web',
+  tools: 'common.tools',
+  // Named for what people would not expect to find here; the exams
+  // themselves also show on Today and in the timetable.
+  pastExams: 'examShare.title',
+  settings: 'common.settings',
+  about: 'settings.main.about',
+}
+
+interface AppRailProps {
+  page: Page
+  open: (page: Page) => void
+  setLecturesHovered: (hovered: boolean) => void
+  children: ReactNode
+}
 
 /** The window's left rail: the pages, then Settings, About and `children`. */
-export function AppRail({
-  page,
-  platform,
-  navigation,
-  open,
-  setLecturesHovered,
-  children,
-}: {
-  page: Page;
-  platform: Platform;
-  /** What each page is called. */
-  navigation: Record<Page, string>;
-  open: (page: Page) => void;
-  setLecturesHovered: (hovered: boolean) => void;
-  children: ReactNode;
-}) {
+export function AppRail({ page, open, setLecturesHovered, children }: AppRailProps) {
+  const link = (p: Page) => {
+    const name = t(names[p])
+    const hint = shortcutHint(p, nativeOs())
+    const hovered = p === 'lectures' ? setLecturesHovered : undefined
+    return (
+      <Tooltip key={p} position="right" label={hint ? `${name} (${hint})` : name}>
+        <NavLink
+          component="button"
+          className={styles.railLink}
+          color="accent"
+          noWrap={false}
+          active={page === p}
+          aria-current={page === p ? 'page' : undefined}
+          label={name}
+          leftSection={icons[p]}
+          onClick={() => open(p)}
+          onPointerEnter={() => hovered?.(true)}
+          onPointerLeave={() => hovered?.(false)}
+          onFocus={() => hovered?.(true)}
+          onBlur={() => hovered?.(false)}
+        />
+      </Tooltip>
+    )
+  }
   return (
-    <aside className="rail">
-      <nav aria-label={t("app.pages")}>
-        {railPagesFor(platform).map((p) => (
-          <Tooltip
-            key={p}
-            side="right"
-            label={`${navigation[p]} (${shortcutHint(p, nativeOs())})`}
-          >
-            <UiButton
-              className={page === p ? "active" : ""}
-              onClick={() => open(p)}
-              onPointerEnter={
-                p === "lectures" ? () => setLecturesHovered(true) : undefined
-              }
-              onPointerLeave={
-                p === "lectures" ? () => setLecturesHovered(false) : undefined
-              }
-              onFocus={
-                p === "lectures" ? () => setLecturesHovered(true) : undefined
-              }
-              onBlur={
-                p === "lectures" ? () => setLecturesHovered(false) : undefined
-              }
-            >
-              {icons[p]}
-              <span>{navigation[p]}</span>
-            </UiButton>
-          </Tooltip>
-        ))}
-      </nav>
-      <div className="railUtilities">
-        {(["settings", "about"] as const).map((p) => (
-          <Tooltip
-            key={p}
-            side="right"
-            label={
-              shortcutHint(p, nativeOs())
-                ? `${navigation[p]} (${shortcutHint(p, nativeOs())})`
-                : navigation[p]
-            }
-          >
-            <UiButton
-              className={`railUtility${page === p ? " active" : ""}`}
-              onClick={() => open(p)}
-            >
-              {icons[p]}
-              <span>{navigation[p]}</span>
-            </UiButton>
-          </Tooltip>
-        ))}
+    <AppShell.Navbar
+      className={styles.rail}
+      px="space4"
+      pb="space5"
+      aria-label={t('app.pages')}
+    >
+      <AppShell.Section component={Stack} gap="space2" grow>
+        {railPages().map(link)}
+      </AppShell.Section>
+      <AppShell.Section component={Stack} gap="space2">
+        {(['settings', 'about'] as const).map(link)}
         {children}
-      </div>
-    </aside>
-  );
+      </AppShell.Section>
+    </AppShell.Navbar>
+  )
 }

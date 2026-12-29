@@ -965,6 +965,11 @@ fn academic_year_credits_and_colors_preserve_source_semantics() {
     let owned = serde_json::to_value(academic_year_calendar(&data, 2026).unwrap()).unwrap();
     assert_eq!(owned["quarters"][2]["origin"], "own");
     assert_eq!(owned["quarters"][2]["from"], "2026-10-01");
+    // The official end stands until the next quarter starts before it.
+    assert_eq!(owned["quarters"][2]["to"], "2026-12-02");
+    data["academicProfile"]["years"][0]["quarterStarts"]["4Q"] = json!("2026-12-01");
+    let earlier = serde_json::to_value(academic_year_calendar(&data, 2026).unwrap()).unwrap();
+    assert_eq!(earlier["quarters"][2]["to"], "2026-11-30");
     let unpublished = academic_year_calendar(&data, 2027).unwrap();
     assert!(!unpublished.published);
 
@@ -1206,6 +1211,8 @@ fn task_view_strictly_classifies_today_and_lecture_work() {
             {"id":"invalid","courseId":"course","title":"Invalid","dueAt":"yesterday"},
             {"id":"undated","courseId":"course","title":"Undated","dueAt":null},
             {"id":"online-text","courseId":"course","title":"Online text","dueAt":null,"takesFiles":false},
+            {"id":"marked","courseId":"course","title":"Handed in on paper","dueAt":"2026-04-12T09:00:00+09:00","acceptsSubmission":true,"completedAt":"2026-04-11T00:00:00Z"},
+            {"id":"marked-graded","courseId":"course","title":"Marked, then graded","dueAt":"2026-04-12T08:00:00+09:00","submission":"graded","completedAt":"2026-04-11T00:00:00Z"},
             {"id":"lms-done","courseId":"course","title":"LMS done","dueAt":"2026-04-15T10:00:00+09:00","submissionStatus":"submitted"},
             {"id":"graded","courseId":"course","title":"Graded","dueAt":"2026-04-01T10:00:00+09:00","submission":"graded","deletedAt":"2026-04-02T00:00:00Z"}
         ]),
@@ -1233,6 +1240,8 @@ fn task_view_strictly_classifies_today_and_lecture_work() {
     assert!(view.today.undated_ids.is_empty());
     assert_eq!(view.today.past_recent_ids, vec!["orphan", "missed"]);
     assert!(view.today.past_earlier_ids.is_empty() && view.today.hidden_ids.is_empty());
+    // Pinned, then missed, then the nearest deadline first, for every shell.
+    assert_eq!(view.today_ids, vec!["past", "later", "orphan", "missed", "soon"]);
     // The full archive includes every state and folds past work older than two weeks.
     assert_eq!(view.record.pinned_ids, vec!["later"]);
     assert_eq!(view.record.due_today_ids, vec!["soon"]);
@@ -1242,17 +1251,36 @@ fn task_view_strictly_classifies_today_and_lecture_work() {
         view.record.undated_ids,
         vec!["undated-done", "invalid", "undated", "online-text"]
     );
-    assert_eq!(view.record.past_recent_ids, vec!["orphan", "past", "past-done", "missed"]);
+    assert_eq!(
+        view.record.past_recent_ids,
+        vec![
+            "orphan",
+            "past",
+            "marked",
+            "marked-graded",
+            "past-done",
+            "missed"
+        ]
+    );
     assert_eq!(view.record.past_earlier_ids, vec!["old"]);
     assert_eq!(view.record.hidden_ids, vec!["hidden"]);
     assert!(!view.deadlines.contains_key("undated-done"));
-    // One submitted rule for every shell, including the LMS status field.
+    // One finished rule for every shell: the LMS status field, and work the
+    // person marked done. What the LMS says wins over the mark.
     assert_eq!(
         view.states
             .iter()
-            .filter_map(|(id, state)| state.is_submitted().then_some(id.as_str()))
+            .filter_map(|(id, state)| state.is_finished().then_some(id.as_str()))
             .collect::<Vec<_>>(),
-        vec!["done", "lms-done", "old", "past-done", "undated-done"]
+        vec![
+            "done",
+            "lms-done",
+            "marked",
+            "marked-graded",
+            "old",
+            "past-done",
+            "undated-done"
+        ]
     );
     for (id, state, availability) in [
         ("soon", AssignmentState::Open, HandInAvailability::PrepareDraft),
@@ -1261,6 +1289,8 @@ fn task_view_strictly_classifies_today_and_lecture_work() {
         ("past", AssignmentState::Closed, HandInAvailability::OpenLms),
         ("missed", AssignmentState::Overdue, HandInAvailability::PrepareDraft),
         ("lms-done", AssignmentState::Submitted, HandInAvailability::OpenLms),
+        ("marked", AssignmentState::Done, HandInAvailability::OpenLms),
+        ("marked-graded", AssignmentState::Graded, HandInAvailability::OpenLms),
         ("past-done", AssignmentState::Graded, HandInAvailability::OpenLms),
         ("undated", AssignmentState::Open, HandInAvailability::Unavailable),
     ] {
@@ -1325,7 +1355,8 @@ fn task_view_strictly_classifies_today_and_lecture_work() {
     let unpinned = assignment_board(&data, after, None).unwrap();
     assert!(!unpinned
         .today
-        .into_open()
+        .past_recent
+        .iter()
         .any(|row| row.assignment_id == "soon"));
     data["assignments"][report]["pinned"] = json!(true);
     data["assignments"][report]["submission"] = json!("submitted");
@@ -1336,7 +1367,7 @@ fn task_view_strictly_classifies_today_and_lecture_work() {
         .record
         .past_recent
         .iter()
-        .any(|row| row.assignment_id == "soon" && row.submitted));
+        .any(|row| row.assignment_id == "soon" && row.finished));
     assert_eq!(view.nearest_by_course["course"], "soon");
     assert_eq!(
         view.deadlines["soon"].units,
@@ -1810,7 +1841,7 @@ fn today_moves_through_the_day_and_board_resolves_the_task_timeline() {
     assert_eq!(assignment_ids(&board.record.past_earlier), ["ancient"]);
     assert_eq!(assignment_ids(&board.record.hidden), ["gone"]);
     assert_eq!(board.record.past_recent[1].grade.as_deref(), Some("8/10"));
-    assert!(board.record.past_recent[1].submitted);
+    assert!(board.record.past_recent[1].finished);
     // Another quarter, asked by name, is read from the same timeline: none of
     // 1Q's work, and a malformed name is refused.
     let other = |term: &str| {
@@ -2192,6 +2223,20 @@ fn profile_form_preserves_identity_and_validates_or_resets_the_clock() {
     profile["years"] = json!([{"academicYear":2027,"quarterStarts":{
         "1Q":"2026-11-01","2Q":"2027-06-01","3Q":"2027-10-01","4Q":"2027-12-01"}}]);
     assert!(validate_academic_profile(&profile).is_err());
+    // A year with its own starts can be opened without an official calendar.
+    profile["years"][0]["quarterStarts"]["1Q"] = json!("2027-04-07");
+    data["academicProfile"] = validate_academic_profile(&profile).unwrap();
+    let WorkspaceQueryResult::AcademicYears(index) = query(
+        &data,
+        WorkspaceQuery::AcademicYears {
+            date: "2026-04-13".into(),
+            selected_year: 2026,
+        },
+    )
+    .unwrap() else {
+        panic!("academic years expected")
+    };
+    assert!(index.years.contains(&2027));
     profile["years"] = json!([]);
     profile["studyEnrollments"][0]["admittedTerm"] = json!("bad-term");
     assert!(validate_academic_profile(&profile).is_err());
@@ -3534,6 +3579,82 @@ fn a_lesson_mark_decides_where_the_course_is() {
     marked["courses"][0]["overrides"]["lessonLog"][0]["occurrence"] =
         json!("2026-11-16T08:50:00+09:00");
     assert_eq!(read(&marked).current_section, Some(2));
+}
+
+/// Teachers title their sections in their own ways. Each title that counts
+/// a lesson gives its number, and heads the section with its own words when
+/// the section has no text; other sections stay off the rail.
+#[test]
+fn section_titles_give_their_lesson_numbers() {
+    let now = DateTime::parse_from_rfc3339("2026-11-24T12:00:00+09:00").unwrap();
+    let read = |titles: &[&str]| {
+        let mut data = multi_quarter_workspace();
+        data["courses"][0]["offeringId"] = json!("202630001");
+        let sections: Vec<Value> = titles
+            .iter()
+            .enumerate()
+            .map(|(index, title)| json!({"id":index + 1,"number":index + 1,"title":title}))
+            .collect();
+        data["lmsCourses"] = json!([{"lmsId":9,"offeringId":"202630001","sections":sections}]);
+        data["materials"] = json!([]);
+        course_content(&data, &SchoolReads::fixture(&data), "multi", now)
+            .unwrap()
+            .unwrap()
+            .lessons
+            .into_iter()
+            .map(|lesson| (lesson.label, lesson.number, lesson.summary))
+            .collect::<Vec<_>>()
+    };
+    let lesson = |label: &str, number: u32, heading: &str| {
+        (label.to_owned(), Some(number), heading.to_owned())
+    };
+    // Sections without text or material show only when they are lessons.
+    assert_eq!(
+        read(&[
+            "01 (2026-12-04)",
+            "02 (2026-12-08)",
+            "期末試験 (2027-02-05)"
+        ]),
+        [lesson("1", 1, "2026-12-04"), lesson("2", 2, "2026-12-08")]
+    );
+    assert_eq!(
+        read(&["Additional Resources", "Lesson 3Q-1", "Lesson 3Q-2"]),
+        [lesson("1", 1, ""), lesson("2", 2, "")]
+    );
+    assert_eq!(
+        read(&["01. イントロダクション", "02. 【演習】版管理", "03 Modules"]),
+        [
+            lesson("1", 1, "イントロダクション"),
+            lesson("2", 2, "【演習】版管理"),
+            lesson("3", 3, "Modules")
+        ]
+    );
+    assert_eq!(
+        read(&[
+            "Lecture 0: Introduction",
+            "Lecture 1: Basic Techniques",
+            "Lecture ?: Other topics"
+        ]),
+        [
+            lesson("0", 0, "Introduction"),
+            lesson("1", 1, "Basic Techniques")
+        ]
+    );
+    assert_eq!(
+        read(&[
+            "第1回（4/7）",
+            "第２回（5/1）東工大をつくった人々",
+            "演習第1回",
+            "1. 資料"
+        ]),
+        [
+            lesson("1", 1, "4/7"),
+            lesson("2", 2, "(5/1)東工大をつくった人々"),
+            lesson("演習 1", 1, "")
+        ]
+    );
+    // Dates and years are not lesson numbers.
+    assert_eq!(read(&["12/4 (金)", "12/8 (火)", "2026年度", "2026. 12"]), []);
 }
 
 /// Search inside a course looks where a student reads: section titles and

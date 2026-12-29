@@ -1,4 +1,4 @@
-import { parse as parseCss } from "postcss";
+import { parse as parseCss } from "postcss-scss";
 import { walk } from "./functions.mjs";
 
 const number = String.raw`[+-]?(?:\d+(?:\.\d+)?|\.\d+)`;
@@ -254,6 +254,19 @@ const compounds = (selector) =>
     .split(/\s*[>+~]\s*|\s+/)
     .filter(Boolean);
 
+// A nested rule's selectors as SCSS compiles them, its parents' put in front.
+function fullSelectors(rule) {
+  const own = rule.selectors ?? [];
+  let parent = rule.parent;
+  while (parent && parent.type !== "rule") parent = parent.parent;
+  if (!parent) return own;
+  return fullSelectors(parent).flatMap((outer) =>
+    own.map((inner) =>
+      inner.includes("&") ? inner.replaceAll("&", outer) : `${outer} ${inner}`,
+    ),
+  );
+}
+
 // Text kept on one line with nothing to clip it, inside an element whose
 // grid has a fixed-size column in the same stylesheet: CSS paints the
 // overflow over the next column instead of cutting it, and nothing warns.
@@ -265,7 +278,7 @@ function unclippedText(root, emit) {
   const fixedGrids = new Set();
   root.walkDecls("grid-template-columns", (decl) => {
     if (!tracks(decl.value).some(textColumn)) return;
-    for (const selector of decl.parent.selectors ?? [])
+    for (const selector of fullSelectors(decl.parent))
       for (const name of classesOf(compounds(selector).at(-1) ?? ""))
         fixedGrids.add(name);
   });
@@ -281,7 +294,7 @@ function unclippedText(root, emit) {
     if (/^(?:hidden|clip|auto|scroll)$/.test(props.get("overflow-x") ?? ""))
       return;
     if (props.has("text-overflow")) return;
-    for (const selector of rule.selectors) {
+    for (const selector of fullSelectors(rule)) {
       const grid = compounds(selector)
         .slice(0, -1)
         .flatMap(classesOf)
@@ -292,7 +305,7 @@ function unclippedText(root, emit) {
 }
 
 function scanStyles(file, source, tokenNames, emit, reference, unclipped) {
-  if (file.endsWith(".css")) {
+  if (/\.s?css$/.test(file)) {
     const root = parseCss(source, { from: file });
     unclippedText(root, unclipped);
     root.walkDecls((decl) => {
@@ -355,7 +368,7 @@ export function createStyleSection({ read }) {
   const unclipped = [];
   const references = new Map();
   return {
-    accepts: (file) => /\.(?:css|tsx|kt|swift)$/.test(file),
+    accepts: (file) => /\.(?:s?css|tsx|kt|swift)$/.test(file),
     visit({ file, platform, source, lines, ast }) {
       const seen = new Set();
       const reference = (name) => {

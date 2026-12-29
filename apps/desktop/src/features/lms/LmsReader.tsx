@@ -1,176 +1,173 @@
-import { downloadLimit } from "../../lib/course-file-policy";
-import { ReaderPane } from "../../components/files/ReaderPane";
-import { type OpenedContent } from "./reading-state";
-import { RichContent, type LinkedFolders } from "./RichContent";
-import { lazy, Suspense, type ReactNode } from "react";
-import type { Course, Material } from "../../lib/model";
-import { t } from "../../i18n";
-import { safeUrl } from "./content";
-import { formatTimestamp } from "../../lib/civil-date";
-import { OfficialLmsView } from "./OfficialLmsView";
-import { SyllabusFrame } from "../../components/courses/syllabus-frame";
-import type { useLmsReader } from "./useLmsReader";
+import { lazy, Suspense, type ReactNode } from 'react'
+import { Divider, Stack, Text, Title } from '@mantine/core'
+import clsx from 'clsx'
+import { Syllabus } from '@app/features/courses/Syllabus'
+import { ReaderMessage, ReaderPane } from '@app/features/reader/ReaderPane'
+import readerStyles from '@app/features/reader/reader.module.scss'
+import { t } from '@app/i18n'
+import { formatTimestamp } from '@app/lib/civil-date'
+import { downloadLimit } from '@app/lib/course-file-policy'
+import { useSettings } from '@app/stores/settings'
+import { safeUrl } from './content'
+import { useCoursePage } from './course-page'
+import { CourseText } from './CourseText'
+import { openedPost } from './ForumActivity'
+import { OfficialLmsView } from './OfficialLmsView'
+import type { OpenedContent } from './reading-state'
+import type { CourseNotes } from './use-course-notes'
 
 const FilePreview = lazy(() =>
-  import("./FilePreview").then((m) => ({ default: m.FilePreview })),
-);
+  import('./FilePreview').then((m) => ({ default: m.FilePreview }))
+)
 const NoteEditor = lazy(() =>
-  import("./NoteEditor").then((m) => ({ default: m.NoteEditor })),
-);
+  import('./NoteEditor').then((m) => ({ default: m.NoteEditor }))
+)
 
-export function LmsReader({
-  opened,
-  shown,
-  titleStart,
-  viewerActive,
-  course,
-  locale,
-  announcement,
-  linkedFolders,
-  material,
-  materialBody,
-  limit,
-  schoolWebAvailable,
-  openAccounts,
-  refreshNotes,
-  setDeletedNote,
-  reader,
-}: {
-  opened: OpenedContent;
-  shown: OpenedContent;
-  titleStart?: ReactNode;
-  viewerActive: boolean;
-  course: Course;
-  locale: string;
-  announcement?: { html: string; postedAt: string | null };
-  linkedFolders: LinkedFolders;
-  material?: Material;
-  materialBody?: string | null;
-  limit: ReturnType<typeof downloadLimit>;
-  schoolWebAvailable: boolean;
-  openAccounts?: () => void;
-  refreshNotes: () => void;
-  setDeletedNote: (note: {
-    id: string;
-    section: string;
-    title: string;
-  }) => void;
-  reader: ReturnType<typeof useLmsReader>;
-}) {
-  const {
-    closeContent,
-    openLink,
-    openPage,
-    openWebPage,
-    archiveInOutline,
-    open,
-  } = reader;
+interface DocumentProps {
+  opened: OpenedContent
+}
+
+function Announcement({ opened }: DocumentProps) {
+  const { locale } = useSettings()
+  const { view, original } = useCoursePage()
+  const post = openedPost(view.sections, opened)
   return (
-    <ReaderPane
-      title={shown.title}
-      titleStart={titleStart}
-      close={closeContent}
+    <div className={readerStyles.lmsDocument}>
+      <Text size="xs" c="muted">
+        {formatTimestamp(post?.postedAt, locale)}
+      </Text>
+      <Title order={2} size="h1">
+        {opened.title}
+      </Title>
+      <Divider my="space8" />
+      {post && (
+        <CourseText
+          html={(original ? post.body.original : null) ?? post.body.preferred}
+        />
+      )}
+    </div>
+  )
+}
+
+interface NoteProps extends DocumentProps {
+  notes: CourseNotes
+}
+
+function Note({ opened, notes }: NoteProps) {
+  const { course, reader } = useCoursePage()
+  const { section } = opened
+  if (!section) return null
+  const deleted = () => {
+    reader.close()
+    notes.announceDeleted(opened, section)
+  }
+  return (
+    <Suspense fallback={<ReaderMessage>{t('lms.loadingEditor')}</ReaderMessage>}>
+      <NoteEditor
+        key={opened.id}
+        id={opened.id}
+        context={{ courseId: course.id, section }}
+        onSaved={notes.refresh}
+        onDeleted={deleted}
+      />
+    </Suspense>
+  )
+}
+
+/** An item of the course, or a link in its texts: the item's own text, then
+ * what its address opens as. */
+function CourseItem({ opened }: DocumentProps) {
+  const limit = downloadLimit(useSettings())
+  const { course, view, reader, original } = useCoursePage()
+  const material = opened.kind === 'material' ? view.materials.get(opened.id) : undefined
+  const text = material && view.content?.materialReaderHtml?.[material.id]
+  const body = text
+    ? ((original ? text.original : null) ?? text.preferred)
+    : view.sections
+        .flatMap((section) => section.items)
+        .find((item) => item.materialId === material?.id)?.bodyHtml
+  // The item's own address, as Core's read models pick it; Core decides what
+  // it opens as (`open_material`).
+  const url = safeUrl(
+    material?.url ||
+      material?.resourceUrl ||
+      (opened.kind === 'link' ? opened.url : undefined)
+  )
+  return (
+    <Stack
+      gap={0}
+      className={clsx(readerStyles.lmsDocument, readerStyles.lmsFileDocument)}
     >
-      {/* Hidden readers release their documents; the official view keeps its webview. */}
-      {!viewerActive && opened.kind !== "official" ? null : opened.kind ===
-        "announcement" ? (
-        <div className="lmsDocument">
-          <div className="lmsDocumentHeading">
-            <small>{formatTimestamp(announcement?.postedAt, locale)}</small>
-            <h2>{opened.title}</h2>
-          </div>
-          {announcement && (
-            <RichContent
-              html={announcement.html}
-              courseId={course.id}
-              openLink={openLink}
-              folders={linkedFolders}
-            />
-          )}
-        </div>
-      ) : opened.kind === "syllabus" ? (
-        <div className="lmsDocument lmsSyllabus">
-          <SyllabusFrame url={shown.url} />
-        </div>
-      ) : opened.kind === "note" ? (
-        <Suspense fallback={<p>{t("lms.loadingEditor")}</p>}>
-          <NoteEditor
-            key={opened.id}
-            id={opened.id}
-            context={{ courseId: course.id, section: opened.section! }}
-            onSaved={refreshNotes}
-            onDeleted={() => {
-              setDeletedNote({
-                id: opened.id,
-                section: opened.section!,
-                title: opened.title,
-              });
-              closeContent();
-              refreshNotes();
-            }}
+      {body && <CourseText html={body} />}
+      {!url && material && !body && (
+        <ReaderMessage>{t('lms.noContentInThisSection')}</ReaderMessage>
+      )}
+      {url && (
+        <Suspense fallback={<ReaderMessage>{t('lms.loadingPreview')}</ReaderMessage>}>
+          <FilePreview
+            key={url}
+            url={url}
+            title={opened.title}
+            courseId={course.id}
+            limit={limit}
+            inline={Boolean(body)}
+            openPage={(page) => reader.openPage(page, opened.title)}
+            openWeb={(page) => reader.openWebPage(page, opened.title)}
+            onArchive={() => reader.archiveInOutline(opened)}
+            openFile={(fileUrl, name) =>
+              reader.open({
+                id: `link:${fileUrl}`,
+                title: name,
+                kind: 'link',
+                url: fileUrl,
+              })
+            }
           />
         </Suspense>
-      ) : opened.kind === "official" ? (
-        <>
-          <OfficialLmsView
-            url={opened.url!}
-            active={viewerActive}
-            available={schoolWebAvailable}
-            openAccounts={openAccounts}
-          />
-        </>
-      ) : (
-        <div className="lmsDocument lmsFileDocument">
-          <div className="lmsDocumentHeading">
-            <small>{material?.sectionTitle || course.code}</small>
-            <h2>{opened.title}</h2>
-          </div>
-          {materialBody && (
-            <RichContent
-              html={materialBody}
-              courseId={course.id}
-              openLink={openLink}
-              folders={linkedFolders}
-            />
-          )}
-          {(() => {
-            // The item's own address, as Core's read models pick it;
-            // Core decides what it opens as (`open_material`).
-            const url = safeUrl(
-              material?.url ||
-                material?.resourceUrl ||
-                (opened.kind === "link" ? opened.url : undefined),
-            );
-            if (!url)
-              return material && !materialBody ? (
-                <p className="lmsQuiet">{t("lms.noContentInThisSection")}</p>
-              ) : null;
-            return (
-              <Suspense fallback={<p>{t("lms.loadingPreview")}</p>}>
-                <FilePreview
-                  key={url}
-                  url={url}
-                  title={opened.title}
-                  courseId={course.id}
-                  limit={limit}
-                  inline={Boolean(materialBody)}
-                  openPage={(page) => openPage(page, opened.title)}
-                  openWeb={(page) => openWebPage(page, opened.title)}
-                  onArchive={() => archiveInOutline(opened)}
-                  openFile={(fileUrl, name) =>
-                    open({
-                      id: `link:${fileUrl}`,
-                      title: name,
-                      kind: "link",
-                      url: fileUrl,
-                    })
-                  }
-                />
-              </Suspense>
-            );
-          })()}
-        </div>
       )}
+    </Stack>
+  )
+}
+
+interface LmsReaderProps {
+  opened: OpenedContent
+  active: boolean
+  titleStart?: ReactNode
+  notes: CourseNotes
+}
+
+/** What was opened from the outline, beside it. */
+export function LmsReader({ opened, active, titleStart, notes }: LmsReaderProps) {
+  const { view, reader } = useCoursePage()
+  // The course's own syllabus reads as it is now: Core's address follows the
+  // content language and its title the UI language. What was saved when it
+  // opened is only the fallback until the course detail arrives.
+  const ownSyllabus = opened.id === 'syllabus'
+  const title = ownSyllabus ? t('common.syllabus') : opened.title
+  const syllabusUrl = (ownSyllabus && view.courseDetail?.syllabusUrl) || opened.url
+
+  const document = () => {
+    switch (opened.kind) {
+      case 'official':
+        return opened.url && <OfficialLmsView url={opened.url} active={active} />
+      case 'announcement':
+        return <Announcement opened={opened} />
+      case 'syllabus':
+        return (
+          <Stack gap={0} className={readerStyles.lmsDocument}>
+            <Syllabus key={syllabusUrl} url={syllabusUrl} embedded />
+          </Stack>
+        )
+      case 'note':
+        return <Note opened={opened} notes={notes} />
+      default:
+        return <CourseItem opened={opened} />
+    }
+  }
+  return (
+    <ReaderPane title={title} titleStart={titleStart} close={reader.close}>
+      {/* Hidden readers release their documents; the official view keeps its webview. */}
+      {(active || opened.kind === 'official') && document()}
     </ReaderPane>
-  );
+  )
 }

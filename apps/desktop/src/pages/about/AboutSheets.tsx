@@ -1,254 +1,234 @@
-import { useEffect, useState, type ReactNode } from "react";
-import { Modal, UiButton } from "../../components/ui";
-import { ExternalCue } from "../../components/ExternalLink";
-import { notify } from "../../components/notifications/notify";
-import { t } from "../../i18n";
-import { applicationLogs } from "../../platform/application-logs";
-import type { ProjectLink } from "../../platform/desktop-bridge";
-import { desktopBridge } from "../../platform/native";
+import { useQuery } from '@tanstack/react-query'
+import {
+  Accordion,
+  Button,
+  Code,
+  DataList,
+  Group,
+  Stack,
+  Text,
+  Title,
+} from '@mantine/core'
+import clsx from 'clsx'
+import type { ProjectLink } from '@app/generated/persistence'
+import { Modal } from '@app/components/ui'
+import { ExternalCue } from '@app/components/ExternalLink'
+import { notify } from '@app/stores/notifications'
+import { t, type MessageKey } from '@app/i18n'
+import { applicationLogs } from '@app/platform/application-logs'
+import { desktopBridge } from '@app/api/desktop-bridge'
+import { deviceClient } from '@app/api/device-client'
+import styles from './about.module.scss'
 
 /** The About page's secondary pages, each a dialog over it so the page itself
  * keeps fitting the pane. The same four pages are rows on iOS and Android. */
-export type AboutSheet = "sources" | "privacy" | "licenses" | "details";
+export type AboutSheet = 'sources' | 'privacy' | 'licenses' | 'details'
 
 export const ABOUT_SHEETS: readonly AboutSheet[] = [
-  "sources",
-  "privacy",
-  "licenses",
-  "details",
-];
+  'sources',
+  'privacy',
+  'licenses',
+  'details',
+]
 
-export const sheetTitle = (sheet: AboutSheet) =>
-  t(
-    (
-      {
-        sources: "about.sources.title",
-        privacy: "about.privacy.title",
-        licenses: "about.license",
-        details: "about.details.title",
-      } as const
-    )[sheet],
-  );
-
-const openLink = (link: ProjectLink) => () =>
-  void desktopBridge?.openProjectLink(link).catch(() => undefined);
-
-/** A page of Core's list, opened in the system browser. */
-function LinkButton({ link, label }: { link: ProjectLink; label: string }) {
-  return (
-    <UiButton className="textButton" data-link={link} onClick={openLink(link)}>
-      {label}
-      <ExternalCue />
-    </UiButton>
-  );
+const SHEET_TITLE: Record<AboutSheet, MessageKey> = {
+  sources: 'about.sources.title',
+  privacy: 'about.privacy.title',
+  licenses: 'about.license',
+  details: 'about.details.title',
 }
 
-export function AboutSheetDialog({
-  sheet,
-  onClose,
-}: {
-  sheet: AboutSheet | null;
-  onClose: () => void;
-}) {
+export const sheetTitle = (sheet: AboutSheet) => t(SHEET_TITLE[sheet])
+
+/** Opens one of the project's pages (Core keeps the addresses) in the
+ * system browser. */
+export const openLink = (link: ProjectLink) => () =>
+  void desktopBridge.openProjectLink(link).catch(() => undefined)
+
+interface LinkButtonProps {
+  link: ProjectLink
+  label: string
+}
+
+function LinkButton({ link, label }: LinkButtonProps) {
+  return (
+    <Button variant="subtle" data-link={link} onClick={openLink(link)}>
+      {label}
+      <ExternalCue />
+    </Button>
+  )
+}
+
+interface AboutSheetDialogProps {
+  sheet: AboutSheet | null
+  onClose: () => void
+}
+
+export function AboutSheetDialog({ sheet, onClose }: AboutSheetDialogProps) {
   return (
     <Modal
       opened={sheet !== null}
       onClose={onClose}
       title={sheet && sheetTitle(sheet)}
-      size={sheet === "licenses" ? "lg" : "md"}
+      size={sheet === 'licenses' ? 'lg' : 'md'}
     >
-      <div className="aboutSheet" data-sheet={sheet ?? undefined}>
-        {sheet === "sources" && <Sources />}
-        {sheet === "privacy" && <Privacy />}
-        {sheet === "licenses" && <Licenses />}
-        {sheet === "details" && <Details />}
-      </div>
+      <Stack gap="space5" data-sheet={sheet ?? undefined}>
+        {sheet === 'sources' && <Sources />}
+        {sheet === 'privacy' && <Privacy />}
+        {sheet === 'licenses' && <Licenses />}
+        {sheet === 'details' && <Details />}
+      </Stack>
     </Modal>
-  );
+  )
 }
-
-const Actions = ({ children }: { children: ReactNode }) => (
-  <div className="aboutSheetActions">{children}</div>
-);
 
 function Sources() {
   return (
     <>
-      <p>{t("about.sources.school")}</p>
-      <p>{t("about.sources.isctData")}</p>
-      <p className="aboutSheetNote">{t("dataNotice.muchOfThisDataIs")}</p>
-      <Actions>
-        <LinkButton link="data" label={t("about.sources.open")} />
-      </Actions>
+      <Text>{t('about.sources.school')}</Text>
+      <Text>{t('about.sources.isctData')}</Text>
+      <Text size="sm" c="muted">
+        {t('dataNotice.muchOfThisDataIs')}
+      </Text>
+      <Group gap="space2">
+        <LinkButton link="data" label={t('about.sources.open')} />
+      </Group>
     </>
-  );
+  )
 }
 
 function Privacy() {
   return (
     <>
-      <p>{t("about.privacy.device")}</p>
-      <p>{t("about.privacy.credentials")}</p>
-      <p>{t("about.privacy.backup")}</p>
-      <p>{t("about.privacy.noServer")}</p>
-      <Actions>
-        <LinkButton link="privacy" label={t("settings.main.privacyPolicy")} />
-      </Actions>
+      <Text>{t('about.privacy.device')}</Text>
+      <Text>{t('about.privacy.credentials')}</Text>
+      <Text>{t('about.privacy.backup')}</Text>
+      <Text>{t('about.privacy.noServer')}</Text>
+      <Group gap="space2">
+        <LinkButton link="privacy" label={t('settings.main.privacyPolicy')} />
+      </Group>
     </>
-  );
+  )
 }
 
 /** What the build's notices plugin writes (scripts/desktop/third-party-notices.mjs):
  * each component names its license texts by index into `texts`. */
 type Notices = {
   components: {
-    name: string;
-    version?: string;
-    license: string;
-    url?: string;
-    texts: number[];
-  }[];
-  texts: string[];
-};
+    name: string
+    version?: string
+    license: string
+    url?: string
+    texts: number[]
+  }[]
+  texts: string[]
+}
 
 /** The notices the release build ships beside the app; a development server
  * has none, and answers with its index page instead. */
-async function readNotices(): Promise<Notices | null> {
+const readNotices = async (): Promise<Notices | null> => {
   try {
-    const response = await fetch(
-      new URL("third-party-notices.json", document.baseURI),
-    );
-    return response.ok ? ((await response.json()) as Notices) : null;
+    const response = await fetch(new URL('third-party-notices.json', document.baseURI))
+    return response.ok ? ((await response.json()) as Notices) : null
   } catch {
-    return null;
+    return null
   }
 }
 
 function Licenses() {
-  const [notices, setNotices] = useState<Notices | null | undefined>();
-  useEffect(() => {
-    let live = true;
-    void readNotices().then((value) => live && setNotices(value));
-    return () => {
-      live = false;
-    };
-  }, []);
+  const { data: notices } = useQuery(
+    { queryKey: ['thirdPartyNotices'], queryFn: readNotices },
+    deviceClient
+  )
   return (
     <>
-      <p>{t("about.licenses.app")}</p>
-      <Actions>
-        <LinkButton link="license" label={t("about.licenses.text")} />
-        <LinkButton link="notice" label={t("about.licenses.terms")} />
-      </Actions>
-      <h3 className="aboutSheetHeading">{t("about.licenses.thirdParty")}</h3>
+      <Text>{t('about.licenses.app')}</Text>
+      <Group gap="space2">
+        <LinkButton link="license" label={t('about.licenses.text')} />
+        <LinkButton link="notice" label={t('about.licenses.terms')} />
+      </Group>
+      <Title order={3} mt="space5">
+        {t('about.licenses.thirdParty')}
+      </Title>
       {notices === null && (
-        <p className="aboutSheetNote">{t("about.licenses.releaseOnly")}</p>
+        <Text size="sm" c="muted">
+          {t('about.licenses.releaseOnly')}
+        </Text>
       )}
       {notices && (
         <>
-          <p className="aboutSheetNote">{t("about.licenses.thirdPartyHint")}</p>
-          <ul className="aboutNotices">
+          <Text size="sm" c="muted">
+            {t('about.licenses.thirdPartyHint')}
+          </Text>
+          {/* A license text is drawn only while it is open: hundreds of them
+              would make the dialog slow to open. */}
+          <Accordion multiple>
             {notices.components.map((item, index) => (
-              <Notice key={index} item={item} texts={notices.texts} />
+              <Accordion.Item key={index} value={String(index)}>
+                <Accordion.Control>
+                  {item.name}{' '}
+                  <Text component="span" size="sm" c="muted">
+                    {item.version} {item.license}
+                  </Text>
+                </Accordion.Control>
+                <Accordion.Panel>
+                  <Code block className={clsx(styles.selectable, styles.aboutNoticeText)}>
+                    {item.texts.map((i) => notices.texts[i]).join('\n\n')}
+                  </Code>
+                </Accordion.Panel>
+              </Accordion.Item>
             ))}
-          </ul>
+          </Accordion>
         </>
       )}
     </>
-  );
-}
-
-/** One component; its license text is drawn only while it is open, since
- * hundreds of full licenses would make the dialog slow to open. */
-function Notice({
-  item,
-  texts,
-}: {
-  item: Notices["components"][number];
-  texts: string[];
-}) {
-  const [open, setOpen] = useState(false);
-  return (
-    <li>
-      <details onToggle={(event) => setOpen(event.currentTarget.open)}>
-        <summary>
-          <span className="aboutNoticeName">
-            {item.name}
-            {item.version && <small> {item.version}</small>}
-          </span>
-          <span className="aboutNoticeLicense">{item.license}</span>
-        </summary>
-        {open && (
-          <pre className="aboutNoticeText">
-            {item.texts.map((index) => texts[index]).join("\n\n")}
-          </pre>
-        )}
-      </details>
-    </li>
-  );
+  )
 }
 
 function Details() {
-  const [device, setDevice] = useState<string>();
-  useEffect(() => {
-    let live = true;
-    void desktopBridge
-      ?.deviceDescription()
-      .then((value) => live && setDevice(value))
-      .catch(() => undefined);
-    return () => {
-      live = false;
-    };
-  }, []);
-  const summary = `IsctCompanion ${__APP_VERSION__}${device ? ` · ${device}` : ""}`;
+  const { data: device } = useQuery(
+    { queryKey: ['deviceDescription'], queryFn: desktopBridge.deviceDescription },
+    deviceClient
+  )
+  const summary = `IsctCompanion ${__APP_VERSION__}${device ? ` · ${device}` : ''}`
   const copy = () =>
     void navigator.clipboard
       .writeText(summary)
-      .then(() => notify.info(t("settings.credentialImport.copied")))
-      .catch(() => notify.info(t("settings.otp.copyFailed")));
+      .then(() => notify.info(t('settings.credentialImport.copied')))
+      .catch(() => notify.info(t('settings.otp.copyFailed')))
   return (
     <>
-      <p className="aboutSheetNote">{t("about.details.hint")}</p>
-      <dl className="aboutFacts">
-        <dt>{t("settings.about.version")}</dt>
-        <dd>{__APP_VERSION__}</dd>
+      <Text size="sm" c="muted">
+        {t('about.details.hint')}
+      </Text>
+      <DataList size="md" labelWidth={96} classNames={{ itemValue: styles.selectable }}>
+        <DataList.Item>
+          <DataList.ItemLabel>{t('settings.about.version')}</DataList.ItemLabel>
+          <DataList.ItemValue>{__APP_VERSION__}</DataList.ItemValue>
+        </DataList.Item>
         {device && (
-          <>
-            <dt>{t("about.details.system")}</dt>
-            <dd>{device}</dd>
-          </>
+          <DataList.Item>
+            <DataList.ItemLabel>{t('about.details.system')}</DataList.ItemLabel>
+            <DataList.ItemValue>{device}</DataList.ItemValue>
+          </DataList.Item>
         )}
-      </dl>
-      <Actions>
-        <UiButton
-          className="textButton"
-          data-setting="copy-details"
-          onClick={copy}
-        >
-          {t("settings.schoolAccounts.copy")}
-        </UiButton>
-      </Actions>
-      {applicationLogs.available() && (
-        <>
-          <h3 className="aboutSheetHeading">
-            {t("settings.main.applicationLogs")}
-          </h3>
-          <Actions>
-            <UiButton
-              className="textButton"
-              onClick={() => applicationLogs.save(notify.info)}
-            >
-              {t("settings.main.saveToFile")}
-            </UiButton>
-            <UiButton
-              className="textButton"
-              onClick={() => applicationLogs.copy(notify.info)}
-            >
-              {t("settings.schoolAccounts.copy")}
-            </UiButton>
-          </Actions>
-        </>
-      )}
+      </DataList>
+      <Group gap="space2">
+        <Button variant="subtle" data-setting="copy-details" onClick={copy}>
+          {t('settings.schoolAccounts.copy')}
+        </Button>
+      </Group>
+      <Title order={3} mt="space5">
+        {t('settings.main.applicationLogs')}
+      </Title>
+      <Group gap="space2">
+        <Button variant="subtle" onClick={() => applicationLogs.save(notify.info)}>
+          {t('settings.main.saveToFile')}
+        </Button>
+        <Button variant="subtle" onClick={() => applicationLogs.copy(notify.info)}>
+          {t('settings.schoolAccounts.copy')}
+        </Button>
+      </Group>
     </>
-  );
+  )
 }

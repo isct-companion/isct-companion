@@ -1,0 +1,22 @@
+import type { NoticeDialog } from '@app/components/confirm'
+import { t } from '@app/i18n'
+import { DataNoticeLine } from './guide'
+
+/** Shown once, before the user relies on collected school data, on a device
+ * that has already seen the welcome sheet (which otherwise carries it). */
+export const dataNoticeDialog = (
+  attempt: number,
+  acknowledge: () => void
+): NoticeDialog => ({
+  id: `data-notice:${attempt}`,
+  title: t('dataNotice.beforeYouRelyOnThis'),
+  // Only the button counts as having read it: neither a click outside nor
+  // Escape may dismiss the notice as acknowledged.
+  closeOnClickOutside: false,
+  closeOnEscape: false,
+  message: <DataNoticeLine />,
+  choices: [{ id: 'acknowledge', label: t('dataNotice.iUnderstand') }],
+  onChoice: (choice) => {
+    if (choice === 'acknowledge') acknowledge()
+  },
+})

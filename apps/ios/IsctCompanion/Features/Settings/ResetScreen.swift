@@ -68,8 +68,8 @@ struct ResetScreen: View {
                         option(t("settings.reset.caches.downloads"), t("settings.reset.caches.downloadsHint"), $deleteDownloads)
                     }
                 }
-                items("settings.reset.deletes", deletes, icon: "trash")
-                items("settings.reset.keeps", keeps, icon: "checkmark")
+                items("settings.reset.deletes", deletes, icon: "trash", tint: Theme.danger)
+                items("settings.reset.keeps", keeps, icon: "checkmark", tint: Theme.accent)
                 Section {
                     LabeledContent(t("settings.reset.freed"), value: freed)
                 }
@@ -184,10 +184,14 @@ struct ResetScreen: View {
         }
     }
 
-    private func items(_ title: String, _ keys: [String], icon: String) -> some View {
+    private func items(_ title: String, _ keys: [String], icon: String, tint: Color) -> some View {
         Section(t(title)) {
             ForEach(keys, id: \.self) { key in
-                Label(t(key), systemImage: icon)
+                Label {
+                    Text(t(key))
+                } icon: {
+                    Image(systemName: icon).foregroundStyle(tint)
+                }
             }
         }
     }

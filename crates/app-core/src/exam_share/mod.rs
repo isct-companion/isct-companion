@@ -13,6 +13,7 @@ pub(crate) mod demo;
 mod form;
 mod google;
 mod identity;
+mod kept;
 mod library;
 mod model;
 mod remote;
@@ -28,6 +29,7 @@ use app_infra::{
 };
 use app_local::store::DataStore;
 use app_rules::error::{Coded, ErrorCode};
+use app_rules::text::locale::ContentLanguage;
 use app_rules::workspace::contracts::Course;
 use client::Client;
 use identity::{SavedSession, SessionToken};
@@ -267,6 +269,8 @@ pub(crate) type AccountChanged = Arc<dyn Fn(ExamAccount) + Send + Sync>;
 pub(super) struct Publisher {
     changed: AccountChanged,
     shown: std::sync::Mutex<ExamAccount>,
+    /// The connected account's uid, for what is read outside the session gate.
+    uid: std::sync::Mutex<Option<String>>,
 }
 
 impl Publisher {
@@ -277,7 +281,18 @@ impl Publisher {
             .clone()
     }
 
+    fn connected_uid(&self) -> Option<String> {
+        self.uid
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
     fn session(&self, session: &Session) {
+        *self
+            .uid
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = session.connected_uid();
         self.change(|shown| {
             shown.status = session.status.clone();
             shown.email = session.saved.as_ref().map(|saved| saved.email.clone());
@@ -316,6 +331,13 @@ struct Session {
     /// This connection sent `register`, whatever came of it: the account may
     /// be registered now, so it is never `discard`ed.
     register_attempted: bool,
+}
+
+impl Session {
+    fn connected_uid(&self) -> Option<String> {
+        let saved = self.saved.as_ref()?;
+        matches!(self.status, ExamAccountStatus::Connected).then(|| saved.uid.clone())
+    }
 }
 
 pub struct ExamShare {
@@ -365,6 +387,7 @@ impl ExamShare {
                 email: session.saved.as_ref().map(|saved| saved.email.clone()),
                 upload,
             }),
+            uid: std::sync::Mutex::new(session.connected_uid()),
         });
         Ok(Self {
             api,
@@ -443,7 +466,9 @@ impl ExamShare {
     ) -> Result<ExamAnswer, ExamError> {
         let answer = match action {
             // These answer without waiting for the session gate: the first
-            // three need no account, the others stop work that holds the gate.
+            // four ask nothing of the account, the others stop work that
+            // holds the gate.
+            ExamAction::KnownAccount => ExamAnswer::Account(self.publisher.current()),
             ExamAction::Site => ExamAnswer::Site(client::site_pages()),
             ExamAction::Choices => ExamAnswer::Choices(self.choices().await?),
             ExamAction::UploadReadiness { files } => {
@@ -473,6 +498,9 @@ impl ExamShare {
                 ExamAnswer::Account(self.publisher.current())
             }
             action => {
+                if let Some(answer) = self.kept_answer(&action, store).await? {
+                    return Ok(answer);
+                }
                 let generation = self
                     .generation
                     .lock()
@@ -548,18 +576,13 @@ impl ExamShare {
             action => action,
         };
         let language = remote::content_language(store)?;
+        if let Some(query) = subjects::SubjectQuery::of(&answer, store)? {
+            return interrupt(cancel, self.read_subject(session, query, language)).await;
+        }
         interrupt(cancel, async {
             Ok(match answer {
                 ExamAction::Search { query } => {
                     ExamAnswer::Subjects(self.search(session, &query, language).await?)
-                }
-                ExamAction::Subject { code, class_id } => {
-                    ExamAnswer::Subject(self.subject(session, &code, class_id, language).await?)
-                }
-                ExamAction::CourseSubject { course_id } => {
-                    let (codes, class_id) = course_subject(store, &course_id)?;
-                    self.resolve_course(session, &codes, class_id, language)
-                        .await?
                 }
                 ExamAction::Open { id, download } => {
                     ExamAnswer::Document(self.open(session, &id, download, language).await?)
@@ -598,8 +621,11 @@ impl ExamShare {
                 ExamAction::EditUpload { form, edit } => {
                     ExamAnswer::UploadForm(self.edit_upload(session, form, edit, language).await?)
                 }
-                // `act` and `run` answer these before reaching here.
-                ExamAction::Site
+                // Answered before reaching here.
+                ExamAction::KnownAccount
+                | ExamAction::Site
+                | ExamAction::Subject { .. }
+                | ExamAction::CourseSubject { .. }
                 | ExamAction::Choices
                 | ExamAction::DeleteAccount
                 | ExamAction::Decline
@@ -748,6 +774,7 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         ExamUploadDraft::decl(cfg),
         ExamRole::decl(cfg),
         ExamOccasion::decl(cfg),
+        ExamFreshness::decl(cfg),
         ExamProvenance::decl(cfg),
         ExamAnswerSource::decl(cfg),
         ExamRoleChoice::decl(cfg),

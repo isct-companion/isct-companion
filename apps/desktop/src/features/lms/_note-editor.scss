@@ -1,0 +1,18 @@
+.lmsNoteEditor {
+  [data-markdown] :global(.milkdown) > :global(.ProseMirror) {
+    max-width: 760px;
+    margin: 0 auto;
+    padding: 36px clamp(var(--space-10), 4vw, 54px) 120px;
+    line-height: 1.85;
+    h1 {
+      margin-bottom: var(--space-10);
+      font-size: calc(var(--type-document-size) * var(--text));
+      letter-spacing: -0.03em;
+    }
+    h2 {
+      margin-top: var(--space-11);
+      padding-bottom: var(--space-4);
+      border-bottom: 1px solid var(--line);
+    }
+  }
+}

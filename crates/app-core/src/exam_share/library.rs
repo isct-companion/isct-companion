@@ -200,6 +200,7 @@ impl ExamShare {
             .uid
             .clone();
         erase(&self.document_folder(&uid, id)).await?;
+        self.forget_subjects(session).await?;
         self.library(session, language).await
     }
 

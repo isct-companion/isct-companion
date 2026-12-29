@@ -735,7 +735,16 @@ final class AppModel {
         if await mark(item.assignmentId, hidden: hidden, pinned: nil) {
             undo = UndoAction(
                 text: t(hidden ? "app.hidTitle" : "app.shownTitle", ["title": item.title]),
-                intent: .setAssignmentMark(assignmentId: item.assignmentId, hidden: !hidden, pinned: nil, completedAt: nil))
+                intent: .setAssignmentMark(assignmentId: item.assignmentId, hidden: !hidden, pinned: nil, done: nil))
+        }
+    }
+
+    /// For work the LMS never hears of, such as a report handed in on paper.
+    func setDone(_ item: DeadlineItem, _ done: Bool) async {
+        if await mark(item.assignmentId, hidden: nil, pinned: nil, done: done) {
+            undo = UndoAction(
+                text: t(done ? "app.markedDoneTitle" : "app.markedNotDoneTitle", ["title": item.title]),
+                intent: .setAssignmentMark(assignmentId: item.assignmentId, hidden: nil, pinned: nil, done: !done))
         }
     }
 
@@ -743,7 +752,7 @@ final class AppModel {
         if await mark(item.assignmentId, hidden: nil, pinned: pinned) {
             undo = UndoAction(
                 text: t(pinned ? "app.pinnedTitle" : "app.unpinnedTitle", ["title": item.title]),
-                intent: .setAssignmentMark(assignmentId: item.assignmentId, hidden: nil, pinned: !pinned, completedAt: nil))
+                intent: .setAssignmentMark(assignmentId: item.assignmentId, hidden: nil, pinned: !pinned, done: nil))
         }
     }
 
@@ -780,8 +789,8 @@ final class AppModel {
     }
 
     @discardableResult
-    private func mark(_ id: String, hidden: Bool?, pinned: Bool?) async -> Bool {
-        await editWorkspace(.setAssignmentMark(assignmentId: id, hidden: hidden, pinned: pinned, completedAt: nil))
+    private func mark(_ id: String, hidden: Bool?, pinned: Bool?, done: Bool? = nil) async -> Bool {
+        await editWorkspace(.setAssignmentMark(assignmentId: id, hidden: hidden, pinned: pinned, done: done))
     }
 
     /// Pull to refresh and "Refresh now": asks Core's planner for everything;
