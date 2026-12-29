@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Anchor, SegmentedControl, Stack, Text, TextInput } from '@mantine/core'
 import { useForm } from '@mantine/form'
 import { ConflictChoice } from '@app/components/ConflictChoice'
-import { FormActions, Modal } from '@app/components/ui'
+import { ErrorBanner, FormActions, Modal, Skeleton } from '@app/components/ui'
 import type { Block } from '@app/features/timetable/block'
 import { dayShort } from '@app/features/timetable/timetable'
 import { useFormGuard } from '@app/hooks/use-submission-guard'
@@ -36,7 +36,7 @@ export function ClassRoomEditor({ block, close }: ClassRoomEditorProps) {
   // The answer as the form opened: `seen` is the room the person saw, also
   // when the school changes it while they type.
   const [answer, setAnswer] = useState<ClassRoom>()
-  if (!answer && live.value && !live.pending) setAnswer(live.value)
+  if (!answer && live.value && !live.pending && !live.error) setAnswer(live.value)
   // What the person changed; the rest stays as the form opened.
   const form = useForm<{ room?: string; scope?: RoomScope }>({
     initialValues: { room: undefined, scope: undefined },
@@ -51,6 +51,10 @@ export function ClassRoomEditor({ block, close }: ClassRoomEditorProps) {
       close()
     })
   const school = answer?.schoolRoom
+  const scopes = (answer?.scopes ?? []).map((value) => ({
+    value,
+    label: scopeLabel(value, answer?.slot ?? null),
+  }))
   return (
     <Modal
       opened
@@ -59,6 +63,10 @@ export function ClassRoomEditor({ block, close }: ClassRoomEditorProps) {
       title={`${t('timetable.changeRoom')} · ${block.title}`}
       size="sm"
     >
+      {!answer && !live.error && <Skeleton count={1} />}
+      {!answer && live.error && (
+        <ErrorBanner onRetry={live.retry}>{live.error}</ErrorBanner>
+      )}
       {answer?.conflict && (
         <Stack aria-busy={busy}>
           <ConflictChoice
@@ -97,15 +105,12 @@ export function ClassRoomEditor({ block, close }: ClassRoomEditorProps) {
                 )
               }
             />
-            {answer.scopes.length > 1 && (
+            {scopes.length > 1 && (
               <SegmentedControl
                 aria-label={t('timetable.changeRoom')}
                 {...form.getInputProps('scope')}
                 value={scope}
-                data={answer.scopes.map((value) => ({
-                  value,
-                  label: scopeLabel(value, answer.slot),
-                }))}
+                data={scopes}
               />
             )}
             <FormActions error={form.errors.root} busy={busy} onCancel={close} />

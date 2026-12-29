@@ -1,4 +1,4 @@
-import { Badge, Button, Group, Stack, Text } from '@mantine/core'
+import { Badge, Button, Group, NavLink, Stack, Text } from '@mantine/core'
 import { useScheduleQuery } from '@app/api/core-query'
 import { ConflictChoice } from '@app/components/ConflictChoice'
 import { confirmAction } from '@app/components/confirm'
@@ -48,6 +48,7 @@ function ReviewModal(props: SessionReviewProps) {
   const dialog = useSessionReview(props)
   const { review, busy } = dialog
   if (dialog.finished) return null
+  const Detail = review?.issue === 'fields' ? FieldChoices : LessonChoice
   return (
     <Modal
       opened
@@ -62,12 +63,15 @@ function ReviewModal(props: SessionReviewProps) {
           </Text>
         )}
         {review ? (
-          <ReviewDetail
-            key={review.id}
-            review={review}
-            busy={busy}
-            decide={(decision) => dialog.decide(review, decision)}
-          />
+          <>
+            <Text>{t(ISSUE_TEXT[review.issue])}</Text>
+            <Detail
+              key={review.id}
+              review={review}
+              busy={busy}
+              decide={(decision) => dialog.decide(review, decision)}
+            />
+          </>
         ) : (
           <ReviewList reviews={props.reviews} choose={dialog.choose} />
         )}
@@ -95,17 +99,20 @@ interface ReviewListProps {
 
 function ReviewList({ reviews, choose }: ReviewListProps) {
   const { locale } = useSettings()
-  return reviews.map((row) => (
-    <Group key={row.id} justify="space-between" wrap="nowrap">
-      <div>
-        <Text fw={600}>{row.title}</Text>
-        <Text size="sm">{lessonText(row.changed, locale)}</Text>
-      </div>
-      <Button variant="light" flex="none" onClick={() => choose(row.id)}>
-        {t('sessionReview.open')}
-      </Button>
-    </Group>
-  ))
+  return (
+    <Stack gap={0}>
+      {reviews.map(({ id, title, changed }) => (
+        <NavLink
+          key={id}
+          component="button"
+          type="button"
+          label={title}
+          description={lessonText(changed, locale)}
+          onClick={() => choose(id)}
+        />
+      ))}
+    </Stack>
+  )
 }
 
 interface ReviewDetailProps {
@@ -114,28 +121,22 @@ interface ReviewDetailProps {
   decide: (decision: SessionDecision) => void
 }
 
-function ReviewDetail(props: ReviewDetailProps) {
-  const { issue } = props.review
-  return (
-    <>
-      <Text>{t(ISSUE_TEXT[issue])}</Text>
-      {issue === 'fields' ? <FieldChoices {...props} /> : <LessonChoice {...props} />}
-    </>
-  )
-}
-
 /** The same class on both sides: each field that differs is settled alone. */
 function FieldChoices({ review, busy, decide }: ReviewDetailProps) {
   const { locale } = useSettings()
+  const rows = review.fields.map(({ field, mine, current }) => ({
+    field,
+    label: t(FIELD_LABELS[field]),
+    mine: fieldValue(field, mine),
+    published: fieldValue(field, current),
+  }))
   return (
     <>
       <Text size="sm">{lessonText(review.changed, locale)}</Text>
-      {review.fields.map(({ field, mine, current }) => (
+      {rows.map(({ field, ...values }) => (
         <ConflictChoice
           key={field}
-          label={t(FIELD_LABELS[field])}
-          mine={fieldValue(field, mine)}
-          published={fieldValue(field, current)}
+          {...values}
           busy={busy}
           onKeep={() => decide({ kind: 'keep', field })}
           onFollow={() => decide({ kind: 'follow', field })}
@@ -150,6 +151,11 @@ function LessonChoice({ review, busy, decide }: ReviewDetailProps) {
   const { locale } = useSettings()
   const { current, candidates, suggested } = review
   const mine = lessonText(review.changed, locale)
+  const lessons = candidates.map((lesson) => ({
+    label: lessonText(lesson, locale),
+    nearest: isSameLesson(lesson, suggested),
+    at: { date: lesson.date, startTime: lesson.startTime, endTime: lesson.endTime },
+  }))
 
   const discard = async () => {
     const agreed = await confirmAction(
@@ -170,27 +176,20 @@ function LessonChoice({ review, busy, decide }: ReviewDetailProps) {
           </Text>
         )}
       </div>
-      {candidates.length > 0 && (
+      {lessons.length > 0 && (
         <Stack gap="space3">
           <Text fw={600}>{t('sessionReview.whichClass')}</Text>
-          {candidates.map((lesson) => {
-            const { date, startTime, endTime } = lesson
-            return (
-              <Button
-                key={`${date} ${startTime} ${endTime}`}
-                variant="light"
-                disabled={busy}
-                rightSection={
-                  isSameLesson(lesson, suggested) && (
-                    <Badge>{t('sessionReview.nearest')}</Badge>
-                  )
-                }
-                onClick={() => decide({ kind: 'attach', date, startTime, endTime })}
-              >
-                {lessonText(lesson, locale)}
-              </Button>
-            )
-          })}
+          {lessons.map(({ label, nearest, at }) => (
+            <Button
+              key={label}
+              variant="light"
+              disabled={busy}
+              rightSection={nearest && <Badge>{t('sessionReview.nearest')}</Badge>}
+              onClick={() => decide({ kind: 'attach', ...at })}
+            >
+              {label}
+            </Button>
+          ))}
         </Stack>
       )}
       <Group justify="space-between">

@@ -19,18 +19,26 @@ export function useSessionReview({ reviews, named, pending }: SessionReviewProps
   const only = reviews.length === 1 ? reviews[0].id : undefined
   const [chosen, setChosen] = useState(named ?? only)
   const [changed, setChanged] = useState(false)
+  // The review the last decision was on: what came of it is said there only.
+  const [decided, setDecided] = useState<string>()
   const { busy: saving, error, run } = useSubmissionGuard()
   const busy = saving || pending
   const review = reviews.find((row) => row.id === chosen)
+  const told = review !== undefined && review.id === decided
   const finished = !busy && (!reviews.length || (named !== undefined && !review))
 
   useEffect(() => {
     if (finished) sessionReview.close()
   }, [finished])
 
+  const choose = (id?: string) => {
+    setChosen(id)
+    setDecided(undefined)
+  }
   const decide = ({ id, version }: SessionReview, decision: SessionDecision) =>
     void run(async () => {
       setChanged(false)
+      setDecided(id)
       try {
         await sessionActions.decide(id, version, decision)
       } catch (cause) {
@@ -45,13 +53,12 @@ export function useSessionReview({ reviews, named, pending }: SessionReviewProps
     review,
     saving,
     busy,
-    error,
-    changed,
+    error: told ? error : '',
+    changed: told && changed,
     finished,
-    choose: setChosen,
+    choose,
     /** Only a review picked from the list has a list to go back to. */
-    back:
-      named === undefined && reviews.length > 1 ? () => setChosen(undefined) : undefined,
+    back: named === undefined && reviews.length > 1 ? () => choose() : undefined,
     decide,
   }
 }
