@@ -53,7 +53,7 @@ pub(crate) fn current(
         .map(|row| row.course_id)
         .collect();
     let quizzes = quizzes_count(workspace);
-    let examined: HashSet<String> = exam_views(workspace, school, &term)
+    let examined: HashSet<String> = exam_views(workspace, school, &term)?
         .into_iter()
         .filter(|exam| {
             (exam.kind == "exam" || (quizzes && exam.kind == "quiz")) && exam.status == "scheduled"

@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Error
+import androidx.compose.material.icons.rounded.EditCalendar
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -81,6 +82,9 @@ internal fun Block(
     var menu by remember { mutableStateOf(false) }
     var showsExam by remember(block.key) { mutableStateOf(false) }
     var changesRoom by remember(block.key) { mutableStateOf(false) }
+    var editsExam by remember(block.key) { mutableStateOf(false) }
+    // An exam or a quiz keeps its date, times and room in a form of its own.
+    val takesExamForm = block.mark == SessionMark.EXAM || block.mark == SessionMark.QUIZ
     // Core's review of the change to this class that waits, and the one open.
     val waiting = block.review
     var review by remember(block.key) { mutableStateOf<String?>(null) }
@@ -266,15 +270,28 @@ internal fun Block(
                     },
                 )
             }
+            if (takesExamForm) {
+                HorizontalDivider()
+                DropdownMenuItem(
+                    text = { Text(t("exam.editExam")) },
+                    leadingIcon = { Icon(Icons.Rounded.EditCalendar, null) },
+                    onClick = {
+                        menu = false
+                        editsExam = true
+                    },
+                )
+            }
         }
     }
     if (changesRoom) ClassRoomDialog(block) { changesRoom = false }
+    if (editsExam) ExamSheet(block) { editsExam = false }
     review?.let { opened -> SessionReviewsSheet(opened) { review = null } }
     if (showsExam && details != null) {
         TimetableExamDialog(
             details,
             dismiss = { showsExam = false },
             openReview = waiting?.let { { showsExam = false; review = it } },
+            editExam = if (takesExamForm) ({ showsExam = false; editsExam = true }) else null,
             openCourse = id?.let { courseId ->
                 {
                     showsExam = false

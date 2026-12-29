@@ -41,7 +41,7 @@ impl CourseSessions<'_> {
         for block in &mut blocks {
             block.term_id = Some(self.term.clone());
             block.planned = self.only_planned(block).then_some(true);
-            if self.is_published_exam(&block.key) {
+            if self.published_exam(&block.key).is_some() {
                 block.usual_room = self.usual_room_if_elsewhere(block);
             }
         }

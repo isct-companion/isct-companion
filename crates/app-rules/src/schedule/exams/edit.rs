@@ -50,28 +50,25 @@ pub fn correction_changes_exam(
     school: &SchoolReads,
     key: &str,
     correction: &ExamCorrection,
-) -> bool {
-    let Some(shown) = published_source(workspace, school, key)
-        .ok()
-        .flatten()
-        .and_then(|(source, _)| {
-            exam_views(workspace, school, &source.term)
-                .into_iter()
-                .find(|view| view.key == key)
-        })
-    else {
-        return true;
+) -> Result<bool, RuleError> {
+    // A class session's values are compared where its record is written.
+    let Some((source, _)) = published_source(workspace, school, key)? else {
+        return Ok(true);
     };
+    let shown = exam_views(workspace, school, &source.term)?
+        .into_iter()
+        .find(|view| view.key == key)
+        .ok_or(RuleError::ExamUnavailable)?;
     let differs = |form: &Option<String>, shown: Option<&str>| {
         filled(form.clone()) != filled(shown.map(str::to_owned))
     };
-    differs(&correction.date, Some(&shown.date))
+    Ok(differs(&correction.date, Some(&shown.date))
         || differs(&correction.start_time, shown.start_time.as_deref())
         || differs(&correction.end_time, shown.end_time.as_deref())
         || !school
             .rooms
             .table()
-            .same(correction.room.as_deref().unwrap_or_default(), &shown.room)
+            .same(correction.room.as_deref().unwrap_or_default(), &shown.room))
 }
 
 /// The differences from the published exam schedule.

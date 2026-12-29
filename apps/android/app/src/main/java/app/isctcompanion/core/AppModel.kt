@@ -803,6 +803,18 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
     suspend fun setClassRoom(key: String, room: String, scope: RoomScope, seen: String): Boolean =
         editWorkspace(WorkspaceIntent.SetClassRoom(key, room, scope, seen))
 
+    /** The exam or quiz [block] draws, with its published facts, for its form. */
+    suspend fun exam(block: Occurrence): ExamView? {
+        val term = block.termId ?: return null
+        val list = query(WorkspaceQuery.LectureList(term, Format.timestamp(screenNow()))) as? WorkspaceQueryResult.LectureList
+        return list?.v1?.exams?.firstOrNull { it.key == block.key }
+    }
+
+    /** Sets an exam's own date, times and room; nothing given follows the
+     * published exam. `false` when Core did not take it. */
+    suspend fun editExam(key: String, date: String?, startTime: String?, endTime: String?, room: String?): Boolean =
+        editWorkspace(WorkspaceIntent.EditExam(key, date, startTime, endTime, room, false))
+
     /** Settles a change that waits. `false` when it changed since [review]
      * was read; [sessionReviews] then holds it as it is now. */
     suspend fun decideSession(review: SessionReview, decision: SessionDecision): Boolean = try {

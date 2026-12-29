@@ -139,7 +139,7 @@ fun toneColors(tone: String): Pair<Color, Color> = with(Theme.colors) {
 }
 
 /** Core's `ExamConflict` on an exam row: the published exam changed after the
- * user corrected it, or left the timetable. Resolving it stays on desktop. */
+ * user corrected it, or left the timetable. The exam's form settles it (`ExamSheet`). */
 @Composable
 fun ExamConflictLabel(conflict: ExamConflict) =
     ConflictLabel(if (conflict.removed) t("exam.noLongerInThePublished") else t("common.timetableChanged"), maxLines = 1)

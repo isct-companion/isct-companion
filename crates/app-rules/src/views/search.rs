@@ -2,7 +2,7 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 use crate::error::RuleError;
 use crate::schedule::course_scope::{lecture_courses, term_courses};
-use crate::schedule::exams::{exam_terms, exam_views};
+use crate::schedule::exams::{exam_terms, exams_of};
 use crate::schedule::school_reads::SchoolReads;
 use crate::school::syllabus::{course_code_key, lms_course_code, normalized};
 use crate::text::html::plain_text;
@@ -267,7 +267,7 @@ pub fn lecture_search(
     school: &SchoolReads,
     term: Option<&str>,
     query: &str,
-) -> LectureSearch {
+) -> Result<LectureSearch, RuleError> {
     let courses = lecture_courses(workspace, term);
     let mut result = LectureSearch::default();
     for course in courses {
@@ -303,10 +303,7 @@ pub fn lecture_search(
     let terms = term
         .map(|term| [term.to_string()].into_iter().collect())
         .unwrap_or_else(|| exam_terms(workspace, school));
-    for exam in terms
-        .iter()
-        .flat_map(|term| exam_views(workspace, school, term))
-    {
+    for exam in exams_of(workspace, school, &terms)? {
         let raw = school
             .exams
             .rows()
@@ -325,5 +322,5 @@ pub fn lecture_search(
             result.exam_keys.push(exam.key);
         }
     }
-    result
+    Ok(result)
 }

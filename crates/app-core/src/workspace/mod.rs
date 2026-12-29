@@ -451,7 +451,7 @@ struct SessionMarkReceipt {
 enum MarkUndo {
     /// The record's own fields, without its storage identity; `None` when
     /// the exam had no record. Beside it, the class's own mark the exam's
-    /// replaced (`release_exam`).
+    /// replaced (`exam_release`).
     Exam(Option<Value>, Option<Box<occurrence::SessionWrite>>),
     Session(Box<occurrence::SessionWrite>),
 }
@@ -694,7 +694,7 @@ fn apply_intent(
             if_changed,
         } => {
             let correction = exams::ExamCorrection { date, start_time, end_time, room };
-            let changed = exams::correction_changes_exam(current, school, &exam_key, &correction);
+            let changed = exams::correction_changes_exam(current, school, &exam_key, &correction)?;
             if if_changed && !changed {
                 return Ok(());
             }
@@ -707,12 +707,17 @@ fn apply_intent(
                 )?;
                 return save_session(write, current, &done);
             }
-            let row = exams::corrected_exam_override(current, school, &exam_key, correction)?;
-            // A form saved as it was decides nothing about a change to the
-            // class that waits.
-            if changed {
-                release_exam(write, current, school, &exam_key, SessionChange::FollowExam)?;
+            // What the person gave the class under the exam, where that shows.
+            // A form saved as it was leaves it, waiting or decided.
+            let own =
+                occurrence::exam_release(current, school, &exam_key, SessionChange::FollowExam)?;
+            if let Some(done) = own {
+                if !changed {
+                    return Ok(());
+                }
+                save_session(write, current, &done)?;
             }
+            let row = exams::corrected_exam_override(current, school, &exam_key, correction)?;
             save_exam_override(write, current, school, &exam_key, row)
         }
         WorkspaceIntent::MarkSession { key, mark } => {
@@ -721,7 +726,10 @@ fn apply_intent(
                 let row = exams::marked_session_override(current, school, &key, &mark)?;
                 save_exam_override(write, current, school, &key, row)?;
                 let released =
-                    release_exam(write, current, school, &key, SessionChange::FollowMark)?;
+                    occurrence::exam_release(current, school, &key, SessionChange::FollowMark)?;
+                if let Some(done) = &released {
+                    save_session(write, current, done)?;
+                }
                 MarkUndo::Exam(before, released.map(Box::new))
             } else {
                 let done = occurrence::session_write(
@@ -913,22 +921,6 @@ fn session_record(
             }
             Value::Object(draft)
         }))
-}
-
-/// Takes the person's own value (`change`) off the class a published exam is
-/// drawn over, so the change to the exam is the one that shows.
-fn release_exam(
-    write: &WorkspaceWrite<'_, '_>,
-    current: &Value,
-    school: &school_reads::SchoolReads,
-    key: &str,
-    change: SessionChange,
-) -> Result<Option<occurrence::SessionWrite>, DataError> {
-    let released = occurrence::exam_release(current, school, key, change)?;
-    if let Some(done) = &released {
-        save_session(write, current, done)?;
-    }
-    Ok(released)
 }
 
 /// Stores what a session write changed (slotledger `ftq4h5`): each changed

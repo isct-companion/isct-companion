@@ -7,6 +7,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -15,6 +17,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -22,7 +25,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import java.time.Instant
+import java.time.LocalDate
 import java.time.LocalTime
+import java.time.ZoneOffset
 
 /** A value picked elsewhere, drawn as an outlined field like the typed ones
  * beside it; a tap anywhere on it calls [pick]. */
@@ -45,6 +51,30 @@ private fun PickerField(
         // A read-only field still takes the tap for its cursor; this layer
         // takes it instead.
         Box(Modifier.matchParentSize().clickable(enabled = enabled, onClick = pick))
+    }
+}
+
+/** A day in a form: a [PickerField] that opens the calendar. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun DateField(label: String, date: LocalDate, enabled: Boolean = true, change: (LocalDate) -> Unit) {
+    var picking by remember { mutableStateOf(false) }
+    PickerField(label, Format.dayTitle(Format.civil(date)), Modifier.fillMaxWidth(), enabled) { picking = true }
+    if (picking) {
+        // The calendar counts its days in UTC.
+        val state = rememberDatePickerState(date.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli())
+        DatePickerDialog(
+            onDismissRequest = { picking = false },
+            // The date can be typed too.
+            modifier = Modifier.tapClearsFocus(),
+            confirmButton = {
+                TextButton(enabled = state.selectedDateMillis != null, onClick = {
+                    state.selectedDateMillis?.let { change(Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate()) }
+                    picking = false
+                }) { Text(t("common.done")) }
+            },
+            dismissButton = { TextButton({ picking = false }) { Text(t("common.cancel")) } },
+        ) { DatePicker(state) }
     }
 }
 

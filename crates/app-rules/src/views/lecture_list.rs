@@ -144,7 +144,7 @@ pub(crate) fn lecture_list(
             course.title.clone(),
         )
     });
-    let exams = exam_views(workspace, school, &term);
+    let exams = exam_views(workspace, school, &term)?;
     Ok(LectureList {
         courses,
         next_by_course: next,

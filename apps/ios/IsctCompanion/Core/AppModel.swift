@@ -921,7 +921,7 @@ extension AppModel {
     }
 }
 
-// MARK: - Timetable: a class's room
+// MARK: - Timetable: a class's room, an exam's form
 
 extension AppModel {
     /// The form for a class's room (Core's `ClassRoom`), where
@@ -938,6 +938,24 @@ extension AppModel {
     /// `false` when Core did not take it.
     func setClassRoom(_ key: String, room: String, scope: RoomScope, seen: String) async -> Bool {
         await editWorkspace(.setClassRoom(key: key, room: room, scope: scope, seen: seen))
+    }
+
+    /// The exam or quiz a block draws, with its published facts, for its form.
+    func exam(_ block: Occurrence) async -> ExamView? {
+        guard let session, let term = block.termId,
+            case let .schedule(result)? = try? await session.scheduleQuery(queries: [
+                .lectureList(term: term, now: Self.timestamp(AppClock.now))
+            ]).value(),
+            case let .lectureList(list)? = result.values.first
+        else { return nil }
+        return list.exams.first { $0.key == block.key }
+    }
+
+    /// Sets an exam's own date, times and room; nothing given follows the
+    /// published exam. `false` when Core did not take it.
+    func editExam(_ key: String, date: String?, startTime: String?, endTime: String?, room: String?) async -> Bool {
+        await editWorkspace(.editExam(
+            examKey: key, date: date, startTime: startTime, endTime: endTime, room: room, ifChanged: false))
     }
 
     /// Settles a change that waits. `false` when it changed since `review`

@@ -1,72 +1,58 @@
 //! The lists of exams: a quarter's, by date, and the ones still to come.
 use super::adoption::{stored_changes, Orphans};
 use super::correction::{apply_override, removed_view};
-use super::marked_class::session_exam_views;
 use super::published::{source_view_with, TermCourses};
+use super::resolved::resolved_views;
 use super::view::ExamView;
 use crate::error::RuleError;
 use crate::schedule::course_scope::placement_terms;
-use crate::schedule::occurrence::key_date;
+use crate::schedule::occurrence::{key_date, CourseSessions};
 use crate::schedule::school_reads::SchoolReads;
-use crate::workspace::contracts::{Exam, ScheduleChange};
+use crate::workspace::contracts::ScheduleChange;
 use crate::workspace::dates::{add_days, Term};
 use crate::workspace::notifications::notification_preferences;
 use crate::workspace::periods::teaching_periods;
 use crate::workspace::rows;
 use chrono::{DateTime, FixedOffset};
 use serde_json::Value;
-use std::collections::HashMap;
 
-/// Every exam of the quarter: the exam timetable with the user's corrections,
-/// and the class sessions the user marked as an exam or a quiz.
-pub fn exam_views(workspace: &Value, school: &SchoolReads, term: &str) -> Vec<ExamView> {
-    exam_views_with(workspace, school, term, |_| true)
-}
-
-/// `exam_views` with the timetable's rows `wanted_exam_views` gives.
-fn exam_views_with(
+/// Every exam of the quarter: the exam timetable's, and the class sessions the
+/// person marked as an exam or a quiz, in the state the calendar draws.
+pub fn exam_views(
     workspace: &Value,
     school: &SchoolReads,
     term: &str,
-    wanted: impl Fn(&Exam) -> bool,
-) -> Vec<ExamView> {
-    let mut result = wanted_exam_views(workspace, school, term, wanted);
-    let sessions = session_exam_views(workspace, school, term);
-    result.extend(sessions);
-    sort_views(&mut result);
-    result
+) -> Result<Vec<ExamView>, RuleError> {
+    let mut views = resolved_views(&CourseSessions::for_term(workspace, school, term)?)?;
+    sort_views(&mut views);
+    Ok(views)
 }
 
-/// The exam timetable's rows of `term` with the user's corrections, and the
-/// corrections whose exam left the timetable. Agendas draw these; a marked
-/// class session is drawn from the class itself.
+/// The exams of `terms`, quarter by quarter.
+pub fn exams_of<'t>(
+    workspace: &Value,
+    school: &SchoolReads,
+    terms: impl IntoIterator<Item = &'t String>,
+) -> Result<Vec<ExamView>, RuleError> {
+    let mut views = Vec::new();
+    for term in terms {
+        views.extend(exam_views(workspace, school, term)?);
+    }
+    Ok(views)
+}
+
+/// The exam timetable's rows of `term` with the person's corrections, and the
+/// corrections whose exam left the timetable. The resolver's input: every
+/// reader takes the exams it resolves (`exam_views`, the agendas).
 pub(crate) fn published_exam_views(
     workspace: &Value,
     school: &SchoolReads,
     term: &str,
 ) -> Vec<ExamView> {
-    wanted_exam_views(workspace, school, term, |_| true)
-}
-
-/// `published_exam_views` without the exams that are not `wanted` as the
-/// school publishes them. One the person changed is always there: the change
-/// can put it on any day.
-fn wanted_exam_views(
-    workspace: &Value,
-    school: &SchoolReads,
-    term: &str,
-    wanted: impl Fn(&Exam) -> bool,
-) -> Vec<ExamView> {
     let changes = stored_changes(workspace);
     let orphans = Orphans::read(workspace, school);
-    // An orphaned correction may belong to any exam of its quarter.
-    let orphaned = orphans.any_in(term);
-    let exams: Vec<_> = school
-        .exams
-        .of(term)
-        .filter(|exam| orphaned || changes.contains_key(exam.key()) || wanted(exam))
-        .collect();
-    if exams.is_empty() && !orphaned {
+    let exams: Vec<_> = school.exams.of(term).collect();
+    if exams.is_empty() && !orphans.any_in(term) {
         return Vec::new();
     }
     let teaching = teaching_periods(workspace).unwrap_or_default();
@@ -93,21 +79,6 @@ fn wanted_exam_views(
     }
     sort_views(&mut result);
     result
-}
-
-/// The term's exams by the day they are on, for a range or a notification
-/// plan that asks for the `wanted` ones (`wanted_exam_views`).
-pub(crate) fn published_sessions_by_date(
-    workspace: &Value,
-    school: &SchoolReads,
-    term: &str,
-    wanted: impl Fn(&Exam) -> bool,
-) -> HashMap<String, Vec<ExamView>> {
-    let mut dates: HashMap<_, Vec<_>> = HashMap::new();
-    for view in wanted_exam_views(workspace, school, term, wanted) {
-        dates.entry(view.date.clone()).or_default().push(view);
-    }
-    dates
 }
 
 /// Source quarters, including marked classes and corrections whose published
@@ -194,13 +165,9 @@ pub(crate) fn upcoming_exams(
     to: &str,
 ) -> Result<Vec<(ExamView, DateTime<FixedOffset>)>, RuleError> {
     let quizzes = quizzes_count(workspace);
-    let mut exams: Vec<_> = exam_terms_reaching(workspace, school, from, to)?
-        .iter()
-        .flat_map(|term| {
-            exam_views_with(workspace, school, term, |exam| {
-                (from..=to).contains(&exam.date.as_str())
-            })
-        })
+    let terms = exam_terms_reaching(workspace, school, from, to)?;
+    let mut exams: Vec<_> = exams_of(workspace, school, &terms)?
+        .into_iter()
         .filter(|exam| {
             (exam.kind == "exam" || (quizzes && exam.kind == "quiz"))
                 && exam.course_id.is_some()

@@ -290,7 +290,7 @@ impl Tool for Exams {
         parse_term(&term)?;
         let (workspace, school) = cx.view()?;
         Ok(ExamsAnswer {
-            exams: app_rules::schedule::exams::exam_views(&workspace, &school, &term)
+            exams: app_rules::schedule::exams::exam_views(&workspace, &school, &term)?
                 .into_iter()
                 .map(dto::Exam::from)
                 .collect(),
@@ -393,7 +393,7 @@ impl Tool for Course {
                 .filter(|row| row.get("hidden") != Some(&Value::Bool(true)))
                 .map(dto::Assignment::from_row)
                 .collect::<Result<_, _>>()?,
-            syllabus_url: app_rules::views::course_detail::course_detail(&workspace, &school, id)
+            syllabus_url: app_rules::views::course_detail::course_detail(&workspace, &school, id)?
                 .syllabus_url,
             intensive: visible_rows(&workspace, "intensiveSchedules")
                 .iter()

@@ -72,6 +72,19 @@ enum Format {
         return String(format: "%d:%02d", parts.hour ?? 0, parts.minute ?? 0)
     }
 
+    /// `13:30` as a time today in Tokyo, for a form's time picker.
+    static func timeToday(_ clock: String) -> Date? {
+        let parts = clock.split(separator: ":").compactMap { Int($0) }
+        guard parts.count == 2 else { return nil }
+        return Calendar.tokyo.date(bySettingHour: parts[0], minute: parts[1], second: 0, of: AppClock.now)
+    }
+
+    /// A picker's time as Core stores it, `HH:mm` in Tokyo.
+    static func clockTime(_ date: Date) -> String {
+        let parts = Calendar.tokyo.dateComponents([.hour, .minute], from: date)
+        return String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0)
+    }
+
     /// When something waited for comes: `14:05`, with its day once that is
     /// more than half a day away.
     static func clock(_ raw: String?, now: Date = AppClock.now) -> String? {
@@ -196,7 +209,7 @@ struct TagChip: View {
 }
 
 /// Core's `ExamConflict` on an exam row: the published exam changed after the
-/// user corrected it, or left the timetable. Resolving it stays on desktop.
+/// user corrected it, or left the timetable. The exam's form settles it (`ExamSheet`).
 struct ExamConflictLabel: View {
     let conflict: ExamConflict
 

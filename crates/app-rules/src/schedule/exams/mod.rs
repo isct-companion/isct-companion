@@ -15,7 +15,7 @@ mod correction;
 
 mod adoption;
 
-mod marked_class;
+mod resolved;
 
 mod list;
 
@@ -34,10 +34,9 @@ pub use edit::{
 pub use link::{exam_association, linked_exam_override, ExamAssociation, ExamLinkCourse};
 #[cfg(test)]
 pub(crate) use list::upcoming_exams;
-pub use list::{exam_terms, exam_views};
+pub use list::{exam_terms, exam_views, exams_of};
 pub(crate) use list::{
-    exam_terms_reaching, published_exam_views, published_sessions_by_date, quizzes_count,
-    today_exams, years_reaching,
+    exam_terms_reaching, published_exam_views, quizzes_count, today_exams, years_reaching,
 };
 pub use view::{ExamConflict, ExamSchedule, ExamView};
 

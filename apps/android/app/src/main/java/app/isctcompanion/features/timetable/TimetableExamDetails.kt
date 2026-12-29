@@ -48,6 +48,7 @@ internal fun TimetableExamDialog(
     details: TimetableExamDetails,
     dismiss: () -> Unit,
     openReview: (() -> Unit)?,
+    editExam: (() -> Unit)?,
     openCourse: (() -> Unit)?,
 ) {
     AlertDialog(
@@ -72,6 +73,7 @@ internal fun TimetableExamDialog(
                 details.roomNote?.let { Text(it, color = Theme.colors.warn) }
                 details.sourceNote?.let { Text(it, color = Theme.colors.warn) }
                 openReview?.let { TextButton(onClick = it) { Text(t("sessionReview.open")) } }
+                editExam?.let { TextButton(onClick = it) { Text(t("exam.editExam")) } }
             }
         },
         confirmButton = {

@@ -81,11 +81,11 @@ macro_rules! answer {
     };
 }
 fn details(data: &Value, id: &str) -> crate::views::course_detail::CourseDetail {
-    course_detail(data, &SchoolReads::fixture(data), id)
+    course_detail(data, &SchoolReads::fixture(data), id).unwrap()
 }
 
 fn exams_in(data: &Value, term: &str) -> Vec<ExamView> {
-    exam_views(data, &SchoolReads::fixture(data), term)
+    exam_views(data, &SchoolReads::fixture(data), term).unwrap()
 }
 
 fn reminders(
@@ -1300,7 +1300,11 @@ fn task_view_strictly_classifies_today_and_lecture_work() {
     let current = assignment_board(&data, now, Some("2026-2Q".into())).unwrap();
     assert_eq!(assignment_ids(&current.record.due_tomorrow), ["next-report"]);
     let school = SchoolReads::fixture(&data);
-    let search = |term, query| lecture_search(&data, &school, term, query).assignment_ids;
+    let search = |term, query| {
+        lecture_search(&data, &school, term, query)
+            .unwrap()
+            .assignment_ids
+    };
     assert_eq!(search(Some("2026-2Q"), "Field report"), ["next-report"]);
     assert!(search(Some("2026-1Q"), "Field report").is_empty());
     assert_eq!(search(None, "Unlinked"), ["orphan"]);
@@ -1897,7 +1901,9 @@ fn course_detail_projects_visible_rows_in_section_and_deadline_order() {
     assert_eq!(view.format.unwrap().kinds, ["lecture"]);
     // The course's catalog code finds it too.
     assert_eq!(
-        lecture_search(&data, &SchoolReads::fixture(&data), Some("2026-3Q"), "las.a101").course_ids,
+        lecture_search(&data, &SchoolReads::fixture(&data), Some("2026-3Q"), "las.a101")
+            .unwrap()
+            .course_ids,
         ["c"]
     );
     assert!(details(&data, "unknown").material_ids.is_empty());
@@ -3230,6 +3236,7 @@ fn a_correction_survives_timetable_changes_and_flags_the_ones_it_hides() {
         None,
         "CSC.T241",
     )
+    .unwrap()
     .exam_keys
     .contains(&"reference:final-renamed".to_string()));
     // A removed exam can still be deleted from the schedule.

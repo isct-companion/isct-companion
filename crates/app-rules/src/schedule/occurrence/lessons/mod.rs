@@ -10,12 +10,14 @@
 //! write finds a lesson through the same reading: the key a block is drawn
 //! under names the lesson as the person's layer names it (`CourseLessons`).
 mod converted;
+mod exams;
 mod legacy;
 mod recorded;
 mod review;
 mod write;
 
 pub use converted::LegacyRows;
+pub(crate) use exams::ResolvedExam;
 pub use legacy::{convert_legacy_sessions, SessionConversion};
 pub(crate) use recorded::recorded_lessons;
 pub use review::{review_write, session_reviews};

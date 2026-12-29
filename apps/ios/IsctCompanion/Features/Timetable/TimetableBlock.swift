@@ -33,7 +33,7 @@ struct ExamTag: View {
     }
 }
 
-/// Long press on a class or exam: change its room, or mark this one session as
+/// Long press on a class or exam: change its room, edit the exam, or mark this one session as
 /// an exam, a quiz or 休講 (Core's `MarkSession`). Core's `Occurrence.mark` is checked;
 /// choosing it again sends `class`, and Core decides whether that clears the
 /// mark. A change that waits for the person opens from here too.
@@ -41,6 +41,7 @@ private struct SessionMarks: ViewModifier {
     let block: Occurrence
     @Environment(AppModel.self) private var model
     @State private var changesRoom = false
+    @State private var editsExam = false
     @State private var review: SessionReviewRequest?
 
     private var marks: [(SessionMark, String, String)] {
@@ -74,10 +75,21 @@ private struct SessionMarks: ViewModifier {
                     Button(t("timetable.changeRoom"), systemImage: "mappin") { changesRoom = true }
                 }
             }
+            if block.takesExamForm {
+                Section {
+                    Button(t("exam.editExam"), systemImage: "calendar.badge.clock") { editsExam = true }
+                }
+            }
         }
         .sheet(isPresented: $changesRoom) { ClassRoomSheet(block: block) }
+        .sheet(isPresented: $editsExam) { ExamSheet(block: block) }
         .sheet(item: $review) { SessionReviewsSheet(opened: $0.id) }
     }
+}
+
+extension Occurrence {
+    /// An exam or a quiz keeps its date, times and room in a form of its own.
+    var takesExamForm: Bool { mark == .exam || mark == .quiz }
 }
 
 extension View {

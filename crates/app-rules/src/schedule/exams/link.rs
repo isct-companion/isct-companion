@@ -1,6 +1,6 @@
 //! The course a published exam belongs to: the choices and clashes the link
 //! form shows, and the stored row a choice becomes.
-use super::list::{exam_terms, exam_views};
+use super::list::{exam_terms, exams_of};
 use super::published::TermCourses;
 use super::stored_row::{finish_override, override_base, published_source};
 use super::view::ExamView;
@@ -45,9 +45,8 @@ pub fn exam_association(
             let year = Term::parse(&source.term)?.year;
             let mut terms = exam_terms(workspace, school);
             terms.retain(|term| Term::parse(term).is_ok_and(|term| term.year == year));
-            terms
-                .iter()
-                .flat_map(|term| exam_views(workspace, school, term))
+            exams_of(workspace, school, &terms)?
+                .into_iter()
                 .filter(|other| {
                     other.key != key
                         && other.kind == "exam"

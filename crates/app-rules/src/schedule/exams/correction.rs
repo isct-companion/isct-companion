@@ -116,19 +116,10 @@ pub(super) fn apply_override(
         view.title.clone_from(title);
     }
     view.mark.clone_from(&change.mark);
-    match view.mark.as_deref() {
-        Some("cancelled") => view.status = "cancelled".into(),
-        Some(kind @ ("exam" | "quiz" | "class")) => {
-            view.kind = kind.into();
-            view.status = "scheduled".into();
-        }
-        _ => {}
+    if let Some(mark) = &change.mark {
+        view.set_state(mark);
     }
-    view.edited = new_title.is_some()
-        || view.date != view.source.date
-        || view.start_time != view.source.start_time
-        || view.end_time != view.source.end_time
-        || !rooms.table().same(&view.room, &view.source.room);
+    view.edited = new_title.is_some() || view.differs_from_source(rooms);
     // A corrected field conflicts when the published value moved away from
     // the one the user corrected and does not already agree with the user.
     // Another spelling of a room is the same room (`crate::rooms`).
