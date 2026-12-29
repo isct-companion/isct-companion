@@ -54,3 +54,15 @@ export const notify = {
     show(message, retry && { label: t('app.retrySaving'), run: retry }, 'error')
   },
 }
+
+/** Runs what a press asked for: a failure is shown, and `said` once it is
+ * done. For an action with nothing on the page waiting for it. */
+export const attempt = (action: Promise<unknown>, said?: string) =>
+  void action.then(() => said && notify.info(said), notify.error)
+
+/** The same with an undo in the notice. */
+export const attemptUndoable = (
+  action: Promise<unknown>,
+  said: string,
+  undo: () => Promise<unknown>
+) => void action.then(() => notify.undoable(said, () => attempt(undo())), notify.error)

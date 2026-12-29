@@ -1,3 +1,4 @@
+import type { SharedRecords } from '@app/stores/shared-records'
 import { lazy, Suspense } from 'react'
 import { refresh } from '@app/api/sync-intents'
 import { notify } from '@app/stores/notifications'
@@ -5,7 +6,7 @@ import type { CourseEntry } from '@app/features/lms'
 import { TitleRow } from '@app/components/TitleRow'
 import { workspaceActions } from '@app/stores/workspace'
 import type { Course, TermId } from '@app/lib/model'
-import { useRecords, type ShellRecords } from '@app/api/records'
+import { useRecords } from '@app/api/records'
 import type { CoursePlacementActions, SyncView } from '@app/generated/persistence'
 import { LectureDesk } from './LectureDesk'
 
@@ -15,7 +16,7 @@ const LmsWorkspace = lazy(() =>
   }))
 )
 
-function lmsRecordFor(schoolRecords: ShellRecords | undefined, course: Course) {
+function lmsRecordFor(schoolRecords: SharedRecords | undefined, course: Course) {
   const records = schoolRecords?.lmsCourses ?? []
   return (
     records.find((item) => item.lmsId === course.lmsCourseId) ??
@@ -31,7 +32,7 @@ function lmsRecordFor(schoolRecords: ShellRecords | undefined, course: Course) {
 export function lectureOpenView(
   active: boolean,
   lectureEntry: CourseEntry | null,
-  sourceData: ShellRecords | undefined
+  sourceData: SharedRecords | undefined
 ): SyncView | null {
   const openedCourse =
     active && lectureEntry && sourceData
@@ -60,7 +61,7 @@ export function LectureWorkspacePage({
   openWeb,
   schoolWebAvailable,
 }: {
-  data: ShellRecords
+  data: SharedRecords
   placements: Readonly<Record<string, CoursePlacementActions>>
   lectureRailHovered: boolean
   todayTerm: TermId

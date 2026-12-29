@@ -1,6 +1,7 @@
 import { afterEach, beforeEach } from 'vitest'
 import { installDomGlobals, installWindowGlobals, resetDocument } from './dom'
 import { resetQueries } from '@app/api/query-client'
+import { webRequest } from '@app/stores/web-request'
 
 const scope = globalThis as unknown as Record<string, unknown>
 
@@ -12,6 +13,7 @@ if (typeof globalThis.window !== 'undefined') {
   afterEach(resetDocument)
   // Each test starts with no cached Core answers.
   beforeEach(resetQueries)
+  beforeEach(webRequest.clear)
 } else {
   scope.IS_REACT_ACT_ENVIRONMENT = true
 }

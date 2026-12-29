@@ -1,3 +1,4 @@
+import type { SharedRecords } from '@app/stores/shared-records'
 import { useState } from 'react'
 import { refresh } from '@app/api/sync-intents'
 import { useSyncProgress } from '@app/stores/sync'
@@ -13,7 +14,7 @@ import { DAYS as FINDER_DAYS, type FinderCourse } from '@app/lib/course-query'
 import type { Course, TermId } from '@app/lib/model'
 import { courseEditors } from '@app/stores/course-editors'
 import { useOpenHint } from '@app/hooks/use-open-hint'
-import { useRecords, type ShellRecords } from '@app/api/records'
+import { useRecords } from '@app/api/records'
 import type { SyncView } from '@app/generated/persistence'
 import { useFinder } from './use-finder'
 import { Courses } from './CoursesPage'
@@ -45,7 +46,7 @@ export function CoursePlanningPage({
   active: boolean
   locationKey: string
   overview: WorkspaceOverview | undefined
-  data: ShellRecords
+  data: SharedRecords
   workspaceView: WorkspaceOverview
   openWeb: (url: string) => void
   openPastExams: (courseId: string) => void

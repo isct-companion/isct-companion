@@ -117,6 +117,73 @@ caller is a finding too; inline it back.
 9. Does a default build register a listener, retain state, run a script or
    format a log only for developer tooling? Trace both ends of the boundary,
    including the frontend build and native callbacks.
+10. Does desktop code follow §6: data read where it is used, named actions,
+    data shaped before the JSX, one order inside?
 
 A finding names the place, the rule above it breaks and the owner it should
 move to.
+
+## 6. How the desktop frontend is written
+
+A page reads top to bottom: what it knows, what it derives, what it does, what
+it shows.
+
+### Data
+
+- **Data passes down one level at most.** A component gives its own child what
+  the child shows. Anything needed two levels down, a callback included, is
+  read where it is used, through a hook.
+- **Where to read it:**
+  - records most pages show: `useSharedRecords()`; settings: `useSettings()`;
+  - what one page or section shows: `useScheduleQuery`, `useRecords`, or a
+    `useQuery` on `queryClient` for what the native side answers;
+  - which editor, tab or panel is open across components: a zustand store in
+    `stores/`;
+  - opening another page: `useOpenPage()`, `useOpenSettings()`.
+- **Reads go through the query cache.** No `useEffect` with a `useState` and an
+  "is this still wanted" flag to load something. An effect is for what lies
+  outside React: a listener, a timer, a window, the focus. Core's answers stay
+  in the cache; zustand holds no copy of them.
+- **Writes are named actions** in `stores/<area>-actions.ts`
+  (`courseActions.removePlan(id, term)`). A component does not build an intent.
+  One that nothing on the page waits for goes through `attempt` or
+  `attemptUndoable`, which show the failure.
+- **A component for one kind of record takes the record**
+  (`<AssignmentCard assignment={…} />`). A component several kinds share takes
+  the fields it shows (`<CourseRow title={…} meta={…} />`).
+- **Data is shaped before the JSX.** Build the rows, options or groups the
+  screen shows as plain values with named fields, then map over them. JSX does
+  not filter, sort, look up or join.
+
+### Components
+
+- **Logic moves to a hook when there is enough of it**: a read, several states
+  and the actions that work on them go to `use-<name>.ts` beside the component,
+  which returns named values and actions. A component with one or two states
+  keeps them.
+- **One order inside**: stores and context, queries, state, derived values,
+  effects, actions, then the result. What a dependency needs earlier comes
+  earlier.
+- **Past about 150 lines, look for a part with a name of its own** and give it
+  its own component. Do not cut one thought in two to meet the number.
+- **Repeated rows are a list of data** and one `map`. Rows that differ in what
+  they contain stay written out; a table that grows a flag for each row is
+  worse (§4).
+- **Fixed tables live outside the component**: options, icons by kind, label
+  keys by status. A lookup replaces a chain of conditions on one value.
+- **Leave early.** Guard clauses instead of nested branches, and no conditional
+  inside another (ESLint checks).
+- **Handlers have names** (`save`, `openCourse`). JSX refers to them, or calls
+  one in a single line.
+- **Props are a named `interface`** above the component
+  (`interface CourseRowProps`). No `any`.
+
+### Style
+
+- Components and hooks are `function` declarations; helpers and handlers are
+  arrow functions (`const showPeriod = (…) => …`). A generic, an overload, an
+  assertion, or a helper used above its own definition stays a `function`.
+- Comments say why, in a sentence or two. What a line does is said by names.
+- Imports come in three groups: packages, `@app` and `@repo`, then `./`.
+- Layout is Prettier's (`apps/desktop/.prettierrc.json`); `yarn format` applies
+  it.

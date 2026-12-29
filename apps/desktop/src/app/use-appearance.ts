@@ -2,7 +2,7 @@ import { useMantineColorScheme } from '@mantine/core'
 import { useEffect, useState } from 'react'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import i18n from '@app/i18n'
-import type { Workspace } from '@app/lib/model'
+import type { Settings } from '@app/stores/settings'
 import { nativeOs, windowMaterial } from '@app/api/desktop-bridge'
 
 // The page is transparent over the window's material, so the material
@@ -16,8 +16,8 @@ document.documentElement.dataset.os = nativeOs() ?? 'web'
 /** Applies the workspace's language and look; true once the chosen
  * language's catalog is in, so the shell never paints in another language
  * first. */
-export function useAppearance(data: Workspace | undefined) {
-  const locale = data?.settings.locale
+export function useAppearance(settings: Settings | undefined) {
+  const locale = settings?.locale
   const [ready, setReady] = useState(false)
   useEffect(() => {
     if (!locale) return
@@ -33,10 +33,10 @@ export function useAppearance(data: Workspace | undefined) {
   }, [locale])
   // Values, not the settings object: every commit Core answers with a new
   // one, and setting the window's theme again for it costs a native call.
-  const appearance = data?.settings.appearance
-  const theme = data?.settings.theme ?? 'warm'
-  const textSize = data?.settings.textSize ?? 'medium'
-  const background = data?.settings.customization?.background
+  const appearance = settings?.appearance
+  const theme = settings?.theme ?? 'warm'
+  const textSize = settings?.textSize ?? 'medium'
+  const background = settings?.customization?.background
   const { setColorScheme } = useMantineColorScheme()
   // Mantine's components, which follow the system's changes under "auto". On
   // its own: `setColorScheme` is a new function after each change.

@@ -1,3 +1,4 @@
+import type { SharedRecords } from '@app/stores/shared-records'
 import { CalendarCheck, ChevronRight } from 'lucide-react'
 import { Badge, EmptyState, Stack, Text, UnstyledButton } from '@mantine/core'
 import clsx from 'clsx'
@@ -5,7 +6,7 @@ import { zoomFrom } from '@app/features/timetable/course-zoom'
 import { t } from '@app/i18n'
 import { periodsLabel } from '@app/lib/periods'
 import { Skeleton } from '@app/components/ui'
-import { type PersonalEvent, type Workspace } from '@app/lib/model'
+import { type PersonalEvent } from '@app/lib/model'
 import { addCivilDays as addDays, formatJst } from '@app/lib/civil-date'
 import { CourseMark } from '@app/features/courses/CourseRow'
 import courseHueStyles from '@app/features/courses/course-hue.module.scss'
@@ -31,7 +32,7 @@ export function TodayAgenda({
   openExam,
   openEvent,
 }: {
-  data: Workspace
+  data: SharedRecords
   rows?: AgendaRow[]
   nextClass?: Occurrence | null
   todayIso: string

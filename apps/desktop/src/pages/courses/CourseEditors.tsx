@@ -1,10 +1,10 @@
+import type { SharedRecords } from '@app/stores/shared-records'
 import { editedRow } from '@app/lib/workspace-intents'
 import { notify } from '@app/stores/notifications'
 import { t } from '@app/i18n'
 import { resolvedTeachingPeriods } from '@app/lib/timetable-layout'
 import { useScheduleQuery, type WorkspaceOverview } from '@app/api/core-query'
 import { tokyoToday } from '@app/lib/clock'
-import type { ShellRecords } from '@app/api/records'
 import { courseEditors, useCourseEditors } from '@app/stores/course-editors'
 import { workspaceActions } from '@app/stores/workspace'
 import { CourseEditor, EventEditor, TermDialog } from './editors'
@@ -16,7 +16,7 @@ export function CourseEditors({
   data,
   workspaceView,
 }: {
-  data: ShellRecords
+  data: SharedRecords
   workspaceView: WorkspaceOverview
 }) {
   const {

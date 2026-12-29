@@ -1,9 +1,10 @@
+import type { SharedRecords } from '@app/stores/shared-records'
 import { Box, Group, NavLink, Paper, Space, Stack, Text } from '@mantine/core'
 import { ScrollColumn } from '@app/components/ScrollColumn'
 import { TitleRow } from '@app/components/TitleRow'
 import { t } from '@app/i18n'
 import { ErrorBanner, useReveal } from '@app/components/ui'
-import { type PersonalEvent, type Workspace } from '@app/lib/model'
+import { type PersonalEvent } from '@app/lib/model'
 import { formatJst } from '@app/lib/civil-date'
 import { tokyoToday } from '@app/lib/clock'
 import { AnnouncementBanners } from '@app/features/announcements/AnnouncementBanners'
@@ -32,7 +33,7 @@ export function Today({
   openAssignments,
   active,
 }: {
-  data: Workspace
+  data: SharedRecords
   announcements?: readonly AnnouncementView[]
   open: Parameters<typeof TodayAgenda>[0]['open']
   openExam?: (key: string, term: string) => void

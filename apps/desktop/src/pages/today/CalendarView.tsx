@@ -1,3 +1,4 @@
+import type { SharedRecords } from '@app/stores/shared-records'
 import { CalendarDays, ChevronLeft, ChevronRight, MapPin } from 'lucide-react'
 import { useState, type CSSProperties, type ReactNode } from 'react'
 import { Button, Group, Popover, Stack, Tooltip, UnstyledButton } from '@mantine/core'
@@ -23,7 +24,6 @@ import {
   tokyoDate,
 } from '@app/lib/civil-date'
 import { withoutIdleEvening } from '@app/lib/timetable-layout'
-import type { Workspace } from '@app/lib/model'
 import { MonthCalendar } from '@app/components/MonthCalendar'
 import { t } from '@app/i18n'
 import timetable from '@app/features/timetable/timetable.module.scss'
@@ -39,7 +39,7 @@ export function CalendarView({
   mark,
   feed,
 }: {
-  data: Workspace
+  data: SharedRecords
   /** Opens an assignment from the row of work due. */
   openTask: (assignmentId: string) => void
   /** What is new, under the week; the two share the column's height. */

@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
 import { changesCommitted } from '@app/api/query-client'
-import type { Workspace } from '@app/lib/model'
 import type { NativeCapabilitySnapshot } from '@app/api/desktop-bridge'
 import { workspaceActions, workspaceStore } from '@app/stores/workspace'
 import { fetchRecords } from '@app/api/records'
@@ -10,7 +9,9 @@ import { notify } from '@app/stores/notifications'
 /** How long after launch Core starts building the course finder. */
 const FINDER_DELAY_MS = 1500
 
-export function useWorkspaceRuntime(sourceData: Workspace | undefined) {
+/** `deviceId` is set once the first settings answer is in; it does not change
+ * after. */
+export function useWorkspaceRuntime(deviceId: string | undefined) {
   const [nativeCapabilities, setNativeCapabilities] = useState<NativeCapabilitySnapshot>()
   const [nativeCapabilitiesReady, setNativeCapabilitiesReady] = useState(false)
   useEffect(() => {
@@ -24,8 +25,6 @@ export function useWorkspaceRuntime(sourceData: Workspace | undefined) {
     void workspaceStore.initialize()
   }, [])
 
-  // Set once the first settings answer is in; it does not change after.
-  const deviceId = sourceData?.deviceId
   const notifications = nativeCapabilities?.notifications
   useEffect(() => {
     if (!deviceId || !notifications) return

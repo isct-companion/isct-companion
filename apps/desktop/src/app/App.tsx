@@ -1,14 +1,13 @@
 import { AppShell, Center } from '@mantine/core'
 // First: a page's own rules come after the shell's.
 import styles from './shell.module.scss'
-import { zoomArmed } from '@app/features/timetable/course-zoom'
 import { refresh } from '@app/api/sync-intents'
 import { WorkspaceDialogs } from './WorkspaceDialogs'
 import { AppRail, railPages } from './AppRail'
 import { useOpenHint } from '@app/hooks/use-open-hint'
 import { useShellRoutes } from './use-shell-routes'
 import { useWidgetRoutes } from './use-widget-routes'
-import { usePageNavigate } from '@app/features/navigation'
+import { useOpenPage, usePageNavigate } from '@app/features/navigation'
 import { SettingsProvider } from '@app/stores/settings'
 import { SchoolStatusDot } from './SchoolStatus'
 import { useCoreLifecycle } from './use-core-lifecycle'
@@ -28,7 +27,6 @@ import { nativeOs } from '@app/api/desktop-bridge'
 import { shortcutPage } from '@app/platform/shortcuts'
 import { type Page } from '@app/lib/route-contract'
 import { HomePage } from '@app/pages/today/HomePage'
-import type { CourseEntry } from '@app/features/lms'
 import {
   LectureWorkspacePage,
   lectureOpenView,
@@ -53,29 +51,14 @@ import { listenForApplicationErrors } from './application-errors'
 import { PageErrorBoundary } from './PageErrorBoundary'
 import { KeptPage } from '@app/components/KeptPage'
 import { useAppModalOpen } from '@app/components/ui/modal-state'
-import { useRecords } from '@app/api/records'
+import { SharedRecordsProvider, useLoadSharedRecords } from '@app/stores/shared-records'
+import { useWebRequest, webRequest } from '@app/stores/web-request'
 
 /** Credentials are saved and the school has not turned them down. */
 const connectedSession = (session: SchoolProfileSession | undefined) =>
   session !== undefined &&
   session.state !== 'not-configured' &&
   session.state !== 'refused'
-
-/** What the shell itself renders: course names and colours, the editors it
- * opens, sync and import state, and the school records its status line
- * shows. */
-const SHELL_RECORDS = [
-  'courses',
-  'memberships',
-  'events',
-  'intensiveSchedules',
-  'assignments',
-  'gpaSummary',
-  'importStatus',
-  'syncStatus',
-  'academicProfile',
-  'lmsCourses',
-] as const
 
 export function WorkspaceApp() {
   const dialogOpen = useAppModalOpen()
@@ -86,22 +69,22 @@ export function WorkspaceApp() {
   // Core for its own (`api/records`).
   const storeReady = useWorkspace((state) => state.status === 'ready')
   const storeError = useWorkspace((state) => state.error)
-  const data = useRecords(SHELL_RECORDS, storeReady)
-  const sourceData = data
+  const data = useLoadSharedRecords(storeReady)
   const { value: announcements } = useScheduleQuery(
     { kind: 'announcements' },
-    Boolean(sourceData)
+    Boolean(data)
   )
   const overview = useScheduleQuery(
     { kind: 'workspaceOverview', term: '' },
-    Boolean(sourceData)
+    Boolean(data)
   )
   const [lectureRailHovered, setLectureRailHovered] = useState(false)
   // Today's "All assignments" asks Lecture Desk for the quarter's list.
   const [assignmentsRequest, setAssignmentsRequest] = useState<number>()
   const navigate = usePageNavigate()
   useWidgetRoutes(storeReady, navigate, setAssignmentsRequest)
-  const routes = useShellRoutes(navigate, sourceData?.courses)
+  const { openLecture, openExam, openPastExams, openWeb } = useOpenPage()
+  const routes = useShellRoutes(navigate, data?.courses)
   const { page, location, lectureEntry, kept, pagePath } = routes
   const planningTerm = useCoursePlanningTerm(overview.value, page === 'timetable')
   useEffect(listenForApplicationErrors, [])
@@ -117,16 +100,13 @@ export function WorkspaceApp() {
       }),
     []
   )
-  const [webContext, setWebContext] = useState<{
-    page: 'home' | 'lectures'
-    label: string
-    url: string
-    request: number
-  } | null>(null)
+  const requestedPage = useWebRequest((state) => state.request)
   useCoreLifecycle()
-  const { nativeCapabilities, nativeCapabilitiesReady } = useWorkspaceRuntime(sourceData)
-  const languageReady = useAppearance(data)
-  const loaded = Boolean(sourceData)
+  const { nativeCapabilities, nativeCapabilitiesReady } = useWorkspaceRuntime(
+    data?.deviceId
+  )
+  const languageReady = useAppearance(data?.settings)
+  const loaded = Boolean(data)
   useEffect(() => {
     if (storeError && loaded) notify.error(storeError, () => void workspaceStore.reload())
   }, [storeError, loaded])
@@ -143,7 +123,7 @@ export function WorkspaceApp() {
   // Each visible view tells Core once; Core's open threshold decides what
   // is read. A page shown again sends its view again.
   useOpenHint(page === 'home' ? { kind: 'today' } : null)
-  useOpenHint(lectureOpenView(page === 'lectures', lectureEntry, sourceData))
+  useOpenHint(lectureOpenView(page === 'lectures', lectureEntry, data))
   useOpenHint(page === 'timetable' ? { kind: 'timetable' } : null)
   useOpenHint(page === 'timetable' ? { kind: 'grades' } : null)
   const workspaceView = planningTerm.workspaceView
@@ -185,38 +165,8 @@ export function WorkspaceApp() {
     about: t('settings.main.about'),
   }
   const todayTerm = workspaceView.todayTerm
-  const openWeb = (url: string, from: 'home' | 'lectures' = 'home') => {
-    setWebContext({
-      page: from,
-      label: navigation[from],
-      url,
-      request: Date.now(),
-    })
-    void navigate(paths.web())
-  }
-  /** Opens a lecture on Lecture Desk, optionally at one assignment. */
-  const openLecture = (
-    courseId: string,
-    context?: Omit<CourseEntry, 'courseId' | 'request'>
-  ) => {
-    const { assignmentId, ...timing } = context ?? {}
-    void navigate(paths.lectures(courseId, assignmentId), {
-      state: { lectureRequest: Date.now(), lectureContext: timing },
-      // Within Lecture Desk only the course pane enters (LectureDesk).
-      viewTransition: page !== 'lectures' && zoomArmed(),
-    })
-  }
-  const openPastExams = (courseId: string) =>
-    void navigate(paths.pastExams(courseId), {
-      state: { pastExamsShortcut: true },
-    })
-  const openExam = (key: string, term: string) => {
-    void navigate(paths.exam(key, term), {
-      state: { lectureRequest: Date.now() },
-    })
-  }
   const navigatePage = (next: Page) => {
-    if (next === 'web') setWebContext(null)
+    if (next === 'web') webRequest.clear()
     void navigate(pagePath(next))
   }
 
@@ -274,18 +224,17 @@ export function WorkspaceApp() {
   )
   const webPage = (
     <Web
-      key={webContext?.url ?? 'web'}
+      key={requestedPage?.url ?? 'web'}
       active={page === 'web'}
       schoolWebAvailable={nativeCapabilities?.schoolWeb === true}
-      requestedUrl={webContext?.url}
-      request={webContext?.request}
-      returnLabel={webContext?.label}
+      requestedUrl={requestedPage?.url}
+      request={requestedPage?.at}
+      returnLabel={requestedPage ? navigation[requestedPage.from] : undefined}
       onReturn={
-        webContext
+        requestedPage
           ? () => {
-              const destination = webContext.page
-              setWebContext(null)
-              void navigate(pagePath(destination))
+              webRequest.clear()
+              void navigate(pagePath(requestedPage.from))
             }
           : undefined
       }
@@ -311,55 +260,57 @@ export function WorkspaceApp() {
   )
   return (
     <SettingsProvider settings={data.settings}>
-      <AppShell
-        // At no window width does the rail give way: this app has no phone layout.
-        navbar={{ width: 'var(--rail)', breakpoint: 0 }}
-        withBorder={false}
-        transitionDuration={0}
-        data-density={data.settings.density}
-      >
-        <AppRail
-          page={page}
-          navigation={navigation}
-          open={navigatePage}
-          setLecturesHovered={setLectureRailHovered}
+      <SharedRecordsProvider records={data}>
+        <AppShell
+          // At no window width does the rail give way: this app has no phone layout.
+          navbar={{ width: 'var(--rail)', breakpoint: 0 }}
+          withBorder={false}
+          transitionDuration={0}
+          data-density={data.settings.density}
         >
-          <SchoolStatusDot
-            scienceSession={scienceSession}
-            tokyoTechSession={tokyoTechSession}
-            refresh={() => refresh({ kind: 'everything' })}
-          />
-        </AppRail>
-        <AppShell.Main
-          className={styles.workspaceMain}
-          display="flex"
-          pos="relative"
-          h="100dvh"
-          data-page-enters={routes.pageEnters || undefined}
-          data-dialog-open={dialogOpen || undefined}
-          data-page={page}
-        >
-          {keep('lectures', lecturesPage)}
-          {keep('home', homePage)}
-          {keep('timetable', timetablePage)}
-          {keep('web', webPage)}
-          {keep('tools', toolsPage)}
-          {keep(
-            'pastExams',
-            <Exams
-              active={page === 'pastExams'}
-              term={todayTerm}
-              examEntry={kept.examEntry}
-              examCourse={kept.pastExamCourse}
-              openExam={openExam}
-              openLecture={openLecture}
+          <AppRail
+            page={page}
+            navigation={navigation}
+            open={navigatePage}
+            setLecturesHovered={setLectureRailHovered}
+          >
+            <SchoolStatusDot
+              scienceSession={scienceSession}
+              tokyoTechSession={tokyoTechSession}
+              refresh={() => refresh({ kind: 'everything' })}
             />
-          )}
-          {keep('settings', settingsPage)}
-          {keep('about', aboutPage)}
-        </AppShell.Main>
-        {overlays}
-      </AppShell>
+          </AppRail>
+          <AppShell.Main
+            className={styles.workspaceMain}
+            display="flex"
+            pos="relative"
+            h="100dvh"
+            data-page-enters={routes.pageEnters || undefined}
+            data-dialog-open={dialogOpen || undefined}
+            data-page={page}
+          >
+            {keep('lectures', lecturesPage)}
+            {keep('home', homePage)}
+            {keep('timetable', timetablePage)}
+            {keep('web', webPage)}
+            {keep('tools', toolsPage)}
+            {keep(
+              'pastExams',
+              <Exams
+                active={page === 'pastExams'}
+                term={todayTerm}
+                examEntry={kept.examEntry}
+                examCourse={kept.pastExamCourse}
+                openExam={openExam}
+                openLecture={openLecture}
+              />
+            )}
+            {keep('settings', settingsPage)}
+            {keep('about', aboutPage)}
+          </AppShell.Main>
+          {overlays}
+        </AppShell>
+      </SharedRecordsProvider>
     </SettingsProvider>
   )
 }

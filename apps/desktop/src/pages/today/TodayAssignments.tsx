@@ -1,3 +1,4 @@
+import type { SharedRecords } from '@app/stores/shared-records'
 import { useState, type CSSProperties } from 'react'
 import {
   Box,
@@ -15,7 +16,7 @@ import { assignmentMenu } from '@app/features/assignments/marks'
 import { submissionLabel } from '@app/lib/academic'
 import { t } from '@app/i18n'
 import { ContextMenu, MoreToggle, Skeleton } from '@app/components/ui'
-import { type Assignment, type Workspace } from '@app/lib/model'
+import { type Assignment } from '@app/lib/model'
 import { formatJst, jstClock, monthDay, tokyoDate } from '@app/lib/civil-date'
 import { type TaskView } from '@app/api/core-query'
 import { CourseMark } from '@app/features/courses/CourseRow'
@@ -34,7 +35,7 @@ export function TodayAssignments({
   openTask,
   openAssignments,
 }: {
-  data: Workspace
+  data: SharedRecords
   taskView?: TaskView
   tasksLoading: boolean
   tasksReveal?: string
