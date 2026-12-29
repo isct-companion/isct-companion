@@ -157,7 +157,7 @@ fn restore_state(
         }
     }
     edits.extend(restored_settings(transaction, state)?);
-    user_document::commit(transaction, &mut doc, edits, (&device, Origin::Restore))?;
+    user_document::write(transaction, &mut doc, edits, (&device, Origin::Restore))?;
     course_keys::settle(transaction)?;
     Ok(())
 }

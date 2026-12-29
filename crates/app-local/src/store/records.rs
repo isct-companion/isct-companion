@@ -1,5 +1,5 @@
 use super::*;
-use app_rules::merge::document::SETTINGS;
+use app_rules::merge::document::Origin;
 use app_rules::workspace::backup::is_backup_setting;
 use app_rules::workspace::course_ids;
 use app_rules::workspace::records::string_field;
@@ -177,36 +177,7 @@ pub(crate) fn upsert_row(
             ],
         )
         .map_err(DataError::from)?;
-    index_overlay_columns(transaction, table, id)?;
     Ok(true)
-}
-
-/// Keeps the columns an overlay is found by (its source key, and the rest the
-/// table indexes) in step with its JSON, whatever wrote the row. A row whose
-/// key another row already holds keeps its columns.
-fn index_overlay_columns(
-    transaction: &Transaction<'_>,
-    table: &str,
-    id: &str,
-) -> Result<(), DataError> {
-    let columns = match table {
-        "course_overrides" => {
-            "source_key=json_extract(value,'$.sourceKey'),
-             course_id=json_extract(value,'$.courseId'),
-             title=json_extract(value,'$.title'),
-             instructor=json_extract(value,'$.instructor'),
-             color=json_extract(value,'$.color')"
-        }
-        "assignment_marks" => {
-            "source_key=json_extract(value,'$.sourceKey'),
-             assignment_id=json_extract(value,'$.assignmentId'),
-             hidden=COALESCE(json_extract(value,'$.hidden'),0),
-             completed_at=json_extract(value,'$.completedAt')"
-        }
-        _ => return Ok(()),
-    };
-    transaction.execute(&format!("UPDATE OR IGNORE {table} SET {columns} WHERE id=?1"), [id])?;
-    Ok(())
 }
 
 pub(super) fn read_setting(connection: &Connection, key: &str) -> Result<Option<Value>, DataError> {
@@ -285,7 +256,7 @@ pub(super) fn save_setting(
         }
         let edits = user_document::setting_edits(key, previous.as_ref(), next);
         let mut doc = user_document::load(transaction)?;
-        return user_document::write(transaction, &mut doc, SETTINGS, edits, device_id);
+        return user_document::write(transaction, &mut doc, edits, (device_id, Origin::Edit));
     }
     let live = |row: &Value| row["deletedAt"].is_null() && row["value"] == *value;
     if previous.as_ref().is_some_and(live) {

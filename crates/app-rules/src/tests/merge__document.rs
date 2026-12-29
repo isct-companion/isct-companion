@@ -82,7 +82,17 @@ fn of_edits_that_did_not_see_each_other_the_later_shows_and_the_other_is_kept() 
     let kept = laptop.values("color");
     let kept: Vec<_> = kept.iter().map(|edit| (&edit.value, &*edit.at.2)).collect();
     assert_eq!(kept, [(&json!("#444444"), "laptop"), (&json!("#333333"), "phone")]);
+    // One that comes to a field already in conflict changes what shows too.
+    let before = phone.doc.get_heads();
+    let mut tablet = Device::new("tablet");
+    tablet.clock += TimeDelta::hours(2);
+    tablet.put("color", json!("#555555"));
+    phone.sees(&mut tablet);
+    assert_eq!(phone.shows("color"), "#555555");
+    let edited = tables_since(&mut phone.doc, &before);
+    assert_eq!(edited, ["course_overrides".to_owned()].into());
     // Choosing the other is an edit that saw both.
+    laptop.sees(&mut phone);
     laptop.put("color", json!("#333333"));
     synced(&mut phone, &mut laptop);
     assert_eq!(phone.shows("color"), "#333333");

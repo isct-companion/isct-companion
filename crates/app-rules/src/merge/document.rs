@@ -19,13 +19,14 @@ use crate::workspace::backup::BACKUP_SCHEMA_VERSION;
 use crate::workspace::fields::{Stamp, Written, HISTORY};
 use crate::workspace::retention::expired;
 use crate::workspace::versions::canonical_json;
+use automerge::legacy::Key;
 use automerge::{transaction::CommitOptions, transaction::Transactable, ReadDoc};
 use automerge::{ActorId, AutoCommit, AutomergeError, ChangeHash, ObjId, ROOT};
 use chrono::{DateTime, SecondsFormat, Utc};
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 use std::cmp::Ordering;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// The document format this version reads and writes, counted with the
 /// backups it replaced. A later one that this version must not merge raises it.
@@ -129,6 +130,20 @@ pub fn version(doc: &mut AutoCommit) -> String {
         hash.update(head.0);
     }
     ChangeHash(hash.finalize().into()).to_string()
+}
+
+/// The tables `doc` got edits of since `before`, its heads then. Automerge's
+/// `diff` tells what changed of the value it would show itself, and so misses
+/// an edit that only changes which value shows here ([`read`]).
+pub fn tables_since(doc: &mut AutoCommit, before: &[ChangeHash]) -> BTreeSet<String> {
+    let changes = doc.get_changes(before);
+    let edited = changes.iter().flat_map(|change| change.decode().operations);
+    edited
+        .filter_map(|edit| match edit.key {
+            Key::Map(key) => Some(parse_key(&key)?.0.to_owned()),
+            Key::Seq(_) => None,
+        })
+        .collect()
 }
 
 /// One value written to a field: null when it was cleared.

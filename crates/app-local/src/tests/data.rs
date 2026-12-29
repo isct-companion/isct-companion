@@ -1147,16 +1147,9 @@ fn isct_data_older_course_ids_fold_into_formal_ids_once_at_start() {
         .find(|row| row["sourceKey"] == "lms:default:course:8433")
         .unwrap();
     assert_eq!(imported["courseId"], PHY_M204_2026);
-    let columns: (Option<String>, Option<String>) = store
-        .write(None, |transaction| {
-            transaction
-                .query_row("SELECT source_key, course_id FROM course_overrides", [], |row| {
-                    Ok((row.get(0)?, row.get(1)?))
-                })
-                .map_err(DataError::from)
-        })
-        .unwrap();
-    assert_eq!(columns, (Some("lms:default:course:8433".into()), Some(PHY_M204_2026.into())));
+    let stored = store.user_rows("course_overrides").unwrap();
+    assert_eq!(stored.len(), 1);
+    assert_eq!(stored[0]["courseId"], PHY_M204_2026);
     assert_eq!(lookup("lms:8001").as_deref(), Some("8892d064.2025.202501234"));
     assert_eq!(lookup("lms:8002").as_deref(), Some("1257a844.2025.202509876"));
     let described = lookup("offering:2026:202600572").unwrap();

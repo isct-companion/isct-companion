@@ -1,6 +1,7 @@
 //! Revision-checked user records and settings within a single workspace transaction.
 use super::catalog_store::catalog_offering_in;
 use super::*;
+use app_rules::merge::document::Origin;
 use app_rules::merge::old_copy::OldEdit;
 use app_rules::workspace::backup::USER_BACKUP_TABLES;
 use app_rules::workspace::checks::current_shape;
@@ -121,7 +122,7 @@ fn put_rewriting(
         let own = string_field(renamed, "id")?;
         edits.push(user_document::deletion(transaction, table, own, held.get(own), renamed)?);
     }
-    user_document::write(transaction, &mut doc, table, edits, &device)?;
+    user_document::write(transaction, &mut doc, edits, (&device, Origin::Edit))?;
     read_row(transaction, table, &id)?
         .ok_or_else(|| DataError::storage(format!("the written record of {table} is missing")))
 }
@@ -191,7 +192,7 @@ pub(super) fn delete_user_record_in_transaction(
     let mut doc = user_document::load(transaction)?;
     let held = user_document::rows_of(transaction, &mut doc, table)?;
     let edit = user_document::deletion(transaction, table, id, held.get(id), &row)?;
-    user_document::write(transaction, &mut doc, table, vec![edit], &device)?;
+    user_document::write(transaction, &mut doc, vec![edit], (&device, Origin::Edit))?;
     read_row(transaction, table, id)
 }
 

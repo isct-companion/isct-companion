@@ -14,7 +14,7 @@ use app_rules::merge::old_copy::{self, OldEdit};
 use app_rules::merge::units::{identity, split, Units};
 use app_rules::workspace::backup::{is_backup_setting, USER_BACKUP_TABLES};
 use app_rules::workspace::fields::HISTORY;
-use automerge::AutoCommit;
+use automerge::{AutoCommit, ChangeHash};
 use std::collections::BTreeMap;
 
 /// A record of the document as this device stores it.
@@ -34,11 +34,6 @@ pub(crate) fn load(connection: &Connection) -> Result<AutoCommit, DataError> {
     let bytes: Vec<u8> =
         connection.query_row("SELECT data FROM user_document", [], |row| row.get(0))?;
     Ok(document::load(&bytes)?)
-}
-
-fn store(transaction: &Transaction<'_>, doc: &mut AutoCommit) -> Result<(), DataError> {
-    transaction.execute("UPDATE user_document SET data=?1", [doc.save()])?;
-    Ok(())
 }
 
 /// Course ids moved: the rows that name courses must be generated again.
@@ -176,10 +171,7 @@ fn internal_row(
 
 /// Generates every table and synced setting, courses first: other records'
 /// course references are read by them.
-pub(super) fn generate(
-    transaction: &Transaction<'_>,
-    doc: &mut AutoCommit,
-) -> Result<(), DataError> {
+fn generate(transaction: &Transaction<'_>, doc: &mut AutoCommit) -> Result<(), DataError> {
     loop {
         transaction.execute("UPDATE user_document SET stale=0 WHERE stale=1", [])?;
         for table in USER_BACKUP_TABLES {
@@ -192,7 +184,7 @@ pub(super) fn generate(
     generate_settings(transaction, doc)
 }
 
-pub(super) fn generate_table(
+fn generate_table(
     transaction: &Transaction<'_>,
     doc: &mut AutoCommit,
     table: &str,
@@ -337,39 +329,45 @@ pub(super) fn setting_edits(
         .collect()
 }
 
-/// Commits one edit of the person's to the document and generates `table`
-/// from it, or the settings.
+/// Commits one edit of the person's.
 pub(super) fn write(
-    transaction: &Transaction<'_>,
-    doc: &mut AutoCommit,
-    table: &str,
-    edits: Vec<(String, Value)>,
-    device: &str,
-) -> Result<(), DataError> {
-    if edits.is_empty() {
-        return Ok(());
-    }
-    document::write(doc, edits, app_infra::clock::now(), device, Origin::Edit)?;
-    store(transaction, doc)?;
-    if table == SETTINGS {
-        generate_settings(transaction, doc)
-    } else {
-        generate_table(transaction, doc, table)
-    }
-}
-
-/// Commits one edit of any records and generates everything from it.
-pub(super) fn commit(
     transaction: &Transaction<'_>,
     doc: &mut AutoCommit,
     edits: Vec<(String, Value)>,
     (device, origin): (&str, Origin),
 ) -> Result<(), DataError> {
-    if !edits.is_empty() {
-        document::write(doc, edits, app_infra::clock::now(), device, origin)?;
-        store(transaction, doc)?;
+    if edits.is_empty() {
+        return Ok(());
     }
-    generate(transaction, doc)
+    let before = doc.get_heads();
+    document::write(doc, edits, app_infra::clock::now(), device, origin)?;
+    save(transaction, doc, &before)
+}
+
+/// Stores the document and generates what it got since `before` again.
+fn save(
+    transaction: &Transaction<'_>,
+    doc: &mut AutoCommit,
+    before: &[ChangeHash],
+) -> Result<(), DataError> {
+    let edited = document::tables_since(doc, before);
+    if doc.get_heads() == before {
+        return Ok(());
+    }
+    transaction.execute("UPDATE user_document SET data=?1", [doc.save()])?;
+    // References to a course are read by its row.
+    if edited.contains("manual_courses") {
+        return generate(transaction, doc);
+    }
+    for table in USER_BACKUP_TABLES {
+        if edited.contains(*table) {
+            generate_table(transaction, doc, table)?;
+        }
+    }
+    if edited.contains(SETTINGS) {
+        generate_settings(transaction, doc)?;
+    }
+    Ok(())
 }
 
 /// The document's edit that deletes the record whose row is `row`.
@@ -437,7 +435,7 @@ pub(super) fn adopt(
         .map_err(app_rules::error::RuleError::from)?;
     merge(transaction, &mut doc, &mut earlier)?;
     if let Some(device) = restored {
-        commit(transaction, &mut doc, now.into_iter().collect(), (device, Origin::Edit))?;
+        write(transaction, &mut doc, now.into_iter().collect(), (device, Origin::Edit))?;
     }
     Ok(())
 }
@@ -448,12 +446,8 @@ pub(crate) fn merge(
     doc: &mut AutoCommit,
     other: &mut AutoCommit,
 ) -> Result<(), DataError> {
-    let before = document::version(doc);
+    let before = doc.get_heads();
     doc.merge(other)
         .map_err(app_rules::error::RuleError::from)?;
-    if document::version(doc) == before {
-        return Ok(());
-    }
-    store(transaction, doc)?;
-    generate(transaction, doc)
+    save(transaction, doc, &before)
 }
