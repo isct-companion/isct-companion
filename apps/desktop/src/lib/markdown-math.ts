@@ -1,4 +1,4 @@
-import katex from "katex";
+import katex from 'katex'
 
 /**
  * Prepares a shared Markdown document for reading: its math in the `$…$` /
@@ -24,128 +24,121 @@ import katex from "katex";
  * text back into the user's file.
  */
 export function readableMarkdown(markdown: string): string {
-  if (!/\\[([]|\$|<(?:script|style)\b/i.test(markdown)) return markdown;
-  const lines = markdown.split(/\r?\n/);
-  const out: string[] = [];
-  let chunk: string[] = [];
-  let spaceAfter = false;
+  if (!/\\[([]|\$|<(?:script|style)\b/i.test(markdown)) return markdown
+  const lines = markdown.split(/\r?\n/)
+  const out: string[] = []
+  let chunk: string[] = []
+  let spaceAfter = false
   const push = (line: string) => {
-    if (spaceAfter && line.trim() !== "") out.push("");
-    spaceAfter = false;
-    out.push(line);
-  };
+    if (spaceAfter && line.trim() !== '') out.push('')
+    spaceAfter = false
+    out.push(line)
+  }
   const flush = () => {
     if (chunk.length)
-      for (const line of rewriteInline(chunk.join("\n")).split("\n"))
-        push(line);
-    chunk = [];
-  };
+      for (const line of rewriteInline(chunk.join('\n')).split('\n')) push(line)
+    chunk = []
+  }
   const block = (indent: string, body: string[]) => {
-    flush();
-    if (out.length && out[out.length - 1].trim() !== "") out.push("");
-    const formula = stackLines(
-      undoubleBackslashes(body.map((l) => l.trim()).join("\n")),
-    );
+    flush()
+    if (out.length && out[out.length - 1].trim() !== '') out.push('')
+    const formula = stackLines(undoubleBackslashes(body.map((l) => l.trim()).join('\n')))
     out.push(
       `${indent}$$`,
-      ...formula.split("\n").map((line) => indent + line),
-      `${indent}$$`,
-    );
-    spaceAfter = true;
-  };
-  let fence: { char: string; size: number } | null = null;
+      ...formula.split('\n').map((line) => indent + line),
+      `${indent}$$`
+    )
+    spaceAfter = true
+  }
+  let fence: { char: string; size: number } | null = null
   for (let index = 0; index < lines.length; index++) {
-    const line = lines[index];
+    const line = lines[index]
     if (fence) {
-      push(line);
-      const close = /^\s*(`{3,}|~{3,})\s*$/.exec(line);
+      push(line)
+      const close = /^\s*(`{3,}|~{3,})\s*$/.exec(line)
       if (close && close[1][0] === fence.char && close[1].length >= fence.size)
-        fence = null;
-      continue;
+        fence = null
+      continue
     }
-    const code = /^\s*(?:(?:[-*+]|\d+[.)])\s+)?(`{3,}|~{3,})/.exec(line);
+    const code = /^\s*(?:(?:[-*+]|\d+[.)])\s+)?(`{3,}|~{3,})/.exec(line)
     if (code) {
-      flush();
-      fence = { char: code[1][0], size: code[1].length };
-      push(line);
-      continue;
+      flush()
+      fence = { char: code[1][0], size: code[1].length }
+      push(line)
+      continue
     }
-    if (line.trim() === "" || (chunk.length === 0 && /^( {4}|\t)/.test(line))) {
+    if (line.trim() === '' || (chunk.length === 0 && /^( {4}|\t)/.test(line))) {
       // A blank line ends a paragraph; an indented line outside one is code.
-      flush();
-      push(line);
-      continue;
+      flush()
+      push(line)
+      continue
     }
     // A page's own <script> or <style> (MathJax's loader) is not content.
-    const tag = /^\s*<(script|style)\b/i.exec(line);
+    const tag = /^\s*<(script|style)\b/i.exec(line)
     if (tag) {
-      const close = new RegExp(`</${tag[1]}\\s*>`, "i");
-      const end = lines.findIndex((l, i) => i >= index && close.test(l));
+      const close = new RegExp(`</${tag[1]}\\s*>`, 'i')
+      const end = lines.findIndex((l, i) => i >= index && close.test(l))
       if (end >= index) {
-        flush();
-        index = end;
-        spaceAfter = out.length > 0;
-        continue;
+        flush()
+        index = end
+        spaceAfter = out.length > 0
+        continue
       }
     }
-    const indent = /^\s*/.exec(line)![0];
-    const text = line.trim();
+    const indent = /^\s*/.exec(line)![0]
+    const text = line.trim()
     // `$$` alone (or with text after it) opens a math fence that runs to the
     // line ending in `$$`.
     if (/^\$\$[^$]*$/.test(text)) {
-      const end = lines.findIndex((l, i) => i > index && /\$\$\s*$/.test(l));
+      const end = lines.findIndex((l, i) => i > index && /\$\$\s*$/.test(l))
       if (end > index) {
-        const body = [text.slice(2), ...lines.slice(index + 1, end)];
-        body.push(lines[end].replace(/\$\$\s*$/, ""));
+        const body = [text.slice(2), ...lines.slice(index + 1, end)]
+        body.push(lines[end].replace(/\$\$\s*$/, ''))
         block(
           indent,
-          body.filter(
-            (l, i) => l.trim() !== "" || (i > 0 && i < body.length - 1),
-          ),
-        );
-        index = end;
-        continue;
+          body.filter((l, i) => l.trim() !== '' || (i > 0 && i < body.length - 1))
+        )
+        index = end
+        continue
       }
     }
     // `$$…$$` filling its line is a display formula, not inline math.
-    const single = /^\$\$((?:(?!\$\$).)+)\$\$$/.exec(text);
+    const single = /^\$\$((?:(?!\$\$).)+)\$\$$/.exec(text)
     if (single) {
-      block(indent, [single[1]]);
-      continue;
+      block(indent, [single[1]])
+      continue
     }
     // `\[` (or `\\[`) opening a line, closed by `\]` (`\\]`) ending a line.
-    const opener = /^(\\{1,2})\[/.exec(text);
+    const opener = /^(\\{1,2})\[/.exec(text)
     if (opener) {
-      const slashes = opener[1];
-      const closer = new RegExp(
-        `(?<!\\\\)${slashes.replace(/\\/g, "\\\\")}\\]\\s*$`,
-      );
-      const start = text.slice(opener[0].length);
+      const slashes = opener[1]
+      const closer = new RegExp(`(?<!\\\\)${slashes.replace(/\\/g, '\\\\')}\\]\\s*$`)
+      const start = text.slice(opener[0].length)
       const end = lines.findIndex(
-        (l, i) => i >= index && closer.test(i === index ? start : l),
-      );
-      const between = end > index ? lines.slice(index + 1, end) : [];
+        (l, i) => i >= index && closer.test(i === index ? start : l)
+      )
+      const between = end > index ? lines.slice(index + 1, end) : []
       const body =
         end === index
-          ? [start.replace(closer, "")]
-          : [start, ...between, (lines[end] ?? "").replace(closer, "")];
+          ? [start.replace(closer, '')]
+          : [start, ...between, (lines[end] ?? '').replace(closer, '')]
       if (
         end >= index &&
-        !between.some((l) => l.trim() === "") &&
+        !between.some((l) => l.trim() === '') &&
         !body.some((l) => l.includes(`${slashes}]`))
       ) {
         block(
           indent,
-          body.filter((l) => l.trim() !== ""),
-        );
-        index = end;
-        continue;
+          body.filter((l) => l.trim() !== '')
+        )
+        index = end
+        continue
       }
     }
-    chunk.push(line);
+    chunk.push(line)
   }
-  flush();
-  return out.join("\n");
+  flush()
+  return out.join('\n')
 }
 
 /**
@@ -161,28 +154,27 @@ export function readableMarkdown(markdown: string): string {
  * except that `\\` before a space or the end stays a line break.
  */
 export function undoubleBackslashes(formula: string): string {
-  const commands = formula.match(/\\+(?=[A-Za-z])/g);
+  const commands = formula.match(/\\+(?=[A-Za-z])/g)
   if (
     !commands?.some((run) => run.length === 2) ||
     commands.some((run) => run.length % 2 === 1)
   )
-    return formula;
+    return formula
   return formula.replace(
     /(\\+)([A-Za-z]+)?/g,
     (_all: string, run: string, name: string | undefined, offset: number) => {
-      const half = "\\".repeat(Math.ceil(run.length / 2));
-      if (run.length !== 2) return half + (name ?? "");
+      const half = '\\'.repeat(Math.ceil(run.length / 2))
+      if (run.length !== 2) return half + (name ?? '')
       if (!name) {
-        const after = formula[offset + 2];
-        return after === undefined || /\s/.test(after) ? run : half;
+        const after = formula[offset + 2]
+        return after === undefined || /\s/.test(after) ? run : half
       }
-      const lineStart =
-        offset > 0 && /\n[ \t]*$/.test(formula.slice(0, offset));
+      const lineStart = offset > 0 && /\n[ \t]*$/.test(formula.slice(0, offset))
       return knownCommand(name) && !(lineStart && name.length === 1)
         ? `\\${name}`
-        : `\\\\ ${name}`;
-    },
-  );
+        : `\\\\ ${name}`
+    }
+  )
 }
 
 /**
@@ -191,77 +183,73 @@ export function undoubleBackslashes(formula: string): string {
  * they were laid out.
  */
 function stackLines(formula: string): string {
-  if (!/(?<!\\)\\\\(?!\\)/.test(formula) || /\\begin\{/.test(formula))
-    return formula;
-  return `\\begin{gathered}\n${formula}\n\\end{gathered}`;
+  if (!/(?<!\\)\\\\(?!\\)/.test(formula) || /\\begin\{/.test(formula)) return formula
+  return `\\begin{gathered}\n${formula}\n\\end{gathered}`
 }
 
-const commandCache = new Map<string, boolean>();
+const commandCache = new Map<string, boolean>()
 /** Whether KaTeX defines `\name`; one that only lacks its argument counts. */
 function knownCommand(name: string): boolean {
-  let known = commandCache.get(name);
+  let known = commandCache.get(name)
   if (known === undefined) {
     try {
-      katex.renderToString(`\\${name}`, { throwOnError: true });
-      known = true;
+      katex.renderToString(`\\${name}`, { throwOnError: true })
+      known = true
     } catch (error) {
-      known = !String(error).includes("Undefined control sequence");
+      known = !String(error).includes('Undefined control sequence')
     }
-    commandCache.set(name, known);
+    commandCache.set(name, known)
   }
-  return known;
+  return known
 }
 
 /** `\(…\)` → `$…$` and `\[…\]` → `$$…$$` inside running text (also with
  * doubled backslashes); existing `$` math has its backslashes undoubled. */
 function rewriteInline(text: string): string {
-  let result = "";
-  let i = 0;
+  let result = ''
+  let i = 0
   while (i < text.length) {
-    const char = text[i];
-    if (char === "\\") {
-      let run = 1;
-      while (text[i + run] === "\\") run++;
-      const next = text[i + run];
-      if (run <= 2 && (next === "(" || next === "[")) {
-        const slashes = "\\".repeat(run);
-        const closer = slashes + (next === "(" ? ")" : "]");
-        const end = text.indexOf(closer, i + run + 1);
+    const char = text[i]
+    if (char === '\\') {
+      let run = 1
+      while (text[i + run] === '\\') run++
+      const next = text[i + run]
+      if (run <= 2 && (next === '(' || next === '[')) {
+        const slashes = '\\'.repeat(run)
+        const closer = slashes + (next === '(' ? ')' : ']')
+        const end = text.indexOf(closer, i + run + 1)
         const body =
-          end < 0
-            ? ""
-            : undoubleBackslashes(text.slice(i + run + 1, end).trim());
+          end < 0 ? '' : undoubleBackslashes(text.slice(i + run + 1, end).trim())
         if (body) {
-          result += next === "(" ? `$${body}$` : `$$${body}$$`;
-          i = end + closer.length;
-          continue;
+          result += next === '(' ? `$${body}$` : `$$${body}$$`
+          i = end + closer.length
+          continue
         }
       }
       // An odd run escapes the next character; both stay as written.
-      const stop = i + run + (run % 2 === 1 && next !== undefined ? 1 : 0);
-      result += text.slice(i, stop);
-      i = stop;
-      continue;
+      const stop = i + run + (run % 2 === 1 && next !== undefined ? 1 : 0)
+      result += text.slice(i, stop)
+      i = stop
+      continue
     }
-    if (char === "`" || char === "$") {
+    if (char === '`' || char === '$') {
       // Inline code passes through to its matching closer; math is undoubled.
-      let run = 1;
-      while (text[i + run] === char) run++;
-      const marker = char.repeat(run);
-      const end = text.indexOf(marker, i + run);
+      let run = 1
+      while (text[i + run] === char) run++
+      const marker = char.repeat(run)
+      const end = text.indexOf(marker, i + run)
       if (end > 0) {
-        const inner = text.slice(i + run, end);
-        result +=
-          marker + (char === "$" ? undoubleBackslashes(inner) : inner) + marker;
-        i = end + run;
+        const inner = text.slice(i + run, end)
+        result += marker + (char === '$' ? undoubleBackslashes(inner) : inner) + marker
+        i = end + run
       } else {
-        result += marker;
-        i += run;
+        result += marker
+        i += run
       }
-      continue;
+      continue
     }
-    result += char;
-    i++;
+    result += char
+    i++
   }
-  return result;
+  return result
 }

@@ -32,6 +32,10 @@ struct AcademicYearEntry {
     /// The year's course catalog, one file per group of offering units.
     #[serde(default)]
     courses: Vec<IndexedSource>,
+    /// The year's structured syllabi: the list of their files, and the
+    /// search files this app does not read.
+    #[serde(default)]
+    syllabus: Vec<IndexedSource>,
 }
 
 /// One admission year. Its `departments` entry (format 1) is for apps that
@@ -389,6 +393,41 @@ impl SubscriptionClient {
             .get(&app_rules::rooms::FORMAT_VERSION.to_string())
             .ok_or("room table unavailable")?;
         self.fetch_indexed(&base, source, known_hash).await
+    }
+
+    /// The list of a year's syllabus files (`syllabus/{year}/files.json`),
+    /// each with its hash.
+    pub(crate) async fn fetch_syllabus_list(
+        &self,
+        index_url: &str,
+        year: i32,
+        known_hash: Option<&str>,
+    ) -> Result<ReferenceFetch<Value>, SubscriptionError> {
+        let (base, index, _) = self.fetch_index(index_url, None).await?;
+        let list = format!("syllabus/{year}/files.json");
+        let source = index
+            .academic_year(year)?
+            .syllabus
+            .iter()
+            .find(|source| source.source == list)
+            .ok_or(SubscriptionError::NotPublished("the syllabus list"))?;
+        self.fetch_indexed(&base, source, known_hash).await
+    }
+
+    /// One syllabus file, by its path beside the index and the hash the list
+    /// gives it.
+    pub(crate) async fn fetch_syllabus_file(
+        &self,
+        index_url: &str,
+        source: &str,
+        hash: &str,
+    ) -> Result<Value, SubscriptionError> {
+        let source = IndexedSource {
+            source: source.into(),
+            hash: hash.into(),
+        };
+        let url = source_url(&https_url(index_url)?, &source)?;
+        self.download_indexed(url, &source).await
     }
 
     /// The year's course catalog. Its hash covers the list of files and

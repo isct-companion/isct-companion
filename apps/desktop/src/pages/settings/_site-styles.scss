@@ -1,0 +1,10 @@
+/* A kind of school page: its name folds the editors, its switch beside it. */
+.siteEditor {
+  border-bottom: 1px solid var(--line);
+}
+.siteEditorSource {
+  min-height: 240px;
+  background: var(--surface-2);
+  font-family: var(--mantine-font-family-monospace);
+  line-height: 1.5;
+}

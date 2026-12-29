@@ -8,12 +8,10 @@ use crate::{
 use app_infra::clock;
 use app_jobs::{
     cloud::{self, CloudFuture, CloudProvider, CloudSync, CloudSyncError},
-    exports::ScheduledExporter,
     reminders::NotificationSinkError,
     school::Hint,
 };
 use app_local::{
-    backup::BackupError,
     ingest::lms,
     store::{self, WorkspaceChangeSource},
 };
@@ -30,13 +28,6 @@ use app_school::session::{
 use serde_json::json;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
-
-struct NoopExporter;
-impl ScheduledExporter for NoopExporter {
-    fn export(&self) -> Result<(), BackupError> {
-        Ok(())
-    }
-}
 
 struct NoopNotifications;
 impl NotificationSink for NoopNotifications {
@@ -130,7 +121,6 @@ async fn the_wake_directive_names_the_next_deadline_of_the_attached_duties() {
     start_offline(&core);
     let mut directives = core.wake_directives();
     core.attach_ports(crate::facade::PlatformPorts {
-        exporter: Some(Arc::new(NoopExporter)),
         notifications: Some(Arc::new(NoopNotifications)),
         cloud: None,
     });

@@ -20,16 +20,3 @@ pub(crate) async fn commit(
     }
     Ok(commit)
 }
-
-#[tauri::command]
-pub(crate) async fn run_scheduled_task(
-    webview: tauri::Webview,
-    app: tauri::AppHandle,
-    id: String,
-) -> Result<String, CommandError> {
-    require_local_main(&webview)?;
-    core_ports::core(&app)
-        .run_scheduled(id)
-        .await?
-        .map_err(CommandError::from)
-}

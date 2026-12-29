@@ -9,7 +9,7 @@ use crate::{
 };
 #[cfg(not(feature = "demo"))]
 use app_infra::vault::SecretVault;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 #[cfg(not(feature = "demo"))]
 use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
@@ -95,6 +95,20 @@ impl Core {
     pub async fn open_exam_export_name(&self, id: &str, path: &Path) -> Result<String, ExamError> {
         let service = self.exam_share.get().ok_or(ExamError::Unavailable)?;
         service.open_copy_export_name(id, path).await
+    }
+
+    /// The demo scene's sample opens as it is.
+    #[cfg(feature = "demo")]
+    pub async fn open_exam_named(&self, _id: &str, path: &Path) -> Result<PathBuf, ExamError> {
+        Ok(path.to_owned())
+    }
+
+    /// The opened exam version under its export name, read-only, for another
+    /// application to open.
+    #[cfg(not(feature = "demo"))]
+    pub async fn open_exam_named(&self, id: &str, path: &Path) -> Result<PathBuf, ExamError> {
+        let service = self.exam_share.get().ok_or(ExamError::Unavailable)?;
+        service.open_copy_named(id, path).await
     }
 
     /// Stop every ScienceTokyoExam action in flight, for shutdown.

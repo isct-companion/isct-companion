@@ -751,6 +751,18 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
         }
     }
 
+    /** For work the LMS never hears of, such as a report handed in on paper. */
+    fun setDone(item: DeadlineItem, done: Boolean) {
+        scope.launch {
+            if (mark(item.assignmentId, hidden = null, pinned = null, done = done)) {
+                undo = UndoAction(
+                    t(if (done) "app.markedDoneTitle" else "app.markedNotDoneTitle", "title" to item.title),
+                    WorkspaceIntent.SetAssignmentMark(item.assignmentId, null, null, !done),
+                )
+            }
+        }
+    }
+
     /** Undo: commits the intent that puts back what the change replaced. */
     suspend fun applyUndo(operation: UndoAction) {
         if (undo != operation) return
@@ -766,8 +778,8 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
         problem = null
     }
 
-    private suspend fun mark(id: String, hidden: Boolean?, pinned: Boolean?) =
-        editWorkspace(WorkspaceIntent.SetAssignmentMark(id, hidden, pinned, null))
+    private suspend fun mark(id: String, hidden: Boolean?, pinned: Boolean?, done: Boolean? = null) =
+        editWorkspace(WorkspaceIntent.SetAssignmentMark(id, hidden, pinned, done))
 
     /** Opening an item of 今日's 新着: Core stops listing it until it changes. */
     suspend fun markRecentSeen(list: RecentKind, id: String) {

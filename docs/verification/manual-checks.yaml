@@ -323,6 +323,9 @@ checks:
       - crates/app-school/src/pages/login.rs
       - apps/desktop/src-tauri/src/school_cookies.rs
       - apps/desktop/src/pages/settings/SchoolAccounts.tsx
+      - apps/desktop/src/pages/settings/SchoolAccount.tsx
+      - apps/desktop/src/pages/settings/use-school-account.ts
+      - apps/desktop/src/pages/settings/MatrixEditor.tsx
     verified: null
 
   - id: SCHOOL-SESSION-WINDOWS-VAULT
@@ -581,7 +584,9 @@ checks:
       - crates/app-rules/src/school/syllabus.rs
       - crates/app-local/src/store/school_projection.rs
       - crates/app-rules/src/views/search.rs
-      - apps/desktop/src/pages/lectures/LectureDesk.tsx
+      - apps/desktop/src/pages/lectures/LecturePane.tsx
+      - apps/desktop/src/pages/lectures/use-lecture-list.ts
+      - apps/desktop/src/pages/lectures/use-folding-list.ts
       - apps/desktop/src/pages/lectures/LectureWorkspacePage.tsx
     verified:
       version: 1.0.0-rc.1
@@ -1212,6 +1217,8 @@ checks:
       in-memory store.
     covers:
       - apps/desktop/src/pages/settings/BackupSettings.tsx
+      - apps/desktop/src/pages/settings/DriveCredentialSync.tsx
+      - apps/desktop/src/pages/settings/use-credential-backup.ts
       - apps/desktop/src-tauri/src/commands/cloud.rs
       - crates/app-jobs/src/cloud/credentials.rs
       - crates/app-ffi/src/services.rs
@@ -1282,11 +1289,12 @@ checks:
           must keep the same cell order. If processing produces no readable
           letters, it must show a retryable error without reopening the stopped
           camera or returning to a 70/70 capture loop.
-          Inspect matrix-scan/latest.json under the app cache for elapsed session
+          Repeat in a debug build, the only one that writes it, and inspect
+          matrix-scan/latest.json under the app cache for elapsed session
           time and overlapping OCR busy time, per-cell candidate and qualified-vote
-          counts. Use an optimized build and move the framed card continuously:
+          counts. In the packaged app move the framed card continuously:
           the red outline must update at least 15 times per second (30 preferred).
-          Check frameMs and frames/elapsedMs alongside the visible tracking;
+          In the debug build check frameMs and frames/elapsedMs alongside the visible tracking;
           a smoothly interpolated stale outline does not count as a new detection.
           Compare all 70 letters with the real card, including Q tails near row
           boundaries. Repeat under warm and cool lighting and with faint row
@@ -1305,7 +1313,7 @@ checks:
           Include a white card background and modest hand movement, then shake
           the card for two seconds before holding it steady; the session must
           still finish within ten seconds of starting.
-          After closing each session, inspect core.keyframes,
+          Do the same in a debug build; after closing each session, inspect core.keyframes,
           core.admissionRejections, core.blurRejections and core.glareRejections
           in matrix-scan/latest.json (blurRejections must count the shaken
           frames), then compare all accepted letters with the card.
@@ -1392,11 +1400,14 @@ checks:
       - apps/android/app/src/main/AndroidManifest.xml
       - apps/desktop/src-tauri/src/commands/platform.rs
       - crates/tool-matrix/**
-      - apps/desktop/src/lib/matrix-ocr.ts
+      - apps/desktop/src/platform/matrix-ocr.ts
       - apps/desktop/src/platform/matrix-camera.ts
-      - apps/desktop/src/components/MatrixCamera.tsx
-      - apps/desktop/src/components/matrix-camera.css
+      - apps/desktop/src/features/school-account/MatrixCamera.tsx
+      - apps/desktop/src/features/school-account/matrix-camera.module.scss
       - apps/desktop/src/pages/settings/SchoolAccounts.tsx
+      - apps/desktop/src/pages/settings/SchoolAccount.tsx
+      - apps/desktop/src/pages/settings/use-school-account.ts
+      - apps/desktop/src/pages/settings/MatrixEditor.tsx
       - apps/desktop/src-tauri/src/lib.rs
       - apps/desktop/src-tauri/src/commands/matrix_camera.rs
       - apps/desktop/src-tauri/Info.plist
@@ -1526,6 +1537,9 @@ checks:
       tested in crates/app-school/src/tests/school__session__auth__matrix.rs.
     covers:
       - apps/desktop/src/pages/settings/SchoolAccounts.tsx
+      - apps/desktop/src/pages/settings/SchoolAccount.tsx
+      - apps/desktop/src/pages/settings/use-school-account.ts
+      - apps/desktop/src/pages/settings/MatrixEditor.tsx
       - apps/ios/IsctCompanion/Features/Settings/CredentialImport.swift
       - apps/android/app/src/main/java/app/isctcompanion/features/settings/CredentialImport.kt
     verified: null
@@ -1535,7 +1549,7 @@ checks:
     title: Camera outline follows the card on the frame it was fitted on
     persona: undergraduate-first-term
     preconditions: |
-      A debug or optimized desktop build with OCR on an Apple Silicon Mac or a
+      A debug desktop build with OCR on an Apple Silicon Mac or a
       supported Windows PC, a built-in or USB camera, and a disposable or own
       Matrix card. For the recording step, a new empty local directory.
     steps:
@@ -1593,7 +1607,7 @@ checks:
       - crates/tool-matrix/src/engine/backend/grid/**
       - crates/tool-matrix/src/engine/backend/vendor/**
       - apps/desktop/src/platform/matrix-camera.ts
-      - apps/desktop/src/components/MatrixCamera.tsx
+      - apps/desktop/src/features/school-account/MatrixCamera.tsx
       - apps/desktop/src-tauri/src/commands/matrix_camera.rs
 
   - id: DESKTOP-SCHOOL-WEBVIEW
@@ -1721,6 +1735,7 @@ checks:
       - apps/desktop/src-tauri/src/lib.rs
       - apps/desktop/src-tauri/src/school_downloads.rs
       - apps/desktop/src/pages/web/WebPage.tsx
+      - apps/desktop/src/pages/web/use-web-site.ts
     verified: null
 
   - id: DESKTOP-SCHOOL-POPUPS
@@ -1842,6 +1857,7 @@ checks:
       - apps/desktop/src-tauri/src/school_webkit/**
       - apps/desktop/src-tauri/src/school_browser_native.rs
       - apps/desktop/src/pages/web/WebPage.tsx
+      - apps/desktop/src/pages/web/use-web-site.ts
       - apps/desktop/src/features/lms/OfficialLmsView.tsx
       - apps/desktop/src/features/school-web/**
     verified: null
@@ -1896,6 +1912,7 @@ checks:
       - apps/desktop/src-tauri/src/school_webkit/**
       - apps/desktop/src-tauri/src/school_webview2/**
       - apps/desktop/src/pages/web/WebPage.tsx
+      - apps/desktop/src/pages/web/use-web-site.ts
     verified: null
 
   - id: DESKTOP-SCHOOL-LOAD-FAILURE
@@ -1942,6 +1959,7 @@ checks:
     covers:
       - apps/desktop/src-tauri/src/school_webkit/**
       - apps/desktop/src/pages/web/WebPage.tsx
+      - apps/desktop/src/pages/web/use-web-site.ts
     verified: null
 
   - id: DESKTOP-SCHOOL-HTTP-EXTERNAL
@@ -2158,7 +2176,8 @@ checks:
     covers:
       - apps/desktop/src/app/App.tsx
       - apps/desktop/src/app/routes.ts
-      - apps/desktop/src/styles.css
+      - apps/desktop/src/app/shell.module.scss
+      - apps/desktop/src/pages/courses/_courses-page.scss
     verified: null
 
   - id: DESKTOP-PAGE-OVERLAYS
@@ -2175,8 +2194,8 @@ checks:
           dialog and a tip near the course pane edge.
         reason: Dialogs and tips must escape pane clipping and cover the navigation rail and
           status bar.
-      - action: With a menu or tip open, switch pages and return; switch the Lectures sidebar
-          between a course and Exams. Collapse the lecture sidebar and return to Lectures
+      - action: With a menu or tip open, switch pages and return; switch Lectures
+          between two courses. Collapse the lecture sidebar and return to Lectures
           while moving the pointer over the rail.
         reason: Overlays must follow their page or course, remain closable, and the floating list
           must not jump during entry.
@@ -2200,16 +2219,18 @@ checks:
     why_manual: Native WebKit clipping, stacking and animated position are visual checks; page
       retention is covered by the app-shell suite.
     covers:
-      - apps/desktop/src/app/KeptPage.tsx
-      - apps/desktop/src/pages/lectures/LectureDesk.tsx
-      - apps/desktop/src/components/guide.tsx
-      - apps/desktop/src/components/timetable/timetable.tsx
+      - apps/desktop/src/components/KeptPage.tsx
+      - apps/desktop/src/pages/lectures/LecturePane.tsx
+      - apps/desktop/src/pages/lectures/use-lecture-list.ts
+      - apps/desktop/src/pages/lectures/use-folding-list.ts
+      - apps/desktop/src/features/guide/guide.tsx
+      - apps/desktop/src/features/timetable/timetable.tsx
       - apps/desktop/src/components/ui/overlays.tsx
       - apps/desktop/src/pages/today/CalendarView.tsx
-      - apps/desktop/src/styles.css
-      - apps/desktop/src/pages/lectures/lectures.css
+      - apps/desktop/src/app/shell.module.scss
+      - apps/desktop/src/pages/lectures/lectures.module.scss
       - apps/desktop/src/pages/lectures/LectureWorkspacePage.tsx
-      - apps/desktop/src/pages/lectures/LectureExams.tsx
+      - apps/desktop/src/pages/exams/CourseDetails.tsx
     verified: null
 
 
@@ -2252,7 +2273,8 @@ checks:
     covers:
       - apps/desktop/src/app/App.tsx
       - apps/desktop/src/features/lms/LmsWorkspace.tsx
-      - apps/desktop/src/features/lms/lms.css
+      - apps/desktop/src/features/lms/OutlineContent.tsx
+      - apps/desktop/src/features/lms/_lms.scss
       - apps/desktop/src/pages/lectures/LectureWorkspacePage.tsx
       - apps/desktop/src/features/lms/LmsReader.tsx
       - apps/desktop/src-tauri/src/lib.rs
@@ -2511,7 +2533,7 @@ checks:
       system's Reduce Motion setting, pointer physics and the native window's
       sizes are not reachable headlessly.
     covers:
-      - apps/desktop/src/pages/about/about.css
+      - apps/desktop/src/pages/about/about.module.scss
       - apps/desktop/src/pages/about/AboutPage.tsx
       - apps/desktop/src/pages/about/IconToy.tsx
   - id: DESKTOP-CAMPUS-VPN
@@ -2652,6 +2674,7 @@ checks:
       - crates/tool-vpn-helper/assets/app.isctcompanion.vpn.plist
       - apps/desktop/src-tauri/src/plugins/campus_vpn/mod.rs
       - apps/desktop/src/pages/tools/CampusVpn.tsx
+      - apps/desktop/src/pages/tools/use-campus-vpn.ts
       - scripts/desktop/bundle-vpn.mjs
       - scripts/desktop/tauri.mjs
     verified: null
@@ -2747,6 +2770,7 @@ checks:
       - crates/tool-vpn-helper/src/publisher_routes.rs
       - apps/desktop/src/pages/tools/VpnPublishers.tsx
       - apps/desktop/src/pages/tools/CampusVpn.tsx
+      - apps/desktop/src/pages/tools/use-campus-vpn.ts
     verified: null
 
   - id: DESKTOP-CAMPUS-VPN-WINDOWS
@@ -2855,6 +2879,7 @@ checks:
       - apps/desktop/src-tauri/src/plugins/campus_vpn/windows.rs
       - apps/desktop/src-tauri/src/plugins/campus_vpn/mod.rs
       - apps/desktop/src/pages/tools/CampusVpn.tsx
+      - apps/desktop/src/pages/tools/use-campus-vpn.ts
       - apps/desktop/src/pages/settings/registry.ts
       - scripts/desktop/bundle-vpn.mjs
       - scripts/desktop/bundle-vpn-windows.mjs
@@ -3138,7 +3163,10 @@ checks:
     covers:
       - apps/desktop/src/pages/today/TodayAssignments.tsx
       - apps/desktop/src/pages/lectures/LectureAssignments.tsx
-      - apps/desktop/src/pages/lectures/LectureDesk.tsx
+      - apps/desktop/src/pages/lectures/LectureWorkspacePage.tsx
+      - apps/desktop/src/pages/lectures/LecturePane.tsx
+      - apps/desktop/src/pages/lectures/use-lecture-list.ts
+      - apps/desktop/src/pages/lectures/use-folding-list.ts
     verified: null
 
   - id: DESKTOP-PDF-TOOLBAR
@@ -3213,17 +3241,24 @@ checks:
       and was never covered by a live run, and only an installed bundle shows
       whether the PDF.js data files ship with it.
     covers:
-      - apps/desktop/src/components/files/PdfDocument.tsx
-      - apps/desktop/src/components/files/TextDocument.tsx
+      - apps/desktop/src/features/reader/PdfDocument.tsx
+      - apps/desktop/src/features/reader/PdfPage.tsx
+      - apps/desktop/src/features/reader/use-pdf.ts
+      - apps/desktop/src/features/reader/use-pdf-zoom.ts
+      - apps/desktop/src/features/reader/use-pdf-find.ts
+      - apps/desktop/src/features/reader/TextDocument.tsx
       - apps/desktop/src/features/lms/OfficialLmsView.tsx
-      - apps/desktop/src/features/lms/lms.css
-      - apps/desktop/src/components/workspace-chrome.css
+      - apps/desktop/src/features/reader/_reader.scss
+      - apps/desktop/src/features/reader/_reader.scss
       - apps/desktop/vite.config.ts
       - apps/desktop/src-tauri/src/school_downloads.rs
       - apps/desktop/src/features/lms/FilePreview.tsx
+      - apps/desktop/src/features/lms/FileCard.tsx
+      - apps/desktop/src/features/lms/FilePopover.tsx
+      - apps/desktop/src/features/lms/course-file.ts
       - apps/desktop/src/features/lms/FolderRow.tsx
       - apps/desktop/src/features/lms/LmsReader.tsx
-      - apps/desktop/src/components/files/MarkdownDocument.tsx
+      - apps/desktop/src/features/reader/MarkdownDocument.tsx
     verified: null
 
   - id: DESKTOP-FILE-SHARE-MACOS
@@ -3279,6 +3314,9 @@ checks:
       - apps/desktop/src-tauri/src/file_share.rs
       - apps/desktop/src-tauri/src/file_share_macos.rs
       - apps/desktop/src/features/lms/FilePreview.tsx
+      - apps/desktop/src/features/lms/FileCard.tsx
+      - apps/desktop/src/features/lms/FilePopover.tsx
+      - apps/desktop/src/features/lms/course-file.ts
     verified: null
 
   - id: DESKTOP-FILE-SHARE-WINDOWS
@@ -3326,6 +3364,9 @@ checks:
       - apps/desktop/src-tauri/src/file_share.rs
       - apps/desktop/src-tauri/src/file_share_windows.rs
       - apps/desktop/src/features/lms/FilePreview.tsx
+      - apps/desktop/src/features/lms/FileCard.tsx
+      - apps/desktop/src/features/lms/FilePopover.tsx
+      - apps/desktop/src/features/lms/course-file.ts
     verified: null
 
   - id: DESKTOP-LOG-EXPORT
@@ -3333,11 +3374,10 @@ checks:
     title: Application logs saved to a file and copied to the clipboard
     persona: undergraduate-senior
     preconditions: |
-      Developer mode is on, and the app has run long enough to log a school
-      pull or a sync.
+      The app has run long enough to log a school pull or a sync.
     steps:
       - action: |
-          Open Settings → Application logs and choose Save to file. Keep the
+          Open Settings → Diagnostics and choose Save to file. Keep the
           suggested name and save to the Desktop, then open the file.
         reason: |
           The save goes through the native Save dialog; a dialog that does not
@@ -3419,15 +3459,17 @@ checks:
       into a suite, as the quarter-switch case did in
       tests/e2e/today-and-lectures.test.tsx.
     covers:
-      - apps/desktop/src/store/workspace.ts
-      - apps/desktop/src/platform/core-query.ts
-      - apps/desktop/src/app/useOpenHint.ts
-      - apps/desktop/src/platform/sync-intents.ts
-      - apps/desktop/src/store/sync.ts
-      - apps/desktop/src/pages/lectures/LectureDesk.tsx
+      - apps/desktop/src/stores/workspace.ts
+      - apps/desktop/src/api/core-query.ts
+      - apps/desktop/src/hooks/use-open-hint.ts
+      - apps/desktop/src/api/sync-intents.ts
+      - apps/desktop/src/stores/sync.ts
+      - apps/desktop/src/pages/lectures/LecturePane.tsx
+      - apps/desktop/src/pages/lectures/use-lecture-list.ts
+      - apps/desktop/src/pages/lectures/use-folding-list.ts
       - apps/desktop/src/app/interaction-trace.ts
       - apps/desktop/src/pages/lectures/LectureWorkspacePage.tsx
-      - apps/desktop/src/features/lms/useOutlineReading.ts
+      - apps/desktop/src/features/lms/use-outline-reading.ts
     verified: null
 
   - id: DESKTOP-SYNC-STATUS
@@ -3519,11 +3561,13 @@ checks:
       real school failure only exist against the live services.
     covers:
       - apps/desktop/src/app/SchoolStatus.tsx
-      - apps/desktop/src/lib/sync-text.ts
+      - apps/desktop/src/features/sync/sync-text.ts
       - apps/desktop/src/features/lms/LmsWorkspace.tsx
+      - apps/desktop/src/features/lms/LmsReader.tsx
+      - apps/desktop/src/features/lms/OutlineContent.tsx
       - apps/desktop/src/pages/courses/CoursesPage.tsx
       - apps/desktop/src/components/PullRing.tsx
-      - apps/desktop/src/styles.css
+      - apps/desktop/src/app/school-status.module.scss
       - apps/desktop/src/platform/native-menu.ts
       - apps/desktop/src/pages/courses/CoursePlanningPage.tsx
       - apps/desktop/src/pages/lectures/LectureWorkspacePage.tsx
@@ -3549,7 +3593,7 @@ checks:
           result.
         reason: |
           Both must show the same frame: header, schedule, instructor,
-          credits, format and the school's syllabus page below. Two different
+          credits and the syllabus below. Two different
           layouts mean the two panels drifted apart again.
       - action: |
           In the course block's panel, look for Materials or Assignments.
@@ -3574,7 +3618,7 @@ checks:
       and the school's syllabus frame fits only shows on screen.
     covers:
       - apps/desktop/src/pages/courses/CoursePanel.tsx
-      - apps/desktop/src/styles.css
+      - apps/desktop/src/pages/courses/_courses-page.scss
     verified: null
 
   - id: DESKTOP-FINDER-CATALOG-DOWNLOAD
@@ -3636,7 +3680,7 @@ checks:
       check.
     covers:
       - apps/desktop/src/pages/courses/CourseFinder.tsx
-      - apps/desktop/src/pages/courses/useFinder.ts
+      - apps/desktop/src/pages/courses/use-finder.ts
       - apps/desktop/src/pages/courses/CoursePlanningPage.tsx
       - crates/app-core/src/read_models/finder.rs
       - crates/app-rules/src/school/syllabus.rs
@@ -3673,11 +3717,11 @@ checks:
       judged in the real app; Core and planner tests cover selection and rollback rules.
     covers:
       - apps/desktop/src/pages/courses/CourseFinder.tsx
-      - apps/desktop/src/pages/courses/useFinder.ts
+      - apps/desktop/src/pages/courses/use-finder.ts
       - apps/desktop/src/pages/courses/CoursePlanningPage.tsx
-      - apps/desktop/src/platform/query-client.ts
-      - apps/desktop/src/store/workspace.ts
-      - apps/desktop/src/pages/courses/useFinderSelection.ts
+      - apps/desktop/src/api/query-client.ts
+      - apps/desktop/src/stores/workspace.ts
+      - apps/desktop/src/pages/courses/use-finder-selection.ts
       - crates/app-core/src/workspace/mod.rs
       - apps/desktop/src-tauri/src/lib.rs
       - apps/desktop/src-tauri/src/commands/read_models.rs
@@ -3721,7 +3765,7 @@ checks:
       test can only replay one order; this needs the real input method.
     covers:
       - apps/desktop/src/pages/courses/CourseFinder.tsx
-      - apps/desktop/src/pages/courses/useFinder.ts
+      - apps/desktop/src/pages/courses/use-finder.ts
     verified: null
 
   - id: DESKTOP-FINDER-IME-PINYIN
@@ -3754,7 +3798,7 @@ checks:
       Needs the real Windows input method and WebView2's event order.
     covers:
       - apps/desktop/src/pages/courses/CourseFinder.tsx
-      - apps/desktop/src/pages/courses/useFinder.ts
+      - apps/desktop/src/pages/courses/use-finder.ts
     verified: null
 
   - id: DESKTOP-SYLLABUS-IN-APP
@@ -3766,13 +3810,14 @@ checks:
       course on the timetable and its LMS course synced.
     steps:
       - action: |
-          Open a registered course's page and its Syllabus tab, then the same
-          course in the LMS reader (its syllabus entry), then any course in the
-          course search side panel.
+          Open a course of a year without structured syllabi (2025): its page
+          and its Syllabus tab, then the same course in the LMS reader (its
+          syllabus entry).
         reason: |
-          All three must show the school's own page for that offering inside
-          the app. "No syllabus is linked" or a blank frame means the shell got
-          no URL from Core or the school started refusing to be framed.
+          Both must show the school's own page for that offering inside the
+          app; a course with a structured syllabus shows that instead. "No
+          syllabus is linked" or a blank frame means the shell got no URL from
+          Core or the school started refusing to be framed.
       - action: |
           Click "Open in browser" under one of them.
         reason: |
@@ -3795,7 +3840,7 @@ checks:
       The course page, the LMS reader and the course search panel; the 教務Web
       pages in the app while English names arrive; the finder empty state.
     expected: |
-      The school's syllabus page in all three places (English page with
+      The school's syllabus page in both places (English page with
       `?hl=en` in English content), a working external link, English titles
       in the finder without the visible 教務 page ever turning English, and
       "Sign in to 教務 to search courses" when signed out.
@@ -3805,13 +3850,14 @@ checks:
       for English keys are tested in Core. Which panel shows what is a
       glance check (AGENTS.md §5).
     covers:
-      - apps/desktop/src/components/courses/syllabus-frame.tsx
+      - apps/desktop/src/features/courses/syllabus-frame.tsx
       - apps/desktop/src/pages/courses/CoursePanel.tsx
       - apps/desktop/src/pages/courses/CourseFinder.tsx
       - apps/desktop/src/features/lms/LmsWorkspace.tsx
+      - apps/desktop/src/features/lms/OutlineContent.tsx
       - apps/desktop/src/pages/courses/CoursePlanningPage.tsx
       - apps/desktop/src/features/lms/LmsReader.tsx
-      - apps/desktop/src/features/lms/useLmsReader.ts
+      - apps/desktop/src/features/lms/use-lms-reader.ts
       - crates/app-school/src/kyomu.rs
       - crates/app-rules/src/school/syllabus.rs
     verified: null
@@ -4120,6 +4166,9 @@ checks:
       - scripts/desktop/tauri.mjs
       - apps/desktop/src-tauri/src/lms_protocol.rs
       - apps/desktop/src/features/lms/FilePreview.tsx
+      - apps/desktop/src/features/lms/FileCard.tsx
+      - apps/desktop/src/features/lms/FilePopover.tsx
+      - apps/desktop/src/features/lms/course-file.ts
     verified: null
 
 
@@ -4184,22 +4233,26 @@ checks:
       position; the download banner reveals the saved file.
     why_manual: |
       Requires a signed native shell and a real WKWebView over authenticated
-      school content; jsdom and the browser preview render only the DOM host.
+      school content; jsdom renders only the DOM host.
     covers:
       - apps/desktop/src-tauri/src/school_web.rs
       - apps/desktop/src/components/ResizableWorkspace.tsx
-      - apps/desktop/src/components/resizable-workspace.css
+      - apps/desktop/src/components/resizable-workspace.module.scss
       - apps/desktop/src/pages/web/WebPage.tsx
-      - apps/desktop/src/pages/lectures/LectureDesk.tsx
-      - apps/desktop/src/pages/lectures/lectures.css
+      - apps/desktop/src/pages/web/use-web-site.ts
+      - apps/desktop/src/pages/lectures/LecturePane.tsx
+      - apps/desktop/src/pages/lectures/use-lecture-list.ts
+      - apps/desktop/src/pages/lectures/use-folding-list.ts
+      - apps/desktop/src/pages/lectures/lectures.module.scss
       - apps/desktop/src/features/lms/OfficialLmsView.tsx
       - apps/desktop/src/components/confirm.tsx
-      - apps/desktop/src/components/files/ReaderPane.tsx
+      - apps/desktop/src/features/reader/ReaderPane.tsx
       - apps/desktop/src/features/lms/LmsWorkspace.tsx
-      - apps/desktop/src/components/workspace-chrome.css
+      - apps/desktop/src/features/lms/OutlineContent.tsx
+      - apps/desktop/src/features/reader/_reader.scss
       - apps/desktop/src/pages/lectures/LectureWorkspacePage.tsx
       - apps/desktop/src/features/lms/LmsReader.tsx
-      - apps/desktop/src/platform/desktop-bridge/school-web.ts
+      - apps/desktop/src/api/desktop-bridge/school-web.ts
     verified: null
 
   - id: SCHOOL-ASSIGNMENT-UPLOAD
@@ -4437,7 +4490,7 @@ checks:
       - apps/desktop/src-tauri/src/commands/notifications.rs
       - apps/desktop/src-tauri/src/notifications_macos.rs
       - apps/desktop/src-tauri/src/commands/platform.rs
-      - apps/desktop/src/app/useWorkspaceRuntime.ts
+      - apps/desktop/src/app/use-workspace-runtime.ts
       - scripts/desktop/tauri.mjs
       - crates/app-jobs/src/reminders/mod.rs
       - crates/app-rules/src/schedule/reminders/mod.rs
@@ -4480,7 +4533,7 @@ checks:
       The pairing itself is tested in Core; what is left is whether the cell
       reads right, which a person sees at a glance in the real app.
     covers:
-      - apps/desktop/src/components/timetable/timetable.tsx
+      - apps/desktop/src/features/timetable/timetable.tsx
       - crates/app-rules/src/schedule/alternation.rs
     verified: null
 
@@ -4638,8 +4691,8 @@ checks:
     covers:
       - apps/desktop/src-tauri/src/desktop_updates.rs
       - apps/desktop/src-tauri/src/lib.rs
-      - apps/desktop/src/app/useDesktopUpdates.ts
-      - apps/desktop/src/store/app-update.ts
+      - apps/desktop/src/app/use-desktop-updates.ts
+      - apps/desktop/src/stores/app-update.ts
       - apps/desktop/src/pages/about/AboutPage.tsx
       - crates/app-jobs/src/public/updates/**
     verified: null
@@ -4770,11 +4823,12 @@ checks:
     expected: The QR code adds a working entry to any authenticator, and an imported school account connects. Clear scans fill the draft, permission errors offer image import, and closing or backgrounding stops the camera without changing saved credentials.
     why_manual: Requires native camera permissions, optical input and an OS camera indicator in a packaged shell, plus the system clipboard and credential vault, and a live school account to accept the imported setup.
     covers:
-      - apps/desktop/src/components/OtpSetupInput.tsx
+      - apps/desktop/src/features/school-account/OtpSetupInput.tsx
+      - apps/desktop/src/features/school-account/use-otp-import.ts
       - crates/app-school/src/session/auth/otp_import.rs
       - apps/desktop/src-tauri/src/commands/school_auth.rs
-      - apps/desktop/src/components/QrCamera.tsx
-      - apps/desktop/src/components/CameraPreview.tsx
+      - apps/desktop/src/features/school-account/QrCamera.tsx
+      - apps/desktop/src/features/school-account/CameraPreview.tsx
     verified: null
 
 
@@ -5431,8 +5485,8 @@ checks:
       - crates/app-jobs/src/school/kyomu.rs
       - crates/app-local/src/store/workspace_changes.rs
       - crates/app-rules/src/workspace/changes.rs
-      - apps/desktop/src/store/workspace.ts
-      - apps/desktop/src/platform/view-query.ts
+      - apps/desktop/src/stores/workspace.ts
+      - apps/desktop/src/api/view-query.ts
     verified: null
 
   - id: DESKTOP-CALENDAR-MARK-LATENCY
@@ -5473,7 +5527,7 @@ checks:
       while the real sync engine runs; a scripted host has neither the 4 MB
       snapshot nor the school reads, and "no visible delay" is a glance.
     covers:
-      - apps/desktop/src/store/workspace.ts
+      - apps/desktop/src/stores/workspace.ts
       - apps/desktop/src-tauri/src/commands/workspace.rs
       - crates/app-local/src/store/views.rs
       - crates/app-local/src/store/migrations.rs
@@ -5668,8 +5722,8 @@ checks:
       - apps/android/app/src/main/java/app/isctcompanion/features/timetable/TimetableScreen.kt
       - apps/android/app/src/main/java/app/isctcompanion/features/timetable/TimetableBlock.kt
       - apps/android/app/src/main/java/app/isctcompanion/design/Theme.kt
-      - apps/desktop/src/components/timetable/timetable.tsx
-      - apps/desktop/src/styles.css
+      - apps/desktop/src/features/timetable/timetable.tsx
+      - apps/desktop/src/features/timetable/timetable.module.scss
       - design/tokens/course.json
     verified: null
 
@@ -5736,12 +5790,12 @@ checks:
       cleared data; use a teaching day and normal animation settings.
     steps:
       - action: Swipe the timetable slowly and quickly on phones, step a week on desktop, and open
-          and close courses from timetable blocks and Today rows; on an Android tablet also
+          and close courses from timetable blocks, Today's next class and its calendar; on an Android tablet also
           open a Lectures row.
         reason: Week movement should follow the gesture and courses should transition from the
           selected source without overshoot.
-      - action: On desktop Lectures select another course and an exam, then open a course from
-          Today.
+      - action: On desktop select another course on Lectures and another exam on Exams, then
+          open a course from Today.
         reason: Only the course pane should animate during an in-page selection; navigation from
           Today retains its transition.
       - action: Watch Android changing minute digits and the week range, then clear data and open
@@ -5764,14 +5818,19 @@ checks:
       - apps/ios/IsctCompanion/Design/Polish.swift
       - apps/android/app/src/main/java/app/isctcompanion/design/Motion.kt
       - apps/android/app/src/main/java/app/isctcompanion/features/timetable/TimetableScreen.kt
-      - apps/desktop/src/styles.css
+      - apps/desktop/src/styles.scss
+      - apps/desktop/src/app/shell.module.scss
       - apps/android/app/src/main/java/app/isctcompanion/design/Components.kt
       - apps/android/app/src/main/java/app/isctcompanion/features/today/TodayScreen.kt
       - apps/android/app/src/main/java/app/isctcompanion/features/lectures/LecturesScreen.kt
-      - apps/desktop/src/pages/lectures/LectureDesk.tsx
-      - apps/desktop/src/pages/lectures/lectures.css
+      - apps/desktop/src/pages/lectures/LectureWorkspacePage.tsx
+      - apps/desktop/src/pages/lectures/LecturePane.tsx
+      - apps/desktop/src/pages/lectures/use-lecture-list.ts
+      - apps/desktop/src/pages/lectures/use-folding-list.ts
+      - apps/desktop/src/pages/lectures/lectures.module.scss
       - apps/desktop/src/app/App.tsx
-      - apps/desktop/src/pages/lectures/LectureExams.tsx
+      - apps/desktop/src/pages/exams/CourseDetails.tsx
+      - apps/desktop/src/pages/today/CalendarView.tsx
       - apps/desktop/src/pages/today/TodayAgenda.tsx
       - apps/desktop/src/pages/today/TodayAssignments.tsx
     verified: null
@@ -6194,8 +6253,8 @@ checks:
       glance. Which version is offered is Core's, covered by its app_updates
       suite.
     covers:
-      - apps/desktop/src/app/useDesktopUpdates.ts
-      - apps/desktop/src/store/app-update.ts
+      - apps/desktop/src/app/use-desktop-updates.ts
+      - apps/desktop/src/stores/app-update.ts
       - apps/desktop/src/components/confirm.tsx
       - apps/desktop/src-tauri/src/desktop_updates.rs
       - apps/ios/IsctCompanion/App/IsctCompanionApp.swift
@@ -6580,7 +6639,7 @@ checks:
     covers:
       - apps/ios/IsctCompanion/Features/SchoolStatus/SchoolStatusViews.swift
       - apps/android/app/src/main/java/app/isctcompanion/features/schoolstatus/SyncStatus.kt
-      - apps/desktop/src/lib/sync-text.ts
+      - apps/desktop/src/features/sync/sync-text.ts
     verified: null
 
   - id: ANDROID-TODAY-CLASS-STACK
@@ -7503,16 +7562,16 @@ checks:
     why_manual: Position and typography are visual; real sleep and WebView timer throttling
       require the native app. Clock recovery is covered by schedule-and-dates.
     covers:
-      - apps/desktop/src/styles.css
+      - apps/desktop/src/features/timetable/timetable.module.scss
       - apps/desktop/src/lib/timetable-layout.ts
       - resources/locales/en.json
       - resources/locales/ja.json
       - resources/locales/zh.json
-      - apps/desktop/src/components/timetable/workspace.ts
+      - apps/desktop/src/features/timetable/workspace.ts
       - apps/desktop/src/pages/today/CalendarView.tsx
-      - apps/desktop/src/components/ui/ui.css
+      - apps/desktop/src/styles.scss
       - apps/desktop/src/pages/courses/CoursesPage.tsx
-      - apps/desktop/src/app/useCoreLifecycle.ts
+      - apps/desktop/src/app/use-core-lifecycle.ts
     verified: null
 
 
@@ -7550,7 +7609,9 @@ checks:
       spring-scroll.ts.
     covers:
       - apps/desktop/src/features/lms/LmsWorkspace.tsx
-      - apps/desktop/src/features/lms/useOutlineReading.ts
+      - apps/desktop/src/features/lms/LmsReader.tsx
+      - apps/desktop/src/features/lms/OutlineContent.tsx
+      - apps/desktop/src/features/lms/use-outline-reading.ts
     verified: null
 
   - id: COURSE-LESSON-SERIES-LABELS
@@ -7634,11 +7695,14 @@ checks:
       - crates/app-rules/src/views/course_content.rs
       - crates/app-rules/src/views/lms_html.rs
       - apps/desktop/src/features/lms/LmsWorkspace.tsx
+      - apps/desktop/src/features/lms/LmsReader.tsx
+      - apps/desktop/src/features/lms/OutlineContent.tsx
       - apps/desktop/src/features/lms/RichContent.tsx
       - apps/desktop/src/features/lms/CoursePicture.tsx
       - apps/desktop/src/features/lms/content.ts
-      - apps/desktop/src/features/lms/lms.css
-      - apps/desktop/src/features/lms/useOutlineReading.ts
+      - apps/desktop/src/features/lms/_lms-section.scss
+      - apps/desktop/src/features/lms/_outline-nav.scss
+      - apps/desktop/src/features/lms/use-outline-reading.ts
       - apps/ios/IsctCompanion/Features/Course/CourseDetailScreen.swift
       - apps/ios/IsctCompanion/Design/HTMLText.swift
       - apps/ios/IsctCompanion/Design/LMSPicture.swift
@@ -7696,7 +7760,7 @@ checks:
       - action: |
           On the iPhone, open 以前のバージョン and restore one. Before the Mac
           pulls, add a weekly event on the Mac. Then export a backup file on the
-          Mac and import it on the phone with 読み込む….
+          Mac and import it on the phone with 読み込む.
         reason: |
           Restore and import are written as the newest edit and uploaded at
           once. The Mac must show the restored records after its next Pull and
@@ -7721,6 +7785,8 @@ checks:
       - apps/desktop/src-tauri/src/icloud.rs
       - apps/desktop/src-tauri/Entitlements.plist
       - apps/desktop/src/pages/settings/BackupSettings.tsx
+      - apps/desktop/src/pages/settings/DriveCredentialSync.tsx
+      - apps/desktop/src/pages/settings/use-credential-backup.ts
     verified: null
 
   - id: DESKTOP-DEBUG-ICLOUD
@@ -7742,8 +7808,7 @@ checks:
       - action: |
           Quit the app, rebuild and open it again. Repeat with
           `yarn tauri bundle --debug --bundles app` using the same signing
-          settings and the rebuild's `ISCT_DEV_VERSION`. Retry the school
-          login in each build.
+          settings. Retry the school login in each build.
         reason: |
           Recompiling the app or packaging an existing binary must preserve
           access to the development app's Keychain items.
@@ -7915,7 +7980,8 @@ checks:
           Only an account that registered is kept: after consent it must stay
           connected across a restart without the terms page.
       - action: |
-          Download a Markdown material that has formulas and open it.
+          On iOS and Android, download a Markdown material that has formulas
+          and open it.
         reason: |
           It must open formatted and read-only with every formula set by KaTeX,
           including one written with doubled backslashes; the e2e suite no longer
@@ -7945,8 +8011,11 @@ checks:
       service credentials and the deletion cannot be undone.
     covers:
       - crates/app-core/src/exam_share/account.rs
-      - apps/desktop/src/pages/past-exams/PastExamsPage.tsx
-      - apps/desktop/src/pages/past-exams/ExamReader.tsx
+      - apps/desktop/src/pages/exams/ExamsPage.tsx
+      - apps/desktop/src/pages/exams/ExamsFoot.tsx
+      - apps/desktop/src/pages/exams/AccountGate.tsx
+      - apps/desktop/src/pages/exams/use-exam-account.ts
+      - apps/desktop/src/pages/exams/PaperMenu.tsx
       - apps/ios/IsctCompanion/Features/PastExams/PastExamsScreen.swift
       - apps/android/app/src/main/java/app/isctcompanion/features/pastexams/PastExamsScreen.kt
     verified: null
@@ -8261,7 +8330,7 @@ checks:
 
   - id: SETTINGS-RESET
     area: desktop
-    title: Clear school caches and resync, and Full reset, from Settings → Sync & backup
+    title: Clear school caches and resync, and Full reset, from Settings → General
     persona: careless-multidevice
     preconditions: |
       The desktop app signed in to Science Tokyo with saved credentials, school
@@ -8271,7 +8340,7 @@ checks:
       recent upload.
     steps:
       - action: |
-          Settings → バックアップ → 「学校のキャッシュを消去して再同期」 → 消去…;
+          Settings → 一般 → 「学校のキャッシュを消去して再同期」 → 消去;
           read the panel, tick both options, then press 消去して再同期.
         reason: |
           The panel must list what goes and what stays, and the two options
@@ -8295,7 +8364,7 @@ checks:
           download again on open; the school browser must sign in again with
           the saved credentials before LMS data arrives.
       - action: |
-          Settings → バックアップ → 「完全リセット」 → リセット…; check that この端末を
+          Settings → 一般 → 「完全リセット」 → リセット; check that この端末を
           リセット stays disabled until the confirmation box is ticked; choose
           クラウドから復元する and confirm.
         reason: |
@@ -8310,7 +8379,7 @@ checks:
           A reset must not write tombstones: the second device must keep every
           weekly event, mark and note.
     observe: |
-      Settings → Sync & backup (panel, buttons, the notice after each reset), the
+      Settings → General (panel, buttons, the notice after each reset), the
       status line, Today / Assignments / course search, a course page's files
       and notes, Settings → School accounts, and the second device.
     expected: |
@@ -8327,6 +8396,7 @@ checks:
       and what a person sees.
     covers:
       - apps/desktop/src/pages/settings/ResetSettings.tsx
+      - apps/desktop/src/pages/settings/ResetPanel.tsx
       - apps/desktop/src-tauri/src/commands/reset.rs
     verified: null
 
@@ -8549,9 +8619,11 @@ checks:
       sheet's language switching and its once-per-device rule are covered by
       the app-shell e2e suite.
     covers:
-      - apps/desktop/src/components/guide.tsx
-      - apps/desktop/src/components/timetable/timetable.tsx
+      - apps/desktop/src/features/guide/guide.tsx
+      - apps/desktop/src/features/timetable/timetable.tsx
       - apps/desktop/src/features/lms/LmsWorkspace.tsx
+      - apps/desktop/src/features/lms/LmsReader.tsx
+      - apps/desktop/src/features/lms/OutlineContent.tsx
       - apps/ios/IsctCompanion/Design/Guide.swift
     verified: null
 
@@ -8591,7 +8663,7 @@ checks:
     covers:
       - design/tokens/color.light.json
       - design/tokens/color.dark.json
-      - apps/desktop/src/styles.css
+      - apps/desktop/src/features/timetable/timetable.module.scss
       - apps/ios/IsctCompanion/Design/Polish.swift
       - apps/android/app/src/main/java/app/isctcompanion/design/Theme.kt
     verified: null
@@ -8632,7 +8704,7 @@ checks:
       headless DOM nor a page screenshot contains it.
     covers:
       - apps/desktop/src-tauri/src/lib.rs
-      - apps/desktop/src/app/useAppearance.ts
+      - apps/desktop/src/app/use-appearance.ts
     verified: null
   - id: DESKTOP-NATIVE-CHROME
     area: desktop
@@ -8659,7 +8731,7 @@ checks:
           current or next class and a settings item, then drag off before
           releasing.
         reason: |
-          Pressing draws one shared ink layer (ui.css) over each control's own
+          Pressing draws one shared ink layer (styles.scss) over each control's own
           hover colour; a control whose own shadow outranks it, or a dark
           theme where the layer darkens instead of lightens, only shows on
           screen. Dragging off checks that holding never triggers the action.
@@ -8675,7 +8747,7 @@ checks:
       the native webview; jsdom has no pointer, :active or selection rendering
       to assert on.
     covers:
-      - apps/desktop/src/components/ui/ui.css
+      - apps/desktop/src/styles.scss
     verified: null
 
   - id: DESKTOP-EXAM-MARKS
@@ -8701,7 +8773,7 @@ checks:
           course colour and a solid tag. The quiz is a little weaker, with an
           outlined tag, and never striped, since stripes mean cancelled.
       - action: |
-          Open Lectures → Exams, then the marked course's panel and Today's
+          Open Past exams, then the marked course's panel and Today's
           upcoming exams.
         reason: |
           A marked session used to change only the calendar block. It must be
@@ -8715,17 +8787,17 @@ checks:
           reminders; a quiz that stays listed with it off means the setting is
           not read.
       - action: |
-          In Lectures → Exams open the quiz, click Delete, then Undo in the
+          In Past exams open the quiz, click Delete, then Undo in the
           notice. Delete it again and look at the calendar. Then Delete a
           published exam, search for it and link its course again.
         reason: |
           Deleting replaced "Hide from my schedule", which on a marked session
           hid the class itself with no way back. Delete must drop only the
           mark (the class stays on the calendar), Undo must bring the quiz
-          back as a quiz, and a deleted published exam must leave My exams
+          back as a quiz, and a deleted published exam must leave the list
           and Today yet stay findable by search.
     observe: |
-      The calendar blocks, the Exams list and editor in Lectures, the notice
+      The calendar blocks, the list and editor in Past exams, the notice
       at the bottom, the course panel and Today's upcoming exams.
     expected: |
       The exam block is clearly darker and ringed with a solid Exam tag, the
@@ -8741,10 +8813,12 @@ checks:
       Core's schedule tests and the lecture-desk e2e suite.
     covers:
       - apps/desktop/src/pages/today/CalendarView.tsx
-      - apps/desktop/src/components/timetable/timetable.tsx
-      - apps/desktop/src/components/exams/ExamEditor.tsx
-      - apps/desktop/src/components/notifications/notify.ts
-      - apps/desktop/src/styles.css
+      - apps/desktop/src/features/timetable/timetable.tsx
+      - apps/desktop/src/features/exams/ExamEditor.tsx
+      - apps/desktop/src/features/exams/use-exam-editor.ts
+      - apps/desktop/src/stores/exam-actions.ts
+      - apps/desktop/src/stores/notifications.ts
+      - apps/desktop/src/features/timetable/timetable.module.scss
       - design/tokens/course.json
     verified: null
 
@@ -8797,7 +8871,7 @@ checks:
       - crates/app-jobs/src/engine/**
       - crates/app-jobs/src/sync/**
       - crates/app-jobs/src/school/lms.rs
-      - apps/desktop/src/lib/sync-text.ts
+      - apps/desktop/src/features/sync/sync-text.ts
     verified: null
 
   - id: IOS-SIGNIN-REASON-AND-RETRY
@@ -9355,7 +9429,7 @@ checks:
       Only the real keychain prompt can be denied. The snapshot Core gives
       for a denied read is covered by the school_session suite.
     covers:
-      - apps/desktop/src/lib/sync-text.ts
+      - apps/desktop/src/features/sync/sync-text.ts
       - apps/desktop/src-tauri/src/secrets.rs
       - crates/app-core/src/os_vault.rs
       - crates/app-school/src/session/identity/**
@@ -9439,6 +9513,9 @@ checks:
       glance in the real app on three platforms.
     covers:
       - apps/desktop/src/pages/settings/SchoolAccounts.tsx
+      - apps/desktop/src/pages/settings/SchoolAccount.tsx
+      - apps/desktop/src/pages/settings/use-school-account.ts
+      - apps/desktop/src/pages/settings/MatrixEditor.tsx
       - apps/ios/IsctCompanion/Features/Settings/SettingsScreen.swift
       - apps/ios/IsctCompanion/Features/Settings/SchoolAccountScreen.swift
       - apps/ios/IsctCompanion/Core/AppModelSchoolAccount.swift
@@ -9576,8 +9653,11 @@ checks:
       labels, colours and Retry are a glance in each shell, and the refusal
       needs the live school.
     covers:
-      - apps/desktop/src/lib/sync-text.ts
+      - apps/desktop/src/features/sync/sync-text.ts
       - apps/desktop/src/pages/settings/SchoolAccounts.tsx
+      - apps/desktop/src/pages/settings/SchoolAccount.tsx
+      - apps/desktop/src/pages/settings/use-school-account.ts
+      - apps/desktop/src/pages/settings/MatrixEditor.tsx
       - apps/desktop/src/app/SchoolStatus.tsx
       - apps/ios/IsctCompanion/Features/SchoolStatus/SchoolStatusViews.swift
       - apps/ios/IsctCompanion/Features/Settings/SettingsScreen.swift
@@ -9612,7 +9692,7 @@ checks:
       Requires the live school and a real vault that selectively denies the
       refusal write; the vault-state decision is covered by school_auth tests.
     covers:
-      - apps/desktop/src/lib/sync-text.ts
+      - apps/desktop/src/features/sync/sync-text.ts
       - crates/app-school/src/session/auth/refusals.rs
       - crates/app-school/src/session/auth/matrix.rs
       - crates/app-school/src/session/auth/otp_setup.rs
@@ -9664,7 +9744,7 @@ checks:
       The copy is a glance at the real screen in two languages; the codes
       and catalogs themselves are pinned by the Core and locale suites.
     covers:
-      - apps/desktop/src/platform/native-error.ts
+      - apps/desktop/src/api/native-error.ts
       - apps/desktop/src-tauri/src/command_error.rs
       - crates/app-core/src/surface/error.rs
       - crates/app-rules/src/error.rs
@@ -9680,8 +9760,8 @@ checks:
       on Wednesday afternoon, and a later quarter with no weekly events.
     steps:
       - action: |
-          Open 课表. Look at the toolbar, press ＋ 固定日程, add 组会 on
-          Wednesday over one of the classes and save.
+          Open 课表. Open the toolbar's ⋯ menu, choose ＋ 固定日程, add 组会
+          on Wednesday over one of the classes and save.
         reason: |
           ＋ 计划 and the one-date choice are gone; a second add button, a
           Repeats switch, a date field or the old conflict checkbox means the
@@ -9705,23 +9785,23 @@ checks:
           组会 not appearing after the press, means the carry-over or the
           copy intent broke.
       - action: |
-          Open 今天 on a Wednesday of that quarter, click 组会, then look for
-          any way to add an event there.
+          Open 今天 on a Wednesday of that quarter, click 组会 in its week
+          calendar, then look for any way to add an event there.
         reason: |
           Today shows and edits weekly events but has no add entry; an add
           button or a dead click means the page kept or lost the wrong path.
       - action: |
-          Open 导出到日历应用 and verify that the menu names the selected academic
-          year and quarter. Choose 课程＋固定日程, save the file and import it
+          Open the ⋯ menu and verify that its export heading names the selected
+          academic year and quarter. Choose 课程＋固定日程, save the file and import it
           into Apple Calendar.
         reason: |
           The export used to skip events entirely. 组会 missing on the
           Wednesdays of the quarter means the scope did not reach Core.
     observe: |
       The timetable toolbar and editor, the conflict badge, the later
-      quarter's grid, Today's list, and Apple Calendar after the import.
+      quarter's grid, Today's week calendar, and Apple Calendar after the import.
     expected: |
-      One ＋ 固定日程 button; the editor asks only title, room, weekdays,
+      One ＋ 固定日程 entry, in the ⋯ menu; the editor asks only title, room, weekdays,
       times and colour; 组会 is drawn in a palette colour, then in the picked
       one, on the timetable and Today; the clash adds one to the badge; the later quarter gets 组会
       with one press; Today opens it but cannot add one; Apple Calendar shows
@@ -9732,10 +9812,9 @@ checks:
       export logic is pinned by the Core schedule and workspace suites.
     covers:
       - apps/desktop/src/pages/courses/CoursesPage.tsx
-      - apps/desktop/src/pages/courses/TimetableExportButton.tsx
+      - apps/desktop/src/pages/courses/TimetableMenu.tsx
       - apps/desktop/src/pages/courses/editors.tsx
-      - apps/desktop/src/pages/today/TodayAgenda.tsx
-      - apps/desktop/src/pages/today/TodayPage.tsx
+      - apps/desktop/src/pages/today/CalendarView.tsx
     verified: null
 
   - id: MOBILE-ERROR-CODE-COPY
@@ -9797,10 +9876,10 @@ checks:
       provider are needed; the workspace-store suite covers invalidation and sequencing.
       Marking latency during real sync is a perceived responsiveness check.
     covers:
-      - apps/desktop/src/platform/query-client.ts
-      - apps/desktop/src/platform/view-query.ts
-      - apps/desktop/src/platform/records.ts
-      - apps/desktop/src/store/workspace.ts
+      - apps/desktop/src/api/query-client.ts
+      - apps/desktop/src/api/view-query.ts
+      - apps/desktop/src/api/records.ts
+      - apps/desktop/src/stores/workspace.ts
       - crates/app-local/src/store/views.rs
       - crates/app-core/src/facade/relay.rs
       - crates/app-core/src/read_models/schedule.rs
@@ -9814,7 +9893,7 @@ checks:
       - crates/app-jobs/src/runtime.rs
       - crates/app-local/src/files/notes.rs
       - apps/desktop/src-tauri/src/commands/backup.rs
-      - apps/desktop/src/storage/repository.ts
+      - apps/desktop/src/stores/workspace.ts
       - crates/app-local/src/ingest/lms.rs
       - crates/app-rules/src/school/lms.rs
     verified: null
@@ -9891,12 +9970,11 @@ checks:
       the backup shows, and the new mark saves without an error.
     why_manual: |
       A real backup restore goes through cloud sync's restore path and the
-      native file picker; the repository's command forwarding is in the
+      native file picker; the command forwarding is in the
       workspace-store suite, but not the whole round trip in the app.
     covers:
       - apps/desktop/src-tauri/src/commands/backup.rs
-      - apps/desktop/src/storage/repository.ts
-      - apps/desktop/src/store/workspace.ts
+      - apps/desktop/src/stores/workspace.ts
     verified: null
 
   - id: ANDROID-START-FAILURE-COPY

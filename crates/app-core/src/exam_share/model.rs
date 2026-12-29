@@ -284,6 +284,20 @@ pub enum ExamOccasion {
     NotApplicable,
 }
 
+/// Which answer this device keeps for a subject (`kept`) will do. Without
+/// one, the service is asked.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[cfg_attr(feature = "ts", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub enum ExamFreshness {
+    /// Any, to have something on screen at once; ask for a recent one next.
+    Kept,
+    /// One read within the day.
+    Recent,
+    /// None: the person refreshes a page already on screen.
+    Latest,
+}
+
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[cfg_attr(feature = "ts", derive(TS))]
 #[serde(rename_all = "camelCase")]
@@ -500,6 +514,9 @@ impl ExamReportReason {
 pub enum ExamAction {
     /// The account, resumed from its stored session when needed.
     Account,
+    /// The account as this device last knew it, without the network: what a
+    /// page shows while `Account` checks it.
+    KnownAccount,
     /// The website's pages; answered without the network or an account.
     Site,
     /// The choices the forms offer, from the service (cached for five
@@ -521,9 +538,11 @@ pub enum ExamAction {
         code: String,
         /// A page's `class_id`, when refreshing it.
         class_id: Option<u32>,
+        freshness: ExamFreshness,
     },
     CourseSubject {
         course_id: String,
+        freshness: ExamFreshness,
     },
     Open {
         id: String,

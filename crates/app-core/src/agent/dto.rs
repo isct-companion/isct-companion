@@ -111,6 +111,9 @@ pub(super) struct Assignment {
     pub(crate) grade: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pinned: Option<bool>,
+    /// When the person marked it done, if they did; the LMS does not know it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) completed_at: Option<String>,
 }
 
 impl Assignment {

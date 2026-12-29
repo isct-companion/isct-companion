@@ -78,6 +78,7 @@ struct Meta {
 }
 
 #[derive(Clone, Debug, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(rename = "AssignmentWorkspace"))]
 #[serde(rename_all = "camelCase")]
 pub struct WorkspaceInfo {
     pub path: String,

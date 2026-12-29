@@ -1,36 +1,44 @@
-import { t } from "../i18n";
-import { Button, Group, Stack, Text } from "./ui";
+import { Button, Group, Stack, Text } from '@mantine/core'
+import { t } from '@app/i18n'
 
-/** The person's value beside the published one, and the two ways to settle
- * it. What holds this saves the choice, and is `busy` as a whole meanwhile. */
+interface ConflictActionsProps {
+  busy: boolean
+  onKeep: () => void
+  onFollow: () => void
+}
+
+/** The two ways to settle a value the school and the person both changed. */
+export const ConflictActions = ({ busy, onKeep, onFollow }: ConflictActionsProps) => (
+  <Group gap="space4">
+    <Button variant="light" disabled={busy} onClick={onFollow}>
+      {t('exam.usePublished')}
+    </Button>
+    <Button variant="subtle" disabled={busy} onClick={onKeep}>
+      {t('exam.keepMine')}
+    </Button>
+  </Group>
+)
+
+interface ConflictChoiceProps extends ConflictActionsProps {
+  label: string
+  mine: string
+  published: string
+}
+
+/** The person's value beside the published one, and its buttons. What holds
+ * this saves the choice, and is `busy` as a whole meanwhile. */
 export function ConflictChoice({
   label,
   mine,
   published,
-  busy,
-  onKeep,
-  onFollow,
-}: {
-  label: string;
-  mine: string;
-  published: string;
-  busy: boolean;
-  onKeep: () => void;
-  onFollow: () => void;
-}) {
+  ...actions
+}: ConflictChoiceProps) {
   return (
-    <Stack gap="space-3">
+    <Stack gap="space3">
       <Text fw={600}>{label}</Text>
-      <Text size="sm">{t("exam.yourEditValue", { value: mine })}</Text>
-      <Text size="sm">{t("sessionReview.now", { value: published })}</Text>
-      <Group justify="flex-end">
-        <Button variant="default" disabled={busy} onClick={onKeep}>
-          {t("exam.keepMine")}
-        </Button>
-        <Button variant="default" disabled={busy} onClick={onFollow}>
-          {t("exam.usePublished")}
-        </Button>
-      </Group>
+      <Text size="sm">{t('exam.yourEditValue', { value: mine })}</Text>
+      <Text size="sm">{t('sessionReview.now', { value: published })}</Text>
+      <ConflictActions {...actions} />
     </Stack>
-  );
+  )
 }

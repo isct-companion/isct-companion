@@ -1,35 +1,5 @@
-use crate::exports::ScheduledExporter;
-use app_local::{backup::BackupError, store::DataStore};
 use app_rules::freshness::{Dataset, Key, KeyState, Outcome};
 use chrono::{DateTime, Duration, Utc};
-use serde_json::{json, Value};
-use std::sync::atomic::{AtomicUsize, Ordering};
-
-#[derive(Default)]
-pub(crate) struct CountingExporter(pub(crate) AtomicUsize);
-
-impl ScheduledExporter for CountingExporter {
-    fn export(&self) -> Result<(), BackupError> {
-        self.0.fetch_add(1, Ordering::Relaxed);
-        Ok(())
-    }
-}
-
-pub(crate) fn store(name: &str) -> DataStore {
-    app_local::test_support::data(&format!("isct-scheduler-{name}"))
-}
-
-pub(crate) fn add_task(store: &DataStore, id: &str, action: &str, enabled: bool) -> Value {
-    store
-        .put_user_record(
-            "scheduled_tasks",
-            json!({
-                "id":id,"rev":0,"updatedAt":"2026-10-13T00:00:00Z","updatedBy":"test",
-                "name":"Test task","action":action,"schedule":"launch","enabled":enabled
-            }),
-        )
-        .unwrap()
-}
 
 /// 12:00 in Japan on a weekday of the third quarter.
 pub(crate) fn now() -> DateTime<Utc> {

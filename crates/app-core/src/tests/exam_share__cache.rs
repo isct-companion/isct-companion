@@ -74,6 +74,15 @@ async fn stale_exam_copies_are_unavailable_and_maintenance_keeps_recent_download
     // exported copy may run as.
     assert_eq!(export_name(opened_folder, &opened).await.unwrap(), "retained.bat.txt");
 
+    // Another application gets it under that name, and cannot write into it.
+    let named = named_copy(opened_folder, &opened).await.unwrap();
+    assert_eq!(named.file_name().unwrap(), "retained.bat.txt");
+    assert!(fs::metadata(&named).unwrap().permissions().readonly());
+    assert_eq!(named_copy(opened_folder, &opened).await.unwrap(), named);
+    let replaced = opened_folder.join(uuid::Uuid::new_v4().to_string());
+    fs::create_dir(&replaced).unwrap();
+    fs::write(replaced.join("old.txt"), b"An earlier version").unwrap();
+
     let folder = current.parent().unwrap();
     assert_eq!(export_name(folder, &current).await.unwrap(), "current.MD");
     let cached = cache_file(folder).await.unwrap().unwrap();
@@ -86,6 +95,7 @@ async fn stale_exam_copies_are_unavailable_and_maintenance_keeps_recent_download
 
     assert!(current.is_file(), "opening a surviving download renews its lifetime");
     assert!(opened.is_file(), "retaining an open preview keeps its bytes");
+    assert!(named.is_file() && !replaced.exists());
     assert_eq!(
         downloads(&owner, ContentLanguage::En)
             .await

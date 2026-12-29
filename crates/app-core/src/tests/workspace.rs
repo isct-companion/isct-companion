@@ -1194,25 +1194,65 @@ fn subscription_toggle_is_one_checked_intent() {
     assert!(matches!(error, DataError::InvalidInput(_)));
 }
 
-/// A task of the person's own; a new store has none.
-fn add_export_task(service: &WorkspaceService) {
-    service
-        .store
-        .put_user_record(
-            "scheduled_tasks",
-            json!({"id":"backup","name":"Backup","action":"export",
-                "schedule":"RRULE:FREQ=DAILY;BYHOUR=3;BYMINUTE=0","enabled":true}),
-        )
-        .unwrap();
+/// Marking work done, hiding and pinning are one record: each change keeps
+/// the others, and taking the done mark back reaches the other device.
+#[test]
+fn an_assignment_marked_done_keeps_its_other_marks_and_can_be_taken_back() {
+    let seed = |service: &WorkspaceService| {
+        test_support::seed(
+            &service.store,
+            "assignments",
+            &json!({"id":"paper","kind":"assignment","rev":1,"updatedAt":"2026-10-01T00:00:00Z",
+                    "updatedBy":"lms","details":"","source":{"provider":"lms"},"sourceKey":"lms:default:assignment:42","courseId":"course",
+                       "title":"Handed in on paper","dueAt":"2026-10-20T10:00:00+09:00"}),
+        );
+    };
+    let mark = |service: &WorkspaceService, pinned, done| {
+        let shown = service
+            .apply(WorkspaceIntent::SetAssignmentMark {
+                assignment_id: "paper".into(),
+                hidden: None,
+                pinned,
+                done,
+            })
+            .unwrap();
+        shown.workspace["assignments"][0].clone()
+    };
+    let (mac, phone) = (service("mark-mac"), service("mark-phone"));
+    seed(&mac);
+    seed(&phone);
+    let done = mark(&mac, None, Some(true));
+    let pinned = mark(&mac, Some(true), None);
+    assert!(done["completedAt"].is_string());
+    assert_eq!(pinned["completedAt"], done["completedAt"]);
+    let sync = |from: &WorkspaceService, to: &WorkspaceService| {
+        to.store
+            .merge_cloud_data(
+                &from.store.export_document().unwrap(),
+                store::WorkspaceChangeSource::CloudSync,
+            )
+            .unwrap();
+        to.read_back().unwrap().workspace["assignments"][0].clone()
+    };
+    assert_eq!(sync(&mac, &phone)["completedAt"], done["completedAt"]);
+    assert!(mark(&phone, None, Some(false))["completedAt"].is_null());
+    let back = sync(&phone, &mac);
+    assert!(back["completedAt"].is_null());
+    assert_eq!(back["pinned"], true);
 }
 
 #[test]
-fn background_ingest_and_bookkeeping_do_not_conflict_with_user_edits() {
+fn a_background_ingest_does_not_conflict_with_a_user_edit() {
     let service = service("ingest-revision");
-    add_export_task(&service);
-    let before = service.read_back().unwrap();
-    // A school ingest and a scheduler run land between the person's
-    // snapshot and their edit.
+    let save = |editing: Option<EditedRow>, title: &str| {
+        service.apply(WorkspaceIntent::SaveEvent {
+            draft: json!({"title":title,"room":"","days":[1],"startTime":"10:00","endTime":"11:00"}),
+            term_id: "2026-3Q".into(),
+            editing,
+        })
+    };
+    let before = save(None, "Opened").unwrap();
+    // A school ingest lands between the person's snapshot and their edit.
     service
         .store
         .catalog_upsert_offerings(&[json!({
@@ -1224,37 +1264,12 @@ fn background_ingest_and_bookkeeping_do_not_conflict_with_user_edits() {
             "syllabusUrl":"https://example.invalid/202600009", "fetchedAt":{}
         })])
         .unwrap();
-    let mut task = service.store.user_rows("scheduled_tasks").unwrap()[0].clone();
-    let rev = task["rev"].as_u64();
-    task["lastRunAt"] = json!("2026-10-14T00:00:00Z");
-    task["lastResult"] = json!("Done");
-    service
-        .store
-        .put_user_record_checked(
-            "scheduled_tasks",
-            task,
-            store::WorkspaceChangeSource::UserIntent,
-            rev,
-        )
-        .unwrap();
     let ingested = service.read_back().unwrap();
     assert!(ingested.seq > before.seq);
 
-    let stale_task = &before.workspace["scheduledTasks"][0];
-    let toggled = service
-        .apply(WorkspaceIntent::SetScheduledTaskEnabled {
-            task_id: stale_task["id"].as_str().unwrap().to_owned(),
-            enabled: !stale_task["enabled"].as_bool().unwrap(),
-        })
-        .unwrap();
-    let saved = toggled.workspace["scheduledTasks"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|task| task["id"] == stale_task["id"])
-        .unwrap();
-    assert_eq!(saved["enabled"], !stale_task["enabled"].as_bool().unwrap());
-    assert_eq!(saved["lastResult"], "Done");
+    let opened = EditedRow::current(&before.workspace["events"][0]).unwrap();
+    let saved = save(Some(opened), "Edited").unwrap();
+    assert_eq!(saved.workspace["events"][0]["title"], "Edited");
 }
 
 #[test]

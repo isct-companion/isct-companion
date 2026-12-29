@@ -5,8 +5,8 @@ Rules for any coding agent (Codex, Claude Code, …) working in this repository.
 ## 1. Use existing libraries before writing your own
 
 Use a dependency already in the project, or a well-maintained library, before
-hand-rolling an equivalent: routing is react-router, notifications are Radix
-Toast, page keep-alive is React's `<Activity>`, UI text goes through i18next.
+hand-rolling an equivalent: routing is react-router, desktop controls are
+Mantine, page keep-alive is React's `<Activity>`, UI text goes through i18next.
 Where no library fits, say why in a short comment.
 
 ## 2. Extract shared logic behind one interface

@@ -1,405 +1,314 @@
-import { Button, Paper, Tooltip } from "../../components/ui";
-import type { ReactNode } from "react";
-import { useEventListener } from "usehooks-ts";
-import { openExternalUrl } from "../../platform/external-url";
-import { examWhen } from "../../components/exams/ExamCards";
-import { dayShort } from "../../components/timetable/timetable";
-import { t } from "../../i18n";
-import type { ClassGroupChoice, Course } from "../../lib/model";
-import { tokyoDate } from "../../lib/civil-date";
-import { creditText } from "../../lib/academic";
-import { clashText, DAYS, type FinderCourse } from "../../lib/course-query";
-import type {
-  CourseConflict,
-  CourseTimetableControl,
-  FinderClash,
-} from "../../generated/persistence";
-import { notify } from "../../components/notifications/notify";
-import { useScheduleQuery, type CourseDetail } from "../../platform/core-query";
-import { useClock } from "../../platform/use-clock";
-import { workspaceActions } from "../../store/workspace";
-import { ClassGroupSwitch } from "./ClassGroupPicker";
-import { SyllabusFrame } from "../../components/courses/syllabus-frame";
+import { BookOpen, Eye, EyeOff, Files, Globe, Pencil, Trash2 } from 'lucide-react'
+import { Button, DataList, Group, Stack, Text } from '@mantine/core'
+import { useScheduleQuery, type CourseDetail } from '@app/api/core-query'
+import { confirmAction } from '@app/components/confirm'
+import { Notice } from '@app/components/ui'
+import { PlaceButton } from '@app/features/courses/PlaceButton'
+import { Syllabus } from '@app/features/courses/Syllabus'
+import { examWhen } from '@app/features/exams/ExamCards'
+import { useOpenPage } from '@app/features/navigation'
+import { dayShort } from '@app/features/timetable/timetable'
+import type { CourseConflict } from '@app/generated/persistence'
+import { useClock } from '@app/hooks/use-clock'
+import { t } from '@app/i18n'
+import { creditText } from '@app/lib/academic'
+import { tokyoToday } from '@app/lib/clock'
+import type { Course } from '@app/lib/model'
+import { courseEditors } from '@app/stores/course-editors'
+import { attempt } from '@app/stores/notifications'
+import { workspaceActions } from '@app/stores/workspace'
+import { ClassGroupSwitch } from './ClassGroupPicker'
+import { Fact, MeetingTimes, PlanningPanel } from './PlanningPanel'
+import { usePlanner } from './use-planner'
 
-/**
- * The Timetable's planning panel. A timetable course and a search result open
- * the same frame: the facts that decide a timetable, the syllabus, and the
- * action that changes the timetable. Studying the course lives in Lectures.
- */
-function PlanningPanel({
-  title,
-  subtitle,
-  color,
-  close,
-  notice,
-  children,
-  foot,
-}: {
-  title: string;
-  subtitle: string;
-  color?: string;
-  close: () => void;
-  notice?: ReactNode;
-  children: ReactNode;
-  foot?: ReactNode;
-}) {
-  // Escape closes the panel unless an overlay above it takes the key first.
-  // The listener goes with the page: a hidden Activity removes it.
-  useEventListener("keydown", (event) => {
-    if (event.key !== "Escape" || event.defaultPrevented) return;
-    if (
-      document.querySelector('[role="dialog"], [role="menu"], [role="listbox"]')
-    )
-      return;
-    close();
-  });
-  return (
-    <Paper
-      component="aside"
-      className="listCard coursePanel"
-      withBorder
-      shadow="xs"
-      style={color ? ({ "--course": color } as React.CSSProperties) : undefined}
-    >
-      <header>
-        <div className="finderTitle">
-          <b>{title}</b>
-          <span>{subtitle}</span>
-        </div>
-        <div className="courseListTools">
-          <button type="button" onClick={close}>
-            {t("common.close")}
-          </button>
-        </div>
-      </header>
-      {notice}
-      <div className="coursePanelBody">{children}</div>
-      {foot && <footer className="coursePanelFoot">{foot}</footer>}
-    </Paper>
-  );
-}
+const ICON = { size: 14, 'aria-hidden': true } as const
 
-/** Opens in the app's Web page; the ↗ next to it opens the system browser. */
-function OfficialLink({
-  url,
-  label,
-  openWeb,
-}: {
-  url: string;
-  label: ReactNode;
-  openWeb: (url: string) => void;
-}) {
-  return (
-    <span className="officialLink">
-      <button type="button" onClick={() => openWeb(url)}>
-        {label}
-      </button>
-      <Tooltip label={t("common.openInBrowser")}>
-        <button
-          type="button"
-          className="officialOutside"
-          aria-label={t("common.openInBrowser")}
-          onClick={() => void openExternalUrl(url).catch(() => undefined)}
-        >
-          ↗
-        </button>
-      </Tooltip>
-    </span>
-  );
+interface CoursePanelProps {
+  course: Course
 }
 
 /**
  * A timetable course. Removing lives only here, at the bottom, so it always
  * takes two clicks.
  */
-export function CoursePanel({
-  course,
-  readOnly,
-  close,
-  timetable,
-  removePlan,
-  showOnTimetable,
-  edit,
-  editIntensive,
-  openWeb,
-  openLecture,
-  openPastExams,
-  conflicts = [],
-  conflictRemoval,
-  openCourse,
-  findOtherTimes,
-}: {
-  course: Course;
-  readOnly: boolean;
-  close: () => void;
-  timetable?: CourseTimetableControl | null;
-  removePlan?: () => void;
-  showOnTimetable: (on: boolean) => void;
-  edit: () => void;
-  editIntensive: () => void;
-  /** Opens an official URL in the Web page. */
-  openWeb: (url: string) => void;
-  /** Opens the course in Lectures, where its materials and work live. */
-  openLecture: () => void;
-  openPastExams?: () => void;
-  /** This course's clashes on the quarter template, from Core. */
-  conflicts?: CourseConflict[];
-  /** Takes a clashing course off the timetable; none for one only the school
-   * removes. */
-  conflictRemoval?: (courseId: string) => (() => void) | undefined;
-  /** Shows another timetable course in this panel. */
-  openCourse?: (courseId: string) => void;
-  /** Searches the syllabus for this course's other class times. */
-  findOtherTimes?: () => void;
-}) {
-  const now = useClock();
-  const detail = useScheduleQuery<CourseDetail>({
-    kind: "courseDetail",
+export function CoursePanel({ course }: CoursePanelProps) {
+  const { planning } = usePlanner()
+  const now = useClock()
+  const detail = useScheduleQuery({
+    kind: 'courseDetail',
     courseId: course.id,
     now,
-  }).value;
-  const groupChoices = (
-    useScheduleQuery<ClassGroupChoice[]>({
-      kind: "classGroups",
-      today: tokyoDate(new Date(now)),
-    }).value ?? []
-  ).filter((choice) => choice.courses.some((item) => item.id === course.id));
-  const exams = detail?.exams ?? [];
-  const notice = conflicts.length > 0 && (
-    <section
-      className="coursePanelConflict"
-      aria-label={t("courses.timeConflict")}
-    >
-      <b>{t("courses.timeConflict")}</b>
-      <ul>
-        {conflicts.map((conflict) => {
-          const remove =
-            conflict.withCourseId && conflictRemoval?.(conflict.withCourseId);
-          return (
-            <li
-              key={`${conflict.day}-${conflict.startTime}-${conflict.withCourseId ?? conflict.withTitle}`}
-            >
-              <span className="num">
-                {DAYS[conflict.day - 1]} {conflict.startTime}–{conflict.endTime}
-              </span>
-              <span>{conflict.withTitle}</span>
-              {conflict.withCourseId && openCourse && (
-                <button
-                  type="button"
-                  className="textButton"
-                  onClick={() => openCourse(conflict.withCourseId!)}
-                >
-                  {t("courses.open")}
-                </button>
-              )}
-              {remove && (
-                <button type="button" className="textButton" onClick={remove}>
-                  {t("common.remove")}
-                </button>
-              )}
-            </li>
-          );
-        })}
-      </ul>
-      {!readOnly && findOtherTimes && (
-        <Button size="xs" variant="light" onClick={findOtherTimes}>
-          {t("courses.findAnotherClassTime")}
-        </Button>
-      )}
-    </section>
-  );
+  }).value
+  const groups = useScheduleQuery({ kind: 'classGroups', today: tokyoToday(now) }).value
+  const groupChoices = (groups ?? []).filter((choice) =>
+    choice.courses.some((item) => item.id === course.id)
+  )
+  const exams = detail?.exams ?? []
+  const conflicts = (planning?.conflicts ?? []).filter(
+    (conflict) => conflict.courseId === course.id
+  )
   return (
     <PlanningPanel
       title={course.title}
-      subtitle={`${course.code} · ${course.termId.replace("-", " ")}`}
+      subtitle={`${course.code} · ${course.termId.replace('-', ' ')}`}
+      instructor={course.instructor}
       color={course.color}
-      close={close}
-      notice={notice}
-      foot={
-        !readOnly && (
-          <>
-            {!course.meetings.length && (
-              <Button variant="default" onClick={editIntensive}>
-                {t("courses.intensiveDates")}
-              </Button>
-            )}
-            <Button variant="default" onClick={edit}>
-              {t("common.edit")}
-            </Button>
-            {removePlan && (
-              <Button color="red" variant="light" onClick={removePlan}>
-                {t("courses.removeCoursePlan")}
-              </Button>
-            )}
-            {timetable?.kind === "manual" && timetable.visible && (
-              <Button
-                color="red"
-                variant="light"
-                onClick={() => showOnTimetable(false)}
-              >
-                {t("common.remove")}
-              </Button>
-            )}
-            {timetable?.kind === "lms" && (
-              <Button
-                variant="default"
-                onClick={() => showOnTimetable(!timetable.visible)}
-              >
-                {t(
-                  timetable.visible
-                    ? "courses.hideLmsTimetable"
-                    : "courses.showLmsTimetable",
-                )}
-              </Button>
-            )}
-          </>
-        )
+      places={<Places course={course} lmsUrl={detail?.lmsUrl} />}
+      notice={
+        conflicts.length > 0 && <ConflictNotice course={course} conflicts={conflicts} />
       }
+      foot={<CourseActions course={course} />}
     >
-      <dl>
-        <dt>{t("common.schedule")}</dt>
-        <dd>
-          {detail &&
-            (detail.meetings.length
-              ? detail.meetings.map((meeting, index) => (
-                  <div key={index}>
-                    {meeting.days
-                      .map((day) => t(dayShort[day - 1]))
-                      .join(" / ")}{" "}
-                    {meeting.startTime}–{meeting.endTime}
-                    {meeting.roomLabel ? ` · ${meeting.roomLabel}` : ""}
-                  </div>
-                ))
-              : t("timetable.intensiveUnscheduled"))}
-          {detail?.rooms.map(
-            (room) => room.line && <small key={room.label}>{room.line}</small>,
-          )}
-          {detail?.roomConflicts.map((conflict) => (
-            <small
-              className="roomConflict"
-              key={`${conflict.room}:${conflict.schoolRoom}`}
-            >
-              {t("courses.roomChangedBySchool", {
-                room: conflict.room,
-                school: conflict.schoolRoom,
-              })}
-            </small>
-          ))}
-        </dd>
+      {/* As wide as the longest label shown, one em a kanji. */}
+      <DataList labelWidth={groupChoices.length ? '10em' : '5em'}>
+        <Fact label={t('common.schedule')}>{detail && <Schedule detail={detail} />}</Fact>
         {groupChoices.length > 0 && (
-          <>
-            <dt>{t("courses.physicsGroup")}</dt>
-            <dd>
-              {groupChoices.map((choice) => (
-                <ClassGroupSwitch
-                  key={choice.semester}
-                  choice={choice}
-                  onChange={(group) =>
-                    void workspaceActions
-                      .setClassGroup(choice.semester, group)
-                      .catch(notify.error)
-                  }
-                />
-              ))}
-            </dd>
-          </>
+          <Fact label={t('courses.physicsGroup')}>
+            {groupChoices.map((choice) => (
+              <ClassGroupSwitch
+                key={choice.semester}
+                choice={choice}
+                onChange={(group) =>
+                  attempt(workspaceActions.setClassGroup(choice.semester, group))
+                }
+              />
+            ))}
+          </Fact>
         )}
-        <dt>{t("courses.instructor")}</dt>
-        <dd>{course.instructor || "—"}</dd>
-        <dt>{t("courses.credits")}</dt>
-        <dd>{creditText(course.creditSplit, t, course.credits)}</dd>
-        {detail?.format && (
-          <>
-            <dt>{t("courses.format")}</dt>
-            <dd>{detail.format.kinds.join(" / ") || "—"}</dd>
-          </>
-        )}
+        <Fact label={t('courses.credits')}>
+          {creditText(course.creditSplit, t, course.credits)}
+        </Fact>
         {exams.length > 0 && (
-          <>
-            {/* One line each: enough to see a clash while planning; the
-                cards and their editor are in Lectures. */}
-            <dt>{t("common.exams")}</dt>
-            <dd>
-              {exams.map((exam) => (
-                <div key={exam.key}>{examWhen(exam)}</div>
-              ))}
-            </dd>
-          </>
+          // One line each: enough to see a clash while planning; the cards
+          // and their editor are in Lectures.
+          <Fact label={t('common.exams')}>
+            {exams.map((exam) => (
+              <div key={exam.key}>{examWhen(exam)}</div>
+            ))}
+          </Fact>
         )}
-      </dl>
-      <div className="coursePanelLinks">
-        <Button size="xs" variant="light" onClick={openLecture}>
-          {t("courses.openInLectures")}
-        </Button>
-        {openPastExams && (
-          <Button size="xs" variant="light" onClick={openPastExams}>
-            {t("examShare.openCourse")}
-          </Button>
-        )}
-        {detail?.lmsUrl && (
-          <OfficialLink url={detail.lmsUrl} label="LMS" openWeb={openWeb} />
-        )}
-      </div>
-      <SyllabusFrame url={detail?.syllabusUrl} />
+      </DataList>
+      {detail && <Syllabus key={detail.syllabusUrl} url={detail.syllabusUrl} />}
     </PlanningPanel>
-  );
+  )
 }
 
-/** A syllabus search result, with Add at the bottom. */
-export function OfferingPanel({
-  course,
-  placed,
-  clashes,
-  readOnly,
-  close,
-  add,
-}: {
-  course: FinderCourse;
-  placed: boolean;
-  /** What Add would put it beside. */
-  clashes: FinderClash[];
-  readOnly: boolean;
-  close: () => void;
-  add: () => void;
-}) {
-  const times = course.schedule
-    .map((entry) => {
-      const time =
-        entry.kind === "weekly" && entry.day && entry.periods
-          ? `${DAYS[entry.day - 1]}${entry.periods[0]}-${entry.periods[1]}`
-          : t("timetable.intensiveUnscheduled");
-      return entry.room ? `${time} · ${entry.room}` : time;
-    })
-    .join(" / ");
+interface PlacesProps {
+  course: Course
+  lmsUrl?: string | null
+}
+
+/** Where else the course opens. */
+function Places({ course, lmsUrl }: PlacesProps) {
+  const { openLecture, openPastExams, openWeb } = useOpenPage()
   return (
-    <PlanningPanel
-      title={course.title}
-      subtitle={`${course.code} · ${course.quarters.join(" ")}`}
-      close={close}
-      foot={
-        !readOnly && (
-          <>
-            {!placed && clashes.length > 0 && (
-              <span className="coursePanelNote">{clashText(clashes)}</span>
-            )}
-            <Button disabled={placed} onClick={add}>
-              {placed ? t("courses.onTimetable") : t("common.add")}
-            </Button>
-          </>
-        )
+    <>
+      <PlaceButton
+        icon={BookOpen}
+        label={t('common.lectures')}
+        title={t('courses.openInLectures')}
+        leaves
+        open={() => openLecture(course.id, { term: course.termId })}
+      />
+      <PlaceButton
+        icon={Files}
+        label={t('examShare.title')}
+        title={t('courses.openInPastExams')}
+        leaves
+        open={() => openPastExams(course.id)}
+      />
+      {lmsUrl && (
+        <PlaceButton
+          icon={Globe}
+          label="LMS"
+          title={t('courses.openLms')}
+          leaves
+          open={() => openWeb(lmsUrl, 'timetable')}
+        />
+      )}
+    </>
+  )
+}
+
+interface ConflictNoticeProps {
+  course: Course
+  /** This course's clashes on the quarter template, from Core. */
+  conflicts: CourseConflict[]
+}
+
+/** What the course clashes with, and the ways out of it. */
+function ConflictNotice({ course, conflicts }: ConflictNoticeProps) {
+  const {
+    finder,
+    panel,
+    startSearch,
+    openCourse,
+    closePanel,
+    canRemovePlan,
+    removePlan,
+  } = usePlanner()
+  const findOtherTimes = () => {
+    // Class groups share the code without the "-NN" class suffix.
+    const key = course.code.replace(/-\d+$/, '') || course.title
+    closePanel()
+    finder.replace([key])
+    startSearch()
+  }
+  return (
+    <Notice
+      tone="danger"
+      role="region"
+      mx="space7"
+      mt="space5"
+      data-course-conflict
+      aria-label={t('courses.timeConflict')}
+      action={
+        <Button size="compact-xs" variant="light" onClick={findOtherTimes}>
+          {t('courses.findAnotherClassTime')}
+        </Button>
       }
     >
-      <dl>
-        <dt>{t("common.schedule")}</dt>
-        <dd>{times || "—"}</dd>
-        <dt>{t("courses.instructor")}</dt>
-        <dd>{course.instructors.join(" / ") || "—"}</dd>
-        <dt>{t("courses.credits")}</dt>
-        <dd>{creditText(course.credits, t)}</dd>
-        <dt>{t("courses.format")}</dt>
-        <dd>{course.format.kinds.join(" / ") || "—"}</dd>
-      </dl>
-      <SyllabusFrame url={course.syllabusUrl} />
-    </PlanningPanel>
-  );
+      <Text inherit fw={600}>
+        {t('courses.timeConflict')}
+      </Text>
+      <Stack component="ul" gap="space2">
+        {conflicts.map(({ day, startTime, endTime, withCourseId, withTitle }) => (
+          <Group
+            component="li"
+            gap="space3"
+            c="ink"
+            key={`${day}-${startTime}-${withCourseId ?? withTitle}`}
+          >
+            <Text inherit>
+              {t(dayShort[day - 1])} {startTime}–{endTime}
+            </Text>
+            <Text inherit>{withTitle}</Text>
+            {withCourseId && (
+              <Button
+                size="compact-xs"
+                variant="subtle"
+                onClick={() => openCourse(withCourseId, panel?.over ?? 'list')}
+              >
+                {t('courses.open')}
+              </Button>
+            )}
+            {withCourseId && canRemovePlan(withCourseId) && (
+              <Button
+                size="compact-xs"
+                variant="subtle"
+                color="danger"
+                onClick={() => void removePlan(withCourseId)}
+              >
+                {t('common.remove')}
+              </Button>
+            )}
+          </Group>
+        ))}
+      </Stack>
+    </Notice>
+  )
+}
+
+interface CourseActionsProps {
+  course: Course
+}
+
+/** What is changed about the course, along the panel's foot. */
+function CourseActions({ course }: CourseActionsProps) {
+  const { term, overview, canRemovePlan, removePlan, setOnTimetable } = usePlanner()
+  const timetable = overview.placements[course.id]?.timetable
+
+  // A course the person made is taken off the timetable, any other out of
+  // the plan.
+  const removal = () => {
+    if (timetable?.kind === 'manual' && timetable.visible)
+      return () => setOnTimetable(course.id, false)
+    return canRemovePlan(course.id) ? () => removePlan(course.id) : undefined
+  }
+  const remove = removal()
+
+  const toggleLmsCourse = async (visible: boolean) => {
+    const confirmed =
+      visible ||
+      (await confirmAction(
+        t('courses.hideLmsTimetableTitle', { title: course.title }),
+        t('courses.hideLmsTimetable')
+      ))
+    if (confirmed) await setOnTimetable(course.id, visible)
+  }
+
+  return (
+    <>
+      <Button
+        variant="subtle"
+        leftSection={<Pencil {...ICON} />}
+        onClick={() => courseEditors.editCourse({ course, term })}
+      >
+        {t('common.edit')}
+      </Button>
+      {remove && (
+        <Button
+          color="danger"
+          variant="subtle"
+          leftSection={<Trash2 {...ICON} />}
+          onClick={() => void remove()}
+        >
+          {t('common.remove')}
+        </Button>
+      )}
+      {timetable?.kind === 'lms' && (
+        <Button
+          variant="subtle"
+          leftSection={timetable.visible ? <EyeOff {...ICON} /> : <Eye {...ICON} />}
+          onClick={() => void toggleLmsCourse(!timetable.visible)}
+        >
+          {t(timetable.visible ? 'courses.hideLmsTimetable' : 'courses.showLmsTimetable')}
+        </Button>
+      )}
+    </>
+  )
+}
+
+interface ScheduleProps {
+  detail: CourseDetail
+}
+
+/** When and where the course meets, then what is known of its rooms. */
+function Schedule({ detail }: ScheduleProps) {
+  const { meetings, rooms, roomConflicts } = detail
+  // A meeting's room, with where it is when that is known.
+  const roomLine = (label: string) =>
+    rooms.find((room) => room.label === label)?.line ?? label
+  const times = meetings.flatMap((meeting) =>
+    meeting.days.map((day) => ({
+      day,
+      time: `${meeting.startTime}–${meeting.endTime}`,
+      room: roomLine(meeting.roomLabel),
+    }))
+  )
+  const otherRooms = rooms.filter(
+    (room) => room.line && !meetings.some((meeting) => meeting.roomLabel === room.label)
+  )
+  return (
+    <>
+      {meetings.length ? (
+        <MeetingTimes meetings={times} />
+      ) : (
+        t('timetable.intensiveUnscheduled')
+      )}
+      {otherRooms.map((room) => (
+        <Text size="sm" c="muted" key={room.label}>
+          {room.line}
+        </Text>
+      ))}
+      {roomConflicts.map((conflict) => (
+        <Text size="sm" c="warn" key={`${conflict.room}:${conflict.schoolRoom}`}>
+          {t('courses.roomChangedBySchool', {
+            room: conflict.room,
+            school: conflict.schoolRoom,
+          })}
+        </Text>
+      ))}
+    </>
+  )
 }

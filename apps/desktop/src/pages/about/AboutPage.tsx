@@ -1,37 +1,32 @@
-import { failureText } from "../../platform/native-error";
-import {
-  GitBranch,
-  Globe,
-  Heart,
-  MessageSquareText,
-  type LucideIcon,
-} from "lucide-react";
-import { useState, type ComponentProps } from "react";
-import { TitleRow } from "../../components/TitleRow";
-import { ErrorBanner, InfoTip, Switch, UiButton } from "../../components/ui";
-import { ExternalCue } from "../../components/ExternalLink";
-import { openExternalUrl } from "../../platform/external-url";
-import { useResetGuide } from "../../components/guide";
-import { desktopBridge } from "../../platform/native";
-import type { ProjectLink } from "../../platform/desktop-bridge";
-import { lastInstallText } from "../../lib/app-update-text";
-import { useAppUpdate } from "../../store/app-update";
-import { workspaceStore } from "../../store/workspace";
-import type { Workspace } from "../../lib/model";
-import i18n, { t, type MessageKey } from "../../i18n";
-import { IconToy } from "./IconToy";
+import { GitBranch, Globe, Heart, MessageSquareText, type LucideIcon } from 'lucide-react'
+import { useState, type ComponentProps } from 'react'
+import { Button, Group, Stack, Switch, Text, Title } from '@mantine/core'
+import { useEditSettings, useSettings } from '@app/stores/settings'
+import { TitleRow } from '@app/components/TitleRow'
+import { InfoTip } from '@app/components/ui'
+import { ExternalCue } from '@app/components/ExternalLink'
+import { useResetGuide } from '@app/features/guide/guide'
+import { desktopBridge } from '@app/api/desktop-bridge'
+import { useAppUpdate } from '@app/stores/app-update'
+import i18n, { t } from '@app/i18n'
+import { AppUpdate } from './AppUpdate'
+import { IconToy } from './IconToy'
 import {
   ABOUT_SHEETS,
   AboutSheetDialog,
+  openLink,
   sheetTitle,
   type AboutSheet,
-} from "./AboutSheets";
-import "./about.css";
+} from './AboutSheets'
+import styles from './about.module.scss'
 
-/** Opens one of the project's pages (Core keeps the addresses) in the
- * system browser. */
-const browse = (link: ProjectLink) => () =>
-  void desktopBridge?.openProjectLink(link).catch(() => undefined);
+interface LinkChipProps extends Omit<ComponentProps<'button'>, 'color'> {
+  id: string
+  label: string
+  icon: LucideIcon
+  external?: boolean
+  tone?: 'accent' | 'danger'
+}
 
 /** A chip that opens a page, marked when that page is in the system browser. */
 function LinkChip({
@@ -39,262 +34,160 @@ function LinkChip({
   label,
   icon: Icon,
   external,
+  tone = 'accent',
   ...props
-}: ComponentProps<typeof UiButton> & {
-  id: string;
-  label: string;
-  icon: LucideIcon;
-  external?: boolean;
-}) {
+}: LinkChipProps) {
   return (
-    <UiButton {...props} className="aboutLink" data-setting={id}>
-      <Icon aria-hidden strokeWidth={1.9} />
-      <span>
-        {label}
-        {external && <ExternalCue />}
-      </span>
-    </UiButton>
-  );
+    <Button
+      {...props}
+      variant="default"
+      radius="xl"
+      data-setting={id}
+      leftSection={<Icon size={14} color={`var(--${tone})`} aria-hidden />}
+      rightSection={external && <ExternalCue />}
+    >
+      {label}
+    </Button>
+  )
 }
 
 /** The release part of the version; what a development build adds to it
  * (`-dev.<time>+<commit>`) is left to the technical details. */
-const releaseVersion = (version: string) => version.split(/[-+]/)[0];
+const releaseVersion = (version: string) => version.split(/[-+]/)[0]
 
 /** The app itself: its name and version, what it is and that it is
  * unofficial, updates, where it lives and how to support it; where its data
  * comes from, privacy, licenses and the technical details open over it. A
  * page of its own, under Settings in the rail. */
-export function About({
-  data,
-  update,
-}: {
-  data: Workspace;
-  update: (f: (d: Workspace) => Workspace) => void;
-}) {
-  const { status, pending, check, download } = useAppUpdate();
-  const resetGuide = useResetGuide();
-  const [sheet, setSheet] = useState<AboutSheet | null>(null);
-  // Idle has no status line: the button beside it already says it.
-  const labels = {
-    checking: "settings.about.checkingForUpdates",
-    current: "settings.about.youreUpToDate",
-    available: "settings.about.updateAvailable",
-    downloading: "settings.about.downloadingUpdate",
-    ready: "settings.about.updateReadyToInstall",
-    error: "settings.about.updateCheckFailed",
-  } satisfies Record<string, MessageKey>;
-  const phase =
-    pending && (!status || ["idle", "current", "error"].includes(status.phase))
-      ? "checking"
-      : (status?.phase ?? "idle");
-  const megabytes = (bytes: number) => (bytes / 1024 / 1024).toFixed(1);
-  const progress =
-    status?.phase === "downloading" && status.progress
-      ? ` · ${megabytes(status.progress.downloaded)}${
-          status.progress.total ? ` / ${megabytes(status.progress.total)}` : ""
-        } MB`
-      : "";
+export function About() {
+  const settings = useSettings()
+  const { set } = useEditSettings()
+  const { status, download } = useAppUpdate()
+  const resetGuide = useResetGuide()
+  const [sheet, setSheet] = useState<AboutSheet | null>(null)
+  const setAutomatic = (on: boolean) => {
+    set('automaticAppUpdates', on)
+    // Turned on with a release already found: fetch it now rather than at
+    // Core's next check.
+    if (on && status?.phase === 'available' && status.version)
+      void download(status.version)
+  }
   return (
-    <div className="page">
+    <Stack variant="column" gap={0}>
       <TitleRow nav />
-      <div className="aboutCanvas">
-        <div className="aboutLayout">
-          <section className="aboutIntro">
-            <p className="aboutEyebrow">{t("settings.main.about")}</p>
-            <h1 className="aboutName">
-              Isct<span className="aboutMark">Companion</span>
-            </h1>
-            <p className="aboutTagline">{t("about.tagline")}</p>
-            <p className="aboutUnofficial">{t("about.unofficial")}</p>
+      <div className={styles.aboutCanvas}>
+        <div className={styles.aboutLayout}>
+          <section className={styles.aboutIntro}>
+            <Text fw={600} c="muted">
+              {t('settings.main.about')}
+            </Text>
+            <Title order={1} className={styles.aboutName}>
+              Isct<span className={styles.aboutMark}>Companion</span>
+            </Title>
+            <Text size="lg" c="muted" className={styles.aboutTagline}>
+              {t('about.tagline')}
+            </Text>
+            <Text size="sm" c="muted" mt="space2">
+              {t('about.unofficial')}
+            </Text>
 
-            {desktopBridge?.checkAppUpdate && (
-              <div
-                className="aboutUpdate"
-                data-setting="updates"
-                role="group"
-                aria-label={t("settings.about.appUpdates")}
-              >
-                <div className="aboutUpdateLine">
-                  {status?.phase === "available" ? (
-                    <UiButton
-                      className="button primary"
-                      onClick={() => {
-                        if (status.signedUpdates && status.version)
-                          void download(status.version);
-                        else
-                          void openExternalUrl(status.releaseUrl).catch(
-                            () => undefined,
-                          );
-                      }}
-                    >
-                      {t(
-                        status.signedUpdates
-                          ? "settings.about.downloadUpdate"
-                          : "settings.about.downloadFromReleases",
-                      )}
-                      {!status.signedUpdates && <ExternalCue />}
-                    </UiButton>
-                  ) : status?.phase === "ready" ? (
-                    <UiButton
-                      className="button primary"
-                      onClick={async () => {
-                        await workspaceStore.flush();
-                        await desktopBridge?.installAppUpdate?.();
-                      }}
-                    >
-                      {t("settings.about.installAndQuit")}
-                    </UiButton>
-                  ) : (
-                    <UiButton
-                      className="button"
-                      disabled={pending}
-                      onClick={() => void check()}
-                    >
-                      {t("settings.about.checkForUpdates")}
-                    </UiButton>
-                  )}
-                  <span
-                    className="aboutStatus"
-                    role="status"
-                    data-phase={phase}
-                  >
-                    {phase !== "idle" && t(labels[phase])}
-                    {status?.version ? ` · ${status.version}` : ""}
-                    {progress}
-                    {status?.phase === "error" && status.failure
-                      ? ` · ${failureText(status.failure)}`
-                      : ""}
-                  </span>
-                </div>
-              </div>
-            )}
-            {status?.lastInstall &&
-              status.lastInstall.outcome !== "installed" && (
-                <ErrorBanner
-                  onRetry={() =>
-                    void (status.version ? download(status.version) : check())
-                  }
-                >
-                  {lastInstallText(status.lastInstall)}
-                </ErrorBanner>
-              )}
-            <div className="aboutPrefs">
-              {desktopBridge?.checkAppUpdate && (
-                <span data-setting="update-checks">
-                  <Switch
-                    className="settingSwitch"
-                    label={t("appUpdate.checkAutomatically")}
-                    checked={data.settings.appUpdateChecks ?? true}
-                    onCheckedChange={(value) =>
-                      update((draft) => {
-                        draft.settings.appUpdateChecks = value;
-                        return draft;
-                      })
-                    }
-                  />
-                </span>
-              )}
-              {desktopBridge?.checkAppUpdate && (
-                <span className="aboutPref" data-setting="automatic-updates">
-                  <Switch
-                    className="settingSwitch"
-                    label={t("settings.about.automaticUpdates")}
-                    checked={data.settings.automaticAppUpdates ?? false}
-                    disabled={!status?.signedUpdates}
-                    onCheckedChange={(value) => {
-                      update((draft) => {
-                        draft.settings.automaticAppUpdates = value;
-                        return draft;
-                      });
-                      // Turned on with a release already found: fetch it now
-                      // rather than at Core's next check.
-                      if (
-                        value &&
-                        status?.phase === "available" &&
-                        status.version
-                      )
-                        void download(status.version);
-                    }}
-                  />
-                  <InfoTip label={t("settings.about.automaticUpdates")}>
-                    {t("settings.about.downloadInTheBackgroundAnd")}
-                  </InfoTip>
-                </span>
-              )}
-              <UiButton
-                className="textButton"
-                data-setting="guide"
-                onClick={resetGuide}
-              >
-                {t("settings.main.showWelcomeAndTipsAgain")}
-              </UiButton>
-            </div>
+            <AppUpdate />
+            <Group mt="space7">
+              <Switch
+                wrapperProps={{ 'data-setting': 'update-checks' }}
+                label={t('appUpdate.checkAutomatically')}
+                checked={settings.appUpdateChecks ?? true}
+                onChange={(event) => set('appUpdateChecks', event.currentTarget.checked)}
+              />
+              <Group gap="space2" data-setting="automatic-updates">
+                <Switch
+                  label={t('settings.about.automaticUpdates')}
+                  checked={settings.automaticAppUpdates ?? false}
+                  disabled={!status?.signedUpdates}
+                  onChange={(event) => setAutomatic(event.currentTarget.checked)}
+                />
+                <InfoTip label={t('settings.about.automaticUpdates')}>
+                  {t('settings.about.downloadInTheBackgroundAnd')}
+                </InfoTip>
+              </Group>
+              <Button variant="subtle" data-setting="guide" onClick={resetGuide}>
+                {t('settings.main.showWelcomeAndTipsAgain')}
+              </Button>
+            </Group>
             {status && !status.signedUpdates && (
-              <p className="aboutNote">
-                {t("settings.about.automaticInstallationRequiresAnUpdate")}
-              </p>
+              <Text size="sm" c="muted" mt="space3">
+                {t('settings.about.automaticInstallationRequiresAnUpdate')}
+              </Text>
             )}
 
-            <p className="aboutMeta">
+            <Group align="baseline" fz="sm" c="muted" className={styles.aboutMeta}>
               <span>
-                {t("settings.about.version")}{" "}
-                <b>{releaseVersion(__APP_VERSION__)}</b>
+                {t('settings.about.version')}{' '}
+                <Text component="span" inherit c="ink" fw={600}>
+                  {releaseVersion(__APP_VERSION__)}
+                </Text>
               </span>
-              <span>{t("about.meta")}</span>
-            </p>
+              <span>{t('about.meta')}</span>
+            </Group>
 
-            <nav className="aboutLinks">
+            <Group
+              component="nav"
+              gap="space3"
+              mt="space7"
+              pt="space7"
+              className={styles.aboutLinks}
+            >
               <LinkChip
                 id="website"
-                label={t("about.website")}
+                label={t('about.website')}
                 icon={Globe}
                 external
-                onClick={browse("website")}
+                onClick={openLink('website')}
               />
               <LinkChip
                 id="github"
-                label={t("about.source")}
+                label={t('about.source')}
                 icon={GitBranch}
                 external
-                onClick={browse("source")}
+                onClick={openLink('source')}
               />
               <LinkChip
                 id="feedback"
-                label={t("about.feedback")}
+                label={t('about.feedback')}
                 icon={MessageSquareText}
                 onClick={() =>
-                  void desktopBridge?.openFeedbackForm("general", i18n.language)
+                  void desktopBridge.openFeedbackForm('general', i18n.language)
                 }
               />
               <LinkChip
                 id="sponsor"
-                label={t("about.sponsor")}
+                label={t('about.sponsor')}
                 icon={Heart}
+                tone="danger"
                 external
-                onClick={browse("sponsor")}
+                onClick={openLink('sponsor')}
               />
-            </nav>
+            </Group>
             {/* The pages a student rarely needs, as quiet text links: the
                 technical details keep build hashes off the page itself. */}
-            <nav className="aboutMore">
+            <Group component="nav" gap="space2" mt="space4">
               {ABOUT_SHEETS.map((id) => (
-                <UiButton
+                <Button
+                  variant="subtle"
                   key={id}
-                  className="textButton"
                   data-setting={id}
                   aria-haspopup="dialog"
                   onClick={() => setSheet(id)}
                 >
                   {sheetTitle(id)}
-                </UiButton>
+                </Button>
               ))}
-            </nav>
+            </Group>
           </section>
-          <IconToy className="aboutToy" />
+          <IconToy className={styles.aboutToy} />
         </div>
       </div>
       <AboutSheetDialog sheet={sheet} onClose={() => setSheet(null)} />
-    </div>
-  );
+    </Stack>
+  )
 }

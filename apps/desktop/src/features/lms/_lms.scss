@@ -1,0 +1,81 @@
+/* Course workspace: outline, lessons, course files and notes. The reader they
+   open in (pane, toolbar, PDF, image) is features/reader, shared with past
+   exams. Motion only animates opacity/transform so it stays on the compositor. */
+:root {
+  --lms-hover-line: color-mix(in srgb, var(--accent) 35%, var(--line));
+}
+@keyframes lmsFadeIn {
+  from {
+    opacity: 0;
+  }
+}
+.lmsWorkspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  min-height: 0;
+  /* Rows fill their scroller, which would clip a ring outside them. */
+  :focus-visible {
+    outline-offset: -2px;
+  }
+  /* The available course workspace can be narrow even in a wide app window. */
+  &.narrowReader {
+    display: block;
+    .lmsOutline,
+    [data-reader-pane] {
+      height: 100%;
+    }
+    &.viewing .lmsOutline,
+    &:not(.viewing) [data-reader-pane] {
+      display: none;
+    }
+  }
+}
+.lmsOutlineScroll {
+  position: relative;
+  overflow-anchor: none;
+  padding: 0 var(--space-6) 60px;
+}
+/* Mantine's own is a table, as wide as its longest line: titles would run on
+   instead of ending in an ellipsis. From the search's own edge, beside the
+   lesson numbers. */
+.lmsOutlineContent {
+  display: block;
+  min-width: 0;
+  max-width: 960px;
+  /* A teacher's own heading does not outsize its section's. */
+  [data-rich-content] h2 {
+    font-size: calc(var(--type-heading-size) * var(--text));
+  }
+}
+.lmsInlineActivity {
+  padding: var(--space-5) 0;
+  border-top: 1px solid var(--line);
+  font-size: calc(var(--type-row-size) * var(--text));
+  line-height: 1.7;
+  scroll-margin: 30px;
+  /* Announcements read as quotes, not as an activity of their own. */
+  &:has(.lmsAnnouncementCard) {
+    padding: var(--space-3) 0;
+    border-top: 0;
+  }
+}
+.lmsAnnouncementCard {
+  display: grid;
+  gap: var(--space-3);
+  width: 100%;
+  margin: var(--space-2) 0;
+  padding: var(--space-2) var(--space-7);
+  border-left: 2px solid var(--line-strong);
+  text-align: left;
+  line-height: 1.4;
+  transition: border-color var(--motion-duration-base);
+  &:hover {
+    border-left-color: var(--lms-hover-line);
+  }
+  &.selected {
+    border-left-color: var(--accent);
+  }
+}

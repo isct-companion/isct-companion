@@ -1,149 +1,117 @@
-import { useState } from "react";
-import {
-  Button,
-  Group,
-  Modal,
-  SegmentedControl,
-  Stack,
-  TextInput,
-} from "../../components/ui";
-import { ConflictChoice } from "../../components/ConflictChoice";
-import { dayShort, type Block } from "../../components/timetable/timetable";
-import { useSubmissionGuard } from "../../components/use-submission-guard";
-import type {
-  ClassRoom,
-  RoomScope,
-  RoomSlot,
-} from "../../generated/persistence";
-import { t } from "../../i18n";
-import { periodsLabel } from "../../lib/periods";
-import { useScheduleQuery } from "../../platform/core-query";
-import { workspaceActions } from "../../store/workspace";
+import { useState } from 'react'
+import { Anchor, SegmentedControl, Stack, Text, TextInput } from '@mantine/core'
+import { useForm } from '@mantine/form'
+import { ConflictChoice } from '@app/components/ConflictChoice'
+import { FormActions, Modal } from '@app/components/ui'
+import type { Block } from '@app/features/timetable/block'
+import { dayShort } from '@app/features/timetable/timetable'
+import { useFormGuard } from '@app/hooks/use-submission-guard'
+import type { ClassRoom, RoomScope, RoomSlot } from '@app/generated/persistence'
+import { t } from '@app/i18n'
+import { periodsLabel } from '@app/lib/periods'
+import { useScheduleQuery } from '@app/api/core-query'
+import { sessionActions } from '@app/stores/session-actions'
 
 /** `每周五 第 7–8 节`, or its own times for a class without periods. */
 const slotLabel = (slot: RoomSlot) =>
-  t("timetable.everyWeekAt", {
+  t('timetable.everyWeekAt', {
     day: t(dayShort[slot.day - 1]),
     time: periodsLabel(slot.periods) ?? `${slot.startTime}–${slot.endTime}`,
-  });
+  })
 
-const scopeLabel = (scope: RoomScope, slot: RoomSlot | null) =>
-  scope === "course"
-    ? t("timetable.everyClass")
-    : scope === "slot" && slot
-      ? slotLabel(slot)
-      : t("timetable.thisLessonOnly");
+const scopeLabel = (scope: RoomScope, slot: RoomSlot | null) => {
+  if (scope === 'course') return t('timetable.everyClass')
+  return scope === 'slot' && slot ? slotLabel(slot) : t('timetable.thisLessonOnly')
+}
+
+interface ClassRoomEditorProps {
+  block: Block
+  close: () => void
+}
 
 /** The room of one class, for the classes Core's `ClassRoom` offers. An empty
  * room follows the school, or the weekly room. */
-export function ClassRoomEditor({
-  block,
-  close,
-}: {
-  block: Block;
-  close: () => void;
-}) {
-  const { busy, error, run } = useSubmissionGuard();
-  const live = useScheduleQuery<ClassRoom>({
-    kind: "classRoom",
-    key: block.key,
-  });
-  // The form as it opened: `seen` is the room the person saw, also when the
-  // school changes it while they type.
-  const [form, setForm] = useState<ClassRoom>();
-  if (!form && live.value && !live.pending) setForm(live.value);
+export function ClassRoomEditor({ block, close }: ClassRoomEditorProps) {
+  const live = useScheduleQuery({ kind: 'classRoom', key: block.key })
+  // The answer as the form opened: `seen` is the room the person saw, also
+  // when the school changes it while they type.
+  const [answer, setAnswer] = useState<ClassRoom>()
+  if (!answer && live.value && !live.pending) setAnswer(live.value)
   // What the person changed; the rest stays as the form opened.
-  const [edit, setEdit] = useState<{ room?: string; scope?: RoomScope }>({});
-  const room = edit.room ?? form?.room ?? "";
-  const scope = edit.scope ?? form?.scope ?? "once";
+  const form = useForm<{ room?: string; scope?: RoomScope }>({
+    initialValues: { room: undefined, scope: undefined },
+  })
+  const run = useFormGuard(form)
+  const busy = form.submitting
+  const room = form.values.room ?? answer?.room ?? ''
+  const scope = form.values.scope ?? answer?.scope ?? 'once'
   const save = (room: string, scope: RoomScope) =>
-    void run(async () => {
-      await workspaceActions.mutate({
-        kind: "setClassRoom",
-        key: block.key,
-        room,
-        scope,
-        seen: form?.seen,
-      });
-      close();
-    });
-  const school = form?.schoolRoom;
+    run(async () => {
+      await sessionActions.setRoom(block.key, room, scope, answer?.seen)
+      close()
+    })
+  const school = answer?.schoolRoom
   return (
     <Modal
       opened
-      onClose={() => !busy && close()}
-      closeOnClickOutside={!busy}
-      closeOnEscape={!busy}
-      title={`${t("timetable.changeRoom")} · ${block.title}`}
+      busy={busy}
+      onClose={close}
+      title={`${t('timetable.changeRoom')} · ${block.title}`}
       size="sm"
     >
-      {form?.conflict && (
-        <ConflictChoice
-          label={t("common.room")}
-          mine={form.conflict.room}
-          published={form.conflict.schoolRoom}
-          busy={busy}
-          onKeep={() => save(form.room, "slot")}
-          onFollow={() => save("", "slot")}
-        />
+      {answer?.conflict && (
+        <Stack aria-busy={busy}>
+          <ConflictChoice
+            label={t('common.room')}
+            mine={answer.conflict.room}
+            published={answer.conflict.schoolRoom}
+            busy={busy}
+            onKeep={() => void save(answer.room, 'slot')}
+            onFollow={() => void save('', 'slot')}
+          />
+          {form.errors.root && (
+            <Text size="sm" c="danger" role="alert">
+              {form.errors.root}
+            </Text>
+          )}
+        </Stack>
       )}
-      {form && !form.conflict && (
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            save(room, scope);
-          }}
-        >
-          <Stack aria-busy={busy}>
+      {answer && !answer.conflict && (
+        <form aria-busy={busy} onSubmit={form.onSubmit(() => save(room, scope))}>
+          <Stack>
             <TextInput
-              autoFocus
-              label={t("common.room")}
+              data-autofocus
+              label={t('common.room')}
+              {...form.getInputProps('room')}
               value={room}
               description={
                 school && (
                   // The school's room goes into the field.
-                  <button
+                  <Anchor
+                    component="button"
                     type="button"
-                    className="textButton"
-                    onClick={() => setEdit({ ...edit, room: school })}
+                    onClick={() => form.setFieldValue('room', school)}
                   >
-                    {t("exam.sourceValue", { value: school })}
-                  </button>
+                    {t('exam.sourceValue', { value: school })}
+                  </Anchor>
                 )
               }
-              onChange={(event) =>
-                setEdit({ ...edit, room: event.currentTarget.value })
-              }
             />
-            {form.scopes.length > 1 && (
+            {answer.scopes.length > 1 && (
               <SegmentedControl
-                aria-label={t("timetable.changeRoom")}
+                aria-label={t('timetable.changeRoom')}
+                {...form.getInputProps('scope')}
                 value={scope}
-                onChange={(value) =>
-                  setEdit({ ...edit, scope: value as RoomScope })
-                }
-                data={form.scopes.map((value) => ({
+                data={answer.scopes.map((value) => ({
                   value,
-                  label: scopeLabel(value, form.slot),
+                  label: scopeLabel(value, answer.slot),
                 }))}
               />
             )}
-            <Group justify="flex-end">
-              <Button variant="default" disabled={busy} onClick={close}>
-                {t("common.cancel")}
-              </Button>
-              <Button type="submit" disabled={busy}>
-                {t("common.save")}
-              </Button>
-            </Group>
+            <FormActions error={form.errors.root} busy={busy} onCancel={close} />
           </Stack>
         </form>
       )}
-      {error && (
-        <p className="formError" role="alert">
-          {error}
-        </p>
-      )}
     </Modal>
-  );
+  )
 }

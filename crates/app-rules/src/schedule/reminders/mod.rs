@@ -5,7 +5,7 @@ use crate::schedule::course_scope::term_courses;
 use crate::schedule::exams::exam_terms_reaching;
 use crate::schedule::occurrence::{key_date, AgendaOptions, CourseSessions, OccurrenceKind};
 use crate::schedule::school_reads::SchoolReads;
-use crate::schedule::tasks::{assignment_submitted, due_at};
+use crate::schedule::tasks::{assignment_finished, due_at};
 use crate::text::locale::ContentLanguage;
 use crate::workspace::changes::WorkspaceChange;
 use crate::workspace::contracts::{Assignment, Course, ScheduleChange};
@@ -288,7 +288,7 @@ pub(crate) fn reminder_term(workspace: &Value) -> String {
 }
 
 fn open_assignment(row: &Assignment) -> bool {
-    row.hidden != Some(true) && !assignment_submitted(row) && row.due_at.is_some()
+    row.hidden != Some(true) && !assignment_finished(row) && row.due_at.is_some()
 }
 
 /// The changes a reminder plan is computed from.

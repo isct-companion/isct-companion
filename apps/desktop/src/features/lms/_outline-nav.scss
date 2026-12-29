@@ -1,0 +1,79 @@
+.lmsLessonRail {
+  position: relative;
+  overflow: hidden auto;
+  scrollbar-width: none;
+}
+/* A lesson is a mark until it is pointed at or read. */
+.lmsLessonStop {
+  flex: none;
+  height: 18px;
+  padding: 0 var(--space-3) 0 var(--space-5);
+  font-size: calc(var(--type-tick-size) * var(--text));
+  font-weight: inherit;
+  font-variant-numeric: tabular-nums;
+  &,
+  &:hover {
+    background: none;
+  }
+  &:not([data-active]) {
+    color: transparent;
+    &:hover {
+      color: var(--muted);
+    }
+  }
+  &[data-active] {
+    font-weight: 700;
+  }
+}
+/* As wide as its label: the widest one sets the rail's width, and WebKit
+   leaves a flex-basis out of that sum, clipping the lesson number. */
+.lmsLessonBody {
+  flex: none;
+  overflow: visible;
+}
+.lmsLessonTick {
+  margin-inline-end: var(--space-3);
+  > span {
+    width: 16px;
+    height: 2px;
+    border-radius: 999px;
+    background: var(--line);
+    transform: scaleX(0.625);
+    transform-origin: left;
+    transition:
+      transform var(--motion-duration-base) var(--motion-easing-standard),
+      background-color var(--motion-duration-base);
+  }
+}
+.lmsLessonStop {
+  &.held > .lmsLessonTick > span {
+    background: color-mix(in srgb, var(--ink) 45%, transparent);
+  }
+  &.due > .lmsLessonTick > span {
+    background: var(--warn);
+  }
+  &:hover > .lmsLessonTick > span {
+    transform: scaleX(0.875);
+    background: var(--lms-hover-line);
+  }
+  &[data-active] > .lmsLessonTick > span {
+    transform: none;
+    background: var(--accent);
+  }
+}
+/* The label sits over a hidden bold copy of itself, so it is always as wide
+   as when current and the rail stays still. */
+.lmsRailLabel {
+  display: inline-grid;
+  &::after {
+    content: attr(data-label);
+    grid-area: 1 / 1;
+    height: 0;
+    font-weight: 700;
+    visibility: hidden;
+    overflow: hidden;
+  }
+  > span {
+    grid-area: 1 / 1;
+  }
+}

@@ -1,0 +1,27 @@
+/* Transient results and undo: one line and one action at the bottom of the
+   window, gone after 4 s (notifications.tsx). */
+.region {
+  width: max-content;
+  max-width: min(440px, 100vw - 32px);
+  transform: translateX(-50%);
+  outline: none;
+}
+.toast {
+  padding: var(--space-4) var(--space-5) var(--space-4) var(--space-8);
+  border-color: var(--line);
+  background: var(--surface);
+  box-shadow: var(--mantine-shadow-md);
+  /* Mantine's stripe: here the whole toast carries an error's colour. */
+  &::before {
+    display: none;
+  }
+  &[data-tone='error'] {
+    border-color: var(--danger);
+    background: var(--danger-soft);
+    color: var(--danger);
+  }
+}
+.message {
+  color: inherit;
+  font-size: calc(var(--type-row-size) * var(--text));
+}

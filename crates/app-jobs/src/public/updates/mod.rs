@@ -538,6 +538,7 @@ pub enum InstallPhase {
 
 /// The previous install attempt, judged against the version now running.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(rename = "AppLastInstall"))]
 #[serde(tag = "outcome", rename_all = "camelCase")]
 pub enum LastInstall {
     Installed {

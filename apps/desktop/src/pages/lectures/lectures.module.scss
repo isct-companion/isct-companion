@@ -1,0 +1,53 @@
+/* Lecture Desk: this quarter's lectures beside the open lecture's workspace. */
+.lectureRowDue {
+  padding: var(--space-3) 0;
+  &:hover [data-due] {
+    box-shadow: 0 0 0 1px currentColor;
+  }
+  /* Taller than the chip to be easy to hit; only the chip shows the press. */
+  &:active {
+    box-shadow: none;
+    [data-due] {
+      box-shadow: inset 0 0 0 100vmax var(--state-press);
+    }
+  }
+}
+.lectureContent {
+  overflow: hidden;
+  contain: layout paint;
+}
+.lectureSlot {
+  height: 100%;
+  /* A course chosen here: only its pane enters (styles.scss paneEnter, a plain
+   fade under Reduce Motion); the list and the page stay still. */
+  &.entering {
+    animation: global(paneEnter) var(--motion-duration-slow)
+      var(--motion-easing-emphasized);
+  }
+}
+.lectureDesk {
+  /* Keep the same list mounted while the panel takes zero layout space. It
+   floats over the page's own left edge, so it moves with the page's entrance
+   instead of against the window; no panel between is positioned, so their
+   overflow does not clip it. It hangs under the title row, whose buttons and
+   traffic lights stay in reach; its own title row is gone while folded. */
+  &[data-sidebar-collapsed='true'] .lectureList {
+    position: absolute;
+    z-index: 7;
+    top: calc(var(--titlebar) + var(--space-3));
+    bottom: var(--space-3);
+    left: var(--space-3);
+    width: min(280px, calc(100% - 2 * var(--space-3)));
+    padding-block: var(--space-2);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-panel);
+    background: var(--surface);
+    box-shadow: var(--shadow);
+    visibility: hidden;
+    pointer-events: none;
+  }
+  &[data-sidebar-floating='true'] .lectureList {
+    visibility: visible;
+    pointer-events: auto;
+  }
+}

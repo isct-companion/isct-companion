@@ -18,10 +18,10 @@ struct ExamSubjectRoute: Hashable {
     /// Shown in the bar until the page arrives.
     var title: String?
 
-    var action: ExamAction {
+    func action(_ freshness: ExamFreshness) -> ExamAction {
         switch source {
-        case let .course(id): .courseSubject(courseId: id)
-        case let .subject(code, classId): .subject(code: code, classId: classId)
+        case let .course(id): .courseSubject(courseId: id, freshness: freshness)
+        case let .subject(code, classId): .subject(code: code, classId: classId, freshness: freshness)
         }
     }
 }

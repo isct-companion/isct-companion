@@ -92,6 +92,7 @@ pub struct History {
 /// Why a main-frame load failed, coarse enough for every engine to map its
 /// own error codes onto.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(rename = "SchoolLoadFailure"))]
 #[serde(rename_all = "kebab-case")]
 pub enum LoadFailure {
     /// Superseded or cancelled by policy; never shown.
@@ -125,6 +126,7 @@ pub struct LoadFailed<S> {
 /// A load that failed, until its view or popup shows a later page, is sent
 /// somewhere, closes, or fails again.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(rename = "SchoolWebFailure"))]
 #[serde(rename_all = "camelCase")]
 pub struct FailedLoad {
     /// The address it was going to, offered for Retry and Open in browser.

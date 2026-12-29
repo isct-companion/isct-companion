@@ -23,6 +23,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -137,8 +138,8 @@ internal fun ResetPage(kind: ResetKind, onBusy: (Boolean) -> Unit, done: () -> U
                 }
             }
         }
-        Items(t("settings.reset.deletes"), deletes, Icons.Rounded.Delete)
-        Items(t("settings.reset.keeps"), keeps, Icons.Rounded.Check)
+        Items(t("settings.reset.deletes"), deletes, Icons.Rounded.Delete, Theme.colors.danger)
+        Items(t("settings.reset.keeps"), keeps, Icons.Rounded.Check, Theme.colors.muted)
         Card {
             Row(Modifier.fillMaxWidth().padding(horizontal = Theme.rowX, vertical = Theme.rowY)) {
                 Text(t("settings.reset.freed"), color = Theme.colors.ink, modifier = Modifier.weight(1f))
@@ -197,7 +198,7 @@ internal fun ResetPage(kind: ResetKind, onBusy: (Boolean) -> Unit, done: () -> U
 }
 
 @Composable
-private fun Items(title: String, keys: List<String>, icon: ImageVector) {
+private fun Items(title: String, keys: List<String>, icon: ImageVector, tint: Color) {
     SectionLabel(title)
     Card {
         keys.forEachIndexed { index, key ->
@@ -207,7 +208,7 @@ private fun Items(title: String, keys: List<String>, icon: ImageVector) {
                 horizontalArrangement = Arrangement.spacedBy(Theme.space8),
                 modifier = Modifier.fillMaxWidth().padding(horizontal = Theme.rowX, vertical = 12.dp),
             ) {
-                Icon(icon, null, tint = Theme.colors.muted)
+                Icon(icon, null, tint = tint)
                 Text(t(key), color = Theme.colors.ink)
             }
         }

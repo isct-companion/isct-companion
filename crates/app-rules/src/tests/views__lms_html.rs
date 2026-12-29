@@ -12,6 +12,20 @@ fn language_filter_keeps_readable_text_and_only_inert_links_in_both_versions() {
     }
 }
 
+/// The school's lesson template, which many teachers leave as it came.
+#[test]
+fn only_a_template_with_nothing_filled_in_counts_as_empty() {
+    let template = "<p>授業計画： -</p><p>課題：-</p><p>Course schedule: -<br>Objectives: -</p>";
+    assert!(unfilled_template(template));
+    for filled in [
+        template.replace("課題：-", "課題：レポート"),
+        template.replace("課題：-", r#"課題：<img src="plan.png">"#),
+        "<p>授業計画：</p><p>構文解析</p>".into(),
+    ] {
+        assert!(!unfilled_template(&filled), "{filled}");
+    }
+}
+
 /// The shells draw a marked link as that file and any other as a link.
 #[test]
 fn only_files_lms_serves_are_marked_and_marking_a_schedule_keeps_them() {

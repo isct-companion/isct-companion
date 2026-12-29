@@ -29,6 +29,7 @@ use serde::Serialize;
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Debug, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct HandInView {
     pub workspace: Option<WorkspaceInfo>,
@@ -55,6 +56,7 @@ pub struct AssignmentWorkspaces {
 
 /// An attachment `create` could not save into the new workspace.
 #[derive(Clone, Debug, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[cfg_attr(feature = "agent", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct MissingAttachment {
@@ -64,6 +66,7 @@ pub(crate) struct MissingAttachment {
 }
 
 #[derive(Clone, Debug, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct CreatedWorkspace {
     pub workspace: WorkspaceInfo,

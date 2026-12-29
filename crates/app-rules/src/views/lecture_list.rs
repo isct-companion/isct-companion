@@ -36,6 +36,7 @@ pub struct LectureCourse {
     pub id: String,
     pub title: String,
     pub code: String,
+    pub instructor: String,
     pub color: String,
 }
 
@@ -132,6 +133,7 @@ pub(crate) fn lecture_list(
             id: course.meta.id,
             title: course.title,
             code: course.code,
+            instructor: course.instructor,
             color: course.color,
         })
         .collect();

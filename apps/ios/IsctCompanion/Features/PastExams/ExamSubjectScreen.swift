@@ -77,7 +77,7 @@ struct ExamSubjectScreen: View {
                 }
             }
         }
-        .refreshable { await load() }
+        .refreshable { await load(.latest) }
         .task {
             await page.loadSite(model)
             if subject == nil && candidates == nil { await load() }
@@ -106,10 +106,12 @@ struct ExamSubjectScreen: View {
         ExamSetRow(set: set, opening: opening) { id in Task { await open(id) } }
     }
 
-    private func load() async {
+    private func load(_ freshness: ExamFreshness = .recent) async {
         failed = false
         // A refresh keeps the class the page was ordered by.
-        let action: ExamAction = subject.map { .subject(code: $0.subject.code, classId: $0.classId) } ?? route.action
+        let action: ExamAction = subject.map {
+            .subject(code: $0.subject.code, classId: $0.classId, freshness: freshness)
+        } ?? route.action(freshness)
         switch await page.call(model, action) {
         case let .subject(value)?:
             subject = value

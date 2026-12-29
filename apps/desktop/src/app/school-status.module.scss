@@ -1,0 +1,40 @@
+/* The school status at the very foot of the rail: a dot alone. Its menu is
+   the system's, so it floats over the native school view. */
+.schoolStatusDot {
+  align-self: center;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin-top: var(--space-2);
+  border-radius: 50%;
+  &:hover {
+    background: var(--surface-3);
+  }
+  > i {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--ok);
+  }
+  &[data-kind='held'] > i {
+    background: var(--warn);
+  }
+  &[data-kind='problem'] > i {
+    background: var(--danger);
+  }
+  &[data-kind='busy'] > i {
+    background: var(--accent);
+    animation: schoolStatusPulse 1.5s ease-in-out infinite;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .schoolStatusDot[data-kind='busy'] > i {
+    animation: none;
+  }
+}
+@keyframes schoolStatusPulse {
+  50% {
+    opacity: 0.4;
+  }
+}

@@ -1,0 +1,187 @@
+@use './generated/design/tokens';
+@use './generated/design/tokens.dark' as tokensDark;
+@use './generated/design/themes';
+/* Colours, radii, shadow and font come from design/tokens (yarn design:tokens). */
+/* A class not held: grey, striped and struck through; stripes mean nothing
+   else. A holiday column is flat grey and draws its classes this way. Last
+   of the block styles, so it wins over the kind and the selection. */
+:root {
+  color-scheme: light;
+  font-family: var(--font-sans);
+  font-size: calc(var(--type-row-size) * var(--text));
+  font-synthesis: none;
+  -webkit-font-smoothing: antialiased;
+  --rail: 72px;
+  /* The window's top row: traffic lights on macOS, then each column's
+     header (lib.rs centres the lights in it). */
+  --titlebar: 46px;
+  /* Windows' caption button width (app/WindowControls.tsx). */
+  --caption-button: 46px;
+  --text: 1;
+  /* A control's hover and press, over whatever it shows. */
+  --state-hover: color-mix(in srgb, var(--ink) 5%, transparent);
+  --state-press: color-mix(in srgb, var(--ink) 10%, transparent);
+  scrollbar-color: var(--line-strong) transparent;
+  /* A class not held, wherever one is drawn (also .classDayChip.off). */
+  --not-held-fill:
+    repeating-linear-gradient(135deg, var(--line) 0 3px, transparent 3px 8px),
+    color-mix(in srgb, var(--muted) 10%, var(--surface));
+  &[data-text-size='small'] {
+    --text: 0.92;
+  }
+  &[data-text-size='large'] {
+    --text: 1.08;
+  }
+}
+/* Element defaults, under every component and page (ui/mantine.css). */
+@layer base {
+  * {
+    box-sizing: border-box;
+    /* One quiet scrollbar for every pane, thin even where Windows always
+     shows scrollbars; a strip that hides its own says so locally. */
+    scrollbar-width: thin;
+  }
+  html,
+  body {
+    height: 100%;
+  }
+  body {
+    margin: 0;
+    color: var(--ink);
+    background: var(--bg);
+    background-size: cover;
+    background-position: center;
+    overflow: hidden;
+  }
+  /* The window draws a system material (Windows 11 Mica, lib.rs
+   window_material): the window background and the rail let it through, and
+   the content above them stays opaque. */
+  :root[data-window-material] body {
+    background-color: transparent;
+  }
+  a {
+    color: var(--accent);
+  }
+  h1,
+  h2,
+  h3,
+  p {
+    margin: 0;
+  }
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  /* As in native apps, the frame and its controls are not text to select (and
+   take the arrow cursor): only content and fields are. */
+  button,
+  label,
+  summary,
+  [role='button'],
+  [role='tab'],
+  [role='menuitem'],
+  [role='option'],
+  [role='switch'] {
+    -webkit-user-select: none;
+    user-select: none;
+  }
+  /* Plain controls start bare, so each class adds only its own look. Desktop
+   controls keep the arrow; the hand is for links. */
+  button,
+  input,
+  textarea {
+    font: inherit;
+  }
+  button {
+    border: 0;
+    padding: 0;
+    background: none;
+    color: inherit;
+    cursor: default;
+  }
+  /* Glyphs come from lucide (approach/press-feedback-native); inline ones sit on
+   the text's baseline and never shrink. */
+  button svg.lucide {
+    flex: none;
+    vertical-align: -2px;
+  }
+  /* Interaction states. A control's own hover rule sets its colour; pressing
+   adds one ink layer over whatever it shows (darker in light, lighter in
+   dark), drawn as an inset shadow so it never replaces a background. Text
+   links fade instead, since a layer would box their text. */
+  :where(
+    button:not(:disabled),
+    [role='button']:not([aria-disabled='true']),
+    [role='tab'],
+    [role='option']:not([data-combobox-disabled]),
+    [role='menuitem']:not([data-disabled]),
+    summary
+  ):active {
+    box-shadow: inset 0 0 0 100vmax var(--state-press);
+  }
+}
+@keyframes pageIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.995);
+  }
+}
+@keyframes enter {
+  from {
+    opacity: 0.5;
+    transform: translateY(3px);
+  }
+}
+/* A reading pane opening beside a list: the course reader and the lectures
+   page's chosen course or exam. Defined before the reduced-motion block,
+   which replaces it with a fade. */
+@keyframes paneEnter {
+  from {
+    opacity: 0;
+    transform: translate3d(14px, 0, 0);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: var(--motion-duration-fast) !important;
+    animation-delay: 0s !important;
+    transition-duration: var(--motion-duration-fast) !important;
+    transition-delay: 0s !important;
+  }
+  @keyframes enter {
+    from {
+      opacity: 0;
+    }
+  }
+  @keyframes pageIn {
+    from {
+      opacity: 0;
+    }
+  }
+  @keyframes paneEnter {
+    from {
+      opacity: 0;
+    }
+  }
+  /* A view transition's group would still morph; it jumps, and the old and
+     new views cross-fade. */
+  ::view-transition-group(*) {
+    animation: none !important;
+  }
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation-duration: var(--motion-duration-fast) !important;
+  }
+}
+:lang(zh) {
+  --font-sans:
+    -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei UI',
+    'Microsoft YaHei', 'Noto Sans CJK SC', system-ui, sans-serif;
+}
+:lang(ja) {
+  --font-sans:
+    -apple-system, BlinkMacSystemFont, 'Hiragino Sans', 'Yu Gothic UI', 'Meiryo',
+    'Noto Sans CJK JP', system-ui, sans-serif;
+}

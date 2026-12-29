@@ -1,99 +1,74 @@
-import { t } from "../../i18n";
-import type { Workspace } from "../../lib/model";
-import { nativeOs } from "../../platform/desktop-bridge";
+import { SegmentedControl, Switch } from '@mantine/core'
+import { useEditSettings, useSettings } from '@app/stores/settings'
+import { t } from '@app/i18n'
+import { nativeOs } from '@app/api/desktop-bridge'
 import {
   AppLanguageChoice,
   ContentLanguageChoice,
-} from "../../components/language-choices";
-import {
-  Choice,
-  Row,
-  SettingsGroup,
-  SettingsHeader,
-  Toggle,
-} from "../../components/forms";
-
-type Settings = Workspace["settings"];
+} from '@app/features/guide/language-choices'
+import { Row, SettingsGroup, SettingsHeader } from './parts'
+import { ResetSettings } from './ResetSettings'
 
 /**
- * Settings → General: how the app speaks and what closing its window does,
- * the choices that belong to no one feature. Appearance keeps only how the
- * app looks.
+ * Settings → General: how the app speaks, what closing its window does and
+ * resetting the app, which belong to no one feature. Appearance keeps only how
+ * the app looks.
  */
-export function GeneralSettings({
-  data,
-  update,
-}: {
-  data: Workspace;
-  update: (f: (d: Workspace) => Workspace) => void;
-}) {
-  const set = <K extends keyof Settings>(key: K, value: Settings[K]) =>
-    update((draft) => {
-      draft.settings[key] = value;
-      return draft;
-    });
+export function GeneralSettings() {
+  const settings = useSettings()
+  const { set } = useEditSettings()
   // Only the macOS and Windows shells keep running after the window closes.
-  const os = nativeOs();
-  const closeOs = os === "macos" || os === "windows" ? os : undefined;
+  const os = nativeOs()
+  const closeOs = os === 'macos' || os === 'windows' ? os : undefined
   return (
     <>
       <SettingsHeader title="settings.general.title" />
       <SettingsGroup>
         <Row id="language" group title="common.language">
           <AppLanguageChoice
-            value={data.settings.locale}
-            onChange={(locale) => set("locale", locale)}
+            value={settings.locale}
+            onChange={(locale) => set('locale', locale)}
           />
         </Row>
-        <Row
-          id="content-language"
-          group
-          title="common.courseAndSyllabusLanguage"
-        >
+        <Row id="content-language" group title="common.courseAndSyllabusLanguage">
           <ContentLanguageChoice
-            value={data.settings.contentLanguage}
-            onChange={(language) => set("contentLanguage", language)}
+            value={settings.contentLanguage}
+            onChange={(language) => set('contentLanguage', language)}
           />
         </Row>
-        <Row
-          id="bilingual"
-          title="settings.appearance.showOneLanguageInBilingual"
-        >
-          <Toggle
-            checked={data.settings.lmsBilingualFilter ?? false}
-            onChange={(checked) => set("lmsBilingualFilter", checked)}
+        <Row id="bilingual" title="settings.appearance.showOneLanguageInBilingual">
+          <Switch
+            checked={settings.lmsBilingualFilter ?? false}
+            onChange={(event) => set('lmsBilingualFilter', event.currentTarget.checked)}
           />
         </Row>
       </SettingsGroup>
       {closeOs && (
         <SettingsGroup>
-          <Row
-            id="close-window"
-            group
-            title="settings.appearance.closeWindow.title"
-          >
-            <Choice
-              value={data.settings.closeWindow ?? "ask"}
-              options={[
+          <Row id="close-window" group title="settings.appearance.closeWindow.title">
+            <SegmentedControl
+              value={settings.closeWindow ?? 'ask'}
+              data={[
                 {
-                  value: "ask",
-                  label: t("settings.appearance.closeWindow.ask"),
+                  value: 'ask',
+                  label: t('settings.appearance.closeWindow.ask'),
                 },
-                { value: "quit", label: t("common.quit") },
+                { value: 'quit', label: t('common.quit') },
                 {
-                  value: "background",
+                  value: 'background',
                   label: t(
-                    closeOs === "macos"
-                      ? "window.close.keepInDock"
-                      : "window.close.minimizeToTray",
+                    closeOs === 'macos'
+                      ? 'window.close.keepInDock'
+                      : 'window.close.minimizeToTray'
                   ),
                 },
               ]}
-              onChange={(next) => set("closeWindow", next)}
+              onChange={(next) => set('closeWindow', next)}
             />
           </Row>
         </SettingsGroup>
       )}
+      <ResetSettings />
     </>
-  );
+  )
 }

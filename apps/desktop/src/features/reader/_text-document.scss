@@ -1,0 +1,22 @@
+.lmsTextDocument {
+  background: var(--surface);
+  :global(.cm-editor) {
+    outline: none;
+  }
+  :global(.cm-scroller) {
+    max-height: 75dvh;
+  }
+  /* CodeMirror's search panel holds the reader's own find bar. */
+  :global(.cm-editor) :global(.cm-panels) {
+    border: 0;
+    background: none;
+    color: inherit;
+  }
+  :global(.cm-searchMatch) {
+    background: var(--warn-soft);
+  }
+  :global(.cm-searchMatch-selected) {
+    background: var(--accent-soft);
+    outline: 1px solid var(--accent);
+  }
+}

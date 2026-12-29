@@ -1,13 +1,7 @@
-import type { Platform } from "./capabilities";
-import { getDesktopBridge } from "./desktop-bridge";
+import { desktopBridge } from '@app/api/desktop-bridge'
 
 /**
- * Opens a URL in the system browser. Inside the desktop app a plain
- * `target="_blank"` link does nothing, so this goes through the native opener.
+ * Opens a URL in the system browser. A plain `target="_blank"` link does
+ * nothing in the app, so this goes through the native opener.
  */
-export function openExternalUrl(url: string, platform?: Platform) {
-  const bridge = platform === "browser-preview" ? undefined : getDesktopBridge();
-  if (bridge) return bridge.openExternal(url);
-  window.open(url, "_blank", "noopener,noreferrer");
-  return Promise.resolve();
-}
+export const openExternalUrl = (url: string) => desktopBridge.openExternal(url)

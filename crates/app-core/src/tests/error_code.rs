@@ -20,9 +20,7 @@ fn failures_serialize_their_stable_code_and_params() {
     );
     let expected = CoreFailure::of(&term);
     use crate::read_models::{finder::FinderError, ReadModelError};
-    use app_jobs::{
-        exports::SchedulerError, public::updates::AppUpdateError, reminders::ReminderError,
-    };
+    use app_jobs::{public::updates::AppUpdateError, reminders::ReminderError};
     use app_local::backup::BackupError;
     use app_rules::error::RuleError;
     for wrapped in [
@@ -31,8 +29,7 @@ fn failures_serialize_their_stable_code_and_params() {
         CoreFailure::of(&ReadModelError::Finder(FinderError::Schedule(RuleError::from(
             duplicate(),
         )))),
-        CoreFailure::of(&SchedulerError::Export(BackupError::Data(duplicate().into()))),
-        CoreFailure::of(&SchedulerError::Storage(duplicate().into())),
+        CoreFailure::of(&BackupError::Data(duplicate().into())),
         CoreFailure::of(&AppUpdateError::Storage(duplicate().into())),
         CoreFailure::of(&ReminderError::Data(duplicate().into())),
     ] {

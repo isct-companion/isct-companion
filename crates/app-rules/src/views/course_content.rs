@@ -12,7 +12,7 @@ use crate::schedule::school_reads::SchoolReads;
 use crate::views::course_detail::{course_assignments, lms_record};
 use crate::views::lms_html::{
     lesson_summary, mark_schedule, pictures_only, preferred_language, project_html, schedule_dates,
-    LmsTextVariants,
+    unfilled_template, LmsTextVariants,
 };
 use crate::workspace::contracts::Course;
 use crate::workspace::dates::tokyo_date;
@@ -101,7 +101,8 @@ pub struct LessonContent {
     pub summary_html: String,
     pub original_summary_html: Option<String>,
     /// The first line of that text without a short leading label
-    /// (授業計画：, Course schedule:), which heads a folded lesson.
+    /// (授業計画：, Course schedule:), which heads a folded lesson. A section
+    /// without text has what its title says after the lesson number.
     pub summary: String,
     pub items: Vec<LessonItem>,
     /// The assignments set in this section, which have pages of their own
@@ -171,30 +172,50 @@ pub(crate) struct LessonTitle {
     /// by the teacher's own words rather than by a list of them.
     series: String,
     /// How the series names itself: the teacher's text before the number
-    /// (演習 in 演習第3回), else the words around it (Week in Week 3).
+    /// (演習 in 演習第3回), else the words around it (Week in Week 3). Empty
+    /// for a bare number (01, 3.).
     name: String,
+    /// What the title says after the number, on NFKC text: イントロダクション
+    /// in 01. イントロダクション, 2026-12-04 in 01 (2026-12-04).
+    rest: String,
 }
 
-/// `第3回`, `Lecture 3`, `Week 3`, `#3.`, on NFKC text so full-width digits
-/// count.
+/// `第3回`, `Lecture 3`, `Lesson 3Q-1`, and a title that starts with a bare
+/// number (`#3.`, `03 (2026-12-11)`, `03 Trees`), on NFKC text so full-width
+/// digits count. A date or an amount at the start (12/4, 2026年度) is none.
 pub(crate) fn lesson_title(title: &str) -> Option<LessonTitle> {
     use unicode_normalization::UnicodeNormalization;
     static LESSON: std::sync::LazyLock<Result<regex::Regex, regex::Error>> =
         std::sync::LazyLock::new(|| {
-            regex::Regex::new(
-                r"(?i)第\s*([0-9]+)\s*回|(?:lecture|lesson|class|week|session|day)\s*#?\s*([0-9]+)\b|^\s*#?\s*([0-9]+)\s*(?:[.:、]|$)",
-            )
+            regex::Regex::new(concat!(
+                r"(?i)第\s*(?<counted>[0-9]+)\s*[回講週]目?",
+                r"|(?:lecture|lesson|class|week|session|day)\s*#?\s*(?:[1-4]Q\s*-\s*)?(?<named>[0-9]+)\b",
+                r"|^\s*#?\s*(?<bare>[0-9]{1,2})",
+                r"(?:\s*回目?|\s*[.:、)]|\s*$|\s*(?<open>[(\[【])|\s+(?<text>\p{L}|[-–—]\s))",
+            ))
         });
     let normalized: String = title.nfkc().collect();
     let captures = LESSON.as_ref().ok()?.captures(&normalized)?;
     let whole = captures.get(0)?;
-    let digits = (1..=3).find_map(|group| captures.get(group))?;
+    let bare = captures.name("bare");
+    let digits = captures
+        .name("counted")
+        .or_else(|| captures.name("named"))
+        .or(bare)?;
+    // The pattern reads one character into the text after a bare number.
+    let end = captures
+        .name("open")
+        .or_else(|| captures.name("text"))
+        .map_or(whole.end(), |next| next.start());
     let prefix = normalized.get(..whole.start())?.trim();
-    let around = format!(
-        "{}{}",
-        normalized.get(whole.start()..digits.start())?,
-        normalized.get(digits.end()..whole.end())?
-    );
+    let around = match bare {
+        Some(_) => String::new(),
+        None => format!(
+            "{}{}",
+            normalized.get(whole.start()..digits.start())?,
+            normalized.get(digits.end()..end)?
+        ),
+    };
     let name = match prefix {
         "" => around.trim(),
         prefix => prefix,
@@ -207,14 +228,29 @@ pub(crate) fn lesson_title(title: &str) -> Option<LessonTitle> {
             .flat_map(char::to_lowercase)
             .collect(),
         name: name.to_owned(),
+        rest: title_rest(normalized.get(end..)?).to_owned(),
     })
+}
+
+/// The words of a title after its lesson number, without the punctuation
+/// that joins them to it or the one pair of brackets around all of them.
+fn title_rest(after: &str) -> &str {
+    let rest = after
+        .trim_start_matches(|c: char| c.is_whitespace() || ".:、-–—".contains(c))
+        .trim_end();
+    rest.strip_prefix('(')
+        .and_then(|inner| inner.strip_suffix(')'))
+        .filter(|inner| !inner.contains(['(', ')']))
+        .map_or(rest, str::trim)
 }
 
 /// The rail's labels, section by section (`None` off the rail). The series
 /// with the most lessons (the first to appear on a tie) is the course's own
 /// count and shows bare numbers; any other shows its name and number as the
-/// teacher wrote them (演習 3), never translated. A series whose numbers do
-/// not count up by one (7, 9, 8, 11, 11) is numbered by its order instead.
+/// teacher wrote them (演習 3), never translated. Bare numbers beside the
+/// course's own count (1. 資料 among 第1回, 第2回) have no name to tell them
+/// apart, so they are no lessons. A series whose numbers do not count up by
+/// one (7, 9, 8, 11, 11) is numbered by its order instead.
 fn rail_labels(titles: &[Option<LessonTitle>]) -> Vec<Option<String>> {
     let mut series: Vec<(&str, Vec<&LessonTitle>, Vec<usize>)> = Vec::new();
     for (index, title) in titles.iter().enumerate() {
@@ -233,6 +269,7 @@ fn rail_labels(titles: &[Option<LessonTitle>]) -> Vec<Option<String>> {
         .position(|(_, members, _)| Some(members.len()) == largest);
     let mut labels = vec![None; titles.len()];
     for (rank, (_, members, indices)) in series.iter().enumerate() {
+        let own_count = Some(rank) == main;
         let counts = members
             .windows(2)
             .all(|pair| pair[0].number.checked_add(1) == Some(pair[1].number));
@@ -242,11 +279,11 @@ fn rail_labels(titles: &[Option<LessonTitle>]) -> Vec<Option<String>> {
             } else {
                 u32::try_from(order + 1).unwrap_or(u32::MAX)
             };
-            labels[*index] = Some(if Some(rank) == main || title.name.is_empty() {
-                number.to_string()
-            } else {
-                format!("{} {number}", title.name)
-            });
+            labels[*index] = match title.name.as_str() {
+                _ if own_count => Some(number.to_string()),
+                "" => None,
+                name => Some(format!("{name} {number}")),
+            };
         }
     }
     labels
@@ -376,6 +413,7 @@ pub(crate) fn course_layout(
             .get("id")
             .and_then(|value| value.as_u64().or_else(|| value.as_str()?.parse().ok()));
         let html = text(section, "bodyHtml")
+            .filter(|html| !unfilled_template(html))
             .map(|html| project_html(html, false, language))
             .unwrap_or_default();
         lessons.push((
@@ -485,7 +523,11 @@ pub(crate) fn course_layout(
         vec![None; titles.len()]
     };
     for ((lesson, title), label) in lessons.iter_mut().zip(&titles).zip(labels) {
-        lesson.number = label.as_ref().and(title.as_ref()).map(|title| title.number);
+        let numbered = label.as_ref().and(title.as_ref());
+        lesson.number = numbered.map(|title| title.number);
+        if let Some(title) = numbered.filter(|_| lesson.summary.is_empty()) {
+            lesson.summary.clone_from(&title.rest);
+        }
         lesson.label = label.unwrap_or_else(|| {
             lesson
                 .title

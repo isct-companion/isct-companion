@@ -499,6 +499,14 @@ pub fn query(
             years.extend(array(workspace, "exceptions").iter().filter_map(|row| {
                 text(row, "date").and_then(|date| calendar::academic_year_of(date).ok())
             }));
+            // A year with the person's own quarter starts stays reachable
+            // even when no official calendar covers it.
+            years.extend(
+                array(&workspace["academicProfile"], "years")
+                    .iter()
+                    .filter_map(|row| row.get("academicYear").and_then(Value::as_i64))
+                    .map(|year| year as i32),
+            );
             years.sort_unstable();
             years.dedup();
             Ok(WorkspaceQueryResult::AcademicYears(AcademicYearIndex { current_year, years }))

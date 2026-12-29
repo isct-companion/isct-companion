@@ -1,0 +1,67 @@
+.workspaceMain {
+  isolation: isolate;
+  overflow: hidden;
+  /* The content plane: one sheet under the title row and beside the rail,
+   rounded only where it tucks under that chrome. Columns on it are split
+   by hairlines, not cards or gaps. */
+  /* A page's dialogs live inside it, so their backdrop covers the rail only
+     when the page does. */
+  &[data-dialog-open] {
+    z-index: 200;
+  }
+  &::before {
+    content: '';
+    position: absolute;
+    z-index: -1;
+    inset: var(--titlebar) 0 0 var(--rail);
+    border-top: 1px solid var(--line);
+    border-left: 1px solid var(--line);
+    border-top-left-radius: var(--radius-panel);
+    background: var(--surface);
+  }
+}
+/* The page that takes over (components/KeptPage.tsx) enters: showing it again ends
+   its `display: none`, which restarts the animation. Without a fill mode no
+   transform stays on it. Reduced motion makes it a fade (styles.scss). */
+.workspaceMain[data-page-enters] > * {
+  animation: global(pageIn) var(--motion-duration-slow) var(--motion-easing-emphasized);
+}
+/* Course zoom (features/timetable/course-zoom.ts): the clicked block or row
+   and the course page's title share one name while paired, and the group
+   morphs between them while the page around them changes. The rail, in the
+   root, stays put. react-router also replays a zoom's transition on a later
+   back or forward; with nothing paired it holds only the root and ends at
+   once. */
+[data-course-zoom] .workspaceMain {
+  view-transition-name: app-page;
+}
+::view-transition-group(root),
+::view-transition-new(root) {
+  animation: none;
+}
+::view-transition-old(root) {
+  display: none;
+}
+::view-transition-old(app-page) {
+  animation: var(--motion-duration-fast) var(--motion-easing-standard) both pageOut;
+}
+::view-transition-new(app-page) {
+  animation: var(--motion-duration-slow) var(--motion-easing-emphasized) both
+    global(pageIn);
+}
+::view-transition-group(course-zoom) {
+  animation-duration: var(--motion-duration-slow);
+  animation-timing-function: var(--motion-easing-emphasized);
+}
+::view-transition-old(course-zoom),
+::view-transition-new(course-zoom) {
+  animation-duration: var(--motion-duration-slow);
+  animation-timing-function: var(--motion-easing-emphasized);
+  height: 100%;
+  object-fit: cover;
+}
+@keyframes pageOut {
+  to {
+    opacity: 0;
+  }
+}

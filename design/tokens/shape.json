@@ -59,9 +59,6 @@
     },
     "gutter": {
       "$value": "{space.6}"
-    },
-    "splitter-width": {
-      "$value": "20px"
     }
   },
   "space": {

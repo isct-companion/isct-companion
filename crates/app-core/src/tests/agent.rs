@@ -821,7 +821,6 @@ const NOT_TOOLS: &[(&str, &[&str])] = &[
             "commit.add-term",
             "commit.remove-term",
             "commit.set-subscription",
-            "commit.set-scheduled-task-enabled",
             "commit.set-class-group",
             "commit.mark-timetable-reviewed",
             "commit.mark-recent-seen",
@@ -831,6 +830,10 @@ const NOT_TOOLS: &[(&str, &[&str])] = &[
             "backup.export",
             "reset-preview",
         ],
+    ),
+    (
+        "`course` links the syllabus page; its text is for the course page so far",
+        &["courses.syllabus"],
     ),
     ("deletes what the person wrote", &["notes.move"]),
     ("signing in and out is the person's own, and takes their secrets", &["accounts"]),
