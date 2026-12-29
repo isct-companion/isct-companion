@@ -1,9 +1,15 @@
 //! Isct-Data's subject registry: which subject a printed code belongs to.
 use std::collections::HashMap;
 
-/// The subject codes an offering's printed code names: one, or two for a
-/// code the syllabus prints as `ENT.A635(LAC.A635)`.
+/// The subject codes a printed code names, its class section (`-01`) aside:
+/// one, or two for a code printed as `ENT.A635(LAC.A635)`, its own first. The
+/// review service reads codes by the same rule (`printedCodes` in
+/// `workers/reviews/src/catalog.ts`).
 pub fn printed_codes(code: &str) -> Vec<&str> {
+    let code = match code.rsplit_once('-') {
+        Some((code, class)) if class.bytes().all(|byte| byte.is_ascii_digit()) => code,
+        _ => code,
+    };
     match code.strip_suffix(')').and_then(|code| code.split_once('(')) {
         Some((first, second)) => vec![first, second],
         None => vec![code],
@@ -64,6 +70,28 @@ impl SubjectIndex {
     /// The subject a printed code (`PHY.M204`) belongs to.
     pub fn subject(&self, code: &str) -> Option<&str> {
         self.subject_of.get(code).map(String::as_str)
+    }
+
+    /// The subject of an offering's printed code.
+    pub fn offering(&self, code: &str) -> Option<&str> {
+        printed_codes(code)
+            .into_iter()
+            .find_map(|code| self.subject(code))
+    }
+
+    /// Every code a subject is printed under.
+    pub fn codes(&self, subject: &str) -> &[String] {
+        self.codes_of
+            .get(subject)
+            .map(Vec::as_slice)
+            .unwrap_or_default()
+    }
+
+    /// The code typed without its dot (`phym204`).
+    pub(crate) fn printed(&self, typed: &str) -> Option<&str> {
+        let mut codes = self.subject_of.keys();
+        let code = codes.find(|code| code.replace('.', "").eq_ignore_ascii_case(typed));
+        code.map(String::as_str)
     }
 
     /// Every code of the subject `code` belongs to, `code` included; just

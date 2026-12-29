@@ -3578,6 +3578,8 @@ fn a_course_search_finds_sections_items_and_assignments() {
         ("report 1", vec![3], vec![], vec!["report"]),
         ("parsers", vec![1], vec!["week1"], vec![]),
         ("lexer", vec![2], vec!["reading"], vec![]),
+        // Typed without the space.
+        ("extracredit", vec![], vec![], vec!["bonus"]),
         ("grammars", vec![2], vec!["slides"], vec![]),
         ("extra", vec![], vec![], vec!["bonus"]),
         ("zebra", vec![], vec![], vec![]),

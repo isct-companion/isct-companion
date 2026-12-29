@@ -490,7 +490,9 @@ summary,
 .ttBlock .ttRoom,
 .ttBlock .ttAlternation,
 .ttBlock .ttCode {
+  display: block;
   flex: none;
+  max-width: 100%;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -499,16 +501,10 @@ summary,
   opacity: 1;
   font-weight: 700;
 }
-.ttBlock .ttCode {
-  display: block;
-  max-width: 100%;
-}
 /* An exam away from the course's usual room: the room as a warn tag, in
    the tag's own colour rather than the block's ink. */
 .ttBlock .ttRoomElsewhere {
-  display: block;
   align-self: flex-start;
-  max-width: 100%;
   color: var(--tag);
 }
 /* A course only planned for the quarter is intent, not a booked class: an
@@ -2170,11 +2166,18 @@ fieldset.sheetCol {
 .finderRow.active {
   box-shadow: inset 3px 0 0 var(--accent);
 }
-.finderRow.placed .finderMain {
+.finderText {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1px;
+  min-width: 0;
+}
+.finderRow.placed .finderText {
   opacity: 0.6;
 }
 .finderMain {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 1px;
   min-width: 0;
   border: 0;
@@ -2187,6 +2190,7 @@ fieldset.sheetCol {
 }
 .finderMain .finderBadges {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-2);
   justify-items: start;
 }
@@ -2244,7 +2248,6 @@ fieldset.sheetCol {
   font-size: calc(var(--type-block-size) * var(--text));
   border-radius: var(--radius-chip);
   padding: 0 var(--space-3);
-  white-space: nowrap;
 }
 .finderBadges .rec {
   background: var(--warn-soft);

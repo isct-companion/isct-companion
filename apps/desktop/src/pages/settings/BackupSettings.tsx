@@ -61,8 +61,13 @@ export function BackupSettings({
   } = useCloudSync(caps, notify);
   const bridge = desktopBridge;
   const when = (iso: string) => formatDay(iso, locale, { time: true });
-  const setProvider = (provider: CloudSyncProvider, enabled: boolean) =>
-    run(async () => bridge?.setCloudSyncProvider?.(provider, enabled));
+  /** Turning Drive on signs in with the browser first. */
+  const [signingIn, setSigningIn] = useState(false);
+  const setProvider = async (provider: CloudSyncProvider, enabled: boolean) => {
+    setSigningIn(enabled && provider === "google-drive");
+    await run(async () => bridge?.setCloudSyncProvider?.(provider, enabled));
+    setSigningIn(false);
+  };
   const setAutomatic = (automatic: boolean) =>
     run(async () => bridge?.setCloudSyncAutomatic?.(automatic));
   const syncNow = (direction: "upload" | "pull") =>
@@ -141,50 +146,66 @@ export function BackupSettings({
             />
           </Row>
         )}
-        {providers.map((item) => (
-          <Row
-            key={item.provider}
-            id={item.provider === "google-drive" ? "cloud" : "icloud"}
-            titleText={providerName[item.provider]}
-            hint={
-              item.failure ? (
-                <span>
-                  <span className="danger">
-                    {t("settings.backup.couldNotUpdateThisCloud")}
-                  </span>
-                  <br />
-                  {/* The provider's own reason (signed out, another workspace,
+        {providers.map((item) => {
+          const connecting = signingIn && item.provider === "google-drive";
+          return (
+            <Row
+              key={item.provider}
+              id={item.provider === "google-drive" ? "cloud" : "icloud"}
+              // A row with a switch is its label, which would press the button.
+              group={connecting}
+              titleText={providerName[item.provider]}
+              hint={
+                connecting ? (
+                  t("examShare.connectingHint")
+                ) : item.failure ? (
+                  <span>
+                    <span className="danger">
+                      {t("settings.backup.couldNotUpdateThisCloud")}
+                    </span>
+                    <br />
+                    {/* The provider's own reason (signed out, another workspace,
                       offline): without it every failure looks the same. */}
-                  {failureText(item.failure)}
-                  {item.lastSyncedAt && (
-                    <>
-                      <br />
-                      {t("settings.backup.lastSyncedDate", {
-                        date: when(item.lastSyncedAt),
-                      })}
-                    </>
-                  )}
-                </span>
-              ) : !item.enabled ? undefined : item.lastSyncedAt ? (
-                t("settings.backup.syncedDate", {
-                  date: when(item.lastSyncedAt),
-                })
-              ) : (
-                t(
-                  sync?.automatic
-                    ? "settings.backup.waitingForTheFirstSync"
-                    : "settings.backup.notAutomatic",
+                    {failureText(item.failure)}
+                    {item.lastSyncedAt && (
+                      <>
+                        <br />
+                        {t("settings.backup.lastSyncedDate", {
+                          date: when(item.lastSyncedAt),
+                        })}
+                      </>
+                    )}
+                  </span>
+                ) : !item.enabled ? undefined : item.lastSyncedAt ? (
+                  t("settings.backup.syncedDate", {
+                    date: when(item.lastSyncedAt),
+                  })
+                ) : (
+                  t(
+                    sync?.automatic
+                      ? "settings.backup.waitingForTheFirstSync"
+                      : "settings.backup.notAutomatic",
+                  )
                 )
-              )
-            }
-          >
-            <Toggle
-              checked={item.enabled}
-              disabled={busy}
-              onChange={(value) => void setProvider(item.provider, value)}
-            />
-          </Row>
-        ))}
+              }
+            >
+              {connecting ? (
+                <UiButton
+                  className="textButton"
+                  onClick={() => void bridge?.cancelCloudSignIn?.()}
+                >
+                  {t("common.cancel")}
+                </UiButton>
+              ) : (
+                <Toggle
+                  checked={item.enabled}
+                  disabled={busy}
+                  onChange={(value) => void setProvider(item.provider, value)}
+                />
+              )}
+            </Row>
+          );
+        })}
         {enabled.length > 0 && (
           <Row
             id="sync-now"

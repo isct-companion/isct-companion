@@ -408,14 +408,8 @@ impl<V: SecretVault> Pkce<V> {
         cancel: &tokio_util::sync::CancellationToken,
     ) -> Result<(), super::CloudSyncError> {
         let _interactive = self.interactive.try_lock().map_err(|_| OAuthError::Busy)?;
-        let (pending, callback) =
-            app_infra::oauth::authorize(&self.oauth, DRIVE_OPTIONS, browser, cancel).await?;
-        let result = tokio::select! {
-            biased;
-            _ = cancel.cancelled() => Err(OAuthError::Cancelled),
-            result = self.exchange.exchange(&self.oauth, &pending, &callback) => result,
-        };
-        self.save_grant(&self.oauth.id, result?)
+        let token = app_infra::oauth::sign_in(&self.oauth, DRIVE_OPTIONS, browser, cancel).await?;
+        self.save_grant(&self.oauth.id, token)
     }
 
     #[cfg(any(target_os = "macos", target_os = "windows"))]
@@ -425,15 +419,13 @@ impl<V: SecretVault> Pkce<V> {
         browser: &dyn app_infra::oauth::NativeBrowserAuth,
         cancel: &tokio_util::sync::CancellationToken,
     ) -> Result<(), super::CloudSyncError> {
-        let client_id = override_id.unwrap_or(&self.oauth.id);
-        let (pending, callback) =
-            app_infra::oauth::authorize(client_id, 42813, DRIVE_OPTIONS, browser, cancel).await?;
-        let token = tokio::select! {
-            biased;
-            _ = cancel.cancelled() => Err(OAuthError::Cancelled),
-            result = self.exchange.exchange(&self.oauth, &pending, &callback) => result,
-        }?;
-        self.save_grant(client_id, token)
+        // The build's secret is of its own client only.
+        let client = match override_id {
+            Some(id) if id != self.oauth.id => OAuthClient { id: id.into(), secret: None },
+            _ => self.oauth.clone(),
+        };
+        let token = app_infra::oauth::sign_in(&client, DRIVE_OPTIONS, browser, cancel).await?;
+        self.save_grant(&client.id, token)
     }
 
     #[cfg(any(target_os = "ios", target_os = "macos", target_os = "windows"))]
@@ -522,6 +514,8 @@ const DRIVE_OPTIONS: Options<'static> = Options {
     offline: true,
     hosted_domain: None,
     nonce: None,
+    #[cfg(not(target_os = "ios"))]
+    port: 42813,
 };
 
 fn now() -> u64 {

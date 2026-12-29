@@ -1,0 +1,93 @@
+import { WorkerEntrypoint } from "cloudflare:workers";
+import {
+  body,
+  decode,
+  encode,
+  field,
+  hmac,
+  hmacKey,
+  json,
+  object,
+  Refusal,
+  utf8,
+  type Bytes,
+} from "../../shared/bytes.ts";
+import { SIGNATURE_BYTES } from "../../shared/certificate.ts";
+import { schoolAccount, type Purpose } from "./google.ts";
+import { claim, issued } from "./members.ts";
+import { Signer } from "./signer.ts";
+
+export interface Env {
+  DB: D1Database;
+  /** The app's two Google clients in the identity project. */
+  GOOGLE_CLIENTS: string[];
+  SIGNING_KEY_ID: number;
+  /** The signing key, PKCS #8 in base64url. It signs pens and nothing else. */
+  SIGNING_KEY: string;
+  /** 32 random bytes in base64url. Losing it lets everyone enrol again. */
+  PERSON_KEY: string;
+}
+
+/** A Google ID token is about 1.2 KB. */
+const LIMIT = 8 * 1024;
+
+async function certify(
+  env: Env,
+  purpose: Purpose,
+  bytes: Bytes,
+): Promise<Response> {
+  const request = object(bytes);
+  const blinded = field(request.blinded, SIGNATURE_BYTES);
+  const { keyId } = request;
+  if (typeof request.token !== "string" || typeof keyId !== "number") {
+    throw new Refusal(400, "invalid-request");
+  }
+  const sub = await schoolAccount(
+    request.token,
+    env.GOOGLE_CLIENTS,
+    purpose,
+    blinded,
+  );
+  const person = await hmac(await hmacKey(decode(env.PERSON_KEY)), utf8(sub));
+  const claimed = await claim(env.DB, new Signer(env), person, {
+    blinded,
+    keyId,
+    replace: purpose === "replace",
+  });
+  return json({ signature: encode(claimed.signature), keyId: claimed.keyId });
+}
+
+async function route(request: Request, env: Env): Promise<Response> {
+  const path = new URL(request.url).pathname;
+  if (request.method !== "POST") throw new Refusal(404, "not-found");
+  const bytes = await body(request, LIMIT);
+  switch (path) {
+    case "/v1/enrol":
+      return certify(env, "enrol", bytes);
+    case "/v1/replace":
+      return certify(env, "replace", bytes);
+    default:
+      throw new Refusal(404, "not-found");
+  }
+}
+
+export default {
+  async fetch(request, env) {
+    try {
+      return await route(request, env);
+    } catch (error) {
+      // Logs stay off, and an unexpected error says nothing about its cause.
+      return (
+        error instanceof Refusal ? error : new Refusal(500, "unavailable")
+      ).response();
+    }
+  },
+} satisfies ExportedHandler<Env>;
+
+/** For the reviews service's binding only: it has no public route. */
+export class Audit extends WorkerEntrypoint<Env> {
+  /** How many pens this service ever certified. */
+  issued(): Promise<number> {
+    return issued(this.env.DB);
+  }
+}

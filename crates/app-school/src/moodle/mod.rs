@@ -15,8 +15,8 @@
 //! Both take only [`MoodleFunction`]s, a closed read-only list. The token
 //! path reads the custom timetable through the generic dashboard-block API;
 //! the cookie fallback also reads the block's other quarters. LMS writes
-//! (assignment submissions) are a separate closed list in `submission`,
-//! sent only for the submission service.
+//! (assignment submissions and the anonymous identity's one private file)
+//! are a separate closed list in `submission`.
 //!
 //! Secrets: the token, `privatetoken`, passport, sesskey and cookies are never
 //! logged, formatted into errors or stored outside the OS vault. Requests
@@ -37,9 +37,9 @@ use app_rules::school::lms::{is_lms_origin, LMS_WWWROOT};
 pub use functions::MoodleFunction;
 pub use mapping::months_to_read;
 pub use reader::{LmsReader, Via};
-pub use submission::HandInUploads;
 #[cfg(feature = "agent")]
 pub use submission::LmsSubmissions;
+pub use submission::{HandInUploads, PrivateCopy, PrivateFile};
 
 use crate::{
     hosts::{Host, NetError, NetRequest, Response},

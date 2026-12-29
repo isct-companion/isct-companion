@@ -746,6 +746,313 @@ classId: number | null, } | { "kind": "courseSubject", courseId: string, } | { "
 
 export type ExamAnswer = { "kind": "account", "value": ExamAccount } | { "kind": "subjects", "value": Array<ExamSubject> } | { "kind": "subject", "value": ExamSubjectPage } | { "kind": "document", "value": ExamLocalDocument } | { "kind": "library", "value": ExamLibrary } | { "kind": "saved", "value": boolean } | { "kind": "requests", "value": ExamRequestPage } | { "kind": "site", "value": ExamSitePages } | { "kind": "choices", "value": ExamChoices } | { "kind": "uploadForm", "value": ExamUploadForm } | { "kind": "uploadReadiness", "value": ExamUploadReadiness } | { "kind": "uploaded", "value": string | null } | { "kind": "done" };
 
+export type IdentityStatus = { "kind": "unavailable" } | { "kind": "none" } | { "kind": "enrolling" } | { "kind": "ready" };
+
+export type IdentityAction = { "kind": "status" } | { "kind": "enrol" } | { "kind": "replace" } | { "kind": "cancelSignIn" } | { "kind": "delete" };
+
+export type IdentityAnswer = { "kind": "status", status: IdentityStatus, } | { "kind": "deleted", copyLeft: boolean, };
+
+export type YearCount = { 
+/**
+ * None where the author did not state it.
+ */
+year: number | null, count: number, };
+
+export type ReportKind = "final" | "midterm" | "everyClass" | "other";
+
+export type LengthUnit = "characters" | "words" | "pages";
+
+export type TagDetail = { "kind": "length", report: ReportKind, unit: LengthUnit, low: number | null, high: number | null, count: number, } | { "kind": "bring", tag: string, count: number, };
+
+export type TagCount = { tag: string, count: number, 
+/**
+ * The part of the people who said it, 0 to 1: how strongly it is shaded.
+ */
+share: number, details: Array<TagDetail>, };
+
+export type Segment = { tag: string, count: number, start: number, length: number, };
+
+export type OpposedRow = { row: string, left: Segment, 
+/**
+ * The answer in between, where someone gave it.
+ */
+middle: Segment | null, right: Segment, };
+
+export type TagGroup = { group: string, tags: Array<TagCount>, };
+
+export type TagRow = { row: string, tags: Array<TagCount>, };
+
+export type GradeBand = { 
+/**
+ * `fail`, `60`, `70`, `80` or `90`: `courseReviews.band.<band>`.
+ */
+band: string, count: number, 
+/**
+ * The part of the marks in it, 0 to 1: its shade or its column's height.
+ */
+share: number, };
+
+export type GradeBands = { bands: Array<GradeBand>, 
+/**
+ * Passed or recognized without a mark; in no band.
+ */
+passed: number, 
+/**
+ * Few people answered: say it may not be accurate.
+ */
+few: boolean, };
+
+export type ReviewPeriod = { 
+/**
+ * The one year; none for all years after 2021 together, or for 2021 and
+ * before.
+ */
+year: number | null, 
+/**
+ * 2021 and before, never counted with the later years: many exams were
+ * online.
+ */
+early: boolean, people: number, 
+/**
+ * Few people answered: say it may not be accurate.
+ */
+few: boolean, opposed: Array<OpposedRow>, groups: Array<TagGroup>, grades: GradeBands | null, 
+/**
+ * The reviews with a text, newest year first.
+ */
+texts: Array<PeriodText>, };
+
+export type PeriodText = { id: string, year: number | null, };
+
+export type ComparedTeacher = { people: number, early: boolean, recommend: OpposedRow | null, 
+/**
+ * Empty where no one gave a mark.
+ */
+bands: Array<GradeBand>, };
+
+export type TeacherBlock = { 
+/**
+ * Empty where the author named no teacher.
+ */
+teachers: Array<string>, 
+/**
+ * Shares a teacher with the class the page was opened from; such blocks
+ * come first.
+ */
+thisClass: boolean, compared: ComparedTeacher, 
+/**
+ * The later years together where there are several, each of them, then
+ * 2021 and before. Never empty.
+ */
+periods: Array<ReviewPeriod>, };
+
+export type SubjectReviews = { subject: string, title: string, codes: Array<string>, blocks: Array<TeacherBlock>, 
+/**
+ * The teachers of the class the page was opened from, when none of
+ * `blocks` is about them.
+ */
+classUnreviewed: Array<string>, 
+/**
+ * This person has reviewed the subject, so writing edits that review.
+ */
+reviewed: boolean, 
+/**
+ * Reviews with a text; reading them counts against the day's reads.
+ */
+texts: number, 
+/**
+ * The texts were read today and are kept on this device.
+ */
+textsRead: boolean, 
+/**
+ * The day of the review file shown; none when this device has none yet.
+ */
+fileDay: string | null, 
+/**
+ * Reviews are for people with an anonymous identity, and this device
+ * has none.
+ */
+needsIdentity: boolean, };
+
+export type ReviewBrief = { teachers: Array<string>, people: Array<YearCount>, rows: Array<TagRow>, };
+
+export type ReviewText = { id: string, lang: string, body: string, };
+
+export type ReviewTexts = { texts: Array<ReviewText>, 
+/**
+ * Subjects whose texts can still be read today, once few are left.
+ */
+readsLeft: number | null, };
+
+export type BrowseTag = "noExam" | "noAttendance" | "lightWork" | "openBook" | "likePastPapers";
+
+export type BrowseFilter = { 
+/**
+ * Words separated by spaces; each must match the name, a code or a
+ * teacher.
+ */
+query: string, 
+/**
+ * A department id of the finder's table.
+ */
+department: string | null, quarter: number | null, reviewed: boolean, tags: Array<BrowseTag>, };
+
+export type BrowseRow = { subject: string, title: string, codes: Array<string>, teachers: Array<string>, people: number, 
+/**
+ * Up to three facts on which every teacher's reviews agree.
+ */
+tags: Array<string>, 
+/**
+ * With a tag filter on: the teachers it holds for, one entry for each
+ * teacher or group who taught together.
+ */
+matchedTeachers: Array<string>, 
+/**
+ * Taken this quarter; listed first when nothing is typed.
+ */
+current: boolean, 
+/**
+ * The words typed find one class of several, as its teacher or "English
+ * Class" does: its offering id. The row then has that class's title and
+ * teachers, and opens the page with it as `course_id`.
+ */
+classId: string | null, };
+
+export type BrowseTagCount = { tag: BrowseTag, count: number, };
+
+export type BrowsePage = { rows: Array<BrowseRow>, total: number, 
+/**
+ * How many rows "with reviews" would leave beside the other filters.
+ */
+reviewed: number, 
+/**
+ * The same for each tag beside those chosen.
+ */
+tags: Array<BrowseTagCount>, 
+/**
+ * As in `SubjectReviews`.
+ */
+needsIdentity: boolean, };
+
+export type FormQuestion = { row: string, tags: Array<string>, 
+/**
+ * One answer, which leads on to the next question; or any number.
+ */
+single: boolean, 
+/**
+ * Asks for the author's own mark instead of tags.
+ */
+score: boolean, };
+
+export type ReviewDraft = { subject: string, tags: Array<string>, 
+/**
+ * Tags the model added that the author took back.
+ */
+aiDropped: Array<string>, year: number | null, 
+/**
+ * Japanese names as the catalog lists them; none for "not stated".
+ */
+teachers: Array<string> | null, score: number | null, text: string | null, };
+
+export type DraftCheck = { 
+/**
+ * Without the answers to questions no longer asked.
+ */
+draft: ReviewDraft, questions: Array<FormQuestion>, sendable: boolean, textUsed: number, textLimit: number, };
+
+export type ReviewForm = { subject: string, title: string, 
+/**
+ * Filled from the course, or from the author's earlier review.
+ */
+check: DraftCheck, 
+/**
+ * The person's mark in the school's records on this device. It is sent
+ * only once they confirm it.
+ */
+ownScore: number | null, 
+/**
+ * The teachers that may be named: the class's, or the subject's.
+ */
+teacherChoices: Array<string>, 
+/**
+ * Classes differ in teachers, so naming one narrows to one class.
+ */
+teachersNarrow: boolean, 
+/**
+ * The terms must be accepted before a first text is sent.
+ */
+termsAccepted: boolean, 
+/**
+ * The author already reviewed this subject: the form edits it and can
+ * delete it.
+ */
+existing: boolean, };
+
+export type ReviewState = "pending" | "waiting" | "public";
+
+export type MyReview = { draft: ReviewDraft, title: string, 
+/**
+ * Tags the model added from the text, which the author may take back.
+ */
+aiTags: Array<string>, 
+/**
+ * Tags a moderator took off, which do not fit the text.
+ */
+removedTags: Array<string>, 
+/**
+ * None when its text was returned and it says nothing else.
+ */
+state: ReviewState | null, 
+/**
+ * Why its text is not public, as a fixed reason code. It does not
+ * hold back the tags and the grade.
+ */
+reason: string | null, };
+
+export type MyReviews = { 
+/**
+ * This device has no identity to have written any under.
+ */
+needsIdentity: boolean, reviews: Array<MyReview>, 
+/**
+ * Suspended until this day.
+ */
+suspendedUntil: string | null, 
+/**
+ * What someone suspended by mistake passes on to the developers.
+ */
+suspensionCode: string | null, 
+/**
+ * A moderator's warning, as a reason code.
+ */
+warning: string | null, };
+
+export type TakenCourse = { term: string, courseId: string, subject: string | null, title: string, teachers: Array<string>, year: number | null, reviewed: boolean, 
+/**
+ * Takes an overall answer and a mark in place: a subject has one review,
+ * so one taken again or over two quarters takes them where it was last.
+ */
+quick: boolean, 
+/**
+ * As in `ReviewForm`.
+ */
+ownScore: number | null, 
+/**
+ * What a quick answer on this row starts from: the subject, year and
+ * teachers, as the full form would fill them.
+ */
+draft: ReviewDraft, };
+
+export type ReportReason = "attack" | "vulgar" | "discrimination" | "privacy" | "off-topic" | "exam-answers" | "advertising";
+
+export type ReviewAction = { "kind": "subject", subject: string | null, courseId: string | null, } | { "kind": "browse", filter: BrowseFilter, offset: number, limit: number, } | { "kind": "texts", subject: string, } | { "kind": "taken" } | { "kind": "form", subject: string | null, courseId: string | null, } | { "kind": "check", draft: ReviewDraft, } | { "kind": "submit", drafts: Array<ReviewDraft>, acceptTerms: boolean, } | { "kind": "delete", subject: string, } | { "kind": "dropAiTag", subject: string, tag: string, } | { "kind": "mine" } | { "kind": "report", id: string, reason: ReportReason, } | { "kind": "hide", id: string, };
+
+export type ReviewAnswer = { "kind": "subject", page: SubjectReviews, } | { "kind": "browse", page: BrowsePage, } | { "kind": "texts", texts: ReviewTexts, } | { "kind": "taken", term: string | null, courses: Array<TakenCourse>, quick: Array<string>, 
+/**
+ * The list opens without an identity; writing needs one.
+ */
+needsIdentity: boolean, } | { "kind": "form", form: ReviewForm, } | { "kind": "check", check: DraftCheck, } | { "kind": "mine", mine: MyReviews, } | { "kind": "done" };
+
 export type TeachingPeriod = { periods: [number, number], startTime: string, endTime: string, };
 
 export type TimetableAxis = { 
@@ -1869,7 +2176,12 @@ placed: boolean,
 /**
  * What adding it would put it beside.
  */
-clashes: Array<FinderClash>, credits: number, eligibility?: CourseEligibility, recommended?: Recommendation, };
+clashes: Array<FinderClash>, credits: number, eligibility?: CourseEligibility, recommended?: Recommendation, 
+/**
+ * What people said of its teachers; empty when no one reviewed them, or
+ * this device has no review file.
+ */
+reviews: Array<ReviewBrief>, };
 
 export type Suggestion = { "kind": "category", key: string, label: string, } | { "kind": "condition", key: string, condition: Condition, count: number, } | { "kind": "course", row: FinderRowView, 
 /**
@@ -1921,7 +2233,11 @@ limit: number, };
 
 export type FinderAction = { "kind": "commit", key: string, } | { "kind": "toggleTime", key: string, append: boolean, } | { "kind": "paste", text: string, };
 
-export type FinderPage = { context: FinderContext, factors: Array<Factor>, duplicates: number, keys: Array<string>, live: string, suggestions: Array<Suggestion>, 
+export type FinderPage = { context: FinderContext, factors: Array<Factor>, duplicates: number, keys: Array<string>, 
+/**
+ * The typed text the rows are narrowed by, as the catalog spells it.
+ */
+live: string, suggestions: Array<Suggestion>, 
 /**
  * Matching rows in all.
  */
@@ -1989,7 +2305,7 @@ boundsFrameId: number | null,
  */
 keyframeFrameId: number | null, readyCells: number, captureElapsedMs: number, timedOut: boolean, completedSamples: number, totalSamples: number, cells: Array<MatrixVote>, };
 
-export type ErrorCode = "invalid-input" | "exam-unavailable" | "conflict" | "storage" | "compatibility" | "network" | "offline" | "timeout" | "cancelled" | "stopped" | "busy" | "unavailable" | "internal" | "platform" | "callback" | "write-denied" | "too-large" | "vault-unavailable" | "device-lock-missing" | "device-check-failed" | "sign-out-incomplete" | "web-sign-out-incomplete" | "sign-in-required" | "school-site-changed" | "host-paused" | "workspace-folder-missing" | "hand-in-files-only" | "hand-in-unavailable" | "hand-in-empty" | "hand-in-needs-zip" | "note-too-large" | "study-admission-term" | "study-entry-grade" | "study-duplicate-term" | "subscription-invalid" | "cloud-password-length" | "cloud-password-wrong" | "cloud-credential-file" | "cloud-credential-missing" | "cloud-conflict-exhausted" | "cloud-format" | "cloud-version-missing" | "cloud-too-large" | "cloud-retrying" | "cloud-copy-missing" | "drive-sign-in-required" | "icloud-signed-out" | "icloud-restricted" | "reset-busy" | "reset-unsupported" | "reset-credentials" | "reset-files" | "reset-stopped" | "otp-import-invalid" | "otp-import-multiple" | "otp-import-unsupported" | "agent-disabled" | "agent-port-in-use" | "agent-client-setup" | "copy-failed" | "share-failed" | "open-failed" | "update-failed" | "wifi-missing" | "wifi-join-failed" | "wifi-still-closed" | "printer-receiver-failed" | "vpn-helper-failed" | "matrix-scan-ended" | "matrix-unreadable" | "guide-too-many-courses" | "logs-unavailable" | "lms-not-enrolled" | "submission-unsupported" | "submission-limit" | "submission-remote-not-empty" | "submission-nothing-to-remove" | "submission-remote-conflict" | "submission-files-changed" | "submission-confirmation-mismatch" | "submission-expired" | "submission-in-progress" | "submission-outcome-unknown" | "submission-rejected" | "submission-mismatch" | "lms-writes-disabled" | "data-folder-in-use" | "submission-identity-changed" | "exam-share-unsupported" | "exam-share-signed-out" | "exam-share-expired" | "exam-share-denied" | "exam-share-consent" | "exam-share-administrator" | "exam-share-email-taken" | "exam-share-not-found" | "exam-share-rejected" | "exam-share-sharing-blocked" | "exam-share-identity" | "exam-share-already-reported" | "exam-share-quota" | "exam-share-upload-no-files" | "exam-share-upload-subject" | "exam-share-upload-teacher" | "exam-share-upload-year" | "exam-share-upload-occasion" | "exam-share-upload-occasion-number" | "exam-share-upload-role" | "exam-share-upload-not-found" | "exam-share-upload-note-length" | "exam-share-upload-file" | "exam-share-upload-mixed" | "exam-share-upload-size" | "exam-share-upload-duplicate" | "exam-share-upload-quota" | "exam-share-upload-pending";
+export type ErrorCode = "invalid-input" | "exam-unavailable" | "conflict" | "storage" | "compatibility" | "network" | "offline" | "timeout" | "cancelled" | "stopped" | "busy" | "unavailable" | "internal" | "platform" | "callback" | "write-denied" | "too-large" | "vault-unavailable" | "device-lock-missing" | "device-check-failed" | "sign-out-incomplete" | "web-sign-out-incomplete" | "sign-in-required" | "school-site-changed" | "host-paused" | "workspace-folder-missing" | "hand-in-files-only" | "hand-in-unavailable" | "hand-in-empty" | "hand-in-needs-zip" | "note-too-large" | "study-admission-term" | "study-entry-grade" | "study-duplicate-term" | "subscription-invalid" | "cloud-password-length" | "cloud-password-wrong" | "cloud-credential-file" | "cloud-credential-missing" | "cloud-conflict-exhausted" | "cloud-format" | "cloud-version-missing" | "cloud-too-large" | "cloud-retrying" | "cloud-copy-missing" | "drive-sign-in-required" | "icloud-signed-out" | "icloud-restricted" | "reset-busy" | "reset-unsupported" | "reset-credentials" | "reset-files" | "reset-stopped" | "otp-import-invalid" | "otp-import-multiple" | "otp-import-unsupported" | "agent-disabled" | "agent-port-in-use" | "agent-client-setup" | "copy-failed" | "share-failed" | "open-failed" | "update-failed" | "wifi-missing" | "wifi-join-failed" | "wifi-still-closed" | "printer-receiver-failed" | "vpn-helper-failed" | "matrix-scan-ended" | "matrix-unreadable" | "guide-too-many-courses" | "logs-unavailable" | "lms-not-enrolled" | "submission-unsupported" | "submission-limit" | "submission-remote-not-empty" | "submission-nothing-to-remove" | "submission-remote-conflict" | "submission-files-changed" | "submission-confirmation-mismatch" | "submission-expired" | "submission-in-progress" | "submission-outcome-unknown" | "submission-rejected" | "submission-mismatch" | "lms-writes-disabled" | "data-folder-in-use" | "submission-identity-changed" | "exam-share-unsupported" | "exam-share-signed-out" | "exam-share-expired" | "exam-share-denied" | "exam-share-consent" | "exam-share-administrator" | "exam-share-email-taken" | "exam-share-not-found" | "exam-share-rejected" | "exam-share-sharing-blocked" | "exam-share-identity" | "exam-share-already-reported" | "exam-share-quota" | "exam-share-upload-no-files" | "exam-share-upload-subject" | "exam-share-upload-teacher" | "exam-share-upload-year" | "exam-share-upload-occasion" | "exam-share-upload-occasion-number" | "exam-share-upload-role" | "exam-share-upload-not-found" | "exam-share-upload-note-length" | "exam-share-upload-file" | "exam-share-upload-mixed" | "exam-share-upload-size" | "exam-share-upload-duplicate" | "exam-share-upload-quota" | "exam-share-upload-pending" | "identity-sign-in" | "identity-not-school" | "identity-enrolled" | "identity-replaced-before" | "identity-not-enrolled" | "identity-lms" | "identity-certificate" | "identity-clock" | "reviews-suspended" | "reviews-quota" | "reviews-daily-limit" | "reviews-report-limit" | "reviews-unknown-subject" | "reviews-terms";
 
 export type CoreFailure = { code: ErrorCode, params?: Record<string, string> | undefined, detail: string, };
 

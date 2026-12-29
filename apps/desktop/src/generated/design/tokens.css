@@ -20,6 +20,9 @@
   --warn-soft: #fff3d6;
   --ok: #24733f;
   --ok-soft: #e1f3e7;
+  --side-left: #f0a5a4; /** Light red */
+  --side-right: #9bc4ee; /** Light blue */
+  --side-middle: #dbdbd8; /** The answer in between */
   --paper: #ffffff; /** Behind school pictures, PDF pages and QR codes: paper stays white in both themes */
   --file-pdf: #d4483b; /** PDF */
   --file-image: #2f9e6e; /** Pictures */
@@ -89,4 +92,6 @@
   --motion-duration-guide-tap: 1600ms; /** Period of one tap-marker pulse in the OTP setup illustration. */
   --motion-easing-standard: cubic-bezier(0.2, 0, 0, 1); /** fast and base */
   --motion-easing-emphasized: cubic-bezier(0.22, 1, 0.36, 1); /** slow */
+  --heat-low: 0.08;
+  --heat-high: 0.45;
 }

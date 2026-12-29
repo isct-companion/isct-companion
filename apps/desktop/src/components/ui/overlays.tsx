@@ -4,7 +4,7 @@ import {
   DropdownMenu,
   Popover as PopoverPrimitive,
 } from "radix-ui";
-import { Check, type LucideIcon } from "lucide-react";
+import { Check, ChevronRight, type LucideIcon } from "lucide-react";
 import {
   createContext,
   useContext,
@@ -32,6 +32,9 @@ type ModalProps = {
   children: ReactNode;
   size?: string;
   centered?: boolean;
+  /** Filled in by the person: a click outside or Escape must not lose it, so
+   * only its own buttons close it. */
+  holdsInput?: boolean;
   closeOnClickOutside?: boolean;
   closeOnEscape?: boolean;
   withCloseButton?: boolean;
@@ -47,8 +50,9 @@ function DialogSurface({
   children,
   size = "md",
   centered,
-  closeOnClickOutside = true,
-  closeOnEscape = true,
+  holdsInput = false,
+  closeOnClickOutside = !holdsInput,
+  closeOnEscape = !holdsInput,
   withCloseButton = true,
   keepMounted,
   classNames,
@@ -323,6 +327,36 @@ function MenuRoot({
     </Floating.Provider>
   );
 }
+/** An entry that opens a further menu beside it. */
+function MenuSub({
+  label,
+  leftSection,
+  children,
+}: {
+  label: ReactNode;
+  leftSection?: ReactNode;
+  children: ReactNode;
+}) {
+  const layer = usePageLayer();
+  return (
+    <DropdownMenu.Sub>
+      <DropdownMenu.SubTrigger className="uiMenuItem uiMenuSub">
+        {leftSection && <span>{leftSection}</span>}
+        {label}
+        <ChevronRight size={14} strokeWidth={1.75} aria-hidden />
+      </DropdownMenu.SubTrigger>
+      <DropdownMenu.Portal container={layer}>
+        <DropdownMenu.SubContent
+          className="uiMenu"
+          sideOffset={4}
+          collisionPadding={8}
+        >
+          {children}
+        </DropdownMenu.SubContent>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Sub>
+  );
+}
 function MenuContent({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
   const layer = usePageLayer();
   const config = useContext(Floating);
@@ -343,6 +377,7 @@ export const Menu = Object.assign(MenuRoot, {
     <DropdownMenu.Trigger asChild>{children}</DropdownMenu.Trigger>
   ),
   Dropdown: MenuContent,
+  Sub: MenuSub,
   Label: ({
     className,
     ...props

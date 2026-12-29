@@ -12,9 +12,10 @@ yarn design:tokens
 
 | Path | Content |
 |---|---|
-| `tokens/color.light.json`, `tokens/color.dark.json` | Neutrals, accent, ok / warn / danger pairs, shadow; one file per theme with the same names |
+| `tokens/color.light.json`, `tokens/color.dark.json` | Neutrals, accent, ok / warn / danger pairs, the two sides of opposed answers, shadow; one file per theme with the same names |
 | `tokens/course.json` | Course palette (core picks the entry) and the two tint strengths |
 | `tokens/shape.json` | Radius and spacing by role, the desktop type scale, desktop workspace metrics, font stack |
+| `tokens/heat.json` | How strongly a count's cell or chip is shaded, from few to all of the people |
 | `tokens/motion.json` | Three durations and the desktop easing curves |
 | `tokens/theme.json` | Background themes: the neutrals of each theme, light and dark; the default (warm) is the colour files |
 | `platforms/mobile.json` | Phone values for the same roles (radius, gutter); never new names |

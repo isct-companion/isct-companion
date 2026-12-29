@@ -80,7 +80,7 @@ export function RequestDialog({
     })),
   );
   return (
-    <Modal opened onClose={close} title={t("examShare.newRequest")}>
+    <Modal opened holdsInput onClose={close} title={t("examShare.newRequest")}>
       <form
         onSubmit={async (event) => {
           event.preventDefault();
@@ -179,7 +179,7 @@ export function ReportDialog({
   const [detail, setDetail] = useState("");
   const [sending, setSending] = useState(false);
   return (
-    <Modal opened onClose={close} title={t("examShare.report")}>
+    <Modal opened holdsInput onClose={close} title={t("examShare.report")}>
       <form
         onSubmit={async (event) => {
           event.preventDefault();
@@ -365,8 +365,7 @@ export function UploadDialog({
       onClose={() => {
         if (!waiting) close();
       }}
-      closeOnClickOutside={false}
-      closeOnEscape={!waiting}
+      holdsInput
       withCloseButton={!waiting}
       size="lg"
       title={

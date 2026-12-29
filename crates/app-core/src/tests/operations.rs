@@ -38,7 +38,7 @@ const ENTRIES: &[(Place, Names, Names)] = &[
     (Planned("accounts.retry"), &["retry_school"], &["retry_school"]),
     (Is("accounts.delete"), &["delete_credentials"], &["delete_credentials"]),
     (Planned("cloud.status"), &["cloud_state"], &["cloud_state"]),
-    (Planned("cloud.set-enabled"), &["set_cloud_enabled"], &["set_cloud_enabled"]),
+    (Planned("cloud.set-enabled"), &["set_cloud_enabled", "cancel_cloud_sign_in"], &["set_cloud_enabled"]),
     (Planned("cloud.set-automatic"), &["set_cloud_automatic"], &["set_cloud_automatic"]),
     (Planned("cloud.sync"), &["sync_cloud"], &["sync_cloud"]),
     (Planned("cloud.preview-restore"), &["preview_cloud_restore"], &["preview_cloud_restore"]),
@@ -78,6 +78,8 @@ const ENTRIES: &[(Place, Names, Names)] = &[
     (Planned("campus-wifi"), &["campus-wifi.status", "campus-wifi.connect"], &["campus_wifi_on_interface", "campus_wifi_sign_in"]),
     (Planned("campus-map"), &[], &["campus_map_has", "campus_map_open", "campus_map_search", "campus_map_send", "campus_map_upload_photo", "campus_map_close"]),
     (Planned("watch"), &[], &["subscribe", "read_version"]),
+    (Planned("identity"), &["identity"], &["identity"]),
+    (Planned("course-reviews"), &["course_reviews"], &["course_reviews"]),
 
     (Secret, &["read_saved_secret", "copy_saved_secret", "copy_shown_secret", "copy_otp_draft", "agent_connection", "school_otp_code"], &["read_saved_secret", "school_otp_code", "copied_secret_seconds"]),
 

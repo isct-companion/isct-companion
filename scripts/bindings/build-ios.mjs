@@ -17,6 +17,7 @@ import {
   generated,
 } from "./common.mjs";
 import { reportCargo, reportStep } from "./ios-build-report.mjs";
+import { identityEnv } from "../lib/oauth-config.mjs";
 if (process.platform !== "darwin")
   throw new Error("Building XCFrameworks requires Xcode");
 const profile = process.env.ISCT_SDK_PROFILE ?? "release";
@@ -80,6 +81,7 @@ for (const triple of triples) {
     {
       env: {
         ...process.env,
+        ...identityEnv(),
         CARGO_TARGET_DIR: target,
         IPHONEOS_DEPLOYMENT_TARGET: iosDeploymentTarget,
       },

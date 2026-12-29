@@ -22,4 +22,6 @@ export type Section =
   | "developer"
   | "agent"
   | "extensions"
-  | "diagnostics";
+  | "diagnostics"
+  | "identity"
+  | "my-reviews";

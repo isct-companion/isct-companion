@@ -152,6 +152,20 @@ codes! {
     ExamShareUploadDuplicate => "exam-share-upload-duplicate",
     ExamShareUploadQuota => "exam-share-upload-quota",
     ExamShareUploadPending => "exam-share-upload-pending",
+    IdentitySignIn => "identity-sign-in",
+    IdentityNotSchool => "identity-not-school",
+    IdentityEnrolled => "identity-enrolled",
+    IdentityReplacedBefore => "identity-replaced-before",
+    IdentityNotEnrolled => "identity-not-enrolled",
+    IdentityLms => "identity-lms",
+    IdentityCertificate => "identity-certificate",
+    IdentityClock => "identity-clock",
+    ReviewsSuspended => "reviews-suspended",
+    ReviewsQuota => "reviews-quota",
+    ReviewsDailyLimit => "reviews-daily-limit",
+    ReviewsReportLimit => "reviews-report-limit",
+    ReviewsUnknownSubject => "reviews-unknown-subject",
+    ReviewsTerms => "reviews-terms",
 }
 
 /// A public Core error: the code a shell shows copy for, and the values

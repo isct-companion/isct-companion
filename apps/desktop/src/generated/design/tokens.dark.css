@@ -21,6 +21,9 @@
   --warn-soft: #3a2f16;
   --ok: #6fc48b;
   --ok-soft: #1e3526;
+  --side-left: #803534;
+  --side-right: #2a547e;
+  --side-middle: #3d3f3f;
   --paper: #ffffff;
   --file-pdf: #d4483b;
   --file-image: #2f9e6e;
@@ -54,6 +57,9 @@
     --warn-soft: #3a2f16;
     --ok: #6fc48b;
     --ok-soft: #1e3526;
+    --side-left: #803534;
+    --side-right: #2a547e;
+    --side-middle: #3d3f3f;
     --paper: #ffffff;
     --file-pdf: #d4483b;
     --file-image: #2f9e6e;

@@ -46,6 +46,8 @@ pub fn typescript() -> Result<String, TsExportError> {
         app_school::session::declarations(&cfg),
         app_jobs::status::declarations(&cfg),
         crate::exam_share::declarations(&cfg),
+        crate::identity::declarations(&cfg),
+        app_rules::reviews::declarations(&cfg),
         app_rules::views::typescript::declarations(&cfg),
         crate::workspace::declarations(&cfg),
         app_rules::finder::declarations(&cfg),

@@ -26,6 +26,11 @@ enum Theme {
     static let ok = adaptive(IsctTokens.colorOk, IsctTokensDark.colorOk)
     static let okSoft = adaptive(IsctTokens.colorOkSoft, IsctTokensDark.colorOkSoft)
 
+    /// Fills of opposed answers on one bar, with ink on them.
+    static let sideLeft = adaptive(IsctTokens.colorSideLeft, IsctTokensDark.colorSideLeft)
+    static let sideMiddle = adaptive(IsctTokens.colorSideMiddle, IsctTokensDark.colorSideMiddle)
+    static let sideRight = adaptive(IsctTokens.colorSideRight, IsctTokensDark.colorSideRight)
+
     static let radiusSurface = IsctTokens.radiusSurface
     static let radiusPanel = IsctTokens.radiusPanel
     static let radiusControl = IsctTokens.radiusControl

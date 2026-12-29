@@ -130,20 +130,41 @@ fn a_passed_check_counts_for_five_minutes_of_either_clock() {
     }));
 }
 
+/// A prompt that stays open until it is given its answer.
+struct Slow(tokio::sync::Semaphore, tokio::sync::Notify);
+
+impl OwnerCheck for Slow {
+    fn verify(&self) -> BoxFuture<'_, Result<(), OwnerCheckError>> {
+        Box::pin(async {
+            self.1.notify_one();
+            self.0.acquire().await.unwrap().forget();
+            Ok(())
+        })
+    }
+}
+
+// The system cancels an open prompt when a second one comes, so two readers
+// share one: with a single answer to give, a second prompt would never end.
+#[tokio::test]
+async fn two_readers_share_one_prompt() {
+    let prompt = Arc::new(Slow(tokio::sync::Semaphore::new(0), tokio::sync::Notify::new()));
+    let gate = OwnerGate::default();
+    let _ = gate.check.set(prompt.clone());
+    let answer = async {
+        prompt.1.notified().await;
+        prompt.0.add_permits(1);
+    };
+    let both = async { tokio::join!(gate.pass(), gate.pass(), answer) };
+    let (first, second, ()) = tokio::time::timeout(Duration::from_secs(5), both)
+        .await
+        .unwrap();
+    assert_eq!((first, second), (Ok(()), Ok(())));
+}
+
 // A prompt still open when the window closes answers for a page nobody looks
 // at any more: passing it shows nothing and opens nothing.
 #[tokio::test]
 async fn a_prompt_answered_after_locking_opens_nothing() {
-    struct Slow(tokio::sync::Semaphore, tokio::sync::Notify);
-    impl OwnerCheck for Slow {
-        fn verify(&self) -> BoxFuture<'_, Result<(), OwnerCheckError>> {
-            Box::pin(async {
-                self.1.notify_one();
-                let _passed = self.0.acquire().await;
-                Ok(())
-            })
-        }
-    }
     let prompt = Arc::new(Slow(tokio::sync::Semaphore::new(0), tokio::sync::Notify::new()));
     let gate = Arc::new(OwnerGate::default());
     let _ = gate.check.set(prompt.clone());

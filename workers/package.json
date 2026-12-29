@@ -1,0 +1,19 @@
+{
+  "name": "isct-companion-workers",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "tsc --noEmit -p .",
+    "dev:identity": "wrangler dev -c identity/wrangler.jsonc",
+    "dev:reviews": "wrangler dev -c reviews/wrangler.jsonc --test-scheduled"
+  },
+  "dependencies": {
+    "@cloudflare/blindrsa-ts": "0.4.6",
+    "jose": "6.3.1"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "5.20261216.1",
+    "typescript": "7.0.2",
+    "wrangler": "4.175.0"
+  }
+}

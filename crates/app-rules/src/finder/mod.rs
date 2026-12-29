@@ -4,7 +4,9 @@
 //! primitives. Keeping prepared catalogs between searches is the caller's.
 use crate::error::RuleError;
 use crate::finder::conditions::normalized;
+use crate::reviews::ReviewFile;
 use crate::school::departments::SyllabusDepartment;
+use crate::text::search::searchable;
 use crate::workspace::changes::WorkspaceChange;
 use crate::workspace::dates::Term;
 use crate::workspace::records::text_or_empty as text;
@@ -12,12 +14,13 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
-    collections::{BTreeMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
     sync::Arc,
 };
 #[cfg(feature = "ts")]
 use ts_rs::TS;
 
+mod browse;
 mod catalog;
 pub mod clash;
 mod conditions;
@@ -25,6 +28,7 @@ mod contracts;
 mod matching;
 mod personal;
 
+pub use browse::{page as browse_page, Sources};
 pub use catalog::{FinderCatalog, FinderDepartment};
 pub use clash::FinderClash;
 pub(crate) use conditions::{condition, factors_of, live_text, Factor};
@@ -44,6 +48,20 @@ pub struct FinderContext {
     #[serde(skip)]
     #[cfg_attr(feature = "ts", ts(skip))]
     taken: Arc<HashSet<String>>,
+    /// The typed words the catalog spells another way (`text::spelling`).
+    #[serde(skip)]
+    #[cfg_attr(feature = "ts", ts(skip))]
+    respelled: HashMap<String, String>,
+    #[serde(skip)]
+    #[cfg_attr(feature = "ts", ts(skip))]
+    pub(crate) reviews: Option<Arc<ReviewFile>>,
+}
+impl FinderContext {
+    /// `text` as the catalog spells it, `searchable`.
+    pub(crate) fn spelled(&self, text: &str) -> String {
+        let text = searchable(text);
+        self.respelled.get(&text).cloned().unwrap_or(text)
+    }
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
@@ -108,6 +126,7 @@ pub struct FinderPage {
     pub factors: Vec<Factor>,
     pub duplicates: usize,
     pub keys: Vec<String>,
+    /// The typed text the rows are narrowed by, as the catalog spells it.
     pub live: String,
     pub suggestions: Vec<Suggestion>,
     /// Matching rows in all.
@@ -174,15 +193,18 @@ pub fn page(
     personal: &FinderPersonal,
     request: FinderRequest,
     (catalog_version, content_revision): (u64, &str),
+    reviews: Option<&Arc<ReviewFile>>,
 ) -> Result<FinderPage, RuleError> {
     let departments = SyllabusDepartment::all()
         .iter()
         .map(|department| FinderDepartment::shown(department, catalog.language))
         .collect();
-    let ctx = FinderContext {
+    let mut ctx = FinderContext {
         recommended: personal.recommended.clone(),
         departments,
         taken: personal.taken.clone(),
+        respelled: HashMap::new(),
+        reviews: reviews.cloned(),
     };
     let mut keys = request.keys;
     match &request.action {
@@ -199,6 +221,15 @@ pub fn page(
         }
         _ => {}
     }
+    ctx.respelled = keys
+        .iter()
+        .chain([&request.input])
+        .filter(|typed| condition(typed, &ctx).r#type == "text" && !typed.starts_with('!'))
+        .filter_map(|typed| {
+            let typed = searchable(typed.trim());
+            Some((typed.clone(), catalog.respelled(&typed, &[])?))
+        })
+        .collect();
     let parsed = factors_of(&keys, &ctx);
     if parsed
         .factors
@@ -225,7 +256,7 @@ pub fn page(
         .collect::<Vec<_>>();
     let row = |c: &IndexedCourse| personal.row(c, Vec::new());
     let suggestions = suggest(&request.input, &keys, &visible, &ctx, &row);
-    let live = live_text(&request.input, &ctx);
+    let live = ctx.spelled(&live_text(&request.input, &ctx));
     let matches = run(&visible, &parsed.factors, &ctx, &live);
     let total = matches.len();
     let offset = (request.offset as usize).min(total);
@@ -233,7 +264,13 @@ pub fn page(
         .into_iter()
         .skip(offset)
         .take(request.limit as usize)
-        .map(|m| personal.row(m.course, m.matched))
+        .map(|m| FinderRowView {
+            reviews: reviews
+                .zip(m.course.subject.as_ref())
+                .map(|(file, subject)| file.briefs(subject, &m.course.reviewed_as))
+                .unwrap_or_default(),
+            ..personal.row(m.course, m.matched)
+        })
         .collect();
     let commit_key =
         if request.input.ends_with(char::is_whitespace) && !request.input.trim().is_empty() {

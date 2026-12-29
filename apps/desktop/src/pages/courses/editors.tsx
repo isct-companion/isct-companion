@@ -149,8 +149,7 @@ function EditorDrawer({
     <Drawer
       opened
       onClose={() => !busy && onClose()}
-      closeOnClickOutside={!busy}
-      closeOnEscape={!busy}
+      holdsInput
       position="right"
       size={`min(${width}px, 100%)`}
       title={
@@ -726,6 +725,7 @@ export function TermDialog({
   return (
     <Modal
       opened
+      holdsInput
       onClose={onClose}
       title={t("courses.addQuarter")}
       size="sm"

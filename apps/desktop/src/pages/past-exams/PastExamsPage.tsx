@@ -4,6 +4,7 @@ import {
   useEffectEvent,
   useRef,
   useState,
+  type ReactNode,
 } from "react";
 import { TitleRow } from "../../components/TitleRow";
 import { Globe, LoaderCircle } from "lucide-react";
@@ -96,10 +97,13 @@ const documentTitle = (document: ExamDocument) =>
 export function PastExams({
   active,
   courseId,
+  viewSwitch,
 }: {
   active: boolean;
   /** A course to open its subject for, once, when the page is shown. */
   courseId?: string;
+  /** The page's name and its switch to reviews, at the head of the list. */
+  viewSwitch: ReactNode;
 }) {
   const { call, inFlight } = useExamShare();
   const [account, setAccount] = useState<ExamAccount>();
@@ -344,11 +348,13 @@ export function PastExams({
     head: (
       <>
         <TitleRow nav className="examTitleRow">
-          <h1>{t("examShare.title")}</h1>
+          <h1>{t("courseInfo.title")}</h1>
           <span className="titleRowSpacer" />
           {siteLink}
         </TitleRow>
+        {viewSwitch}
         <SegmentedControl
+          size="xs"
           className="examTabs"
           value={tab}
           onChange={switchTab}
@@ -418,12 +424,15 @@ export function PastExams({
   return (
     <section className="page pastExams" data-active={active || undefined}>
       {!connected && (
-        <TitleRow nav className="pastExamsTitle">
-          <h1>{t("examShare.title")}</h1>
-          <span className="titleRowSpacer" />
-          {partner}
-          {siteLink}
-        </TitleRow>
+        <>
+          <TitleRow nav className="pastExamsTitle">
+            <h1>{t("courseInfo.title")}</h1>
+            <span className="titleRowSpacer" />
+            {partner}
+            {siteLink}
+          </TitleRow>
+          {viewSwitch}
+        </>
       )}
       <ExamChrome.Provider value={connected ? chrome || null : null}>
         {!connected ? (

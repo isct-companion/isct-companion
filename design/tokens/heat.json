@@ -1,0 +1,8 @@
+{
+  "heat": {
+    "$type": "number",
+    "$description": "A count's cell or chip: the share of the hue (ok for grades, muted for answers) mixed into the surface, from none to all of the people. Ink stays readable on the strongest.",
+    "low": { "$value": 0.08 },
+    "high": { "$value": 0.45 }
+  }
+}

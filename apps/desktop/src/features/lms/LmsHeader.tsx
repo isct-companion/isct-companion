@@ -13,8 +13,8 @@ import type { OpenedContent } from "./reading-state";
 import type { CourseView } from "./useCourseView";
 import type { useLmsReader } from "./useLmsReader";
 
-/** The course's name and its own actions: its pages, class dates, past exams
- * and refreshing it. */
+/** The course's name and its own actions: its pages, class dates, past
+ * exams, reviews and refreshing it. */
 export function LmsHeader({
   course,
   entry,

@@ -112,6 +112,7 @@ function finderPage(
       matched: [],
       placed: placedOfferingIds.includes(course.id),
       clashes: [],
+      reviews: [],
       credits:
         course.credits.lecture + course.credits.exercise + course.credits.lab,
       ...(verdict && verdict.status !== "allowed"
@@ -1043,7 +1044,12 @@ describe("the course editor", () => {
     const drawer = document.querySelector<HTMLElement>('[role="dialog"]')!;
     expect(drawer.contains(document.activeElement)).toBe(true);
 
-    await press(drawer, "Escape");
+    // Escape would lose what was typed, so it leaves the editor open.
+    await press(drawer, "Escape", { cancelable: true });
+    expect(document.querySelector('[role="dialog"]')).toBe(drawer);
+    await click(
+      drawer.querySelector<HTMLButtonElement>('button[aria-label="Close"]')!,
+    );
     await until(() =>
       expect(document.querySelector('[role="dialog"]')).toBeNull(),
     );

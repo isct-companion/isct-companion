@@ -76,6 +76,7 @@ fn vault_key(account: &str) -> Result<String, SecretError> {
         "school-otp-only" => "passwords.school-otp-only",
         "school-refusals" => "passwords.school-refusals",
         "sciencetokyoexam" => "passwords.sciencetokyoexam",
+        "anonymous-identity" => "passwords.anonymous-identity",
         "google-drive" => "passwords.google-drive",
         "icloud" => "passwords.icloud",
         "cloud-credential-sync" => "passwords.cloud-credential-sync",

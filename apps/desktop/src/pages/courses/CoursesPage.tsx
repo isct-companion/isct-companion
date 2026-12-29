@@ -22,7 +22,7 @@ import type { EventSlot } from "../../store/course-editors";
 import { planningColumns } from "../../components/timetable/workspace";
 import { tokyoDate } from "../../lib/civil-date";
 import { UiButton } from "../../components/ui";
-import { YearQuarterPicker } from "./YearQuarterPicker";
+import { YearQuarterPicker } from "../../components/courses/YearQuarterPicker";
 import { TimetableExportButton } from "./TimetableExportButton";
 import { SyncRing, progressLabel } from "../../components/PullRing";
 import type { PageProgress } from "../../platform/sync";

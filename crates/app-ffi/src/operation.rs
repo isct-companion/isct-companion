@@ -25,6 +25,12 @@ pub enum OperationResult {
     ExamShare {
         answer: ExamAnswer,
     },
+    Identity {
+        answer: IdentityAnswer,
+    },
+    CourseReviews {
+        answer: ReviewAnswer,
+    },
     Committed {
         commit: WorkspaceCommit,
     },

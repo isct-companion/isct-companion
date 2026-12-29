@@ -17,7 +17,9 @@ import {
 import type { TermId } from "../../lib/model";
 import { creditText } from "../../lib/academic";
 import type { FinderRowView } from "../../platform/finder-query";
-import type { CourseEligibility } from "../../generated/persistence";
+import type { PanelView } from "./CoursePanel";
+import { ReviewBriefs } from "../course-reviews/ReviewBriefs";
+import type { BrowseTag, CourseEligibility } from "../../generated/persistence";
 import { runsFor } from "../../platform/sync";
 import { useSync } from "../../store/sync";
 import { heldText } from "../../lib/sync-text";
@@ -49,6 +51,7 @@ const TAG: Partial<Record<Condition["type"], MessageKey>> = {
   lang: "common.language",
   kind: "courses.type",
   credits: "courses.credits",
+  review: "courseInfo.reviews",
 };
 
 /** How a schedule that is not a weekly slot reads in the result row. */
@@ -77,15 +80,21 @@ function schedule(course: FinderCourse) {
 }
 
 function Highlight({ text, query }: { text: string; query: string }) {
-  const index = query ? text.toLowerCase().indexOf(query.toLowerCase()) : -1;
-  if (index < 0) return <>{text}</>;
-  return (
-    <>
-      {text.slice(0, index)}
-      <mark>{text.slice(index, index + query.length)}</mark>
-      {text.slice(index + query.length)}
-    </>
-  );
+  const words = query
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  if (!words.length) return <>{text}</>;
+  // A capturing split puts the matches at the odd places.
+  return text
+    .split(new RegExp(`(${words.join("|")})`, "gi"))
+    .map((part, index) =>
+      index % 2 ? (
+        <mark key={index}>{part}</mark>
+      ) : (
+        <span key={index}>{part}</span>
+      ),
+    );
 }
 
 function eligibilityLabel(eligibility: CourseEligibility | undefined) {
@@ -141,7 +150,7 @@ export function CourseFinder({
   undo: (courses: FinderCourse[]) => Promise<unknown>;
   manual?: () => void;
   /** Shows a result's syllabus details (over the timetable). */
-  openCourse?: (row: FinderRowView) => void;
+  openCourse?: (row: FinderRowView, view?: PanelView) => void;
   /** The result whose details are open. */
   activeId?: string;
   readOnly?: boolean;
@@ -350,12 +359,14 @@ export function CourseFinder({
   };
 
   const pillLabel = (c: Condition) =>
-    c.type === "code" ||
-    c.type === "time" ||
-    c.type === "level" ||
-    c.type === "dept"
-      ? c.label
-      : groupName(c.label);
+    c.type === "review"
+      ? t(`courseReviews.filter.${c.values[0] as BrowseTag}`)
+      : c.type === "code" ||
+          c.type === "time" ||
+          c.type === "level" ||
+          c.type === "dept"
+        ? c.label
+        : groupName(c.label);
   const filteredByText = live
     ? `· ${t("courses.finder.contains")} “${live}”`
     : "";
@@ -681,48 +692,54 @@ export function CourseFinder({
                   title={blocked ? unavailableLabel(row) : undefined}
                   onCheckedChange={() => toggle(row)}
                 />
-                <button
-                  type="button"
-                  className="finderMain"
-                  onClick={() => openCourse?.(row)}
-                >
-                  <b>
-                    <Highlight text={course.title} query={live} />
-                  </b>
-                  <small>
-                    <code>{course.code}</code> · {schedule(course)} ·{" "}
-                    {course.quarters.join(" ")}
-                    {` · ${creditText(course.credits, t)}`}
-                    {matched.length > 0 && <em> · {matched.join(" / ")}</em>}
-                  </small>
-                  <span className="finderBadges">
-                    {rec && (
-                      <i className="rec">
-                        {rec.group}
-                        {rec.mark === "required"
-                          ? " ◎"
-                          : rec.mark
-                            ? " ○"
-                            : ` ${t("syncStatus.source.kyomu")}`}
-                      </i>
-                    )}
-                    {clashes.length > 0 && (
-                      <i
-                        className={
-                          clashesWithCourse(clashes) ? "clash" : "eventClash"
-                        }
-                      >
-                        {clashText(clashes)}
-                      </i>
-                    )}
-                    {blocked && (
-                      <i className="clash">{unavailableLabel(row)}</i>
-                    )}
-                    {eligibilityUnknown && (
-                      <i className="eligibilityUnknown">{eligibilityNote}</i>
-                    )}
-                  </span>
-                </button>
+                <div className="finderText">
+                  <button
+                    type="button"
+                    className="finderMain"
+                    onClick={() => openCourse?.(row)}
+                  >
+                    <b>
+                      <Highlight text={course.title} query={live} />
+                    </b>
+                    <small>
+                      <code>{course.code}</code> · {schedule(course)} ·{" "}
+                      {course.quarters.join(" ")}
+                      {` · ${creditText(course.credits, t)}`}
+                      {matched.length > 0 && <em> · {matched.join(" / ")}</em>}
+                    </small>
+                    <span className="finderBadges">
+                      {rec && (
+                        <i className="rec">
+                          {rec.group}
+                          {rec.mark === "required"
+                            ? " ◎"
+                            : rec.mark
+                              ? " ○"
+                              : ` ${t("syncStatus.source.kyomu")}`}
+                        </i>
+                      )}
+                      {clashes.length > 0 && (
+                        <i
+                          className={
+                            clashesWithCourse(clashes) ? "clash" : "eventClash"
+                          }
+                        >
+                          {clashText(clashes)}
+                        </i>
+                      )}
+                      {blocked && (
+                        <i className="clash">{unavailableLabel(row)}</i>
+                      )}
+                      {eligibilityUnknown && (
+                        <i className="eligibilityUnknown">{eligibilityNote}</i>
+                      )}
+                    </span>
+                  </button>
+                  <ReviewBriefs
+                    briefs={row.reviews}
+                    open={() => openCourse?.(row, "reviews")}
+                  />
+                </div>
                 {isPlaced ? (
                   <i
                     className={`finderPlaced${isSaving ? " saving" : ""}`}

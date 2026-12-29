@@ -19,6 +19,12 @@
     "warn-soft": { "$value": "#fff3d6" },
     "ok": { "$value": "#24733f" },
     "ok-soft": { "$value": "#e1f3e7" },
+    "side": {
+      "$description": "Fills of opposed answers on one bar, ink on each. Neither side is good or bad, so ok and danger do not fit.",
+      "left": { "$value": "#f0a5a4", "$description": "Light red" },
+      "right": { "$value": "#9bc4ee", "$description": "Light blue" },
+      "middle": { "$value": "#dbdbd8", "$description": "The answer in between" }
+    },
     "paper": { "$value": "#ffffff", "$description": "Behind school pictures, PDF pages and QR codes: paper stays white in both themes" },
     "file": {
       "$description": "Tint of a file's icon tile by document type, as course colours identify the course; the same in both themes",

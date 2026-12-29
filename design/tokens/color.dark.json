@@ -19,6 +19,11 @@
     "warn-soft": { "$value": "#3a2f16" },
     "ok": { "$value": "#6fc48b" },
     "ok-soft": { "$value": "#1e3526" },
+    "side": {
+      "left": { "$value": "#803534" },
+      "right": { "$value": "#2a547e" },
+      "middle": { "$value": "#3d3f3f" }
+    },
     "paper": { "$value": "#ffffff" },
     "file": {
       "pdf": { "$value": "#d4483b" },

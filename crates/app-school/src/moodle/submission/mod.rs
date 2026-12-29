@@ -3,7 +3,9 @@
 //! settled by (`approach/lms-token-rest-transport`). The submission service
 //! (desktop, `agent`) uploads, saves and removes; the person's own hand-in
 //! ([`HandInUploads`], every shell) only uploads into the draft area of the
-//! edit page they have open, and they save it there.
+//! edit page they have open, and they save it there. [`PrivateFile`] keeps one
+//! file of the app's own in the person's private files, apart from every
+//! assignment.
 //!
 //! No read path reaches a write. [`MoodleWrite`] never leaves this module.
 //! Every save or removal takes the submission service's `WriteGrant`, which
@@ -21,6 +23,7 @@
 mod contract;
 mod hand_in;
 mod limits;
+mod private_file;
 
 pub use contract::{
     LmsIdentity, LmsModule, RemoteContent, RemoteFile, RemoteState, RemoteStatus, RemoteSubmission,
@@ -32,21 +35,21 @@ pub use hand_in::HandInUploads;
 pub use limits::{excess, Excess, HandInLimits};
 #[cfg(feature = "agent")]
 pub use limits::{within_limits, Breach, Limit};
+pub use private_file::{PrivateCopy, PrivateFile};
 
-#[cfg(feature = "agent")]
-use super::envelope::form_fields;
 use super::{
-    envelope::{has_warnings, rest_result},
+    envelope::{form_fields, has_warnings, rest_result},
     lms_url,
     mapping::{submission_setting, takes_files},
     rest::TokenTransport,
     MoodleClient, MoodleError, MoodleFunction,
 };
-#[cfg(feature = "agent")]
-use crate::session::auth::SchoolAuthProfile;
 use crate::{
     hosts::{Host, NetError, NetRequest, Response},
-    session::{AccountWait, Attempt, Blocked, Operation, Permit, RunError, SchoolSessions, Site},
+    session::{
+        auth::SchoolAuthProfile, AccountWait, Attempt, Blocked, Operation, Permit, RunError,
+        SchoolSessions, Site,
+    },
 };
 use app_infra::http::{Body, BoxFuture, Limits};
 use app_rules::school::lms::{id_of, LMS_WWWROOT};
@@ -68,6 +71,12 @@ enum MoodleWrite {
     /// `mod_assign_remove_submission`: deletes the submission's content.
     #[cfg(feature = "agent")]
     RemoveSubmission,
+    /// Adds a draft area's files to the person's private files.
+    AddPrivateFiles,
+    /// A draft copy of the private files, to change and put back.
+    PreparePrivateFiles,
+    DeleteDraftFiles,
+    UpdatePrivateFiles,
 }
 
 impl MoodleWrite {
@@ -78,6 +87,10 @@ impl MoodleWrite {
             Self::SaveSubmission => "mod_assign_save_submission",
             #[cfg(feature = "agent")]
             Self::RemoveSubmission => "mod_assign_remove_submission",
+            Self::AddPrivateFiles => "core_user_add_user_private_files",
+            Self::PreparePrivateFiles => "core_user_prepare_private_files_for_edition",
+            Self::DeleteDraftFiles => "core_files_delete_draft_files",
+            Self::UpdatePrivateFiles => "core_user_update_private_files",
         }
     }
 }
@@ -93,6 +106,14 @@ const WRITE_DEADLINE: Duration = Duration::from_secs(60 * 60);
 pub struct LmsSubmissions {
     client: Arc<MoodleClient>,
     sessions: SchoolSessions,
+}
+
+/// A permit for the LMS account as it is now.
+fn lms_permit(sessions: &SchoolSessions) -> Result<WritePermit, TransportError> {
+    sessions
+        .permit(SchoolAuthProfile::Science)
+        .map(WritePermit)
+        .ok_or_else(|| TransportError::NotSent("signing out or resetting".into()))
 }
 
 /// The submission read, as an operation of the LMS site session.
@@ -303,7 +324,6 @@ async fn upload_file(
     draft: u64,
     file: &UploadFile,
 ) -> Result<Value, TransportError> {
-    let token = client.token(attempt).await.map_err(read_error)?;
     // The path was checked when the file was chosen; a link put there
     // since is not followed.
     let kind = tokio::fs::symlink_metadata(&file.path)
@@ -318,6 +338,17 @@ async fn upload_file(
     if contents.len() as u64 != file.bytes {
         return Err(TransportError::NotSent("the snapshot changed".into()));
     }
+    upload_bytes(client, attempt, draft, &file.name, &contents).await
+}
+
+async fn upload_bytes(
+    client: &MoodleClient,
+    attempt: &Attempt,
+    draft: u64,
+    name: &str,
+    contents: &[u8],
+) -> Result<Value, TransportError> {
+    let token = client.token(attempt).await.map_err(read_error)?;
     let boundary = format!("IsctCompanion{}", uuid::Uuid::new_v4().simple());
     let body = multipart(
         &boundary,
@@ -327,8 +358,8 @@ async fn upload_file(
             ("filepath", "/"),
             ("itemid", &draft.to_string()),
         ],
-        &file.name,
-        &contents,
+        name,
+        contents,
     );
     let response = attempt
         .bare(NetRequest {
@@ -340,7 +371,7 @@ async fn upload_file(
                 content_type: format!("multipart/form-data; boundary={boundary}"),
                 bytes: body.into(),
             },
-            limits: upload_limits(file.bytes),
+            limits: upload_limits(contents.len() as u64),
         })
         .await
         .map_err(sent_error)?;
@@ -350,6 +381,35 @@ async fn upload_file(
         .ok_or_else(|| TransportError::Uncertain("upload answer".into()))
 }
 
+/// One write over REST. Moodle checks the token before running the
+/// function, so a refused token means nothing was done.
+async fn post_write(
+    client: &MoodleClient,
+    attempt: &Attempt,
+    write: MoodleWrite,
+    args: &Value,
+) -> Result<Value, TransportError> {
+    let token = client.token(attempt).await.map_err(read_error)?;
+    let mut form = vec![
+        ("wstoken".to_string(), token.expose().to_string()),
+        ("wsfunction".to_string(), write.name().to_string()),
+        ("moodlewsrestformat".to_string(), "json".to_string()),
+    ];
+    form.extend(form_fields(args));
+    let response = attempt
+        .bare(NetRequest {
+            host: Host::Moodle.name(),
+            method: Method::POST,
+            url: lms_url("webservice/rest/server.php").map_err(read_error)?,
+            headers: Vec::new(),
+            body: Body::Form(form),
+            limits: Limits::page(),
+        })
+        .await
+        .map_err(sent_error)?;
+    answer(attempt, &response)
+}
+
 #[cfg(feature = "agent")]
 impl LmsSubmissions {
     /// The transport, and the grant its writes take (`WriteGrant`).
@@ -357,8 +417,6 @@ impl LmsSubmissions {
         (Self { client, sessions }, WriteGrant { _sealed: () })
     }
 
-    /// One write over REST. Moodle checks the token before running the
-    /// function, so a refused token means nothing was done.
     async fn post(
         &self,
         _grant: &WriteGrant,
@@ -367,25 +425,7 @@ impl LmsSubmissions {
         args: &Value,
     ) -> Result<Value, TransportError> {
         let attempt = write_attempt(&self.sessions, &permit.0).await;
-        let token = self.client.token(&attempt).await.map_err(read_error)?;
-        let mut form = vec![
-            ("wstoken".to_string(), token.expose().to_string()),
-            ("wsfunction".to_string(), write.name().to_string()),
-            ("moodlewsrestformat".to_string(), "json".to_string()),
-        ];
-        form.extend(form_fields(args));
-        let response = attempt
-            .bare(NetRequest {
-                host: Host::Moodle.name(),
-                method: Method::POST,
-                url: lms_url("webservice/rest/server.php").map_err(read_error)?,
-                headers: Vec::new(),
-                body: Body::Form(form),
-                limits: Limits::page(),
-            })
-            .await
-            .map_err(sent_error)?;
-        answer(&attempt, &response)
+        post_write(&self.client, &attempt, write, args).await
     }
 
     /// The user id a removal names, from a fresh site info read.
@@ -405,11 +445,7 @@ impl LmsSubmissions {
 #[cfg(feature = "agent")]
 impl SubmissionTransport for LmsSubmissions {
     fn permit(&self) -> Result<WritePermit, TransportError> {
-        let permit = self
-            .sessions
-            .permit(SchoolAuthProfile::Science)
-            .ok_or_else(|| TransportError::NotSent("signing out or resetting".into()))?;
-        Ok(WritePermit(permit))
+        lms_permit(&self.sessions)
     }
 
     fn read(

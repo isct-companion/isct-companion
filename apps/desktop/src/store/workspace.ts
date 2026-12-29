@@ -258,3 +258,7 @@ export const workspaceActions = {
     await internalWorkspaceStore.reload();
   },
 };
+
+// A hot update of this module or of anything it imports makes a second store
+// that nobody opens, and the shell would wait for it on an empty page.
+if (import.meta.hot) import.meta.hot.accept(() => location.reload());

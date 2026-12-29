@@ -94,6 +94,9 @@ export interface CloudSyncBridge {
     provider: CloudSyncProvider,
     enabled: boolean,
   ): Promise<CloudSyncState>;
+  /** Ends the Drive sign-in open in the browser; turning Drive on then
+   * answers with it still off. */
+  cancelCloudSignIn?(): Promise<void>;
   syncCloudNow?(direction: "upload" | "pull"): Promise<CloudSyncState>;
   setCloudSyncAutomatic?(automatic: boolean): Promise<CloudSyncState>;
   previewCloudRestore?(id: string): Promise<RestorePreview>;
@@ -122,6 +125,7 @@ export function cloudSyncCommands(
     cloudSyncState: () => result<CloudSyncState>("cloud_state"),
     setCloudSyncProvider: (provider, enabled) =>
       result<CloudSyncState>("set_cloud_enabled", { provider, enabled }),
+    cancelCloudSignIn: () => invokeCommand("cancel_cloud_sign_in"),
     syncCloudNow: (direction) =>
       result<CloudSyncState>("sync_cloud", { direction }),
     setCloudSyncAutomatic: (automatic) =>

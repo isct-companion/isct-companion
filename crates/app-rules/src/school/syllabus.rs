@@ -23,10 +23,6 @@ pub(crate) fn valid_offering(id: &str) -> bool {
     id.len() == 9 && id.bytes().all(|byte| byte.is_ascii_digit())
 }
 
-pub(crate) fn normalized(value: &str) -> String {
-    value.nfkc().flat_map(char::to_lowercase).collect()
-}
-
 pub(crate) fn course_code_key(code: &str) -> String {
     code.nfkc().collect::<String>().trim().to_uppercase()
 }

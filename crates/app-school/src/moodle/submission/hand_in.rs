@@ -6,13 +6,10 @@
 //! names takes the files and the page lists them on its next refresh.
 
 use super::{
-    read, upload_file, write_attempt, LmsModule, RemoteSubmission, TransportError, UploadFile,
-    WritePermit,
+    lms_permit, read, upload_file, write_attempt, LmsModule, RemoteSubmission, TransportError,
+    UploadFile, WritePermit,
 };
-use crate::{
-    moodle::MoodleClient,
-    session::{auth::SchoolAuthProfile, SchoolSessions},
-};
+use crate::{moodle::MoodleClient, session::SchoolSessions};
 use app_rules::school::lms::id_of;
 use serde_json::Value;
 use std::sync::Arc;
@@ -30,10 +27,7 @@ impl HandInUploads {
     /// A permit for the LMS account now, held from the limits read through
     /// the last file.
     pub fn permit(&self) -> Result<WritePermit, TransportError> {
-        self.sessions
-            .permit(SchoolAuthProfile::Science)
-            .map(WritePermit)
-            .ok_or_else(|| TransportError::NotSent("signing out or resetting".into()))
+        lms_permit(&self.sessions)
     }
 
     /// The assignment's limits and its submitted files.

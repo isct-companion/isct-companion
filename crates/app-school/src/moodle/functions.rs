@@ -3,8 +3,8 @@
 //! The school's mobile service also grants write functions (assignment
 //! submission, `mod_ttws_*` evaluations, …). Both read transports take a
 //! [`MoodleFunction`], never a function name string, so no read path can
-//! express a write. The submission writes are a separate closed list in
-//! `submission`, reachable only through the submission service's grant.
+//! express a write. The writes are a separate closed list in `submission`,
+//! reachable only through the submission service's grant and `PrivateFile`.
 
 /// One read-only Moodle external function.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -34,6 +34,8 @@ pub enum MoodleFunction {
     ResourceGetResourcesByCourses,
     FolderGetFoldersByCourses,
     UrlGetUrlsByCourses,
+    /// The person's private files, for the one file the app keeps there.
+    GetFiles,
 }
 
 impl MoodleFunction {
@@ -62,6 +64,7 @@ impl MoodleFunction {
             Self::ResourceGetResourcesByCourses => "mod_resource_get_resources_by_courses",
             Self::FolderGetFoldersByCourses => "mod_folder_get_folders_by_courses",
             Self::UrlGetUrlsByCourses => "mod_url_get_urls_by_courses",
+            Self::GetFiles => "core_files_get_files",
         }
     }
 

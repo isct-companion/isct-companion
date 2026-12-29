@@ -15,15 +15,16 @@ struct LecturesScreen: View {
     @State private var board: AssignmentBoard?
 
     var body: some View {
-        @Bindable var navigator = navigator
         VStack(spacing: 0) {
         PageHeader(t("common.courses"))
         List(selection: selection) {
             // The picker section's own clear background still wins.
             Group {
                 Section {
-                    TermPicker(term: term, terms: lectures?.allTerms ?? []) { navigator.lectureTerm = $0 }
-                    Picker(t("lectures.show"), selection: $navigator.lectureMode) {
+                    TermPicker(term: term, terms: lectures?.allTerms ?? []) { navigator.showLectures(of: $0) }
+                    Picker(t("lectures.show"), selection: Binding(
+                        get: { navigator.lectureMode }, set: { navigator.showLectures($0) }
+                    )) {
                         Text(t("common.courses")).tag(LectureMode.courses)
                         Text(t("common.assignments")).tag(LectureMode.assignments)
                     }
@@ -42,7 +43,7 @@ struct LecturesScreen: View {
                                 // selection, so the chosen row draws its own,
                                 // as the workstation sidebar does.
                                 row(course).tag(id)
-                                    .listRowBackground(navigator.lecture == id ? Theme.accentSoft : Theme.surface)
+                                    .listRowBackground(selected == id ? Theme.accentSoft : Theme.surface)
                             } else {
                                 NavigationLink(value: CourseRoute(id: id, zoom: "lecture-\(id)")) { row(course) }
                                     .courseZoomSource("lecture-\(id)")
@@ -51,7 +52,7 @@ struct LecturesScreen: View {
                     }
                 case .assignments:
                     if let record = board?.record {
-                        RecordSections(record: record, selectable: selects, selected: navigator.lectureAssignment)
+                        RecordSections(record: record, selectable: selects, selected: selected)
                     }
                 }
             }
@@ -77,20 +78,30 @@ struct LecturesScreen: View {
             async let assignments = model.board(term: term)
             (lectures, board) = await (courses, assignments)
         }
-        .onChange(of: term) {
-            navigator.lecture = nil
-            navigator.lectureAssignment = nil
-        }
     }
 
     /// The quarter shown: the one picked, or this quarter.
     private var term: String? { navigator.lectureTerm ?? model.today?.term }
 
     /// On the workstation, the course or the assignment open beside the list.
+    private var selected: String? {
+        switch navigator.first(in: .lectures) {
+        case let route as CourseRoute: route.id
+        case let route as AssignmentRoute: route.id
+        default: nil
+        }
+    }
+
     private var selection: Binding<String?>? {
         guard selects else { return nil }
-        @Bindable var navigator = navigator
-        return navigator.lectureMode == .courses ? $navigator.lecture : $navigator.lectureAssignment
+        return Binding(get: { selected }, set: { id in
+            // The list clears it when the row leaves; the page stays.
+            guard let id, id != selected else { return }
+            switch navigator.lectureMode {
+            case .courses: navigator.show(CourseRoute(id: id), in: .lectures)
+            case .assignments: navigator.show(AssignmentRoute(id: id), in: .lectures)
+            }
+        })
     }
 
     /// The quarter is known but Core has not answered for it yet.
@@ -131,96 +142,5 @@ struct LecturesScreen: View {
             }
         }
         .padding(.vertical, Theme.space1)
-    }
-}
-
-/// The academic year as a menu of the years Core has quarters for, and its
-/// four quarters as a segmented control beside it.
-private struct TermPicker: View {
-    let term: String?
-    /// Core's `allTerms`: every quarter with courses, exams or grades.
-    let terms: [String]
-    let pick: (String) -> Void
-
-    var body: some View {
-        let shown = term.flatMap(Self.parts)
-        HStack(spacing: Theme.space5) {
-            Menu {
-                ForEach(years, id: \.self) { year in
-                    Button(t("timetable.academicYear", ["year": String(year)])) {
-                        pick("\(year)-\(shown?.quarter ?? 1)Q")
-                    }
-                }
-            } label: {
-                HStack(spacing: Theme.space2) {
-                    Text(shown.map { t("timetable.academicYear", ["year": String($0.year)]) } ?? "")
-                    Image(systemName: "chevron.up.chevron.down").font(.caption2.weight(.semibold))
-                }
-                .font(.subheadline.weight(.semibold))
-                .fixedSize()
-            }
-            Picker(t("common.quarter"), selection: Binding(
-                get: { shown?.quarter ?? 1 },
-                set: { quarter in shown.map { pick("\($0.year)-\(quarter)Q") } }
-            )) {
-                ForEach(1...4, id: \.self) { Text(verbatim: "\($0)Q").tag($0) }
-            }
-            .pickerStyle(.segmented)
-        }
-    }
-
-    /// The years of Core's quarters, and the shown one even before it has any.
-    private var years: [Int] {
-        var years = Set(terms.compactMap { Self.parts($0)?.year })
-        if let year = term.flatMap(Self.parts)?.year { years.insert(year) }
-        return years.sorted(by: >)
-    }
-
-    /// `2026-3Q` as (2026, 3).
-    private static func parts(_ term: String) -> (year: Int, quarter: Int)? {
-        let pieces = term.split(separator: "-")
-        guard pieces.count == 2, let year = Int(pieces[0]), let quarter = Int(pieces[1].dropLast()) else { return nil }
-        return (year, quarter)
-    }
-}
-
-/// 授業 on the workstation: the list and the chosen course's or assignment's
-/// page, the desktop LectureDesk's two panes.
-struct LecturesSplit: View {
-    @Environment(Navigator.self) private var navigator
-
-    var body: some View {
-        HStack(spacing: 0) {
-            NavigationStack {
-                LecturesScreen(selects: true)
-            }
-            .frame(width: 360)
-            Divider()
-            NavigationStack(path: Binding(
-                get: { navigator.paths[.lectures] ?? NavigationPath() },
-                set: { navigator.paths[.lectures] = $0 }
-            )) {
-                Group {
-                    switch navigator.lectureMode {
-                    case .courses:
-                        if let id = navigator.lecture {
-                            CourseDetailScreen(courseId: id).id(id)
-                        } else {
-                            ContentUnavailableView(t("common.chooseACourse"), systemImage: "books.vertical")
-                        }
-                    case .assignments:
-                        if let id = navigator.lectureAssignment {
-                            AssignmentScreen(assignmentId: id).id(id)
-                        } else {
-                            ContentUnavailableView(t("lectures.chooseAnAssignment"), systemImage: "checklist")
-                        }
-                    }
-                }
-                .appDestinations()
-            }
-        }
-        .onChange(of: navigator.lecture) { navigator.paths[.lectures] = NavigationPath() }
-        .onChange(of: navigator.lectureAssignment) { navigator.paths[.lectures] = NavigationPath() }
-        .onChange(of: navigator.lectureMode) { navigator.paths[.lectures] = NavigationPath() }
     }
 }

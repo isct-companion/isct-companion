@@ -11,6 +11,7 @@ fn only_the_authorization_with_the_same_redirect_and_state_can_supply_a_code() {
                 offline: true,
                 hosted_domain: None,
                 nonce: None,
+                port: 0,
             },
         ),
         (
@@ -21,6 +22,7 @@ fn only_the_authorization_with_the_same_redirect_and_state_can_supply_a_code() {
                 offline: false,
                 hosted_domain: Some("m.isct.ac.jp"),
                 nonce: Some("login-nonce"),
+                port: 0,
             },
         ),
     ];

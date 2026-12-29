@@ -101,6 +101,8 @@ const sections = new Set<string>([
   "agent",
   "extensions",
   "diagnostics",
+  "identity",
+  "my-reviews",
 ]);
 export function isSection(value: string | undefined): value is Section {
   return value !== undefined && sections.has(value);
@@ -138,13 +140,11 @@ export function routeRedirect(
   )
     target = paths.settings("general");
   else if (
-    (route.courseId || route.examCourseId) &&
+    route.courseId &&
     options.courses &&
-    !options.courses.some(
-      (course) => course.id === (route.courseId ?? route.examCourseId),
-    )
+    !options.courses.some((course) => course.id === route.courseId)
   )
-    target = route.examCourseId ? paths.pastExams() : paths.lectures();
+    target = paths.lectures();
   return target
     ? target + (location.includes("?") ? `?${location.split("?")[1]}` : "")
     : undefined;

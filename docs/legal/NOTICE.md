@@ -48,7 +48,9 @@ is saved in your own cloud account (for example, Google Drive or iCloud). The
 program downloads public reference data, such as academic calendars, from our
 data repository on GitHub, which may log connection metadata such as your IP
 address. School requests go to the school services. This release includes no
-usage analytics and no developer-operated server. Keep backups of important
+usage analytics. The only developer-operated services are the optional
+anonymous identity and course reviews, which receive nothing until you set up
+an identity; see the privacy policy. Keep backups of important
 records and confirm dates, especially exams, in official sources.
 
 ## Contact

@@ -15,9 +15,7 @@ import {
   useScheduleQuery,
   type AcademicYearIndex,
 } from "../../platform/core-query";
-import { finderQuery } from "../../platform/finder-query";
-import { useViewQuery } from "../../platform/view-query";
-import type { FinderDepartment } from "../../generated/persistence";
+import { useFinderDepartments } from "../../platform/finder-query";
 import { useClock } from "../../platform/use-clock";
 
 type DraftEnrollment = Omit<StudyEnrollment, "admittedTerm"> & {
@@ -43,24 +41,7 @@ export function StudyProfileSettings({
   openSection?: (section: "calendar") => void;
 }) {
   const now = useClock();
-  // The syllabus departments, named in the content language, as the course
-  // finder lists them.
-  const departments =
-    useViewQuery<FinderDepartment[]>(
-      ["finderDepartments", data.selectedTerm],
-      async () => {
-        const page = await finderQuery({
-          year: Number(data.selectedTerm.slice(0, 4)),
-          term: data.selectedTerm,
-          limit: 0,
-        });
-        return {
-          value: page.context.departments,
-          reads: page.reads,
-          seq: page.seq,
-        };
-      },
-    ).value ?? [];
+  const departments = useFinderDepartments(data.selectedTerm);
   const department = departments.find(
     (entry) => entry.id === data.settings.departmentId,
   );

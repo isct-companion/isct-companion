@@ -8,9 +8,6 @@
 .pastExams {
   min-height: 0;
 }
-.pastExamsTitle .uiSegments {
-  margin-inline-end: auto;
-}
 .examAccount {
   max-width: 260px;
   overflow: hidden;
@@ -27,7 +24,8 @@
   gap: var(--space-5);
   padding: var(--space-5);
 }
-.examPane > .uiSegments {
+.examPane > .uiSegments,
+.examPane > .moreToggle {
   align-self: flex-start;
 }
 .examPane > .uiEmpty,
@@ -86,9 +84,7 @@
   min-width: 0;
   font-weight: 600;
   font-size: calc(var(--type-row-size) * var(--text));
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 .examRow small {
   color: var(--muted);
@@ -531,6 +527,20 @@ ol.examUploadFiles {
 .examColumn > .examPane {
   flex: 1;
   height: auto;
+}
+/* Past exams or reviews: the page's first choice, as wide as its list. */
+.courseInfoSwitch {
+  align-self: stretch;
+  margin: var(--space-3) var(--space-5) 0;
+}
+/* Before the account is read there is no list: it stands where it will. */
+.pastExams > .courseInfoSwitch {
+  display: flex;
+  align-self: flex-start;
+  width: 300px;
+}
+.courseInfoSwitch > .uiSegment {
+  flex: 1;
 }
 .examTabs {
   align-self: flex-start;

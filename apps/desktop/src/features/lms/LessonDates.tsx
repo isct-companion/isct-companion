@@ -204,7 +204,12 @@ export function LessonDatesDialog({
   };
   const classes = view?.classes ?? [];
   return (
-    <Modal opened={opened} onClose={close} title={t("lessonDates.title")}>
+    <Modal
+      opened={opened}
+      holdsInput
+      onClose={close}
+      title={t("lessonDates.title")}
+    >
       <p className="lessonDatesIntro">{t("lessonDates.intro")}</p>
       {view && classes.length === 0 ? (
         <EmptyState icon={CalendarDays} compact>

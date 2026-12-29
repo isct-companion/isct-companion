@@ -5,7 +5,7 @@ use super::{
 };
 use app_infra::oauth::{
     self,
-    code_exchange::{self, CodeExchange, OAuthClient, Options},
+    code_exchange::{self, OAuthClient, Options},
     NativeBrowserAuth,
 };
 use jsonwebtoken::{decode, decode_header, jwk::JwkSet, Algorithm, DecodingKey, Validation};
@@ -73,17 +73,15 @@ pub(super) async fn connect(
         offline: false,
         hosted_domain: Some("m.isct.ac.jp"),
         nonce: Some(&nonce),
+        #[cfg(not(target_os = "ios"))]
+        port: 0,
     };
-    #[cfg(target_os = "ios")]
-    let (pending, callback) = oauth::authorize(client, options, browser, cancel).await?;
-    #[cfg(not(target_os = "ios"))]
-    let (pending, callback) = oauth::authorize(&client.id, 0, options, browser, cancel).await?;
+    let tokens = oauth::sign_in(client, options, browser, cancel).await?;
     tokio::select! {
         biased;
         _ = cancel.cancelled() => Err(ExamError::Cancelled),
         answer = async {
-            let token = CodeExchange::new()?.exchange(client, &pending, &callback).await?
-                .id_token.ok_or(ExamError::Identity)?;
+            let token = tokens.id_token.ok_or(ExamError::Identity)?;
             verify_google(api, &token, &client.id, &nonce).await?;
             let post_body: String = url::form_urlencoded::Serializer::new(String::new())
                 .append_pair("id_token", &token).append_pair("providerId", "google.com").finish();

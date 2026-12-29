@@ -1,7 +1,10 @@
 //! The map's search: buildings by code and name, rooms by code, name and
 //! every spelling the room table lists. One small in-memory index, built with
 //! the map; a query is normalized like a spelling (`rooms::key`).
-use app_rules::rooms;
+use app_rules::{
+    rooms,
+    text::search::{closeness, Closeness},
+};
 use std::collections::HashMap;
 
 /// At most this many answers; the list is for picking, not browsing.
@@ -58,26 +61,19 @@ impl Index {
         if query.is_empty() {
             return Vec::new();
         }
-        let mut best: HashMap<Found, (u8, usize)> = HashMap::new();
+        type Score = (Closeness, bool, usize);
+        let mut best: HashMap<Found, Score> = HashMap::new();
         for entry in &self.entries {
-            let rank = if entry.key == query {
-                match entry.spelling {
-                    Spelling::Code => 0,
-                    Spelling::Alias => 1,
-                }
-            } else if entry.key.starts_with(&query) {
-                2
-            } else if entry.key.contains(&query) {
-                3
-            } else {
+            let Some(closeness) = closeness(&entry.key, &query) else {
                 continue;
             };
-            let score = (rank, entry.key.chars().count());
+            let alias = closeness == Closeness::Exact && entry.spelling == Spelling::Alias;
+            let score = (closeness, alias, entry.key.chars().count());
             best.entry(entry.found)
                 .and_modify(|current| *current = (*current).min(score))
                 .or_insert(score);
         }
-        let mut found: Vec<(Found, (u8, usize))> = best.into_iter().collect();
+        let mut found: Vec<(Found, Score)> = best.into_iter().collect();
         found.sort_by_key(|(place, score)| {
             let (kind, index) = match place {
                 Found::Building(index) => (0, *index),

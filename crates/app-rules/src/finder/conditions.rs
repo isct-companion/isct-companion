@@ -1,4 +1,6 @@
 use crate::finder::FinderContext;
+use crate::reviews::BrowseTag;
+use crate::text::search::searchable;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -18,10 +20,40 @@ const LONG_DAYS: [&str; 6] = [
     "saturday",
 ];
 const SLOTS: [(u8, u8); 5] = [(1, 2), (3, 4), (5, 6), (7, 8), (9, 10)];
-const ORDER: [&str; 14] = [
-    "dept", "level", "code", "time", "format", "lang", "kind", "credits", "mark", "group", "free",
-    "text", "exclude", "",
+const ORDER: [&str; 15] = [
+    "dept", "level", "code", "time", "format", "lang", "kind", "credits", "mark", "group",
+    "review", "free", "text", "exclude", "",
 ];
+
+/// What reviewers said of a class's teachers, as a condition: its key, its
+/// other names and the answer. Offered once there are reviews to read.
+const REVIEWED: [(&str, [&str; 3], BrowseTag); 5] = [
+    ("試験なし", ["没有考试", "no exam", "no-exam"], BrowseTag::NoExam),
+    (
+        "出席なし",
+        ["不查出席", "no attendance", "no-attendance"],
+        BrowseTag::NoAttendance,
+    ),
+    (
+        "課題少なめ",
+        ["作业少", "light homework", "light-homework"],
+        BrowseTag::LightWork,
+    ),
+    ("持ち込み可", ["可以带资料", "open book", "open-book"], BrowseTag::OpenBook),
+    (
+        "過去問に近い",
+        ["和过去问相似", "like past papers", "past-papers"],
+        BrowseTag::LikePastPapers,
+    ),
+];
+/// The keys of [`REVIEWED`], where this device has reviews.
+pub(crate) fn review_keys(ctx: &FinderContext) -> impl Iterator<Item = &'static str> {
+    let reviews = ctx.reviews.is_some();
+    REVIEWED
+        .iter()
+        .filter(move |_| reviews)
+        .map(|(key, ..)| *key)
+}
 
 macro_rules! captures {
     ($pattern:literal, $text:expr) => {{
@@ -32,9 +64,6 @@ macro_rules! captures {
 
 pub(crate) fn normalized(value: &str) -> String {
     value.nfkc().collect()
-}
-pub(crate) fn lower(value: &str) -> String {
-    normalized(value).to_lowercase()
 }
 fn false_value(value: &bool) -> bool {
     !*value
@@ -127,7 +156,7 @@ fn time_condition(day: Option<u8>, from: Option<u8>, to: Option<u8>) -> Conditio
 fn recognize(word: &str, ctx: &FinderContext, next: Option<&str>) -> Condition {
     let normalized = normalized(word);
     let w = normalized.trim();
-    let lw = w.to_lowercase();
+    let lw = searchable(w);
     if let Some((prefix, value)) = w.split_once(':').filter(|(_, v)| !v.trim().is_empty()) {
         let kind = match prefix.to_ascii_lowercase().as_str() {
             "teacher" | "instructor" | "教員" | "教师" => Some("teacher"),
@@ -139,7 +168,7 @@ fn recognize(word: &str, ctx: &FinderContext, next: Option<&str>) -> Condition {
                 kind,
                 format!("{kind}:{}", value.trim()),
                 format!("{prefix}: {}", value.trim()),
-                json!(value.trim().to_lowercase()),
+                json!(searchable(value.trim())),
             );
         }
     }
@@ -257,6 +286,12 @@ fn recognize(word: &str, ctx: &FinderContext, next: Option<&str>) -> Condition {
             return make(kind, key, label, value);
         }
     }
+    let said = REVIEWED
+        .iter()
+        .find(|(key, names, _)| *key == lw || names.contains(&lw.as_str()));
+    if let Some((key, _, tag)) = said.filter(|_| ctx.reviews.is_some()) {
+        return make("review", *key, *key, json!(tag));
+    }
     if let Some(group) = captures!(r"^([A-Z])群$", w)
         .and_then(|m| m.get(1).map(|v| v.as_str().to_string()))
         .or_else(|| {
@@ -282,13 +317,13 @@ fn recognize(word: &str, ctx: &FinderContext, next: Option<&str>) -> Condition {
         std::iter::once(&d.id)
             .chain(&d.names.ja)
             .chain(&d.names.en)
-            .any(|v| lower(v) == lw)
+            .any(|v| searchable(v) == lw)
     }) {
         // Keyed by its English id, shown by its name in the content
         // language; a Japanese or English name typed still finds it.
         return make("dept", &d.id, &d.name, json!(d.unit_code));
     }
-    make("text", w, w, json!(lw))
+    make("text", w, w, json!(ctx.spelled(&lw)))
 }
 
 pub(crate) fn condition(key: &str, ctx: &FinderContext) -> Condition {
@@ -301,12 +336,13 @@ pub(crate) fn condition(key: &str, ctx: &FinderContext) -> Condition {
     let mut words = raw.split_whitespace();
     let first = words.next().unwrap_or("");
     let second = words.next();
-    let mut c =
-        if second.is_some() && (day_number(&lower(first)).is_some() || lower(first) == "group") {
-            recognize(first, ctx, second)
-        } else {
-            recognize(raw, ctx, None)
-        };
+    let mut c = if second.is_some()
+        && (day_number(&searchable(first)).is_some() || searchable(first) == "group")
+    {
+        recognize(first, ctx, second)
+    } else {
+        recognize(raw, ctx, None)
+    };
     if excluded {
         c.key = format!("!{}", c.key);
         c.exclude = true;
@@ -329,7 +365,7 @@ pub(crate) fn factors_of(keys: &[String], ctx: &FinderContext) -> Factors {
             continue;
         }
         let kind = if c.exclude { "exclude" } else { &c.r#type };
-        let existing = if ["text", "exclude"].contains(&kind) {
+        let existing = if ["text", "review", "exclude"].contains(&kind) {
             None
         } else {
             result.factors.iter_mut().find(|f| f.r#type == kind)
@@ -414,6 +450,10 @@ pub(crate) fn vocabulary(ctx: &FinderContext) -> Vec<(String, Vec<String>)> {
             .map(String::from)
             .collect(),
     ));
+    for (key, names, _) in REVIEWED.iter().filter(|_| ctx.reviews.is_some()) {
+        let names = std::iter::once(key).chain(names);
+        out.push(((*key).into(), names.map(|name| (*name).into()).collect()));
+    }
     for d in &ctx.departments {
         out.push((
             d.id.clone(),

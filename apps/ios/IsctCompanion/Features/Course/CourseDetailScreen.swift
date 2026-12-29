@@ -352,7 +352,8 @@ struct CourseDetailScreen: View {
 
     @ViewBuilder
     private func links(title: String) -> some View {
-        HStack(spacing: Theme.space4) {
+        // Chips that do not fit one phone line wrap.
+        FlowLayout(spacing: Theme.space4) {
             if let lms = detail?.lmsUrl {
                 NavigationLink(value: WebRouter.PushedPage(site: .scienceLms, target: lms, title: title)) {
                     LinkChip(title: "LMS", icon: "globe")

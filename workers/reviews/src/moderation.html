@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Review moderation</title>
+<style>
+  body { font: 15px/1.5 system-ui, sans-serif; max-width: 52rem; margin: 2rem auto; padding: 0 1rem; }
+  section { border-top: 1px solid #ccc; margin-top: 1.5rem; }
+  article { border: 1px solid #ddd; border-radius: 6px; padding: .75rem; margin: .75rem 0; }
+  blockquote { white-space: pre-wrap; margin: .5rem 0; padding: .5rem; background: #f6f6f6; }
+  .meta { color: #666; font-size: 13px; }
+  .alarm { background: #fdd; padding: .75rem; }
+  button, select { margin: .25rem .25rem 0 0; }
+  .conflict { background: #fdd; }
+</style>
+<h1>Review moderation</h1>
+<p class="meta">Pens are never shown here. A suspension ends by itself.</p>
+<div id="alarm"></div><div id="night"></div>
+<section><h2>Texts waiting <span id="n-texts"></span></h2><div id="texts"></div></section>
+<section><h2>Teachers the catalog does not know <span id="n-teachers"></span></h2><div id="teachers"></div></section>
+<section><h2>Reported or held back <span id="n-reports"></span></h2><div id="reports"></div></section>
+<section><h2>Tags from the model</h2>
+  <button id="ai">Process new texts</button>
+  <span id="ai-left" class="meta"></span>
+</section>
+<section><h2>Lift a suspension</h2>
+  <input id="code" placeholder="code from the app"><button id="lift">Lift</button><span id="lifted" class="meta"></span>
+</section>
+<section><h2>Find public texts</h2>
+  <input id="subject" placeholder="subject id (8 hex)"><button id="find">Find</button><div id="found"></div>
+</section>
+<template id="decision">
+  <select class="reason">
+    <option value="attack">Personal attack (looks included)</option>
+    <option value="vulgar">Vulgar</option>
+    <option value="discrimination">Discrimination</option>
+    <option value="privacy">Privacy</option>
+    <option value="off-topic">Not about the course</option>
+    <option value="exam-answers">Exam answers or doing work for others</option>
+    <option value="advertising">Advertising</option>
+  </select>
+  <select class="suspend">
+    <option value="">No action on the pen</option>
+    <option value="0">Warn</option>
+    <option value="1">1 day</option>
+    <option value="7">7 days</option>
+    <option value="30">30 days</option>
+    <option value="365">1 year</option>
+  </select>
+</template>
+<script>
+const $ = (id) => document.getElementById(id);
+/** `refused` says what an unusable request means there. */
+const post = async (path, body, refused) => {
+  let answer, result;
+  try {
+    answer = await fetch(path, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    result = await answer.json();
+  } catch (error) {
+    alert(`${path}: no answer, so it may or may not have been done. Read it again.`);
+    return { error: String(error) };
+  }
+  if (!answer.ok) {
+    const why = { "invalid-request": refused, changed: refused ?? "It changed meanwhile. Read it again." };
+    alert(why[result.error] ?? `${path}: ${result.error}`);
+  }
+  if (result.suspendedUntil) alert(`The pen is already suspended until ${result.suspendedUntil}; that stays as it is.`);
+  return result;
+};
+const decision = (node) => {
+  const suspend = node.querySelector(".suspend").value;
+  return {
+    reason: node.querySelector(".reason").value,
+    suspend: suspend === "" ? undefined : Number(suspend),
+  };
+};
+const card = (html, buttons) => {
+  const node = document.createElement("article");
+  node.innerHTML = html;
+  for (const [label, run, withDecision] of buttons) {
+    if (withDecision) node.append($("decision").content.cloneNode(true));
+    const button = document.createElement("button");
+    button.textContent = label;
+    button.onclick = async () => { await run(node); refresh(); };
+    node.append(button);
+  }
+  return node;
+};
+const escape = (text) => String(text ?? "").replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+const name = (subject) => `${escape(subject.ja ?? subject.id)} <span class="meta">${escape(subject.id)}</span>`;
+
+/** The tags beside a text, each with a button that takes it off. `where` names
+ * the review; `conflicts` are the tags the text contradicts, with its words. */
+const tagList = (tags, label, where, conflicts = []) => {
+  const list = document.createElement("div");
+  if (tags.length) list.append(`${label}:`);
+  for (const tag of tags) {
+    const found = conflicts.find(({ id }) => id === tag);
+    const row = document.createElement("div");
+    if (found) row.className = "conflict";
+    row.append(found ? `${tag}: the text says “${found.evidence}” ` : `${tag} `);
+    const button = document.createElement("button");
+    button.textContent = "Take off";
+    button.onclick = async () => { await post("/api/tag", { ...where, tag }); refresh(); };
+    row.append(button);
+    list.append(row);
+  }
+  return list;
+};
+const withTags = (node, ...lists) => {
+  node.querySelector("blockquote").after(...lists);
+  return node;
+};
+const publicCard = (html, item) => withTags(
+  card(html, published(item)),
+  tagList(item.tags, "Author's tags", { id: item.id }),
+  tagList(item.aiTags, "Tags from the model", { id: item.id }),
+);
+
+/** What can be done to a public text, or to one held back. */
+const published = ({ id, state }) => [
+  ...(state === "hidden" ? [] : [["Hide now", () => post("/api/public", { id, action: "hide" })]]),
+  [state === "hidden" ? "Show again" : "Leave it", () => post("/api/public", { id, action: "show" })],
+  ["Take down and send back", (node) => post("/api/public", { id, action: "remove", ...decision(node) }), true],
+];
+
+/** A waiting text's tags, marked once the model compared them with it. */
+const besideText = (item) => {
+  const list = tagList(item.tags, "Author's tags", { key: item.key, hash: item.hash }, item.conflicts ?? []);
+  const note = document.createElement("span");
+  note.className = "meta";
+  if (item.tags.length) note.textContent = item.conflicts ? "" : "Not yet compared with the text.";
+  list.append(note);
+  return list;
+};
+
+/** Counts the readings of the queue: only the last one goes on comparing. */
+let reading = 0;
+async function load() {
+  const current = ++reading;
+  const answer = await fetch("/api/queue");
+  const queue = await answer.json();
+  if (!answer.ok) {
+    $("night").innerHTML = `<p class="alarm">The queue could not be read: ${escape(queue.error)}</p>`;
+    return;
+  }
+  $("alarm").innerHTML = queue.alarm
+    ? `<p class="alarm">On ${escape(queue.alarm)} there were more pens than certificates: a signing key may have leaked. Stop enrolment and rotate the key.</p>`
+    : "";
+  $("night").innerHTML = queue.brokenNight
+    ? `<p class="alarm">The last night did not finish; what it left is done by the next one that does. ${escape(queue.brokenNight)}</p>`
+    : "";
+  for (const list of ["texts", "teachers", "reports"]) $(`n-${list}`).textContent = `(${queue[list].length})`;
+  const beside = new Map(queue.texts.map((item) => [item, besideText(item)]));
+  $("texts").replaceChildren(...queue.texts.map((item) => withTags(card(
+    `<b>${name(item.subject)}</b> <span class="meta">strikes ${item.strikes} · ${escape(item.text.lang)}</span><blockquote>${escape(item.text.body)}</blockquote>`,
+    [
+      ["Approve", () => post("/api/text", { key: item.key, hash: item.hash, approve: true })],
+      ["Send back", (node) => post("/api/text", { key: item.key, hash: item.hash, ...decision(node) }), true],
+    ],
+  ), beside.get(item))));
+  $("teachers").replaceChildren(...queue.teachers.map((item) => card(
+    `<b>${name(item.subject)}</b>: ${escape((item.teachers ?? []).join(", "))}`,
+    [
+      ["Keep the names", () => post("/api/teachers", { key: item.key, teachers: item.teachers, keep: true })],
+      ["Drop them", () => post("/api/teachers", { key: item.key, teachers: item.teachers, keep: false })],
+    ],
+  )));
+  $("reports").replaceChildren(...queue.reports.map((item) => publicCard(
+    `<b>${escape(item.subject)}</b> <span class="meta">${escape(item.state)} · ${escape(JSON.stringify(item.reasons))}</span><blockquote>${escape(item.body ?? "(no text)")}</blockquote>`,
+    item,
+  )));
+  for (const item of queue.texts) {
+    if (item.conflicts) continue;
+    const answer = await fetch("/api/check", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ key: item.key, hash: item.hash }),
+    });
+    if (current !== reading) return;
+    // One the model fails on stays marked; the text can be decided all the same.
+    if (!answer.ok) continue;
+    const list = beside.get(item);
+    const compared = besideText({ ...item, ...(await answer.json()) });
+    list.replaceWith(compared);
+    beside.set(item, compared);
+  }
+}
+
+const refresh = () => {
+  load();
+  if ($("found").childElementCount) find();
+};
+
+$("ai").onclick = async () => {
+  let answer = await post("/api/ai", {});
+  // The model answers nothing usable for some texts: stop once a round adds none.
+  for (let before = Infinity; answer.left > 0 && answer.left < before; ) {
+    $("ai-left").textContent = `${answer.left} left`;
+    before = answer.left;
+    answer = await post("/api/ai", {});
+  }
+  $("ai-left").textContent = answer.error ? "" : answer.left === 0 ? "Done." : `${answer.left} could not be read.`;
+};
+$("lift").onclick = async () => {
+  $("lifted").textContent = "";
+  const { error } = await post("/api/lift", { code: $("code").value }, "This code names no suspension now in force.");
+  $("lifted").textContent = error ? "" : "Lifted.";
+};
+async function find() {
+  const subject = $("subject").value;
+  const answer = await fetch(`/api/texts?subject=${encodeURIComponent(subject)}`);
+  const { texts, error } = await answer.json();
+  if (subject !== $("subject").value) return;
+  if (!answer.ok || !texts.length) return $("found").replaceChildren(error ?? "No public text of this subject.");
+  $("found").replaceChildren(...texts.map((item) => publicCard(
+    `<span class="meta">${escape(item.id)} · ${escape(item.state)}</span><blockquote>${escape(item.body)}</blockquote>`,
+    item,
+  )));
+}
+$("find").onclick = find;
+load();
+</script>
+</html>

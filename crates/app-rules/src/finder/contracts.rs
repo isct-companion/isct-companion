@@ -4,6 +4,7 @@ use super::Value;
 use crate::finder::clash::FinderClash;
 use crate::finder::conditions::Condition;
 use crate::finder::Recommendation;
+use crate::reviews::ReviewBrief;
 use crate::workspace::contracts::{ClassFormat, CreditSplit, Quarter};
 use crate::workspace::study_profile::CourseEligibility;
 use serde::{Deserialize, Serialize};
@@ -82,6 +83,9 @@ pub struct FinderRowView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub recommended: Option<Recommendation>,
+    /// What people said of its teachers; empty when no one reviewed them, or
+    /// this device has no review file.
+    pub reviews: Vec<ReviewBrief>,
 }
 #[derive(Clone, Debug, Serialize)]
 #[cfg_attr(feature = "ts", derive(TS))]

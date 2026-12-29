@@ -109,6 +109,15 @@ jobs:
           elapsed=$(( $(date +%s) - CACHE_START ))
           printf 'Rust cache setup: **%s s** (exact dependency cache hit: `%s`).\n\n' \
             "$elapsed" "$EXACT_HIT" >> "$GITHUB_STEP_SUMMARY"
+      - run: corepack enable
+      # The same Yarn cache as platform checks' frontend job, keyed on yarn.lock.
+      - name: Set up Yarn cache
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: yarn
+      - name: Install JavaScript build dependencies
+        run: yarn install --immutable
       - name: Build device and simulator XCFramework
         if: >-
           !inputs.warm-only ||

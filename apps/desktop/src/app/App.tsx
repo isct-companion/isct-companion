@@ -41,7 +41,7 @@ import { saveVpnOnDemand } from "../store/vpn-settings";
 import { vpnNoticeText } from "../lib/vpn-text";
 import { About } from "../pages/about/AboutPage";
 import { Tools } from "../pages/tools/ToolsPage";
-import { PastExams } from "../pages/past-exams/PastExamsPage";
+import { CourseInfo } from "../pages/course-reviews/CourseInfoPage";
 import { useEffect, useState } from "react";
 import { workspaceActions, workspaceStore } from "../store/workspace";
 import { useWorkspace } from "../store/useWorkspace";
@@ -210,7 +210,7 @@ export function WorkspaceApp() {
     lectures: t("common.lectures"),
     web: t("common.web"),
     tools: t("common.tools"),
-    pastExams: t("examShare.title"),
+    pastExams: t("courseInfo.title"),
     settings: t("common.settings"),
     about: t("settings.main.about"),
   };
@@ -274,6 +274,7 @@ export function WorkspaceApp() {
       canSync={canSync}
       openWeb={openWeb}
       openPastExams={openPastExams}
+      openIdentity={() => void navigate(paths.settings("identity"))}
       openLecture={openLecture}
       academicIntentOrThrow={academicIntentOrThrow}
     />
@@ -438,9 +439,8 @@ export function WorkspaceApp() {
         {keep("tools", toolsPage)}
         {keep(
           "pastExams",
-          <PastExams
-            key={kept.pastExamCourse?.key}
-            courseId={kept.pastExamCourse?.courseId}
+          <CourseInfo
+            examCourse={kept.pastExamCourse ?? undefined}
             active={page === "pastExams"}
           />,
         )}

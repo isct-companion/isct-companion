@@ -2,8 +2,8 @@ import IsctCore
 import SwiftUI
 
 // The wide container (slotledger `approach/ipad-landscape-workstation`): desktop's
-// rail, workbench and status bar around the same page views the tab bar
-// shows.
+// rail and status bar around the same pages the tab bar switches, with 今日 and
+// 授業 beside what they opened.
 
 /// Desktop's page rail: the pages, then 設定 at its foot. ⌘1–4 and ⌘, switch
 /// pages from a keyboard, as on desktop.
@@ -54,63 +54,53 @@ struct PageRail<Menu: View>: View {
     }
 }
 
-/// 今日 alone as the two-column dashboard, or
-/// narrowed to one column with what it opened beside it. Opening the same row
-/// again, or Close, returns to the dashboard.
-struct TodayWorkbench: View {
+/// 今日 or 授業: a list and what it opened. Stacked, the opened page is pushed
+/// over the list; when wide it is beside it. It is the same stack either way,
+/// so a turn moves the open pages without building them again.
+struct SplitPage<List: View>: View {
+    /// What the pane says with nothing open.
+    struct Empty {
+        let text: String
+        let symbol: String
+    }
+
+    let tab: AppTab
+    let wide: Bool
+    /// Nil gives the list the whole width while nothing is open.
+    var empty: Empty?
+    /// The list, told whether a page is open.
+    @ViewBuilder let list: (_ open: Bool) -> List
     @Environment(Navigator.self) private var navigator
 
     var body: some View {
-        let open = navigator.bench != nil || navigator.paths[.today]?.isEmpty == false
+        let open = navigator.paths[tab]?.isEmpty == false
+        let pane = open || empty != nil
         HStack(spacing: 0) {
-            NavigationStack { TodayScreen(columns: !open) }
-                .frame(maxWidth: open ? 360 : .infinity)
-            if open {
-                Divider().ignoresSafeArea(edges: .top)
-                NavigationStack(path: Binding(
-                    get: { navigator.paths[.today] ?? NavigationPath() },
-                    set: { navigator.paths[.today] = $0 }
-                )) {
-                    BenchRoot().appDestinations()
+            if wide {
+                NavigationStack { list(open) }
+                    .frame(maxWidth: pane ? 360 : .infinity)
+                    .transition(.identity)
+                if pane { Divider().ignoresSafeArea(edges: .top) }
+            }
+            if !wide || pane {
+                PageStack(tab: tab) {
+                    // One root for the destinations, whichever it shows.
+                    Group {
+                        if !wide {
+                            list(open)
+                        } else if let empty {
+                            ContentUnavailableView(empty.text, systemImage: empty.symbol)
+                        } else {
+                            Theme.bg.ignoresSafeArea()
+                        }
+                    }
                 }
-                .transition(.move(edge: .trailing).combined(with: .opacity))
+                .transition(wide ? .move(edge: .trailing).combined(with: .opacity) : .identity)
             }
         }
         .frame(maxWidth: .infinity)
         .background(Theme.bg)
-        .animation(.smooth(duration: Theme.motionSlow), value: open)
-    }
-}
-
-/// The root of 今日's pane: the page `appDestinations` would push for the
-/// opened route, with Close where back would be.
-private struct BenchRoot: View {
-    @Environment(Navigator.self) private var navigator
-
-    var body: some View {
-        page
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button(t("common.close"), systemImage: "xmark") { navigator.closeBench() }
-                }
-            }
-    }
-
-    @ViewBuilder
-    private var page: some View {
-        switch navigator.bench {
-        case let route as CourseRoute: CourseDetailScreen(courseId: route.id).id(route.id)
-        case let route as AssignmentRoute: AssignmentScreen(assignmentId: route.id).id(route.id)
-        case let page as WebRouter.PushedPage: WebPageScreen(page: page)
-        case let route as SettingsRoute: SettingsDestination(route: route)
-        case is AssignmentListRoute: AssignmentListScreen()
-        case is AssignmentRecordRoute: RecordScreen()
-        case is PrintGuideRoute: PrintGuideScreen()
-        default:
-            // Pages pushed before the window widened, without what they were
-            // pushed from.
-            ContentUnavailableView(t("common.chooseACourse"), systemImage: "books.vertical")
-        }
+        .animation(.smooth(duration: Theme.motionSlow), value: wide && open)
     }
 }
 

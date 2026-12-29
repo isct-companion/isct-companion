@@ -56,6 +56,10 @@ data class Palette(
     val warnSoft: Color,
     val ok: Color,
     val okSoft: Color,
+    /** Fills of opposed answers on one bar, with ink on them. */
+    val sideLeft: Color,
+    val sideMiddle: Color,
+    val sideRight: Color,
     /** The 'now' tint in OKLCH ([nowTint]): lightness, and the chroma cap. */
     val heroLightness: Float,
     val heroChroma: Float,
@@ -67,6 +71,7 @@ private val light = with(IsctTokens) {
     Palette(
         colorBg, colorSurface, colorSurface2, colorInk, colorMuted, colorLine, colorAccent,
         colorAccentInk, colorAccentSoft, colorDanger, colorDangerSoft, colorWarn, colorWarnSoft, colorOk, colorOkSoft,
+        colorSideLeft, colorSideMiddle, colorSideRight,
         heroLightness.toFloat(), heroChroma.toFloat(), heroFade.toFloat(),
     )
 }
@@ -75,6 +80,7 @@ private val dark = with(IsctTokensDark) {
     Palette(
         colorBg, colorSurface, colorSurface2, colorInk, colorMuted, colorLine, colorAccent,
         colorAccentInk, colorAccentSoft, colorDanger, colorDangerSoft, colorWarn, colorWarnSoft, colorOk, colorOkSoft,
+        colorSideLeft, colorSideMiddle, colorSideRight,
         heroLightness.toFloat(), heroChroma.toFloat(), heroFade.toFloat(),
     )
 }
@@ -137,6 +143,14 @@ fun courseMix(course: Color, share: Float, base: Color): Color {
     val to = course.convert(ColorSpaces.Srgb)
     fun mix(a: Float, b: Float) = a + (b - a) * share
     return Color(mix(from.red, to.red), mix(from.green, to.green), mix(from.blue, to.blue), 1f)
+}
+
+/** A count's shade on a card: [hue] by the [share] of the people or marks
+ * (design/tokens `heat`). */
+@Composable
+fun heat(hue: Color, share: Float): Color {
+    val low = IsctTokens.heatLow.toFloat()
+    return courseMix(hue, low + (IsctTokens.heatHigh.toFloat() - low) * share, Theme.colors.surface)
 }
 
 /** The 'now' tint: [tint]'s hue at the theme's hero lightness, its chroma

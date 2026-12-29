@@ -1,12 +1,14 @@
-//! Run OAuth grants while the platform owns the browser and callers store tokens.
+//! Google sign-ins, all through [`sign_in`]: the platform owns the browser, callers
+//! store the tokens.
 
 pub mod code_exchange;
 #[cfg(not(target_os = "ios"))]
 pub mod loopback;
 
-use crate::http::BoxFuture;
+use crate::{http::BoxFuture, lock::Guarded};
 use app_rules::error::{Coded, ErrorCode};
-use code_exchange::{Options, PendingAuthorization};
+use code_exchange::{CodeExchange, OAuthClient, Options, PendingAuthorization, Tokens};
+use std::{future::Future, sync::Mutex};
 use tokio_util::sync::CancellationToken;
 use url::Url;
 
@@ -69,11 +71,54 @@ pub trait NativeBrowserAuth: Send + Sync {
 /// How long a person has to finish one authorization in the browser.
 const AUTHORIZATION_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(180);
 
-/// One interactive authorization on iOS: the system session returns through
-/// the client's own URL scheme. Cancelling or timing out closes the sheet.
+/// One Google sign-in, whatever it is for: the person's part in the browser,
+/// then the exchange of what it answered. `cancel` ends either.
+pub async fn sign_in(
+    client: &OAuthClient,
+    options: Options<'_>,
+    browser: &dyn NativeBrowserAuth,
+    cancel: &CancellationToken,
+) -> Result<Tokens, OAuthError> {
+    let (pending, callback) = authorize(client, options, browser, cancel).await?;
+    tokio::select! {
+        biased;
+        _ = cancel.cancelled() => Err(OAuthError::Cancelled),
+        tokens = async { CodeExchange::new()?.exchange(client, &pending, &callback).await } => tokens,
+    }
+}
+
+/// The sign-in a service has open in the browser. The person can end it, and
+/// starting another ends it too: whoever starts over has given up on the first.
+#[derive(Default)]
+pub struct OpenSignIn {
+    cancel: Mutex<CancellationToken>,
+    /// Held until the one before is over and its port is free.
+    one: tokio::sync::Mutex<()>,
+}
+
+impl OpenSignIn {
+    /// Runs `work` with a token that `cancel`, [`Self::cancel`] and the next run end.
+    pub async fn run<T, F: Future<Output = T>>(
+        &self,
+        cancel: &CancellationToken,
+        work: impl FnOnce(CancellationToken) -> F,
+    ) -> T {
+        let cancel = cancel.child_token();
+        std::mem::replace(&mut *self.cancel.guard(), cancel.clone()).cancel();
+        let _one = self.one.lock().await;
+        work(cancel).await
+    }
+
+    pub fn cancel(&self) {
+        self.cancel.guard().cancel();
+    }
+}
+
+/// The system session returns through the client's own URL scheme. Cancelling
+/// or timing out closes the sheet.
 #[cfg(target_os = "ios")]
-pub async fn authorize(
-    client: &code_exchange::OAuthClient,
+async fn authorize(
+    client: &OAuthClient,
     options: Options<'_>,
     browser: &dyn NativeBrowserAuth,
     cancel: &CancellationToken,
@@ -95,18 +140,16 @@ pub async fn authorize(
     Ok((pending, callback))
 }
 
-/// One interactive authorization elsewhere: the browser returns to a
-/// loopback listener on `port` (0 for an ephemeral one).
+/// The browser returns to a loopback listener.
 #[cfg(not(target_os = "ios"))]
-pub async fn authorize(
-    client_id: &str,
-    port: u16,
+async fn authorize(
+    client: &OAuthClient,
     options: Options<'_>,
     browser: &dyn NativeBrowserAuth,
     cancel: &CancellationToken,
 ) -> Result<(PendingAuthorization, Url), OAuthError> {
-    let listener = loopback::Loopback::bind(port).await?;
-    let pending = code_exchange::begin(client_id, listener.redirect().clone(), options)?;
+    let listener = loopback::Loopback::bind(options.port).await?;
+    let pending = code_exchange::begin(&client.id, listener.redirect().clone(), options)?;
     let callback = listener
         .authenticate(browser, &pending, cancel, AUTHORIZATION_TIMEOUT)
         .await?;

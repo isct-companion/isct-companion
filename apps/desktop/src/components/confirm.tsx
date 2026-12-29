@@ -40,7 +40,11 @@ export const useConfirmationPending = () =>
 export function confirmAction(
   message: ReactNode,
   confirmLabel: string,
-  { title, danger = true }: { title?: string; danger?: boolean } = {},
+  {
+    title,
+    danger = true,
+    signal,
+  }: { title?: string; danger?: boolean; signal?: AbortSignal } = {},
 ) {
   return chooseAction(
     message,
@@ -48,29 +52,31 @@ export function confirmAction(
       { id: "cancel", label: t("common.cancel"), variant: "subtle" },
       { id: "confirm", label: confirmLabel, danger },
     ],
-    { title },
+    { title, signal },
   ).then((choice) => choice === "confirm");
 }
 /** As `confirmAction`, with buttons of its own: resolves the chosen id, or
- * null when the dialog is closed without one. */
+ * null when the dialog is closed without one. `signal` closes it that way. */
 export function chooseAction<T extends string>(
   message: ReactNode,
   choices: Choice<T>[],
-  { title }: { title?: string } = {},
+  { title, signal }: { title?: string; signal?: AbortSignal } = {},
 ) {
-  return new Promise<T | null>((resolve) =>
-    useConfirmations.setState(({ queue }) => ({
-      queue: [
-        ...queue,
-        {
-          message,
-          title,
-          choices,
-          resolve: resolve as (choice: string | null) => void,
-        },
-      ],
-    })),
-  );
+  return new Promise<T | null>((resolve) => {
+    const asked: Confirmation = {
+      message,
+      title,
+      choices,
+      resolve: resolve as (choice: string | null) => void,
+    };
+    useConfirmations.setState(({ queue }) => ({ queue: [...queue, asked] }));
+    signal?.addEventListener("abort", () => {
+      useConfirmations.setState(({ queue }) => ({
+        queue: queue.filter((item) => item !== asked),
+      }));
+      resolve(null);
+    });
+  });
 }
 
 /** User confirmations come first. Automatic offers (data notice, physics group,

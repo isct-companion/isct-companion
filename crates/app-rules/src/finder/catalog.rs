@@ -1,17 +1,22 @@
 //! One year's catalog prepared for searching, and its departments as a search
 //! names them.
 use crate::finder::matching::IndexedCourse;
+use crate::reviews::names_someone;
 use crate::rooms::Rooms;
 use crate::school::departments::SyllabusDepartment;
 use crate::school::subjects::SubjectIndex;
 #[cfg(not(feature = "demo"))]
 use crate::school::syllabus::syllabus_url;
 use crate::text::locale::{ContentLanguage, Localized};
-#[cfg(not(feature = "demo"))]
-use crate::workspace::records::text_or_empty as text;
+use crate::text::search::{has_word, searchable, squeezed, SearchText};
+use crate::text::spelling::respelled;
+use crate::workspace::records::{array, text_or_empty as text};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::sync::Arc;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
 #[cfg(feature = "ts")]
 use ts_rs::TS;
 
@@ -49,18 +54,72 @@ impl FinderDepartment {
     }
 }
 
-/// One year's stored catalog prepared for the finder: the rows it can list,
-/// with syllabus links and search text, and the subject registry the study
-/// guide's rows are matched through.
+/// One subject of the year, as course reviews list it.
+#[derive(Default)]
+pub(crate) struct CatalogSubject {
+    /// The words all its classes' titles start with: `English 2` of
+    /// `English 2 1` and `English 2 10`.
+    pub(crate) title: String,
+    pub(crate) teachers: Vec<String>,
+    /// Its classes in `FinderCatalog::courses`.
+    pub(crate) classes: Vec<usize>,
+    /// The search text of its codes, earlier years' included.
+    pub(crate) codes: SearchText,
+    /// Its codes and titles, by which matches are ranked (`rank`).
+    pub(crate) names: Vec<String>,
+}
+impl CatalogSubject {
+    fn add(&mut self, at: usize, course: &Value) {
+        self.classes.push(at);
+        let title = text(course, "title");
+        if self.title.is_empty() {
+            self.title = title.to_owned();
+        } else if let Some(shared) = shared_words(&self.title, title) {
+            self.title = shared;
+        }
+        for name in array(course, "instructors")
+            .iter()
+            .filter_map(Value::as_str)
+        {
+            if names_someone(name) && !self.teachers.iter().any(|known| known == name) {
+                self.teachers.push(name.to_owned());
+            }
+        }
+    }
+}
+
+/// The words `one` and `other` both start with, unless there are none.
+fn shared_words(one: &str, other: &str) -> Option<String> {
+    let words = one.split_whitespace().zip(other.split_whitespace());
+    let shared: Vec<&str> = words
+        .take_while(|(one, other)| one == other)
+        .map(|(word, _)| word)
+        .collect();
+    (!shared.is_empty()).then(|| shared.join(" "))
+}
+
+/// One year's stored catalog prepared for searching, by class in the finder
+/// and by subject in course reviews: its rows with syllabus links and search
+/// text, and the subject registry they are matched through.
 pub struct FinderCatalog {
     pub(crate) courses: Vec<Arc<IndexedCourse>>,
-    pub(crate) subjects: SubjectIndex,
+    /// The subjects its classes belong to.
+    pub(crate) listed: BTreeMap<String, CatalogSubject>,
+    pub subjects: SubjectIndex,
     pub(crate) language: ContentLanguage,
 }
 impl FinderCatalog {
+    /// What the year's catalog calls a subject.
+    pub fn subject_title(&self, subject: &str) -> Option<&str> {
+        self.listed
+            .get(subject)
+            .map(|subject| subject.title.as_str())
+            .filter(|title| !title.is_empty())
+    }
+
     pub fn new(offerings: Vec<Value>, subjects: SubjectIndex, rooms: &Rooms) -> Self {
         let language = rooms.language();
-        let courses = offerings
+        let courses: Vec<_> = offerings
             .into_iter()
             .map(|course| {
                 // The demo scene's offerings have no syllabus page.
@@ -71,9 +130,52 @@ impl FinderCatalog {
                     course["syllabusUrl"] = url.into();
                     course
                 };
-                Arc::new(IndexedCourse::new(course, rooms))
+                Arc::new(IndexedCourse::new(course, &subjects, rooms))
             })
             .collect();
-        Self { courses, subjects, language }
+        let mut listed: BTreeMap<String, CatalogSubject> = BTreeMap::new();
+        for (at, class) in courses.iter().enumerate() {
+            if let Some(subject) = &class.subject {
+                listed
+                    .entry(subject.clone())
+                    .or_default()
+                    .add(at, &class.course);
+            }
+        }
+        for (id, subject) in &mut listed {
+            let codes = subjects.codes(id);
+            subject.codes = SearchText::of(codes);
+            let codes = codes.iter().map(|code| squeezed(&searchable(code)));
+            let titles = subject.classes.iter().flat_map(|at| &courses[*at].names);
+            let names: BTreeSet<String> = codes.chain(titles.cloned()).collect();
+            subject.names = names.into_iter().collect();
+        }
+        Self {
+            courses,
+            listed,
+            subjects,
+            language,
+        }
+    }
+
+    /// `typed` (`searchable`) as the catalog and `more` spell it, where they
+    /// contain a word of it nowhere.
+    pub(crate) fn respelled(&self, typed: &str, more: &[&SearchText]) -> Option<String> {
+        let classes = self.courses.iter().map(|class| &class.haystack);
+        let texts = classes.chain(more.iter().copied());
+        respelled(typed, |word| has_word(texts.clone(), word))
+    }
+
+    /// `typed` as the catalog prints it, a code with its dot, for a search
+    /// elsewhere that knows no other way. None when nothing changes.
+    pub fn as_printed(&self, typed: &str) -> Option<String> {
+        let typed = searchable(typed);
+        let words = typed.split_whitespace();
+        let dotted: Vec<&str> = words
+            .map(|word| self.subjects.printed(word).unwrap_or(word))
+            .collect();
+        let dotted = dotted.join(" ");
+        let printed = self.respelled(&dotted, &[]).unwrap_or(dotted);
+        (printed != typed).then_some(printed)
     }
 }

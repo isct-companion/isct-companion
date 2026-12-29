@@ -60,8 +60,7 @@ export function IntensiveEditor({
     <Modal
       opened={opened}
       onClose={() => !submission.busy && close()}
-      closeOnClickOutside={!submission.busy}
-      closeOnEscape={!submission.busy}
+      holdsInput
       title={t("courses.intensiveDates")}
       size="lg"
     >

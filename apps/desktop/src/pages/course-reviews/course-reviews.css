@@ -1,0 +1,462 @@
+/* Course reviews: the past-exams layout (list left, pane right) with a
+   subject's page, the person's courses or their reviews in the pane. */
+.reviewFilters {
+  display: grid;
+  gap: var(--space-4);
+}
+.reviewFilterLine {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+/* The pane scrolls as one column of sections. */
+.reviewPane {
+  display: grid;
+  align-content: start;
+  gap: var(--space-6);
+  padding: var(--space-8) var(--space-10);
+}
+.reviewHeader {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-2);
+}
+.reviewHeader h2 {
+  margin: 0;
+  font-size: calc(var(--type-title-size) * var(--text));
+  font-weight: 600;
+}
+.reviewHeader small {
+  color: var(--muted);
+  font-size: calc(var(--type-note-size) * var(--text));
+}
+.reviewNotice p {
+  margin: 0 0 var(--space-2);
+}
+
+.reviewBlock {
+  display: grid;
+  gap: var(--space-4);
+}
+.reviewBlock h3,
+.reviewCommentsHead h3 {
+  margin: 0;
+  font-size: calc(var(--type-row-size) * var(--text));
+  font-weight: 600;
+}
+.reviewPeriodHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3) var(--space-5);
+}
+
+/* The teachers compared: every row takes the same columns, so bars and
+   grades line up and are read downwards. */
+.reviewTeachers {
+  display: grid;
+  justify-items: start;
+  padding-bottom: var(--space-6);
+  border-bottom: 1px solid var(--line);
+}
+.reviewTeacherRow {
+  display: grid;
+  grid-template-columns:
+    minmax(0, 1.3fr) 2em minmax(0, 1.3fr)
+    minmax(0, 1.5fr);
+  align-items: center;
+  gap: var(--space-5);
+  width: 100%;
+  padding: var(--space-3) var(--space-4);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: default;
+}
+/* In a planning panel the grade columns need the room their heads take. */
+.reviewInPanel .reviewTeacherRow {
+  grid-template-columns: minmax(0, 1.1fr) 1.5em minmax(0, 1fr) minmax(0, 2fr);
+  gap: var(--space-3);
+}
+.reviewTeacherRow > .num {
+  color: var(--muted);
+  text-align: end;
+}
+div.reviewTeacherRow {
+  padding-block: 0 var(--space-1);
+  color: var(--muted);
+  font-size: calc(var(--type-note-size) * var(--text));
+}
+button.reviewTeacherRow:hover {
+  background: var(--surface-2);
+}
+button.reviewTeacherRow[aria-pressed="true"] {
+  background: var(--accent-soft);
+}
+.reviewTeacherName {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.reviewTeacherName > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.reviewPeople {
+  display: flex;
+  justify-content: end;
+}
+.reviewSides {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+  white-space: nowrap;
+}
+
+.reviewThumb {
+  display: inline-flex;
+}
+
+/* Opposite answers around one centre line, which shows past the bar. */
+.reviewBar {
+  position: relative;
+  display: block;
+  height: 1.6em;
+}
+.reviewBar::before {
+  content: "";
+  position: absolute;
+  inset-block: calc(-1 * var(--space-1));
+  left: 50%;
+  width: 1px;
+  background: var(--line-strong);
+}
+.reviewBar > i {
+  position: absolute;
+  inset-block: 0;
+  display: grid;
+  place-items: center;
+  /* One of many people still shows its count; it grows away from the centre. */
+  min-width: 1.4em;
+  border-radius: var(--radius-course-marker);
+  color: var(--ink);
+  font-size: calc(var(--type-note-size) * var(--text));
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+}
+.reviewBar > [data-side="left"] {
+  background: var(--side-left);
+}
+.reviewBar > [data-side="middle"] {
+  min-width: 0;
+  background: var(--side-middle);
+}
+.reviewBar > [data-side="right"] {
+  background: var(--side-right);
+}
+
+/* Grades: a cell for each band, darker the more of the marks it holds. */
+.reviewStrip {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: var(--space-1);
+  font-size: calc(var(--type-note-size) * var(--text));
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.reviewStrip > span {
+  min-height: 1.8em;
+  border-radius: var(--radius-course-marker);
+  background: color-mix(
+    in srgb,
+    var(--ok)
+      calc(
+        (
+            var(--heat-low) + (var(--heat-high) - var(--heat-low)) *
+              var(--share)
+          ) *
+          100%
+      ),
+    var(--surface)
+  );
+  line-height: 1.8;
+}
+.reviewStrip > [data-empty] {
+  background: var(--surface-2);
+}
+.reviewStripHead {
+  color: var(--muted);
+}
+.reviewStripHead > span {
+  min-height: 0;
+  background: none;
+  white-space: nowrap;
+}
+
+/* The opposed questions of one teacher share the centre line. */
+.reviewOpposed {
+  display: grid;
+  grid-template-columns: fit-content(30%) minmax(0, 1fr) fit-content(30%);
+  align-items: center;
+  gap: var(--space-3) var(--space-5);
+}
+.reviewOpposed > div {
+  display: contents;
+}
+.reviewOpposed > div > :first-child {
+  text-align: end;
+}
+.reviewOpposed [data-none] {
+  color: var(--muted);
+}
+
+/* The other answers: one line for each group. */
+.reviewRows {
+  display: grid;
+  grid-template-columns: fit-content(30%) minmax(0, 1fr);
+  align-items: baseline;
+  gap: var(--space-5) var(--space-6);
+  margin: 0;
+}
+.reviewRows > div {
+  display: contents;
+}
+.reviewRows dt {
+  color: var(--muted);
+}
+.reviewRows dd {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-3);
+  margin: 0;
+}
+.reviewColumns {
+  display: grid;
+  flex: 0 1 340px;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  color: var(--muted);
+  font-size: calc(var(--type-note-size) * var(--text));
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.reviewColumns > span > span {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  /* A full column and the count on it. */
+  height: 7.5em;
+  margin-bottom: var(--space-1);
+  border-bottom: 1px solid var(--line-strong);
+  color: var(--ink);
+}
+.reviewColumns i {
+  width: 2em;
+  height: calc(var(--share) * 5.5em);
+  flex: none;
+  border-radius: var(--radius-course-marker) var(--radius-course-marker) 0 0;
+  background: var(--ok);
+}
+.reviewAnswer {
+  padding: var(--space-1) var(--space-4);
+  border-radius: var(--radius-chip);
+  background: color-mix(
+    in srgb,
+    var(--muted)
+      calc(
+        (
+            var(--heat-low) + (var(--heat-high) - var(--heat-low)) *
+              var(--share)
+          ) *
+          100%
+      ),
+    var(--surface)
+  );
+}
+.reviewAnswer small {
+  display: block;
+  font-size: calc(var(--type-note-size) * var(--text));
+}
+.reviewRows dd > .num,
+.reviewPeriodHead > .num,
+.reviewCommentsHead .num {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+/* A subject's page inside a planning panel, which has its own padding. */
+.reviewInPanel {
+  display: grid;
+  gap: var(--space-6);
+}
+
+/* One quiet line under a course finder row, and the way to the reviews. */
+.reviewBriefs {
+  display: grid;
+  justify-items: start;
+  gap: 1px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.reviewBriefs:hover .reviewBrief {
+  color: var(--accent);
+}
+.reviewBrief {
+  color: var(--muted);
+  font-size: calc(var(--type-note-size) * var(--text));
+}
+
+.reviewCommentsHead {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+.reviewTexts {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.reviewTexts > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: start;
+  gap: var(--space-4);
+  padding: var(--space-5) 0;
+  border-top: 1px solid var(--line);
+}
+.reviewTexts > li:first-child {
+  margin-top: var(--space-4);
+}
+.reviewTexts p {
+  margin: 0;
+  line-height: 1.7;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.reviewTexts small {
+  color: var(--muted);
+  font-size: calc(var(--type-note-size) * var(--text));
+  line-height: 2;
+}
+
+/* The form. */
+/* An answered or skipped question, which a press opens again. */
+.reviewAnswered {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: default;
+}
+.reviewAnswered > span {
+  color: var(--muted);
+}
+.reviewCounter {
+  justify-self: end;
+  text-align: end;
+}
+.reviewTerms {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-5) var(--space-6);
+  border-radius: var(--radius-surface);
+  background: var(--surface);
+}
+.reviewRemovable {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+.reviewRemovable > button {
+  display: inline-flex;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: default;
+}
+
+/* "Review my courses": a course per line, its quick answers after it. */
+.reviewTaken {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.reviewTaken > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3) var(--space-4);
+  padding: var(--space-3) 0;
+  border-bottom: 1px solid var(--line);
+}
+.reviewTakenTitle {
+  flex: 1 1 200px;
+  min-width: 0;
+  display: grid;
+  gap: var(--space-1);
+}
+.reviewTakenTitle button {
+  justify-self: start;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-weight: 700;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.reviewTakenTitle button:hover {
+  color: var(--accent);
+}
+.reviewTakenTitle small {
+  color: var(--muted);
+  font-size: calc(var(--type-note-size) * var(--text));
+}
+.reviewTakenScore {
+  width: 88px;
+}
+.reviewActions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+/* My reviews, in the pane or in Settings. */
+.reviewMine {
+  display: grid;
+  gap: var(--space-5);
+}
+.reviewMineList {
+  display: grid;
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.reviewMineList > li {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-5) var(--space-6);
+  border-radius: var(--radius-surface);
+  background: var(--surface);
+}

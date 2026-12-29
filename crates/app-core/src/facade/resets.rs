@@ -32,6 +32,7 @@ impl Core {
                 engine: self.sync.clone(),
                 widgets: self.widgets.clone(),
                 sessions: self.sessions.clone(),
+                anonymous: self.anonymous.get().cloned(),
                 downloads: reset::downloads_folder(scope, &self.course_files)?,
                 cloud: matches!(scope, ResetScope::Everything)
                     .then(|| self.runtime.cloud())
