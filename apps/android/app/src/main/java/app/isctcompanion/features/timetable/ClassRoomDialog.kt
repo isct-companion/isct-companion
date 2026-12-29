@@ -47,14 +47,13 @@ internal fun ClassRoomDialog(block: Occurrence, dismiss: () -> Unit) {
     }
     val shown = form ?: return
     val conflict = shown.conflict
-    suspend fun store(room: String, chosen: RoomScope) {
-        if (model.setClassRoom(block.key, room, chosen, shown.seen)) dismiss()
-    }
     fun save(room: String, chosen: RoomScope) {
+        if (busy) return
         busy = true
         launcher.launch {
-            store(room, chosen)
+            val saved = model.setClassRoom(block.key, room, chosen, shown.seen)
             busy = false
+            if (saved) dismiss()
         }
     }
     AlertDialog(
@@ -66,9 +65,9 @@ internal fun ClassRoomDialog(block: Occurrence, dismiss: () -> Unit) {
             Column(verticalArrangement = Arrangement.spacedBy(Theme.space5)) {
                 if (conflict != null) {
                     ConflictChoice(
-                        t("common.room"), conflict.room, conflict.schoolRoom,
-                        onKeep = { store(shown.room, RoomScope.SLOT) },
-                        onFollow = { store("", RoomScope.SLOT) },
+                        t("common.room"), conflict.room, conflict.schoolRoom, busy,
+                        onKeep = { save(shown.room, RoomScope.SLOT) },
+                        onFollow = { save("", RoomScope.SLOT) },
                     )
                 } else {
                     OutlinedTextField(

@@ -49,7 +49,7 @@ const markLabel = {
 
 const fieldValue = (field: SessionField, value: string | null) =>
   !value
-    ? t("sessionReview.none")
+    ? t("courses.none")
     : field === "mark"
       ? t(markLabel[value as SessionMark])
       : value;
@@ -96,49 +96,56 @@ export function SessionReviewDialog({
   reviews,
   opened,
   locale,
-  refresh,
+  pending,
   close,
 }: {
   reviews: SessionReview[];
   opened?: string;
   locale: string;
-  refresh?: () => void;
+  /** The list is being read again: what it shows may be settled already. */
+  pending: boolean;
   close: () => void;
 }) {
   const [chosen, setChosen] = useState(
     opened ?? (reviews.length === 1 ? reviews[0]!.id : undefined),
   );
   const [changed, setChanged] = useState(false);
+  const { busy: saving, error, run } = useSubmissionGuard();
+  const busy = saving || pending;
   const review = reviews.find((row) => row.id === chosen);
-  const finished = !reviews.length || (opened !== undefined && !review);
+  const finished =
+    !busy && (!reviews.length || (opened !== undefined && !review));
   useEffect(() => {
     if (finished) close();
   }, [finished, close]);
   if (finished) return null;
-  const decide = async (row: SessionReview, decision: SessionDecision) => {
-    setChanged(false);
-    try {
-      await workspaceActions.mutate({
-        kind: "decideSession",
-        review: row.id,
-        version: row.version,
-        decision,
-      });
-    } catch (error) {
-      // Settled or changed since it was shown: read it again and ask again.
-      if (errorCode(error) !== "conflict") throw error;
-      setChanged(true);
-      refresh?.();
-    }
-  };
+  const decide = (row: SessionReview, decision: SessionDecision) =>
+    void run(async () => {
+      setChanged(false);
+      try {
+        await workspaceActions.mutate({
+          kind: "decideSession",
+          review: row.id,
+          version: row.version,
+          decision,
+        });
+      } catch (error) {
+        // Settled or changed since it was shown: a refused write has every
+        // view read again, and the person is asked again.
+        if (errorCode(error) !== "conflict") throw error;
+        setChanged(true);
+      }
+    });
   return (
     <Modal
       opened
-      onClose={close}
+      onClose={() => !saving && close()}
+      closeOnClickOutside={!saving}
+      closeOnEscape={!saving}
       title={review?.title ?? t("sessionReview.title")}
       size="md"
     >
-      <Stack>
+      <Stack aria-busy={busy}>
         {changed && (
           <Text role="status" fw={600}>
             {t("sessionReview.changed")}
@@ -149,6 +156,7 @@ export function SessionReviewDialog({
             key={review.id}
             review={review}
             locale={locale}
+            busy={busy}
             decide={(decision) => decide(review, decision)}
             back={
               opened === undefined && reviews.length > 1
@@ -169,6 +177,11 @@ export function SessionReviewDialog({
             </Group>
           ))
         )}
+        {error && (
+          <p className="formError" role="alert">
+            {error}
+          </p>
+        )}
       </Stack>
     </Modal>
   );
@@ -177,33 +190,27 @@ export function SessionReviewDialog({
 function ReviewDetail({
   review,
   locale,
+  busy,
   decide,
   back,
 }: {
   review: SessionReview;
   locale: string;
-  decide: (decision: SessionDecision) => Promise<void>;
+  busy: boolean;
+  decide: (decision: SessionDecision) => void;
   back?: () => void;
 }) {
-  const { busy, error, run } = useSubmissionGuard();
   const mine = lessonText(review.changed, locale);
-  const discard = () =>
-    run(async () => {
-      const agreed = await confirmAction(
-        t("sessionReview.discardBody", { value: mine }),
-        t("sessionReview.discard"),
-        { title: t("sessionReview.discardTitle") },
-      );
-      if (agreed) await decide({ kind: "discard" });
-    });
-  // The nearest class comes first; none is chosen for the person.
-  const candidates = [...review.candidates].sort(
-    (a, b) =>
-      Number(sameLesson(b, review.suggested)) -
-      Number(sameLesson(a, review.suggested)),
-  );
+  const discard = async () => {
+    const agreed = await confirmAction(
+      t("sessionReview.discardBody", { value: mine }),
+      t("sessionReview.discard"),
+      { title: t("sessionReview.discardTitle") },
+    );
+    if (agreed) decide({ kind: "discard" });
+  };
   return (
-    <Stack aria-busy={busy}>
+    <Stack>
       <Text>{t(issueText[review.issue])}</Text>
       {review.issue === "fields" ? (
         <>
@@ -214,6 +221,7 @@ function ReviewDetail({
               label={t(fieldLabel[row.field])}
               mine={fieldValue(row.field, row.mine)}
               published={fieldValue(row.field, row.current)}
+              busy={busy}
               onKeep={() => decide({ kind: "keep", field: row.field })}
               onFollow={() => decide({ kind: "follow", field: row.field })}
             />
@@ -231,23 +239,21 @@ function ReviewDetail({
               </Text>
             )}
           </div>
-          {candidates.length > 0 && (
+          {review.candidates.length > 0 && (
             <Stack gap="space-3">
               <Text fw={600}>{t("sessionReview.whichClass")}</Text>
-              {candidates.map((lesson) => (
+              {review.candidates.map((lesson) => (
                 <Button
                   key={`${lesson.date} ${lesson.startTime} ${lesson.endTime}`}
                   variant="default"
                   disabled={busy}
                   onClick={() =>
-                    void run(() =>
-                      decide({
-                        kind: "attach",
-                        date: lesson.date,
-                        startTime: lesson.startTime,
-                        endTime: lesson.endTime,
-                      }),
-                    )
+                    decide({
+                      kind: "attach",
+                      date: lesson.date,
+                      startTime: lesson.startTime,
+                      endTime: lesson.endTime,
+                    })
                   }
                 >
                   {lessonText(lesson, locale)}
@@ -262,7 +268,7 @@ function ReviewDetail({
             <Button
               variant="default"
               disabled={busy}
-              onClick={() => void run(() => decide({ kind: "personal" }))}
+              onClick={() => decide({ kind: "personal" })}
             >
               {t("sessionReview.keepAsOwn")}
             </Button>
@@ -276,11 +282,6 @@ function ReviewDetail({
             {t("sessionReview.discard")}
           </Button>
         </>
-      )}
-      {error && (
-        <p className="formError" role="alert">
-          {error}
-        </p>
       )}
       {back && (
         <Group>

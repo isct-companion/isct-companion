@@ -62,7 +62,7 @@ export type Block = {
   alternation?: Alternation;
   /** An exam block the user marked as a quiz. */
   quiz?: boolean;
-  /** The published exam changed after the user corrected it. */
+  /** The school changed what the person had changed (Core `sourceChanged`). */
   sourceChanged?: boolean;
   /** The review of the change to this class that waits (`SessionReview`). */
   review?: string | null;
@@ -108,6 +108,7 @@ function blockHalves(
       subtitle: course.code,
       roomLabel: course.roomLabel,
       color: course.color,
+      review: course.review,
       startTime: course.startTime,
       endTime: course.endTime,
     },

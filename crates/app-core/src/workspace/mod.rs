@@ -20,7 +20,7 @@ use app_rules::{
         class_room::RoomScope,
         exams,
         lesson_plan::{ClassDayDraft, LessonAnchor},
-        occurrence::{self, SessionDecision, SessionField},
+        occurrence::{self, SessionChange, SessionDecision},
         school_reads,
     },
     views::{
@@ -694,9 +694,8 @@ fn apply_intent(
             if_changed,
         } => {
             let correction = exams::ExamCorrection { date, start_time, end_time, room };
-            if if_changed
-                && !exams::correction_changes_exam(current, school, &exam_key, &correction)
-            {
+            let changed = exams::correction_changes_exam(current, school, &exam_key, &correction);
+            if if_changed && !changed {
                 return Ok(());
             }
             if !exams::is_exam_key(school, &exam_key) {
@@ -704,12 +703,16 @@ fn apply_intent(
                     current,
                     school,
                     &exam_key,
-                    occurrence::SessionChange::Exam(correction),
+                    SessionChange::Exam(correction),
                 )?;
                 return save_session(write, current, &done);
             }
             let row = exams::corrected_exam_override(current, school, &exam_key, correction)?;
-            release_exam(write, current, school, &exam_key, SessionField::Exam)?;
+            // A form saved as it was decides nothing about a change to the
+            // class that waits.
+            if changed {
+                release_exam(write, current, school, &exam_key, SessionChange::FollowExam)?;
+            }
             save_exam_override(write, current, school, &exam_key, row)
         }
         WorkspaceIntent::MarkSession { key, mark } => {
@@ -717,14 +720,15 @@ fn apply_intent(
                 let before = session_record(current, school, &key)?;
                 let row = exams::marked_session_override(current, school, &key, &mark)?;
                 save_exam_override(write, current, school, &key, row)?;
-                let released = release_exam(write, current, school, &key, SessionField::Mark)?;
+                let released =
+                    release_exam(write, current, school, &key, SessionChange::FollowMark)?;
                 MarkUndo::Exam(before, released.map(Box::new))
             } else {
                 let done = occurrence::session_write(
                     current,
                     school,
                     &key,
-                    occurrence::SessionChange::Mark(mark.parse()?),
+                    SessionChange::Mark(mark.parse()?),
                 )?;
                 save_session(write, current, &done)?;
                 MarkUndo::Session(Box::new(done))
@@ -743,7 +747,7 @@ fn apply_intent(
                 current,
                 school,
                 &key,
-                occurrence::SessionChange::Room { room: once.to_owned(), seen },
+                SessionChange::Room { room: once.to_owned(), seen },
             )?;
             save_session(write, current, &done)
         }
@@ -783,12 +787,8 @@ fn apply_intent(
         }
         WorkspaceIntent::RemoveExam { exam_key } => {
             if !exams::is_exam_key(school, &exam_key) {
-                let done = occurrence::session_write(
-                    current,
-                    school,
-                    &exam_key,
-                    occurrence::SessionChange::Unmark,
-                )?;
+                let done =
+                    occurrence::session_write(current, school, &exam_key, SessionChange::Unmark)?;
                 return save_session(write, current, &done);
             }
             let row = exams::removed_exam_override(current, school, &exam_key)?;
@@ -915,16 +915,16 @@ fn session_record(
         }))
 }
 
-/// Takes away the person's own `field` of the class a published exam is
+/// Takes the person's own value (`change`) off the class a published exam is
 /// drawn over, so the change to the exam is the one that shows.
 fn release_exam(
     write: &WorkspaceWrite<'_, '_>,
     current: &Value,
     school: &school_reads::SchoolReads,
     key: &str,
-    field: SessionField,
+    change: SessionChange,
 ) -> Result<Option<occurrence::SessionWrite>, DataError> {
-    let released = occurrence::exam_release(current, school, key, field)?;
+    let released = occurrence::exam_release(current, school, key, change)?;
     if let Some(done) = &released {
         save_session(write, current, done)?;
     }

@@ -191,7 +191,8 @@ puts the quiz on the 10:45 class, and the list is empty again.
   published with its time spelled out, and nothing waits.
 - Once a published exam is drawn over a class the person had marked, a change
   to the exam is the exam's own correction and takes the class's earlier
-  value of that field away, so it is what shows
+  value of that field away, so it is what shows. The exam's form saved as it
+  was decides nothing
   (`an_exam_entered_before_its_publication_agrees_with_it_and_stays_editable`).
 - Where a change shows the lesson (`Base::shown`), a marked exam's own date,
   time and room included, is what collisions test, what a review shows and

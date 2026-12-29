@@ -38,6 +38,7 @@ struct SessionReviewsSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @State private var path: [String] = []
+    @State private var busy = false
 
     /// The review the sheet opens on; none shows the list.
     private var root: SessionReview? {
@@ -53,17 +54,17 @@ struct SessionReviewsSheet: View {
         NavigationStack(path: $path) {
             Group {
                 if let root {
-                    SessionReviewForm(review: root).id(root.id)
+                    SessionReviewForm(review: root, busy: $busy).id(root.id)
                 } else {
                     list
                 }
             }
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(t("common.close")) { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button(t("common.close")) { dismiss() }.disabled(busy) }
             }
             .navigationDestination(for: String.self) { id in
                 if let review = model.sessionReviews.first(where: { $0.id == id }) {
-                    SessionReviewForm(review: review)
+                    SessionReviewForm(review: review, busy: $busy)
                 }
             }
         }
@@ -99,10 +100,12 @@ struct SessionReviewsSheet: View {
 /// for the person; the nearest class only comes first.
 private struct SessionReviewForm: View {
     let review: SessionReview
+    /// While a choice is being saved the sheet stays open.
+    @Binding var busy: Bool
     @Environment(AppModel.self) private var model
-    @State private var busy = false
     @State private var note: String?
-    @State private var confirmsDiscard = false
+    /// The review as it was when the person asked to discard it.
+    @State private var discarding: SessionReview?
 
     var body: some View {
         Form {
@@ -123,14 +126,14 @@ private struct SessionReviewForm: View {
                     ForEach(review.fields, id: \.field) { row in
                         ConflictChoice(
                             label: row.field.label, mine: row.field.text(row.mine), published: row.field.text(row.current),
-                            onKeep: { try await decide(.keep(field: row.field)) },
-                            onFollow: { try await decide(.follow(field: row.field)) })
+                            onKeep: { decide(.keep(field: row.field)) },
+                            onFollow: { decide(.follow(field: row.field)) })
                     }
                 } else {
-                    if !candidates.isEmpty {
+                    if !review.candidates.isEmpty {
                         Section(t("sessionReview.whichClass")) {
-                            ForEach(candidates, id: \.self) { lesson in
-                                Button { run(.attach(date: lesson.date, startTime: lesson.startTime, endTime: lesson.endTime)) } label: {
+                            ForEach(review.candidates, id: \.self) { lesson in
+                                Button { decide(.attach(date: lesson.date, startTime: lesson.startTime, endTime: lesson.endTime)) } label: {
                                     HStack {
                                         Text(lesson.text)
                                         if lesson == review.suggested {
@@ -144,15 +147,17 @@ private struct SessionReviewForm: View {
                     }
                     Section {
                         if review.canKeepAsOwn {
-                            Button(t("sessionReview.keepAsOwn")) { run(.personal) }
+                            Button(t("sessionReview.keepAsOwn")) { decide(.personal) }
                         }
-                        Button(t("sessionReview.discard"), role: .destructive) { confirmsDiscard = true }
+                        Button(t("sessionReview.discard"), role: .destructive) { discarding = review }
                             .confirmationDialog(
-                                t("sessionReview.discardTitle"), isPresented: $confirmsDiscard, titleVisibility: .visible
-                            ) {
-                                Button(t("sessionReview.discard"), role: .destructive) { run(.discard) }
-                            } message: {
-                                Text(t("sessionReview.discardBody", ["value": review.changed.text]))
+                                t("sessionReview.discardTitle"),
+                                isPresented: Binding(get: { discarding != nil }, set: { if !$0 { discarding = nil } }),
+                                titleVisibility: .visible, presenting: discarding
+                            ) { asked in
+                                Button(t("sessionReview.discard"), role: .destructive) { decide(.discard, on: asked) }
+                            } message: { asked in
+                                Text(t("sessionReview.discardBody", ["value": asked.changed.text]))
                             }
                     }
                 }
@@ -163,6 +168,7 @@ private struct SessionReviewForm: View {
         .themedList()
         .navigationTitle(review.title)
         .navigationBarTitleDisplayMode(.inline)
+        .navigationBarBackButtonHidden(busy)
         .interactiveDismissDisabled(busy)
     }
 
@@ -175,24 +181,18 @@ private struct SessionReviewForm: View {
         }
     }
 
-    private var candidates: [ReviewLesson] {
-        review.candidates.filter { $0 == review.suggested } + review.candidates.filter { $0 != review.suggested }
-    }
-
-    private func run(_ decision: SessionDecision) {
-        guard !busy else { return }
-        busy = true
-        Task {
-            do { try await decide(decision) } catch { note = AppModel.describe(error) }
-            busy = false
-        }
-    }
-
     /// A refused decision was made on a review that changed since it was
     /// shown: the model has read it again, and the person is asked again.
-    private func decide(_ decision: SessionDecision) async throws {
+    private func decide(_ decision: SessionDecision, on asked: SessionReview? = nil) {
+        guard !busy else { return }
+        busy = true
         note = nil
-        if try await !model.decideSession(review, decision) { note = t("sessionReview.changed") }
+        Task {
+            do {
+                if try await !model.decideSession(asked ?? review, decision) { note = t("sessionReview.changed") }
+            } catch { note = AppModel.describe(error) }
+            busy = false
+        }
     }
 }
 
@@ -228,7 +228,7 @@ private extension SessionField {
 
     /// A field's value as shown; Core names a mark by its code.
     func text(_ value: String?) -> String {
-        guard let value, !value.isEmpty else { return t("sessionReview.none") }
+        guard let value, !value.isEmpty else { return t("courses.none") }
         guard self == .mark else { return value }
         let marks: [String: SessionMark] = ["class": .class, "exam": .exam, "quiz": .quiz, "cancelled": .cancelled]
         return marks[value]?.label ?? value

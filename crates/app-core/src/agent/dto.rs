@@ -478,6 +478,7 @@ impl From<alternation::PairedCourse> for PairedCourse {
             code,
             room_label,
             color: _,
+            review: _,
             start_time,
             end_time,
         } = course;

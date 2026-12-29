@@ -20,8 +20,8 @@ struct ClassRoomSheet: View {
                         if let conflict = form.conflict {
                             ConflictChoice(
                                 label: t("common.room"), mine: conflict.room, published: conflict.schoolRoom,
-                                onKeep: { await store(form.room, .slot) },
-                                onFollow: { await store("", .slot) })
+                                onKeep: { save(form.room, .slot) },
+                                onFollow: { save("", .slot) })
                         } else {
                             Section {
                                 TextField(t("common.room"), text: $room)
@@ -51,7 +51,7 @@ struct ClassRoomSheet: View {
             .navigationTitle(t("timetable.changeRoom"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(t("common.cancel")) { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button(t("common.cancel")) { dismiss() }.disabled(busy) }
                 if let form, form.conflict == nil {
                     ToolbarItem(placement: .confirmationAction) {
                         Button(t("common.save")) { save(room, scope) }.disabled(busy)
@@ -82,15 +82,11 @@ struct ClassRoomSheet: View {
     }
 
     private func save(_ room: String, _ scope: RoomScope) {
+        guard let form, !busy else { return }
         busy = true
         Task {
-            await store(room, scope)
+            if await model.setClassRoom(block.key, room: room, scope: scope, seen: form.seen) { dismiss() }
             busy = false
         }
-    }
-
-    private func store(_ room: String, _ scope: RoomScope) async {
-        guard let form else { return }
-        if await model.setClassRoom(block.key, room: room, scope: scope, seen: form.seen) { dismiss() }
     }
 }

@@ -2156,12 +2156,12 @@ fn a_mark_and_its_undo_keep_the_correction_of_an_exam_the_school_renamed() {
 
 /// The person marks a class as an exam and enters its room before the exam
 /// timetable is published. The same exam in the same room asks them nothing;
-/// what they change on its block afterwards is what shows, and undoing a mark
-/// brings the mark before it back.
+/// another room waits for them, also when the exam's form is saved as it was.
+/// What they change on its block is what shows, and undoing a mark brings the
+/// class's own back.
 #[test]
 fn an_exam_entered_before_its_publication_agrees_with_it_and_stays_editable() {
     use app_local::{ingest::subscriptions::apply_exam_feed, test_support::exams};
-    use app_rules::views::query::{WorkspaceQuery, WorkspaceQueryResult};
     let (service, _) = planning("exam-entered", &[]);
     let saved = mutate(
         &service,
@@ -2177,9 +2177,9 @@ fn an_exam_entered_before_its_publication_agrees_with_it_and_stays_editable() {
     let class = format!("{id}-weekly-0850-1030-2026-11-30");
     let edit = |key: &str, room: &str| WorkspaceIntent::EditExam {
         exam_key: key.into(),
-        date: None,
-        start_time: None,
-        end_time: None,
+        date: Some("2026-11-30".into()),
+        start_time: Some("08:50".into()),
+        end_time: Some("10:30".into()),
         room: Some(room.into()),
         if_changed: false,
     };
@@ -2191,34 +2191,36 @@ fn an_exam_entered_before_its_publication_agrees_with_it_and_stays_editable() {
         .write(None, |tx| apply_exam_feed(tx, &feed))
         .unwrap();
     let key = "reference:exams:2026:undergraduate:3q:2026-3Q-undergraduate-LAH.T207-final";
-    let link = WorkspaceIntent::LinkExam {
+    let link = |course: Option<&str>| WorkspaceIntent::LinkExam {
         exam_key: key.into(),
-        course_id: Some(id),
+        course_id: course.map(Into::into),
     };
-    let block = |snapshot: &ReadBack| {
-        let query = WorkspaceQuery::TimetableWeeks {
-            monday: "2026-11-30".into(),
-            reach: 0,
-        };
-        let answer =
-            crate::read_models::schedule::query(&snapshot.workspace, &snapshot.school, query);
-        let Ok(WorkspaceQueryResult::TimetableWeeks(weeks)) = answer else {
-            panic!("timetable week expected")
-        };
-        let mut blocks = weeks[0].agendas.iter().flat_map(|day| &day.occurrences);
-        let block = blocks.find(|block| block.key == key).unwrap();
-        (block.room.clone(), block.mark, block.review.is_some())
+    let block = |view: &ReadBack, key: &str| {
+        let block = shown_on(view, &class)
+            .into_iter()
+            .find(|block| block.key == key);
+        let block = block.unwrap();
+        (block.room, block.mark, block.review.is_some())
     };
-    let linked = mutate(&service, link);
-    assert_eq!(block(&linked), ("W8E-101".into(), Some(SessionMark::Exam), false));
-    assert!(reviews(&linked).is_empty());
+    let exam = Some(SessionMark::Exam);
+    let agreed = mutate(&service, link(Some(&id)));
+    assert_eq!(block(&agreed, key), ("W8E-101".into(), exam, false));
+    assert!(reviews(&agreed).is_empty());
 
-    let moved = mutate(&service, edit(key, "W9-324"));
-    assert_eq!(block(&moved), ("W9-324".into(), Some(SessionMark::Exam), false));
+    mutate(&service, link(None));
+    mutate(&service, edit(&class, "W9-324"));
+    let waiting = mutate(&service, link(Some(&id)));
+    assert!(block(&waiting, key).2);
+    let untouched = mutate(&service, edit(key, "W8E-101"));
+    assert_eq!(reviews(&untouched), reviews(&waiting));
+
+    let moved = mutate(&service, edit(key, "W9-325"));
+    assert_eq!(block(&moved, key), ("W9-325".into(), exam, false));
     let quiz = mutate(&service, mark_intent(key, SessionMark::Quiz));
-    assert_eq!(block(&quiz).1, Some(SessionMark::Quiz));
-    let undone = mutate(&service, WorkspaceIntent::UndoMarkSession { key: key.into() });
-    assert_eq!(block(&undone).1, Some(SessionMark::Exam));
+    assert_eq!(block(&quiz, key).1, Some(SessionMark::Quiz));
+    mutate(&service, WorkspaceIntent::UndoMarkSession { key: key.into() });
+    let unlinked = mutate(&service, link(None));
+    assert_eq!(block(&unlinked, &class).1, exam);
 }
 
 /// A course of the person's own has no school room: its meeting takes the room.

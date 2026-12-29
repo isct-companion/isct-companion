@@ -109,6 +109,10 @@ pub struct PairedCourse {
     /// As shown (`Occurrence::room_label`).
     pub room_label: String,
     pub color: String,
+    /// Its own waiting change (`Occurrence::review`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub review: Option<String>,
     /// This course's own meeting, which may be shorter than the shared block.
     pub start_time: String,
     pub end_time: String,
@@ -283,6 +287,7 @@ fn paired_course(block: &Occurrence) -> PairedCourse {
         code: block.subtitle.clone(),
         room_label: block.room_label.clone(),
         color: block.color.clone(),
+        review: block.review.clone(),
         start_time: block.start_time.clone(),
         end_time: block.end_time.clone(),
     }

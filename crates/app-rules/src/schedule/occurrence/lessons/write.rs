@@ -3,11 +3,11 @@
 //! the lesson a form was opened on is the lesson the write changes.
 use super::{block_slot, clock_time, spans_meet, CourseSessions};
 use crate::error::RuleError;
-use crate::schedule::occurrence::contracts::{Occurrence, SessionField, SessionMark};
+use crate::schedule::occurrence::contracts::{Occurrence, SessionMark};
 use crate::schedule::occurrence::sessions::records;
 use crate::schedule::school_reads::SchoolReads;
 use crate::schedule::session_diff::{
-    Availability, Base, Draft, Edit, EditRef, Exam, Field, Target, UserEdits,
+    Availability, Base, Draft, Edit, EditRef, Exam, Target, UserEdits,
 };
 use crate::workspace::dates::parse_civil_date;
 use serde_json::Value;
@@ -28,8 +28,10 @@ pub enum SessionChange {
         seen: Option<String>,
     },
     Exam(crate::schedule::exams::ExamCorrection),
-    /// Takes the person's own value of one field away.
-    Follow(SessionField),
+    /// Takes the mark alone away.
+    FollowMark,
+    /// Takes the exam's own date, time and room alone away.
+    FollowExam,
 }
 
 /// What a change to a course's sessions stores (slotledger `ftq4h5`): the
@@ -112,15 +114,15 @@ pub fn session_write(
     Ok(SessionWrite { course, before: user, after })
 }
 
-/// Takes the person's own `field` away from the class the published exam
-/// `key` is drawn over, before a change to the exam's own record: a value
-/// they gave the class before the exam was published would cover the new
-/// one. None where there is none.
+/// `change` on the class the published exam `key` is drawn over, beside a
+/// change to the exam's own record: a value the person gave the class before
+/// the exam was published would cover the new one. None where it changes
+/// nothing.
 pub fn exam_release(
     workspace: &Value,
     school: &SchoolReads,
     key: &str,
-    field: SessionField,
+    change: SessionChange,
 ) -> Result<Option<SessionWrite>, RuleError> {
     use crate::schedule::course_scope::placement_terms;
     for term in placement_terms(workspace) {
@@ -133,13 +135,9 @@ pub fn exam_release(
         let Some((course, lessons, at)) = sessions.locate_on(key, day, None)? else {
             continue;
         };
-        let held = lessons.user.changes.get(&at);
-        if !held.is_some_and(|d| d.has_unit(Field::from(field).name())) {
-            return Ok(None);
-        }
-        let user = person_layer(workspace, &course);
-        let after = change_lesson(&lessons.base, &user, at, SessionChange::Follow(field))?;
-        return Ok(Some(SessionWrite { course, before: user, after }));
+        let before = person_layer(workspace, &course);
+        let after = change_lesson(&lessons.base, &before, at, change)?;
+        return Ok((after != before).then_some(SessionWrite { course, before, after }));
     }
     Ok(None)
 }
@@ -334,27 +332,13 @@ pub(super) fn change_lesson(
             exam: Edit::Follow,
             ..Draft::default()
         },
-        SessionChange::Follow(field) => match field {
-            SessionField::When => Draft {
-                when: Edit::Follow,
-                ..Draft::default()
-            },
-            SessionField::Room => Draft {
-                room: Edit::Follow,
-                ..Draft::default()
-            },
-            SessionField::Mark => Draft {
-                mark: Edit::Follow,
-                ..Draft::default()
-            },
-            SessionField::Title => Draft {
-                title: Edit::Follow,
-                ..Draft::default()
-            },
-            SessionField::Exam => Draft {
-                exam: Edit::Follow,
-                ..Draft::default()
-            },
+        SessionChange::FollowMark => Draft {
+            mark: Edit::Follow,
+            ..Draft::default()
+        },
+        SessionChange::FollowExam => Draft {
+            exam: Edit::Follow,
+            ..Draft::default()
         },
         SessionChange::Room { room, .. } => {
             if keeps_own_room(shown_mark) {

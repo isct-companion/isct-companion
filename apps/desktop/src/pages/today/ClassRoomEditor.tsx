@@ -56,16 +56,17 @@ export function ClassRoomEditor({
   const [edit, setEdit] = useState<{ room?: string; scope?: RoomScope }>({});
   const room = edit.room ?? form?.room ?? "";
   const scope = edit.scope ?? form?.scope ?? "once";
-  const store = async (room: string, scope: RoomScope) => {
-    await workspaceActions.mutate({
-      kind: "setClassRoom",
-      key: block.key,
-      room,
-      scope,
-      seen: form?.seen,
+  const save = (room: string, scope: RoomScope) =>
+    void run(async () => {
+      await workspaceActions.mutate({
+        kind: "setClassRoom",
+        key: block.key,
+        room,
+        scope,
+        seen: form?.seen,
+      });
+      close();
     });
-    close();
-  };
   const school = form?.schoolRoom;
   return (
     <Modal
@@ -81,15 +82,16 @@ export function ClassRoomEditor({
           label={t("common.room")}
           mine={form.conflict.room}
           published={form.conflict.schoolRoom}
-          onKeep={() => store(form.room, "slot")}
-          onFollow={() => store("", "slot")}
+          busy={busy}
+          onKeep={() => save(form.room, "slot")}
+          onFollow={() => save("", "slot")}
         />
       )}
       {form && !form.conflict && (
         <form
           onSubmit={(event) => {
             event.preventDefault();
-            void run(() => store(room, scope));
+            save(room, scope);
           }}
         >
           <Stack aria-busy={busy}>
@@ -126,11 +128,6 @@ export function ClassRoomEditor({
                 }))}
               />
             )}
-            {error && (
-              <p className="formError" role="alert">
-                {error}
-              </p>
-            )}
             <Group justify="flex-end">
               <Button variant="default" disabled={busy} onClick={close}>
                 {t("common.cancel")}
@@ -141,6 +138,11 @@ export function ClassRoomEditor({
             </Group>
           </Stack>
         </form>
+      )}
+      {error && (
+        <p className="formError" role="alert">
+          {error}
+        </p>
       )}
     </Modal>
   );

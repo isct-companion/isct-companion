@@ -482,10 +482,10 @@ impl Conflict {
         self.prior.apply(basis)
     }
 
-    /// Whether there is a lesson to keep: a change that took the lesson away,
-    /// or cancelled it, leaves none.
+    /// Whether it can be one of their own: only where its lesson is gone, and
+    /// not where the change itself took the lesson away or cancelled it.
     pub fn can_be_own(&self) -> bool {
-        !self.prior.hidden() && self.shown.mark != SessionMark::Cancelled
+        self.issue == Issue::Missing && self.shown.mark != SessionMark::Cancelled
     }
 
     fn field_decision(&self, observed: &Self, field: Field, keep: bool) -> Checked<Delta> {

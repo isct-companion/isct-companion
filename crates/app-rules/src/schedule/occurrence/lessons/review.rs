@@ -203,7 +203,7 @@ impl CourseSessions<'_> {
             slot.and_then(|slot| base.get(slot))
                 .and_then(|lesson| shown(lesson, clock, self.rooms))
         };
-        let candidates: Vec<ReviewLesson> = conflict
+        let mut candidates: Vec<ReviewLesson> = conflict
             .candidates
             .iter()
             .filter_map(|lesson| shown(lesson, clock, self.rooms))
@@ -217,6 +217,7 @@ impl CourseSessions<'_> {
                     .find(|lesson| lesson.when == slot)
             })
             .and_then(|lesson| shown(lesson, clock, self.rooms));
+        candidates.sort_by_key(|lesson| Some(lesson) != suggested.as_ref());
         let mut review = SessionReview {
             id: id_of(course, conflict.reference.target()),
             version: String::new(),

@@ -859,6 +859,10 @@ export type PairedCourse = { courseId: string, title: string, code?: string,
  */
 roomLabel: string, color: string, 
 /**
+ * Its own waiting change (`Occurrence::review`).
+ */
+review?: string, 
+/**
  * This course's own meeting, which may be shorter than the shared block.
  */
 startTime: string, endTime: string, };

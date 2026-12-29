@@ -1814,6 +1814,5 @@
   "sessionReview.changed": "内容有变化，请再确认。",
   "sessionReview.time": "时间",
   "sessionReview.kind": "上课情况",
-  "sessionReview.class": "正常上课",
-  "sessionReview.none": "无"
+  "sessionReview.class": "正常上课"
 }

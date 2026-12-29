@@ -1814,6 +1814,5 @@
   "sessionReview.changed": "内容が変わりました。もう一度確認してください。",
   "sessionReview.time": "日時",
   "sessionReview.kind": "授業の扱い",
-  "sessionReview.class": "通常の授業",
-  "sessionReview.none": "なし"
+  "sessionReview.class": "通常の授業"
 }

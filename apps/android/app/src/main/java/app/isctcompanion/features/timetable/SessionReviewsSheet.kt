@@ -14,7 +14,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -74,16 +73,13 @@ internal fun SessionReviewsSheet(opened: String?, dismiss: () -> Unit) {
     if (finished) return
     // A refused decision was made on a review that changed since it was
     // shown: the model has read it again, and the person is asked again.
-    suspend fun decide(row: SessionReview, decision: SessionDecision) {
-        note = null
-        if (!model.decideSession(row, decision)) note = t("sessionReview.changed")
-    }
-    fun run(row: SessionReview, decision: SessionDecision) {
+    fun decide(row: SessionReview, decision: SessionDecision) {
         if (busy) return
         busy = true
+        note = null
         scope.launch {
             try {
-                decide(row, decision)
+                if (!model.decideSession(row, decision)) note = t("sessionReview.changed")
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
@@ -114,9 +110,7 @@ internal fun SessionReviewsSheet(opened: String?, dismiss: () -> Unit) {
                 }
             }
         } else {
-            key(review.id) {
-                ReviewDetail(review, busy, { decide(review, it) }) { run(review, it) }
-            }
+            ReviewDetail(review, busy) { decide(review, it) }
         }
     }
 }
@@ -124,12 +118,7 @@ internal fun SessionReviewsSheet(opened: String?, dismiss: () -> Unit) {
 /** One change that waits, and the decisions Core takes on it. None is chosen
  * for the person; the nearest class only comes first. */
 @Composable
-private fun ReviewDetail(
-    review: SessionReview,
-    busy: Boolean,
-    decide: suspend (SessionDecision) -> Unit,
-    run: (SessionDecision) -> Unit,
-) {
+private fun ReviewDetail(review: SessionReview, busy: Boolean, decide: (SessionDecision) -> Unit) {
     val notices = LocalModel.current.notices
     ConflictLabel(
         t(
@@ -145,25 +134,22 @@ private fun ReviewDetail(
     if (review.issue == SessionIssue.FIELDS) {
         Text(mine)
         for (row in review.fields) {
-            key(row.field) {
-                ConflictChoice(
-                    row.field.label(), row.field.text(row.mine), row.field.text(row.current),
-                    onKeep = { decide(SessionDecision.Keep(row.field)) },
-                    onFollow = { decide(SessionDecision.Follow(row.field)) },
-                )
-            }
+            ConflictChoice(
+                row.field.label(), row.field.text(row.mine), row.field.text(row.current), busy,
+                onKeep = { decide(SessionDecision.Keep(row.field)) },
+                onFollow = { decide(SessionDecision.Follow(row.field)) },
+            )
         }
         return
     }
     Text(t("exam.yourEditValue", "value" to mine))
     review.current?.let { Text(t("sessionReview.now", "value" to it.text())) }
-    val candidates = review.candidates.sortedByDescending { it == review.suggested }
-    if (candidates.isNotEmpty()) {
+    if (review.candidates.isNotEmpty()) {
         Text(t("sessionReview.whichClass"), style = MaterialTheme.typography.labelLarge, color = Theme.colors.muted)
-        for (lesson in candidates) {
+        for (lesson in review.candidates) {
             OutlinedButton(
                 enabled = !busy, modifier = Modifier.fillMaxWidth(),
-                onClick = { run(SessionDecision.Attach(lesson.date, lesson.startTime, lesson.endTime)) },
+                onClick = { decide(SessionDecision.Attach(lesson.date, lesson.startTime, lesson.endTime)) },
             ) {
                 Text(lesson.text(), modifier = Modifier.weight(1f))
                 if (lesson == review.suggested) Tag(t("sessionReview.nearest"))
@@ -171,7 +157,7 @@ private fun ReviewDetail(
         }
     }
     if (review.canKeepAsOwn) {
-        OutlinedButton(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = { run(SessionDecision.Personal) }) {
+        OutlinedButton(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = { decide(SessionDecision.Personal) }) {
             Text(t("sessionReview.keepAsOwn"))
         }
     }
@@ -181,7 +167,7 @@ private fun ReviewDetail(
             notices.confirm(
                 t("sessionReview.discardTitle"), t("sessionReview.discard"),
                 t("sessionReview.discardBody", "value" to mine), destructive = true,
-            ) { run(SessionDecision.Discard) }
+            ) { decide(SessionDecision.Discard) }
         },
     ) { Text(t("sessionReview.discard"), color = Theme.colors.danger) }
 }
@@ -214,7 +200,7 @@ private fun SessionField.label(): String = t(
 
 /** A field's value as shown; Core names a mark by its code. */
 private fun SessionField.text(value: String?): String = when {
-    value.isNullOrEmpty() -> t("sessionReview.none")
+    value.isNullOrEmpty() -> t("courses.none")
     this == SessionField.MARK -> SessionMark.valueOf(value.uppercase()).label()
     else -> value
 }

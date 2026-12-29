@@ -4519,7 +4519,8 @@ fn keeping_a_change_as_ones_own_never_replaces_a_lesson_added_there() {
     let review = only_review(&w);
     assert_eq!(review.issue, occurrence::SessionIssue::Missing);
     assert!(!review.can_keep_as_own, "the review offers what a decision accepts");
-    assert!(try_decision(&w, &review, occurrence::SessionDecision::Personal).is_err());
+    let refused = try_decision(&w, &review, occurrence::SessionDecision::Personal);
+    assert!(matches!(refused, Err(RuleError::InvalidInput(_))));
 }
 
 fn room_attached_after_the_school_moved_its_class() -> Value {

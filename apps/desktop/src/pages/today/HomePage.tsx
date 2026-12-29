@@ -212,7 +212,7 @@ export function HomePage({
           reviews={waiting.value}
           opened={reviewing.id}
           locale={data.settings.locale}
-          refresh={waiting.retry}
+          pending={waiting.pending}
           close={closeReviews}
         />
       )}

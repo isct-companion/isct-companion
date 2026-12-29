@@ -1814,6 +1814,5 @@
   "sessionReview.changed": "This changed. Check it again.",
   "sessionReview.time": "Time",
   "sessionReview.kind": "Status",
-  "sessionReview.class": "Regular class",
-  "sessionReview.none": "None"
+  "sessionReview.class": "Regular class"
 }
