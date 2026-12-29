@@ -1762,7 +1762,7 @@
   "sessionReview.open": "Review change",
   "sessionReview.fields": "The timetable changed after you edited this class.",
   "sessionReview.missing": "The class you edited is no longer on the timetable.",
-  "sessionReview.occupied": "The time you set overlaps another class.",
+  "sessionReview.occupied": "The time you set overlaps another class of this course.",
   "sessionReview.ambiguous": "Your edit no longer matches exactly one class.",
   "sessionReview.now": "Timetable now: {{value}}",
   "sessionReview.whichClass": "Which class is it?",

@@ -1762,7 +1762,7 @@
   "sessionReview.open": "変更を確認",
   "sessionReview.fields": "変更したあとに、時間割の内容が変わりました。",
   "sessionReview.missing": "変更した授業が時間割からなくなりました。",
-  "sessionReview.occupied": "変更後の時間が別の授業と重なっています。",
+  "sessionReview.occupied": "変更後の時間が、同じ科目の別の回と重なっています。",
   "sessionReview.ambiguous": "変更がどの授業のものか特定できません。",
   "sessionReview.now": "現在の時間割：{{value}}",
   "sessionReview.whichClass": "どの授業ですか？",

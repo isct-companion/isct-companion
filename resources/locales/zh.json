@@ -1762,7 +1762,7 @@
   "sessionReview.open": "处理修改",
   "sessionReview.fields": "你修改之后，课表上的内容变了。",
   "sessionReview.missing": "你修改过的这节课已不在课表上。",
-  "sessionReview.occupied": "你改的时间和另一节课重叠。",
+  "sessionReview.occupied": "你改的时间和这门课的另一节重叠。",
   "sessionReview.ambiguous": "你的修改对应不到唯一的一节课。",
   "sessionReview.now": "课表现在：{{value}}",
   "sessionReview.whichClass": "它是哪节课？",

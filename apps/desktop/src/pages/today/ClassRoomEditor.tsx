@@ -88,7 +88,10 @@ export function ClassRoomEditor({ block, close }: ClassRoomEditorProps) {
         <form aria-busy={busy} onSubmit={form.onSubmit(() => save(room, scope))}>
           <Stack>
             <TextInput
+              // The dialog looks for its field on opening; one that waited
+              // for the answer takes the focus itself.
               data-autofocus
+              autoFocus
               label={t('common.room')}
               {...form.getInputProps('room')}
               value={room}
