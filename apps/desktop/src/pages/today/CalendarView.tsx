@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, MapPin } from "lucide-react";
+import { ChevronLeft, ChevronRight, MapPin, TriangleAlert } from "lucide-react";
 import { TitleRow } from "../../components/TitleRow";
 import { useState, type ReactNode } from "react";
 import { ErrorBanner, Paper, Input, Skeleton } from "../../components/ui";
@@ -29,6 +29,7 @@ export function CalendarView({
   data,
   open,
   mark,
+  review,
   titleStart,
 }: {
   data: Workspace;
@@ -38,6 +39,8 @@ export function CalendarView({
   open: (block: Block) => void;
   /** Marks one session; absent when the workspace is read-only. */
   mark?: (block: Block, as: "exam" | "quiz" | "cancelled" | "class") => void;
+  /** Opens the change to a class that waits for the person. */
+  review: (id: string) => void;
 }) {
   const [roomOf, setRoomOf] = useState<Block>();
   // Personal items open their own editor, exactly as a click does; a session
@@ -48,8 +51,18 @@ export function CalendarView({
     if (!mark) return [];
     if (block.kind === "event")
       return [{ label: t("common.edit"), run: () => open(block) }];
+    const waiting = block.review;
+    const reviews: BlockAction[] = waiting
+      ? [
+          {
+            label: t("sessionReview.open"),
+            icon: TriangleAlert,
+            run: () => review(waiting),
+          },
+        ]
+      : [];
     const state = block.mark;
-    if (!state) return [];
+    if (!state) return reviews;
     const marks: BlockAction[] = (
       [
         ["exam", t("common.markAsExam")],
@@ -64,6 +77,7 @@ export function CalendarView({
     }));
     return block.roomEditable
       ? [
+          ...reviews,
           ...marks,
           {
             label: t("timetable.changeRoom"),
@@ -71,7 +85,7 @@ export function CalendarView({
             run: () => setRoomOf(block),
           },
         ]
-      : marks;
+      : [...reviews, ...marks];
   };
   // The today column and the now line come from one clock instant.
   const now = useClock();

@@ -7,6 +7,7 @@ import {
   Stack,
   TextInput,
 } from "../../components/ui";
+import { ConflictChoice } from "../../components/ConflictChoice";
 import { dayShort, type Block } from "../../components/timetable/timetable";
 import { useSubmissionGuard } from "../../components/use-submission-guard";
 import type {
@@ -43,24 +44,28 @@ export function ClassRoomEditor({
   close: () => void;
 }) {
   const { busy, error, run } = useSubmissionGuard();
-  const form = useScheduleQuery<ClassRoom>({
+  const live = useScheduleQuery<ClassRoom>({
     kind: "classRoom",
     key: block.key,
-  }).value;
+  });
+  // The form as it opened: `seen` is the room the person saw, also when the
+  // school changes it while they type.
+  const [form, setForm] = useState<ClassRoom>();
+  if (!form && live.value && !live.pending) setForm(live.value);
   // What the person changed; the rest stays as the form opened.
   const [edit, setEdit] = useState<{ room?: string; scope?: RoomScope }>({});
   const room = edit.room ?? form?.room ?? "";
   const scope = edit.scope ?? form?.scope ?? "once";
-  const save = (room: string, scope: RoomScope) =>
-    void run(async () => {
-      await workspaceActions.mutate({
-        kind: "setClassRoom",
-        key: block.key,
-        room,
-        scope,
-      });
-      close();
+  const store = async (room: string, scope: RoomScope) => {
+    await workspaceActions.mutate({
+      kind: "setClassRoom",
+      key: block.key,
+      room,
+      scope,
+      seen: form?.seen,
     });
+    close();
+  };
   const school = form?.schoolRoom;
   return (
     <Modal
@@ -71,58 +76,55 @@ export function ClassRoomEditor({
       title={`${t("timetable.changeRoom")} · ${block.title}`}
       size="sm"
     >
-      {form && (
+      {form?.conflict && (
+        <ConflictChoice
+          label={t("common.room")}
+          mine={form.conflict.room}
+          published={form.conflict.schoolRoom}
+          onKeep={() => store(form.room, "slot")}
+          onFollow={() => store("", "slot")}
+        />
+      )}
+      {form && !form.conflict && (
         <form
           onSubmit={(event) => {
             event.preventDefault();
-            save(room, scope);
+            void run(() => store(room, scope));
           }}
         >
           <Stack aria-busy={busy}>
-            {form.conflict && (
-              <p role="status">
-                {t("courses.roomChangedBySchool", {
-                  room: form.conflict.room,
-                  school: form.conflict.schoolRoom,
-                })}
-              </p>
-            )}
-            {!form.conflict && (
-              <>
-                <TextInput
-                  autoFocus
-                  label={t("common.room")}
-                  value={room}
-                  description={
-                    school && (
-                      // The school's room goes into the field.
-                      <button
-                        type="button"
-                        className="textButton"
-                        onClick={() => setEdit({ ...edit, room: school })}
-                      >
-                        {t("exam.sourceValue", { value: school })}
-                      </button>
-                    )
-                  }
-                  onChange={(event) =>
-                    setEdit({ ...edit, room: event.currentTarget.value })
-                  }
-                />
-                {form.scopes.length > 1 && (
-                  <SegmentedControl
-                    aria-label={t("timetable.changeRoom")}
-                    value={scope}
-                    onChange={(value) =>
-                      setEdit({ ...edit, scope: value as RoomScope })
-                    }
-                    data={form.scopes.map((value) => ({
-                      value,
-                      label: scopeLabel(value, form.slot),
-                    }))}
-                  />
-                )}
-              </>
+            <TextInput
+              autoFocus
+              label={t("common.room")}
+              value={room}
+              description={
+                school && (
+                  // The school's room goes into the field.
+                  <button
+                    type="button"
+                    className="textButton"
+                    onClick={() => setEdit({ ...edit, room: school })}
+                  >
+                    {t("exam.sourceValue", { value: school })}
+                  </button>
+                )
+              }
+              onChange={(event) =>
+                setEdit({ ...edit, room: event.currentTarget.value })
+              }
+            />
+            {form.scopes.length > 1 && (
+              <SegmentedControl
+                aria-label={t("timetable.changeRoom")}
+                value={scope}
+                onChange={(value) =>
+                  setEdit({ ...edit, scope: value as RoomScope })
+                }
+                data={form.scopes.map((value) => ({
+                  value,
+                  label: scopeLabel(value, form.slot),
+                }))}
+              />
             )}
             {error && (
               <p className="formError" role="alert">
@@ -130,29 +132,12 @@ export function ClassRoomEditor({
               </p>
             )}
             <Group justify="flex-end">
-              {form.conflict ? (
-                <>
-                  <Button
-                    variant="default"
-                    disabled={busy}
-                    onClick={() => save(form.room, "slot")}
-                  >
-                    {t("exam.keepMine")}
-                  </Button>
-                  <Button disabled={busy} onClick={() => save("", "slot")}>
-                    {t("exam.usePublished")}
-                  </Button>
-                </>
-              ) : (
-                <>
-                  <Button variant="default" disabled={busy} onClick={close}>
-                    {t("common.cancel")}
-                  </Button>
-                  <Button type="submit" disabled={busy}>
-                    {t("common.save")}
-                  </Button>
-                </>
-              )}
+              <Button variant="default" disabled={busy} onClick={close}>
+                {t("common.cancel")}
+              </Button>
+              <Button type="submit" disabled={busy}>
+                {t("common.save")}
+              </Button>
             </Group>
           </Stack>
         </form>

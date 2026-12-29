@@ -1,4 +1,4 @@
-import { useState, type ComponentProps } from "react";
+import { useCallback, useState, type ComponentProps } from "react";
 import { usePanelRef } from "react-resizable-panels";
 import {
   ResizableWorkspace,
@@ -9,10 +9,13 @@ import { notify } from "../../components/notifications/notify";
 import { UiButton } from "../../components/ui";
 import type { CourseEntry } from "../../features/lms";
 import { t, type MessageKey } from "../../i18n";
+import type { SessionReview } from "../../generated/persistence";
 import type { WorkspaceIntent } from "../../lib/workspace-intents";
+import { useScheduleQuery } from "../../platform/core-query";
 import { courseEditors } from "../../store/course-editors";
 import { workspaceActions } from "../../store/workspace";
 import { CalendarView } from "./CalendarView";
+import { SessionReviewDialog, SessionReviewNotice } from "./SessionReviews";
 import { Today } from "./TodayPage";
 
 type MarkSession = NonNullable<ComponentProps<typeof CalendarView>["mark"]>;
@@ -71,6 +74,13 @@ export function HomePage({
   // Today folds away beside the calendar as the lecture list does.
   const todayPanel = usePanelRef();
   const [todayFolded, setTodayFolded] = useState(false);
+  const waiting = useScheduleQuery<SessionReview[]>(
+    { kind: "sessionReviews" },
+    active && !readOnly,
+  );
+  // The review being decided: one a block opened by its id, or the list.
+  const [reviewing, setReviewing] = useState<{ id?: string }>();
+  const closeReviews = useCallback(() => setReviewing(undefined), []);
   const setHidden = (assignmentId: string, hidden: boolean) =>
     academicIntentOrThrow({ kind: "setAssignmentMark", assignmentId, hidden });
   const hideAssignment = (assignmentId: string) =>
@@ -125,6 +135,14 @@ export function HomePage({
             sidebar={todayFolded ? undefined : todayToggle}
             active={active && !todayFolded}
             announcements={announcements}
+            notice={
+              waiting.value?.length ? (
+                <SessionReviewNotice
+                  count={waiting.value.length}
+                  open={() => setReviewing({})}
+                />
+              ) : undefined
+            }
             openExam={openExam}
             open={(courseId, _tab, context) => openLecture(courseId, context)}
             openEvent={
@@ -169,6 +187,7 @@ export function HomePage({
               todayFolded ? <TitlebarNav sidebar={todayToggle} /> : undefined
             }
             mark={readOnly ? undefined : markSession}
+            review={(id) => setReviewing({ id })}
             open={(block) => {
               if (block.kind === "exam" && block.termId)
                 openExam(block.key, block.termId);
@@ -188,6 +207,15 @@ export function HomePage({
           />
         </div>
       </ResizableWorkspace>
+      {reviewing && waiting.value && (
+        <SessionReviewDialog
+          reviews={waiting.value}
+          opened={reviewing.id}
+          locale={data.settings.locale}
+          refresh={waiting.retry}
+          close={closeReviews}
+        />
+      )}
     </div>
   );
 }

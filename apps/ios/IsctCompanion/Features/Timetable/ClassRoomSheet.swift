@@ -18,11 +18,10 @@ struct ClassRoomSheet: View {
                 Group {
                     if let form {
                         if let conflict = form.conflict {
-                            Section {
-                                ConflictLabel(text: roomChangedText(conflict))
-                                Button(t("exam.usePublished")) { save("", .slot) }
-                                Button(t("exam.keepMine")) { save(form.room, .slot) }
-                            }
+                            ConflictChoice(
+                                label: t("common.room"), mine: conflict.room, published: conflict.schoolRoom,
+                                onKeep: { await store(form.room, .slot) },
+                                onFollow: { await store("", .slot) })
                         } else {
                             Section {
                                 TextField(t("common.room"), text: $room)
@@ -85,8 +84,13 @@ struct ClassRoomSheet: View {
     private func save(_ room: String, _ scope: RoomScope) {
         busy = true
         Task {
-            if await model.setClassRoom(block.key, room: room, scope: scope) { dismiss() }
+            await store(room, scope)
             busy = false
         }
+    }
+
+    private func store(_ room: String, _ scope: RoomScope) async {
+        guard let form else { return }
+        if await model.setClassRoom(block.key, room: room, scope: scope, seen: form.seen) { dismiss() }
     }
 }

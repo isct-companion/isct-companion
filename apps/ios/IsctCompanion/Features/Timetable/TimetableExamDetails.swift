@@ -25,7 +25,9 @@ struct TimetableExamSelection: Identifiable {
 struct TimetableExamDetails: View {
     let selection: TimetableExamSelection
     let openCourse: (String) -> Void
+    @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
+    @State private var review: SessionReviewRequest?
 
     var body: some View {
         NavigationStack {
@@ -50,6 +52,9 @@ struct TimetableExamDetails: View {
                             Text(note).foregroundStyle(Theme.warn)
                         }
                     }
+                    if let id = selection.block.review {
+                        Button(t("sessionReview.open")) { review = .init(id: id) }
+                    }
                     if let id = selection.block.courseId {
                         Button(t("common.openCourse")) { openCourse(id) }
                     }
@@ -65,6 +70,11 @@ struct TimetableExamDetails: View {
                 }
             }
         }
+        // The details are of the block as it was tapped: once its change is
+        // settled they no longer hold.
+        .sheet(item: $review, onDismiss: {
+            if !model.sessionReviews.contains(where: { $0.id == selection.block.review }) { dismiss() }
+        }) { SessionReviewsSheet(opened: $0.id) }
         .appNoticeFlow()
     }
 }

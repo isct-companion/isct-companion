@@ -98,6 +98,7 @@ import app.isctcompanion.design.NoticeBanner
 import app.isctcompanion.design.RowDivider
 import app.isctcompanion.design.SectionLabel
 import app.isctcompanion.features.schoolstatus.FirstLoadCard
+import app.isctcompanion.features.timetable.SessionReviewNotice
 import app.isctcompanion.features.schoolstatus.SyncProblemBanner
 import app.isctcompanion.features.schoolstatus.SyncRingButton
 import app.isctcompanion.features.map.RoomMapButton
@@ -154,6 +155,7 @@ fun TodayScreen() {
                 Column(verticalArrangement = Arrangement.spacedBy(Theme.space6)) {
                     PageSubtitle(subtitle(model.today))
                     AnnouncementBanners(model.announcements?.items.orEmpty()) { id -> scope.launch { model.dismissAnnouncement(id) } }
+                    if (model.sessionReviews.isNotEmpty()) SessionReviewNotice(model.sessionReviews.size)
                     val problem = model.syncSnapshot?.problem
                     val failure = model.problem
                     if (failure != null) {

@@ -36,11 +36,12 @@ struct ExamTag: View {
 /// Long press on a class or exam: change its room, or mark this one session as
 /// an exam, a quiz or 休講 (Core's `MarkSession`). Core's `Occurrence.mark` is checked;
 /// choosing it again sends `class`, and Core decides whether that clears the
-/// mark.
+/// mark. A change that waits for the person opens from here too.
 private struct SessionMarks: ViewModifier {
     let block: Occurrence
     @Environment(AppModel.self) private var model
     @State private var changesRoom = false
+    @State private var review: SessionReviewRequest?
 
     private var marks: [(SessionMark, String, String)] {
         [(.exam, "exam", t("common.markAsExam")), (.quiz, "quiz", t("common.markAsQuiz")),
@@ -49,15 +50,22 @@ private struct SessionMarks: ViewModifier {
 
     func body(content: Content) -> some View {
         content.contextMenu {
-            Section(t("timetable.thisLesson")) {
-                ForEach(marks, id: \.1) { mark, value, label in
-                    Toggle(label, isOn: Binding(
-                        get: { block.mark == mark },
-                        set: { _ in
-                            let next = block.mark == mark ? "class" : value
-                            Task { await model.markSession(block.key, next) }
-                        }
-                    ))
+            if let id = block.review {
+                Section {
+                    Button(t("sessionReview.open"), systemImage: "exclamationmark.circle") { review = .init(id: id) }
+                }
+            }
+            if block.mark != nil {
+                Section(t("timetable.thisLesson")) {
+                    ForEach(marks, id: \.1) { mark, value, label in
+                        Toggle(label, isOn: Binding(
+                            get: { block.mark == mark },
+                            set: { _ in
+                                let next = block.mark == mark ? "class" : value
+                                Task { await model.markSession(block.key, next) }
+                            }
+                        ))
+                    }
                 }
             }
             // Apart from the marks: it opens a form of its own.
@@ -68,6 +76,7 @@ private struct SessionMarks: ViewModifier {
             }
         }
         .sheet(isPresented: $changesRoom) { ClassRoomSheet(block: block) }
+        .sheet(item: $review) { SessionReviewsSheet(opened: $0.id) }
     }
 }
 
@@ -75,7 +84,7 @@ extension View {
     @ViewBuilder
     /// Core leaves `mark` empty on a block that takes none.
     func sessionMarks(_ block: Occurrence) -> some View {
-        if block.mark != nil { modifier(SessionMarks(block: block)) } else { self }
+        if block.mark != nil || block.review != nil { modifier(SessionMarks(block: block)) } else { self }
     }
 }
 

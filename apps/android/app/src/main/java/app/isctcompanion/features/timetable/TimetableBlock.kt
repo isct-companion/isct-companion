@@ -81,6 +81,9 @@ internal fun Block(
     var menu by remember { mutableStateOf(false) }
     var showsExam by remember(block.key) { mutableStateOf(false) }
     var changesRoom by remember(block.key) { mutableStateOf(false) }
+    // Core's review of the change to this class that waits, and the one open.
+    val waiting = block.review
+    var review by remember(block.key) { mutableStateOf<String?>(null) }
     // Core's grid: a block timed inside periods fills the periods it
     // touches, and overlapping blocks sit side by side.
     val grid = block.grid
@@ -140,14 +143,14 @@ internal fun Block(
                     // A tap views (an exam's details, the course); a long
                     // press changes (a class's marks and room, a weekly
                     // event's form).
-                    enabled = details != null || id != null || state != null || block.kind == OccurrenceKind.EVENT,
+                    enabled = details != null || id != null || state != null || waiting != null || block.kind == OccurrenceKind.EVENT,
                     onLongClickLabel = if (block.kind == OccurrenceKind.EVENT) t("courses.editWeeklyEvent") else null,
                     onClick = {
                         if (details != null) showsExam = true
                         else id?.let { navigator.openCourse(it, block.key) }
                     },
                     onLongClick = when {
-                        state != null -> ({
+                        state != null || waiting != null -> ({
                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                             menu = true
                         })
@@ -216,14 +219,25 @@ internal fun Block(
             }
         }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-            Text(
+            if (waiting != null) {
+                DropdownMenuItem(
+                    text = { Text(t("sessionReview.open")) },
+                    leadingIcon = { Icon(Icons.Rounded.Error, null, tint = Theme.colors.warn) },
+                    onClick = {
+                        menu = false
+                        review = waiting
+                    },
+                )
+                if (state != null) HorizontalDivider()
+            }
+            if (state != null) Text(
                 t("timetable.thisLesson"), style = MaterialTheme.typography.labelMedium, color = Theme.colors.muted,
                 modifier = Modifier.padding(horizontal = Theme.space6, vertical = Theme.space3),
             )
-            HorizontalDivider()
+            if (state != null) HorizontalDivider()
             // Choosing the checked mark again sends `class`; Core decides
             // whether that clears the mark.
-            for ((mark, value, label) in listOf(
+            if (state != null) for ((mark, value, label) in listOf(
                 Triple(SessionMark.EXAM, "exam", t("common.markAsExam")),
                 Triple(SessionMark.QUIZ, "quiz", t("common.markAsQuiz")),
                 Triple(SessionMark.CANCELLED, "cancelled", t("common.markAsCancelled")),
@@ -255,10 +269,12 @@ internal fun Block(
         }
     }
     if (changesRoom) ClassRoomDialog(block) { changesRoom = false }
+    review?.let { opened -> SessionReviewsSheet(opened) { review = null } }
     if (showsExam && details != null) {
         TimetableExamDialog(
             details,
             dismiss = { showsExam = false },
+            openReview = waiting?.let { { showsExam = false; review = it } },
             openCourse = id?.let { courseId ->
                 {
                     showsExam = false

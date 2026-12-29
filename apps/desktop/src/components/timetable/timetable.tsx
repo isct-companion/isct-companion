@@ -64,6 +64,8 @@ export type Block = {
   quiz?: boolean;
   /** The published exam changed after the user corrected it. */
   sourceChanged?: boolean;
+  /** The review of the change to this class that waits (`SessionReview`). */
+  review?: string | null;
   roomEditable?: boolean;
   /** Core's usual rooms of the course, set on an exam held elsewhere. */
   usualRoom?: string | null;

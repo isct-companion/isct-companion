@@ -43,6 +43,7 @@ export function Today({
   focusSection,
   selection,
   sidebar,
+  notice,
   active = true,
 }: {
   data: Workspace;
@@ -67,6 +68,8 @@ export function Today({
   focusSection?: { section: "classes" | "assignments"; request: number };
   /** The button that folds Today away beside the calendar. */
   sidebar?: ReactNode;
+  /** What waits for the person, under the announcements. */
+  notice?: ReactNode;
 }) {
   const page = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -112,6 +115,7 @@ export function Today({
 
       <div className="todayFlow">
         <AnnouncementBanners items={announcements} />
+        {notice}
         {importantDates.length > 0 && (
           <aside
             className="importantDates"

@@ -44,7 +44,12 @@ internal fun examDetails(block: Occurrence): TimetableExamDetails = TimetableExa
 )
 
 @Composable
-internal fun TimetableExamDialog(details: TimetableExamDetails, dismiss: () -> Unit, openCourse: (() -> Unit)?) {
+internal fun TimetableExamDialog(
+    details: TimetableExamDetails,
+    dismiss: () -> Unit,
+    openReview: (() -> Unit)?,
+    openCourse: (() -> Unit)?,
+) {
     AlertDialog(
         onDismissRequest = dismiss,
         title = { Text(details.title) },
@@ -66,6 +71,7 @@ internal fun TimetableExamDialog(details: TimetableExamDetails, dismiss: () -> U
                 }
                 details.roomNote?.let { Text(it, color = Theme.colors.warn) }
                 details.sourceNote?.let { Text(it, color = Theme.colors.warn) }
+                openReview?.let { TextButton(onClick = it) { Text(t("sessionReview.open")) } }
             }
         },
         confirmButton = {
