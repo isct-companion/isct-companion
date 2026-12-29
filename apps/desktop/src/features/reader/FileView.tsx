@@ -5,7 +5,7 @@ import type { Viewer } from '@app/generated/persistence'
 import { t } from '@app/i18n'
 import { previewOf } from '@app/lib/file-types'
 import { localFileUrl } from '@app/api/course-storage'
-import { queryClient } from '@app/api/query-client'
+import { deviceClient } from '@app/api/device-client'
 import { ImageView } from './ImageView'
 import { ReaderMessage, ReaderTools } from './ReaderPane'
 import { useReleaseSource } from './use-release-source'
@@ -121,7 +121,7 @@ function TextFile({ src, text, fallback, children }: TextFileProps) {
       staleTime: 0,
       gcTime: 0,
     },
-    queryClient
+    deviceClient
   )
   const contents = text ?? data
   if (contents !== undefined) return <>{children(contents)}</>

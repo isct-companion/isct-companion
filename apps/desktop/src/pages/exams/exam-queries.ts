@@ -7,7 +7,7 @@ import {
 } from '@tanstack/react-query'
 import { useDebouncedValue } from '@mantine/hooks'
 import { desktopBridge } from '@app/api/desktop-bridge'
-import { queryClient } from '@app/api/query-client'
+import { deviceClient } from '@app/api/device-client'
 import type {
   ExamAction,
   ExamLibrary,
@@ -215,7 +215,7 @@ export function useExamSite(active: boolean) {
       },
       enabled: active,
     },
-    queryClient
+    deviceClient
   )
   return query.data ?? undefined
 }
@@ -232,7 +232,7 @@ export function useUploadReadiness(files: ExamUploadFile[], enabled: boolean) {
       staleTime: 0,
       gcTime: 0,
     },
-    queryClient
+    deviceClient
   )
   return query.data
 }

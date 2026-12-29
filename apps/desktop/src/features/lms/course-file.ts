@@ -1,6 +1,6 @@
 import { useId, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { queryClient } from '@app/api/query-client'
+import { deviceClient } from '@app/api/device-client'
 import type { OpenedMaterial, SchoolWebTarget, Viewer } from '@app/generated/persistence'
 import type { MessageKey } from '@app/i18n'
 import { openMaterial } from './files'
@@ -78,7 +78,7 @@ export function useCourseFile(
       staleTime: ({ state: { data } }) =>
         data && data.state !== 'failed' ? 'static' : 0,
     },
-    queryClient
+    deviceClient
   )
   const answer = file.data ?? { state: 'loading' }
   const view: FileView =
@@ -87,7 +87,7 @@ export function useCourseFile(
   const fail = (note: MessageKey) => {
     const page = pageOf(view)
     const failed: FileView = { state: 'failed', reason: 'network', page, note }
-    queryClient.setQueryData(queryKey, failed)
+    deviceClient.setQueryData(queryKey, failed)
   }
   return {
     url,

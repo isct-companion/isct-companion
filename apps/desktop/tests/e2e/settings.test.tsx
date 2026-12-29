@@ -931,6 +931,43 @@ describe('Backup', () => {
     await findButton(credentialSync()!, 'Set up')
   })
 
+  // Without the state, the password fields would ask for a first password
+  // where the saved one is being changed.
+  it('keeps the credential state shown before when Drive cannot be reached on return', async () => {
+    let reachable = true
+    const mounted = await mountBackup({
+      handle: (command) => {
+        if (command === 'cloud_state')
+          return cloudState({
+            providers: [
+              cloudProvider('icloud', true),
+              cloudProvider('google-drive', true),
+            ],
+          })
+        if (command !== 'credential_backup_state') return undefined
+        if (!reachable) throw new Error('Drive is unreachable')
+        return 'on'
+      },
+    })
+    const row = () =>
+      settingsPane(mounted).querySelector<HTMLElement>(
+        '[data-setting="credential-sync"]'
+      )!
+    await click(await findButton(row(), 'Change password'))
+    const fields = () => row().querySelectorAll('input[type="password"]').length
+    expect(fields()).toBe(3)
+    const { pathname } = mounted.router.state.location
+
+    reachable = false
+    await mounted.go(paths.home())
+    await mounted.go(pathname)
+    await until(() =>
+      expect(mounted.core.commands('credential_backup_state')).toHaveLength(2)
+    )
+    expect(fields()).toBe(3)
+    expect(buttonIn(row(), 'Save')).toBeTruthy()
+  })
+
   it('uploads, pulls, and restores a kept version only after confirming', async () => {
     const mounted = await mountBackup({
       handle: (command) => {

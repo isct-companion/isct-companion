@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useWindowEvent } from '@mantine/hooks'
-import { queryClient } from '@app/api/query-client'
+import { deviceClient } from '@app/api/device-client'
 import type {
   AssignmentState,
   AssignmentWorkspace,
@@ -42,7 +42,7 @@ export function useHandIn(
       staleTime: 0,
       placeholderData: keepPreviousData,
     },
-    queryClient
+    deviceClient
   )
   const workspace = view?.workspace
   const { busy, error, run } = useSubmissionGuard()
@@ -69,7 +69,7 @@ export function useHandIn(
   useWindowEvent('focus', () => void refetch())
 
   const show = (next: AssignmentWorkspace) =>
-    queryClient.setQueryData<HandInView | null>(
+    deviceClient.setQueryData<HandInView | null>(
       queryKey,
       (current) => current && { ...current, workspace: next }
     )
@@ -118,8 +118,13 @@ export function useHandIn(
     remove: (path: string) =>
       void run(async () => {
         await deleteWorkspace(path)
-        await refetch()
+        // Deleted here, so not "gone" however the reads that follow end.
+        deviceClient.setQueryData<HandInView | null>(
+          queryKey,
+          (current) => current && { ...current, workspace: null }
+        )
         setSeen(undefined)
+        await refetch()
       }),
   }
 }

@@ -136,7 +136,7 @@ it shows.
 - **Where to read it:**
   - records most pages show: `useSharedRecords()`; settings: `useSettings()`;
   - what one page or section shows: `useScheduleQuery`, `useRecords`, or a
-    `useQuery` on `queryClient` for what the native side answers;
+    `useQuery` on `deviceClient` for what the native side answers;
   - which editor, tab or panel is open across components: a zustand store in
     `stores/`;
   - opening another page: `useOpenPage()`, `useOpenSettings()`.

@@ -89,8 +89,10 @@ export function MatrixEditor({
   onKeepSaved,
 }: MatrixEditorProps) {
   const [cameraOpen, setCameraOpen] = useState(false)
-  /** How many cells of an image are read, while one is. */
-  const [reading, setReading] = useState<number>()
+  const [recognizing, setRecognizing] = useState(false)
+  /** How many cells of the image are read. Apart from `recognizing`: a late
+   * report must not lock the grid again. */
+  const [reading, setReading] = useState(0)
   const [confidence, setConfidence] = useState<Confidence>([])
   // A saved card stays one line until it is shown or changed.
   const [changing, setChanging] = useState(false)
@@ -98,7 +100,6 @@ export function MatrixEditor({
   const cells = saved?.value ? [...saved.value.replace(/\s/g, '')] : value
   const masked = saved !== undefined && !saved.value
   const open = !masked || changing
-  const recognizing = reading !== undefined
   const scanning = cameraOpen || recognizing
   const locked = scanning || disabled
 
@@ -154,6 +155,7 @@ export function MatrixEditor({
 
   const recognize = async (file: File | null) => {
     if (!file || recognizing || disabled) return
+    setRecognizing(true)
     setReading(0)
     try {
       const scan = await recognizeMatrixImage(file, setReading)
@@ -162,7 +164,7 @@ export function MatrixEditor({
     } catch (error) {
       notify.error(error)
     } finally {
-      setReading(undefined)
+      setRecognizing(false)
     }
   }
 

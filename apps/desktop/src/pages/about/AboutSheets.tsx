@@ -17,7 +17,7 @@ import { notify } from '@app/stores/notifications'
 import { t, type MessageKey } from '@app/i18n'
 import { applicationLogs } from '@app/platform/application-logs'
 import { desktopBridge } from '@app/api/desktop-bridge'
-import { queryClient } from '@app/api/query-client'
+import { deviceClient } from '@app/api/device-client'
 import styles from './about.module.scss'
 
 /** The About page's secondary pages, each a dialog over it so the page itself
@@ -138,7 +138,7 @@ const readNotices = async (): Promise<Notices | null> => {
 function Licenses() {
   const { data: notices } = useQuery(
     { queryKey: ['thirdPartyNotices'], queryFn: readNotices },
-    queryClient
+    deviceClient
   )
   return (
     <>
@@ -188,7 +188,7 @@ function Licenses() {
 function Details() {
   const { data: device } = useQuery(
     { queryKey: ['deviceDescription'], queryFn: desktopBridge.deviceDescription },
-    queryClient
+    deviceClient
   )
   const summary = `IsctCompanion ${__APP_VERSION__}${device ? ` · ${device}` : ''}`
   const copy = () =>

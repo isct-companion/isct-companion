@@ -1,7 +1,7 @@
 import { useMutation } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { desktopBridge } from '@app/api/desktop-bridge'
-import { queryClient } from '@app/api/query-client'
+import { deviceClient } from '@app/api/device-client'
 import type { CloudProvider, CloudSyncState } from '@app/generated/persistence'
 import { t } from '@app/i18n'
 import { errorText } from '@app/lib/error-text'
@@ -42,7 +42,7 @@ export function useCloudSync() {
       },
       onError: (error) => notify.error(error),
     },
-    queryClient
+    deviceClient
   )
 
   return {

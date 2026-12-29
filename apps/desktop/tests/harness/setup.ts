@@ -1,5 +1,6 @@
 import { afterEach, beforeEach } from 'vitest'
 import { installDomGlobals, installWindowGlobals, resetDocument } from './dom'
+import { deviceClient } from '@app/api/device-client'
 import { resetQueries } from '@app/api/query-client'
 import { assignmentsRequest } from '@app/stores/assignments-request'
 import { webRequest } from '@app/stores/web-request'
@@ -12,8 +13,9 @@ if (typeof globalThis.window !== 'undefined') {
   installWindowGlobals(window as unknown as Window & typeof globalThis)
   beforeEach(resetDocument)
   afterEach(resetDocument)
-  // Each test starts with no cached Core answers.
+  // Each test starts with nothing cached.
   beforeEach(resetQueries)
+  beforeEach(() => deviceClient.clear())
   beforeEach(webRequest.clear)
   beforeEach(assignmentsRequest.clear)
 } else {

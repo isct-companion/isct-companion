@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { List, Paper, Stack, Text } from '@mantine/core'
 import { invoke } from '@app/api/native-error'
-import { queryClient } from '@app/api/query-client'
+import { deviceClient } from '@app/api/device-client'
 import { FormActions } from '@app/components/ui'
 import type { ResetReport, ResetScope } from '@app/generated/persistence'
 import { intlLocale, t, type MessageKey } from '@app/i18n'
@@ -63,7 +63,7 @@ function useFreedSpace(scope: ResetScope) {
       staleTime: 0,
       gcTime: 0,
     },
-    queryClient
+    deviceClient
   )
   if (data) return formatSize(data.freedBytes, locale)
   return isError ? '–' : t('settings.reset.estimating')

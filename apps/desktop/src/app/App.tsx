@@ -1,4 +1,5 @@
 // First: a page's own rules come after the shell's.
+import styles from './shell.module.scss'
 import { AppShell, Center } from '@mantine/core'
 import { createHashRouter, RouterProvider } from 'react-router'
 import { useTranslation } from 'react-i18next'
@@ -33,7 +34,6 @@ import { KeptPage } from '@app/components/KeptPage'
 import { useAppModalOpen } from '@app/components/ui/modal-state'
 import { SharedRecordsProvider, useLoadSharedRecords } from '@app/stores/shared-records'
 import { useWebRequest, webRequest } from '@app/stores/web-request'
-import styles from './shell.module.scss'
 import { WorkspaceDialogs } from './WorkspaceDialogs'
 import { AppRail } from './AppRail'
 import { useShellRoutes } from './use-shell-routes'

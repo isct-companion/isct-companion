@@ -35,7 +35,8 @@ const modeOf = (
   editing: boolean
 ): Mode | undefined => {
   if (state === 'locked') return 'restore'
-  if (!editing) return undefined
+  // Not known (yet): neither a first password nor a change can be asked for.
+  if (!state || !editing) return undefined
   return state === 'on' ? 'change' : 'set-up'
 }
 

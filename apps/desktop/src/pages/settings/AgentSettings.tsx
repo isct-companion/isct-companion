@@ -9,7 +9,7 @@ import type {
   AgentConnection,
 } from '@app/api/desktop-bridge'
 import { errorCode, failureText } from '@app/api/native-error'
-import { queryClient } from '@app/api/query-client'
+import { deviceClient } from '@app/api/device-client'
 import { Disclosure } from '@app/components/ui'
 import { useToolStatus } from '@app/hooks/use-tool-status'
 import { t, type MessageKey } from '@app/i18n'
@@ -174,7 +174,7 @@ function AssistantList() {
       onError: (error) => notify.error(error),
       onSettled: () => check(),
     },
-    queryClient
+    deviceClient
   )
 
   if (!status?.length)

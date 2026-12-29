@@ -1,7 +1,7 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { Button, Group, Text } from '@mantine/core'
 import { chooseStorage, storageInfo } from '@app/api/course-storage'
-import { queryClient } from '@app/api/query-client'
+import { deviceClient } from '@app/api/device-client'
 import { t } from '@app/i18n'
 import { errorText } from '@app/lib/error-text'
 import { Row } from './parts'
@@ -11,7 +11,7 @@ const STORAGE = ['courseStorage']
 export function CourseStorage() {
   const { data: info, error: readError } = useQuery(
     { queryKey: STORAGE, queryFn: storageInfo, staleTime: 0 },
-    queryClient
+    deviceClient
   )
   const {
     mutate: choose,
@@ -21,11 +21,11 @@ export function CourseStorage() {
     {
       mutationFn: (reset: boolean) => chooseStorage(reset),
       onSuccess: (next) => {
-        queryClient.setQueryData(STORAGE, next)
+        deviceClient.setQueryData(STORAGE, next)
         dispatchEvent(new Event('course-storage-changed'))
       },
     },
-    queryClient
+    deviceClient
   )
   const error = chooseError ?? readError
 

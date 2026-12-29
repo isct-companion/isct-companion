@@ -100,12 +100,15 @@ export function ClassDays({ days }: ClassDaysProps) {
   const [showPast, setShowPast] = useState(false)
 
   const pastCount = days.filter((day) => day.date < today).length
-  const rows = days.slice(showPast ? 0 : pastCount).map((day) => ({
-    day,
-    key: editorKey(day),
-    open: editing === editorKey(day),
-    description: describeDay(day, locale),
-  }))
+  const rows = days
+    .map((day) => ({
+      day,
+      key: editorKey(day),
+      open: editing === editorKey(day),
+      description: describeDay(day, locale),
+    }))
+    // A past day being edited stays: folding it away would drop the draft.
+    .filter(({ day, open }) => showPast || open || day.date >= today)
 
   const close = () => setEditing(undefined)
 

@@ -7,7 +7,7 @@ import { confirmAction } from '@app/components/confirm'
 import { COURSE_FILE_POLICY } from '@app/lib/course-file-policy'
 import { t } from '@app/i18n'
 import { cleanWorkspaces } from '@app/api/course-storage'
-import { queryClient } from '@app/api/query-client'
+import { deviceClient } from '@app/api/device-client'
 import { Row, SettingsGroup, SettingsHeader } from './parts'
 import { CourseStorage } from './CourseStorage'
 
@@ -49,7 +49,7 @@ export function FilesSettings() {
 
 /** Workspaces hold the student's own work, so cleanup is manual and only takes month-old ones. */
 function CleanWorkspaces() {
-  const clean = useMutation({ mutationFn: cleanWorkspaces }, queryClient)
+  const clean = useMutation({ mutationFn: cleanWorkspaces }, deviceClient)
   const result = clean.error
     ? errorText(clean.error)
     : clean.data !== undefined &&

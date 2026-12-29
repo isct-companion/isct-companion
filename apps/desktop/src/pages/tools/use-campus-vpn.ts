@@ -1,7 +1,7 @@
 import { useMutation } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { desktopBridge, type VpnStatus } from '@app/api/desktop-bridge'
-import { queryClient } from '@app/api/query-client'
+import { deviceClient } from '@app/api/device-client'
 import { confirmAction } from '@app/components/confirm'
 import { vpnErrorText } from '@app/features/campus-vpn/vpn-text'
 import { t, type MessageKey } from '@app/i18n'
@@ -42,7 +42,7 @@ export function useCampusVpn() {
       mutationFn: (action: () => Promise<void>) => action(),
       onError: (error) => notify.error(error),
     },
-    queryClient
+    deviceClient
   )
   useEffect(() => desktopBridge.onVpnStatus(setVpn), [])
 

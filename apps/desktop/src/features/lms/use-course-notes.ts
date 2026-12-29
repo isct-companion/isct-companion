@@ -1,6 +1,6 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useWindowEvent } from '@mantine/hooks'
-import { queryClient } from '@app/api/query-client'
+import { deviceClient } from '@app/api/device-client'
 import { useSubmissionGuard } from '@app/hooks/use-submission-guard'
 import { t } from '@app/i18n'
 import { errorText } from '@app/lib/error-text'
@@ -33,11 +33,11 @@ export function useCourseNotes(
       staleTime: 0,
       placeholderData: keepPreviousData,
     },
-    queryClient
+    deviceClient
   )
   const creation = useSubmissionGuard()
   const refresh = () =>
-    void queryClient.invalidateQueries({ queryKey: ['course-notes', courseId] })
+    void deviceClient.invalidateQueries({ queryKey: ['course-notes', courseId] })
   useWindowEvent('course-storage-changed', refresh)
 
   /** Says that a note is gone; Undo puts it back and opens it. */

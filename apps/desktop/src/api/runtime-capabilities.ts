@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { desktopBridge } from './desktop-bridge'
-import { queryClient } from './query-client'
+import { deviceClient } from './device-client'
 
 /** What this build and system can do, as the native side reports it. */
 export function useRuntimeCapabilities() {
@@ -9,7 +9,7 @@ export function useRuntimeCapabilities() {
       queryKey: ['runtime-capabilities'],
       queryFn: () => desktopBridge.getRuntimeCapabilities(),
     },
-    queryClient
+    deviceClient
   )
   return { native: data, ready: isFetched }
 }

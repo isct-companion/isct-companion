@@ -1,7 +1,7 @@
 import { useRef } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Button, Group, Text } from '@mantine/core'
-import { queryClient } from '@app/api/query-client'
+import { deviceClient } from '@app/api/device-client'
 import type { CreatedWorkspace, HandInLimits } from '@app/generated/persistence'
 import { t } from '@app/i18n'
 import { useFileDrop } from '@app/hooks/use-file-drop'
@@ -43,7 +43,7 @@ export function HandInDrop({ assignmentId, busy, add }: HandInDropProps) {
       queryFn: () => readHandInLimits(assignmentId),
       enabled: false,
     },
-    queryClient
+    deviceClient
   )
   const requestLimits = () => {
     if (!limits.data && !limits.isFetching) void limits.refetch()

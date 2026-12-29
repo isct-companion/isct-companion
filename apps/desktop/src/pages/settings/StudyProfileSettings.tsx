@@ -3,7 +3,7 @@ import { Button, Select, Switch, Text } from '@mantine/core'
 import { useScheduleQuery } from '@app/api/core-query'
 import { desktopBridge } from '@app/api/desktop-bridge'
 import { finderQuery } from '@app/api/finder-query'
-import { queryClient } from '@app/api/query-client'
+import { deviceClient } from '@app/api/device-client'
 import { useViewQuery } from '@app/api/view-query'
 import type { FinderDepartment } from '@app/generated/persistence'
 import { useClock } from '@app/hooks/use-clock'
@@ -50,7 +50,7 @@ const useSuggestedYear = () =>
         (await desktopBridge.schoolCredentialStatus()).suggestedAdmissionYear ?? null,
       staleTime: 0,
     },
-    queryClient
+    deviceClient
   ).data
 
 /** The entry years to choose from, newest first, `chosen` always among them. */
