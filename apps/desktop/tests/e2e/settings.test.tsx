@@ -824,24 +824,32 @@ const autoToggle = (pane: HTMLElement) =>
   pane.querySelector<HTMLInputElement>('[data-setting="sync-automatic"] [role="switch"]')!
 
 describe('Reset', () => {
-  it('asks about the cloud copy and for a confirmation before a full reset', async () => {
-    const mounted = await mountSettings(paths.settings('general'), {
-      capabilities: { cloudSync: true },
-      handle: (command) => {
-        if (command === 'cloud_state') return cloudState()
-        if (command === 'reset_preview') return { removedRows: 1, freedBytes: 1024 }
-        return undefined
-      },
-    })
-    app = mounted
-    const row = await until(() => {
+  const resetRow = (mounted: MountedApp) =>
+    until(() => {
       const found = settingsPane(mounted).querySelector<HTMLElement>(
         '[data-setting="full-reset"]'
       )
       if (!found) throw new Error('General has no full reset.')
       return found
     })
-    await clickButton(row, 'Reset')
+
+  async function openFullReset(handle: Handler): Promise<MountedApp> {
+    const mounted = await mountSettings(paths.settings('general'), {
+      capabilities: { cloudSync: true },
+      handle: (command, ...rest) =>
+        command === 'reset_preview'
+          ? { removedRows: 1, freedBytes: 1024 }
+          : handle(command, ...rest),
+    })
+    app = mounted
+    await clickButton(await resetRow(mounted), 'Reset')
+    return mounted
+  }
+
+  it('asks about the cloud copy and for a confirmation before a full reset', async () => {
+    const mounted = await openFullReset((command) =>
+      command === 'cloud_state' ? cloudState() : undefined
+    )
     const pane = settingsPane(mounted)
     await until(() =>
       expect(pane.querySelectorAll('input[type="radio"]').length).toBeGreaterThan(0)
@@ -851,6 +859,67 @@ describe('Reset', () => {
       pane.querySelector<HTMLElement>('input[type="checkbox"]:not([role="switch"])')!
     )
     expect(buttonByText(pane, 'Reset this device')?.disabled).toBe(false)
+  })
+
+  /** A full reset that restores from Drive, up to turning Drive on again,
+   * which Core answers when `answer` is called. */
+  async function restoreFromDrive(signedIn: boolean) {
+    const clouds = (drive: boolean) =>
+      cloudState({
+        providers: [cloudProvider('icloud', drive), cloudProvider('google-drive', drive)],
+      })
+    let answer: ((state: CloudSyncState) => void) | undefined
+    const mounted = await openFullReset((command, args) => {
+      if (command === 'cloud_state') return clouds(true)
+      if (command === 'reset') return { removedRows: 1, freedBytes: 1024 }
+      if (command === 'google_drive_signed_in') return signedIn
+      if (command === 'sync_cloud') return clouds(false)
+      if (command === 'set_cloud_enabled')
+        return args.provider === 'google-drive'
+          ? new Promise<CloudSyncState>((resolve) => (answer = resolve))
+          : clouds(false)
+      if (command === 'cancel_cloud_sign_in') {
+        // Core answers a cancelled sign-in with Drive off and no failure.
+        answer?.(clouds(false))
+        return true
+      }
+      return undefined
+    })
+    const pane = settingsPane(mounted)
+    await until(() => expect(pane.querySelector('input[type="radio"]')).not.toBeNull())
+    await click(
+      pane.querySelector<HTMLElement>('input[type="checkbox"]:not([role="switch"])')!
+    )
+    await clickButton(pane, 'Reset this device')
+    await until(() => expect(answer).toBeDefined())
+    return { mounted, finish: () => answer?.(clouds(true)) }
+  }
+
+  it('cancels the Google Drive sign-in of a restore, and pulls from the other clouds', async () => {
+    const { mounted } = await restoreFromDrive(false)
+    const pane = () => settingsPane(mounted)
+    const signIn = () => pane().querySelector<HTMLElement>('[data-setting="cloud"]')
+    await until(() => expect(signIn()?.textContent).toContain('in your browser'))
+
+    // Another page and back: the reset still waits, and offers the way out.
+    await mounted.go(paths.settings('backup'))
+    await mounted.go(paths.settings('general'))
+    const reset = await resetRow(mounted)
+    expect(buttonIn(reset, 'Reset').disabled).toBe(true)
+    await click(await findButton(signIn()!, 'Cancel'))
+
+    await until(() => expect(buttonIn(reset, 'Reset').disabled).toBe(false))
+    expect(signIn()).toBeNull()
+    expect(sent(mounted.core, 'sync_cloud')).toMatchObject({ direction: 'pull' })
+    const notice = document.querySelector('.mantine-Notification-root')
+    expect(notice?.textContent).toContain('This device was reset.')
+  })
+
+  it('asks for no sign-in when the reset kept what Google Drive allowed', async () => {
+    const { mounted, finish } = await restoreFromDrive(true)
+    expect(settingsPane(mounted).querySelector('[data-setting="cloud"]')).toBeNull()
+    finish()
+    await until(() => expect(mounted.core.commands('sync_cloud')).toHaveLength(1))
   })
 })
 
@@ -869,6 +938,7 @@ describe('Backup', () => {
             ],
           })
         }
+        if (command === 'google_drive_signed_in') return false
         if (command === 'credential_backup_state') return credentials
         if (command === 'enable_credential_backup') {
           credentials = 'on'
@@ -975,6 +1045,7 @@ describe('Backup', () => {
         if (command === 'cloud_state') return cloudState()
         if (command === 'set_cloud_enabled')
           return new Promise<CloudSyncState>((resolve) => (endSignIn = resolve))
+        if (command === 'google_drive_signed_in') return false
         if (command === 'cancel_cloud_sign_in') {
           // Core answers a cancelled sign-in with Drive off and no failure.
           endSignIn?.(cloudState())

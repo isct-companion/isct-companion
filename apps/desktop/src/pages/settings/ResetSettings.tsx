@@ -1,13 +1,16 @@
 import { useState } from 'react'
 import { Button, Checkbox, Radio, Stack } from '@mantine/core'
 import { useForm } from '@mantine/form'
+import { useIsMutating, useMutation } from '@tanstack/react-query'
 import { desktopBridge } from '@app/api/desktop-bridge'
+import { deviceClient } from '@app/api/device-client'
 import { confirmAction } from '@app/components/confirm'
 import type { ResetScope } from '@app/generated/persistence'
 import { t, type MessageKey } from '@app/i18n'
 import { notify } from '@app/stores/notifications'
 import { settingsActions } from '@app/stores/settings-actions'
 import { workspaceActions } from '@app/stores/workspace'
+import { DriveSignInRow } from './DriveSignInRow'
 import { Row, SettingsGroup } from './parts'
 import { RESET_ITEMS, ResetPanel, SCHOOL_CACHES, type ResetItem } from './ResetPanel'
 import { useCloudSync } from './use-cloud-sync'
@@ -16,20 +19,21 @@ type Kind = ResetScope['kind']
 
 const only = (on: boolean, item: ResetItem): ResetItem[] => (on ? [item] : [])
 
-/** Which reset's panel is open, and the one reset that may run at a time. */
+const RESET = ['reset']
+
+/** Which reset's panel is open, and the one reset that may run at a time. Its
+ * key finds it again after the page was left. */
 function useResets() {
   const [open, setOpen] = useState<Kind>()
-  const [resetting, setResetting] = useState(false)
-  const run = async (reset: () => Promise<void>) => {
-    setResetting(true)
-    try {
-      await reset()
-    } catch (error) {
-      notify.error(error)
-    } finally {
-      setResetting(false)
-    }
-  }
+  const { mutate: run } = useMutation(
+    {
+      mutationKey: RESET,
+      mutationFn: (reset: () => Promise<void>) => reset(),
+      onError: (error) => notify.error(error),
+    },
+    deviceClient
+  )
+  const resetting = useIsMutating({ mutationKey: RESET }, deviceClient) > 0
   return { open, show: setOpen, close: () => setOpen(undefined), resetting, run }
 }
 
@@ -109,7 +113,7 @@ function ClearCaches({ resets }: ResetProps) {
         t('settings.reset.caches.confirm'),
         { title: t('settings.reset.caches.title') }
       ))
-    if (confirmed) await resets.run(clear)
+    if (confirmed) resets.run(clear)
   }
 
   return (
@@ -171,7 +175,8 @@ function ClearCaches({ resets }: ResetProps) {
 function FullReset({ resets }: ResetProps) {
   const { resetting } = resets
   // The clouds that sync now; a full reset asks what happens to them.
-  const providers = useCloudSync().enabled.map((item) => item.provider)
+  const { enabled, turnOnDrive, connectingDrive } = useCloudSync()
+  const providers = enabled.map((item) => item.provider)
   const form = useForm({ initialValues: { acknowledged: false, after: 'restore' } })
   const { acknowledged, after } = form.values
 
@@ -180,9 +185,13 @@ function FullReset({ resets }: ResetProps) {
     resets.show('everything')
   }
 
+  // A cancelled Drive sign-in leaves Drive off, and the pull goes on with the
+  // other clouds.
   const restoreFromCloud = async () => {
     for (const provider of providers)
-      await desktopBridge.setCloudSyncProvider(provider, true)
+      await (provider === 'google-drive'
+        ? turnOnDrive()
+        : desktopBridge.setCloudSyncProvider(provider, true))
     await desktopBridge.syncCloudNow('pull')
     await workspaceActions.refreshSchool()
   }
@@ -216,6 +225,7 @@ function FullReset({ resets }: ResetProps) {
           onOpen={show}
         />
       </Row>
+      {resetting && connectingDrive && <DriveSignInRow />}
       {resets.open === 'everything' && (
         <ResetPanel
           title="settings.reset.full.title"
@@ -225,7 +235,7 @@ function FullReset({ resets }: ResetProps) {
           submit="settings.reset.full.confirm"
           submitDisabled={!acknowledged}
           resetting={resetting}
-          onSubmit={() => void resets.run(reset)}
+          onSubmit={() => resets.run(reset)}
           onCancel={resets.close}
         >
           {providers.length > 0 && (

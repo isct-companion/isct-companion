@@ -16,6 +16,7 @@ import { attempt, notify } from '@app/stores/notifications'
 import { useSettings } from '@app/stores/settings'
 import { workspaceActions } from '@app/stores/workspace'
 import { DriveCredentialSync } from './DriveCredentialSync'
+import { DriveSignInRow } from './DriveSignInRow'
 import { LinkRow, Row, SettingsGroup, SettingsHeader } from './parts'
 import { useSettingsPage } from './settings-page'
 import { PROVIDER_NAMES, useCloudSync } from './use-cloud-sync'
@@ -55,25 +56,6 @@ const syncTitle = (sync: CloudSyncState, failed: boolean): MessageKey => {
   return sync.uploaded ? 'syncStatus.upToDate' : 'settings.backup.savedOnThisDevice'
 }
 
-/** Google Drive while its sign-in is open in the browser. The browser cannot
- * tell that its page was closed, so the row offers the way out. */
-function DriveSignInRow() {
-  const cancel = () => attempt(desktopBridge.cancelCloudSignIn())
-
-  return (
-    <Row
-      id="cloud"
-      group
-      titleText={PROVIDER_NAMES['google-drive']}
-      hint={t('settings.backup.waitingForBrowserSignIn')}
-    >
-      <Button variant="subtle" color="muted" onClick={cancel}>
-        {t('common.cancel')}
-      </Button>
-    </Row>
-  )
-}
-
 /**
  * Sync runs on its own (slotledger approach/cloud-upload-queue): this page only chooses the
  * services; `CloudBackups` offers the versions they keep to restore.
@@ -87,7 +69,7 @@ export function BackupSettings() {
     syncAvailable,
     busy,
     run,
-    connectDrive,
+    turnOnDrive,
     connectingDrive,
     enabled,
   } = useCloudSync()
@@ -104,7 +86,7 @@ export function BackupSettings() {
     .at(-1)
 
   const setProvider = (provider: CloudProvider, on: boolean) => {
-    if (provider === 'google-drive' && on) connectDrive()
+    if (provider === 'google-drive' && on) attempt(turnOnDrive())
     else run(() => desktopBridge.setCloudSyncProvider(provider, on))
   }
   const setAutomatic = (on: boolean) => run(() => desktopBridge.setCloudSyncAutomatic(on))

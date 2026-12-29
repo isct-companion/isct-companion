@@ -49,15 +49,23 @@ export function useCloudSync() {
 
   // Apart from the other actions, which need not wait for the person to finish
   // in the browser. Its key finds it again after the page was left.
-  const { mutate: connectDrive } = useMutation(
+  const { mutateAsync: signInToDrive } = useMutation(
     {
       mutationKey: DRIVE_SIGN_IN,
       mutationFn: () => desktopBridge.setCloudSyncProvider('google-drive', true),
-      onSuccess: setSync,
-      onError: (error) => notify.error(error),
     },
     deviceClient
   )
+  /** The browser opens only on a device Drive has not let in yet: a full reset
+   * keeps what it gave this one. */
+  const turnOnDrive = async () => {
+    const signedIn = await desktopBridge.googleDriveSignedIn()
+    setSync(
+      await (signedIn
+        ? desktopBridge.setCloudSyncProvider('google-drive', true)
+        : signInToDrive())
+    )
+  }
   const connectingDrive = useIsMutating({ mutationKey: DRIVE_SIGN_IN }, deviceClient) > 0
 
   return {
@@ -67,7 +75,8 @@ export function useCloudSync() {
     syncAvailable,
     busy,
     run,
-    connectDrive,
+    turnOnDrive,
+    /** The browser is open for the Drive sign-in, which `DriveSignInRow` cancels. */
     connectingDrive,
     enabled: (sync?.providers ?? []).filter((item) => item.enabled),
   }

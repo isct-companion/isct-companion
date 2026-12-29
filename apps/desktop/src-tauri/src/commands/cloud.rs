@@ -130,6 +130,18 @@ pub(crate) async fn set_cloud_enabled(
     app.state::<cloud_sync::CloudSync>().state()
 }
 
+/// Whether turning Drive on needs no sign-in in the browser.
+#[tauri::command]
+pub(crate) async fn google_drive_signed_in(
+    webview: tauri::Webview,
+    service: tauri::State<'_, DesktopCloudService>,
+) -> Result<bool, CommandError> {
+    require_local_main(&webview)?;
+    service
+        .drive_signed_in()
+        .map_err(|error| CloudSyncError::from(error).into())
+}
+
 /// Ends the Drive sign-in `set_cloud_enabled` is waiting on; Drive stays off.
 #[tauri::command]
 pub(crate) fn cancel_cloud_sign_in(

@@ -39,7 +39,7 @@ const ENTRIES: &[(Place, Names, Names)] = &[
     (Planned("accounts.retry"), &["retry_school"], &["retry_school"]),
     (Is("accounts.delete"), &["delete_credentials"], &["delete_credentials"]),
     (Planned("cloud.status"), &["cloud_state"], &["cloud_state"]),
-    (Planned("cloud.set-enabled"), &["set_cloud_enabled", "cancel_cloud_sign_in"], &["set_cloud_enabled"]),
+    (Planned("cloud.set-enabled"), &["set_cloud_enabled", "google_drive_signed_in", "cancel_cloud_sign_in"], &["set_cloud_enabled"]),
     (Planned("cloud.set-automatic"), &["set_cloud_automatic"], &["set_cloud_automatic"]),
     (Planned("cloud.sync"), &["sync_cloud"], &["sync_cloud"]),
     (Planned("cloud.preview-restore"), &["preview_cloud_restore"], &["preview_cloud_restore"]),

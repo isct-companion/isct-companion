@@ -8,6 +8,8 @@ import { subscribe, type BridgeCommands, type ListenNative } from './helpers'
 
 export interface CloudSyncBridge {
   setCloudSyncProvider(provider: CloudProvider, enabled: boolean): Promise<CloudSyncState>
+  /** Whether turning Drive on needs no sign-in in the browser. */
+  googleDriveSignedIn(): Promise<boolean>
   /** Ends the Drive sign-in that turning it on waits for; Drive stays off. */
   cancelCloudSignIn(): Promise<boolean>
   syncCloudNow(direction: 'upload' | 'pull'): Promise<CloudSyncState>
@@ -38,6 +40,7 @@ export const cloudSyncCommands = (
 ): CloudSyncBridge => ({
   setCloudSyncProvider: (provider, enabled) =>
     result<CloudSyncState>('set_cloud_enabled', { provider, enabled }),
+  googleDriveSignedIn: () => booleanCommand('google_drive_signed_in'),
   cancelCloudSignIn: () => booleanCommand('cancel_cloud_sign_in'),
   syncCloudNow: (direction) => result<CloudSyncState>('sync_cloud', { direction }),
   setCloudSyncAutomatic: (automatic) =>
