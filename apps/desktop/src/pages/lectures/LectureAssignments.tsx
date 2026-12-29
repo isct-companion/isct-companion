@@ -48,15 +48,7 @@ export function LectureAssignments({
         color={course?.color}
         tone={tone}
         selected={entry?.assignmentId === assignment.id}
-        trailing={
-          due && (
-            <DueChip
-              due={due}
-              submitted={submitted}
-              locale={data.settings.locale}
-            />
-          )
-        }
+        trailing={due && <DueChip due={due} submitted={submitted} />}
         onOpen={() => choose(assignment.courseId, assignment.id)}
       />
     );

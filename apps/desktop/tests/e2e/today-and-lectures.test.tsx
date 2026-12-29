@@ -21,7 +21,7 @@ import {
   type MountedApp,
   find,
 } from "@tests/harness";
-import { paths } from "@app/app/routes";
+import { paths } from "@app/lib/paths";
 import type {
   ExamAccount,
   ExamAction,

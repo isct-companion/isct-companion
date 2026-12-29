@@ -4,12 +4,8 @@ import { onlineManager } from "@tanstack/react-query";
 import { createMemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import {
-  parseRoute,
-  paths,
-  routeRedirect,
-  workspaceRoutes,
-} from "@app/app/routes";
+import { paths } from "@app/lib/paths";
+import { parseRoute, routeRedirect, workspaceRoutes } from "@app/app/routes";
 import {
   railPageOrder,
   shortcutHint,

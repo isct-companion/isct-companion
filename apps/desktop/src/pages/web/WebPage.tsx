@@ -1,3 +1,4 @@
+import { notify } from "../../stores/notifications";
 import type { SchoolWebEntry } from "../../generated/persistence";
 import {
   SCHOOL_START_URLS,
@@ -48,7 +49,7 @@ import {
   dropSchoolWebRequest,
   requestedSchoolWeb,
 } from "../../platform/school-web-request";
-import { type Platform } from "../../api/capabilities";
+import { detectPlatform } from "../../api/capabilities";
 import { errorText } from "../../lib/error-text";
 import { useAppModalOpen } from "../../components/ui/modal-state";
 import { TitleRow } from "../../components/TitleRow";
@@ -76,27 +77,22 @@ const normalizeAddress = (raw: string) => {
 };
 
 export function Web({
-  platform,
-  notify,
   schoolWebAvailable,
   requestedUrl,
   request,
   returnLabel,
   onReturn,
-  openAccounts,
   active = true,
 }: {
   /** False while another page is shown; the page stays mounted (keep alive). */
   active?: boolean;
-  platform: Platform;
-  notify: (s: string) => void;
   schoolWebAvailable: boolean;
   requestedUrl?: string;
   request?: number;
   returnLabel?: string;
   onReturn?: () => void;
-  openAccounts?: () => void;
 }) {
+  const platform = detectPlatform();
   const [site, setSite] = useState<SchoolSite>(() => {
     if (requestedUrl) return "science-lms";
     const saved = localStorage.getItem(ACTIVE_SITE);
@@ -326,10 +322,10 @@ export function Web({
           kind: "go",
           url: targetUrl,
         })
-        .catch(() => notify(t("web.theSchoolWindowCouldNot")));
+        .catch(() => notify.info(t("web.theSchoolWindowCouldNot")));
     } else {
       void openExternalUrl(targetUrl, platform).catch(() =>
-        notify(t("web.couldNotOpenTheSystem")),
+        notify.info(t("web.couldNotOpenTheSystem")),
       );
     }
   };
@@ -463,21 +459,11 @@ export function Web({
         </ErrorBanner>
       )}
       {embedded && (
-        <SchoolWebNotices
-          site={site}
-          page={page}
-          onError={failed}
-          openAccounts={openAccounts}
-        />
+        <SchoolWebNotices site={site} page={page} onError={failed} />
       )}
       <div className={styles.webHost} ref={host}>
         {embedded ? (
-          <SchoolWebPanel
-            site={site}
-            page={page}
-            onError={failed}
-            openAccounts={openAccounts}
-          />
+          <SchoolWebPanel site={site} page={page} onError={failed} />
         ) : platform === "browser-preview" && frameable ? (
           <iframe
             key={`${site}:${targetUrl}`}

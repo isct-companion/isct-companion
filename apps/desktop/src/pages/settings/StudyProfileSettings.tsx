@@ -1,9 +1,11 @@
+import { workspaceActions } from "../../stores/workspace";
+import { useEditSettings, useSettings } from "../../stores/settings";
+import { tokyoToday } from "../../lib/clock";
 import { errorText } from "../../lib/error-text";
 import { useEffect, useState } from "react";
 import { desktopBridge } from "../../api/native";
 import { t } from "../../i18n";
 import type { StudyEnrollment, Workspace } from "../../lib/model";
-import { tokyoDate } from "../../lib/civil-date";
 import { Button, Select, Switch, Text } from "@mantine/core";
 import { LinkRow, Row, SettingsGroup, SettingsHeader } from "./parts";
 import { useScheduleQuery } from "../../api/core-query";
@@ -21,22 +23,17 @@ const draftEnrollments = (rows: StudyEnrollment[]): DraftEnrollment[] =>
 
 export function StudyProfileSettings({
   data,
-  update,
-  setStudyProfile,
   openSection,
   classTimes,
 }: {
   data: Workspace;
-  update: (f: (d: Workspace) => Workspace) => void;
-  setStudyProfile: (
-    admissionYear: number | undefined,
-    studyEnrollments: StudyEnrollment[],
-  ) => Promise<void>;
   /** Opens the academic calendar; absent where it is not available. */
   openSection?: (section: "calendar" | "class-times") => void;
   /** Whether this build edits the class times. */
   classTimes: boolean;
 }) {
+  const settings = useSettings();
+  const { edit, set } = useEditSettings();
   const now = useClock();
   // The syllabus departments, named in the content language, as the course
   // finder lists them.
@@ -57,7 +54,7 @@ export function StudyProfileSettings({
       },
     ).value ?? [];
   const department = departments.find(
-    (entry) => entry.id === data.settings.departmentId,
+    (entry) => entry.id === settings.departmentId,
   );
   const admissionYear = data.academicProfile.admissionYear;
   const studyEnrollments = data.academicProfile.studyEnrollments ?? [];
@@ -108,7 +105,7 @@ export function StudyProfileSettings({
   }, [committedKey, pending, saving, awaitingKey, baselineKey]);
   const yearIndex = useScheduleQuery({
     kind: "academicYears",
-    date: tokyoDate(new Date(now)),
+    date: tokyoToday(now),
     selectedYear: Number(data.selectedTerm.slice(0, 4)),
   }).value;
   const thisYear =
@@ -148,7 +145,7 @@ export function StudyProfileSettings({
         .sort((left, right) =>
           left.admittedTerm.localeCompare(right.admittedTerm),
         );
-      await setStudyProfile(next.admissionYear, submitted);
+      await workspaceActions.setStudyProfile(next.admissionYear, submitted);
       setDraft({ ...next, enrollments: draftEnrollments(submitted) });
       setBaselineKey(committedKey);
       setAwaitingKey(JSON.stringify([next.admissionYear, submitted]));
@@ -191,10 +188,7 @@ export function StudyProfileSettings({
             value={department?.id ?? ""}
             onChange={(value) => {
               const departmentId = value || undefined;
-              update((draft) => {
-                draft.settings.departmentId = departmentId;
-                return draft;
-              });
+              set("departmentId", departmentId);
             }}
             data={[
               { value: "", label: t("settings.studyProfile.notSelected") },
@@ -276,11 +270,10 @@ export function StudyProfileSettings({
           hint={t("settings.main.quizzesAppearInUpcomingExams")}
         >
           <Switch
-            checked={data.settings.notifications.quizzes}
+            checked={settings.notifications.quizzes}
             onChange={({ currentTarget: { checked } }) =>
-              update((draft) => {
-                draft.settings.notifications.quizzes = checked;
-                return draft;
+              edit((draft) => {
+                draft.notifications.quizzes = checked;
               })
             }
           />

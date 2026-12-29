@@ -1,3 +1,5 @@
+import { saveAcademicProfile } from "./save-academic-profile";
+import { notify } from "../../stores/notifications";
 import { isNotEmpty, useForm } from "@mantine/form";
 import { useState } from "react";
 import { t } from "../../i18n";
@@ -22,17 +24,11 @@ type Starts = AcademicYearConfig["quarterStarts"];
 export function QuarterSettings({
   view,
   profile,
-  save,
-  notify,
   readOnly,
   locale,
 }: {
   view: AcademicYearCalendar;
   profile: AcademicProfile;
-  /** Core stores only the fields changed from `shown`, and refuses one
-   * changed elsewhere since. */
-  save: (shown: AcademicProfile, edited: AcademicProfile) => Promise<unknown>;
-  notify: (message: string) => void;
   readOnly: boolean;
   locale: Workspace["settings"]["locale"];
 }) {
@@ -78,14 +74,14 @@ export function QuarterSettings({
     await run(async () => {
       const { shown } = editing;
       const others = shown.years.filter((row) => row.academicYear !== year);
-      await save(shown, {
+      await saveAcademicProfile(shown, {
         ...shown,
         years: starts
           ? [...others, { academicYear: year, quarterStarts: starts }]
           : others,
       });
       setEditing(undefined);
-      notify(t("settings.academicCalendar.calendarSaved"));
+      notify.info(t("settings.academicCalendar.calendarSaved"));
     });
   };
   const takeOfficial = async () => {

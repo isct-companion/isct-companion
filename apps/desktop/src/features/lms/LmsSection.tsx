@@ -4,7 +4,7 @@ import { Disclosure, IconButton } from "../../components/ui";
 import { t } from "../../i18n";
 import { extension, fileFamily } from "../../lib/file-types";
 import type { LessonItem, LocalFile } from "../../generated/persistence";
-import type { Material, Workspace } from "../../lib/model";
+import type { Material } from "../../lib/model";
 import { safeUrl } from "./content";
 import { PictureTile } from "./CoursePicture";
 import { FolderRow } from "./FolderRow";
@@ -154,7 +154,6 @@ export function LmsSection({
   toggleFolder,
   courseId,
   limit,
-  locale,
   notes,
   reader,
   folders,
@@ -171,7 +170,6 @@ export function LmsSection({
   toggleFolder: (id: string) => void;
   courseId: string;
   limit: number;
-  locale: Workspace["settings"]["locale"];
   notes: Pick<
     ReturnType<typeof useCourseNotes>,
     "notes" | "creatingNote" | "newNote"
@@ -286,7 +284,6 @@ export function LmsSection({
                   material={m}
                   item={item}
                   selected={selected}
-                  locale={locale}
                   searchText={searchText}
                   open={open}
                   courseId={courseId}

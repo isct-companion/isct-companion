@@ -64,7 +64,6 @@ export function LectureWorkspacePage({
   academicIntent,
   academicIntentOrThrow,
   openLecture,
-  openAccounts,
   openPastExams,
   openWeb,
   schoolWebAvailable,
@@ -84,7 +83,6 @@ export function LectureWorkspacePage({
     courseId: string,
     context?: Omit<CourseEntry, "courseId" | "request">,
   ) => void;
-  openAccounts: () => void;
   openPastExams?: (courseId: string) => void;
   openWeb: (url: string) => void;
   schoolWebAvailable: boolean;
@@ -147,7 +145,6 @@ export function LectureWorkspacePage({
             }
           >
             <LmsWorkspace
-              openAccounts={openAccounts}
               course={course}
               entry={entry}
               active={active}

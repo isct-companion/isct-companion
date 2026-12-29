@@ -30,12 +30,10 @@ export function OfficialLmsView({
   url,
   active: visible,
   available,
-  openAccounts,
 }: {
   url: string;
   active: boolean;
   available: boolean;
-  openAccounts?: () => void;
 }) {
   // The native view draws above every HTML overlay, so it hides while a
   // confirmation asks and returns to the same page afterwards.
@@ -121,12 +119,7 @@ export function OfficialLmsView({
         </Group>
       </ReaderTools>
       {available && visible && (
-        <SchoolWebNotices
-          site="science-lms"
-          page={page}
-          onError={failed}
-          openAccounts={openAccounts}
-        />
+        <SchoolWebNotices site="science-lms" page={page} onError={failed} />
       )}
       <Box pos="relative" flex={1} mih={300} data-fill ref={host}>
         {!available ? (
@@ -143,12 +136,7 @@ export function OfficialLmsView({
           <>
             {status && <ReaderMessage role="status">{status}</ReaderMessage>}
             {visible && (
-              <SchoolWebPanel
-                site="science-lms"
-                page={page}
-                onError={failed}
-                openAccounts={openAccounts}
-              />
+              <SchoolWebPanel site="science-lms" page={page} onError={failed} />
             )}
           </>
         )}

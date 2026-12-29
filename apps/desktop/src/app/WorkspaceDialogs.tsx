@@ -1,3 +1,4 @@
+import { useSettings } from "../stores/settings";
 import { useEffect, useRef, useState } from "react";
 import { dataNoticeDialog } from "../features/guide/DataNotice";
 import { useWelcome, WelcomeSheet } from "../features/guide/guide";
@@ -13,27 +14,17 @@ import { useDesktopUpdates } from "./use-desktop-updates";
 import { useSync } from "../stores/sync";
 import { workspaceActions } from "../stores/workspace";
 import { scheduleQuery } from "../api/core-query";
-import { tokyoDate } from "../lib/civil-date";
-import { wallNow } from "../lib/clock";
-import type { ClassGroupChoice, Workspace } from "../lib/model";
+import { tokyoToday, nowIso } from "../lib/clock";
+import type { ClassGroupChoice } from "../lib/model";
 
 export function WorkspaceDialogs({
-  settings,
-  update,
   readOnly,
   connected,
-  openAccounts,
-  openAgents,
-  openSync,
 }: {
-  settings: Workspace["settings"];
-  update: (edit: (draft: Workspace) => Workspace) => void;
   readOnly: boolean;
   connected: boolean;
-  openAccounts: () => void;
-  openAgents: () => void;
-  openSync: () => void;
 }) {
+  const settings = useSettings();
   // Answered here but not yet stored: the notice must not queue again while
   // the write is on its way.
   const [dataNoticeAnswered, setDataNoticeAnswered] = useState(false);
@@ -59,7 +50,7 @@ export function WorkspaceDialogs({
     let cancelled = false;
     void scheduleQuery({
       kind: "classGroups",
-      today: tokyoDate(new Date(wallNow())),
+      today: tokyoToday(),
     })
       .then((choices) => {
         if (!cancelled) setGroup(choices.find((choice) => choice.needsChoice));
@@ -80,7 +71,7 @@ export function WorkspaceDialogs({
     setDataNoticeAnswered(true);
     void workspaceActions
       .setSettings({
-        dataNoticeAcknowledgedAt: new Date(wallNow()).toISOString(),
+        dataNoticeAcknowledgedAt: nowIso(),
       })
       .catch((error) => {
         notify.error(error);
@@ -117,12 +108,7 @@ export function WorkspaceDialogs({
     <>
       {welcomeOpen && (
         <WelcomeSheet
-          settings={settings}
-          update={update}
           connected={connected}
-          openAccounts={openAccounts}
-          openAgents={openAgents}
-          openSync={openSync}
           noticeNeeded={needsDataNotice}
           close={() => {
             if (needsDataNotice) acknowledgeDataNotice();

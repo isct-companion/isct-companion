@@ -1,3 +1,5 @@
+import { useExpiring } from "../../hooks/use-expiring";
+import { useOpenSettings } from "../navigation";
 import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
 import {
   CircleAlert,
@@ -73,54 +75,33 @@ export function SchoolWebNotices({
   site,
   page,
   onError,
-  openAccounts,
 }: {
   site: SchoolSite;
   page: SchoolWebPage | undefined;
   onError: (error: unknown) => void;
-  openAccounts?: () => void;
 }) {
-  const [notice, setNotice] = useState<SchoolWebNotice["kind"]>();
+  const [notice, showNotice] = useExpiring<SchoolWebNotice["kind"]>();
+  const [download, showDownload] = useExpiring<SchoolDownloadEvent>();
   useEffect(() => {
-    let clear: number | undefined;
-    const dispose = desktopBridge?.onSchoolWebNotice?.((next) => {
-      if (next.site !== site) return;
-      window.clearTimeout(clear);
-      setNotice(next.kind);
-      clear = window.setTimeout(() => setNotice(undefined), 6000);
+    const disposeNotice = desktopBridge?.onSchoolWebNotice?.((next) => {
+      if (next.site === site) showNotice(next.kind, 6000);
+    });
+    const disposeDownload = desktopBridge?.onSchoolDownload?.((event) => {
+      if (event.site === site)
+        showDownload(event, event.state === "started" ? undefined : 30_000);
     });
     return () => {
-      dispose?.();
-      window.clearTimeout(clear);
-      setNotice(undefined);
+      disposeNotice?.();
+      disposeDownload?.();
+      showNotice(undefined);
+      showDownload(undefined);
     };
-  }, [site]);
-  const [download, setDownload] = useState<SchoolDownloadEvent>();
-  useEffect(() => {
-    let clear: number | undefined;
-    const dispose = desktopBridge?.onSchoolDownload?.((event) => {
-      if (event.site !== site) return;
-      window.clearTimeout(clear);
-      setDownload(event);
-      if (event.state !== "started")
-        clear = window.setTimeout(() => setDownload(undefined), 30_000);
-    });
-    return () => {
-      dispose?.();
-      window.clearTimeout(clear);
-      setDownload(undefined);
-    };
-  }, [site]);
+  }, [site, showNotice, showDownload]);
   const failure = page?.notice;
   return (
     <>
       {page?.otp && (
-        <OtpNotice
-          key={page.otp.id}
-          otp={page.otp}
-          onError={onError}
-          openAccounts={openAccounts}
-        />
+        <OtpNotice key={page.otp.id} otp={page.otp} onError={onError} />
       )}
       {page?.byHand && !page.access && page.account && (
         <Notice
@@ -218,13 +199,12 @@ export function SchoolWebPanel({
   site,
   page,
   onError,
-  openAccounts,
 }: {
   site: SchoolSite;
   page: SchoolWebPage | undefined;
   onError: (error: unknown) => void;
-  openAccounts?: () => void;
 }) {
+  const openSettings = useOpenSettings();
   const access = page?.access;
   if (!access) return null;
   const manual = (
@@ -258,8 +238,10 @@ export function SchoolWebPanel({
           : undefined
       }
     >
-      {access.action === "update-password" && openAccounts && (
-        <Button onClick={openAccounts}>{t("web.signIn.updatePassword")}</Button>
+      {access.action === "update-password" && (
+        <Button onClick={() => openSettings("accounts")}>
+          {t("web.signIn.updatePassword")}
+        </Button>
       )}
       {access.action === "retry" && (
         <Button
@@ -357,12 +339,11 @@ const otpMessages: Record<SchoolOtpEnrollment["stage"], MessageKey> = {
 function OtpNotice({
   otp,
   onError,
-  openAccounts,
 }: {
   otp: SchoolOtpEnrollment;
   onError: (error: unknown) => void;
-  openAccounts?: () => void;
 }) {
+  const openSettings = useOpenSettings();
   const send = (intent: SchoolOtpIntent) =>
     desktopBridge?.schoolOtpIntent?.(otp.id, intent).catch(onError);
   const active = ["sign-in", "checking", "setting-up", "saving"].includes(
@@ -374,7 +355,7 @@ function OtpNotice({
   const complete = otp.stage === "complete";
   const finish = useEffectEvent(() => {
     void send("stop");
-    openAccounts?.();
+    openSettings("accounts");
     void chooseAction(
       t(otpMessages.complete),
       [{ id: "done", label: t("common.done") }],

@@ -1,10 +1,11 @@
+import { useSettings } from "../../stores/settings";
+import { notify } from "../../stores/notifications";
 import { useEffect, useRef, useState } from "react";
 import { Button, EmptyState, Group, Paper, Switch, Text } from "@mantine/core";
 import { ScrollText } from "lucide-react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { t, intlLocale } from "../../i18n";
 import { formatTimestamp } from "../../lib/civil-date";
-import type { Workspace } from "../../lib/model";
 import { desktopBridge } from "../../api/native";
 import { applicationLogs } from "../../platform/application-logs";
 import type { ApplicationLog } from "../../api/desktop-bridge";
@@ -14,13 +15,8 @@ import styles from "./settings.module.scss";
 
 const LOG_LIMIT = 2000;
 
-export function DiagnosticsSettings({
-  data,
-  notify,
-}: {
-  data: Workspace;
-  notify: (message: string) => void;
-}) {
+export function DiagnosticsSettings() {
+  const settings = useSettings();
   const [logs, setLogs] = useState<ApplicationLog[]>([]);
   const [error, setError] = useState(false);
   const [follow, setFollow] = useState(true);
@@ -91,13 +87,13 @@ export function DiagnosticsSettings({
               <>
                 <Button
                   variant="subtle"
-                  onClick={() => applicationLogs.save(notify)}
+                  onClick={() => applicationLogs.save(notify.info)}
                 >
                   {t("settings.main.saveToFile")}
                 </Button>
                 <Button
                   variant="subtle"
-                  onClick={() => applicationLogs.copy(notify)}
+                  onClick={() => applicationLogs.copy(notify.info)}
                 >
                   {t("settings.schoolAccounts.copy")}
                 </Button>
@@ -168,10 +164,8 @@ export function DiagnosticsSettings({
                   }}
                 >
                   <Text size="xs" c="muted">
-                    {formatTimestamp(
-                      entry.at,
-                      intlLocale(data.settings.locale),
-                    ) ?? entry.at}{" "}
+                    {formatTimestamp(entry.at, intlLocale(settings.locale)) ??
+                      entry.at}{" "}
                     · {entry.level} · {entry.target}
                   </Text>
                   <span>{entry.message}</span>

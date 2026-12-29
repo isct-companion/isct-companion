@@ -1,3 +1,4 @@
+import { useOpenSettings } from "../../features/navigation";
 import type { ComponentProps } from "react";
 import { ResizableWorkspace } from "../../components/ResizableWorkspace";
 import { notify } from "../../stores/notifications";
@@ -5,8 +6,7 @@ import { Button, Group, Stack, Text } from "@mantine/core";
 import type { CourseEntry } from "../../features/lms";
 import { t, type MessageKey } from "../../i18n";
 import type { WorkspaceIntent } from "../../lib/workspace-intents";
-import { tokyoDate } from "../../lib/civil-date";
-import { wallNow } from "../../lib/clock";
+import { tokyoToday } from "../../lib/clock";
 import { courseEditors } from "../../stores/course-editors";
 import { workspaceActions } from "../../stores/workspace";
 import { CalendarView } from "./CalendarView";
@@ -46,7 +46,6 @@ export function HomePage({
   readOnly,
   needsSetup,
   announcements,
-  openAccounts,
   openLecture,
   openExam,
   openAssignments,
@@ -56,7 +55,6 @@ export function HomePage({
   readOnly: boolean;
   /** No school account and no course yet. */
   needsSetup: boolean;
-  openAccounts: () => void;
   openLecture: (
     courseId: string,
     context?: Omit<CourseEntry, "courseId" | "request">,
@@ -67,6 +65,7 @@ export function HomePage({
   ComponentProps<typeof Today>,
   "data" | "announcements" | "openAssignments"
 >) {
+  const openSettings = useOpenSettings();
   const setHidden = (assignmentId: string, hidden: boolean) =>
     academicIntentOrThrow({ kind: "setAssignmentMark", assignmentId, hidden });
   const hideAssignment = (assignmentId: string) =>
@@ -78,7 +77,7 @@ export function HomePage({
         ),
       notify.error,
     );
-  const today = tokyoDate(new Date(wallNow()));
+  const today = tokyoToday();
   const dashboard = useTodayAgenda(null, active);
   const agenda = dashboard.value?.today === today ? dashboard.value : undefined;
   const openTask = (assignmentId: string) => {
@@ -101,7 +100,7 @@ export function HomePage({
           <Text size="sm" c="muted">
             {t("app.connectYourSchoolAccounts")}
           </Text>
-          <Button variant="subtle" onClick={openAccounts}>
+          <Button variant="subtle" onClick={() => openSettings("accounts")}>
             {t("common.connectSchoolAccounts")} ›
           </Button>
         </Group>

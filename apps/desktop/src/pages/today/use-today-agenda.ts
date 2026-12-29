@@ -1,15 +1,12 @@
 import { useEffect } from "react";
 import { scheduleAnswers } from "../../api/core-query";
-import { wallNow } from "../../lib/clock";
+import { wallNow, nowIso } from "../../lib/clock";
 import { useViewQuery } from "../../api/view-query";
 
 export function useTodayAgenda(date: string | null, active: boolean) {
   const state = useViewQuery(
     ["schedule", "todayAgenda", date],
-    () =>
-      scheduleAnswers([
-        { kind: "todayAgenda", date, now: new Date(wallNow()).toISOString() },
-      ]),
+    () => scheduleAnswers([{ kind: "todayAgenda", date, now: nowIso() }]),
     active,
   );
   const { error, pending, retry } = state;

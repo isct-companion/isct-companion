@@ -1,3 +1,4 @@
+import { useSettings } from "../stores/settings";
 import type { SchoolProfileSession } from "../generated/persistence";
 import { notify } from "../stores/notifications";
 import { Tooltip, UnstyledButton } from "@mantine/core";
@@ -22,14 +23,13 @@ import styles from "./school-status.module.scss";
 export function SchoolStatusDot({
   scienceSession,
   tokyoTechSession,
-  locale,
   refresh,
 }: {
   scienceSession: SchoolProfileSession | undefined;
   tokyoTechSession: SchoolProfileSession | undefined;
-  locale: string;
   refresh?: () => void;
 }) {
+  const { locale } = useSettings();
   const snapshot = useSync();
   const line = progressLine(snapshot);
   const overview = statusOverview(

@@ -1,9 +1,8 @@
 import { t } from "../i18n";
 import { errorText } from "../lib/error-text";
-import { tokyoDate } from "../lib/civil-date";
 import { desktopBridge } from "../api/native";
 import { saveExportFile } from "./save-export";
-import { wallNow } from "../lib/clock";
+import { tokyoToday } from "../lib/clock";
 
 /** Saving and copying Core's redacted log, from wherever a page offers it. */
 export const applicationLogs = {
@@ -14,7 +13,7 @@ export const applicationLogs = {
     ),
   save: (notify: (message: string) => void) =>
     void saveExportFile(
-      `IsctCompanion-logs-${tokyoDate(new Date(wallNow()))}.txt`,
+      `IsctCompanion-logs-${tokyoToday()}.txt`,
       () => desktopBridge!.exportApplicationLogs!(),
       notify,
     ),

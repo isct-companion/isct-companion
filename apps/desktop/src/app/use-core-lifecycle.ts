@@ -1,10 +1,9 @@
 import { useEffect } from "react";
-import { tokyoDate } from "../lib/civil-date";
 import { everythingChanged } from "../api/query-client";
-import { wallNow } from "../lib/clock";
+import { tokyoToday } from "../lib/clock";
 import { resyncClock, subscribeClock } from "../hooks/use-clock";
 
-const today = () => tokyoDate(new Date(wallNow()));
+const today = () => tokyoToday();
 
 /** Keeps the page current with the clock: a return to front resyncs it, since
  * hidden webviews throttle timers, and a new day in Tokyo refetches every

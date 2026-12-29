@@ -1,3 +1,4 @@
+import { useSettings } from "../../stores/settings";
 import {
   useCallback,
   useEffect,
@@ -28,7 +29,6 @@ import { ExternalLink } from "../../components/ExternalLink";
 import { desktopBridge } from "../../api/native";
 import { notify } from "../../stores/notifications";
 import { errorCode } from "../../api/native-error";
-import { useRecords } from "../../api/records";
 import { t } from "../../i18n";
 import type { TermId } from "../../lib/model";
 import type {
@@ -232,9 +232,8 @@ export function Exams({
   // decide (`approach/language-model`). When either changes, every
   // view and the open document are read from Core again; the page keeps what
   // it shows until the new answers arrive.
-  const settings = useRecords([])?.settings;
-  const language =
-    settings && `${settings.contentLanguage ?? "auto"}:${settings.locale}`;
+  const settings = useSettings();
+  const language = `${settings.contentLanguage ?? "auto"}:${settings.locale}`;
   const shownLanguage = useRef(language);
   const rereadDocument = useEffectEvent(async () => {
     if (!reader) return;
@@ -496,7 +495,7 @@ export function Exams({
             pane={place === "exams" && readerPane}
             active={active && place === "exams"}
             connected={connected}
-            locale={settings?.locale ?? "en"}
+            locale={settings.locale}
             term={term}
             entry={examEntry}
             course={examCourse}

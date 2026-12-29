@@ -19,7 +19,6 @@ export type WorkspaceState = {
   readonly status: "idle" | "loading" | "ready" | "error";
   readonly error?: string;
 };
-export type WorkspaceEdit = (draft: Workspace) => Workspace | void;
 type SettingsFields = {
   [Key in keyof Workspace["settings"]]?: Workspace["settings"][Key] extends
     unknown[] | undefined
@@ -180,10 +179,13 @@ export const workspaceActions = {
   /** A settings form's edit. `shown` is the settings the form rendered:
    * Core stores only the fields the edit changed from them, and refuses a
    * changed field that is no longer stored as the form showed it. */
-  editSettings(shown: Workspace["settings"], edit: WorkspaceEdit) {
+  editSettings(
+    shown: Workspace["settings"],
+    edit: (draft: Workspace["settings"]) => void,
+  ) {
     requireAction("change-local-preference", detectPlatform());
-    const draft = structuredClone({ settings: shown }) as Workspace;
-    const edited = (edit(draft) ?? draft).settings;
+    const edited = structuredClone(shown);
+    edit(edited);
     return internalWorkspaceStore.mutate({
       kind: "updateSettings",
       shown,

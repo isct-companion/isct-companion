@@ -1,29 +1,13 @@
-import type { PrinterAccount } from "../../generated/persistence";
 import { Printer } from "lucide-react";
-import { useState } from "react";
-import { t, type MessageKey } from "../../i18n";
+import { t } from "../../i18n";
 import { desktopBridge } from "../../api/native";
 import { nativeOs, type CampusPrinterStatus } from "../../api/desktop-bridge";
 import { accountText } from "../../features/campus-print";
 import { Button } from "@mantine/core";
 import { InfoTip } from "../../components/ui";
 import { ToolCard } from "./ToolCard";
-import { errorText } from "../../lib/error-text";
-import { useToolStatus } from "../../hooks/use-tool-status";
+import { useToolRun } from "./use-tool-run";
 import { useBriefFlag } from "../../hooks/use-brief-flag";
-
-/** What the last Add said, kept as data so it follows a language switch. */
-type Result =
-  | { kind: "key"; key: MessageKey }
-  | { kind: "account"; account: PrinterAccount }
-  | { kind: "error"; text: string };
-
-const resultText = (result: Result) =>
-  result.kind === "key"
-    ? t(result.key)
-    : result.kind === "account"
-      ? accountText(result.account)
-      : result.text;
 
 /**
  * The campus printer: Core verifies the Tokyo Tech account, tries the
@@ -31,52 +15,45 @@ const resultText = (result: Result) =>
  * is shown again and on Check, never in the background. The system print
  * dialog sends jobs through the queue; adding again updates it in place.
  */
-export function CampusPrinter({
-  notify,
-}: {
-  notify: (message: string) => void;
-}) {
+export function CampusPrinter() {
   const windows = nativeOs() === "windows";
   const [added, setAdded] = useBriefFlag();
-  const { status, setStatus, checking, check } =
-    useToolStatus<CampusPrinterStatus>(async () =>
-      desktopBridge?.campusPrinterStatus?.(),
-    );
-  const [adding, setAdding] = useState(false);
-  const [result, setResult] = useState<Result>();
+  const {
+    status,
+    setStatus,
+    checking,
+    check,
+    running: adding,
+    run,
+    result,
+    checkAgain,
+  } = useToolRun<CampusPrinterStatus>(async () =>
+    desktopBridge?.campusPrinterStatus?.(),
+  );
 
-  const add = async () => {
-    setAdding(true);
-    setResult(undefined);
-    try {
+  const add = () =>
+    run(async () => {
       const outcome = await desktopBridge?.installCampusPrinter?.(
         t("tools.campusPrinter.adminPrompt"),
       );
-      if (!outcome) return;
-      if (outcome.kind === "account") {
+      if (outcome?.kind === "account") {
         setStatus((current) =>
           current ? { ...current, account: outcome.account } : current,
         );
-        setResult({ kind: "account", account: outcome.account });
-      } else if (outcome.kind === "added") {
+        return () => accountText(outcome.account);
+      }
+      if (outcome?.kind === "added") {
         setAdded(true);
         void check();
-      } else
-        setResult({
-          kind: "key",
-          key:
-            outcome.kind === "cancelled"
-              ? "tools.campusPrinter.cancelled"
-              : "tools.campusPrinter.couldNotAdd",
-        });
-    } catch (error) {
-      const message = errorText(error);
-      setResult({ kind: "error", text: message });
-      notify(message);
-    } finally {
-      setAdding(false);
-    }
-  };
+        return undefined;
+      }
+      if (!outcome) return undefined;
+      const key =
+        outcome.kind === "cancelled"
+          ? "tools.campusPrinter.cancelled"
+          : "tools.campusPrinter.couldNotAdd";
+      return () => t(key);
+    });
 
   const ready = status?.account.kind === "ready";
   const reachable = status?.reach === "reachable";
@@ -85,7 +62,7 @@ export function CampusPrinter({
   const line = checking
     ? t("settings.academicCalendar.checking")
     : result
-      ? resultText(result)
+      ? result
       : !status
         ? t("tools.campusPrinter.connectScienceTokyo")
         : !ready
@@ -125,19 +102,7 @@ export function CampusPrinter({
       note={t("tools.campusPrinter.printerHint")}
       actions={
         <>
-          {/* The page checks when shown; this is for a change made since. */}
-          {!adding && (
-            <Button
-              variant="light"
-              disabled={checking}
-              onClick={() => {
-                setResult(undefined);
-                void check();
-              }}
-            >
-              {t("tools.checkAgain")}
-            </Button>
-          )}
+          {checkAgain}
           {ready && (
             <Button
               disabled={adding || checking}

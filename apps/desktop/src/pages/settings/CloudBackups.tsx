@@ -1,10 +1,11 @@
+import { useSettings } from "../../stores/settings";
+import { notify } from "../../stores/notifications";
 import { useState } from "react";
 import { chooseAction, confirmAction } from "../../components/confirm";
 import { Row, SettingsGroup, SettingsHeader } from "./parts";
 import { Button } from "@mantine/core";
 import { t } from "../../i18n";
 import { formatDay } from "../../lib/civil-date";
-import type { Workspace } from "../../lib/model";
 import type { resolveCapabilities } from "../../api/capabilities";
 import { desktopBridge } from "../../api/native";
 import { workspaceActions } from "../../stores/workspace";
@@ -14,21 +15,17 @@ import { useCloudSync } from "./use-cloud-sync";
 
 /** Core lists each restorable version once across all clouds, newest first. */
 export function CloudBackups({
-  data,
   caps,
-  notify,
   back,
 }: {
-  data: Workspace;
   caps: ReturnType<typeof resolveCapabilities>;
-  notify: (message: string) => void;
   back: () => void;
 }) {
-  const { sync, busy, run } = useCloudSync(caps, notify);
+  const settings = useSettings();
+  const { sync, busy, run } = useCloudSync(caps);
   /** The version being compared with this device. */
   const [comparing, setComparing] = useState<string>();
-  const when = (iso: string) =>
-    formatDay(iso, data.settings.locale, { time: true });
+  const when = (iso: string) => formatDay(iso, settings.locale, { time: true });
   const restore = ({ id, savedAt }: { id: string; savedAt: string }) =>
     run(async () => {
       setComparing(id);
@@ -47,7 +44,7 @@ export function CloudBackups({
       }
       if (
         !(await confirmAction(
-          <RestoreDiff preview={preview} locale={data.settings.locale} />,
+          <RestoreDiff preview={preview} />,
           t("common.restore"),
           { title },
         ))
@@ -55,7 +52,7 @@ export function CloudBackups({
         return undefined;
       const next = await desktopBridge?.restoreCloudVersion?.(id);
       await workspaceActions.refreshSchool();
-      notify(t("settings.backup.restoredTheEarlierVersion"));
+      notify.info(t("settings.backup.restoredTheEarlierVersion"));
       return next;
     });
 

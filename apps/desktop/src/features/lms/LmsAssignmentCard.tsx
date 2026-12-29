@@ -1,3 +1,4 @@
+import { useSettings } from "../../stores/settings";
 import { DueChip } from "../assignments/DueChip";
 import {
   Badge,
@@ -30,7 +31,6 @@ export function LmsAssignmentCard({
   showBody,
   query,
   toggleDetails,
-  locale,
   open,
   openLink,
   linkedFolders,
@@ -45,12 +45,12 @@ export function LmsAssignmentCard({
   showBody: boolean;
   query: string;
   toggleDetails: () => void;
-  locale: string;
   open: (content: OpenedContent) => void;
   openLink: (url: string, title: string, anchor?: Element) => void;
   linkedFolders: LinkedFolders;
   workspaces: boolean;
 }) {
+  const { locale } = useSettings();
   const done = assignmentState === "submitted" || assignmentState === "graded";
   const due = deadline ? new Date(deadline.at) : undefined;
   const state =
@@ -123,7 +123,7 @@ export function LmsAssignmentCard({
           )}
         </Box>
         {deadline && !done ? (
-          <DueChip due={deadline} locale={locale} />
+          <DueChip due={deadline} />
         ) : (
           state && (
             <Badge

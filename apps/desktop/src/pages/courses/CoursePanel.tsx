@@ -1,3 +1,4 @@
+import { tokyoToday } from "../../lib/clock";
 import {
   BookOpen,
   CalendarClock,
@@ -25,7 +26,6 @@ import { examWhen } from "../../features/exams/ExamCards";
 import { dayShort } from "../../features/timetable/timetable";
 import { t } from "../../i18n";
 import type { Course } from "../../lib/model";
-import { tokyoDate } from "../../lib/civil-date";
 import { creditText } from "../../lib/academic";
 import { clashText, type FinderCourse } from "../../lib/course-query";
 import type {
@@ -199,7 +199,7 @@ export function CoursePanel({
   const groupChoices = (
     useScheduleQuery({
       kind: "classGroups",
-      today: tokyoDate(new Date(now)),
+      today: tokyoToday(now),
     }).value ?? []
   ).filter((choice) => choice.courses.some((item) => item.id === course.id));
   const exams = detail?.exams ?? [];

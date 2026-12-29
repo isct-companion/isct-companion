@@ -100,12 +100,7 @@ export function TodayAssignments({
           rightSection={
             due && (
               <Stack gap={0} align="flex-end">
-                <DueChip
-                  due={due}
-                  submitted={submitted}
-                  brief
-                  locale={data.settings.locale}
-                />
+                <DueChip due={due} submitted={submitted} brief />
                 {/* A deadline at 0:00 ends the night before its date. */}
                 <Text component="time" size="xs" c="muted">
                   {jstClock(new Date(due.at))}

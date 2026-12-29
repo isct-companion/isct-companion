@@ -7,8 +7,9 @@ import type { Course, TermId } from "../lib/model";
 import type { Page, Section } from "../lib/route-contract";
 import { desktopBridge } from "../api/native";
 import { hideNativeSchoolWeb } from "../platform/school-web-exit";
-import type { usePageNavigate } from "./navigation";
-import { parseRoute, paths, routePatterns, routeRedirect } from "./routes";
+import type { usePageNavigate } from "../features/navigation";
+import { paths, routePatterns } from "../lib/paths";
+import { parseRoute, routeRedirect } from "./routes";
 
 /** The page the address names, what each page that stays mounted was last
  * opened on, and leaving a page that shows a school site. `courses` is

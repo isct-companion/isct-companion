@@ -1,3 +1,4 @@
+import { useEditSettings, useSettings } from "../../stores/settings";
 import type { ProjectLink } from "../../generated/persistence";
 import { failureText } from "../../api/native-error";
 import {
@@ -18,7 +19,6 @@ import { desktopBridge } from "../../api/native";
 import { lastInstallText } from "../../lib/app-update-text";
 import { useAppUpdate } from "../../stores/app-update";
 import { workspaceStore } from "../../stores/workspace";
-import type { Workspace } from "../../lib/model";
 import i18n, { t, type MessageKey } from "../../i18n";
 import { IconToy } from "./IconToy";
 import {
@@ -77,13 +77,9 @@ const PHASE_COLOR: Record<string, "accent" | "danger" | undefined> = {
  * unofficial, updates, where it lives and how to support it; where its data
  * comes from, privacy, licenses and the technical details open over it. A
  * page of its own, under Settings in the rail. */
-export function About({
-  data,
-  update,
-}: {
-  data: Workspace;
-  update: (f: (d: Workspace) => Workspace) => void;
-}) {
+export function About() {
+  const settings = useSettings();
+  const { set } = useEditSettings();
   const { status, pending, check, download } = useAppUpdate();
   const resetGuide = useResetGuide();
   const [sheet, setSheet] = useState<AboutSheet | null>(null);
@@ -204,12 +200,9 @@ export function About({
                 <Switch
                   wrapperProps={{ "data-setting": "update-checks" }}
                   label={t("appUpdate.checkAutomatically")}
-                  checked={data.settings.appUpdateChecks ?? true}
+                  checked={settings.appUpdateChecks ?? true}
                   onChange={({ currentTarget: { checked: value } }) =>
-                    update((draft) => {
-                      draft.settings.appUpdateChecks = value;
-                      return draft;
-                    })
+                    set("appUpdateChecks", value)
                   }
                 />
               )}
@@ -217,13 +210,10 @@ export function About({
                 <Group gap="space2" data-setting="automatic-updates">
                   <Switch
                     label={t("settings.about.automaticUpdates")}
-                    checked={data.settings.automaticAppUpdates ?? false}
+                    checked={settings.automaticAppUpdates ?? false}
                     disabled={!status?.signedUpdates}
                     onChange={({ currentTarget: { checked: value } }) => {
-                      update((draft) => {
-                        draft.settings.automaticAppUpdates = value;
-                        return draft;
-                      });
+                      set("automaticAppUpdates", value);
                       // Turned on with a release already found: fetch it now
                       // rather than at Core's next check.
                       if (

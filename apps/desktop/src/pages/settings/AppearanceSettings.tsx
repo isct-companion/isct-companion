@@ -1,5 +1,9 @@
+import {
+  useEditSettings,
+  useSettings,
+  type Settings,
+} from "../../stores/settings";
 import { t, type MessageKey } from "../../i18n";
-import type { Workspace } from "../../lib/model";
 import {
   Group,
   Radio,
@@ -13,7 +17,6 @@ import { themePreviews } from "../../generated/design/theme-previews";
 import { Row, SettingsGroup, SettingsHeader } from "./parts";
 import styles from "./settings.module.scss";
 
-type Settings = Workspace["settings"];
 type ThemeId = NonNullable<Settings["theme"]>;
 
 const themes: { id: ThemeId; title: MessageKey }[] = [
@@ -67,18 +70,9 @@ function ThemeSwatches({
   );
 }
 
-export function AppearanceSettings({
-  data,
-  update,
-}: {
-  data: Workspace;
-  update: (f: (d: Workspace) => Workspace) => void;
-}) {
-  const set = <K extends keyof Settings>(key: K, value: Settings[K]) =>
-    update((draft) => {
-      draft.settings[key] = value;
-      return draft;
-    });
+export function AppearanceSettings() {
+  const settings = useSettings();
+  const { edit, set } = useEditSettings();
   return (
     <>
       <SettingsHeader title="settings.appearance.appearance" />
@@ -89,7 +83,7 @@ export function AppearanceSettings({
           title="settings.appearance.lightAndDark"
         >
           <SegmentedControl
-            value={data.settings.appearance}
+            value={settings.appearance}
             data={[
               { value: "system", label: t("common.automatic") },
               { value: "light", label: t("settings.appearance.light") },
@@ -100,13 +94,13 @@ export function AppearanceSettings({
         </Row>
         <Row id="theme" group title="settings.main.theme">
           <ThemeSwatches
-            value={data.settings.theme ?? "warm"}
+            value={settings.theme ?? "warm"}
             onChange={(theme) => set("theme", theme)}
           />
         </Row>
         <Row id="text-size" group title="common.textSize">
           <SegmentedControl
-            value={data.settings.textSize ?? "medium"}
+            value={settings.textSize ?? "medium"}
             data={[
               { value: "small", label: t("settings.appearance.small") },
               { value: "medium", label: t("settings.appearance.medium") },
@@ -124,7 +118,7 @@ export function AppearanceSettings({
       >
         <Row id="density" group title="settings.appearance.density">
           <SegmentedControl
-            value={data.settings.density}
+            value={settings.density}
             data={[
               {
                 value: "comfortable",
@@ -137,13 +131,12 @@ export function AppearanceSettings({
         </Row>
         <Row id="background" title="settings.appearance.backgroundImage">
           <TextInput
-            value={data.settings.customization?.background ?? ""}
+            value={settings.customization?.background ?? ""}
             placeholder="https://…"
             onChange={(event) =>
-              update((draft) => {
-                if (draft.settings.customization)
-                  draft.settings.customization.background = event.target.value;
-                return draft;
+              edit((draft) => {
+                if (draft.customization)
+                  draft.customization.background = event.target.value;
               })
             }
           />

@@ -1,3 +1,4 @@
+import { useSettings } from "../../stores/settings";
 import type { CoursePost, LessonItem } from "../../generated/persistence";
 import { t } from "../../i18n";
 import { formatTimestamp } from "../../lib/civil-date";
@@ -31,7 +32,6 @@ type Props = Omit<ComponentProps<typeof RichContent>, "html"> & {
   material: Material;
   item: LessonItem;
   selected?: string;
-  locale: string;
   searchText: (id: string) => string;
   open: (content: OpenedContent) => void;
 };
@@ -40,11 +40,11 @@ export function ForumActivity({
   material,
   item,
   selected,
-  locale,
   searchText,
   open,
   ...rich
 }: Props) {
+  const { locale } = useSettings();
   return (
     <article className={styles.lmsInlineActivity}>
       {/* Its posts say what a forum is; one without any needs its name. */}

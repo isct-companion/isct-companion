@@ -3,8 +3,7 @@ import { notify } from "../../stores/notifications";
 import { t } from "../../i18n";
 import { resolvedTeachingPeriods } from "../../lib/timetable-layout";
 import { useScheduleQuery, type WorkspaceOverview } from "../../api/core-query";
-import { tokyoDate } from "../../lib/civil-date";
-import { wallNow } from "../../lib/clock";
+import { tokyoToday } from "../../lib/clock";
 import type { ShellRecords } from "../../api/records";
 import { courseEditors, useCourseEditors } from "../../stores/course-editors";
 import type { workspaceActions } from "../../stores/workspace";
@@ -45,7 +44,7 @@ export function CourseEditors({
   const fresh = useScheduleQuery(
     {
       kind: "newEventDraft",
-      date: tokyoDate(new Date(wallNow())),
+      date: tokyoToday(),
       weekday: adding?.slot?.day ?? null,
       periods: adding?.slot?.periods ?? null,
     },

@@ -1,3 +1,4 @@
+import { listenForZoom } from "./zoom-gesture";
 import { Minus, Plus } from "lucide-react";
 import {
   useCallback,
@@ -71,43 +72,16 @@ export function ImageView({
     if (point) restoreAnchor(point);
   }, [zoom]);
 
-  // By hand: Mantine has no pinch or zoom. Ctrl-wheel (and trackpad pinch,
-  // which Chromium reports that way) and WebKit's gesture events; a plain
-  // wheel keeps scrolling.
   useEffect(() => {
-    const element = stage.current;
-    if (!element) return;
+    if (!stage.current) return;
     let base = 1;
-    const wheel = (event: WheelEvent) => {
-      if (!event.ctrlKey) return;
-      event.preventDefault();
-      zoomAt(
-        zoomRef.current * Math.exp(-event.deltaY * 0.01),
-        event.clientX,
-        event.clientY,
-      );
-    };
-    const start = (event: Event) => {
-      event.preventDefault();
-      base = zoomRef.current;
-    };
-    const change = (event: Event) => {
-      event.preventDefault();
-      const gesture = event as Event & {
-        scale: number;
-        clientX: number;
-        clientY: number;
-      };
-      zoomAt(base * gesture.scale, gesture.clientX, gesture.clientY);
-    };
-    element.addEventListener("wheel", wheel, { passive: false });
-    element.addEventListener("gesturestart", start, { passive: false });
-    element.addEventListener("gesturechange", change, { passive: false });
-    return () => {
-      element.removeEventListener("wheel", wheel);
-      element.removeEventListener("gesturestart", start);
-      element.removeEventListener("gesturechange", change);
-    };
+    return listenForZoom(stage.current, {
+      start: () => {
+        base = zoomRef.current;
+      },
+      pinch: (scale, x, y) => zoomAt(base * scale, x, y),
+      wheel: (factor, x, y) => zoomAt(zoomRef.current * factor, x, y),
+    });
   }, [zoomAt]);
 
   // Dragging pans whatever overflows.

@@ -1,3 +1,4 @@
+import { useSettings } from "../../stores/settings";
 import { useEffect, useState } from "react";
 import { useInViewport } from "@mantine/hooks";
 import type { TaskDeadlineView } from "../../generated/persistence";
@@ -5,7 +6,7 @@ import { countdownText } from "../../lib/deadline-text";
 import { formatJst } from "../../lib/civil-date";
 import { t } from "../../i18n";
 import { scheduleQuery } from "../../api/core-query";
-import { wallNow } from "../../lib/clock";
+import { wallNow, nowIso } from "../../lib/clock";
 import { Badge } from "@mantine/core";
 import { type BadgeColor } from "../../components/ui";
 
@@ -14,14 +15,13 @@ export function DueChip({
   due,
   submitted = false,
   brief = false,
-  locale,
 }: {
   due: TaskDeadlineView;
   submitted?: boolean;
   /** Whole days only while days are left: the date stands beside it. */
   brief?: boolean;
-  locale: string;
 }) {
+  const { locale } = useSettings();
   const { ref, inViewport } = useInViewport();
   const [refresh, setRefresh] = useState<{
     initial: TaskDeadlineView;
@@ -36,7 +36,7 @@ export function DueChip({
         void scheduleQuery({
           kind: "deadlineDisplay",
           at: view.at,
-          now: new Date(wallNow()).toISOString(),
+          now: nowIso(),
         }).then(
           (next) => {
             if (!cancelled) setRefresh({ initial: due, view: next });

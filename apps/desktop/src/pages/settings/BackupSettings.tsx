@@ -1,3 +1,5 @@
+import { useSettings } from "../../stores/settings";
+import { notify } from "../../stores/notifications";
 import type { CloudProvider } from "../../generated/persistence";
 import { failureText } from "../../api/native-error";
 import { useEffect, useState } from "react";
@@ -17,7 +19,6 @@ import {
   useSavedSecret,
 } from "../../features/school-account/saved-secret";
 import { t, type MessageKey } from "../../i18n";
-import type { Workspace } from "../../lib/model";
 import { errorText } from "../../lib/error-text";
 import { desktopBridge } from "../../api/native";
 import { saveExportFile } from "../../platform/save-export";
@@ -42,17 +43,14 @@ export const providerName: Record<CloudProvider, string> = {
  * services; `CloudBackups` offers the versions they keep to restore.
  */
 export function BackupSettings({
-  data,
   caps,
-  notify,
   openBackups,
 }: {
-  data: Workspace;
   caps: ReturnType<typeof resolveCapabilities>;
-  notify: (message: string) => void;
   openBackups: () => void;
 }) {
-  const locale = data.settings.locale;
+  const settings = useSettings();
+  const locale = settings.locale;
   const {
     sync,
     syncError,
@@ -62,7 +60,7 @@ export function BackupSettings({
     enabled,
     upToDate,
     restoreWarning,
-  } = useCloudSync(caps, notify);
+  } = useCloudSync(caps);
   const bridge = desktopBridge;
   const when = (iso: string) => formatDay(iso, locale, { time: true });
   const setProvider = (provider: CloudProvider, enabled: boolean) =>
@@ -73,7 +71,11 @@ export function BackupSettings({
     run(async () => bridge?.syncCloudNow?.(direction));
 
   const exportWorkspace = () =>
-    saveExportFile("IsctCompanion.json", workspaceActions.exportData, notify);
+    saveExportFile(
+      "IsctCompanion.json",
+      workspaceActions.exportData,
+      notify.info,
+    );
   const importFile = async (file: File) => {
     if (
       !(await confirmAction(
@@ -84,9 +86,9 @@ export function BackupSettings({
       return;
     try {
       await workspaceActions.importData(await file.text());
-      notify(t("settings.backup.backupRestored"));
+      notify.info(t("settings.backup.backupRestored"));
     } catch (error) {
-      notify(
+      notify.info(
         t("settings.backup.importFailedReason", {
           reason: errorText(error),
         }),
@@ -249,7 +251,7 @@ export function BackupSettings({
               hint={t("settings.backup.schoolLoginsSyncWithICloud")}
             />
           )}
-          {drive && <DriveCredentialSync notify={notify} />}
+          {drive && <DriveCredentialSync />}
         </SettingsGroup>
       )}
       <SettingsGroup>
@@ -281,11 +283,7 @@ const NO_PASSWORDS = { current: "", password: "", confirm: "" };
 
 /** School logins in an encrypted Drive file. Core decides what a password does
  * and keeps it only on success; this shows the state Core reads back. */
-function DriveCredentialSync({
-  notify,
-}: {
-  notify: (message: string) => void;
-}) {
+function DriveCredentialSync() {
   /** Null while Drive is being checked, or when it could not be reached. */
   const [state, setState] = useState<CredentialBackupState | null>(null);
   // Password fields show only while setting up, changing or restoring.
@@ -343,9 +341,9 @@ function DriveCredentialSync({
     try {
       await action();
       reset();
-      notify(t(done));
+      notify.info(t(done));
     } catch (error) {
-      notify(errorText(error));
+      notify.error(error);
     }
     try {
       const next = await desktopBridge!.cloudCredentialSyncState();

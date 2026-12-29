@@ -1,24 +1,19 @@
+import { useSettings } from "../../stores/settings";
+import { notify } from "../../stores/notifications";
 // First: a section's own rules come after the page's.
 import styles from "./settings.module.scss";
-import type { Preference, SchoolSite } from "../../generated/persistence";
+import type { Preference } from "../../generated/persistence";
 import { TitleRow } from "../../components/TitleRow";
-import { notify as appNotify } from "../../stores/notifications";
 import { settingsSection } from "./registry";
 import { useEffect, useMemo, useState } from "react";
 import { flushSync } from "react-dom";
 import { english, t, type MessageKey } from "../../i18n";
-import type {
-  AcademicProfile,
-  StudyEnrollment,
-  Workspace,
-} from "../../lib/model";
-import type { WorkspaceIntent } from "../../lib/workspace-intents";
 import type { Section } from "../../lib/route-contract";
-import type { Platform } from "../../api/capabilities";
-
 import { performAction } from "../../api/actions";
-import { resolveCapabilities } from "../../api/capabilities";
-import { scheduleQuery } from "../../api/core-query";
+import {
+  detectPlatform,
+  type resolveCapabilities,
+} from "../../api/capabilities";
 import { workspaceActions } from "../../stores/workspace";
 import { EmptyState, Group, NavLink, Stack, Text } from "@mantine/core";
 import { Search } from "lucide-react";
@@ -48,8 +43,6 @@ import {
   type SectionTier,
 } from "./registry";
 import { withRecords, type ShellRecords } from "../../api/records";
-
-type Update = (f: (d: Workspace) => Workspace) => void;
 
 type SearchResult = {
   section: Section;
@@ -89,45 +82,23 @@ function searchSettings(
 }
 
 function SettingsBody({
-  platform,
   data,
-  mutate,
-  update,
-  saveAcademicProfile,
   caps,
   section,
   setSection,
-  notify,
-  showLoginPage,
-  refreshReferences,
   capabilitiesReady = true,
 }: {
-  platform: Platform;
   data: ShellRecords;
-  mutate: (intent: WorkspaceIntent) => Promise<unknown>;
-  /** Preferences and device state. */
-  update: Update;
-  saveAcademicProfile: (
-    shown: AcademicProfile,
-    edited: AcademicProfile,
-  ) => Promise<unknown>;
   caps: ReturnType<typeof resolveCapabilities>;
   section: Section;
   setSection: (s: Section) => void;
-  notify: (s: string) => void;
-  /** Shows a school site on the Web page; `unsigned` opens its start page
-   * without signing in. */
-  showLoginPage: (
-    site: SchoolSite,
-    options?: { unsigned: true } | { otpUsername: string },
-  ) => void;
-  /** Whether reference data can be checked now (the desktop app). */
-  refreshReferences?: boolean;
   capabilitiesReady?: boolean;
 }) {
   const [query, setQuery] = useState("");
   const [focus, setFocus] = useState<{ id: string; at: number }>();
   const [titleHost, setTitleHost] = useState<HTMLElement | null>(null);
+  const platform = detectPlatform();
+  const { locale } = useSettings();
   const desktop = platform === "native-desktop";
   const context: SectionContext = {
     platform,
@@ -140,7 +111,7 @@ function SettingsBody({
   const results = useMemo(
     () => searchSettings(query, context),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [query, platform, context.extensionsAvailable, data.settings.locale],
+    [query, platform, context.extensionsAvailable, locale],
   );
   const current = settingsSection(section, context);
   useEffect(() => {
@@ -179,117 +150,63 @@ function SettingsBody({
     return () => cancelAnimationFrame(frame);
   }, [focus, current]);
 
-  const setStudyProfile = (
-    admissionYear: number | undefined,
-    studyEnrollments: StudyEnrollment[],
-  ) => {
-    try {
-      return workspaceActions
-        .setStudyProfile(admissionYear, studyEnrollments)
-        .then(() => undefined);
-    } catch (error) {
-      return Promise.reject(error);
-    }
-  };
-  const saveProfile = async (shown: AcademicProfile, edited: AcademicProfile) =>
-    saveAcademicProfile(
-      shown,
-      await scheduleQuery({
-        kind: "validateAcademicProfile",
-        profile: edited,
-      }),
-    );
   const customizeSite = (change: Preference) =>
     performAction("customize-school-site", platform, () =>
-      mutate({ kind: "setPreferences", changes: [change] }),
+      workspaceActions.mutate({ kind: "setPreferences", changes: [change] }),
     ).then(
       () => true,
       (error) => {
-        appNotify.error(error);
+        notify.error(error);
         return false;
       },
     );
 
   const page =
     current === "general" ? (
-      <GeneralSettings
-        data={data}
-        update={update}
-        caps={caps}
-        notify={notify}
-      />
+      <GeneralSettings caps={caps} />
     ) : current === "accounts" ? (
       <>
         <SettingsHeader title="settings.main.schoolAccounts" />
-        <SchoolAccounts
-          notify={notify}
-          showLoginPage={showLoginPage}
-          openSync={() => setSection("backup")}
-        />
+        <SchoolAccounts openSync={() => setSection("backup")} />
       </>
     ) : current === "study" ? (
       <StudyProfileSettings
         data={data}
-        update={update}
-        setStudyProfile={setStudyProfile}
         openSection={sectionSupported("calendar", context) ? open : undefined}
         classTimes={sectionSupported("class-times", context)}
       />
     ) : current === "notifications" ? (
       <NotificationSettings
-        data={data}
-        update={update}
+        leadOptions={data.reminderLeadOptions}
         caps={caps}
-        notify={notify}
       />
     ) : current === "calendar" ? (
       <AcademicCalendarSettings
         data={data}
-        mutate={mutate}
-        notify={notify}
         readOnly={!desktop}
-        refreshReferences={refreshReferences}
-        saveProfile={saveProfile}
         back={() => open("study")}
       />
     ) : current === "class-times" ? (
       <ClassTimesSettings
         profile={data.academicProfile}
-        save={saveProfile}
-        notify={notify}
         back={() => open("study")}
       />
     ) : current === "appearance" ? (
-      <AppearanceSettings data={data} update={update} />
+      <AppearanceSettings />
     ) : current === "files" ? (
-      <FilesSettings data={data} update={update} />
+      <FilesSettings />
     ) : current === "backup" ? (
-      <BackupSettings
-        data={data}
-        caps={caps}
-        notify={notify}
-        openBackups={() => open("cloud-backups")}
-      />
+      <BackupSettings caps={caps} openBackups={() => open("cloud-backups")} />
     ) : current === "cloud-backups" ? (
-      <CloudBackups
-        data={data}
-        caps={caps}
-        notify={notify}
-        back={() => open("backup")}
-      />
+      <CloudBackups caps={caps} back={() => open("backup")} />
     ) : current === "sources" ? (
-      <DataUpdatesSettings
-        data={data}
-        update={update}
-        platform={platform}
-        refreshReferences={refreshReferences}
-      />
+      <DataUpdatesSettings />
     ) : current === "agent" ? (
-      <AgentSettings data={data} update={update} notify={notify} />
+      <AgentSettings />
     ) : current === "extensions" ? (
       <SiteStylesSettings change={customizeSite} />
     ) : current === "diagnostics" ? (
-      <DiagnosticsSettings data={data} notify={notify} />
+      <DiagnosticsSettings />
     ) : null;
 
   const sectionLinks = (tier: SectionTier) =>
@@ -397,19 +314,4 @@ function SettingsBody({
 }
 
 /** Settings with the records it shows (`api/records`). */
-export const Settings = withRecords(
-  [
-    "academicProfile",
-    "exceptions",
-    "subscriptions",
-    "intensiveSchedules",
-    "importStatus",
-    "syncStatus",
-    "logs",
-    "classGroups",
-    "courses",
-    "events",
-    "academicCalendar",
-  ],
-  SettingsBody,
-);
+export const Settings = withRecords(["academicProfile"], SettingsBody);

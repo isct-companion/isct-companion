@@ -31,7 +31,7 @@ import {
   findButton,
   deferred,
 } from "@tests/harness";
-import { paths } from "@app/app/routes";
+import { paths } from "@app/lib/paths";
 import type {
   Condition,
   CourseCheck,

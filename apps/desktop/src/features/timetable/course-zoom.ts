@@ -3,7 +3,7 @@
  * into the course page's title (slotledger approach/motion-course-zoom).
  * react-router's View Transition, which only this asks for, pairs the two by
  * one shared `view-transition-name`; the pairing lives from the click until
- * back has reversed it or any other navigation starts (app/navigation.ts).
+ * back has reversed it or any other navigation starts (features/navigation.ts).
  * Hidden kept pages are not captured, so the source and the title never count
  * as duplicates.
  */

@@ -8,7 +8,8 @@ import { AppRail, railPagesFor } from "./AppRail";
 import { useOpenHint } from "../hooks/use-open-hint";
 import { useShellRoutes } from "./use-shell-routes";
 import { useWidgetRoutes } from "./use-widget-routes";
-import { usePageNavigate } from "./navigation";
+import { usePageNavigate } from "../features/navigation";
+import { SettingsProvider } from "../stores/settings";
 import { SchoolStatusDot } from "./SchoolStatus";
 import { useCoreLifecycle } from "./use-core-lifecycle";
 import { useWorkspaceRuntime } from "./use-workspace-runtime";
@@ -16,8 +17,8 @@ import { useAppearance } from "./use-appearance";
 import { useScheduleQuery } from "../api/core-query";
 import { Notifications } from "../components/notifications/notifications";
 import { createHashRouter, RouterProvider } from "react-router";
-import { requestSchoolWeb } from "../platform/school-web-request";
-import { paths, workspaceRoutes } from "./routes";
+import { paths } from "../lib/paths";
+import { workspaceRoutes } from "./routes";
 import { notify } from "../stores/notifications";
 import { ErrorBanner } from "../components/ui";
 import { t } from "../i18n";
@@ -53,7 +54,6 @@ import { listenForApplicationErrors } from "./application-errors";
 import { PageErrorBoundary } from "./PageErrorBoundary";
 import { KeptPage } from "../components/KeptPage";
 import { useAppModalOpen } from "../components/ui/modal-state";
-import type { AcademicProfile, Workspace } from "../lib/model";
 import { useRecords } from "../api/records";
 import type { WorkspaceIntent } from "../lib/workspace-intents";
 
@@ -102,7 +102,6 @@ export function WorkspaceApp() {
   // Today's "All assignments" asks Lecture Desk for the quarter's list.
   const [assignmentsRequest, setAssignmentsRequest] = useState<number>();
   const navigate = usePageNavigate();
-  const openAccounts = () => void navigate(paths.settings("accounts"));
   useWidgetRoutes(storeReady, navigate, setAssignmentsRequest);
   const routes = useShellRoutes(navigate, sourceData?.courses);
   const { page, location, lectureEntry, kept, pagePath } = routes;
@@ -172,10 +171,6 @@ export function WorkspaceApp() {
       </Center>
     );
 
-  const update = (edit: (data: Workspace) => Workspace) => {
-    // The settings pages render `data`: what they showed is the baseline.
-    void workspaceActions.editSettings(data.settings, edit).catch(notify.error);
-  };
   const platform = detectPlatform();
   const readOnly = platform === "browser-preview";
   const academicIntent = (intent: WorkspaceIntent) =>
@@ -185,13 +180,6 @@ export function WorkspaceApp() {
   const academicIntentOrThrow = (intent: WorkspaceIntent) =>
     performAction("edit-academic-data", platform, () =>
       workspaceActions.mutate(intent),
-    );
-  const saveAcademicProfile = (
-    shown: AcademicProfile,
-    edited: AcademicProfile,
-  ) =>
-    performAction("edit-calendar-advanced", platform, () =>
-      workspaceActions.editAcademicProfile(shown, edited),
     );
   const caps = resolveCapabilities(
     platform,
@@ -290,7 +278,6 @@ export function WorkspaceApp() {
       academicIntent={academicIntent}
       academicIntentOrThrow={academicIntentOrThrow}
       openLecture={openLecture}
-      openAccounts={openAccounts}
       openPastExams={openPastExams}
       openWeb={(url) => openWeb(url, "lectures")}
       schoolWebAvailable={nativeCapabilities?.schoolWeb === true}
@@ -309,7 +296,6 @@ export function WorkspaceApp() {
       readOnly={readOnly}
       needsSetup={showSchoolSetup}
       announcements={announcements?.items}
-      openAccounts={openAccounts}
       openLecture={openLecture}
       openExam={openExam}
       openAssignments={() => {
@@ -321,11 +307,8 @@ export function WorkspaceApp() {
   );
   const webPage = (
     <Web
-      openAccounts={openAccounts}
       key={webContext?.url ?? "web"}
       active={page === "web"}
-      platform={platform}
-      notify={notify.info}
       schoolWebAvailable={nativeCapabilities?.schoolWeb === true}
       requestedUrl={webContext?.url}
       request={webContext?.request}
@@ -341,14 +324,10 @@ export function WorkspaceApp() {
       }
     />
   );
-  const aboutPage = <About data={data} update={update} />;
-  const toolsPage = <Tools platform={platform} notify={notify.info} />;
+  const aboutPage = <About />;
+  const toolsPage = <Tools />;
   const settingsPage = (
     <Settings
-      mutate={workspaceActions.mutate}
-      platform={platform}
-      update={update}
-      saveAcademicProfile={saveAcademicProfile}
       caps={caps}
       capabilitiesReady={
         platform !== "native-desktop" || nativeCapabilitiesReady
@@ -357,33 +336,15 @@ export function WorkspaceApp() {
       setSection={(next) =>
         void navigate(paths.settings(next), { replace: true })
       }
-      notify={notify.info}
-      refreshReferences={syncAvailable()}
-      showLoginPage={(site, options) => {
-        requestSchoolWeb({
-          site,
-          entry:
-            options &&
-            ("otpUsername" in options
-              ? { kind: "otpSetup", username: options.otpUsername }
-              : { kind: "unsigned" }),
-        });
-        void navigate(paths.web());
-      }}
     />
   );
   const overlays = (
     <>
       <WorkspaceDialogs
-        settings={data.settings}
-        update={update}
         readOnly={readOnly}
         connected={
           connectedSession(scienceSession) || connectedSession(tokyoTechSession)
         }
-        openAccounts={openAccounts}
-        openAgents={() => void navigate(paths.settings("agent"))}
-        openSync={() => void navigate(paths.settings("backup"))}
       />
       <CourseEditors
         data={data}
@@ -393,57 +354,60 @@ export function WorkspaceApp() {
     </>
   );
   return (
-    <AppShell
-      // At no window width does the rail give way: this app has no phone layout.
-      navbar={{ width: "var(--rail)", breakpoint: 0 }}
-      withBorder={false}
-      transitionDuration={0}
-      data-density={data.settings.density}
-    >
-      <AppRail
-        page={page}
-        platform={platform}
-        navigation={navigation}
-        open={navigatePage}
-        setLecturesHovered={setLectureRailHovered}
+    <SettingsProvider settings={data.settings}>
+      <AppShell
+        // At no window width does the rail give way: this app has no phone layout.
+        navbar={{ width: "var(--rail)", breakpoint: 0 }}
+        withBorder={false}
+        transitionDuration={0}
+        data-density={data.settings.density}
       >
-        <SchoolStatusDot
-          scienceSession={scienceSession}
-          tokyoTechSession={tokyoTechSession}
-          locale={data.settings.locale}
-          refresh={canSync ? () => refresh({ kind: "everything" }) : undefined}
-        />
-      </AppRail>
-      <AppShell.Main
-        className={styles.workspaceMain}
-        display="flex"
-        pos="relative"
-        h="100dvh"
-        data-page-enters={routes.pageEnters || undefined}
-        data-dialog-open={dialogOpen || undefined}
-        data-page={page}
-      >
-        {keep("lectures", lecturesPage)}
-        {keep("home", homePage)}
-        {keep("timetable", timetablePage)}
-        {keep("web", webPage)}
-        {keep("tools", toolsPage)}
-        {keep(
-          "pastExams",
-          <Exams
-            active={page === "pastExams"}
-            term={todayTerm}
-            examEntry={kept.examEntry}
-            examCourse={kept.pastExamCourse}
-            openExam={openExam}
-            openLecture={openLecture}
-          />,
-        )}
-        {keep("settings", settingsPage)}
-        {keep("about", aboutPage)}
-      </AppShell.Main>
-      {overlays}
-    </AppShell>
+        <AppRail
+          page={page}
+          platform={platform}
+          navigation={navigation}
+          open={navigatePage}
+          setLecturesHovered={setLectureRailHovered}
+        >
+          <SchoolStatusDot
+            scienceSession={scienceSession}
+            tokyoTechSession={tokyoTechSession}
+            refresh={
+              canSync ? () => refresh({ kind: "everything" }) : undefined
+            }
+          />
+        </AppRail>
+        <AppShell.Main
+          className={styles.workspaceMain}
+          display="flex"
+          pos="relative"
+          h="100dvh"
+          data-page-enters={routes.pageEnters || undefined}
+          data-dialog-open={dialogOpen || undefined}
+          data-page={page}
+        >
+          {keep("lectures", lecturesPage)}
+          {keep("home", homePage)}
+          {keep("timetable", timetablePage)}
+          {keep("web", webPage)}
+          {keep("tools", toolsPage)}
+          {keep(
+            "pastExams",
+            <Exams
+              active={page === "pastExams"}
+              term={todayTerm}
+              examEntry={kept.examEntry}
+              examCourse={kept.pastExamCourse}
+              openExam={openExam}
+              openLecture={openLecture}
+            />,
+          )}
+          {keep("settings", settingsPage)}
+          {keep("about", aboutPage)}
+        </AppShell.Main>
+        {overlays}
+      </AppShell>
+    </SettingsProvider>
   );
 }
 

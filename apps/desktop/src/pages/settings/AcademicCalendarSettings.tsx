@@ -1,23 +1,16 @@
+import { workspaceActions } from "../../stores/workspace";
+import { tokyoToday } from "../../lib/clock";
+import { notify } from "../../stores/notifications";
 import { CalendarDays } from "lucide-react";
-import {
-  formatDay,
-  formatJst,
-  isCivilDate,
-  tokyoDate,
-} from "../../lib/civil-date";
+import { formatDay, formatJst, isCivilDate } from "../../lib/civil-date";
 import { useClock } from "../../hooks/use-clock";
-import { refresh } from "../../api/sync-intents";
+import { refresh, syncAvailable } from "../../api/sync-intents";
 import { useSync } from "../../stores/sync";
 import { labelText } from "../../features/sync/sync-text";
-import { notify as appNotify } from "../../stores/notifications";
 import { confirmAction } from "../../components/confirm";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { t, type MessageKey } from "../../i18n";
-import type {
-  AcademicProfile,
-  CalendarException,
-  Workspace,
-} from "../../lib/model";
+import type { CalendarException, Workspace } from "../../lib/model";
 import { editedRow } from "../../lib/workspace-intents";
 import type { EditedRow } from "../../generated/persistence";
 import {
@@ -25,7 +18,6 @@ import {
   type CalendarDayView,
   type CalendarOrigin,
 } from "../../api/core-query";
-import type { WorkspaceIntent } from "../../lib/workspace-intents";
 import {
   Button,
   DataList,
@@ -87,23 +79,11 @@ const ORIGIN_NOTE: Partial<Record<CalendarOrigin, MessageKey>> = {
 
 export function AcademicCalendarSettings({
   data,
-  mutate,
-  notify,
   readOnly,
-  refreshReferences,
-  saveProfile,
   back,
 }: {
   data: Workspace;
-  mutate: (intent: WorkspaceIntent) => Promise<unknown>;
-  notify: (message: string) => void;
   readOnly: boolean;
-  /** Whether this shell can ask Core to check the reference data now. */
-  refreshReferences?: boolean;
-  saveProfile: (
-    shown: AcademicProfile,
-    edited: AcademicProfile,
-  ) => Promise<unknown>;
   back: () => void;
 }) {
   const sync = useSync();
@@ -145,7 +125,7 @@ export function AcademicCalendarSettings({
   };
   const yearIndex = useScheduleQuery({
     kind: "academicYears",
-    date: tokyoDate(new Date(now)),
+    date: tokyoToday(now),
     selectedYear: year,
   }).value;
   const years = [...new Set(yearIndex?.years ?? [followedYear, year])].sort(
@@ -157,7 +137,7 @@ export function AcademicCalendarSettings({
   const state = calendar?.status.state ?? { kind: "never-checked" as const };
   const busy = state.kind === "checking";
   const checkNow = () => refresh({ kind: "references" });
-  const checkButton = refreshReferences && year === followedYear && (
+  const checkButton = syncAvailable() && year === followedYear && (
     <Button
       variant="subtle"
       size="compact-xs"
@@ -206,15 +186,15 @@ export function AcademicCalendarSettings({
         draft.type === "replacement" ? draft.replacementDay : undefined,
     };
     try {
-      await mutate({
+      await workspaceActions.mutate({
         kind: "saveCalendarException",
         draft: values,
         editing: editing.row,
       });
       setEditing(null);
-      notify(t("settings.academicCalendar.calendarSaved"));
+      notify.info(t("settings.academicCalendar.calendarSaved"));
     } catch (error) {
-      appNotify.error(error);
+      notify.error(error);
     }
   };
   const remove = async (exception: EditedRow, revertsChange: boolean) => {
@@ -230,10 +210,13 @@ export function AcademicCalendarSettings({
     );
     if (!confirmed) return;
     try {
-      await mutate({ kind: "deleteCalendarException", exception });
+      await workspaceActions.mutate({
+        kind: "deleteCalendarException",
+        exception,
+      });
       setEditing(null);
     } catch (error) {
-      appNotify.error(error);
+      notify.error(error);
     }
   };
   const open = (next: Editing, values: Draft) => {
@@ -341,7 +324,7 @@ export function AcademicCalendarSettings({
     </InlineEditor>
   );
 
-  const today = tokyoDate(new Date(now));
+  const today = tokyoToday(now);
   const past = view.days.filter((day) => day.date < today);
   const days = showPast ? view.days : view.days.slice(past.length);
   const editingKey = (day: CalendarDayView) =>
@@ -378,8 +361,6 @@ export function AcademicCalendarSettings({
         key={year}
         view={view}
         profile={data.academicProfile}
-        save={saveProfile}
-        notify={notify}
         readOnly={readOnly}
         locale={locale}
       />

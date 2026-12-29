@@ -1,3 +1,4 @@
+import { tokyoToday } from "../../lib/clock";
 import { primaryModifierName } from "../../platform/shortcuts";
 import { nativeOs } from "../../api/desktop-bridge";
 import { TitleRow } from "../../components/TitleRow";
@@ -15,7 +16,6 @@ import type { EventSlot } from "../../stores/course-editors";
 
 import { CourseMark } from "../../features/courses/CourseRow";
 import { planningColumns } from "../../features/timetable/workspace";
-import { tokyoDate } from "../../lib/civil-date";
 import { YearQuarterPicker } from "./YearQuarterPicker";
 import { RefreshCw } from "lucide-react";
 import { TimetableMenu } from "./TimetableMenu";
@@ -138,7 +138,7 @@ function CoursesBody({
   const now = useClock();
   const allColumns = planningColumns(
     planning,
-    term === currentTerm ? tokyoDate(new Date(now)) : undefined,
+    term === currentTerm ? tokyoToday(now) : undefined,
   );
   // Five days still show a weekend day the quarter meets on (Core's
   // `weekLength`).

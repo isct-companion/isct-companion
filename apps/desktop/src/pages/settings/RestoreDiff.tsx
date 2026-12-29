@@ -1,3 +1,4 @@
+import { useSettings } from "../../stores/settings";
 import type {
   RestoreEffect,
   RestoreField,
@@ -19,13 +20,8 @@ const SIGNS: Record<RestoreEffect, { sign: string; color: BadgeColor }> = {
 
 /** What restoring a version changes, as a diff: what comes back, what reads
  * differently and what goes. Core names every item and value. */
-export function RestoreDiff({
-  preview,
-  locale,
-}: {
-  preview: RestorePreview;
-  locale: string;
-}) {
+export function RestoreDiff({ preview }: { preview: RestorePreview }) {
+  const { locale } = useSettings();
   const show = (value: RestoreText): ReactNode => {
     switch (value.kind) {
       case "text":

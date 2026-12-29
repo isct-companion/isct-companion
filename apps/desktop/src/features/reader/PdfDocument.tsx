@@ -1,3 +1,4 @@
+import { listenForZoom } from "./zoom-gesture";
 import { errorText } from "../../lib/error-text";
 import { Minus, Plus, Search } from "lucide-react";
 import {
@@ -333,7 +334,6 @@ export function PdfDocument({
       .forEach((element) => observer.observe(element));
     return () => observer.disconnect();
   }, [pdf]);
-  // By hand: Mantine has no pinch or zoom.
   useEffect(() => {
     const viewport = host.current;
     if (!viewport) return;
@@ -381,40 +381,28 @@ export function PdfDocument({
       clearTimeout(timer);
       timer = setTimeout(commit, 140);
     };
-    const start = (event: Event) => {
-      event.preventDefault();
-      gesturing = true;
-      base = zoomValue.current;
-      clearTimeout(timer);
-    };
-    const change = (event: Event) => {
-      event.preventDefault();
-      const gesture = event as Event & {
-        scale: number;
-        clientX: number;
-        clientY: number;
-      };
-      preview(base * gesture.scale, gesture.clientX, gesture.clientY);
-      // Keep the original gesture scale until its end; no canvas redraw per frame.
-      clearTimeout(timer);
-    };
-    const end = (event: Event) => {
-      event.preventDefault();
-      gesturing = false;
-      commit();
-    };
-    const wheel = (event: WheelEvent) => {
-      if (!event.ctrlKey || gesturing) return;
-      event.preventDefault();
-      // A new wheel gesture starts from the zoom shown now, which the zoom
-      // menu may have changed since this effect ran.
-      const from = timer ? pending : zoomValue.current;
-      preview(
-        from * Math.exp(-event.deltaY * 0.01),
-        event.clientX,
-        event.clientY,
-      );
-    };
+    const stopZoom = listenForZoom(viewport, {
+      start: () => {
+        gesturing = true;
+        base = zoomValue.current;
+        clearTimeout(timer);
+      },
+      pinch: (scale, x, y) => {
+        preview(base * scale, x, y);
+        // Keep the original gesture scale until its end; no canvas redraw per frame.
+        clearTimeout(timer);
+      },
+      end: () => {
+        gesturing = false;
+        commit();
+      },
+      wheel: (factor, x, y) => {
+        if (gesturing) return;
+        // A new wheel gesture starts from the zoom shown now, which the zoom
+        // menu may have changed since this effect ran.
+        preview((timer ? pending : zoomValue.current) * factor, x, y);
+      },
+    });
     const distance = (touches: TouchList) =>
       Math.hypot(
         touches[0].clientX - touches[1].clientX,
@@ -442,20 +430,13 @@ export function PdfDocument({
         commit();
       }
     };
-    viewport.addEventListener("gesturestart", start, { passive: false });
-    viewport.addEventListener("gesturechange", change, { passive: false });
-    viewport.addEventListener("gestureend", end, { passive: false });
-    viewport.addEventListener("wheel", wheel, { passive: false });
     viewport.addEventListener("touchstart", touchStart, { passive: true });
     viewport.addEventListener("touchmove", touchMove, { passive: false });
     viewport.addEventListener("touchend", touchEnd);
     viewport.addEventListener("touchcancel", touchEnd);
     return () => {
       clearTimeout(timer);
-      viewport.removeEventListener("gesturestart", start);
-      viewport.removeEventListener("gesturechange", change);
-      viewport.removeEventListener("gestureend", end);
-      viewport.removeEventListener("wheel", wheel);
+      stopZoom();
       viewport.removeEventListener("touchstart", touchStart);
       viewport.removeEventListener("touchmove", touchMove);
       viewport.removeEventListener("touchend", touchEnd);

@@ -1,7 +1,8 @@
 import { useCallback } from "react";
 import { useNavigate, type NavigateOptions, type To } from "react-router";
-
-import { clearZoom } from "../features/timetable/course-zoom";
+import { paths } from "../lib/paths";
+import type { Section } from "../lib/route-contract";
+import { clearZoom } from "./timetable/course-zoom";
 
 /**
  * Page changes switch at once and the new page enters by CSS
@@ -17,6 +18,15 @@ export function usePageNavigate() {
       if (!options?.viewTransition) clearZoom();
       return navigate(to, options);
     },
+    [navigate],
+  );
+}
+
+/** Opens a section of Settings from wherever a page or a dialog offers it. */
+export function useOpenSettings() {
+  const navigate = usePageNavigate();
+  return useCallback(
+    (section: Section) => void navigate(paths.settings(section)),
     [navigate],
   );
 }

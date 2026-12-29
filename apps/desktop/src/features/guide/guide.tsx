@@ -1,3 +1,5 @@
+import { useOpenSettings } from "../navigation";
+import { useEditSettings, useSettings } from "../../stores/settings";
 import { nativeOs } from "../../api/desktop-bridge";
 import { desktopBridge } from "../../api/native";
 import {
@@ -19,7 +21,6 @@ import {
 import { useLayoutEffect, useState } from "react";
 import { ExternalCue } from "../../components/ExternalLink";
 import i18n, { t, type MessageKey } from "../../i18n";
-import type { Workspace } from "../../lib/model";
 import { AppLanguageChoice, ContentLanguageChoice } from "./language-choices";
 import styles from "./guide.module.scss";
 
@@ -243,34 +244,19 @@ export function useWelcome() {
 }
 
 export function WelcomeSheet({
-  settings,
-  update,
   connected,
   noticeNeeded,
   close,
-  openAccounts,
-  openAgents,
-  openSync,
 }: {
-  settings: Workspace["settings"];
-  update: (f: (d: Workspace) => Workspace) => void;
   connected: boolean;
   /** The data notice has not been acknowledged: the sheet carries it, and
    * closing the sheet acknowledges it. */
   noticeNeeded: boolean;
   close: () => void;
-  openAccounts: () => void;
-  openAgents: () => void;
-  openSync: () => void;
 }) {
-  const set = <K extends "locale" | "contentLanguage">(
-    key: K,
-    value: Workspace["settings"][K],
-  ) =>
-    update((draft) => {
-      draft.settings[key] = value;
-      return draft;
-    });
+  const settings = useSettings();
+  const { set } = useEditSettings();
+  const openSettings = useOpenSettings();
   return (
     <Modal
       opened
@@ -315,7 +301,7 @@ export function WelcomeSheet({
           <SyncPrompt
             onClick={() => {
               close();
-              openSync();
+              openSettings("backup");
             }}
           />
         )}
@@ -324,7 +310,7 @@ export function WelcomeSheet({
           action={t("guide.connectAnAIAssistantOver")}
           onClick={() => {
             close();
-            openAgents();
+            openSettings("agent");
           }}
         />
         {noticeNeeded && <DataNoticeLine />}
@@ -344,7 +330,7 @@ export function WelcomeSheet({
               data-autofocus
               onClick={() => {
                 close();
-                openAccounts();
+                openSettings("accounts");
               }}
             >
               {t("common.connectSchoolAccounts")}

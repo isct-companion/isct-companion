@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { Activity, act, useState, type ReactElement } from "react";
+import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
   SchoolProfileSession,
@@ -500,7 +501,9 @@ describe("the LMS view in the reader", () => {
     const { OfficialLmsView } =
       await import("@app/features/lms/OfficialLmsView");
     const reader = (active: boolean) => (
-      <OfficialLmsView url={forum} active={active} available />
+      <MemoryRouter>
+        <OfficialLmsView url={forum} active={active} available />
+      </MemoryRouter>
     );
     const opens = () =>
       core.commands("open_school_site").map(({ args }) => args);

@@ -37,7 +37,7 @@ import {
   deferred,
   press,
 } from "@tests/harness";
-import { paths } from "@app/app/routes";
+import { paths } from "@app/lib/paths";
 import { notify } from "@app/stores/notifications";
 import i18n from "@app/i18n";
 import type { Workspace } from "@app/lib/model";

@@ -1,3 +1,4 @@
+import { paths } from "@app/lib/paths";
 import { createElement, type ComponentType } from "react";
 import { createHashRouter } from "react-router";
 import { installFakeCore, type FakeCore, type FakeCoreOptions } from "./core";
@@ -71,7 +72,7 @@ export async function mountApp(
   const [
     { default: App, WorkspaceApp },
     { createHashRouter: buildRouter },
-    { paths, workspaceRoutes },
+    { workspaceRoutes },
     { GUIDE_KEY, TIPS },
   ] = await Promise.all([shell, routerModule, pathsModule, guideModule]);
 

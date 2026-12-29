@@ -30,7 +30,7 @@ import type {
   SchoolProfileSession,
 } from "@app/generated/persistence";
 import type { StudyEnrollment, Workspace } from "@app/lib/model";
-import { paths } from "@app/app/routes";
+import { paths } from "@app/lib/paths";
 import { schoolSessions } from "@app/api/school-session";
 
 /**

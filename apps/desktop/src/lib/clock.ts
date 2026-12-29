@@ -1,3 +1,5 @@
+import { tokyoDate } from "./civil-date";
+
 export const MINUTE = 60_000;
 
 /** The shell's wall clock, in milliseconds. It runs as far ahead of the
@@ -16,3 +18,10 @@ export function wallNow(): number {
 export function minuteNow(at = wallNow()): string {
   return new Date(at - (at % MINUTE)).toISOString();
 }
+
+/** The current moment as Core writes instants. */
+export const nowIso = () => new Date(wallNow()).toISOString();
+
+/** Today's date in Japan, or the date there at `at`. */
+export const tokyoToday = (at: string | number = wallNow()) =>
+  tokyoDate(new Date(at));

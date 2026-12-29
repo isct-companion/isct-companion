@@ -1,3 +1,4 @@
+import { notify } from "../../stores/notifications";
 import type { CloudSyncState } from "../../generated/persistence";
 import { useMutation } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
@@ -8,10 +9,7 @@ import { queryClient } from "../../api/query-client";
 import type { resolveCapabilities } from "../../api/capabilities";
 
 /** Core's sync state and the one way the sync pages run an action on it. */
-export function useCloudSync(
-  caps: ReturnType<typeof resolveCapabilities>,
-  notify: (message: string) => void,
-) {
+export function useCloudSync(caps: ReturnType<typeof resolveCapabilities>) {
   const [sync, setSync] = useState<CloudSyncState | null>(null);
   const [syncError, setSyncError] = useState<string>();
   const bridge = desktopBridge;
@@ -39,7 +37,7 @@ export function useCloudSync(
       onSuccess: (next) => {
         if (next) setSync(next);
       },
-      onError: (error) => notify(errorText(error)),
+      onError: (error) => notify.error(error),
     },
     queryClient,
   );

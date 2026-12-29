@@ -1,3 +1,5 @@
+import { saveAcademicProfile } from "./save-academic-profile";
+import { notify } from "../../stores/notifications";
 import { isNotEmpty, useForm } from "@mantine/form";
 import { t } from "../../i18n";
 import { Button, Fieldset, Group, Stack, Text, TextInput } from "@mantine/core";
@@ -19,15 +21,9 @@ const PERIODS_WIDTH = 60;
 /** The clock times of periods 1–12, for a program that keeps its own. */
 export function ClassTimesSettings({
   profile,
-  save,
-  notify,
   back,
 }: {
   profile: AcademicProfile;
-  /** Core stores only the fields changed from `shown`, and refuses one
-   * changed elsewhere since. */
-  save: (shown: AcademicProfile, edited: AcademicProfile) => Promise<unknown>;
-  notify: (message: string) => void;
   back: () => void;
 }) {
   /** `times` is null for the official times; `shown` is the profile the edit
@@ -66,9 +62,12 @@ export function ClassTimesSettings({
           ({ shown, times }) =>
             run(async () => {
               if (!shown) return;
-              await save(shown, { ...shown, teachingPeriods: times });
+              await saveAcademicProfile(shown, {
+                ...shown,
+                teachingPeriods: times,
+              });
               form.reset();
-              notify(t("settings.classTimes.saved"));
+              notify.info(t("settings.classTimes.saved"));
             }),
           focusFirstError,
         )}

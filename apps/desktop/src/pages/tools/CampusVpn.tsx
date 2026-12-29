@@ -1,3 +1,4 @@
+import { notify } from "../../stores/notifications";
 import { Clock, Route, ShieldCheck } from "lucide-react";
 import { useMutation } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
@@ -14,7 +15,6 @@ import { saveVpnOnDemand, saveVpnPublishers } from "../../stores/vpn-settings";
 import { vpnErrorText } from "../../features/campus-vpn/vpn-text";
 import { confirmAction } from "../../components/confirm";
 import { ToolCard, type ToolTone } from "./ToolCard";
-import { errorText } from "../../lib/error-text";
 import { jstClock } from "../../lib/civil-date";
 
 /** Helper states an install fixes: none yet, an older one, one the system
@@ -73,13 +73,13 @@ const vpnState = (vpn: VpnStatus | undefined, busy: boolean): VpnState =>
  * The campus VPN: one press signs in to the APM with the saved Tokyo Tech
  * account and starts the tunnel, installing the helper once if it is needed.
  */
-export function CampusVpn({ notify }: { notify: (message: string) => void }) {
+export function CampusVpn() {
   const [vpn, setVpn] = useState<VpnStatus>();
   // One action at a time; a failed one shows as a toast.
   const { mutate: act, isPending: vpnBusy } = useMutation(
     {
       mutationFn: (action: () => Promise<void>) => action(),
-      onError: (error) => notify(errorText(error)),
+      onError: (error) => notify.error(error),
     },
     queryClient,
   );
@@ -96,7 +96,7 @@ export function CampusVpn({ notify }: { notify: (message: string) => void }) {
   const allowed = (next: VpnStatus) => {
     if (next.error && HELPER_INSTALL_FIXES.has(next.error)) {
       setVpn(next);
-      notify(
+      notify.info(
         t(
           next.error === "helper_not_starting" ||
             next.error === "helper_elsewhere"
@@ -162,7 +162,7 @@ export function CampusVpn({ notify }: { notify: (message: string) => void }) {
     setVpn({ state: "connecting" });
     const outcome = await desktopBridge.vpnConnect();
     setVpn(outcome);
-    if (outcome.error) notify(vpnErrorText(outcome));
+    if (outcome.error) notify.info(vpnErrorText(outcome));
   };
 
   // Installs or updates the helper only: automatic management connects by

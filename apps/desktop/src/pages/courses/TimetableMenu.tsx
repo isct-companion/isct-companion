@@ -8,7 +8,7 @@ import { t } from "../../i18n";
 import type { TermId } from "../../lib/model";
 import { scheduleQuery } from "../../api/core-query";
 import { saveExportFile } from "../../platform/save-export";
-import { wallNow } from "../../lib/clock";
+import { nowIso } from "../../lib/clock";
 
 /** What is done to a quarter now and then: a weekly event, an export. */
 export function TimetableMenu({
@@ -37,7 +37,7 @@ export function TimetableMenu({
             kind: "quarterIcs",
             term,
             scope,
-            generatedAt: new Date(wallNow()).toISOString(),
+            generatedAt: nowIso(),
           }),
         notify.info,
       );

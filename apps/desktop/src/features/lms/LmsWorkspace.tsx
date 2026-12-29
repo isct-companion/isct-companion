@@ -75,7 +75,6 @@ export function LmsWorkspaceBody({
   openPastExams,
   restoreTimetable,
   openWeb,
-  openAccounts,
 }: {
   course: Course;
   data: Workspace;
@@ -87,7 +86,6 @@ export function LmsWorkspaceBody({
   restoreTimetable?: () => void;
   /** Opens a school page on the Web page. */
   openWeb?: (url: string) => void;
-  openAccounts?: () => void;
   /** Asks Core to refresh this course now (`Refresh { course }`). */
   refresh?: () => void;
   /** The course on LMS, whose reads its title row shows. */
@@ -327,7 +325,6 @@ export function LmsWorkspaceBody({
         showBody={showBody}
         query={query}
         toggleDetails={() => setOpenDetails((list) => flip(list, a.id))}
-        locale={data.settings.locale}
         open={open}
         openLink={openLink}
         linkedFolders={linkedFolders}
@@ -521,7 +518,6 @@ export function LmsWorkspaceBody({
                         }
                         courseId={course.id}
                         limit={limit}
-                        locale={locale}
                         notes={courseNotes}
                         reader={reader}
                         folders={linkedFolders}
@@ -598,7 +594,6 @@ export function LmsWorkspaceBody({
             materialBody={materialBody}
             limit={limit}
             schoolWebAvailable={schoolWebAvailable}
-            openAccounts={openAccounts}
             refreshNotes={refreshNotes}
             noteDeleted={noteDeleted}
             reader={reader}

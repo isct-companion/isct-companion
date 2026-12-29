@@ -1,3 +1,5 @@
+import { useSettings } from "../../stores/settings";
+import { notify } from "../../stores/notifications";
 import type { ResetReport, ResetScope } from "../../generated/persistence";
 import {
   Button,
@@ -13,7 +15,6 @@ import { FormActions } from "../../components/ui";
 import { invoke } from "../../api/native-error";
 import { useEffect, useState } from "react";
 import { intlLocale, t, type MessageKey } from "../../i18n";
-import { errorText } from "../../lib/error-text";
 import { desktopBridge } from "../../api/native";
 import type { resolveCapabilities } from "../../api/capabilities";
 import { workspaceActions } from "../../stores/workspace";
@@ -88,16 +89,13 @@ function Items({ title, items }: { title: MessageKey; items: ResetItem[] }) {
  * space is freed; a full reset needs one more confirmation.
  */
 export function ResetSettings({
-  locale,
   caps,
-  notify,
 }: {
-  locale: string;
   caps: ReturnType<typeof resolveCapabilities>;
-  notify: (message: string) => void;
 }) {
+  const { locale } = useSettings();
   // Providers with cloud sync on; a full reset asks what happens to them.
-  const cloudProviders = useCloudSync(caps, notify).enabled.map(
+  const cloudProviders = useCloudSync(caps).enabled.map(
     (item) => item.provider,
   );
   const [open, setOpen] = useState<Kind>();
@@ -168,11 +166,11 @@ export function ResetSettings({
         try {
           await restoreFromCloud();
         } catch {
-          notify(t("settings.reset.full.restoreFailed"));
+          notify.info(t("settings.reset.full.restoreFailed"));
           return;
         }
       }
-      notify(
+      notify.info(
         t(
           kind === "everything"
             ? "settings.reset.full.done"
@@ -180,7 +178,7 @@ export function ResetSettings({
         ),
       );
     } catch (error) {
-      notify(errorText(error));
+      notify.error(error);
     }
   };
 

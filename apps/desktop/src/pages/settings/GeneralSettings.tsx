@@ -1,6 +1,6 @@
+import { useEditSettings, useSettings } from "../../stores/settings";
 import { SegmentedControl, Switch } from "@mantine/core";
 import { t } from "../../i18n";
-import type { Workspace } from "../../lib/model";
 import type { resolveCapabilities } from "../../api/capabilities";
 import { nativeOs } from "../../api/desktop-bridge";
 import {
@@ -10,29 +10,18 @@ import {
 import { Row, SettingsGroup, SettingsHeader } from "./parts";
 import { ResetSettings } from "./ResetSettings";
 
-type Settings = Workspace["settings"];
-
 /**
  * Settings → General: how the app speaks, what closing its window does and
  * resetting the app, which belong to no one feature. Appearance keeps only how
  * the app looks.
  */
 export function GeneralSettings({
-  data,
-  update,
   caps,
-  notify,
 }: {
-  data: Workspace;
-  update: (f: (d: Workspace) => Workspace) => void;
   caps: ReturnType<typeof resolveCapabilities>;
-  notify: (message: string) => void;
 }) {
-  const set = <K extends keyof Settings>(key: K, value: Settings[K]) =>
-    update((draft) => {
-      draft.settings[key] = value;
-      return draft;
-    });
+  const settings = useSettings();
+  const { set } = useEditSettings();
   // Only the macOS and Windows shells keep running after the window closes.
   const os = nativeOs();
   const closeOs = os === "macos" || os === "windows" ? os : undefined;
@@ -42,7 +31,7 @@ export function GeneralSettings({
       <SettingsGroup>
         <Row id="language" group title="common.language">
           <AppLanguageChoice
-            value={data.settings.locale}
+            value={settings.locale}
             onChange={(locale) => set("locale", locale)}
           />
         </Row>
@@ -52,7 +41,7 @@ export function GeneralSettings({
           title="common.courseAndSyllabusLanguage"
         >
           <ContentLanguageChoice
-            value={data.settings.contentLanguage}
+            value={settings.contentLanguage}
             onChange={(language) => set("contentLanguage", language)}
           />
         </Row>
@@ -61,7 +50,7 @@ export function GeneralSettings({
           title="settings.appearance.showOneLanguageInBilingual"
         >
           <Switch
-            checked={data.settings.lmsBilingualFilter ?? false}
+            checked={settings.lmsBilingualFilter ?? false}
             onChange={(event) =>
               set("lmsBilingualFilter", event.currentTarget.checked)
             }
@@ -76,7 +65,7 @@ export function GeneralSettings({
             title="settings.appearance.closeWindow.title"
           >
             <SegmentedControl
-              value={data.settings.closeWindow ?? "ask"}
+              value={settings.closeWindow ?? "ask"}
               data={[
                 {
                   value: "ask",
@@ -97,11 +86,7 @@ export function GeneralSettings({
           </Row>
         </SettingsGroup>
       )}
-      <ResetSettings
-        locale={data.settings.locale}
-        caps={caps}
-        notify={notify}
-      />
+      <ResetSettings caps={caps} />
     </>
   );
 }

@@ -1,3 +1,4 @@
+import { useSettings } from "../stores/settings";
 import { DayPicker } from "react-day-picker";
 import type { DayPickerLocale } from "react-day-picker/locale";
 import { enGB } from "react-day-picker/locale/en-GB";
@@ -28,15 +29,14 @@ export function MonthCalendar({
   from,
   to,
   today,
-  locale,
   onPick,
 }: {
   from: string;
   to: string;
   today: string;
-  locale: string;
   onPick: (date: string) => void;
 }) {
+  const { locale } = useSettings();
   return (
     <DayPicker
       className={styles.monthCalendar}

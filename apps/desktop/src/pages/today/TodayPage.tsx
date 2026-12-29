@@ -4,8 +4,8 @@ import { t } from "../../i18n";
 import { Box, Group, NavLink, Paper, Space, Stack, Text } from "@mantine/core";
 import { ErrorBanner, useReveal } from "../../components/ui";
 import { type PersonalEvent, type Workspace } from "../../lib/model";
-import { formatJst, tokyoDate } from "../../lib/civil-date";
-import { wallNow } from "../../lib/clock";
+import { formatJst } from "../../lib/civil-date";
+import { tokyoToday } from "../../lib/clock";
 import { AnnouncementBanners } from "../../features/announcements/AnnouncementBanners";
 import type {
   AgendaDayKind,
@@ -49,7 +49,7 @@ export function Today({
   active: boolean;
 }) {
   const dashboard = useTodayAgenda(null, active);
-  const todayIso = tokyoDate(new Date(wallNow()));
+  const todayIso = tokyoToday();
   const agenda =
     dashboard.value?.today === todayIso ? dashboard.value : undefined;
   const viewDate = new Date(`${todayIso}T12:00:00+09:00`);

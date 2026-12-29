@@ -34,7 +34,6 @@ export function LmsReader({
   materialBody,
   limit,
   schoolWebAvailable,
-  openAccounts,
   refreshNotes,
   noteDeleted,
   reader,
@@ -51,7 +50,6 @@ export function LmsReader({
   materialBody?: string | null;
   limit: ReturnType<typeof downloadLimit>;
   schoolWebAvailable: boolean;
-  openAccounts?: () => void;
   refreshNotes: () => void;
   noteDeleted: (note: OpenedContent) => void;
   reader: ReturnType<typeof useLmsReader>;
@@ -114,7 +112,6 @@ export function LmsReader({
           url={opened.url!}
           active={viewerActive}
           available={schoolWebAvailable}
-          openAccounts={openAccounts}
         />
       ) : (
         <Stack

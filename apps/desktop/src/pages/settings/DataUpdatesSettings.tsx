@@ -1,21 +1,20 @@
+import { useEditSettings, useSettings } from "../../stores/settings";
 import { workspaceActions } from "../../stores/workspace";
-import { notify as appNotify } from "../../stores/notifications";
-import { refresh } from "../../api/sync-intents";
+import { notify } from "../../stores/notifications";
+import { refresh, syncAvailable } from "../../api/sync-intents";
 import { useSync } from "../../stores/sync";
 import {
   datasetStatusText,
   dataStatusText,
 } from "../../features/sync/sync-text";
 import { t, type MessageKey } from "../../i18n";
-import type { Subscription, Workspace } from "../../lib/model";
+import type { Subscription } from "../../lib/model";
 import { Button, Switch, Text } from "@mantine/core";
 import { Row, SettingsGroup, SettingsHeader } from "./parts";
 import { REFERENCE_KINDS } from "../../generated/persistence";
-import type { Platform } from "../../api/capabilities";
+import { detectPlatform } from "../../api/capabilities";
 import { useSubscriptionViews } from "./subscription-status";
 import { ExternalCue, ExternalLink } from "../../components/ExternalLink";
-
-type Update = (f: (d: Workspace) => Workspace) => void;
 
 const DATASETS: Record<
   Subscription["kind"],
@@ -35,23 +34,13 @@ const DATASETS: Record<
 };
 
 /** Official reference data from the public Isct-Data collection. */
-export function DataUpdatesSettings({
-  data,
-  update,
-  platform,
-  refreshReferences,
-}: {
-  data: Workspace;
-  /** Device preferences. */
-  update: Update;
-  platform: Platform;
-  /** Whether this shell can ask Core to check the reference data now. */
-  refreshReferences?: boolean;
-}) {
+export function DataUpdatesSettings() {
+  const settings = useSettings();
+  const { edit } = useEditSettings();
   const sync = useSync();
   const subscriptions = useSubscriptionViews();
-  const locale = data.settings.locale;
-  const editable = platform === "native-desktop";
+  const locale = settings.locale;
+  const editable = detectPlatform() === "native-desktop";
   // Core decides each row's one status: the official data as a whole and
   // each dataset (`DataStatus`).
   const references = sync.sources.find(
@@ -69,7 +58,7 @@ export function DataUpdatesSettings({
       <SettingsHeader
         title="settings.main.dataUpdates"
         actions={
-          refreshReferences && (
+          syncAvailable() && (
             <Button variant="light" disabled={busy} onClick={checkNow}>
               {busy
                 ? t("settings.academicCalendar.checking")
@@ -127,7 +116,7 @@ export function DataUpdatesSettings({
                       subscriptionKind: kind,
                       enabled,
                     })
-                    .catch(appNotify.error)
+                    .catch(notify.error)
                 }
               />
             </Row>
@@ -138,11 +127,10 @@ export function DataUpdatesSettings({
         <SettingsGroup>
           <Row id="cellular" title="settings.main.updateOnCellularData">
             <Switch
-              checked={data.settings.subscriptionRefresh.allowCellular}
+              checked={settings.subscriptionRefresh.allowCellular}
               onChange={({ currentTarget: { checked: enabled } }) =>
-                update((draft) => {
-                  draft.settings.subscriptionRefresh.allowCellular = enabled;
-                  return draft;
+                edit((draft) => {
+                  draft.subscriptionRefresh.allowCellular = enabled;
                 })
               }
             />
@@ -151,7 +139,7 @@ export function DataUpdatesSettings({
       )}
       {!editable && (
         <Text size="sm" c="muted">
-          {refreshReferences
+          {syncAvailable()
             ? t("settings.dataUpdates.turnIndividualUpdatesOnOr")
             : t("settings.dataUpdates.dataUpdatesRunInThe")}
         </Text>

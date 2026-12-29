@@ -1,5 +1,8 @@
+import { requestSchoolWeb } from "../../platform/school-web-request";
+import { paths } from "../../lib/paths";
+import { usePageNavigate } from "../../features/navigation";
+import { notify } from "../../stores/notifications";
 import { errorText } from "../../lib/error-text";
-import { notify as appNotify } from "../../stores/notifications";
 import {
   sessionDetails,
   retryWaitText,
@@ -147,7 +150,6 @@ function MatrixEditor({
   saved,
   onBeginEdit: beginEdit,
   onChange,
-  notify,
   disabled,
   onScanState,
   onKeepSaved,
@@ -165,7 +167,6 @@ function MatrixEditor({
   saved?: ReturnType<typeof useSavedSecret>;
   onBeginEdit: () => void;
   onChange: (value: string[]) => void;
-  notify: (message: string) => void;
 }) {
   const inputs = useRef<Array<HTMLInputElement | null>>([]);
   const [recognizing, setRecognizing] = useState(false);
@@ -217,13 +218,13 @@ function MatrixEditor({
       onBeginEdit();
       onChange(cells);
       setConfidence([]);
-      notify(
+      notify.info(
         fromTitechApp
           ? t("settings.credentialImport.matrixImportedFromTitechApp")
           : t("settings.schoolAccounts.matrixPastedVerifyItAgainst"),
       );
     } catch (error) {
-      appNotify.error(error);
+      notify.error(error);
     }
   };
   const recognize = async (file?: File) => {
@@ -234,15 +235,15 @@ function MatrixEditor({
     try {
       const result = await recognizeMatrixImage(file, setScanProgress);
       if (result.every((cell) => !cell.text)) {
-        notify(t("matrixCamera.noReadableLettersFoundCheck"));
+        notify.info(t("matrixCamera.noReadableLettersFoundCheck"));
         return;
       }
       onBeginEdit();
       onChange(result.map((cell) => cell.text));
       setConfidence(result.map((cell) => cell.level));
-      notify(t("settings.schoolAccounts.scanCompleteVerifyAllLetters"));
+      notify.info(t("settings.schoolAccounts.scanCompleteVerifyAllLetters"));
     } catch (error) {
-      appNotify.error(error);
+      notify.error(error);
     } finally {
       setRecognizing(false);
       onScanState(false);
@@ -338,7 +339,9 @@ function MatrixEditor({
               setConfidence(cells.map((cell) => cell.level));
               setCameraOpen(false);
               onScanState(false);
-              notify(t("settings.schoolAccounts.scanCompleteVerifyAllLetters"));
+              notify.info(
+                t("settings.schoolAccounts.scanCompleteVerifyAllLetters"),
+              );
             }}
           />
         )}
@@ -473,24 +476,38 @@ function MatrixEditor({
   );
 }
 
+/** Shows a school site on the Web page; `unsigned` opens its start page
+ * without signing in. */
+function useShowLoginPage() {
+  const navigate = usePageNavigate();
+  return (
+    site: SchoolSite,
+    options?: { unsigned: true } | { otpUsername: string },
+  ) => {
+    requestSchoolWeb({
+      site,
+      entry:
+        options &&
+        ("otpUsername" in options
+          ? { kind: "otpSetup", username: options.otpUsername }
+          : { kind: "unsigned" }),
+    });
+    void navigate(paths.web());
+  };
+}
+
 function Account({
   profile,
   title,
   summary,
   refresh,
-  notify,
-  showLoginPage,
 }: {
   profile: SchoolAuthProfile;
   title: string;
   summary: SchoolCredentialStatus["science"];
   refresh: () => Promise<void>;
-  notify: (message: string) => void;
-  showLoginPage: (
-    site: SchoolSite,
-    options?: { unsigned: true } | { otpUsername: string },
-  ) => void;
 }) {
+  const showLoginPage = useShowLoginPage();
   const [retrying, setRetrying] = useState(false);
   // The update prompt and other automatic dialogs never cover the form while
   // the person signs in.
@@ -622,7 +639,7 @@ function Account({
     try {
       await schoolSessions.retry(desktopBridge, profile);
     } catch (error) {
-      appNotify.error(error);
+      notify.error(error);
     } finally {
       setRetrying(false);
     }
@@ -649,7 +666,9 @@ function Account({
       setMatrixReplacing(false);
       hideSaved();
       await refresh();
-      notify(t("settings.schoolAccounts.accountForgotten", { account: title }));
+      notify.info(
+        t("settings.schoolAccounts.accountForgotten", { account: title }),
+      );
     } catch (reason) {
       // Signing out did not finish: Core marks the account, and its row
       // says so and offers to forget again (every step is redone). Any
@@ -802,7 +821,6 @@ function Account({
                 matrix.hide();
               }}
               onChange={(matrix) => edit({ matrix })}
-              notify={notify}
               onKeepSaved={
                 summary.hasMatrix && matrixReplacing
                   ? () => {
@@ -847,18 +865,7 @@ function Account({
   );
 }
 
-export function SchoolAccounts({
-  notify,
-  showLoginPage,
-  openSync,
-}: {
-  notify: (message: string) => void;
-  showLoginPage: (
-    site: SchoolSite,
-    options?: { unsigned: true } | { otpUsername: string },
-  ) => void;
-  openSync: () => void;
-}) {
+export function SchoolAccounts({ openSync }: { openSync: () => void }) {
   const [status, setStatus] = useState<typeof emptyStatus>();
   // Whether saved logins still have no way to another device. iCloud
   // Keychain takes them from a Mac on its own.
@@ -881,7 +888,7 @@ export function SchoolAccounts({
     if (desktopBridge) setStatus(await desktopBridge.schoolCredentialStatus());
   };
   useEffect(() => {
-    const read = () => void refresh().catch((error) => appNotify.error(error));
+    const read = () => void refresh().catch((error) => notify.error(error));
     read();
     return schoolSessions.subscribe(read);
   }, []);
@@ -901,16 +908,12 @@ export function SchoolAccounts({
         title={t("web.site.sciencePortal")}
         summary={(status ?? emptyStatus).science}
         refresh={refresh}
-        notify={notify}
-        showLoginPage={showLoginPage}
       />
       <Account
         profile="tokyo-tech"
         title={t("webRouter.tokyoTechPortal")}
         summary={(status ?? emptyStatus).tokyoTech}
         refresh={refresh}
-        notify={notify}
-        showLoginPage={showLoginPage}
       />
       {saved && unsynced && <SyncPrompt saved onClick={openSync} />}
     </Stack>

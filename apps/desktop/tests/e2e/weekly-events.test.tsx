@@ -15,7 +15,7 @@ import {
   type MountedApp,
   type QueryTable,
 } from "@tests/harness";
-import { paths } from "@app/app/routes";
+import { paths } from "@app/lib/paths";
 import { tokyoDate } from "@app/lib/civil-date";
 import type { PersonalEvent, Workspace } from "@app/lib/model";
 import type { WorkspaceIntent } from "@app/lib/workspace-intents";

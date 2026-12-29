@@ -1,3 +1,4 @@
+import { tokyoToday } from "../../lib/clock";
 import { useEntrance } from "../../hooks/use-entrance";
 import { dayShort } from "../../features/timetable/timetable";
 import { TitleRow, TitlebarNav } from "../../components/TitleRow";
@@ -22,11 +23,7 @@ import { ScrollColumn } from "../../components/ScrollColumn";
 import { KeptPage } from "../../components/KeptPage";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { TermId, Workspace } from "../../lib/model";
-import {
-  addCivilDays as addDays,
-  civilWeekday,
-  tokyoDate,
-} from "../../lib/civil-date";
+import { addCivilDays as addDays, civilWeekday } from "../../lib/civil-date";
 import { QuarterSelect } from "../../features/courses/QuarterSelect";
 import { t } from "../../i18n";
 import type { CourseEntry } from "../../features/lms";
@@ -155,7 +152,7 @@ function LectureDeskBody({
     if (entry.term !== null && target) setShownTerm(target as TermId);
   });
   const nowIso = useClock(active);
-  const today = tokyoDate(new Date(nowIso));
+  const today = tokyoToday(nowIso);
   const tomorrow = addDays(today, 1);
   const snapshotQuery = useScheduleQueries([
     { kind: "lectureList", term: shownTerm, now: nowIso },
@@ -360,7 +357,7 @@ function LectureDeskBody({
                             data-course-due
                             onClick={() => choose(lecture.id, workId)}
                           >
-                            <DueChip due={due} locale={data.settings.locale} />
+                            <DueChip due={due} />
                           </UnstyledButton>
                         </Tooltip>
                       )

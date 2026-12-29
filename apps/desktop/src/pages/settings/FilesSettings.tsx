@@ -1,23 +1,19 @@
+import { useEditSettings, useSettings } from "../../stores/settings";
 import { errorText } from "../../lib/error-text";
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { Button, Group, NumberInput, Text } from "@mantine/core";
 import { confirmAction } from "../../components/confirm";
 import { COURSE_FILE_POLICY } from "../../lib/course-file-policy";
-import type { Workspace } from "../../lib/model";
 import { Row, SettingsGroup, SettingsHeader } from "./parts";
 import { CourseStorage } from "./CourseStorage";
 import { t } from "../../i18n";
 import { cleanWorkspaces } from "../../api/course-storage";
 import { queryClient } from "../../api/query-client";
 
-export function FilesSettings({
-  data,
-  update,
-}: {
-  data: Workspace;
-  update: (f: (d: Workspace) => Workspace) => void;
-}) {
+export function FilesSettings() {
+  const settings = useSettings();
+  const { edit } = useEditSettings();
   return (
     <>
       <SettingsHeader title="settings.files.courseFiles" />
@@ -30,16 +26,15 @@ export function FilesSettings({
         >
           <NumberSetting
             value={
-              data.settings.autoDownloadLimitMb ??
+              settings.autoDownloadLimitMb ??
               COURSE_FILE_POLICY.autoDownloadLimitMb.default
             }
             min={COURSE_FILE_POLICY.autoDownloadLimitMb.min}
             max={COURSE_FILE_POLICY.autoDownloadLimitMb.max}
             suffix=" MB"
             onChange={(value) =>
-              update((d) => {
-                d.settings.autoDownloadLimitMb = value;
-                return d;
+              edit((d) => {
+                d.autoDownloadLimitMb = value;
               })
             }
           />

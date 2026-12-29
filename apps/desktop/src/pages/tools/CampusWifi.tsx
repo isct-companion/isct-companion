@@ -12,8 +12,7 @@ import { Button, Progress } from "@mantine/core";
 import { InfoTip } from "../../components/ui";
 import { confirmAction } from "../../components/confirm";
 import { ToolCard } from "./ToolCard";
-import { errorText } from "../../lib/error-text";
-import { useToolStatus } from "../../hooks/use-tool-status";
+import { useToolRun } from "./use-tool-run";
 
 const OUTCOME_TEXT: Record<
   Exclude<CampusWifiOutcome, "science-tokyo-x">,
@@ -37,46 +36,44 @@ const STEP_TEXT: Record<CampusWifiStep, MessageKey> = {
  * Wi-Fi state is read each time the page or the window is shown again, and
  * on Check again.
  */
-export function CampusWifi({ notify }: { notify: (message: string) => void }) {
-  const { status, setStatus, checking, check } =
-    useToolStatus<CampusWifiStatus>(async () =>
-      desktopBridge?.campusWifiStatus?.(),
-    );
+export function CampusWifi() {
+  const {
+    status,
+    setStatus,
+    checking,
+    running: connecting,
+    run,
+    result,
+    checkAgain,
+  } = useToolRun<CampusWifiStatus>(async () =>
+    desktopBridge?.campusWifiStatus?.(),
+  );
   const [step, setStep] = useState<CampusWifiStep>();
-  const [connecting, setConnecting] = useState(false);
-  const [result, setResult] = useState<string>();
   const connected = status === "signed-in";
 
+  /** Whether it stopped at ScienceTokyoX, for the person to decide. */
   const connect = async (leaveScienceTokyoX: boolean) => {
-    if (!desktopBridge?.campusWifiConnect) return;
-    setConnecting(true);
-    setResult(undefined);
-    try {
-      const outcome = await desktopBridge.campusWifiConnect(
+    let onScienceTokyoX = false;
+    await run(async () => {
+      const outcome = await desktopBridge?.campusWifiConnect?.(
         leaveScienceTokyoX,
         setStep,
       );
-      if (outcome === "science-tokyo-x") {
-        setStatus("science-tokyo-x");
-        return outcome;
-      }
+      onScienceTokyoX = outcome === "science-tokyo-x";
+      if (onScienceTokyoX) setStatus("science-tokyo-x");
       if (outcome === "signed-in" || outcome === "already-online")
         setStatus("signed-in");
-      setResult(t(OUTCOME_TEXT[outcome]));
-      return outcome;
-    } catch (error) {
-      const message = errorText(error);
-      setResult(message);
-      notify(message);
-    } finally {
-      setConnecting(false);
-      setStep(undefined);
-    }
+      return outcome && outcome !== "science-tokyo-x"
+        ? () => t(OUTCOME_TEXT[outcome])
+        : undefined;
+    });
+    setStep(undefined);
+    return onScienceTokyoX;
   };
 
   // ScienceTokyoX needs no sign-in, so leaving it is the user's call.
   const start = async () => {
-    if ((await connect(false)) !== "science-tokyo-x") return;
+    if (!(await connect(false))) return;
     if (
       await confirmAction(
         t("tools.campusWifi.onScienceTokyoXSwitch"),
@@ -140,18 +137,7 @@ export function CampusWifi({ notify }: { notify: (message: string) => void }) {
       note={t("tools.campusWifi.wifiHint")}
       actions={
         <>
-          {!connecting && (
-            <Button
-              variant="light"
-              disabled={checking}
-              onClick={() => {
-                setResult(undefined);
-                void check();
-              }}
-            >
-              {t("tools.checkAgain")}
-            </Button>
-          )}
+          {checkAgain}
           {/* Signed in, there is nothing to press until the sign-in expires. */}
           {!connected && (
             <Button

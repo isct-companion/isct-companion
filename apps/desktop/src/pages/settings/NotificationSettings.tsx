@@ -1,27 +1,23 @@
-import { errorText } from "../../lib/error-text";
+import { useEditSettings, useSettings } from "../../stores/settings";
+import { notify } from "../../stores/notifications";
 import { Button, MultiSelect, Select, Switch } from "@mantine/core";
 import { Notice } from "../../components/ui";
 import { t } from "../../i18n";
-import type { Workspace } from "../../lib/model";
 import { desktopBridge } from "../../api/native";
 import { resolveCapabilities } from "../../api/capabilities";
-import type { ShellRecords } from "../../api/records";
+import type { ReminderLeadOptions } from "../../generated/persistence";
 import { Row, SettingsGroup, SettingsHeader } from "./parts";
 import styles from "./settings.module.scss";
 
 export function NotificationSettings({
-  data,
-  update,
+  leadOptions,
   caps,
-  notify,
 }: {
-  data: ShellRecords;
-  update: (f: (d: Workspace) => Workspace) => void;
+  leadOptions: ReminderLeadOptions;
   caps: ReturnType<typeof resolveCapabilities>;
-  notify: (message: string) => void;
 }) {
-  const settings = data.settings.notifications;
-  const leadOptions = data.reminderLeadOptions;
+  const settings = useSettings().notifications;
+  const { edit } = useEditSettings();
   const assignmentLeads = leadOptions.assignments;
   const leadLabel = (minutes: number) =>
     minutes % 1440 === 0
@@ -43,35 +39,29 @@ export function NotificationSettings({
     body = t("settings.notification.notificationsAreOn"),
     confirmDelivery = false,
   ) => {
-    if (!desktopBridge || !canAsk) return notify(t(capability.reason));
+    if (!desktopBridge || !canAsk) return notify.info(t(capability.reason));
     try {
       const permission = await desktopBridge.requestNotificationPermission();
-      update((draft) => {
-        draft.settings.notifications.localPermission = permission;
-        return draft;
+      edit((draft) => {
+        draft.notifications.localPermission = permission;
       });
       if (permission === "granted") {
         await desktopBridge.notify("IsctCompanion", body);
         if (confirmDelivery)
-          notify(t("settings.notification.theSystemAcceptedTheTest"));
+          notify.info(t("settings.notification.theSystemAcceptedTheTest"));
       } else if (permission === "denied") {
         await desktopBridge.openNotificationSettings();
-        notify(
+        notify.info(
           t("settings.notification.allowIsctCompanionNotificationsInSystem"),
         );
-      } else notify(t("settings.notification.notificationsAreOff"));
+      } else notify.info(t("settings.notification.notificationsAreOff"));
     } catch (error) {
-      notify(errorText(error));
+      notify.error(error);
     }
   };
 
-  const set = (
-    fn: (notifications: Workspace["settings"]["notifications"]) => void,
-  ) =>
-    update((draft) => {
-      fn(draft.settings.notifications);
-      return draft;
-    });
+  const set = (change: (notifications: typeof settings) => void) =>
+    edit((draft) => change(draft.notifications));
 
   return (
     <>

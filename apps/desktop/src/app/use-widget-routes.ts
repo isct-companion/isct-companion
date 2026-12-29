@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { onWidgetRoute } from "../platform/widget-links";
-import type { usePageNavigate } from "./navigation";
-import { paths } from "./routes";
+import type { usePageNavigate } from "../features/navigation";
+import { paths } from "../lib/paths";
 
 /** Opens what a desktop widget was clicked on. `showAssignments` asks Lecture
  * Desk for the quarter's list. */

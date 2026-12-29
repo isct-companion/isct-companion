@@ -1,3 +1,4 @@
+import { tokyoToday } from "../../lib/clock";
 import { CalendarDays, ChevronLeft, ChevronRight, MapPin } from "lucide-react";
 import { TitleRow } from "../../components/TitleRow";
 import { useState, type CSSProperties, type ReactNode } from "react";
@@ -91,7 +92,7 @@ export function CalendarView({
   };
   // The today column and the now line come from one clock instant.
   const now = useClock();
-  const today = tokyoDate(new Date(now));
+  const today = tokyoToday(now);
   const [anchor, setAnchor] = useState<string>();
   const [picking, setPicking] = useState(false);
   // Which way the last step went: the grid slides in from that side.
@@ -240,7 +241,6 @@ export function CalendarView({
               from={visibleFrom}
               to={visibleTo}
               today={today}
-              locale={data.settings.locale}
               onPick={(next) => {
                 setPicking(false);
                 step(next, Math.sign(next.localeCompare(date)));
