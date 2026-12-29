@@ -248,8 +248,7 @@
 }
 /* Preserve timetable context on holidays without implying a class takes place. */
 .ttHead.noClasses,
-.ttCol.noClasses,
-.ttFoot.noClasses {
+.ttCol.noClasses {
   background: color-mix(in srgb, var(--muted) 8%, var(--surface));
 }
 .ttBlock.cancelled {
@@ -310,11 +309,13 @@
   }
 }
 /* The work due on a day, under its last period: a line each in its course's
-   colour. */
+   colour, on a band of its own so it does not read as one more period. Work
+   is due on a day without classes too, so the band runs through it. */
 .ttFootLabel,
 .ttFoot {
   max-height: calc(var(--due) + var(--space-4));
-  border-top: 1px solid var(--line);
+  border-top: 2px solid var(--line);
+  background: color-mix(in srgb, var(--accent) 8%, var(--surface));
 }
 .ttFoot {
   display: grid;

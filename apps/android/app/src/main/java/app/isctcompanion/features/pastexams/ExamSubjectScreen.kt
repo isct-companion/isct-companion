@@ -43,6 +43,7 @@ import app.isctcompanion.core.ExamAccountStatus
 import app.isctcompanion.core.ExamAction
 import app.isctcompanion.core.ExamAnswer
 import app.isctcompanion.core.ExamChoices
+import app.isctcompanion.core.ExamFreshness
 import app.isctcompanion.core.ExamSet
 import app.isctcompanion.core.ExamUploadForm
 import app.isctcompanion.core.ExamUploadStart
@@ -79,11 +80,11 @@ fun ExamSubjectScreen(entry: ExamSubjectEntry) {
     var requesting by remember { mutableStateOf<ExamChoices?>(null) }
     var upload by remember { mutableStateOf<Pair<ExamUploadForm, ExamChoices>?>(null) }
 
-    suspend fun load() {
+    suspend fun load(freshness: ExamFreshness = ExamFreshness.RECENT) {
         val page = (answer as? ExamAnswer.Subject)?.v1
-        val action = page?.let { ExamAction.Subject(it.subject.code, it.classId) } ?: when (entry) {
-            is ExamSubjectEntry.Course -> ExamAction.CourseSubject(entry.courseId)
-            is ExamSubjectEntry.Code -> ExamAction.Subject(entry.code, entry.classId)
+        val action = page?.let { ExamAction.Subject(it.subject.code, it.classId, freshness) } ?: when (entry) {
+            is ExamSubjectEntry.Course -> ExamAction.CourseSubject(entry.courseId, freshness)
+            is ExamSubjectEntry.Code -> ExamAction.Subject(entry.code, entry.classId, freshness)
         }
         calls.call(action)?.let { answer = it }
     }
@@ -129,6 +130,7 @@ fun ExamSubjectScreen(entry: ExamSubjectEntry) {
                 }
             }
         },
+        onRefresh = if (connected) ({ load(ExamFreshness.LATEST) }) else null,
     ) {
         when {
             account == null -> Loading()

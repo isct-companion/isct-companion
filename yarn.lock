@@ -5,27 +5,6 @@ __metadata:
   version: 10
   cacheKey: 10c0
 
-"@atlaskit/pragmatic-drag-and-drop-hitbox@npm:^3.0.1":
-  version: 3.0.1
-  resolution: "@atlaskit/pragmatic-drag-and-drop-hitbox@npm:3.0.1"
-  dependencies:
-    "@atlaskit/pragmatic-drag-and-drop": "npm:^4.0.0"
-    "@babel/runtime": "npm:^7.0.0"
-  checksum: 10c0/50da8f32defe85db811c5cc858455b128d03f4386bb166aa86b71c56844cf541f936aacd3202ae3a79baadcc69e15c86928749485e7abfcda25a1f414d263a4a
-  languageName: node
-  linkType: hard
-
-"@atlaskit/pragmatic-drag-and-drop@npm:^4.0.0, @atlaskit/pragmatic-drag-and-drop@npm:^4.0.2":
-  version: 4.0.2
-  resolution: "@atlaskit/pragmatic-drag-and-drop@npm:4.0.2"
-  dependencies:
-    "@babel/runtime": "npm:^7.0.0"
-    bind-event-listener: "npm:^3.0.0"
-    raf-schd: "npm:^4.0.3"
-  checksum: 10c0/443740e0e942ec0d1c2138d5d77ae9be7a1929719879ed91b42b9bfdea571222108a6cc047393c63ad3405fa261a0d27cda2db8be72c8c32467c322d69c3fc79
-  languageName: node
-  linkType: hard
-
 "@babel/code-frame@npm:^7.29.17, @babel/code-frame@npm:^7.29.20":
   version: 7.29.20
   resolution: "@babel/code-frame@npm:7.29.20"
@@ -319,13 +298,6 @@ __metadata:
   bin:
     parser: bin/babel-parser.js
   checksum: 10c0/2d43df0f01aff1de99011e1abe2603975f9dfa7a5cd6c69b73325320bed4850b517f3d2d6eb25b18b59062b813cab92a7d713f3304f74219433b8e3ecb11a068
-  languageName: node
-  linkType: hard
-
-"@babel/runtime@npm:^7.0.0":
-  version: 7.29.20
-  resolution: "@babel/runtime@npm:7.29.20"
-  checksum: 10c0/33ee4d1d255812ee17f6d8db14a0bcef7a123bb6b28efb239f01b39f6bc2ec5bfc92050b5763e22ab7b46a4a5e4d7143b472f8008c5d558816c268b9ae770cc7
   languageName: node
   linkType: hard
 
@@ -980,6 +952,42 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@dnd-kit/accessibility@npm:^3.1.1":
+  version: 3.1.1
+  resolution: "@dnd-kit/accessibility@npm:3.1.1"
+  dependencies:
+    tslib: "npm:^2.0.0"
+  peerDependencies:
+    react: ">=16.8.0"
+  checksum: 10c0/be0bf41716dc58f9386bc36906ec1ce72b7b42b6d1d0e631d347afe9bd8714a829bd6f58a346dd089b1519e93918ae2f94497411a61a4f5e4d9247c6cfd1fef8
+  languageName: node
+  linkType: hard
+
+"@dnd-kit/core@npm:^6.3.1":
+  version: 6.3.1
+  resolution: "@dnd-kit/core@npm:6.3.1"
+  dependencies:
+    "@dnd-kit/accessibility": "npm:^3.1.1"
+    "@dnd-kit/utilities": "npm:^3.2.2"
+    tslib: "npm:^2.0.0"
+  peerDependencies:
+    react: ">=16.8.0"
+    react-dom: ">=16.8.0"
+  checksum: 10c0/196db95d81096d9dc248983533eab91ba83591770fa5c894b1ac776f42af0d99522b3fd5bb3923411470e4733fcfa103e6ee17adc17b9b7eb54c7fbec5ff7c52
+  languageName: node
+  linkType: hard
+
+"@dnd-kit/utilities@npm:^3.2.2":
+  version: 3.2.2
+  resolution: "@dnd-kit/utilities@npm:3.2.2"
+  dependencies:
+    tslib: "npm:^2.0.0"
+  peerDependencies:
+    react: ">=16.8.0"
+  checksum: 10c0/9aa90526f3e3fd567b5acc1b625a63177b9e8d00e7e50b2bd0e08fa2bf4dba7e19529777e001fdb8f89a7ce69f30b190c8364d390212634e0afdfa8c395e85a0
+  languageName: node
+  linkType: hard
+
 "@eslint-community/eslint-utils@npm:^4.8.0":
   version: 4.10.1
   resolution: "@eslint-community/eslint-utils@npm:4.10.1"
@@ -1207,8 +1215,6 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@isct/desktop@workspace:apps/desktop"
   dependencies:
-    "@atlaskit/pragmatic-drag-and-drop": "npm:^4.0.2"
-    "@atlaskit/pragmatic-drag-and-drop-hitbox": "npm:^3.0.1"
     "@babel/core": "npm:^8.1.9"
     "@babel/eslint-parser": "npm:^8.1.8"
     "@codemirror/lang-cpp": "npm:^6.0.0"
@@ -1219,6 +1225,7 @@ __metadata:
     "@codemirror/search": "npm:^6.0.0"
     "@codemirror/state": "npm:^6.0.0"
     "@codemirror/view": "npm:^6.43.15"
+    "@dnd-kit/core": "npm:^6.3.1"
     "@mantine/core": "npm:^9.9.2"
     "@mantine/form": "npm:^9.9.2"
     "@mantine/hooks": "npm:^9.9.2"
@@ -3343,13 +3350,6 @@ __metadata:
   version: 2.3.0
   resolution: "binary-extensions@npm:2.3.0"
   checksum: 10c0/75a59cafc10fb12a11d510e77110c6c7ae3f4ca22463d52487709ca7f18f69d886aa387557cc9864fbdb10153d0bdb4caacabf11541f55e89ed6e18d12ece2b5
-  languageName: node
-  linkType: hard
-
-"bind-event-listener@npm:^3.0.0":
-  version: 3.0.0
-  resolution: "bind-event-listener@npm:3.0.0"
-  checksum: 10c0/08eadf1c7d3a58633f25c2bbd8dc066f77ef4e5df1049e81ff2f43a40c00f6581aba37387caa4878782b1f1f7c337b827757f52b637052a465ad74a7e1db8def
   languageName: node
   linkType: hard
 
@@ -6330,13 +6330,6 @@ __metadata:
     es-define-property: "npm:^1.0.1"
     side-channel: "npm:^1.1.1"
   checksum: 10c0/84ee9124b251ab2953132fbea1d70c966aa6e6496cccabedbbb83afa412bf4177bddebc779ca3ddafe23da83b2f593d530b41be6a726e971404fabb20ff22c94
-  languageName: node
-  linkType: hard
-
-"raf-schd@npm:^4.0.3":
-  version: 4.0.3
-  resolution: "raf-schd@npm:4.0.3"
-  checksum: 10c0/ecabf0957c05fad059779bddcd992f1a9d3a35dfea439a6f0935c382fcf4f7f7fa60489e467b4c2db357a3665167d2a379782586b59712bb36c766e02824709b
   languageName: node
   linkType: hard
 

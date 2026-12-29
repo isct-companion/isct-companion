@@ -66,7 +66,7 @@ const queueRegistration = async (term: TermId) => {
 /** The courses on the quarter's timetable, each opening its details. It
  * holds the side panel until a search takes it. */
 export function QuarterRoster() {
-  const { term, overview, planning, openCourse } = usePlanner()
+  const { term, overview, planning, panel, openCourse } = usePlanner()
   const { openWeb } = useOpenPage()
   const enrolled = new Set(overview.enrolledCourseIds)
   const clashing = new Set(planning?.conflicts.map((conflict) => conflict.courseId))
@@ -111,7 +111,8 @@ export function QuarterRoster() {
                 {planned && <Badge variant="outline">{t('timetable.planned')}</Badge>}
               </Group>
             }
-            onClick={() => openCourse(course.id)}
+            active={panel?.kind === 'course' && panel.id === course.id}
+            onClick={() => openCourse(course.id, 'timetable')}
           />
         ))}
       </Box>

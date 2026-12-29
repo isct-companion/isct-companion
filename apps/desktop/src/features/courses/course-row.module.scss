@@ -16,7 +16,7 @@
 .courseRow {
   position: relative;
   border-radius: var(--radius-control);
-  &:not([data-course-row='hidden']):hover {
+  &:not([data-course-row='hidden'], [data-selected]):hover {
     background: var(--surface-2);
   }
   &[data-tone='done'] {

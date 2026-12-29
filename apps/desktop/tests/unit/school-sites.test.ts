@@ -7,15 +7,16 @@ import type {
   SchoolSessionState,
 } from '@app/generated/persistence'
 import {
+  defaultLayout,
   defaultTabs,
-  groupTab,
   lastVisiblePlace,
   placeTab,
   putUnderMore,
   readTabs,
+  removeTab,
   showInRow,
   tabsThatFit,
-  takeOut,
+  type TabLayout,
 } from '@app/pages/web/site-tabs'
 import { schoolSessions } from '@app/api/school-session'
 import { schoolWebBounds } from '@app/platform/school-web-bounds'
@@ -57,67 +58,40 @@ describe('site tabs in the title row', () => {
     expect(lastVisiblePlace(sizes, 60, [0], true)).toBe(1)
     // Without a More button to keep, the whole row may fit.
     expect(lastVisiblePlace({ ...sizes, room: 348 }, 42, [0], false)).toBe(3)
+  })
 
-    const away = putUnderMore(
-      { row: ['kyomu', 'library', 'tsubame'], more: [] },
-      'library'
+  const layout = (row: TabLayout['row']): TabLayout => ({ row, more: [], removed: [] })
+
+  it('gives a site one place as it moves in the row, under More, off both and back', () => {
+    const row = layout(['kyomu', 'library', 'tsubame'])
+    expect(placeTab(row, 'tsubame', 'before', 'kyomu')).toEqual(
+      layout(['tsubame', 'kyomu', 'library'])
     )
-    expect(away).toEqual({ row: ['kyomu', 'tsubame'], more: ['library'] })
-    expect(showInRow(away, 'library', 1)).toEqual({
-      row: ['kyomu', 'library', 'tsubame'],
-      more: [],
-    })
-    // One that only had no room moves within the row.
-    expect(showInRow(away, 'tsubame', 0)).toEqual({
-      row: ['tsubame', 'kyomu'],
-      more: ['library'],
+    expect(placeTab(row, 'kyomu', 'after', 'library')).toEqual(
+      layout(['library', 'kyomu', 'tsubame'])
+    )
+    const away = putUnderMore(row, 'library')
+    expect(away).toEqual({ ...layout(['kyomu', 'tsubame']), more: ['library'] })
+    expect(showInRow(away, 'library', 1)).toEqual(row)
+    expect(removeTab(away, 'library')).toEqual({
+      ...layout(['kyomu', 'tsubame']),
+      removed: ['library'],
     })
   })
 
   it('gives every site one place, whatever this device had saved', () => {
-    const saved = JSON.stringify([
-      'tsubame',
-      { id: 'g', name: 'Portals', sites: ['tokyo-portal', 'gone', 'tsubame'] },
-      { id: 'empty', name: 'Nothing', sites: ['gone'] },
-      { id: 'broken' },
-      null,
-    ])
-    const rest = defaultTabs.filter(
-      (site) => site !== 'tsubame' && site !== 'tokyo-portal'
-    )
-    const portals = { id: 'g', name: 'Portals', sites: ['tokyo-portal'] }
-    // A list alone is a row from before More could be arranged.
+    const saved = JSON.stringify({
+      row: ['tsubame', 'gone', 'tsubame', { id: 'g', sites: ['library'] }, null],
+      more: ['tokyo-portal', 'tsubame'],
+      removed: ['kyomu', 'tokyo-portal'],
+    })
+    const placed = ['tsubame', 'tokyo-portal', 'kyomu']
     expect(readTabs(saved)).toEqual({
-      row: ['tsubame', portals, ...rest],
-      more: [],
+      row: ['tsubame', ...defaultTabs.filter((site) => !placed.includes(site))],
+      more: ['tokyo-portal'],
+      removed: ['kyomu'],
     })
-    expect(
-      readTabs(JSON.stringify({ row: ['tsubame'], more: [portals, 'tsubame'] }))
-    ).toEqual({ row: ['tsubame', ...rest], more: [portals] })
-    expect(readTabs('not JSON')).toEqual({ row: [...defaultTabs], more: [] })
-  })
-
-  it('moves a site beside a tab, into a group and out again', () => {
-    const row = groupTab(['kyomu', 'library', 'tsubame'], 'library', {
-      id: 'g',
-      name: 'Rare',
-    })
-    const group = (...sites: string[]) => ({ id: 'g', name: 'Rare', sites })
-    expect(placeTab(row, 'tsubame', 'reorder-before', 'kyomu')).toEqual([
-      'tsubame',
-      'kyomu',
-      group('library'),
-    ])
-    expect(placeTab(row, 'g', 'reorder-after', 'tsubame')).toEqual([
-      'kyomu',
-      'tsubame',
-      group('library'),
-    ])
-    const joined = placeTab(row, 'tsubame', 'combine', 'g')
-    expect(joined).toEqual(['kyomu', group('library', 'tsubame')])
-    expect(takeOut(joined, 'library')).toEqual(['kyomu', group('tsubame'), 'library'])
-    // The last site out takes the empty group with it.
-    expect(takeOut(row, 'library')).toEqual(['kyomu', 'library', 'tsubame'])
+    expect(readTabs('not JSON')).toEqual(defaultLayout())
   })
 })
 

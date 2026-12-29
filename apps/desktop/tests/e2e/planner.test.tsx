@@ -751,8 +751,9 @@ describe('the course planner', () => {
     })
     const { host } = app
     const row = () => host.querySelector<HTMLButtonElement>('[data-roster-row]')
+    // Over the timetable, so the row clicked stays in sight.
     const details = () =>
-      host.querySelector('.coursesSide .coursesSidePanel .coursePanel')
+      host.querySelector('.coursesLeft .coursesSidePanel .coursePanel')
     // A course with no enrolment is marked, not passed off as taken.
     await settled(() => expect(row()?.textContent).toMatch(/Graph Algorithms.*Planned/))
     await click(row())
@@ -801,7 +802,9 @@ describe('the course planner', () => {
     expect(block.title).toContain('15:25–17:05')
     await click(block)
 
+    // A block's details open over the other side, clear of the timetable.
     const panel = await find(host, '.coursesSide .coursesSidePanel .coursePanel')
+    expect(details()).toBeNull()
     expect(panel.textContent).toContain('Graph Algorithms')
     // Planning only: materials and assignments are read in Lectures.
     expect(panel.querySelector('[role="tab"]')).toBeNull()
@@ -1120,6 +1123,60 @@ describe('the course editor', () => {
     expect(app.core.intentsOf('saveCourse')).toHaveLength(0)
     await press(drawer, 'Escape')
     await until(() => expect(document.querySelector('[role="dialog"]')).toBeNull())
+  })
+
+  it("sets an intensive course's dates in its one editor, and sends them once", async () => {
+    const course = { ...eligibleCourse, meetings: [], editVersion: 'opened-course' }
+    const days = [{ date: '2027-02-01', periods: [1, 6] as [number, number] }]
+    let refuseCourse = true
+    app = await mountPlanner({
+      workspace: workspaceFixture({
+        courses: [course],
+        planItems: [planItemFor(course)],
+      }),
+      queries: {
+        ...plannerQueries([FALLBACK], {
+          [course.id]: { canRemovePlan: true, owned: false, timetable: null },
+        }),
+        intensiveDays: days,
+      },
+      apply: (intent) => {
+        if (intent.kind !== 'saveCourse' || !refuseCourse) return
+        refuseCourse = false
+        throw new Error('refused')
+      },
+    })
+    const { host, core } = app
+    await click(await find<HTMLElement>(host, '[data-roster-row]'))
+    const foot = await find<HTMLElement>(host, '.coursePanel > footer')
+    const labels = [...foot.querySelectorAll('button')].map((node) => node.textContent)
+    expect(labels).toEqual(['Edit', 'Remove'])
+
+    await click(await findButton(foot, 'Edit'))
+    const drawer = await find<HTMLElement>(document, '[role="dialog"]')
+    // The weekly times are the school's, and it has none.
+    expect(periodField()).toBeNull()
+    const [from, to] = drawer.querySelectorAll<HTMLInputElement>('input[type="date"]')
+    await typeInto(from, '2027-02-01')
+    await typeInto(to, '2027-02-01')
+    await click(await findButton(drawer, 'Save'))
+    await until(() =>
+      expect(drawer.querySelector('[role="alert"]')?.textContent).toBe(
+        'Set at least one class date.'
+      )
+    )
+    expect(core.intentsOf('saveIntensiveSchedule')).toHaveLength(0)
+
+    await click(await findButton(drawer, 'Set every day in range'))
+    await until(() => expect(drawer.textContent).toContain('2027-02-01'))
+    await click(await findButton(drawer, 'Save'))
+    await until(() => expect(core.intentsOf('saveCourse')).toHaveLength(1))
+    await click(await findButton(drawer, 'Save'))
+    await until(() => expect(document.querySelector('[role="dialog"]')).toBeNull())
+    expect(core.intentsOf('saveCourse')).toHaveLength(2)
+    expect(core.intentsOf('saveIntensiveSchedule')).toMatchObject([
+      { courseId: course.id, draft: { from: '2027-02-01', to: '2027-02-01', days } },
+    ])
   })
 
   it('returns focus to Edit when the editor is dismissed', async () => {

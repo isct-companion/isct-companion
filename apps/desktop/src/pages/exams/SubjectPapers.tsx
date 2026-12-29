@@ -12,17 +12,12 @@ import { t } from '@app/i18n'
 import { pastExamActions } from '@app/stores/exam-actions'
 import { RequestDialog } from './ExamDialogs'
 import { Row, Rows } from './ExamList'
-import { occasionLabel, roleName, teacherLine } from './exam-labels'
+import { PaperMenu } from './PaperMenu'
+import { documentLabel, occasionLabel, teacherLine } from './exam-labels'
 import { chooseSubject, reloadSubject, type SubjectPapersState } from './exam-queries'
 import { useExamsPage } from './exams-page-context'
+import { useOpenPaper } from './use-open-paper'
 import styles from './exams-page.module.scss'
-
-/** A document's role on its pill, with the number Core gives it when its
- * sitting holds several of that role. */
-const roleLabel = (document: ExamDocument) =>
-  [roleName(document.role, document.roleText) ?? t('examShare.file'), document.number]
-    .filter(Boolean)
-    .join(' ')
 
 interface QuietLineProps {
   children: string
@@ -30,7 +25,7 @@ interface QuietLineProps {
 
 function QuietLine({ children }: QuietLineProps) {
   return (
-    <Text size="sm" c="muted" px="space5" py="space4">
+    <Text size="sm" c="muted" py="space4">
       {children}
     </Text>
   )
@@ -42,8 +37,8 @@ interface SubjectPapersProps {
   state?: SubjectPapersState
 }
 
-/** What unfolds under a row: its subject's papers, or the subjects to choose
- * from when a course maps to several. */
+/** A course's past papers, or the subjects to choose from when it maps to
+ * several. */
 export function SubjectPapers({ papersKey, state }: SubjectPapersProps) {
   if (state?.failed)
     return (
@@ -97,7 +92,7 @@ function Sittings({ page }: SittingsProps) {
           {othersOpen && <SetRows sets={others} />}
         </>
       )}
-      <Group gap="space1" pt="space2" pb="space5">
+      <Group gap="space1" pt="space4">
         <Button
           variant="subtle"
           size="compact-sm"
@@ -143,20 +138,13 @@ interface SetRowProps {
 }
 
 /** One sitting. The sitting is a label; each of its documents (question,
- * answer, …) is its own pill button, and only the one being opened spins. */
+ * answer, …) is its own pill button. */
 function SetRow({ set }: SetRowProps) {
-  const { reader } = useExamsPage()
-  const current = set.documents.some(({ id }) => id === reader.reading)
   return (
     // The sitting keeps at least 12rem; when its documents do not fit beside
     // it they move to their own row instead of squeezing the title (CJK text
     // can break between any two glyphs).
-    <Group
-      component="li"
-      gap="space2"
-      className={styles.set}
-      aria-current={current || undefined}
-    >
+    <Group component="li" gap="space2" className={styles.set}>
       <Group gap="space4" wrap="nowrap" flex="1 1 12rem" miw={0}>
         <FileText size={16} color="var(--accent)" aria-hidden />
         <Text>{set.academicYear ?? '—'}</Text>
@@ -171,21 +159,31 @@ function SetRow({ set }: SetRowProps) {
       </Group>
       <Group gap="space2" justify="flex-end" ml="auto">
         {set.documents.map((document) => (
-          <Button
-            key={document.id}
-            variant={document.id === reader.reading ? 'outline' : 'light'}
-            color={document.role === 'answer' ? 'ok' : 'accent'}
-            size="compact-sm"
-            radius="xl"
-            aria-pressed={document.id === reader.reading}
-            loading={document.id === reader.opening}
-            title={document.note ?? document.fileName}
-            onClick={() => void reader.open(document.id)}
-          >
-            {roleLabel(document)}
-          </Button>
+          <PaperButton key={document.id} document={document} />
         ))}
+        <PaperMenu documents={set.documents} />
       </Group>
     </Group>
+  )
+}
+
+interface PaperButtonProps {
+  document: ExamDocument
+}
+
+function PaperButton({ document }: PaperButtonProps) {
+  const { opening, open } = useOpenPaper(document.id)
+  return (
+    <Button
+      variant="light"
+      color={document.role === 'answer' ? 'ok' : 'accent'}
+      size="compact-sm"
+      radius="xl"
+      loading={opening}
+      title={document.note ?? document.fileName}
+      onClick={open}
+    >
+      {documentLabel(document)}
+    </Button>
   )
 }

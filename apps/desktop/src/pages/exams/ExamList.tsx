@@ -17,7 +17,6 @@ import { TitleRow } from '@app/components/TitleRow'
 import type { ExamSitePages } from '@app/generated/persistence'
 import { t, type MessageKey } from '@app/i18n'
 import { useExamsPage, type Place } from './exams-page-context'
-import styles from './exams-page.module.scss'
 
 const TITLES: Record<Place, MessageKey> = {
   exams: 'examShare.title',
@@ -36,11 +35,10 @@ interface ListHeadProps {
 }
 
 /** The list column's title, the way back to the exams, and the way to the same
- * on the website: the paper on screen first, then `webUrl`, else the place's
- * page. */
+ * on the website: `webUrl`, else the place's page. */
 function ListHead({ webUrl }: ListHeadProps) {
-  const { place, go, reader, site, uploadNotice } = useExamsPage()
-  const url = reader.file?.webUrl ?? webUrl ?? site?.[PLACE_PAGE[place]]
+  const { place, go, site, uploadNotice } = useExamsPage()
+  const url = webUrl ?? site?.[PLACE_PAGE[place]]
   const openOnWeb = t('examShare.openOnWeb')
   return (
     <>
@@ -79,15 +77,35 @@ interface WorkspaceProps {
   /** The quarter, the search: stays put over the scrolling list. */
   top?: ReactNode
   list: ReactNode
-  /** Brings its own title row. */
-  detail: ReactNode
+  /** Brings its own title row. A list whose rows open nothing in the page has
+   * none, and takes the whole width. */
+  detail?: ReactNode
 }
 
 /** The list on the left and what it opens on the right; one layout for all
- * lists. Each column runs up to the window's top row: the list's with
- * the page title, the reader's with its own tools (ReaderPane). */
+ * lists. Each column runs up to the window's top row. */
 export function Workspace({ place, webUrl, top, list, detail }: WorkspaceProps) {
   const { foot } = useExamsPage()
+  const column = (
+    <Stack variant="column" gap={0}>
+      <ListHead webUrl={webUrl} />
+      <ScrollColumn
+        component="nav"
+        aria-label={t(TITLES[place])}
+        head={
+          top && (
+            <Box px="space5" pt="space5">
+              {top}
+            </Box>
+          )
+        }
+      >
+        <Box p="space5">{list}</Box>
+      </ScrollColumn>
+      {foot}
+    </Stack>
+  )
+  if (!detail) return column
   return (
     <ResizableWorkspace
       id="exams"
@@ -97,24 +115,8 @@ export function Workspace({ place, webUrl, top, list, detail }: WorkspaceProps) 
       firstMax="45%"
       secondMin="40%"
     >
+      {column}
       <Stack variant="column" gap={0}>
-        <ListHead webUrl={webUrl} />
-        <ScrollColumn
-          component="nav"
-          aria-label={t(TITLES[place])}
-          head={
-            top && (
-              <Box px="space5" pt="space5">
-                {top}
-              </Box>
-            )
-          }
-        >
-          <Box p="space5">{list}</Box>
-        </ScrollColumn>
-        {foot}
-      </Stack>
-      <Stack variant="column" gap={0} className={styles.detail}>
         {detail}
       </Stack>
     </ResizableWorkspace>
@@ -146,7 +148,7 @@ interface RowProps {
 }
 
 /** One list row: a title, a muted line under it, a tag at its end, and a
- * tool of its own beside it (`rowTool`). */
+ * tool of its own beside it. */
 export function Row({
   title,
   meta,
@@ -158,7 +160,7 @@ export function Row({
   tool,
 }: RowProps) {
   return (
-    <Group component="li" gap="space2" wrap="nowrap" className={styles.row}>
+    <Group component="li" gap="space2" wrap="nowrap">
       <NavLink
         component="button"
         type="button"

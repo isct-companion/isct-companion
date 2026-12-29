@@ -1,13 +1,4 @@
-import {
-  BookOpen,
-  CalendarClock,
-  Eye,
-  EyeOff,
-  Files,
-  Globe,
-  Pencil,
-  Trash2,
-} from 'lucide-react'
+import { BookOpen, Eye, EyeOff, Files, Globe, Pencil, Trash2 } from 'lucide-react'
 import { Button, DataList, Group, Stack, Text } from '@mantine/core'
 import { useScheduleQuery, type CourseDetail } from '@app/api/core-query'
 import { confirmAction } from '@app/components/confirm'
@@ -147,8 +138,15 @@ interface ConflictNoticeProps {
 
 /** What the course clashes with, and the ways out of it. */
 function ConflictNotice({ course, conflicts }: ConflictNoticeProps) {
-  const { finder, startSearch, openCourse, closePanel, canRemovePlan, removePlan } =
-    usePlanner()
+  const {
+    finder,
+    panel,
+    startSearch,
+    openCourse,
+    closePanel,
+    canRemovePlan,
+    removePlan,
+  } = usePlanner()
   const findOtherTimes = () => {
     // Class groups share the code without the "-NN" class suffix.
     const key = course.code.replace(/-\d+$/, '') || course.title
@@ -189,7 +187,7 @@ function ConflictNotice({ course, conflicts }: ConflictNoticeProps) {
               <Button
                 size="compact-xs"
                 variant="subtle"
-                onClick={() => openCourse(withCourseId)}
+                onClick={() => openCourse(withCourseId, panel?.over ?? 'list')}
               >
                 {t('courses.open')}
               </Button>
@@ -220,6 +218,15 @@ function CourseActions({ course }: CourseActionsProps) {
   const { term, overview, canRemovePlan, removePlan, setOnTimetable } = usePlanner()
   const timetable = overview.placements[course.id]?.timetable
 
+  // A course the person made is taken off the timetable, any other out of
+  // the plan.
+  const removal = () => {
+    if (timetable?.kind === 'manual' && timetable.visible)
+      return () => setOnTimetable(course.id, false)
+    return canRemovePlan(course.id) ? () => removePlan(course.id) : undefined
+  }
+  const remove = removal()
+
   const toggleLmsCourse = async (visible: boolean) => {
     const confirmed =
       visible ||
@@ -232,15 +239,6 @@ function CourseActions({ course }: CourseActionsProps) {
 
   return (
     <>
-      {!course.meetings.length && (
-        <Button
-          variant="subtle"
-          leftSection={<CalendarClock {...ICON} />}
-          onClick={() => courseEditors.editIntensive(course.id)}
-        >
-          {t('courses.intensiveDates')}
-        </Button>
-      )}
       <Button
         variant="subtle"
         leftSection={<Pencil {...ICON} />}
@@ -248,22 +246,12 @@ function CourseActions({ course }: CourseActionsProps) {
       >
         {t('common.edit')}
       </Button>
-      {canRemovePlan(course.id) && (
+      {remove && (
         <Button
           color="danger"
           variant="subtle"
           leftSection={<Trash2 {...ICON} />}
-          onClick={() => void removePlan(course.id)}
-        >
-          {t('courses.removeCoursePlan')}
-        </Button>
-      )}
-      {timetable?.kind === 'manual' && timetable.visible && (
-        <Button
-          color="danger"
-          variant="subtle"
-          leftSection={<Trash2 {...ICON} />}
-          onClick={() => void setOnTimetable(course.id, false)}
+          onClick={() => void remove()}
         >
           {t('common.remove')}
         </Button>

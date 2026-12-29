@@ -1,17 +1,15 @@
-import { Library, Trash2 } from 'lucide-react'
+import { Library } from 'lucide-react'
 import { Badge, EmptyState } from '@mantine/core'
-import { TitleRow } from '@app/components/TitleRow'
 import { confirmAction } from '@app/components/confirm'
-import { ErrorBanner, IconButton, ListSection, Skeleton } from '@app/components/ui'
+import { ErrorBanner, ListSection, Skeleton } from '@app/components/ui'
 import type { ExamDocument } from '@app/generated/persistence'
 import { t } from '@app/i18n'
 import { pastExamActions } from '@app/stores/exam-actions'
 import { Row, Rows, Workspace } from './ExamList'
-import { ExamReader } from './ExamReader'
+import { PaperMenu } from './PaperMenu'
 import { documentOccasion, roleName, subjectNames, teacherLine } from './exam-labels'
 import { refreshLibrary, showLibrary, useExamLibrary } from './exam-queries'
-import { useExamsPage } from './exams-page-context'
-import styles from './exams-page.module.scss'
+import { useOpenPaper } from './use-open-paper'
 
 type Removal = 'removeDownload' | 'deleteSubmission'
 /** The library's groups in their order, and what removes a document of one. */
@@ -22,23 +20,7 @@ const SECTIONS: { key: 'saved' | 'downloaded' | 'submitted'; removal?: Removal }
 ]
 
 export function LibraryList() {
-  const { reader } = useExamsPage()
-  return (
-    <Workspace
-      place="library"
-      list={<LibrarySections />}
-      detail={
-        reader.shown ? (
-          <ExamReader />
-        ) : (
-          <>
-            <TitleRow />
-            <EmptyState icon={<Library />} description={t('examShare.pickDocument')} />
-          </>
-        )
-      }
-    />
-  )
+  return <Workspace place="library" list={<LibrarySections />} />
 }
 
 function LibrarySections() {
@@ -86,8 +68,14 @@ interface DocumentRowProps {
 }
 
 function DocumentRow({ document, removal }: DocumentRowProps) {
-  const { reader } = useExamsPage()
   const { id, role } = document
+  const { opening, open } = useOpenPaper(id)
+  const remove = async () => {
+    if (!removal) return
+    const confirmed = await confirmAction(t(`examShare.${removal}`), t('common.delete'))
+    const library = confirmed && (await pastExamActions[removal](id))
+    if (library) void showLibrary(library)
+  }
   const facts = [
     [document.academicYear, documentOccasion(document)].filter(Boolean).join(' '),
     teacherLine(document),
@@ -104,32 +92,14 @@ function DocumentRow({ document, removal }: DocumentRowProps) {
         )
       }
       meta={facts.filter(Boolean).join(' · ')}
-      current={reader.reading === id}
-      pending={reader.opening === id}
-      onClick={() => void reader.open(id)}
-      tool={removal && <RemoveButton id={id} removal={removal} />}
+      pending={opening}
+      onClick={open}
+      tool={
+        <PaperMenu
+          documents={[document]}
+          removal={removal && { label: t(`examShare.${removal}`), run: remove }}
+        />
+      }
     />
-  )
-}
-
-interface RemoveButtonProps {
-  id: string
-  removal: Removal
-}
-
-function RemoveButton({ id, removal }: RemoveButtonProps) {
-  const { reader } = useExamsPage()
-  const label = t(`examShare.${removal}`)
-  const remove = async () => {
-    if (!(await confirmAction(label, t('common.delete')))) return
-    const library = await pastExamActions[removal](id)
-    if (!library) return
-    if (reader.reading === id) reader.close()
-    void showLibrary(library)
-  }
-  return (
-    <IconButton label={label} className={styles.rowTool} onClick={() => void remove()}>
-      <Trash2 size={16} aria-hidden />
-    </IconButton>
   )
 }

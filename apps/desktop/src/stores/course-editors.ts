@@ -11,7 +11,6 @@ export interface EventSlot {
 interface CourseEditorsState {
   course: { course?: Course; term: TermId } | null
   event: { event?: PersonalEvent; term: TermId; slot?: EventSlot } | null
-  intensiveCourseId: string | null
   addingTerm: boolean
 }
 
@@ -21,7 +20,6 @@ interface CourseEditorsState {
 export const useCourseEditors = create<CourseEditorsState>(() => ({
   course: null,
   event: null,
-  intensiveCourseId: null,
   addingTerm: false,
 }))
 
@@ -30,6 +28,5 @@ const set = useCourseEditors.setState
 export const courseEditors = {
   editCourse: (course: CourseEditorsState['course']) => set({ course }),
   editEvent: (event: CourseEditorsState['event']) => set({ event }),
-  editIntensive: (intensiveCourseId: string | null) => set({ intensiveCourseId }),
   addTerm: (addingTerm: boolean) => set({ addingTerm }),
 }

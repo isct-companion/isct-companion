@@ -56,7 +56,7 @@ pub(crate) fn act(action: ExamAction, store: &DataStore) -> Result<ExamAnswer, E
         )))
     };
     Ok(match action {
-        ExamAction::Account => ExamAnswer::Account(ExamAccount {
+        ExamAction::Account | ExamAction::KnownAccount => ExamAnswer::Account(ExamAccount {
             status: ExamAccountStatus::Connected,
             email: None,
             upload: ExamUploadStatus {
@@ -73,7 +73,7 @@ pub(crate) fn act(action: ExamAction, store: &DataStore) -> Result<ExamAnswer, E
             terms: WEB_URL.into(),
             privacy: WEB_URL.into(),
         }),
-        ExamAction::CourseSubject { course_id } => {
+        ExamAction::CourseSubject { course_id, .. } => {
             let (codes, class_id) = course_subject(store, &course_id)?;
             let code = codes
                 .iter()
@@ -82,7 +82,7 @@ pub(crate) fn act(action: ExamAction, store: &DataStore) -> Result<ExamAnswer, E
                 .ok_or(ExamError::NotFound)?;
             page(code, class_id)?
         }
-        ExamAction::Subject { code, class_id } => page(&code, class_id)?,
+        ExamAction::Subject { code, class_id, .. } => page(&code, class_id)?,
         ExamAction::Search { query } => {
             let language = content_language(store)?;
             ExamAnswer::Subjects(

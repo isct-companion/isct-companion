@@ -46,7 +46,7 @@ export function TimetableBar() {
 
   const openFirstConflict = () => {
     const first = planning?.conflicts[0]
-    if (first) openCourse(first.courseId)
+    if (first) openCourse(first.courseId, 'list')
   }
   const removeQuarter = async () => {
     const confirmed = await confirmAction(

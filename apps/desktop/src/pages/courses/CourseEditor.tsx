@@ -7,6 +7,7 @@ import {
   TextInput,
 } from '@mantine/core'
 import { useForm } from '@mantine/form'
+import { useState } from 'react'
 import { scheduleQuery } from '@app/api/core-query'
 import {
   COURSE_PALETTE,
@@ -19,7 +20,13 @@ import {
   useFormGuard,
 } from '@app/hooks/use-submission-guard'
 import { t, type MessageKey } from '@app/i18n'
-import type { Course, InstructionLanguage, Meeting, TermId } from '@app/lib/model'
+import type {
+  Course,
+  InstructionLanguage,
+  IntensiveSchedule,
+  Meeting,
+  TermId,
+} from '@app/lib/model'
 import { classSlots, resolvedTeachingPeriods } from '@app/lib/timetable-layout'
 import { courseActions } from '@app/stores/course-actions'
 import { courseEditors } from '@app/stores/course-editors'
@@ -28,11 +35,14 @@ import { useSharedRecords } from '@app/stores/shared-records'
 import { EditorDrawer } from './EditorDrawer'
 import {
   blankRow,
+  intensiveValues,
   meetingFromRow,
   rowFromMeeting,
   type CourseValues,
+  type IntensiveValues,
   type MeetingRow,
 } from './course-form'
+import { IntensiveFields } from './IntensiveFields'
 import { MeetingFields } from './MeetingFields'
 
 const LANGUAGES: { value: InstructionLanguage; label: MessageKey }[] = [
@@ -52,9 +62,15 @@ const MEETING_PROBLEMS: Record<
   periods: { message: 'courses.aMeetingsPeriodsMustRun', field: 'slot' },
 }
 
+/** Whether any of the dates were filled in: they are optional, but not half set. */
+const hasDates = ({ from, to, days }: IntensiveValues) =>
+  Boolean(from || to || days.length)
+
 interface CourseEditorProps {
   /** Absent for a new course. */
   course?: Course
+  /** The course's dates, once any are set. */
+  schedule?: IntensiveSchedule
   term: TermId
   placement?: CoursePlacementActions
   /** Whether `placement` is of the quarter edited. */
@@ -63,6 +79,7 @@ interface CourseEditorProps {
 
 export function CourseEditor({
   course,
+  schedule,
   term,
   placement,
   quarterShown,
@@ -71,6 +88,10 @@ export function CourseEditor({
   const slots = classSlots(resolvedTeachingPeriods(academicProfile.teachingPeriods))
   // The school's fields of a course the person did not make are read-only.
   const owned = !course || Boolean(placement?.owned)
+  // A course without a weekly slot meets on dates instead.
+  const dated = Boolean(course && !course.meetings.length)
+  // The dates as the editor opened on them, which Core checks the save against.
+  const [editedDates] = useState(schedule)
   const removable = quarterShown && Boolean(placement?.canRemovePlan)
   const timetable = course ? placement?.timetable : { kind: 'manual', visible: true }
 
@@ -87,18 +108,38 @@ export function CourseEditor({
       meetings: course?.meetings.length
         ? course.meetings.map((meeting) => rowFromMeeting(meeting, slots))
         : [blankRow(slots)],
+      intensive: intensiveValues(schedule),
     },
     // Not `isNotEmpty`, which also refuses the blanks Core takes.
     validate: {
       title: (title) => !title && t('forms.required'),
       code: (code) => owned && !code && t('forms.required'),
+      intensive: {
+        from: (from, { intensive }) =>
+          hasDates(intensive) && !from && t('forms.required'),
+        to: (to, { intensive }) => hasDates(intensive) && !to && t('forms.required'),
+        days: (days, { intensive }) =>
+          hasDates(intensive) && !days.length && t('courses.setClassDates'),
+      },
     },
   })
   const run = useFormGuard(form)
   const onTimetable = form.values.onTimetable ?? timetable?.visible
 
   const close = () => courseEditors.editCourse(null)
+  const saveDates = async (course: Course, values: CourseValues) => {
+    const { from, to, first, last, days } = values.intensive
+    await courseActions.saveIntensiveDates(
+      course.id,
+      { from, to, days, periods: [first, last] },
+      editedDates
+    )
+    // They are stored: a retry of the rest does not send them again.
+    form.resetDirty(values)
+  }
   const save = async (values: CourseValues, meetings: Meeting[]) => {
+    if (course && form.isDirty('intensive') && hasDates(values.intensive))
+      await saveDates(course, values)
     const draft = {
       title: values.title.trim(),
       instructor: values.instructor.trim(),
@@ -147,7 +188,8 @@ export function CourseEditor({
     },
   })
   const planRemoval = (course: Course) => ({
-    label: t('courses.removeCoursePlan'),
+    label: t('common.remove'),
+    hint: t('courses.removeCoursePlanHint'),
     question: t('courses.removeCoursePlanTitle', { title: course.title }),
     confirm: t('common.remove'),
     run: async () => {
@@ -222,7 +264,8 @@ export function CourseEditor({
           )}
         />
       )}
-      <MeetingFields form={form} slots={slots} disabled={!owned} />
+      {(owned || !dated) && <MeetingFields form={form} slots={slots} disabled={!owned} />}
+      {dated && <IntensiveFields form={form} />}
     </EditorDrawer>
   )
 }

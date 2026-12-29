@@ -1,22 +1,16 @@
-import { combine } from '@atlaskit/pragmatic-drag-and-drop/combine'
-import {
-  draggable,
-  dropTargetForElements,
-} from '@atlaskit/pragmatic-drag-and-drop/element/adapter'
-import {
-  attachInstruction,
-  type Operation,
-} from '@atlaskit/pragmatic-drag-and-drop-hitbox/list-item'
+import { useDraggable, useDroppable } from '@dnd-kit/core'
 import { ChevronDown } from 'lucide-react'
-import { useEffect, useRef, type ComponentPropsWithoutRef, type ReactNode } from 'react'
-import { Button, Text, TextInput, type ButtonProps } from '@mantine/core'
-import { t } from '@app/i18n'
+import type { ComponentPropsWithoutRef, ReactNode } from 'react'
+import { Button, Text } from '@mantine/core'
+import { useMergedRef } from '@mantine/hooks'
+import type { SchoolSite } from '@app/generated/persistence'
+import type { Side } from './site-tabs'
 import styles from './web.module.scss'
 
-interface TabButtonProps
-  extends
-    Pick<ButtonProps, 'leftSection'>,
-    Pick<ComponentPropsWithoutRef<'button'>, 'onClick' | 'onContextMenu'> {
+interface TabButtonProps extends Pick<
+  ComponentPropsWithoutRef<'button'>,
+  'onClick' | 'onContextMenu'
+> {
   label: string
   current: boolean
   /** It opens a menu of sites. */
@@ -48,98 +42,30 @@ export function TabButton({ label, current, menu, ...props }: TabButtonProps) {
 }
 
 interface TabSlotProps {
-  tab: string
-  group: boolean
-  /** Not draggable while its name is typed: a drag there selects text. */
-  fixed: boolean
+  site: SchoolSite
   folded: boolean
   dragging: boolean
-  drop: Operation | undefined
+  drop: Side | 'into' | undefined
   children: ReactNode
 }
 
-/** A tab's place in the row: what a drag picks up and drops on. */
-export function TabSlot({
-  tab,
-  group,
-  fixed,
-  folded,
-  dragging,
-  drop,
-  children,
-}: TabSlotProps) {
-  const slot = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    const element = slot.current
-    if (!element || fixed) return
-    return combine(
-      draggable({
-        element,
-        getInitialData: () => ({ tab, group }),
-      }),
-      dropTargetForElements({
-        element,
-        getData: ({ input, source }) =>
-          attachInstruction(
-            { tab },
-            {
-              element,
-              input,
-              axis: 'horizontal',
-              operations: {
-                'reorder-before': 'available',
-                'reorder-after': 'available',
-                combine: group && !source.data.group ? 'available' : 'not-available',
-              },
-            }
-          ),
-      })
-    )
-  }, [tab, group, fixed])
+/** A tab's place in the row: what a drag picks up and drops on. The drag follows
+ * the pointer, not the browser's own drag and drop: the app's page hands every
+ * one of those to the shell, for files dropped on an assignment
+ * (`use-file-drop`), and never hears where it goes. */
+export function TabSlot({ site, folded, dragging, drop, children }: TabSlotProps) {
+  const { setNodeRef: pick, listeners } = useDraggable({ id: site })
+  const { setNodeRef: place } = useDroppable({ id: site, disabled: folded })
   return (
     <div
       className={styles.webTabSlot}
-      ref={slot}
+      {...listeners}
+      ref={useMergedRef(pick, place)}
       data-folded={folded ? '' : undefined}
       data-dragging={dragging ? '' : undefined}
       data-drop={drop}
     >
       {children}
     </div>
-  )
-}
-
-interface GroupNameInputProps {
-  name: string
-  /** Without a name, the old one stays. */
-  done: (name?: string) => void
-}
-
-/** A group's name typed in its place in the row: Enter or leaving keeps it,
- * Escape or an empty name keeps the old one. */
-export function GroupNameInput({ name, done }: GroupNameInputProps) {
-  const input = useRef<HTMLInputElement>(null)
-  useEffect(() => {
-    input.current?.focus()
-    input.current?.select()
-  }, [])
-  return (
-    <TextInput
-      ref={input}
-      size="xs"
-      w={128}
-      data-tab-name
-      aria-label={t('web.tabs.groupName')}
-      defaultValue={name}
-      maxLength={40}
-      onBlur={(event) => done(event.currentTarget.value.trim())}
-      onKeyDown={(event) => {
-        // The Enter that accepts a Japanese or Chinese conversion is not
-        // the one that ends the name.
-        if (event.nativeEvent.isComposing) return
-        if (event.key === 'Enter') event.currentTarget.blur()
-        if (event.key === 'Escape') done()
-      }}
-    />
   )
 }

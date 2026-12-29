@@ -35,7 +35,7 @@ export function HomePage({ needsSetup }: HomePageProps) {
       <ResizableWorkspace
         id="home"
         enabled
-        firstSize="44%"
+        firstSize="40%"
         firstMin={240}
         firstMax="50%"
         secondMin="45%"

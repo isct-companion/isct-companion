@@ -14,7 +14,7 @@ import type {
   ExamView,
 } from '@app/generated/persistence'
 import type { CoreWorkspaceCommit } from '@app/lib/workspace-intents'
-import { notify } from './notifications'
+import { attempt, notify } from './notifications'
 import { workspaceActions } from './workspace'
 
 type Commit = Promise<CoreWorkspaceCommit>
@@ -99,6 +99,9 @@ const pressFor = async <K extends ValueKind>(action: ExamAction, kind: K) => {
   return answer?.value as AnswerOf<K>['value'] | undefined
 }
 
+const openDocument = (id: string) =>
+  pressFor({ kind: 'open', id, download: false }, 'document')
+
 export type ExamAccountAction = Extract<
   ExamAction['kind'],
   'connect' | 'acceptTerms' | 'decline' | 'disconnect' | 'deleteAccount'
@@ -116,7 +119,23 @@ export const pastExamActions = {
   formChoices: () => pressFor({ kind: 'choices' }, 'choices'),
   findSubjects: (query: string) => pressFor({ kind: 'search', query }, 'subjects'),
 
-  open: (id: string) => pressFor({ kind: 'open', id, download: false }, 'document'),
+  /** Opens a document in the system's own application. */
+  open: async (id: string) => {
+    const file = await openDocument(id)
+    if (file) attempt(desktopBridge.examOpenFile(id, file.path))
+  },
+  /** Keeps a document for offline use, then saves a copy to Downloads. */
+  download: async (id: string) => {
+    const file = await openDocument(id)
+    if (!file) return
+    try {
+      if (!file.downloaded && !file.offline)
+        await desktopBridge.examRetainFile(id, file.path)
+      return await desktopBridge.examSaveCopy(id, file.path)
+    } catch (error) {
+      notify.error(error)
+    }
+  },
   /** Answers whether the document is saved now. */
   setSaved: (id: string, saved: boolean) =>
     pressFor({ kind: 'save', id, saved }, 'saved'),

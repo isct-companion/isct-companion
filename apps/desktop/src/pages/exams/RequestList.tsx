@@ -18,10 +18,10 @@ import type { ExamRequest, ExamRequestPage } from '@app/generated/persistence'
 import { lookup, t } from '@app/i18n'
 import { pastExamActions } from '@app/stores/exam-actions'
 import { Row, Rows, Workspace } from './ExamList'
-import { ExamReader } from './ExamReader'
 import { occasionName, roleName, teacherLine } from './exam-labels'
 import { useExamRequests } from './exam-queries'
 import { useExamsPage } from './exams-page-context'
+import { useOpenPaper } from './use-open-paper'
 import styles from './exams-page.module.scss'
 
 const requestFacts = (item: ExamRequest) =>
@@ -38,16 +38,10 @@ const STATUS_COLORS: Partial<Record<string, 'ok' | 'accent'>> = {
 const statusColor = ({ status }: ExamRequest) => STATUS_COLORS[status] ?? 'muted'
 
 export function RequestList() {
-  const { reader } = useExamsPage()
   const [mine, setMine] = useState(false)
   const requests = useExamRequests(mine)
   const [selected, setSelected] = useState<string>()
   const chosen = requests.items?.find((item) => item.id === selected)
-
-  const select = (id: string) => {
-    setSelected(id)
-    reader.close()
-  }
 
   let detail = (
     <>
@@ -55,8 +49,7 @@ export function RequestList() {
       <EmptyState icon={<Inbox />} description={t('examShare.pickRequest')} />
     </>
   )
-  if (reader.shown) detail = <ExamReader />
-  else if (chosen)
+  if (chosen)
     detail = (
       <ScrollColumn head={<TitleRow />}>
         <RequestDetail
@@ -86,7 +79,7 @@ export function RequestList() {
           requests={requests}
           none={t(mine ? 'examShare.noMyRequests' : 'examShare.noOpenRequests')}
           selected={selected}
-          select={select}
+          select={setSelected}
         />
       }
       detail={detail}
@@ -152,7 +145,7 @@ interface RequestDetailProps {
 /** One request in full: what is wanted and from whom, what it is for, and
  * what to do next: share a file, see the shared one, or manage one's own. */
 function RequestDetail({ item, mine, show, deselect }: RequestDetailProps) {
-  const { reader, openUpload } = useExamsPage()
+  const { openUpload } = useExamsPage()
   const facts = requestFacts(item)
   const isOpen = item.status === 'open'
   const answerId = item.answerExamId
@@ -188,15 +181,7 @@ function RequestDetail({ item, mine, show, deselect }: RequestDetailProps) {
       )}
       {item.description && <Text className={styles.requestText}>{item.description}</Text>}
       <Group gap="space4" mt="space4">
-        {answerId && (
-          <Button
-            onClick={() => void reader.open(answerId)}
-            loading={reader.opening === answerId}
-            disabled={reader.reading === answerId}
-          >
-            {t('examShare.viewAnswer')}
-          </Button>
-        )}
+        {answerId && <AnswerButton id={answerId} />}
         {!item.mine && isOpen && (
           <Button
             onClick={() => openUpload({ kind: 'request', request: item })}
@@ -217,5 +202,19 @@ function RequestDetail({ item, mine, show, deselect }: RequestDetailProps) {
         )}
       </Group>
     </Stack>
+  )
+}
+
+interface AnswerButtonProps {
+  id: string
+}
+
+/** Opens the document someone shared for the request. */
+function AnswerButton({ id }: AnswerButtonProps) {
+  const { opening, open } = useOpenPaper(id)
+  return (
+    <Button onClick={open} loading={opening}>
+      {t('examShare.viewAnswer')}
+    </Button>
   )
 }

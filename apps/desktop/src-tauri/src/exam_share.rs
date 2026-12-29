@@ -45,14 +45,10 @@ pub(crate) async fn exam_share(
     let _guard = cancel.clone().drop_guard();
     let core = crate::core_ports::core(webview.app_handle());
     let answer = core.exam_share(action, cancel).await?;
-    // The reader loads the document through the asset protocol; the native
-    // actions (default app, offline copy, export) check `ExamFiles`.
+    // The native actions (default app, offline copy, export) check these.
     if let ExamAnswer::Document(file) = &answer {
-        let app = webview.app_handle();
-        app.asset_protocol_scope()
-            .allow_file(&file.path)
-            .map_err(|_| ExamError::Storage)?;
-        app.state::<crate::exam_files::ExamFiles>()
+        webview
+            .state::<crate::exam_files::ExamFiles>()
             .allow(&file.path)?;
     }
     Ok(answer)

@@ -3,33 +3,25 @@ import { useCourseEditors } from '@app/stores/course-editors'
 import { useSharedRecords } from '@app/stores/shared-records'
 import { CourseEditor } from './CourseEditor'
 import { EventEditor, NewEventEditor, TermDialog } from './editors'
-import { IntensiveEditor } from './IntensiveEditor'
 
 interface CourseEditorsProps {
   overview: WorkspaceOverview
 }
 
-/** The course, event, intensive-dates and new-term editors. The shell mounts
+/** The course, event and new-term editors. The shell mounts
  * this once; pages open an editor through `courseEditors`. */
 export function CourseEditors({ overview }: CourseEditorsProps) {
   const { course: courseForm, event: eventForm, ...open } = useCourseEditors()
-  const { courses, intensiveSchedules } = useSharedRecords()
-  const intensiveCourse =
-    open.intensiveCourseId && courses.find(({ id }) => id === open.intensiveCourseId)
+  const { intensiveSchedules } = useSharedRecords()
   return (
     <>
-      {intensiveCourse && (
-        <IntensiveEditor
-          courseId={intensiveCourse.id}
-          schedule={intensiveSchedules.find(
-            ({ courseId }) => courseId === intensiveCourse.id
-          )}
-        />
-      )}
       {courseForm && (
         <CourseEditor
           key={courseForm.course?.id ?? 'new'}
           {...courseForm}
+          schedule={intensiveSchedules.find(
+            ({ courseId }) => courseId === courseForm.course?.id
+          )}
           placement={courseForm.course && overview.placements[courseForm.course.id]}
           quarterShown={overview.term === courseForm.term}
         />

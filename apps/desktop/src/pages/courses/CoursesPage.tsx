@@ -21,7 +21,7 @@ const SidePanel = ({ children }: { children: ReactNode }) => (
 
 /**
  * Timetable on the left; on the right the quarter's courses, or a syllabus
- * search. Clicking a course opens its details over that side; removing
+ * search. Clicking a course opens its details over the other side; removing
  * happens there, so a stray click on the timetable never deletes anything.
  */
 export function CoursesPage() {
@@ -35,6 +35,12 @@ export function CoursesPage() {
     panel?.kind === 'offering'
       ? (finder.rows.find((row) => row.course.id === panel.row.course.id) ?? panel.row)
       : undefined
+  const details = (course || offering) && (
+    <SidePanel>
+      {course && <CoursePanel key={course.id} course={course} />}
+      {offering && <OfferingPanel key={offering.course.id} row={offering} />}
+    </SidePanel>
+  )
   return (
     <Stack variant="column" gap={0} data-quarter-page>
       <TitleRow nav>
@@ -51,19 +57,11 @@ export function CoursesPage() {
       >
         <Stack gap={0} pos="relative" className={styles.coursesLeft}>
           <QuarterTimetable />
-          {offering && (
-            <SidePanel>
-              <OfferingPanel key={offering.course.id} row={offering} />
-            </SidePanel>
-          )}
+          {panel?.over === 'timetable' && details}
         </Stack>
         <Stack gap={0} pos="relative" className={styles.coursesSide}>
           <CourseFinder key={session} />
-          {course && (
-            <SidePanel>
-              <CoursePanel key={course.id} course={course} />
-            </SidePanel>
-          )}
+          {panel?.over === 'list' && details}
         </Stack>
       </ResizableWorkspace>
     </Stack>

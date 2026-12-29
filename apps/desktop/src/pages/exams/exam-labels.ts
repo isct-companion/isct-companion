@@ -46,13 +46,9 @@ export const occasionLabel = (
 export const documentOccasion = (document: ExamDocument) =>
   occasionLabel(document, document.fileName)
 
-/** One document in full, as the reader's title. */
-export const documentTitle = (document: ExamDocument) =>
-  [
-    subjectNames(document),
-    document.academicYear,
-    documentOccasion(document),
-    roleName(document.role, document.roleText),
-  ]
+/** A document's role, with the number Core gives it when its sitting holds
+ * several of that role. */
+export const documentLabel = (document: ExamDocument) =>
+  [roleName(document.role, document.roleText) ?? t('examShare.file'), document.number]
     .filter(Boolean)
-    .join(' · ')
+    .join(' ')

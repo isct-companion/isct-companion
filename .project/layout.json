@@ -137,8 +137,11 @@
  {"kind":"object","name":"网页脚本的输出","def":"注入学校网页的脚本交回的内容"},
  {"kind":"object","name":"课程关联","def":"把 LMS、教务等来源的课程对应到同一门课"},
  {"kind":"object","name":"页面匹配","def":"在学校页面里找元素的方式"}]},
-{"id":"t29","title":"学校网页浏览与样式","kind":"behavior","desc":"学校网页的宿主、弹窗、常驻视图、只读写入边界，以及网页样式","members":["approach/school-browser-core-engine","approach/school-web-front-page","approach/school-web-host-contract","approach/school-web-input-layer","approach/school-web-resident","approach/school-web-windows-host-later","constraint/school-network-two-stacks","constraint/school-write-boundary","d/1cg7qm","d/2brbna","d/3andy2","d/mesqfz"],"names":[]},
-{"id":"t30","title":"语言、文案与错误码","kind":"behavior","desc":"界面与学校内容的语言、词条键名、术语，以及错误码的文案分工","members":["approach/error-codes-shell-copy","approach/i18n-semantic-keys","approach/language-model","d/bre34x"],"names":[]},
+{"id":"t29","title":"学校网页浏览与样式","kind":"behavior","desc":"学校网页的宿主、弹窗、常驻视图、只读写入边界，以及网页样式","members":["approach/school-browser-core-engine","approach/school-web-front-page","approach/school-web-host-contract","approach/school-web-input-layer","approach/school-web-resident","approach/school-web-windows-host-later","constraint/school-network-two-stacks","constraint/school-write-boundary","d/1cg7qm","d/2brbna","d/3andy2","d/mesqfz","d/qpdhz8"],"names":[
+ {"kind":"object","name":"学校网页标签","def":"桌面端学校网页标题栏里的站点标签"}]},
+{"id":"t30","title":"语言、文案与错误码","kind":"behavior","desc":"界面与学校内容的语言、词条键名、术语，以及错误码的文案分工","members":["approach/error-codes-shell-copy","approach/i18n-semantic-keys","approach/language-model","d/b7ae0k","d/bre34x"],"names":[
+ {"kind":"object","name":"操作按钮和菜单项","def":"点了会执行操作或打开对话框的按钮与菜单项"},
+ {"kind":"object","name":"省略号","def":"界面文案结尾的“…”"}]},
 {"id":"t31","title":"课程文件与工作区","kind":"behavior","desc":"课程资料的下载、缓存与打开方式，作业工作区和目录布局","members":["approach/course-files-root-split","approach/course-material-cache","approach/lms-file-scheme","d/hvrgtz"],"names":[
  {"kind":"cond","name":"刷新结果","def":"重新下载一份课程资料的结果"},
  {"kind":"cond","name":"平台","def":"桌面或手机"},
@@ -227,8 +230,21 @@
 {"id":"t51","title":"校园地图功能与界面","kind":"behavior","desc":"校园地图的提供范围、Core 规则与 scene、教室匹配、点击交互和页面样式","members":["approach/campus-map-card","approach/campus-map-entrances","approach/campus-map-geojson-in-core","approach/campus-map-icons","approach/campus-map-room-matching","approach/campus-map-search","approach/campus-map-selection","goal/campus-map-desktop","goal/campus-map-ios"],"names":[
  {"kind":"object","name":"地图图标","def":"校园地图自设计的 SVG 图标"}]},
 {"id":"t56","members":["approach/sciencetokyoexam-auth","approach/sciencetokyoexam-navigation","d/4h9ndf","d/5qmwsx","d/ybhc3a","goal/sciencetokyoexam-integration"],"title":"ScienceTokyoExam 接入","kind":"behavior","desc":"ScienceTokyoExam 的接入范围、登录与会话、对方接口与协作前提","names":[
- {"kind":"object","name":"“考试”标签","def":"桌面端侧栏里放考试安排和过去问的标签"},
- {"kind":"object","name":"“课堂”标签","def":"桌面端侧栏里列课程和作业的标签"}]},
+ {"kind":"cond","name":"网络","def":"对方网站能否连上"},
+ {"kind":"cond","name":"触发","def":"引起加载、更新或显示的事件"},
+ {"kind":"cond","name":"记录年龄","def":"本机科目记录距上次读取的时间"},
+ {"kind":"cond","name":"课程内容","def":"一门课有没有考试和过去问"},
+ {"kind":"object","name":"My courses","def":"对方网站自己的课程列表"},
+ {"kind":"object","name":"“课堂”标签","def":"桌面端侧栏里列课程和作业的标签"},
+ {"kind":"object","name":"其他视图","def":"除科目资料外的过去问子页面"},
+ {"kind":"object","name":"写入结果","def":"写入操作返回的内容"},
+ {"kind":"object","name":"对应科目","def":"与一门课对应的对方网站科目"},
+ {"kind":"object","name":"对方网站","def":"ScienceTokyoExam 的网站与接口"},
+ {"kind":"object","name":"当前视图","def":"正在显示的过去问子页面"},
+ {"kind":"object","name":"科目记录","def":"对方网站对一个科目的回答在本机的副本"},
+ {"kind":"object","name":"试题或解答","def":"过去问里的一份资料文件"},
+ {"kind":"object","name":"课程卡片","def":"过去问列表里代表一门课的一张卡片"},
+ {"kind":"object","name":"过去问列表","def":"桌面端“过去问”标签里按课程列出考试安排和过去问的列表"}]},
 {"id":"t59","title":"学校数据来源与频率","kind":"behavior","desc":"每类学校与订阅数据的日常来源、权威来源、读取频率和打开阈值","members":["approach/subscription-polling","d/0mzmh8","d/33a15k","d/8j3ytx","d/a81nx4","d/aa17ta","d/h8nbng","d/jdedyx","d/p26m6s","d/wdhsvf","d/wdhvm1"],"names":[
  {"kind":"cond","name":"大纲更新日","def":"课程目录里这门课的シラバス更新日是否为空"},
  {"kind":"cond","name":"大纲栏目","def":"大纲里某一栏是否读取到"},

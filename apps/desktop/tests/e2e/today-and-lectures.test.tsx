@@ -605,8 +605,7 @@ describe('exams', () => {
     source: schedule,
     edited: false,
   }
-  /** One sitting of the course's subject, whose question opens as a file no
-   * viewer shows. */
+  /** One sitting of the course's subject. */
   const paperOf = (code: string): ExamDocument => ({
     id: `paper-${code}`,
     subjects: [{ code, name: code }],
@@ -630,6 +629,7 @@ describe('exams', () => {
   ): ExamAnswer | undefined => {
     switch (action.kind) {
       case 'account':
+      case 'knownAccount':
         return {
           kind: 'account',
           value: {
@@ -695,10 +695,15 @@ describe('exams', () => {
           }),
           taskView: lectureTasks(),
         },
-        handle: (command, args) =>
-          command === 'exam_share'
-            ? examShare(status, args.action as ExamAction)
-            : nativeNoise(command),
+        handle: (command, args) => {
+          if (command === 'exam_share')
+            return examShare(status, args.action as ExamAction)
+          if (command === 'exam_retain_file') return true
+          if (command === 'exam_save_copy')
+            return { name: 'paper.bin', path: 'C:/Downloads/paper.bin' }
+          if (command === 'exam_open_file') return null
+          return nativeNoise(command)
+        },
       },
       { route }
     )
@@ -708,43 +713,49 @@ describe('exams', () => {
     host.querySelector<HTMLElement>('[data-exams][data-active]')!
 
   const sections = (host: ParentNode) =>
-    [...page(host).querySelectorAll('[data-exam-row]')].map((row) =>
-      row.getAttribute('data-exam-row')
+    [...page(host).querySelectorAll('[data-exam-card]')].map((card) =>
+      card.getAttribute('data-exam-card')
     )
+  const details = (host: ParentNode) =>
+    page(host)?.querySelector<HTMLElement>('.courseDetails')
 
-  it('lists every course of the quarter, those without past papers behind one line at the end', async () => {
+  it('shows a card per course with its exam and past papers, those with neither behind one line at the end', async () => {
     const { host } = await mountExams('connected', paths.pastExams())
     const fold = await required(
       () =>
         [...page(host).querySelectorAll<HTMLElement>('button')].find((button) =>
-          button.textContent?.startsWith('No past exams')
+          button.textContent?.startsWith('Hidden automatically')
         ),
-      'the courses without past papers'
+      'the courses with nothing to show'
     )
-    // The exam to come leads and says its day at the row's end.
-    expect(sections(host)).toEqual(['exam:e1', 'course:friday'])
-    expect(page(host).querySelector('[data-exam-date]')?.textContent).toContain('11/30')
-    expect(fold.textContent).toContain('1')
+    // The exam to come leads; its card says when, then how many papers.
+    expect(sections(host)).toEqual(['course:later', 'course:friday'])
+    const labels = (card: string) =>
+      [
+        ...page(host).querySelectorAll(`[data-exam-card="${card}"] .mantine-Badge-root`),
+      ].map((label) => label.textContent)
+    expect(labels('course:later')).toEqual([
+      expect.stringMatching(/^11\/30 .*10:45$/),
+      'Past exams: 1',
+    ])
+    expect(labels('course:friday')).toEqual(['Past exams: 1'])
     await click(fold)
-    expect(sections(host)).toEqual(['exam:e1', 'course:friday', 'course:now'])
+    expect(sections(host)).toEqual(['course:later', 'course:friday', 'course:now'])
+
+    // A press shows the course on the right, and unfolds nothing.
+    await click(page(host).querySelector('[data-exam-card="course:friday"] button'))
+    expect(details(host)?.textContent).toContain('Course friday')
+    expect(sections(host)).toHaveLength(3)
   }, 20_000)
 
-  it("lists an exam's past papers under it, reads one beside the list, and leads on to its course and back", async () => {
+  it("shows an exam with its course's past papers, opens one in the system's application, and leads on to the course and back", async () => {
     const { host, core } = await mountExams('connected', paths.exam('e1', TERM))
-    const details = await required(
-      () =>
-        [...host.querySelectorAll<HTMLElement>('.myExamDetails')].find((pane) =>
-          pane.textContent?.includes('Final of later')
-        ),
+    const pane = await required(
+      () => (details(host)?.textContent?.includes('10:45') ? details(host) : null),
       'the exam the address names'
     )
     expect(host.querySelector('.rail [aria-current]')?.textContent).toBe('Past exams')
-    // Its papers stand under it with their number, already open.
-    await until(() =>
-      expect(
-        page(host).querySelector('[data-exam-row="exam:e1"] [aria-expanded]')?.textContent
-      ).toContain('Past exams 1')
-    )
+    await until(() => expect(pane.textContent).toContain('2025'))
     // A commit on this device asks the partner's site for nothing.
     const asked = () =>
       core
@@ -761,17 +772,30 @@ describe('exams', () => {
     )
     expect(asked()).toBe(before)
 
-    // A paper takes the exam's place; an edit in progress outlives it.
-    const room = details.querySelector<HTMLInputElement>('[name="room"]')!
-    await typeInto(room, 'M-101')
-    await click(buttonByText(page(host), 'Questions'))
-    await until(() => expect(page(host).querySelector('.lmsViewer')).not.toBeNull())
-    expect(details.hidden).toBe(true)
-    await click(page(host).querySelector('.lmsViewer [aria-label^="Close"]'))
-    expect(details.hidden).toBe(false)
-    expect(room.value).toBe('M-101')
+    // A paper opens in the system's own application; the page stays as it is.
+    const opened = { id: 'paper-LATER', path: 'C:/papers/paper.bin' }
+    await click(buttonByText(pane, 'Questions'))
+    await until(() =>
+      expect(core.commands('exam_open_file').map(({ args }) => args)).toEqual([opened])
+    )
+    expect(details(host)).toBe(pane)
+    // Its row's menu keeps a copy offline, then saves one to Downloads.
+    await click(pane.querySelector('[aria-haspopup="menu"]'))
+    await click(
+      await required(
+        () =>
+          [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+            (item) => item.textContent === 'Download'
+          ),
+        'Download in the menu'
+      )
+    )
+    await until(() =>
+      expect(core.commands('exam_save_copy').map(({ args }) => args)).toEqual([opened])
+    )
+    expect(core.commands('exam_retain_file')).toHaveLength(1)
 
-    await click(buttonByText(details, 'Lectures'))
+    await click(buttonByText(pane, 'Lectures'))
     await until(() => expect(window.location.hash).toContain(paths.lectures('later')))
     // Lectures lists lectures and assignments; exams are the other page's.
     await readyLectureRows(host)
@@ -782,7 +806,7 @@ describe('exams', () => {
     ).toEqual(['Lectures', 'Assignments'])
     // Back on Past exams the same exam is still open.
     await click(buttonByText(host.querySelector('.rail')!, 'Past exams'))
-    await until(() => expect(page(host).contains(details)).toBe(true))
+    await until(() => expect(page(host).contains(pane)).toBe(true))
 
     // The lists that are not about one exam are a step away, and back.
     await click(buttonByText(page(host), 'My library'))
@@ -793,17 +817,11 @@ describe('exams', () => {
 
   it('opens a course with no exam at its past papers', async () => {
     const { host } = await mountExams('connected', paths.pastExams('friday'))
-    const panel = await required(
-      () =>
-        page(host)?.querySelector<HTMLElement>(
-          '[data-exam-row="course:friday"]:has([aria-expanded="true"])'
-        ),
-      "the course's papers"
-    )
-    expect(panel.textContent).toContain('Course friday')
-    await until(() => expect(panel.textContent).toContain('2025'))
-    // No other exam poses as this course's.
-    expect(page(host).querySelector('[data-course-row][data-selected]')).toBeNull()
+    await until(() => expect(details(host)?.textContent).toContain('2025'))
+    expect(details(host)?.querySelector('h1')?.textContent).toContain('Course friday')
+    expect(
+      page(host).querySelector('[data-course-row][data-selected]')?.textContent
+    ).toContain('Course friday')
   }, 20_000)
 
   it('shows the exams without an account, with the way to connect below', async () => {
@@ -816,15 +834,16 @@ describe('exams', () => {
     // The next exam shows by itself; nothing is asked of the service.
     expect(
       page(host).querySelector('[data-course-row][data-selected]')?.textContent
-    ).toContain('Final of later')
-    // The other courses stand there too, with nothing to unfold.
-    expect(sections(host)).toEqual(['exam:e1', 'course:now', 'course:friday'])
-    expect(page(host).querySelector('[data-exam-row] [aria-expanded]')).toBeNull()
+    ).toContain('Course later')
+    expect(details(host)?.textContent).toContain('Final of later')
+    // The other courses stand there too, with no number of papers.
+    expect(sections(host)).toEqual(['course:later', 'course:now', 'course:friday'])
+    expect(page(host).querySelector('[data-paper-count]')).toBeNull()
     expect(
       core
         .commands('exam_share')
         .map(({ args }) => (args?.action as ExamAction).kind)
-        .filter((kind) => kind !== 'account' && kind !== 'site')
+        .filter((kind) => !['account', 'knownAccount', 'site'].includes(kind))
     ).toEqual([])
   }, 20_000)
 })

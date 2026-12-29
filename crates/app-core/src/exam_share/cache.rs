@@ -79,6 +79,15 @@ impl ExamShare {
         let (_session, base) = self.connected_document(id).await?;
         export_name(&base, opened_path).await
     }
+
+    pub(crate) async fn open_copy_named(
+        &self,
+        id: &str,
+        opened_path: &Path,
+    ) -> Result<PathBuf, ExamError> {
+        let (_session, base) = self.connected_document(id).await?;
+        named_copy(&base, opened_path).await
+    }
 }
 
 /// The extensions a validated type may carry, the cache file's own first.
@@ -167,6 +176,34 @@ async fn retain(base: &Path, opened_path: &Path) -> Result<bool, ExamError> {
 async fn export_name(base: &Path, opened_path: &Path) -> Result<String, ExamError> {
     let (cached, _) = opened(base, opened_path).await?;
     document_export_name(&cached.document)
+}
+
+/// Where a version's [`named_copy`] stands, beside its file.
+fn named_folder(file: &Path) -> PathBuf {
+    file.with_extension("")
+}
+
+/// The opened version under its export name, for another application to open:
+/// that is the name its window shows. It is read-only, so what a person writes
+/// there is saved elsewhere rather than into a copy that maintenance removes.
+async fn named_copy(base: &Path, opened_path: &Path) -> Result<PathBuf, ExamError> {
+    let (cached, path) = opened(base, opened_path).await?;
+    let folder = named_folder(&path);
+    let copy = folder.join(document_export_name(&cached.document)?);
+    blocking(move || {
+        if copy.is_file() {
+            return Ok(copy);
+        }
+        fs::create_dir_all(&folder).map_err(storage)?;
+        let part = TempFile(folder.join("part"));
+        fs::copy(&path, &part.0).map_err(storage)?;
+        let mut permissions = fs::metadata(&part.0).map_err(storage)?.permissions();
+        permissions.set_readonly(true);
+        fs::set_permissions(&part.0, permissions).map_err(storage)?;
+        fs::rename(&part.0, &copy).map_err(storage)?;
+        Ok(copy)
+    })
+    .await
 }
 
 /// [`export_name`] of a document already in hand: every shell saves or
@@ -307,12 +344,19 @@ fn sweep(folder: &Path, now: SystemTime) -> Result<(), ExamError> {
         let path = entry.path();
         if retained
             .as_ref()
-            .is_some_and(|live| live == &path || entry.file_name() == MANIFEST)
+            .is_some_and(|live| live == &path || named_folder(live) == path)
+            || (retained.is_some() && entry.file_name() == MANIFEST)
         {
             continue;
         }
         let facts = entry.metadata().map_err(storage)?;
-        if facts.is_file() && older_than(facts, now, PREVIEW_LIFETIME)? {
+        let is_folder = facts.is_dir();
+        if !older_than(facts, now, PREVIEW_LIFETIME)? {
+            continue;
+        }
+        if is_folder {
+            remove_folder(&path)?;
+        } else {
             fs::remove_file(path).map_err(storage)?;
         }
     }

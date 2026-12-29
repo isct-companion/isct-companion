@@ -13,8 +13,8 @@ import { notify } from '@app/stores/notifications'
 import { readExamsAgain } from './exam-queries'
 
 /** Sharing a past exam: the form while its dialog is open, and the upload
- * under way. `openDocument` shows the new document. */
-export function useExamUpload(openDocument: (id: string) => Promise<void>) {
+ * under way. */
+export function useExamUpload() {
   const [dialog, setDialog] = useState<{ form: ExamUploadForm; choices: ExamChoices }>()
   const [running, setRunning] = useState(false)
 
@@ -42,8 +42,6 @@ export function useExamUpload(openDocument: (id: string) => Promise<void>) {
     }
     close()
     notify.info(t('examShare.upload.uploaded'))
-    // Core names the new document when it can.
-    if (answer.value) void openDocument(answer.value)
   }
 
   return {

@@ -10,6 +10,8 @@ import { desktopBridge } from '@app/api/desktop-bridge'
 import { deviceClient } from '@app/api/device-client'
 import type {
   ExamAction,
+  ExamAnswer,
+  ExamFreshness,
   ExamLibrary,
   ExamRequestCursor,
   ExamRequestPage,
@@ -69,70 +71,90 @@ async function show<T>(queryKey: readonly unknown[], value: T) {
 
 /** How Core opens a subject: a course by its id, so Core can put its own
  * class's teachers first, or a search hit by its code. */
-export type SubjectAction = Extract<ExamAction, { kind: 'subject' | 'courseSubject' }>
-/** One subject's past papers under their row: the page, or the subjects a
- * course maps to when there are several. */
+type SubjectAction = Extract<ExamAction, { kind: 'subject' | 'courseSubject' }>
+type WithoutFreshness<A> = A extends SubjectAction ? Omit<A, 'freshness'> : never
+/** One course's or subject's past papers: the page, or the subjects a course
+ * maps to when there are several. */
 type SubjectAnswer = { page?: ExamSubjectPage; subjects?: ExamSubject[] }
 export type SubjectPapersState = SubjectAnswer & { failed?: boolean }
-/** A subject the list needs: `open` when its papers are on screen. */
-export type WantedPapers = { action: SubjectAction; open: boolean }
+/** What a course's or a subject's papers are cached by, and how Core opens it. */
+export interface PapersSource {
+  key: string
+  action: WithoutFreshness<SubjectAction>
+}
 
 const subjectKey = (key: string) => ['subject', key]
-const readSubject = async (action: SubjectAction): Promise<SubjectAnswer> => {
-  // The row says when its papers did not load; a toast would repeat it for
-  // every exam in the list.
-  const answer = await askExamShare(action, ['subject', 'subjects'], { quiet: true })
-  return answer.kind === 'subject' ? { page: answer.value } : { subjects: answer.value }
-}
+const asSubjectAnswer = (
+  answer: Extract<ExamAnswer, { kind: 'subject' | 'subjects' }>
+): SubjectAnswer =>
+  answer.kind === 'subject' ? { page: answer.value } : { subjects: answer.value }
+// The page says when papers did not load; a toast would repeat it for every
+// course in the list.
+const readSubject = async (action: SubjectAction) =>
+  asSubjectAnswer(await askExamShare(action, ['subject', 'subjects'], { quiet: true }))
 const shownSubject = (key: string) =>
   examClient.getQueryData<SubjectAnswer>(subjectKey(key))
 
-/** The past papers the list shows, by the caller's keys. A wanted subject is
- * read once; only an open one is read again. */
-export function useSubjectPapers(
-  enabled: boolean,
-  wanted: ReadonlyMap<string, WantedPapers>
-) {
-  const entries = [...wanted]
+/** Reads a subject again as it was opened: in the same order, and the one
+ * chosen where a course maps to several. */
+const again = (
+  { key, action }: PapersSource,
+  freshness: ExamFreshness
+): SubjectAction => {
+  const page = shownSubject(key)?.page
+  return page
+    ? { kind: 'subject', code: page.subject.code, classId: page.classId, freshness }
+    : { ...action, freshness }
+}
+/** What Core keeps on the device shows at once, however old; the answer is a
+ * recent one, for which Core asks the site at most once a day. */
+const readSource = async (source: PapersSource) => {
+  if (!shownSubject(source.key))
+    examClient.setQueryData(
+      subjectKey(source.key),
+      await readSubject(again(source, 'kept'))
+    )
+  return readSubject(again(source, 'recent'))
+}
+
+/** The past papers of each source. */
+export function useSubjectPapers(enabled: boolean, sources: readonly PapersSource[]) {
   const answers = useQueries(
     {
-      queries: entries.map(([key, { action, open }]) => ({
-        queryKey: subjectKey(key),
-        queryFn: () => {
-          // Again in the order it was opened with.
-          const page = shownSubject(key)?.page
-          return readSubject(
-            page
-              ? { kind: 'subject', code: page.subject.code, classId: page.classId }
-              : action
-          )
-        },
-        enabled: (query: { state: { data?: SubjectAnswer } }) =>
-          enabled && (open || !query.state.data),
+      queries: sources.map((source) => ({
+        queryKey: subjectKey(source.key),
+        queryFn: () => readSource(source),
+        enabled,
       })),
     },
     examClient
   )
-  const shown = new Map(entries.map(([key], index) => [key, answers[index]]))
-  /** A row folded since keeps what it last showed. */
+  const shown = new Map(sources.map(({ key }, index) => [key, answers[index]]))
   return (key: string): SubjectPapersState | undefined => {
     const answer = shown.get(key)
-    return (
-      answer?.data ??
-      shownSubject(key) ??
-      (answer?.isError ? { failed: true } : undefined)
-    )
+    return answer?.data ?? (answer?.isError ? { failed: true } : undefined)
   }
 }
 export const reloadSubject = (key: string) =>
   void examClient.refetchQueries({ queryKey: subjectKey(key) })
+/** Asks the site itself, on the person's word; what is shown stays if it does
+ * not answer. */
+export const refreshSubject = async (source: PapersSource) => {
+  const action = again(source, 'latest')
+  const answer = await askExamShare(action, ['subject', 'subjects']).catch(
+    () => undefined
+  )
+  if (!answer) return
+  await show<SubjectAnswer>(subjectKey(source.key), asSubjectAnswer(answer))
+}
 /** Opens one of the subjects a course maps to in the course's place. */
 export const chooseSubject = async (key: string, code: string) => {
   await examClient.cancelQueries({ queryKey: subjectKey(key) })
   await examClient
     .fetchQuery({
       queryKey: subjectKey(key),
-      queryFn: () => readSubject({ kind: 'subject', code, classId: null }),
+      queryFn: () =>
+        readSubject({ kind: 'subject', code, classId: null, freshness: 'recent' }),
       staleTime: 0,
     })
     // The subjects to choose from stay.

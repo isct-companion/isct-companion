@@ -202,8 +202,8 @@ export function WeekTimetable({
         {foot && (
           <>
             <Text
-              fz="calc(var(--type-tick-size) * var(--text))"
-              c="muted"
+              fz="calc(var(--type-block-size) * var(--text))"
+              fw={600}
               ta="center"
               p="space2"
               miw={0}
@@ -212,12 +212,7 @@ export function WeekTimetable({
               {foot.label}
             </Text>
             {days.map((column) => (
-              <Box
-                p="space2"
-                miw={0}
-                className={clsx(styles.ttFoot, column.noClasses && styles.noClasses)}
-                key={column.label}
-              >
+              <Box p="space2" miw={0} className={styles.ttFoot} key={column.label}>
                 {foot.cell(column)}
               </Box>
             ))}

@@ -1,21 +1,13 @@
-import { combine } from '@atlaskit/pragmatic-drag-and-drop/combine'
 import {
-  dropTargetForElements,
-  monitorForElements,
-} from '@atlaskit/pragmatic-drag-and-drop/element/adapter'
-import {
-  extractInstruction,
-  type Operation,
-} from '@atlaskit/pragmatic-drag-and-drop-hitbox/list-item'
-import {
-  useEffect,
-  useEffectEvent,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type RefObject,
-} from 'react'
-import { useLocalStorage } from '@mantine/hooks'
+  MeasuringStrategy,
+  PointerSensor,
+  useSensor,
+  useSensors,
+  type DndContextProps,
+  type DragMoveEvent,
+} from '@dnd-kit/core'
+import { useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import { shallowEqual, useLocalStorage } from '@mantine/hooks'
 import type { SchoolSite } from '@app/generated/persistence'
 import {
   defaultLayout,
@@ -23,23 +15,21 @@ import {
   placeTab,
   putUnderMore,
   readTabs,
+  removeTab,
   showInRow,
-  tabKey,
-  tabSites,
   tabsThatFit,
-  type SiteTab,
   type TabLayout,
   type TabRowSizes,
 } from './site-tabs'
+import { landingOf, MORE, tabUnderPointer, type Drop } from './tab-drag'
 
 /** View state of this device, never synced, like the page's zoom. */
 const LAYOUT = 'isct-companion-school-site-tabs'
 const DEFAULT = defaultLayout()
-/** The More button among the places a tab can be dropped. */
-export const MORE = 'more'
-
-/** Where the dragged tab would land now. */
-type Drop = { target: string; placement: Operation }
+/** A press that moves this far, in px, drags; a shorter one is a click. */
+const DRAG_DISTANCE = 5
+/** More comes into the row with a drag, which moves the places in it. */
+const MEASURING = { droppable: { strategy: MeasuringStrategy.Always } }
 
 /** The row's widths, measured again when it, a tab, the text size or the
  * language changes. Mantine's `useResizeObserver` follows one element and
@@ -47,7 +37,7 @@ type Drop = { target: string; placement: Operation }
 function useRowSizes(
   row: RefObject<HTMLElement | null>,
   layout: TabLayout,
-  naming: string | undefined
+  visiting: boolean
 ) {
   const [sizes, setSizes] = useState<TabRowSizes>()
   useLayoutEffect(() => {
@@ -69,13 +59,13 @@ function useRowSizes(
     const observer = new ResizeObserver(measure)
     for (const target of [element, ...slots]) observer.observe(target)
     return () => observer.disconnect()
-  }, [row, layout, naming])
+  }, [row, layout, visiting])
   return sizes
 }
 
 /** The person's arrangement of the tabs on this device, what of it fits the
  * window, and dragging a tab to another place or under More. */
-export function useTabRow(site: SchoolSite) {
+export function useTabRow(site: SchoolSite, choose: (site: SchoolSite) => void) {
   // No `defaultValue`: Mantine would store it, and the row would no longer
   // follow this version's order.
   const [saved, setSaved] = useLocalStorage<TabLayout>({
@@ -83,24 +73,20 @@ export function useTabRow(site: SchoolSite) {
     deserialize: readTabs,
     getInitialValueInEffect: false,
   })
-  /** The group whose name is being typed. */
-  const [naming, setNaming] = useState<string>()
   /** The tab being dragged; More shows meanwhile, to drop it on. */
-  const [dragged, setDragged] = useState<string>()
+  const [dragged, setDragged] = useState<SchoolSite>()
   const [drop, setDrop] = useState<Drop>()
   const rowRef = useRef<HTMLDivElement>(null)
-  const moreRef = useRef<HTMLDivElement>(null)
   const layout = saved ?? DEFAULT
-  const { row: tabs, more } = layout
-  const sizes = useRowSizes(rowRef, layout, naming)
+  const { more } = layout
+  // A removed site a link opened has a tab for as long as it is open.
+  const visiting = layout.removed.includes(site)
+  const tabs = visiting ? [...layout.row, site] : layout.row
+  const sizes = useRowSizes(rowRef, layout, visiting)
 
   /** The tabs that stay in the row whatever its room, by index. */
-  const keptIn = (list: readonly SiteTab[]) =>
-    list.flatMap((tab, index) =>
-      tabSites(tab).includes(site) || [naming, dragged].includes(tabKey(tab))
-        ? [index]
-        : []
-    )
+  const keptIn = (list: readonly SchoolSite[]) =>
+    list.flatMap((tab, index) => (tab === site || tab === dragged ? [index] : []))
   const shown = sizes
     ? tabsThatFit(
         { ...sizes, tabs: sizes.tabs.slice(0, tabs.length) },
@@ -111,91 +97,80 @@ export function useTabRow(site: SchoolSite) {
 
   const setLayout = (change: (now: TabLayout) => TabLayout) =>
     setSaved((now) => change(now ?? DEFAULT))
-  const setTabs = (change: (now: SiteTab[]) => SiteTab[]) =>
-    setLayout((now) => ({ ...now, row: change(now.row) }))
   /** To the last place in the row that is on screen, so it does not go back
    * under More at once. */
-  const bringBack = (tab: SiteTab) => {
-    const key = tabKey(tab)
+  const bringBack = (tab: SchoolSite) => {
     const all = [...tabs, ...more]
-    const others = tabs.filter((entry) => tabKey(entry) !== key)
-    const widthOf = (entry: SiteTab) => sizes?.tabs[all.indexOf(entry)] ?? 0
+    const others = tabs.filter((entry) => entry !== tab)
+    const widthOf = (entry: SchoolSite) => sizes?.tabs[all.indexOf(entry)] ?? 0
     const at = sizes
       ? lastVisiblePlace(
           { ...sizes, tabs: others.map(widthOf) },
           widthOf(tab),
           keptIn(others),
-          more.some((entry) => tabKey(entry) !== key)
+          more.some((entry) => entry !== tab)
         )
       : others.length
-    setLayout((now) => showInRow(now, key, at))
+    setLayout((now) => showInRow(now, tab, at))
+  }
+  /** Removing the open site opens the first one left. */
+  const remove = (tab: SchoolSite) => {
+    setLayout((now) => removeTab(now, tab))
+    const next = [...tabs, ...more].find((entry) => entry !== tab)
+    if (tab === site && next) choose(next)
   }
 
-  /** The innermost target under the pointer; past the last tab, its end. */
-  const landing = useEffectEvent(
-    (
-      moved: unknown,
-      targets: { data: Record<string | symbol, unknown> }[]
-    ): Drop | undefined => {
-      const over = targets[0]
-      if (!over) return undefined
-      const last = tabs[shown.at(-1) ?? -1]
-      const target = over.data.tab ?? (last && tabKey(last))
-      if (typeof target !== 'string' || target === moved) return undefined
-      if (target === MORE) return { target, placement: 'combine' }
-      const placement = extractInstruction(over.data)?.operation ?? 'reorder-after'
-      return { target, placement }
-    }
-  )
-  const land = useEffectEvent((moved: string, { target, placement }: Drop) => {
-    if (target === MORE) setLayout((now) => putUnderMore(now, moved))
-    else setTabs((now) => placeTab(now, moved, placement, target))
-  })
-  useEffect(() => {
-    const element = rowRef.current
-    const moreSlot = moreRef.current
-    if (!element || !moreSlot) return
-    return combine(
-      dropTargetForElements({ element }),
-      dropTargetForElements({ element: moreSlot, getData: () => ({ tab: MORE }) }),
-      monitorForElements({
-        canMonitor: ({ source }) => element.contains(source.element),
-        onDragStart: ({ source }) => setDragged(String(source.data.tab)),
-        onDrag: ({ source, location }) => {
-          const next = landing(source.data.tab, location.current.dropTargets)
-          setDrop((now) =>
-            now?.target === next?.target && now?.placement === next?.placement
-              ? now
-              : next
-          )
-        },
-        onDrop: ({ source, location }) => {
-          setDragged(undefined)
-          setDrop(undefined)
-          const moved = source.data.tab
-          const to = landing(moved, location.current.dropTargets)
-          if (to && typeof moved === 'string') land(moved, to)
-        },
-      })
+  const land = (moved: SchoolSite, to: Drop) =>
+    setLayout((now) =>
+      to.target === MORE
+        ? putUnderMore(now, moved)
+        : placeTab(now, moved, to.side, to.target)
     )
-  }, [])
+  const landing = (event: DragMoveEvent) => landingOf(event, tabs[shown.at(-1) ?? -1])
+  const endDrag = () => {
+    setDragged(undefined)
+    setDrop(undefined)
+  }
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: DRAG_DISTANCE } })
+  )
+  const drag: DndContextProps = {
+    sensors,
+    measuring: MEASURING,
+    collisionDetection: tabUnderPointer,
+    onDragStart: ({ active }) => setDragged(active.id as SchoolSite),
+    onDragMove: (event) => {
+      const next = landing(event)
+      setDrop((now) => (shallowEqual(now, next) ? now : next))
+    },
+    onDragEnd: (event) => {
+      endDrag()
+      const to = landing(event)
+      if (to) land(event.active.id as SchoolSite, to)
+    },
+    onDragCancel: endDrag,
+  }
 
   return {
     rowRef,
-    moreRef,
+    /** What the row's `DndContext` takes. */
+    drag,
     layout,
+    tabs,
+    more,
     setLayout,
-    setTabs,
     /** Whether the tab at this place of the row, then More, is on screen. */
     isShown: (index: number) => shown.includes(index),
     /** What had no room, then what the person put away. */
     underMore: [...tabs.filter((_, index) => !shown.includes(index)), ...more],
     bringBack,
-    naming,
-    setNaming,
+    remove: tabs.length + more.length > 1 ? remove : undefined,
     dragged,
-    /** How the dragged tab would land on `key`, when it is over it. */
-    dropOn: (key: string) => (drop?.target === key ? drop.placement : undefined),
+    /** How the dragged tab would land on `place`, when it is over it. */
+    dropOn: (place: SchoolSite | typeof MORE) => {
+      if (drop?.target !== place) return undefined
+      return 'side' in drop ? drop.side : 'into'
+    },
   }
 }
 

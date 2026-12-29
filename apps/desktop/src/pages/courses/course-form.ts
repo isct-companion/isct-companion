@@ -1,4 +1,4 @@
-import type { InstructionLanguage, Meeting } from '@app/lib/model'
+import type { InstructionLanguage, IntensiveSchedule, Meeting } from '@app/lib/model'
 import type { ClassSlot } from '@app/lib/timetable-layout'
 
 /** One meeting in the form. `slot` is a class slot's label, `custom`, or the
@@ -51,6 +51,24 @@ export const blankRow = (slots: readonly ClassSlot[]): MeetingRow =>
     slots[0]
   )
 
+/** The dates of a course without a weekly slot; blank until any are set. */
+export interface IntensiveValues {
+  from: string
+  to: string
+  /** The periods of an ordinary day. */
+  first: number
+  last: number
+  days: NonNullable<IntensiveSchedule['days']>
+}
+
+export const intensiveValues = (schedule?: IntensiveSchedule): IntensiveValues => ({
+  from: schedule?.from ?? '',
+  to: schedule?.to ?? '',
+  first: schedule?.periods[0] ?? 1,
+  last: schedule?.periods[1] ?? 6,
+  days: schedule?.days ?? [],
+})
+
 /** What the course form holds. */
 export interface CourseValues {
   title: string
@@ -63,6 +81,7 @@ export interface CourseValues {
   /** Undefined until the person chooses. */
   onTimetable?: boolean
   meetings: MeetingRow[]
+  intensive: IntensiveValues
 }
 
 export const meetingFromRow = (row: MeetingRow): Meeting => ({

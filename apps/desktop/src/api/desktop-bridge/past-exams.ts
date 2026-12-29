@@ -17,8 +17,9 @@ export interface PastExamsBridge {
   onExamAccount(callback: (account: ExamAccount) => void): () => void
   examUploadPickFiles(title: string): Promise<ExamUploadFile[] | null>
   examUploadClearFiles(): Promise<void>
-  /** Opens a Core past-exam file in the system default application. */
-  examOpenFile(path: string): Promise<void>
+  /** Opens the opened version in the system default application, under the name
+   * Core gives it. */
+  examOpenFile(id: string, path: string): Promise<void>
   /** Keeps the opened version for offline use, returning whether the library changed. */
   examRetainFile(id: string, path: string): Promise<boolean>
   /** Copies the opened past-exam version into Downloads under the name Core
@@ -55,7 +56,7 @@ export const pastExamsCommands = (
     return files
   },
   examUploadClearFiles: () => invokeCommand('exam_upload_clear_files'),
-  examOpenFile: (path) => invokeCommand('exam_open_file', { path }),
+  examOpenFile: (id, path) => invokeCommand('exam_open_file', { id, path }),
   examRetainFile: (id, path) => booleanCommand('exam_retain_file', { id, path }),
   examSaveCopy: (id, path) => result('exam_save_copy', { id, path }),
 })

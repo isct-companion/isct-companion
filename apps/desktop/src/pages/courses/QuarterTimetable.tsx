@@ -62,7 +62,7 @@ export function QuarterTimetable() {
     searchTime(`${DAYS[day - 1]}${from}-${to}`, append, `${day}:${from}-${to}`)
   }
   const openBlock = (block: Block) => {
-    if (block.kind === 'course') return openCourse(block.id)
+    if (block.kind === 'course') return openCourse(block.id, 'list')
     const event = events.find(({ id }) => id === block.id)
     if (event) courseEditors.editEvent({ event, term: event.termId })
   }
@@ -90,7 +90,7 @@ export function QuarterTimetable() {
               leftSection={<CourseMark />}
               key={course.id}
               style={{ '--course': course.color } as CSSProperties}
-              onClick={() => openCourse(course.id)}
+              onClick={() => openCourse(course.id, 'list')}
             >
               {course.title}
             </Button>

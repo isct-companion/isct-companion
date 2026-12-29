@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, useState } from 'react'
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest'
 import {
   advance,
   buttonByText,
@@ -688,7 +688,7 @@ describe('store failures', () => {
     expect(tab()?.getAttribute('aria-current')).toBe('page')
   })
 
-  it('groups the site tabs, opens a site from the group and keeps the layout on this device', async () => {
+  it('drags the site tabs into order and puts away or removes one from its menu', async () => {
     // The menus are native; each item's action is the channel the app hands
     // Tauri, called here as Tauri would.
     type MenuCall = {
@@ -708,69 +708,77 @@ describe('store failures', () => {
         return undefined
       },
     })
+    // jsdom lays nothing out: every tab's place is 100 px wide.
+    const rect = vi
+      .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockImplementation(function (this: HTMLElement) {
+        const slots = [...(this.closest('nav')?.children ?? [])]
+        const at = slots.indexOf(this)
+        return at < 0 ? new DOMRect(0, 0, 2000, 30) : new DOMRect(at * 100, 0, 100, 30)
+      })
+    onTestFinished(() => rect.mockRestore())
     app = await mountApp(options, { route: paths.web() })
+    const { core, host } = app
     const row = () =>
-      [...app!.host.querySelectorAll<HTMLButtonElement>('.webTab')].map(
+      [...host.querySelectorAll('.webTabSlot:not([data-folded]) .webTab')].map(
         (tab) => tab.textContent
       )
     const tab = (name: string) => () =>
-      app!.host.querySelector<HTMLButtonElement>(`.webTab[title="${name}"]`)
-    const pick = async (text: string) => {
-      const item = () => menu.find((entry) => entry.options.text === text)
-      await until(() => expect(item(), text).toBeDefined())
-      await act(async () => item()!.handler.onmessage(text))
-      menu = []
-    }
-    const arrange = async (name: string) => {
+      host.querySelector<HTMLButtonElement>(`.webTab[title="${name}"]`)
+    const pick = async (name: string, text: string) => {
       const target = await required(tab(name), name)
       await act(async () =>
         target.dispatchEvent(
           new MouseEvent('contextmenu', { bubbles: true, cancelable: true })
         )
       )
+      const item = () => menu.find((entry) => entry.options.text === text)
+      await until(() => expect(item(), text).toBeDefined())
+      await act(async () => item()!.handler.onmessage(text))
+      menu = []
     }
+    const point = (target: EventTarget, type: string, clientX: number) =>
+      act(async () => {
+        target.dispatchEvent(
+          new PointerEvent(type, {
+            bubbles: true,
+            cancelable: true,
+            isPrimary: true,
+            button: 0,
+            clientX,
+            clientY: 15,
+          })
+        )
+        // dnd-kit measures and answers a move in the frames after it.
+        await new Promise((resolve) => setTimeout(resolve, 50))
+      })
+
+    await required(tab(i18n.t('web.site.library')), 'the site tabs')
+    const [first, second, third] = row()
+    const grabbed = tab(third!)()!
+    await point(grabbed, 'pointerdown', 250)
+    await point(document, 'pointermove', 200)
+    await point(document, 'pointermove', 20)
+    await point(document, 'pointerup', 20)
+    expect(row().slice(0, 3)).toEqual([third, first, second])
+
     const library = i18n.t('web.site.library')
-    const tsubame = i18n.t('web.site.tsubame')
+    await pick(library, i18n.t('web.tabs.moveToMore'))
+    expect(row()).not.toContain(library)
+    expect(row()).toContain(i18n.t('web.more'))
 
-    await arrange(library)
-    await pick(i18n.t('web.tabs.newGroup'))
-    const input = await required(
-      () => app!.host.querySelector<HTMLInputElement>('input[data-tab-name]'),
-      "the group's name field"
-    )
-    await typeInto(input, 'Rare')
-    await act(async () => input.blur())
-    await arrange(tsubame)
-    await pick('Rare')
-    expect(row()).not.toContain(tsubame)
-
-    await click(await required(tab('Rare'), 'the group'))
-    await pick(tsubame)
+    // Removing the open site opens the first one left.
+    const open = host.querySelector('.webTab[aria-current]')!.textContent
+    await pick(open, i18n.t('common.remove'))
+    expect(tab(open)()).toBeNull()
     await until(() =>
-      expect(app!.core.commands('open_school_site').at(-1)?.args.site).toBe('tsubame')
+      expect(host.querySelector('.webTab[aria-current]')?.textContent).toBe(row()[0])
     )
-    // The row still says where the person is.
-    await required(tab(`Rare · ${tsubame}`), 'the open group')
+    expect(core.commands('open_school_site').length).toBeGreaterThan(1)
 
-    // Put away by hand, the group is under More, which then names the site.
-    await arrange(`Rare · ${tsubame}`)
-    await pick(i18n.t('web.tabs.moveToMore'))
-    const more = `${i18n.t('web.more')} · ${tsubame}`
-    await required(tab(more), 'More holding the open group')
-    const saved = () =>
-      JSON.parse(localStorage.getItem('isct-companion-school-site-tabs')!)
-    const rare = {
-      id: expect.any(String),
-      name: 'Rare',
-      sites: ['library', 'tsubame'],
-    }
-    expect(saved().more).toEqual([rare])
-
-    await click(await required(tab(more), 'More'))
-    await pick('Rare')
-    await required(tab(`Rare · ${tsubame}`), 'the group back in the row')
-    expect(saved().more).toEqual([])
-    expect(saved().row).toContainEqual(rare)
+    await pick(row()[0]!, i18n.t('web.tabs.restoreDefault'))
+    expect(row().slice(0, 3)).toEqual([first, second, third])
+    expect(row()).toEqual(expect.arrayContaining([library, open]))
   })
 
   it('leaves the school page for the accounts once an OTP setup is saved, and not while it runs', async () => {

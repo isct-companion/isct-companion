@@ -118,8 +118,10 @@ export function useCampusVpn() {
   const disconnect = async () => setVpn(await desktopBridge.vpnDisconnect())
 
   // The helper only: automatic management connects by itself once it is there.
+  // The card already says what is wrong and names the press, so it asks nothing
+  // more.
   const installHelper = async () => {
-    const next = await readyHelper()
+    const next = await install()
     if (next) setVpn(next)
   }
 

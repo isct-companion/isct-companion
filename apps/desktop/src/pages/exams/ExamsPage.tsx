@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Box, Stack } from '@mantine/core'
 import { useScheduleQuery } from '@app/api/core-query'
 import { KeptPage } from '@app/components/KeptPage'
@@ -14,7 +14,6 @@ import { forgetExams, readExamsAgain, useExamSite } from './exam-queries'
 import { ExamsPageContext, type Place } from './exams-page-context'
 import { useExamAccount } from './use-exam-account'
 import type { ExamCourseEntry, ExamEntry } from './use-exam-index'
-import { useExamReader } from './use-exam-reader'
 import { useExamUpload } from './use-exam-upload'
 
 interface ExamsProps {
@@ -25,45 +24,36 @@ interface ExamsProps {
   examCourse: ExamCourseEntry | null
 }
 
-/** Exams: the person's exams, each with its course's past papers from
- * ScienceTokyoExam under it. One list, so a course is looked for once. */
+/** Exams: the person's courses, each with its exams and its past papers from
+ * ScienceTokyoExam. One list, so a course is looked for once. */
 export function Exams({ active, examEntry, examCourse }: ExamsProps) {
   const { contentLanguage, locale } = useSettings()
   // The shell waits for this answer before it shows any page.
   const overview = useScheduleQuery({ kind: 'workspaceOverview', term: '' }).value
   const site = useExamSite(active)
   const [place, setPlace] = useState<Place>('exams')
-  const reader = useExamReader()
-  const upload = useExamUpload(reader.open)
+  const upload = useExamUpload()
   const { account, pending, change } = useExamAccount(active, () => {
     setPlace('exams')
-    reader.close()
     forgetExams()
     upload.close()
   })
   const connected = account?.status === 'connected'
 
   // Core names subjects in the content language, which these two settings
-  // decide (`approach/language-model`). When either changes, every view and
-  // the open document are read again; the page keeps what it shows until then.
+  // decide (`approach/language-model`). When either changes, every view is read
+  // again; the page keeps what it shows until then.
   const language = `${contentLanguage ?? 'auto'}:${locale}`
   const shownLanguage = useRef(language)
-  const rereadDocument = useEffectEvent(reader.reread)
   useEffect(() => {
     if (shownLanguage.current === language) return
     shownLanguage.current = language
-    if (!connected) return
-    readExamsAgain()
-    void rereadDocument()
+    if (connected) readExamsAgain()
   }, [language, connected])
 
-  const go = (next: Place) => {
-    reader.close()
-    setPlace(next)
-  }
   // An exam or course opened from elsewhere shows itself, not what was here.
-  useEntrance(examEntry?.request, () => go('exams'))
-  useEntrance(examCourse?.key, () => go('exams'))
+  useEntrance(examEntry?.request, () => setPlace('exams'))
+  useEntrance(examCourse?.key, () => setPlace('exams'))
 
   // The dialog says the same itself.
   let uploadNotice: ReactNode = null
@@ -84,8 +74,7 @@ export function Exams({ active, examEntry, examCourse }: ExamsProps) {
       <ExamsPageContext
         value={{
           place,
-          go,
-          reader,
+          go: setPlace,
           openUpload: upload.start,
           site,
           uploadNotice: uploadNotice && (
@@ -99,8 +88,8 @@ export function Exams({ active, examEntry, examCourse }: ExamsProps) {
           ),
         }}
       >
-        {/* Kept while a list from the foot is shown, with its folds, its
-            search and an edit in progress. */}
+        {/* Kept while a list from the foot is shown, with its fold and its
+            search. */}
         <KeptPage visible={place === 'exams'}>
           {overview && (
             <ExamIndex

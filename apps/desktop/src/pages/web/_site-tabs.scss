@@ -10,11 +10,11 @@
   &[data-dragging] {
     opacity: 0.4;
   }
-  /* Where a dragged tab lands: a line beside a tab, or the group it joins. */
+  /* Where a dragged tab lands: a line beside a tab, or More filled. */
   &[data-drop] {
     z-index: 1;
   }
-  &[data-drop^='reorder']::after {
+  &:is([data-drop='before'], [data-drop='after'])::after {
     content: '';
     position: absolute;
     inset-block: var(--space-2);
@@ -22,13 +22,13 @@
     border-radius: 999px;
     background: var(--accent);
   }
-  &[data-drop='reorder-before']::after {
+  &[data-drop='before']::after {
     left: -2px;
   }
-  &[data-drop='reorder-after']::after {
+  &[data-drop='after']::after {
     right: -2px;
   }
-  &[data-drop='combine'] > .webTab {
+  &[data-drop='into'] > .webTab {
     background: var(--accent-soft);
     color: var(--accent);
   }
@@ -38,9 +38,6 @@
 }
 .webTabSection {
   margin-inline: 0;
-  &[data-position='left'] {
-    margin-inline-end: var(--space-3);
-  }
   &[data-position='right'] {
     margin-inline-start: var(--space-3);
   }

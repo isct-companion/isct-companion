@@ -1,32 +1,26 @@
-/* The reader fills its column and scrolls inside; left at its content height
-   it would grow past it and nothing could scroll. */
-.detail > [data-reader-pane] {
-  flex: 1;
-  min-height: 0;
-}
-/* An exam chosen from the list: only its pane moves. */
-.myExamDetails.entering {
+/* A course chosen from the list: only its pane moves. */
+.courseDetails.entering {
   animation: global(paneEnter) var(--motion-duration-slow) var(--motion-easing-emphasized);
 }
-/* Row tools appear with the row, so a long list stays quiet. */
-.rowTool {
-  opacity: 0;
+/* The list's courses, one card each. */
+.courseCard {
+  margin-block-end: var(--space-3);
+  /* The row in it takes the fill of a hover and of the chosen one. */
+  background: none;
+  &:has([data-selected]) {
+    border-color: var(--accent);
+  }
 }
-.row:is(:hover, :focus-within, :has([aria-current])) .rowTool {
-  opacity: 1;
-}
-/* A course's sittings, indented under it, each a row with a file icon and a
-   button per document. */
+/* A course's sittings, each a row with a file icon and a button per
+   document. */
 .sets {
-  margin-block: var(--space-2);
-  padding-inline-start: var(--space-2);
-  border-inline-start: 2px solid var(--line);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-surface);
 }
 .set {
-  padding: var(--space-2) var(--space-4);
-  border-radius: var(--radius-control);
-  &[aria-current] {
-    background: var(--surface-3);
+  padding: var(--space-4) var(--space-6);
+  + .set {
+    border-block-start: 1px solid var(--line);
   }
 }
 /* A picked file, drawn as the pills of the fields under it: Mantine's own

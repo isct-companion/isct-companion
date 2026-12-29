@@ -62,7 +62,8 @@ export function CampusVpn() {
     // The helper needs the person's consent to install in either mode.
     if (vpn && (vpn.error === 'helper_needs_approval' || installFixes(vpn)))
       return (
-        <Button variant="light" disabled={busy} onClick={installHelper}>
+        // It takes the system several seconds.
+        <Button variant="light" loading={busy} onClick={installHelper}>
           {helperActionText(vpn)}
         </Button>
       )

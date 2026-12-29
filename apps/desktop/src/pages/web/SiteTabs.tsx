@@ -1,15 +1,16 @@
-import { Folder } from 'lucide-react'
-import type { MouseEvent } from 'react'
+import { DndContext, DragOverlay, useDroppable } from '@dnd-kit/core'
+import type { MouseEvent, ReactNode, Ref } from 'react'
 import { Group } from '@mantine/core'
+import { useMergedRef } from '@mantine/hooks'
 import { notify } from '@app/stores/notifications'
 import type { SchoolSite } from '@app/generated/persistence'
 import { t } from '@app/i18n'
 import { siteName } from '@app/lib/school-sites'
 import { popupNativeMenu, type NativeMenuEntry } from '@app/platform/native-menu'
-import { GroupNameInput, TabButton, TabSlot } from './SiteTab'
-import { isGroup, renameGroup, tabKey, tabSites, type SiteTab } from './site-tabs'
-import { moreMenu, siteEntries, tabMenu, tabName } from './tab-menus'
-import { MORE, useTabRow } from './use-tab-row'
+import { TabButton, TabSlot } from './SiteTab'
+import { MORE, ROW } from './tab-drag'
+import { moreMenu, tabMenu } from './tab-menus'
+import { useTabRow } from './use-tab-row'
 import styles from './web.module.scss'
 
 const showMenu = (entries: NativeMenuEntry[], below?: Element) =>
@@ -21,29 +22,25 @@ interface SiteTabsProps {
 }
 
 /**
- * The school sites as tabs in the window's top row, arranged by the person
- * as a browser's bookmarks bar is: tabs drag into any order, a group drops
- * its sites down, and the right-click menu groups and names them. More holds
- * what they drop on it, and what a narrow window has no room for, less the
- * current site.
+ * The school sites as tabs in the window's top row: they drag into any order,
+ * and the right-click menu puts one under More or removes it. More holds what
+ * they drop on it, and what a narrow window has no room for, less the current
+ * site.
  * Every menu is native, because the school page is a native view over any
- * HTML one. The tabs are buttons in a nav, not Mantine's Tabs: a group's tab
- * and More open menus, and none of them has a panel. What fits is worked out
- * here, not by OverflowList, which folds from one end whatever tab is current
- * or dragged, or by Scroller, which hides tabs without naming them. A folded
- * tab stays laid out, unseen, to keep its width known.
+ * HTML one. The tabs are buttons in a nav, not Mantine's Tabs: More opens a
+ * menu, and none of them has a panel. What fits is worked out here, not by
+ * OverflowList, which folds from one end whatever tab is current or dragged, or
+ * by Scroller, which hides tabs without naming them. A folded tab stays laid
+ * out, unseen, to keep its width known.
  */
 export function SiteTabs({ site, choose }: SiteTabsProps) {
-  const row = useTabRow(site)
-  const { row: tabs, more } = row.layout
-  const holdsCurrent = (tab: SiteTab) => tabSites(tab).includes(site)
-  const currentPutAway = more.some(holdsCurrent)
-  /** A menu's tab with the current site in it names that too: the row always
-   * says where the person is. */
-  const withCurrent = (name: string, holds: boolean) =>
-    holds ? `${name} · ${t(siteName[site])}` : name
+  const row = useTabRow(site, choose)
+  const { tabs, more, dragged } = row
+  const putAway = more.includes(site)
+  // The row always says where the person is.
+  const moreName = putAway ? `${t('web.more')} · ${t(siteName[site])}` : t('web.more')
 
-  const arrange = (event: MouseEvent, tab: SiteTab) => {
+  const arrange = (event: MouseEvent, tab: SchoolSite) => {
     event.preventDefault()
     showMenu(tabMenu(tab, row))
   }
@@ -51,37 +48,55 @@ export function SiteTabs({ site, choose }: SiteTabsProps) {
     event.preventDefault()
     showMenu(moreMenu(row, site, choose), event.currentTarget)
   }
-  const rename = (id: string, name?: string) => {
-    row.setNaming(undefined)
-    if (name) row.setTabs((now) => renameGroup(now, id, name))
-  }
 
-  const content = (tab: SiteTab) => {
-    if (!isGroup(tab))
-      return (
-        <TabButton
-          label={tabName(tab)}
-          current={site === tab}
-          onClick={() => choose(tab)}
-          onContextMenu={(event) => arrange(event, tab)}
-        />
-      )
-    if (row.naming === tab.id)
-      return <GroupNameInput name={tab.name} done={(name) => rename(tab.id, name)} />
-    return (
-      <TabButton
-        label={withCurrent(tab.name, holdsCurrent(tab))}
-        current={holdsCurrent(tab)}
-        menu
-        leftSection={<Folder size={14} aria-hidden />}
-        onClick={(event) =>
-          showMenu(siteEntries(tab.sites, site, choose), event.currentTarget)
-        }
-        onContextMenu={(event) => arrange(event, tab)}
-      />
-    )
-  }
+  return (
+    <DndContext {...row.drag}>
+      <Row rowRef={row.rowRef}>
+        {[...tabs, ...more].map((tab, index) => (
+          <TabSlot
+            key={tab}
+            site={tab}
+            folded={!row.isShown(index)}
+            dragging={dragged === tab}
+            drop={row.dropOn(tab)}
+          >
+            <TabButton
+              label={t(siteName[tab])}
+              current={site === tab}
+              onClick={() => choose(tab)}
+              onContextMenu={(event) => arrange(event, tab)}
+            />
+          </TabSlot>
+        ))}
+        <MoreSlot
+          folded={!row.underMore.length && !dragged}
+          over={Boolean(row.dropOn(MORE))}
+        >
+          <TabButton
+            label={moreName}
+            current={putAway}
+            menu
+            onClick={openMore}
+            onContextMenu={openMore}
+          />
+        </MoreSlot>
+      </Row>
+      {/* The tab in hand, under the pointer. */}
+      <DragOverlay dropAnimation={null}>
+        {dragged && <TabButton label={t(siteName[dragged])} current />}
+      </DragOverlay>
+    </DndContext>
+  )
+}
 
+interface RowProps {
+  rowRef: Ref<HTMLDivElement>
+  children: ReactNode
+}
+
+/** The row, whose free end takes a tab too. */
+function Row({ rowRef, children }: RowProps) {
+  const { setNodeRef } = useDroppable({ id: ROW })
   return (
     <Group
       component="nav"
@@ -91,38 +106,31 @@ export function SiteTabs({ site, choose }: SiteTabsProps) {
       flex={1}
       miw={0}
       aria-label={t('web.schoolServices')}
-      ref={row.rowRef}
+      ref={useMergedRef(rowRef, setNodeRef)}
     >
-      {[...tabs, ...more].map((tab, index) => {
-        const key = tabKey(tab)
-        return (
-          <TabSlot
-            key={key}
-            tab={key}
-            group={isGroup(tab)}
-            fixed={row.naming === key}
-            folded={!row.isShown(index)}
-            dragging={row.dragged === key}
-            drop={row.dropOn(key)}
-          >
-            {content(tab)}
-          </TabSlot>
-        )
-      })}
-      <div
-        ref={row.moreRef}
-        className={styles.webTabSlot}
-        data-folded={row.underMore.length || row.dragged ? undefined : ''}
-        data-drop={row.dropOn(MORE)}
-      >
-        <TabButton
-          label={withCurrent(t('web.more'), currentPutAway)}
-          current={currentPutAway}
-          menu
-          onClick={openMore}
-          onContextMenu={openMore}
-        />
-      </div>
+      {children}
     </Group>
+  )
+}
+
+interface MoreSlotProps {
+  folded: boolean
+  /** A dragged tab is over it. */
+  over: boolean
+  children: ReactNode
+}
+
+/** More's place, there while it holds something or a tab may be dropped on it. */
+function MoreSlot({ folded, over, children }: MoreSlotProps) {
+  const { setNodeRef } = useDroppable({ id: MORE, disabled: folded })
+  return (
+    <div
+      ref={setNodeRef}
+      className={styles.webTabSlot}
+      data-folded={folded ? '' : undefined}
+      data-drop={over ? 'into' : undefined}
+    >
+      {children}
+    </div>
   )
 }

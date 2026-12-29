@@ -6,9 +6,15 @@ import { notify } from '@app/stores/notifications'
 import { useSelectTerm, type CoursePlanningTerm } from './use-course-planning-term'
 import { useFinder } from './use-finder'
 
-/** A timetable course opens over the search, a search result over the
- * timetable; opening one closes the other. */
-type Panel = { kind: 'course'; id: string } | { kind: 'offering'; row: FinderRowView }
+/** The side of the page a panel covers. */
+type PanelSide = 'timetable' | 'list'
+
+/** Details open over the side opposite the course clicked, which stays in
+ * sight: the timetable's over the list, the list's over the timetable. Opening
+ * one closes the other. */
+type Panel = { over: PanelSide } & (
+  { kind: 'course'; id: string } | { kind: 'offering'; row: FinderRowView }
+)
 
 export interface PlannerOptions {
   quarter: CoursePlanningTerm
@@ -77,8 +83,9 @@ export function usePlannerState({
       finder.type('', false)
       setSearchSession(null)
     },
-    openCourse: (id: string) => setPanel({ kind: 'course', id }),
-    openOffering: (row: FinderRowView) => setPanel({ kind: 'offering', row }),
+    openCourse: (id: string, over: PanelSide) => setPanel({ kind: 'course', id, over }),
+    openOffering: (row: FinderRowView) =>
+      setPanel({ kind: 'offering', row, over: 'timetable' }),
     closePanel: () => setPanel(null),
     canRemovePlan: (courseId: string) =>
       overview.term === term && Boolean(overview.placements[courseId]?.canRemovePlan),

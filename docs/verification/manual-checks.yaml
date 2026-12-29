@@ -2230,7 +2230,7 @@ checks:
       - apps/desktop/src/app/shell.module.scss
       - apps/desktop/src/pages/lectures/lectures.module.scss
       - apps/desktop/src/pages/lectures/LectureWorkspacePage.tsx
-      - apps/desktop/src/pages/exams/ExamDetails.tsx
+      - apps/desktop/src/pages/exams/CourseDetails.tsx
     verified: null
 
 
@@ -5829,7 +5829,7 @@ checks:
       - apps/desktop/src/pages/lectures/use-folding-list.ts
       - apps/desktop/src/pages/lectures/lectures.module.scss
       - apps/desktop/src/app/App.tsx
-      - apps/desktop/src/pages/exams/ExamDetails.tsx
+      - apps/desktop/src/pages/exams/CourseDetails.tsx
       - apps/desktop/src/pages/today/CalendarView.tsx
       - apps/desktop/src/pages/today/TodayAgenda.tsx
       - apps/desktop/src/pages/today/TodayAssignments.tsx
@@ -7760,7 +7760,7 @@ checks:
       - action: |
           On the iPhone, open 以前のバージョン and restore one. Before the Mac
           pulls, add a weekly event on the Mac. Then export a backup file on the
-          Mac and import it on the phone with 読み込む….
+          Mac and import it on the phone with 読み込む.
         reason: |
           Restore and import are written as the newest edit and uploaded at
           once. The Mac must show the restored records after its next Pull and
@@ -7980,7 +7980,8 @@ checks:
           Only an account that registered is kept: after consent it must stay
           connected across a restart without the terms page.
       - action: |
-          Download a Markdown material that has formulas and open it.
+          On iOS and Android, download a Markdown material that has formulas
+          and open it.
         reason: |
           It must open formatted and read-only with every formula set by KaTeX,
           including one written with doubled backslashes; the e2e suite no longer
@@ -8014,7 +8015,7 @@ checks:
       - apps/desktop/src/pages/exams/ExamsFoot.tsx
       - apps/desktop/src/pages/exams/AccountGate.tsx
       - apps/desktop/src/pages/exams/use-exam-account.ts
-      - apps/desktop/src/pages/exams/ExamReader.tsx
+      - apps/desktop/src/pages/exams/PaperMenu.tsx
       - apps/ios/IsctCompanion/Features/PastExams/PastExamsScreen.swift
       - apps/android/app/src/main/java/app/isctcompanion/features/pastexams/PastExamsScreen.kt
     verified: null
@@ -8339,7 +8340,7 @@ checks:
       recent upload.
     steps:
       - action: |
-          Settings → 一般 → 「学校のキャッシュを消去して再同期」 → 消去…;
+          Settings → 一般 → 「学校のキャッシュを消去して再同期」 → 消去;
           read the panel, tick both options, then press 消去して再同期.
         reason: |
           The panel must list what goes and what stays, and the two options
@@ -8363,7 +8364,7 @@ checks:
           download again on open; the school browser must sign in again with
           the saved credentials before LMS data arrives.
       - action: |
-          Settings → 一般 → 「完全リセット」 → リセット…; check that この端末を
+          Settings → 一般 → 「完全リセット」 → リセット; check that この端末を
           リセット stays disabled until the confirmation box is ticked; choose
           クラウドから復元する and confirm.
         reason: |

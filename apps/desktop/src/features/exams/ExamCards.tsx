@@ -30,9 +30,12 @@ export const examWhen = (exam: Pick<ExamView, 'date' | 'startTime' | 'endTime'>)
 
 interface ExamCardsProps {
   exams: ExamView[]
+  /** The course the page around them already names; an exam called otherwise
+   * says so. */
+  courseTitle?: string
 }
 
-export function ExamCards({ exams }: ExamCardsProps) {
+export function ExamCards({ exams, courseTitle }: ExamCardsProps) {
   // The key, not a copy: an editor left open shows the exam as it is now.
   const [editingKey, setEditingKey] = useState<string | null>(null)
   const editing = exams.find((exam) => exam.key === editingKey)
@@ -40,7 +43,12 @@ export function ExamCards({ exams }: ExamCardsProps) {
   return (
     <Stack gap="space5" miw={0}>
       {exams.map((exam) => (
-        <ExamCard key={exam.key} exam={exam} edit={() => setEditingKey(exam.key)} />
+        <ExamCard
+          key={exam.key}
+          exam={exam}
+          courseTitle={courseTitle}
+          edit={() => setEditingKey(exam.key)}
+        />
       ))}
       <Modal opened={Boolean(editing)} onClose={close} title={t('exam.editExam')}>
         {editing && (
@@ -56,21 +64,22 @@ export function ExamCards({ exams }: ExamCardsProps) {
   )
 }
 
-interface ExamCardProps {
+interface ExamCardProps extends Pick<ExamCardsProps, 'courseTitle'> {
   exam: ExamView
   edit: () => void
 }
 
-function ExamCard({ exam, edit }: ExamCardProps) {
+function ExamCard({ exam, courseTitle, edit }: ExamCardProps) {
+  const title = exam.title || exam.code
   const kind = [
     examKindLabel(exam),
     exam.status === 'cancelled' && t('exam.status.cancelled'),
   ]
   const facts = [
-    exam.code,
+    courseTitle === undefined && exam.code,
     !exam.courseId && t('common.notLinked'),
     exam.edited && t('exam.edited'),
-  ]
+  ].filter(Boolean)
   return (
     <Card
       component="article"
@@ -100,10 +109,12 @@ function ExamCard({ exam, edit }: ExamCardProps) {
             {t('common.edit')}
           </Button>
         </Group>
-        <Text fw={600}>{exam.title || exam.code}</Text>
-        <Text size="xs" c="muted">
-          {facts.filter(Boolean).join(' · ')}
-        </Text>
+        {title !== courseTitle && <Text fw={600}>{title}</Text>}
+        {facts.length > 0 && (
+          <Text size="xs" c="muted">
+            {facts.join(' · ')}
+          </Text>
+        )}
         <Text component="time" size="sm" dateTime={exam.date}>
           {examWhen(exam)}
         </Text>

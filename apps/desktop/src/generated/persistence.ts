@@ -662,6 +662,8 @@ export type ExamRole = "question" | "answer" | "both" | "notes" | "other";
 
 export type ExamOccasion = "final" | "midterm" | "quiz" | "report" | "other" | "none";
 
+export type ExamFreshness = "kept" | "recent" | "latest";
+
 export type ExamProvenance = "original" | "reconstructed";
 
 export type ExamAnswerSource = "unknown" | "official" | "student";
@@ -738,11 +740,11 @@ export type ExamUploadStatus = { phase: ExamUploadPhase, sent: number, total: nu
  */
 cancellable: boolean, };
 
-export type ExamAction = { "kind": "account" } | { "kind": "site" } | { "kind": "choices" } | { "kind": "connect" } | { "kind": "cancelConnect" } | { "kind": "acceptTerms" } | { "kind": "decline" } | { "kind": "disconnect" } | { "kind": "deleteAccount" } | { "kind": "search", query: string, } | { "kind": "subject", code: string, 
+export type ExamAction = { "kind": "account" } | { "kind": "knownAccount" } | { "kind": "site" } | { "kind": "choices" } | { "kind": "connect" } | { "kind": "cancelConnect" } | { "kind": "acceptTerms" } | { "kind": "decline" } | { "kind": "disconnect" } | { "kind": "deleteAccount" } | { "kind": "search", query: string, } | { "kind": "subject", code: string, 
 /**
  * A page's `class_id`, when refreshing it.
  */
-classId: number | null, } | { "kind": "courseSubject", courseId: string, } | { "kind": "open", id: string, download: boolean, } | { "kind": "library" } | { "kind": "save", id: string, saved: boolean, } | { "kind": "removeDownload", id: string, } | { "kind": "deleteSubmission", id: string, } | { "kind": "report", id: string, reason: ExamReportReason, detail: string, } | { "kind": "requests", mine: boolean, cursor: ExamRequestCursor | null, } | { "kind": "createRequest", draft: ExamRequestDraft, } | { "kind": "setRequestOpen", id: string, open: boolean, mine: boolean, } | { "kind": "deleteRequest", id: string, mine: boolean, } | { "kind": "uploadForm", start: ExamUploadStart, } | { "kind": "editUpload", form: ExamUploadForm, edit: ExamUploadEdit, } | { "kind": "uploadReadiness", files: Array<ExamUploadFile>, } | { "kind": "upload", files: Array<ExamUploadFile>, draft: ExamUploadDraft, } | { "kind": "cancelUpload" } | { "kind": "recoverUpload" };
+classId: number | null, freshness: ExamFreshness, } | { "kind": "courseSubject", courseId: string, freshness: ExamFreshness, } | { "kind": "open", id: string, download: boolean, } | { "kind": "library" } | { "kind": "save", id: string, saved: boolean, } | { "kind": "removeDownload", id: string, } | { "kind": "deleteSubmission", id: string, } | { "kind": "report", id: string, reason: ExamReportReason, detail: string, } | { "kind": "requests", mine: boolean, cursor: ExamRequestCursor | null, } | { "kind": "createRequest", draft: ExamRequestDraft, } | { "kind": "setRequestOpen", id: string, open: boolean, mine: boolean, } | { "kind": "deleteRequest", id: string, mine: boolean, } | { "kind": "uploadForm", start: ExamUploadStart, } | { "kind": "editUpload", form: ExamUploadForm, edit: ExamUploadEdit, } | { "kind": "uploadReadiness", files: Array<ExamUploadFile>, } | { "kind": "upload", files: Array<ExamUploadFile>, draft: ExamUploadDraft, } | { "kind": "cancelUpload" } | { "kind": "recoverUpload" };
 
 export type ExamAnswer = { "kind": "account", "value": ExamAccount } | { "kind": "subjects", "value": Array<ExamSubject> } | { "kind": "subject", "value": ExamSubjectPage } | { "kind": "document", "value": ExamLocalDocument } | { "kind": "library", "value": ExamLibrary } | { "kind": "saved", "value": boolean } | { "kind": "requests", "value": ExamRequestPage } | { "kind": "site", "value": ExamSitePages } | { "kind": "choices", "value": ExamChoices } | { "kind": "uploadForm", "value": ExamUploadForm } | { "kind": "uploadReadiness", "value": ExamUploadReadiness } | { "kind": "uploaded", "value": string | null } | { "kind": "done" };
 

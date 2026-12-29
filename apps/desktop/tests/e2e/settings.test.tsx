@@ -841,7 +841,7 @@ describe('Reset', () => {
       if (!found) throw new Error('General has no full reset.')
       return found
     })
-    await clickButton(row, 'Reset…')
+    await clickButton(row, 'Reset')
     const pane = settingsPane(mounted)
     await until(() =>
       expect(pane.querySelectorAll('input[type="radio"]').length).toBeGreaterThan(0)
@@ -1833,11 +1833,11 @@ describe('Campus VPN', () => {
 
     let allowed = false
     const { pane, core } = await mountVpn('helper_needs_approval', () => allowed)
-    await click(await findButton(pane, 'Allow…'))
+    await click(await findButton(pane, 'Allow'))
     await until(() => expect(core.commands('plugin:campus-vpn|install')).toHaveLength(1))
     expect(core.commands('plugin:campus-vpn|connect')).toHaveLength(0)
     allowed = true
-    await clickButton(pane, 'Allow…')
+    await clickButton(pane, 'Allow')
     await click(await findButton(pane, 'Connect'))
     await until(() => expect(core.commands('plugin:campus-vpn|connect')).toHaveLength(1))
   })
@@ -1849,12 +1849,10 @@ describe('Campus VPN', () => {
     let repaired = false
     const { pane, core } = await mountVpn('helper_not_starting', () => repaired)
     await click(await findButton(pane, 'Repair'))
-    await answerDialog('Repair')
     await until(() => expect(core.commands('plugin:campus-vpn|install')).toHaveLength(1))
     repaired = true
     await until(() => expect(buttonIn(pane, 'Repair').disabled).toBe(false))
     await clickButton(pane, 'Repair')
-    await answerDialog('Repair')
     await findButton(pane, 'Connect')
     expect(core.commands('plugin:campus-vpn|install')).toHaveLength(2)
     expect(core.commands('plugin:campus-vpn|connect')).toHaveLength(0)
