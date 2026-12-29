@@ -1026,6 +1026,7 @@
   "settings.backup.turnOn": "オンにする",
   "settings.backup.upload": "アップロード",
   "settings.backup.uploadAndPullByHand": "まだ自動では同期していません。「アップロード」「ダウンロード」を押したときだけ同期します",
+  "settings.backup.waitingForBrowserSignIn": "ブラウザでのログイン完了を待っています",
   "settings.backup.waitingForTheFirstSync": "最初の同期を待っています",
   "settings.classTimes.customTimes": "カスタム時間",
   "settings.classTimes.officialTimes": "公式の時間",

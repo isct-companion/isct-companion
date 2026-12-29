@@ -1026,6 +1026,7 @@
   "settings.backup.turnOn": "开启",
   "settings.backup.upload": "上传",
   "settings.backup.uploadAndPullByHand": "尚未自动同步，点「上传」或「下载」才会同步",
+  "settings.backup.waitingForBrowserSignIn": "正在等你在浏览器中完成登录",
   "settings.backup.waitingForTheFirstSync": "等待首次同步",
   "settings.classTimes.customTimes": "自定义时间",
   "settings.classTimes.officialTimes": "官方时间",

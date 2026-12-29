@@ -1,4 +1,4 @@
-import { useMutation } from '@tanstack/react-query'
+import { useIsMutating, useMutation } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { desktopBridge } from '@app/api/desktop-bridge'
 import { deviceClient } from '@app/api/device-client'
@@ -12,6 +12,8 @@ export const PROVIDER_NAMES: Record<CloudProvider, string> = {
   icloud: 'iCloud',
   'google-drive': 'Google Drive',
 }
+
+const DRIVE_SIGN_IN = ['cloud-sync', 'drive-sign-in']
 
 /** Core's sync state and the one way the sync pages run an action on it. */
 export function useCloudSync() {
@@ -45,6 +47,19 @@ export function useCloudSync() {
     deviceClient
   )
 
+  // Apart from the other actions, which need not wait for the person to finish
+  // in the browser. Its key finds it again after the page was left.
+  const { mutate: connectDrive } = useMutation(
+    {
+      mutationKey: DRIVE_SIGN_IN,
+      mutationFn: () => desktopBridge.setCloudSyncProvider('google-drive', true),
+      onSuccess: setSync,
+      onError: (error) => notify.error(error),
+    },
+    deviceClient
+  )
+  const connectingDrive = useIsMutating({ mutationKey: DRIVE_SIGN_IN }, deviceClient) > 0
+
   return {
     sync,
     /** Why there is no sync to show, when there is none. */
@@ -52,6 +67,8 @@ export function useCloudSync() {
     syncAvailable,
     busy,
     run,
+    connectDrive,
+    connectingDrive,
     enabled: (sync?.providers ?? []).filter((item) => item.enabled),
   }
 }

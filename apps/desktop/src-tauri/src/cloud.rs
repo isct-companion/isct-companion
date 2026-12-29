@@ -12,11 +12,14 @@ use app_core::{
         OAuthClient, WorkspaceTransport,
     },
 };
+use std::sync::{Mutex, PoisonError};
 use tokio_util::sync::CancellationToken;
 
 /// Drive's REST calls and token refresh live in Core; the desktop shell runs
 /// the system browser and keeps the iCloud store.
 pub(crate) struct DesktopCloudService {
+    /// Ends the sign-in waiting on the browser; each cancel leaves a new one.
+    sign_in: Mutex<CancellationToken>,
     drive: GoogleDrive<Pkce<OsVault>>,
     shutdown: CancellationToken,
     #[cfg(target_os = "macos")]
@@ -29,6 +32,7 @@ impl DesktopCloudService {
         let client = installed_client().unwrap_or(OAuthClient { id: String::new(), secret: None });
         let pkce = Pkce::new(vault, client)?;
         Ok(Self {
+            sign_in: Mutex::new(CancellationToken::new()),
             drive: GoogleDrive::new(pkce)?,
             shutdown: CancellationToken::new(),
             #[cfg(target_os = "macos")]
@@ -41,14 +45,27 @@ impl DesktopCloudService {
         override_id: Option<&str>,
         browser: &dyn NativeBrowserAuth,
     ) -> Result<(), CloudSyncError> {
+        let cancel = self
+            .sign_in
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
         self.drive
             .authorization()
-            .connect(override_id, browser, &self.shutdown)
+            .connect(override_id, browser, &cancel)
             .await
+    }
+
+    /// Stops waiting for the browser, which cannot tell that its page was closed.
+    pub(crate) fn cancel_sign_in(&self) {
+        let mut sign_in = self.sign_in.lock().unwrap_or_else(PoisonError::into_inner);
+        sign_in.cancel();
+        *sign_in = self.shutdown.child_token();
     }
 
     pub(crate) fn shutdown(&self) {
         self.shutdown.cancel();
+        self.cancel_sign_in();
     }
 
     pub(crate) fn drive_signed_in(&self) -> Result<bool, DocumentError> {
@@ -103,3 +120,7 @@ impl WorkspaceTransport for DesktopCloudService {
         self.drive.disconnect(provider)
     }
 }
+
+#[cfg(test)]
+#[path = "tests/cloud.rs"]
+mod tests;

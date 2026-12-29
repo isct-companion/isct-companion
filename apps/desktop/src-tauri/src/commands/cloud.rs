@@ -130,6 +130,17 @@ pub(crate) async fn set_cloud_enabled(
     app.state::<cloud_sync::CloudSync>().state()
 }
 
+/// Ends the Drive sign-in `set_cloud_enabled` is waiting on; Drive stays off.
+#[tauri::command]
+pub(crate) fn cancel_cloud_sign_in(
+    webview: tauri::Webview,
+    service: tauri::State<'_, DesktopCloudService>,
+) -> Result<bool, CommandError> {
+    require_local_main(&webview)?;
+    service.cancel_sign_in();
+    Ok(true)
+}
+
 #[tauri::command]
 pub(crate) async fn credential_backup_state(
     webview: tauri::Webview,

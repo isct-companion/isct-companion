@@ -968,6 +968,42 @@ describe('Backup', () => {
     expect(buttonIn(row(), 'Save')).toBeTruthy()
   })
 
+  it('cancels a Google Drive sign-in the browser never answers, and can start another', async () => {
+    let endSignIn: ((state: CloudSyncState) => void) | undefined
+    const mounted = await mountBackup({
+      handle: (command) => {
+        if (command === 'cloud_state') return cloudState()
+        if (command === 'set_cloud_enabled')
+          return new Promise<CloudSyncState>((resolve) => (endSignIn = resolve))
+        if (command === 'cancel_cloud_sign_in') {
+          // Core answers a cancelled sign-in with Drive off and no failure.
+          endSignIn?.(cloudState())
+          return true
+        }
+        return undefined
+      },
+    })
+    const pane = () => settingsPane(mounted)
+    const driveRow = () => pane().querySelector<HTMLElement>('[data-setting="cloud"]')!
+    const signIns = () => mounted.core.commands('set_cloud_enabled').length
+
+    await click(driveToggle(pane()))
+    await until(() => expect(driveRow().textContent).toContain('in your browser'))
+    expect(autoToggle(pane()).disabled).toBe(false)
+
+    // Another page and back: the sign-in is still open, and so is the way out.
+    await mounted.go(paths.settings('general'))
+    await mounted.go(paths.settings('backup'))
+    await until(() => expect(driveRow()).not.toBeNull())
+    await click(await findButton(driveRow(), 'Cancel'))
+    await until(() => expect(driveToggle(pane()).disabled).toBe(false))
+    expect(driveRow().textContent).toBe('Google Drive')
+    expect(document.querySelector('.mantine-Notification-root')).toBeNull()
+
+    await click(driveToggle(pane()))
+    await until(() => expect(signIns()).toBe(2))
+  })
+
   it('uploads, pulls, and restores a kept version only after confirming', async () => {
     const mounted = await mountBackup({
       handle: (command) => {

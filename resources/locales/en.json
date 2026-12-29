@@ -1026,6 +1026,7 @@
   "settings.backup.turnOn": "Turn on",
   "settings.backup.upload": "Upload",
   "settings.backup.uploadAndPullByHand": "Not syncing on its own yet: only Upload and Download sync",
+  "settings.backup.waitingForBrowserSignIn": "Waiting for you to finish signing in in your browser",
   "settings.backup.waitingForTheFirstSync": "Waiting for the first sync",
   "settings.classTimes.customTimes": "Custom times",
   "settings.classTimes.officialTimes": "Official times",

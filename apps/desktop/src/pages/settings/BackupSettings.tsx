@@ -12,7 +12,7 @@ import { t, type MessageKey } from '@app/i18n'
 import { formatDay } from '@app/lib/civil-date'
 import { errorText } from '@app/lib/error-text'
 import { saveExportFile } from '@app/platform/save-export'
-import { notify } from '@app/stores/notifications'
+import { attempt, notify } from '@app/stores/notifications'
 import { useSettings } from '@app/stores/settings'
 import { workspaceActions } from '@app/stores/workspace'
 import { DriveCredentialSync } from './DriveCredentialSync'
@@ -55,6 +55,25 @@ const syncTitle = (sync: CloudSyncState, failed: boolean): MessageKey => {
   return sync.uploaded ? 'syncStatus.upToDate' : 'settings.backup.savedOnThisDevice'
 }
 
+/** Google Drive while its sign-in is open in the browser. The browser cannot
+ * tell that its page was closed, so the row offers the way out. */
+function DriveSignInRow() {
+  const cancel = () => attempt(desktopBridge.cancelCloudSignIn())
+
+  return (
+    <Row
+      id="cloud"
+      group
+      titleText={PROVIDER_NAMES['google-drive']}
+      hint={t('settings.backup.waitingForBrowserSignIn')}
+    >
+      <Button variant="subtle" color="muted" onClick={cancel}>
+        {t('common.cancel')}
+      </Button>
+    </Row>
+  )
+}
+
 /**
  * Sync runs on its own (slotledger approach/cloud-upload-queue): this page only chooses the
  * services; `CloudBackups` offers the versions they keep to restore.
@@ -62,7 +81,16 @@ const syncTitle = (sync: CloudSyncState, failed: boolean): MessageKey => {
 export function BackupSettings() {
   const { locale } = useSettings()
   const { openSection } = useSettingsPage()
-  const { sync, problem, syncAvailable, busy, run, enabled } = useCloudSync()
+  const {
+    sync,
+    problem,
+    syncAvailable,
+    busy,
+    run,
+    connectDrive,
+    connectingDrive,
+    enabled,
+  } = useCloudSync()
 
   const when = (iso: string) => formatDay(iso, locale, { time: true })
   const automatic = sync?.automatic ?? false
@@ -75,8 +103,10 @@ export function BackupSettings() {
     .sort()
     .at(-1)
 
-  const setProvider = (provider: CloudProvider, on: boolean) =>
-    run(() => desktopBridge.setCloudSyncProvider(provider, on))
+  const setProvider = (provider: CloudProvider, on: boolean) => {
+    if (provider === 'google-drive' && on) connectDrive()
+    else run(() => desktopBridge.setCloudSyncProvider(provider, on))
+  }
   const setAutomatic = (on: boolean) => run(() => desktopBridge.setCloudSyncAutomatic(on))
   const syncNow = (direction: 'upload' | 'pull') =>
     run(() => desktopBridge.syncCloudNow(direction))
@@ -108,22 +138,26 @@ export function BackupSettings() {
             />
           </Row>
         )}
-        {sync?.providers.map((item) => (
-          <Row
-            key={item.provider}
-            id={item.provider === 'google-drive' ? 'cloud' : 'icloud'}
-            titleText={PROVIDER_NAMES[item.provider]}
-            hint={providerHint(item, automatic, when)}
-          >
-            <Switch
-              checked={item.enabled}
-              disabled={busy}
-              onChange={(event) =>
-                setProvider(item.provider, event.currentTarget.checked)
-              }
-            />
-          </Row>
-        ))}
+        {sync?.providers.map((item) =>
+          connectingDrive && item.provider === 'google-drive' ? (
+            <DriveSignInRow key={item.provider} />
+          ) : (
+            <Row
+              key={item.provider}
+              id={item.provider === 'google-drive' ? 'cloud' : 'icloud'}
+              titleText={PROVIDER_NAMES[item.provider]}
+              hint={providerHint(item, automatic, when)}
+            >
+              <Switch
+                checked={item.enabled}
+                disabled={busy}
+                onChange={(event) =>
+                  setProvider(item.provider, event.currentTarget.checked)
+                }
+              />
+            </Row>
+          )
+        )}
         {sync && enabled.length > 0 && (
           <Row
             id="sync-now"

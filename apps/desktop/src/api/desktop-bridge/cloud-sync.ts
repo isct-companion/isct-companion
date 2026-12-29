@@ -8,6 +8,8 @@ import { subscribe, type BridgeCommands, type ListenNative } from './helpers'
 
 export interface CloudSyncBridge {
   setCloudSyncProvider(provider: CloudProvider, enabled: boolean): Promise<CloudSyncState>
+  /** Ends the Drive sign-in that turning it on waits for; Drive stays off. */
+  cancelCloudSignIn(): Promise<boolean>
   syncCloudNow(direction: 'upload' | 'pull'): Promise<CloudSyncState>
   setCloudSyncAutomatic(automatic: boolean): Promise<CloudSyncState>
   previewCloudRestore(id: string): Promise<RestorePreview>
@@ -36,6 +38,7 @@ export const cloudSyncCommands = (
 ): CloudSyncBridge => ({
   setCloudSyncProvider: (provider, enabled) =>
     result<CloudSyncState>('set_cloud_enabled', { provider, enabled }),
+  cancelCloudSignIn: () => booleanCommand('cancel_cloud_sign_in'),
   syncCloudNow: (direction) => result<CloudSyncState>('sync_cloud', { direction }),
   setCloudSyncAutomatic: (automatic) =>
     result<CloudSyncState>('set_cloud_automatic', { automatic }),
