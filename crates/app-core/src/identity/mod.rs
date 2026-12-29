@@ -280,7 +280,7 @@ impl IdentityService {
         match self.register(&identity).await {
             Ok(()) => Ok(identity),
             Err(IdentityError::Closed) => {
-                self.let_go_closed(&identity.secret).await?;
+                self.let_go(&identity.secret).await?;
                 Err(IdentityError::NotEnrolled)
             }
             Err(error) => Err(error),
@@ -351,7 +351,7 @@ impl IdentityService {
         let proof = match self.certificate_of(&copy.secret).await {
             Ok(certificate) => Proof::Certified { certificate, registered: true },
             Err(IdentityError::Closed) => {
-                self.let_go_closed(&copy.secret).await?;
+                self.let_go(&copy.secret).await?;
                 return Ok(None);
             }
             Err(IdentityError::NotRegistered) => match copy.blinding {
@@ -379,7 +379,7 @@ impl IdentityService {
         }
         match self.certificate_of(&identity.secret).await {
             Ok(_) => {}
-            Err(IdentityError::Closed) => return self.let_go_closed(&identity.secret).await,
+            Err(IdentityError::Closed) => return self.let_go(&identity.secret).await.map(drop),
             Err(error) => return Err(error),
         }
         let found = self.copy.read().await?;
@@ -569,8 +569,8 @@ impl IdentityService {
 
     /// The pen with all it wrote first, then the account's row, then the copy at
     /// the LMS and this device's. Each step may be done again, so after a
-    /// failure the person tries again, or whoever next finds the pen closed does
-    /// the rest (`let_go_closed`).
+    /// failure the person tries again. Whoever finds a closed pen only lets go
+    /// of it.
     async fn delete(&self) -> Result<IdentityAnswer, IdentityError> {
         let identity = self.held()?;
         // A pen the service never met could still come to it from another
@@ -588,43 +588,28 @@ impl IdentityService {
                 Some(&nothing),
             )
             .await?;
-        self.leave(&identity.secret).await?;
-        let copy_left = self.let_go(&identity.secret).await?;
-        Ok(IdentityAnswer::Deleted { copy_left })
-    }
-
-    /// Closes the account's row.
-    async fn leave(&self, secret: &IdentitySecret) -> Result<(), IdentityError> {
         let left = self
             .identity
             .signed::<serde_json::Value>(
-                &secret.manager()?,
+                &identity.secret.manager()?,
                 Method::POST,
                 "/v1/leave",
-                Some(&json!({})),
+                Some(&nothing),
             )
             .await;
         match left.map_err(IdentityError::from) {
-            // The account has another pen since, or an operator removed its
-            // row: that stays.
-            Ok(_) | Err(IdentityError::NotEnrolled) => Ok(()),
-            Err(error) => Err(error),
+            // The account has another pen since: that one stays.
+            Ok(_) | Err(IdentityError::NotEnrolled) => {}
+            Err(error) => return Err(error),
         }
-    }
-
-    /// Lets go of an identity whose pen the review service says is closed: its
-    /// owner deleted it, here or on another device. That deletion may have
-    /// ended before the account's row was closed, so it is closed first; until
-    /// it is, the identity stays for the next try.
-    pub(crate) async fn let_go_closed(&self, secret: &IdentitySecret) -> Result<(), IdentityError> {
-        self.leave(secret).await?;
-        self.let_go(secret).await.map(drop)
+        let copy_left = self.let_go(&identity.secret).await?;
+        Ok(IdentityAnswer::Deleted { copy_left })
     }
 
     /// Removes a closed identity from the LMS and this device. The LMS failing
     /// holds nothing up, since the file is of no use to anyone; answers whether
     /// it is still there.
-    async fn let_go(&self, secret: &IdentitySecret) -> Result<bool, IdentityError> {
+    pub(crate) async fn let_go(&self, secret: &IdentitySecret) -> Result<bool, IdentityError> {
         let copy_left = self.delete_copy(secret).await.is_err();
         stored::erase(self.vault.as_ref())?;
         Ok(copy_left)

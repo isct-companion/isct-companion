@@ -510,7 +510,7 @@ impl CourseReviews {
         let secret = self.registered().await?.secret;
         match self.client.signed(&secret.pen()?, method, path, body).await {
             Err(Failure::Refused { code, .. }) if code == "closed" => {
-                self.identity.let_go_closed(&secret).await?;
+                self.identity.let_go(&secret).await?;
                 self.forget_on_device()?;
                 Err(IdentityError::NotEnrolled.into())
             }
