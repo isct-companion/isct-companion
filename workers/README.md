@@ -13,7 +13,14 @@ Two Cloudflare Workers back the app's optional course reviews:
   moderation page and the model that suggests tags. While the night moves
   what waited into the database, writes answer 503 and the person tries again.
 
-The two share no database and no identifier. Logs, traces and Logpush are off
+The two share no database and no identifier. The review Worker calls the
+identity Worker over a service binding (`ForReviews`), for two things: how many
+pens were ever certified, and closing the account of an identity its owner
+deletes. The app sends that deletion to the review Worker alone, with the
+account's manage key and its signature. The review Worker has the account closed
+first, then closes the pen, and at night cuts the pen's public reviews loose
+from it. For that moment it holds the pen and the manage key together, so it
+must never store or log the key. Logs, traces and Logpush are off
 in both `wrangler.jsonc` files; keep them off. A log line with a time would let
 the two services' records be matched.
 

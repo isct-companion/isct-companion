@@ -148,6 +148,7 @@ async function takeOffPublic(service: Service, row: Stored | undefined, tag: str
 /** The pen of a public review, unless it was closed: no one is left to send
  * anything back to. */
 async function author(service: Service, sealed: unknown): Promise<string | undefined> {
+  if (sealed === null) return undefined;
   const pen = await service.vault.open<string>("pen", blob(sealed));
   return (await loadPen(service, pen))?.closed ? undefined : pen;
 }
@@ -202,7 +203,7 @@ async function queue(service: Service): Promise<Record<string, unknown>> {
     const subject = { id: review.subject, ...subjects[review.subject] };
     if (review.text?.state !== "pending" && review.facts?.day !== null) continue;
     const record = await loadPen(service, review.pen);
-    // Its reviews still waiting go tonight.
+    // What it still has waiting goes tonight.
     if (record?.closed) continue;
     if (review.text?.state === "pending") {
       const tags = await tagsBeside(service, review);

@@ -1,5 +1,4 @@
 import { body, encode, json, Refusal } from "../../shared/bytes.ts";
-import { signedBy } from "../../shared/signed-request.ts";
 import { close, mine, remove, submit } from "./authoring.ts";
 import type { Env } from "./env.ts";
 import { moderate } from "./moderation.ts";
@@ -8,8 +7,8 @@ import { registeredPen } from "./pens.ts";
 import { checkPass, file, issuePass, report, texts } from "./reading.ts";
 import { register } from "./registration.ts";
 import { Service } from "./service.ts";
+import { signedBy } from "./signed-request.ts";
 
-const SERVICE = "isctcomp/reviews/v1";
 /** 150 reviews with their longest texts. */
 const LIMIT = 512 * 1024;
 
@@ -32,7 +31,7 @@ async function route(request: Request, env: Env): Promise<Response> {
     await report(service, await pass(), bytes);
     return json({});
   }
-  const key = await signedBy(request, SERVICE, bytes);
+  const key = await signedBy(request, bytes);
   const pen = encode(key);
   switch (where) {
     case "GET /v1/pen":
@@ -55,7 +54,7 @@ async function route(request: Request, env: Env): Promise<Response> {
       await remove(service, pen, bytes);
       return json(await mine(service, pen));
     case "POST /v1/close":
-      await close(service, pen);
+      await close(service, pen, bytes);
       return json({});
     default:
       throw new Refusal(404, "not-found");

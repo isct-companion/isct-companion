@@ -132,8 +132,6 @@ impl From<OAuthError> for IdentityError {
 
 /// How long an automatic look at the LMS copy counts.
 const LOOK_AGAIN: Duration = Duration::from_secs(10 * 60);
-const IDENTITY_LABEL: &str = "isctcomp/identity/v1";
-pub(crate) const REVIEWS_LABEL: &str = "isctcomp/reviews/v1";
 
 /// What a shell lends the identity: the browser that shows Google's page.
 pub struct IdentitySignIn {
@@ -177,8 +175,8 @@ impl IdentityService {
     ) -> Result<Self, IdentityError> {
         Ok(Self {
             vault,
-            identity: ServiceClient::new(config::IDENTITY_HOST, IDENTITY_LABEL)?,
-            reviews: Arc::new(ServiceClient::new(config::REVIEWS_HOST, REVIEWS_LABEL)?),
+            identity: ServiceClient::new(config::IDENTITY_HOST)?,
+            reviews: Arc::new(ServiceClient::new(config::REVIEWS_HOST)?),
             google: config::google_client().zip(sign_in.map(|sign_in| sign_in.browser)),
             keys: config::signing_keys(),
             copy,
@@ -567,10 +565,10 @@ impl IdentityService {
             .await?)
     }
 
-    /// The pen with all it wrote first, then the account's row, then the copy at
-    /// the LMS and this device's. Each step may be done again, so after a
-    /// failure the person tries again. Whoever finds a closed pen only lets go
-    /// of it.
+    /// One request ends it at both services: the review service has the account
+    /// closed, then closes the pen. Then the copy at the LMS and this device's
+    /// go. Each step may be done again, so after a failure the person tries
+    /// again; whoever finds a closed pen only lets go of it.
     async fn delete(&self) -> Result<IdentityAnswer, IdentityError> {
         let identity = self.held()?;
         // A pen the service never met could still come to it from another
@@ -579,29 +577,14 @@ impl IdentityService {
             Ok(()) | Err(IdentityError::Closed) => {}
             Err(error) => return Err(error),
         }
-        let nothing = json!({});
         self.reviews
             .signed::<serde_json::Value>(
                 &identity.secret.pen()?,
                 Method::POST,
                 "/v1/close",
-                Some(&nothing),
+                Some(&identity.secret.leave()?),
             )
             .await?;
-        let left = self
-            .identity
-            .signed::<serde_json::Value>(
-                &identity.secret.manager()?,
-                Method::POST,
-                "/v1/leave",
-                Some(&nothing),
-            )
-            .await;
-        match left.map_err(IdentityError::from) {
-            // The account has another pen since: that one stays.
-            Ok(_) | Err(IdentityError::NotEnrolled) => {}
-            Err(error) => return Err(error),
-        }
         let copy_left = self.let_go(&identity.secret).await?;
         Ok(IdentityAnswer::Deleted { copy_left })
     }

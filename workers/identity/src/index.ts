@@ -13,7 +13,6 @@ import {
   type Bytes,
 } from "../../shared/bytes.ts";
 import { SIGNATURE_BYTES } from "../../shared/certificate.ts";
-import { signedBy } from "../../shared/signed-request.ts";
 import { schoolAccount, type Purpose } from "./google.ts";
 import { claim, issued, leave } from "./members.ts";
 import { Signer } from "./signer.ts";
@@ -29,7 +28,6 @@ export interface Env {
   PERSON_KEY: string;
 }
 
-const SERVICE = "isctcomp/identity/v1";
 /** A Google ID token is about 1.2 KB. */
 const LIMIT = 8 * 1024;
 
@@ -71,9 +69,6 @@ async function route(request: Request, env: Env): Promise<Response> {
       return certify(env, "enrol", bytes);
     case "/v1/replace":
       return certify(env, "replace", bytes);
-    case "/v1/leave":
-      await leave(env.DB, await signedBy(request, SERVICE, bytes));
-      return json({});
     default:
       throw new Refusal(404, "not-found");
   }
@@ -93,9 +88,14 @@ export default {
 } satisfies ExportedHandler<Env>;
 
 /** For the reviews service's binding only: it has no public route. */
-export class Audit extends WorkerEntrypoint<Env> {
+export class ForReviews extends WorkerEntrypoint<Env> {
   /** How many pens this service ever certified. */
   issued(): Promise<number> {
     return issued(this.env.DB);
+  }
+
+  /** Closes the account of an identity its owner deletes. */
+  leave(manageKey: Bytes, signature: Bytes): Promise<void> {
+    return leave(this.env.DB, manageKey, signature);
   }
 }

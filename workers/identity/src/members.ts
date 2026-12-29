@@ -1,4 +1,5 @@
-import { Refusal, same, sha256, type Bytes } from "../../shared/bytes.ts";
+import { Refusal, same, sha256, utf8, type Bytes } from "../../shared/bytes.ts";
+import { checkSignature } from "../../shared/signature.ts";
 import type { Signer } from "./signer.ts";
 
 interface Member {
@@ -80,14 +81,19 @@ export async function claim(
   return { signature, keyId };
 }
 
+/** What the holder of a manage key signs to close its account. It names no time:
+ * a repeat finds the account closed already. */
+const LEAVE = utf8("isctcomp/leave/v1");
+
 /** Closes the account for good. The row stays, so that deleting an identity is
- * no way to a new one. */
-export async function leave(db: D1Database, manageKey: Bytes): Promise<void> {
-  const { meta } = await db
+ * no way to a new one. An account that has replaced this pen since keeps its
+ * other one. */
+export async function leave(db: D1Database, manageKey: Bytes, signature: Bytes): Promise<void> {
+  await checkSignature(manageKey, signature, LEAVE);
+  await db
     .prepare("UPDATE member SET closed = 1 WHERE manage_key = ?1")
     .bind(manageKey)
     .run();
-  if (!meta.changes) throw new Refusal(404, "not-enrolled");
 }
 
 export async function issued(db: D1Database): Promise<number> {

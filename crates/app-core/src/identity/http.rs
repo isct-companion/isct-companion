@@ -16,9 +16,6 @@ const LIMIT: usize = 32 * 1024 * 1024;
 pub(crate) struct ServiceClient {
     http: reqwest::Client,
     host: &'static str,
-    /// The label a signed request names, so that a signature for one service
-    /// means nothing to the other.
-    pub(crate) label: &'static str,
     /// Seconds the service's clock runs ahead of this device's, once a
     /// refusal told it.
     ahead: AtomicI64,
@@ -57,7 +54,6 @@ impl From<Failure> for IdentityError {
                 "enrolled" => Self::Enrolled,
                 "replaced-before" => Self::ReplacedBefore { code: row_code(&detail) },
                 "account-closed" => Self::AccountClosed { code: row_code(&detail) },
-                "not-enrolled" => Self::NotEnrolled,
                 "not-registered" => Self::NotRegistered,
                 "closed" => Self::Closed,
                 "certificate" | "registration-closed" => Self::Certificate,
@@ -69,7 +65,7 @@ impl From<Failure> for IdentityError {
 }
 
 impl ServiceClient {
-    pub(crate) fn new(host: &'static str, label: &'static str) -> Result<Self, IdentityError> {
+    pub(crate) fn new(host: &'static str) -> Result<Self, IdentityError> {
         Ok(Self {
             http: client_builder()
                 .redirect(reqwest::redirect::Policy::none())
@@ -80,7 +76,6 @@ impl ServiceClient {
                 .build()
                 .map_err(|_| IdentityError::Unavailable)?,
             host,
-            label,
             ahead: AtomicI64::new(0),
         })
     }
@@ -155,7 +150,7 @@ impl ServiceClient {
         Err(Failure::Refused { code, detail })
     }
 
-    /// A request signed by `key`. Where this device's clock is wrong, the
+    /// A request signed by the pen `key`. Where this device's clock is wrong, the
     /// service refuses it and names its own time; it is then signed once more
     /// by that time.
     pub(crate) async fn signed<T: DeserializeOwned>(
@@ -172,7 +167,7 @@ impl ServiceClient {
             None => Vec::new(),
         };
         let device = || app_infra::clock::now().timestamp();
-        let sign = |at| key.sign_request(self.label, method.as_str(), path, &bytes, at);
+        let sign = |at| key.sign_request(method.as_str(), path, &bytes, at);
         let headers = sign(device() + self.ahead.load(Ordering::Relaxed));
         let mut answer = self
             .send_bytes(method.clone(), path, bytes.clone(), &headers)

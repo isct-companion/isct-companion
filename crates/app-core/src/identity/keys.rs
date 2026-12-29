@@ -74,10 +74,20 @@ impl IdentitySecret {
         SigningKey::from_seed(&self.derive(b"isctcomp/pen/v1")?)
     }
 
-    /// The key that may delete the account's row at the identity service.
+    /// The key that may close the account's row at the identity service.
     /// Nothing tells it and the pen apart as one person's without the secret.
     pub(super) fn manager(&self) -> Result<SigningKey, IdentityError> {
         SigningKey::from_seed(&self.derive(b"isctcomp/manage/v1")?)
+    }
+
+    /// What closes the account at the identity service: the manage key and its
+    /// signature. The review service passes them on.
+    pub(super) fn leave(&self) -> Result<serde_json::Value, IdentityError> {
+        let manager = self.manager()?;
+        Ok(serde_json::json!({
+            "manageKey": URL_SAFE_NO_PAD.encode(manager.public()),
+            "leave": URL_SAFE_NO_PAD.encode(manager.0.sign(b"isctcomp/leave/v1").as_ref()),
+        }))
     }
 }
 
@@ -96,17 +106,17 @@ impl SigningKey {
         key
     }
 
-    /// The headers that sign a request to `service`: this key, the time `at`
-    /// in Unix seconds, and a signature over the service, method, path, time and the body's hash.
+    /// The headers that sign a request to the review service: this key, the
+    /// time `at` in Unix seconds, and a signature over the service, method,
+    /// path, time and the body's hash.
     pub(crate) fn sign_request(
         &self,
-        service: &str,
         method: &str,
         path: &str,
         body: &[u8],
         at: i64,
     ) -> [(&'static str, String); 3] {
-        let mut message = format!("{service}\n{method}\n{path}\n{at}\n").into_bytes();
+        let mut message = format!("isctcomp/reviews/v1\n{method}\n{path}\n{at}\n").into_bytes();
         message.extend_from_slice(&Sha256::digest(body));
         [
             ("x-key", URL_SAFE_NO_PAD.encode(self.public())),

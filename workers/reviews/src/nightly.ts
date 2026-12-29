@@ -91,7 +91,8 @@ async function reviewsDue(service: Service, today: string) {
   const settled: string[] = [];
   const kept = new Map<string, Staged>();
   const records = new Map<string, PenRecord>();
-  const closed = new Set<string>();
+  /** What each pen closed today wrote. */
+  const closed = new Map<string, Set<string>>();
   const forget = async (pen: string, subject: string) => {
     const name = await vault.name("review", pen, subject);
     statements.push(env.DB.prepare("DELETE FROM review WHERE key = ?1").bind(name));
@@ -102,10 +103,7 @@ async function reviewsDue(service: Service, today: string) {
     const record = (await service.staged<PenRecord>(key))?.value;
     if (!record) continue;
     const { pen, certificate, subjects } = record;
-    if (record.closed) {
-      closed.add(pen);
-      for (const subject of subjects) await forget(pen, subject);
-    }
+    if (record.closed) closed.set(pen, new Set(subjects));
     // Of a closed pen only that stays.
     records.set(pen, record.closed ? { ...newRecord(pen, certificate), closed: true } : record);
     settled.push(key);
@@ -113,7 +111,11 @@ async function reviewsDue(service: Service, today: string) {
   for (const key of staged.filter((name) => !isRecord(name))) {
     const review = (await service.staged<Staged>(key))?.value;
     if (!review) continue;
+    // With something still waiting, all of a closed pen's review goes: what is
+    // public is a version its author had moved on from, and could never change.
     if (closed.has(review.pen)) {
+      await forget(review.pen, review.subject);
+      closed.get(review.pen)?.delete(review.subject);
       done.push(key);
       continue;
     }
@@ -180,6 +182,17 @@ async function reviewsDue(service: Service, today: string) {
     };
     if (rest.facts || rest.text) kept.set(key, rest);
     else done.push(key);
+  }
+  // The others stay public and lose what tied them to the pen and each other.
+  for (const [pen, subjects] of closed) {
+    for (const subject of subjects) {
+      statements.push(
+        env.DB.prepare("UPDATE review SET key = ?2, pen_enc = NULL WHERE key = ?1").bind(
+          await vault.name("review", pen, subject),
+          crypto.getRandomValues(new Uint8Array(32)),
+        ),
+      );
+    }
   }
   shuffle(statements);
   return { statements, done, settled, kept, records };

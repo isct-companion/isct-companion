@@ -45,7 +45,7 @@ account in a separate Google sign-in used only for this. Google's answer goes to
 the identity service, which checks that the account belongs to the school and
 keeps one record per school account: a keyed hash of Google's account number,
 whether it has replaced or deleted its identity, a public key that lets your
-devices close the record, and a hash used to retry an interrupted enrolment. It does not store the
+devices have the record closed, and a hash used to retry an interrupted enrolment. It does not store the
 sign-in token, your email address or your name. The service signs your
 identity without seeing it (a blind signature), so its records do not say which
 identity belongs to which account.
@@ -91,15 +91,23 @@ class lists could identify a person.
 
 **Hosting.** The two services run on Cloudflare as separate services with
 separate databases and no identifier in common, with request logging turned
-off. Cloudflare processes connection information
+off. Only when you delete your identity does one pass something to the other:
+the app sends the review service one request, and that service hands the identity
+service the public key that closes your account's record. For that moment it
+handles the key together with your identity; it neither stores nor logs the key.
+Cloudflare processes connection information
 such as IP addresses to deliver the services under its own privacy policy.
 
 **Deleting.** You can delete each review in My reviews; it leaves the services
 within three days. Settings → Anonymous identity → Delete identity ends the
 identity for good:
 
-- All your reviews and scores are deleted in the next nightly update, and what
-  was waiting is not published.
+- Your public reviews stay, anonymously. The next nightly update removes what
+  ties them to your identity and to each other, so afterwards neither you nor
+  the developers can tell which were yours. Delete those you do not want to stay
+  first.
+- Reviews with a change or a deletion that has not taken effect are deleted
+  whole, and what was waiting is not published.
 - The file in the LMS and the identity on this device are deleted. If the LMS
   cannot be reached, the app says so and you can delete the file there. Your
   other devices can no longer write with the identity; they drop it the next
@@ -113,7 +121,7 @@ identity for good:
   remove the record.
 
 The hosting provider keeps a history of the databases for up to 30 days, so
-what is deleted leaves that history later.
+what is deleted or separated leaves that history later.
 
 ## Optional cloud synchronization
 
