@@ -25,6 +25,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
@@ -38,6 +41,7 @@ private fun PickerField(
     value: String,
     modifier: Modifier,
     enabled: Boolean,
+    role: Role = Role.Button,
     trailingIcon: (@Composable () -> Unit)? = null,
     pick: () -> Unit,
 ) {
@@ -49,8 +53,13 @@ private fun PickerField(
             modifier = Modifier.fillMaxWidth(),
         )
         // A read-only field still takes the tap for its cursor; this layer
-        // takes it instead.
-        Box(Modifier.matchParentSize().clickable(enabled = enabled, onClick = pick))
+        // takes it instead, and covers the field for a screen reader too, so
+        // it says what the field shows.
+        Box(
+            Modifier.matchParentSize()
+                .clickable(enabled = enabled, role = role, onClick = pick)
+                .semantics { contentDescription = "$label, $value" },
+        )
     }
 }
 
@@ -117,6 +126,7 @@ internal fun <T> MenuField(
     Box {
         PickerField(
             label, chosen ?: hint.orEmpty(), Modifier.fillMaxWidth(), enabled,
+            role = Role.DropdownList,
             trailingIcon = { Icon(Icons.Rounded.ArrowDropDown, null) },
         ) { open = true }
         DropdownMenu(open, { open = false }) {
