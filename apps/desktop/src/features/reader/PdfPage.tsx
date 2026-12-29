@@ -36,6 +36,7 @@ export function PdfPage({ pdf, number, width, ratio }: PdfPageProps) {
   }, [visible])
   useEffect(() => {
     if (!visible) return
+    setError('')
     let disposed = false
     let render:
       ReturnType<Awaited<ReturnType<PDFDocumentProxy['getPage']>>['render']> | undefined

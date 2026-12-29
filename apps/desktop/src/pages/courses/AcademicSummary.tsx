@@ -126,7 +126,11 @@ function Summary({ availability }: SummaryProps) {
         {readText(all, availability)}
       </Text>
       <Group component="footer" justify="space-between" gap="space4">
-        <Button size="compact-xs" variant="subtle" onClick={() => openWeb(KYOMU_GPA)}>
+        <Button
+          size="compact-xs"
+          variant="subtle"
+          onClick={() => openWeb(KYOMU_GPA, 'timetable')}
+        >
           {t('syncStatus.source.kyomu')} ›
         </Button>
         <Button

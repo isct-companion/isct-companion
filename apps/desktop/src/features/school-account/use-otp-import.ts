@@ -104,6 +104,7 @@ export function useOtpImport({ value, onChange, saved, onScanState }: OtpImportO
   /** Drops a wrong entry and folds back to the saved setup. */
   const keepSaved = () => {
     generation.current += 1
+    setReading(false)
     type('')
     setChanging(false)
   }

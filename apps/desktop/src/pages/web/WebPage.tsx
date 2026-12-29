@@ -41,7 +41,7 @@ const MAX_ZOOM = 2
 const clampZoom = (value: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, value))
 
 const PAGE_NAME: Record<WebRequest['from'], MessageKey> = {
-  home: 'common.today',
+  timetable: 'common.timetable',
   lectures: 'common.lectures',
 }
 

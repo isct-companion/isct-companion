@@ -55,6 +55,8 @@ function useRevealSetting(current: Section) {
         `[data-settings-pane] [data-setting="${target.id}"]`
       )
       if (!row) return
+      // Once: coming back to the section later is not a search.
+      setTarget(undefined)
       // Unfolded before the scroll, which needs the row laid out.
       flushSync(() =>
         row

@@ -94,7 +94,7 @@ export function FinderResults({ selection, catalog }: FinderResultsProps) {
         ref={resultsRef}
         aria-busy={catalog.firstDownload}
       >
-        {!page && !selection.error && <Skeleton count={6} />}
+        {!page && !error && <Skeleton count={6} />}
         {page && total === 0 && (
           <EmptyState icon={<SearchX />} description={nothingFound(catalog, term)} />
         )}

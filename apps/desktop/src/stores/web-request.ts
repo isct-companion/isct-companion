@@ -2,7 +2,7 @@ import { create } from 'zustand'
 
 /** A school page another page asked Web to open, and where Back leads. */
 export interface WebRequest {
-  from: 'home' | 'lectures'
+  from: 'timetable' | 'lectures'
   url: string
   /** Tells two requests for the same address apart. */
   at: number

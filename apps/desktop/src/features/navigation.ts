@@ -68,7 +68,7 @@ export function useOpenPage() {
       openPastExams: (courseId: string) =>
         void navigate(paths.pastExams(courseId), { state: { pastExamsShortcut: true } }),
       /** A school page in Web; Back there returns to `from`. */
-      openWeb: (url: string, from: WebRequest['from'] = 'home') => {
+      openWeb: (url: string, from: WebRequest['from']) => {
         webRequest.open(url, from)
         void navigate(paths.web())
       },

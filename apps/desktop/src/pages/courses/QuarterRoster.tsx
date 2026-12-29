@@ -60,7 +60,7 @@ const queueRegistration = async (term: TermId) => {
     .filter((course) => course.code)
     .slice(0, 40)
     .map((course) => registrationItem(course, term.slice(5)))
-  await desktopBridge.setKyomuGuide(items).catch(notify.error)
+  await desktopBridge.setKyomuGuide(items)
 }
 
 /** The courses on the quarter's timetable, each opening its details. It
@@ -80,8 +80,9 @@ export function QuarterRoster() {
   const plannedCount = rows.filter((row) => row.planned).length
 
   const register = async () => {
-    await queueRegistration(term)
-    openWeb(KYOMU_REGISTRATION)
+    // The page is of use without the queue.
+    await queueRegistration(term).catch(notify.error)
+    openWeb(KYOMU_REGISTRATION, 'timetable')
   }
 
   return (

@@ -132,7 +132,7 @@ function Places({ course, lmsUrl }: PlacesProps) {
           label="LMS"
           title={t('courses.openLms')}
           leaves
-          open={() => openWeb(lmsUrl)}
+          open={() => openWeb(lmsUrl, 'timetable')}
         />
       )}
     </>

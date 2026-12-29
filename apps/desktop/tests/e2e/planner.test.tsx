@@ -313,6 +313,27 @@ const committed = (core: FakeCore): string[] =>
  * ------------------------------------------------------------------ */
 
 describe('the course planner', () => {
+  // The school's page is of use without the queue of courses beside it.
+  it('opens registration even when the courses cannot be read, and leads back to the timetable', async () => {
+    app = await mountPlanner({
+      queries: {
+        ...plannerQueries(),
+        scheduledCourses: () => {
+          throw new Error('Courses unreadable')
+        },
+      },
+    })
+    const { host } = app
+    await click(await required(() => buttonByText(host, 'Register ↗'), 'Register'))
+    const back = await required(
+      () => host.querySelector<HTMLButtonElement>('[aria-label="Back to Timetable"]'),
+      'the way back'
+    )
+    expect(document.body.textContent).toContain('Courses unreadable')
+    await click(back)
+    await settled(() => expect(app!.router.state.location.pathname).toBe('/timetable'))
+  })
+
   it('navigates filter categories and conditions while keeping IME confirmation out of search', async () => {
     const options: FinderOptions = {
       courses: [eligible],

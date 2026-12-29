@@ -21,7 +21,11 @@ const ReadableMarkdown = lazy(() =>
   import('./ReadableMarkdown').then((m) => ({ default: m.ReadableMarkdown }))
 )
 
-const loading = <ReaderMessage>{t('lms.loadingPreview')}</ReaderMessage>
+// A component: its text waits for the language, which loads after this module.
+function LoadingPreview() {
+  return <ReaderMessage>{t('lms.loadingPreview')}</ReaderMessage>
+}
+const loading = <LoadingPreview />
 
 interface FileViewProps {
   viewer: Viewer

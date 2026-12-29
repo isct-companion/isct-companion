@@ -54,6 +54,11 @@ export function usePlannerState({
   }
 
   const showTerm = useSelectTerm(quarter.setPreviewTerm)
+  /** Closes a course's panel, unless another has been opened since. */
+  const closeCourse = (courseId: string) =>
+    setPanel((shown) =>
+      shown?.kind === 'course' && shown.id === courseId ? null : shown
+    )
   return {
     term,
     year,
@@ -80,9 +85,7 @@ export function usePlannerState({
     removePlan: async (courseId: string) => {
       try {
         await courseActions.removePlan(courseId, term)
-        setPanel((shown) =>
-          shown?.kind === 'course' && shown.id === courseId ? null : shown
-        )
+        closeCourse(courseId)
       } catch (error) {
         notify.error(error)
       }
@@ -90,7 +93,7 @@ export function usePlannerState({
     setOnTimetable: async (courseId: string, onTimetable: boolean) => {
       try {
         await courseActions.setOnTimetable(courseId, onTimetable)
-        setPanel((shown) => (shown?.kind === 'course' ? null : shown))
+        closeCourse(courseId)
       } catch (error) {
         notify.error(error)
       }

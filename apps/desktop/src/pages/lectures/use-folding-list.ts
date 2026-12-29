@@ -31,8 +31,7 @@ export function useFoldingList(active: boolean, railHovered: boolean) {
   }
   const hideOnEscape = (event: KeyboardEvent) => {
     if (event.key !== 'Escape' || !floating) return
-    hide()
-    setFocused(false)
+    reset()
   }
   return {
     splitter,

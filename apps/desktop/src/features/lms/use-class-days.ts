@@ -3,7 +3,7 @@ import { scheduleQuery, useScheduleQuery } from '@app/api/core-query'
 import type { ClassDayDraft, ClassDayEdit } from '@app/generated/persistence'
 import { t } from '@app/i18n'
 import { lessonActions } from '@app/stores/lesson-actions'
-import { attemptUndoable } from '@app/stores/notifications'
+import { attempt, attemptUndoable } from '@app/stores/notifications'
 
 const EMPTY_DRAFT: ClassDayDraft = { marks: [], add: [], remove: [] }
 
@@ -46,7 +46,7 @@ export function useClassDays(courseId: string, now: string, opened: boolean) {
     )
   return {
     view,
-    change: (edit: ClassDayEdit) => void change(edit),
+    change: (edit: ClassDayEdit) => attempt(change(edit)),
     undo,
     canUndo: before !== null,
     redo,
