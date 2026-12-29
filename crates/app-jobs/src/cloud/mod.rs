@@ -296,6 +296,10 @@ impl CloudSync {
                 // Someone who turns a cloud on expects it to sync. iCloud
                 // starts enabled on its own, so it alone starts nothing.
                 journal.state.automatic = true;
+                // While it was off, other devices may have written to it, or
+                // it is another account: only a new sync says what it holds.
+                row.synced_version = None;
+                row.last_synced_at = None;
             }
             row.enabled = enabled;
             row.failure = None;

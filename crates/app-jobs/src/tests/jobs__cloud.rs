@@ -1243,6 +1243,28 @@ async fn turning_a_cloud_on_starts_automatic_sync() {
     mac.resume().await;
     assert_eq!(mac.local.events(), ["mac", "windows"]);
 
+    // Off and on again without an edit here: what was synced before says
+    // nothing of the cloud now. Another device wrote to it meanwhile.
+    set(Drive, false).await.unwrap();
+    windows.local.add_event("later");
+    windows.sync(Direction::Upload).await;
+    let on = set(Drive, true).await.unwrap();
+    assert!(!on.uploaded);
+    assert!(on
+        .providers
+        .iter()
+        .any(|row| row.provider == Drive && row.last_synced_at.is_none()));
+    mac.resume().await;
+    let all = ["later", "mac", "windows"];
+    assert_eq!(mac.local.events(), all);
+
+    // Or it is another account, which holds nothing yet.
+    set(Drive, false).await.unwrap();
+    clouds.0.lock().unwrap().clear();
+    set(Drive, true).await.unwrap();
+    mac.resume().await;
+    assert_eq!(clouds.titles(Drive), all);
+
     mac.sync.set_automatic(mac.services(), false).await.unwrap();
     assert!(!set(Drive, true).await.unwrap().automatic);
     for device in [windows, mac] {
