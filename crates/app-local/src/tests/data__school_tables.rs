@@ -17,6 +17,31 @@ fn samples() -> Vec<(&'static str, Value)> {
     };
     vec![
         (
+            "registrations",
+            kyomu(
+                "registrations",
+                "kyomu-registration:202602440",
+                json!({"offeringId":"202602440","title":"計算","code":"CSC.T251-1",
+                    "instructor":"佐藤","schedule":[
+                        {"quarter":"3Q","day":"月","periods":[3,4],"room":"W9-101"},
+                        {"raw":"集中講義等"}],
+                    "requirement":{"category":"A","mark":"required"},"courseState":"declared",
+                    "declaredOnly":false,"credits":{"lecture":1,"exercise":0.5,"lab":0},
+                    "inactiveQuarters":["3Q"]}),
+            ),
+        ),
+        (
+            "registrations",
+            kyomu(
+                "registrations",
+                "kyomu-declared:202602431",
+                json!({"offeringId":"202602431","kind":"declared","unit":"u1","unitTotal":14.5,
+                    "code":"CSC.T273","title":"計算","quarters":[3,4],
+                    "requirement":{"raw":"選択"},"credits":{"lecture":2,"exercise":0,"lab":0},
+                    "effectiveCredits":2}),
+            ),
+        ),
+        (
             "registration_states",
             kyomu(
                 "registration_states",
@@ -138,8 +163,9 @@ fn an_older_store_keeps_its_school_rows_when_their_tables_get_columns() {
     let directory = store.directory().to_owned();
     let gone = "2026-10-05T00:00:00Z";
     let mut kept = samples();
-    kept[1].1["missingSince"] = json!(gone);
-    kept[2].1["deletedAt"] = json!(gone);
+    for (index, field) in [(0, "missingSince"), (3, "missingSince"), (4, "deletedAt")] {
+        kept[index].1[field] = json!(gone);
+    }
     let gpa = Key::new(Dataset::KyomuPage, "gpa");
     let grades = Key::new(Dataset::KyomuPage, "grades");
     store

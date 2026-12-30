@@ -38,6 +38,7 @@ fn school_record(table: &str, fields: &Value) -> Value {
     let mut row = match table {
         "grades" => json!({"category":{"ja":"専門科目"},"title":"Physics"}),
         "gpa_by_term" => json!({"cells":[]}),
+        "registrations" => json!({"offeringId":"202602440"}),
         _ => json!({}),
     };
     let row_fields = row.as_object_mut().unwrap();

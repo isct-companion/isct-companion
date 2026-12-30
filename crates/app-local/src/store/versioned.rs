@@ -1,9 +1,9 @@
-use super::record::{upsert, Record};
+use super::record::{select, upsert, Record};
 use super::school_tables::ReadRow;
 use super::{tables, DataError};
 use app_rules::workspace::records::string_field;
 use app_rules::workspace::versions;
-use rusqlite::{params, Connection, OptionalExtension, Transaction};
+use rusqlite::{params, Connection, OptionalExtension, Params, Transaction};
 use serde::{de::DeserializeOwned, Serialize};
 use serde_json::{json, Value};
 
@@ -45,6 +45,19 @@ impl Origin<'_> {
             Self::Reference(_) => Some(format!("reference:{table}:{id}")),
         }
     }
+}
+
+/// The records of `R`'s table, as `t`, that the rest of the statement picks.
+pub(crate) fn records<R>(
+    connection: &Connection,
+    rest: &str,
+    params: impl Params,
+) -> Result<Vec<R>, DataError>
+where
+    ReadRow<R>: Record,
+{
+    let rows = select::<ReadRow<R>>(connection, rest, params)?;
+    Ok(rows.into_iter().map(|row| row.record).collect())
 }
 
 /// The fields that say who wrote a row and when it was read, not what it

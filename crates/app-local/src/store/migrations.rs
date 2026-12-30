@@ -266,6 +266,15 @@ CREATE TABLE IF NOT EXISTS user_hidden_revisions (
 /// and the hash of what the last read of the row said
 /// (`store::school_tables`).
 const READ_SCHEMA: &str = r#"
+CREATE TABLE IF NOT EXISTS registrations (
+  id TEXT PRIMARY KEY NOT NULL, rev INTEGER NOT NULL,
+  updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, deleted_at TEXT,
+  source TEXT, source_key TEXT, last_seen_at TEXT, missing_since TEXT,
+  offering_id TEXT NOT NULL, kind TEXT, code TEXT, title TEXT, instructor TEXT,
+  schedule TEXT, requirement TEXT, course_state TEXT, declared_only INTEGER,
+  credits TEXT, unit TEXT, unit_total REAL, quarters TEXT, effective_credits REAL,
+  inactive_quarters TEXT, hash TEXT NOT NULL
+) STRICT;
 CREATE TABLE IF NOT EXISTS registration_states (
   id TEXT PRIMARY KEY NOT NULL, rev INTEGER NOT NULL,
   updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, deleted_at TEXT,
@@ -346,11 +355,7 @@ CREATE INDEX lms_items_by_cmid ON lms_items(cmid);
 CREATE INDEX lms_items_by_lms_course ON lms_items(lms_course_id);
 CREATE INDEX lms_items_by_url ON lms_items(url);
 CREATE INDEX lms_items_by_resource_url ON lms_items(resource_url);
-CREATE TABLE registrations (
-  id TEXT PRIMARY KEY, value TEXT NOT NULL, hash TEXT NOT NULL,
-  updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, rev INTEGER NOT NULL,
-  source TEXT, deleted_at TEXT, last_seen_at TEXT, missing_since TEXT
-);
+
 
 CREATE TABLE academic_calendar (
   id TEXT PRIMARY KEY, value TEXT NOT NULL, hash TEXT NOT NULL,

@@ -48,39 +48,27 @@ fn printed_codes_of(
     offering: &str,
 ) -> Result<Vec<String>, DataError> {
     let mut codes = Vec::new();
-    for (sql, field) in [
-        (
-            "SELECT value FROM offerings WHERE id=?1 AND year=?2 AND deleted_at IS NULL",
-            "code",
-        ),
-        (
-            "SELECT value FROM lms_courses WHERE json_extract(value,'$.offeringId')=?1
-             AND (json_extract(value,'$.year') IS NULL OR json_extract(value,'$.year')=?2)",
-            "shortname",
-        ),
-        (
-            "SELECT value FROM registrations WHERE json_extract(value,'$.offeringId')=?1
-             AND ?2 IS NOT NULL",
-            "code",
-        ),
+    let lms = "SELECT json_extract(value,'$.shortname') FROM lms_courses
+               WHERE json_extract(value,'$.offeringId')=?1
+                 AND (json_extract(value,'$.year') IS NULL OR json_extract(value,'$.year')=?2)";
+    for sql in [
+        "SELECT json_extract(value,'$.code') FROM offerings
+         WHERE id=?1 AND year=?2 AND deleted_at IS NULL",
+        lms,
+        "SELECT code FROM registrations WHERE offering_id=?1 AND ?2 IS NOT NULL",
     ] {
         let mut statement = connection.prepare_cached(sql)?;
-        let rows = statement
-            .query_map(params![offering, year], |row| row.get::<_, String>(0))?
+        let printed = statement
+            .query_map(params![offering, year], |row| row.get::<_, Option<String>>(0))?
             .collect::<Result<Vec<_>, _>>()?;
-        for raw in rows {
-            let Ok(value) = serde_json::from_str::<Value>(&raw) else {
-                continue;
+        for code in printed.into_iter().flatten() {
+            let code = if sql == lms {
+                lms_course_code(&code)
+            } else {
+                code
             };
-            if let Some(code) = value.get(field).and_then(Value::as_str) {
-                let code = if field == "shortname" {
-                    lms_course_code(code)
-                } else {
-                    code.to_owned()
-                };
-                if !code.is_empty() && !codes.contains(&code) {
-                    codes.push(code);
-                }
+            if !code.is_empty() && !codes.contains(&code) {
+                codes.push(code);
             }
         }
     }

@@ -6,7 +6,7 @@ use super::*;
 use app_rules::freshness::Dataset;
 use app_rules::workspace::contracts::GpaSummary;
 use app_rules::workspace::school_records::{
-    GpaByTerm, Grade, RegistrationState, RequirementProgress, SchoolOrigin,
+    GpaByTerm, Grade, Registration, RegistrationState, RequirementProgress, SchoolOrigin,
 };
 use rusqlite::types::ToSqlOutput;
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
@@ -62,6 +62,26 @@ record!(SchoolOrigin {
     source_key,
     last_seen_at,
     missing_since,
+});
+
+read_record!(Registration in "registrations" {
+    meta: flatten,
+    origin: flatten,
+    offering_id,
+    kind,
+    code,
+    title,
+    instructor,
+    schedule: json_or_null,
+    requirement: json_or_null,
+    course_state,
+    declared_only,
+    credits: json_or_null,
+    unit,
+    unit_total,
+    quarters: json_or_null,
+    effective_credits,
+    inactive_quarters: json_or_null,
 });
 
 read_record!(RegistrationState in "registration_states" {
@@ -126,6 +146,10 @@ pub(super) struct SchoolTable {
 }
 
 pub(super) const SCHOOL_TABLES: &[SchoolTable] = &[
+    read_table::<Registration>(&[
+        (Dataset::KyomuPage, "registrations"),
+        (Dataset::KyomuPage, "declared"),
+    ]),
     read_table::<RegistrationState>(&[(Dataset::KyomuPage, "registrations")]),
     read_table::<Grade>(&[(Dataset::KyomuPage, "grades")]),
     read_table::<RequirementProgress>(&[(Dataset::KyomuPage, "requirements")]),

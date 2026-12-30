@@ -45,10 +45,9 @@ fn a_read_neither_holds_up_a_commit_nor_sees_part_of_it() {
         .write::<_, DataError>(None, |write| {
             write.execute_batch(
                 "INSERT INTO settings VALUES ('snapshot', '1', '', '', '', 1, NULL, NULL);
-                 INSERT INTO registrations VALUES ('snapshot', '{}', '', '', '', 1, NULL, NULL, NULL, NULL);
                  INSERT INTO dataset_state (dataset, key) VALUES ('snapshot', 'all');",
             )?;
-            Ok(())
+            seed_row(write, "registrations", &json!({"id":"snapshot"}))
         })
         .unwrap();
     assert!(

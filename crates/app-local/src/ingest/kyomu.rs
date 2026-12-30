@@ -3,7 +3,7 @@ use crate::{
     store::{
         resolve_course_id,
         sync_state::{self, Commit},
-        versioned::{content_hash, keep_unchanged, put_read_row, Origin},
+        versioned::{content_hash, put_read_row, records, Origin},
     },
 };
 use app_rules::school::kyomu::{registration_scope, RegistrationScope};
@@ -13,67 +13,13 @@ use app_rules::{
         declared_credits, gpa_summaries, requirements, supported_kyomu_kind, KyomuPayload,
     },
     workspace::contracts::GpaSummary,
-    workspace::school_records::{GpaByTerm, Grade, RegistrationState, RequirementProgress},
+    workspace::school_records::{
+        GpaByTerm, Grade, Registration, RegistrationState, RequirementProgress,
+    },
 };
-use rusqlite::{params, OptionalExtension, Transaction};
+use rusqlite::{params, Transaction};
 use serde_json::{json, Value};
 use std::collections::HashSet;
-
-/// Fields that say when a row was read, not what it holds: left out of the
-/// content hash, so a read that finds the same content writes nothing. The
-/// key's own freshness (`dataset_state.fetched_at`) says when it was read.
-const READ_TIME_FIELDS: [&str; 1] = ["fetchedAt"];
-
-fn upsert(tx: &Transaction<'_>, table: &str, id: &str, value: &Value) -> Result<bool, IngestError> {
-    let mut hashed = value.clone();
-    if let Some(object) = hashed.as_object_mut() {
-        for field in READ_TIME_FIELDS {
-            object.remove(field);
-        }
-    }
-    let hash = content_hash(&hashed)?;
-    let old: Option<(String, u64, bool)> = tx
-        .query_row(
-            &format!("SELECT hash,rev,missing_since IS NOT NULL OR deleted_at IS NOT NULL FROM {table} WHERE id=?1"),
-            [id],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-        )
-        .optional()
-        .map_err(IngestError::from)?;
-    let timestamp = app_infra::clock::now().to_rfc3339();
-    if let Some((stored, _, gone)) = &old {
-        if stored == &hash {
-            return keep_unchanged(tx, table, id, *gone, &timestamp).map_err(IngestError::from);
-        }
-    }
-    let rev = old.map_or(0, |x| x.1) + 1;
-    let mut stored = value.clone();
-    if let Some(object) = stored.as_object_mut() {
-        object.insert("rev".into(), rev.into());
-        object.insert("updatedAt".into(), timestamp.clone().into());
-        object.insert("updatedBy".into(), "kyomu".into());
-        object.insert("source".into(), json!({"provider":"kyomu"}));
-        object.insert("sourceKey".into(), format!("kyomu:default:{table}:{id}").into());
-        object.insert("lastSeenAt".into(), timestamp.clone().into());
-        object.remove("missingSince");
-        object.remove("deletedAt");
-    }
-    let json = serde_json::to_string(&stored).map_err(IngestError::from)?;
-    tx.execute(
-        &format!(
-            "INSERT INTO {table}
-             (id,value,hash,updated_at,updated_by,rev,source,deleted_at,last_seen_at,missing_since)
-             VALUES (?1,?2,?3,?4,'kyomu',?5,'kyomu',NULL,?4,NULL)
-             ON CONFLICT(id) DO UPDATE SET value=excluded.value,hash=excluded.hash,
-               updated_at=excluded.updated_at,updated_by=excluded.updated_by,rev=excluded.rev,
-               source=excluded.source,deleted_at=NULL,last_seen_at=excluded.last_seen_at,
-               missing_since=NULL"
-        ),
-        params![id, json, hash, timestamp, rev as i64],
-    )
-    .map_err(IngestError::from)?;
-    Ok(true)
-}
 
 fn mark_missing(
     tx: &Transaction<'_>,
@@ -197,9 +143,9 @@ fn apply_page(
                 ids.insert(id.clone());
                 let mut value = course.clone();
                 if let Some(o) = value.as_object_mut() {
-                    o.insert("id".into(), id.clone().into());
+                    o.insert("id".into(), id.into());
                 }
-                changed += usize::from(upsert(tx, "registrations", &id, &value)?);
+                changed += usize::from(put_read_row::<Registration>(tx, value, Origin::Kyomu)?);
             }
             // This page covers one academic year. Never expire previous years.
             if let Some(scope) = scope {
@@ -220,9 +166,8 @@ fn apply_page(
                 .iter()
                 .filter_map(|row| row["id"].as_str().map(str::to_string))
                 .collect();
-            for row in &rows {
-                let id = row["id"].as_str().unwrap_or_default();
-                changed += usize::from(upsert(tx, "registrations", id, row)?);
+            for row in rows {
+                changed += usize::from(put_read_row::<Registration>(tx, row, Origin::Kyomu)?);
             }
             // Rows leave the declared list only inside the scope the
             // registered list read in this operation covers, and only when
@@ -348,27 +293,17 @@ fn commit_page(
     Ok(())
 }
 
-fn registration_quarters(course: &Value) -> Vec<String> {
-    let mut quarters = course
-        .get("quarters")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(|q| {
-            q.as_u64()
-                .filter(|q| (1..=4).contains(q))
-                .map(|q| format!("{q}Q"))
-        })
-        .collect::<Vec<_>>();
-    for slot in course
-        .get("schedule")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-    {
-        if let Some(quarter) = slot.get("quarter").and_then(Value::as_str) {
-            quarters.push(quarter.to_string());
-        } else if let Some(raw) = slot.get("raw").and_then(Value::as_str) {
+/// The quarters (`3Q`) a page still lists the course in.
+fn registration_quarters(course: &Registration) -> Vec<String> {
+    let listed = course.quarters.iter().flatten();
+    let mut quarters: Vec<String> = listed
+        .filter(|quarter| (1..=4).contains(*quarter))
+        .map(|quarter| format!("{quarter}Q"))
+        .collect();
+    for slot in course.schedule.iter().flatten() {
+        if let Some(quarter) = &slot.quarter {
+            quarters.push(quarter.clone());
+        } else if let Some(raw) = &slot.raw {
             let prefix = raw.split('Q').next().unwrap_or_default();
             let digits: Vec<_> = prefix
                 .chars()
@@ -382,8 +317,8 @@ fn registration_quarters(course: &Value) -> Vec<String> {
     }
     quarters.sort();
     quarters.dedup();
-    let inactive = course.get("inactiveQuarters").and_then(Value::as_array);
-    quarters.retain(|q| inactive.is_none_or(|values| !values.contains(&json!(q))));
+    let inactive = course.inactive_quarters.as_deref().unwrap_or_default();
+    quarters.retain(|quarter| !inactive.contains(quarter));
     quarters
 }
 
@@ -408,39 +343,34 @@ fn expire_registration_scope(
     if quarters.is_empty() {
         return Ok(0);
     }
-    let mut statement =
-        tx.prepare("SELECT value FROM registrations WHERE id LIKE ?1 AND missing_since IS NULL")?;
-    let rows = statement
-        .query_map([format!("{prefix}{year}%")], |r| r.get::<_, String>(0))?
-        .collect::<Result<Vec<_>, _>>()?;
-    drop(statement);
+    let listed = records::<Registration>(
+        tx,
+        "WHERE t.id LIKE ?1 AND t.missing_since IS NULL",
+        [format!("{prefix}{year}%")],
+    )?;
     let mut changed = 0;
-    for raw in rows {
-        let mut row: Value = serde_json::from_str(&raw)?;
-        let id = row["id"].as_str().unwrap_or_default().to_string();
+    for mut course in listed {
+        let id = course.meta.id.clone();
         if live.contains(&id) {
             continue;
         }
-        let active = registration_quarters(&row);
-        let removed: Vec<_> = active
-            .iter()
-            .filter(|q| quarters.contains(&json!(q)))
-            .map(|q| json!(q))
-            .collect();
+        let mut removed = registration_quarters(&course);
+        removed.retain(|quarter| quarters.contains(&json!(quarter)));
         if removed.is_empty() {
             continue;
         }
-        let mut inactive = row
-            .get("inactiveQuarters")
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default();
-        inactive.extend(removed);
-        row["inactiveQuarters"] = json!(inactive);
-        changed += usize::from(upsert(tx, "registrations", &id, &row)?);
-        if registration_quarters(&row).is_empty() {
+        course
+            .inactive_quarters
+            .get_or_insert_default()
+            .extend(removed);
+        let row = serde_json::to_value(&course)?;
+        changed += usize::from(put_read_row::<Registration>(tx, row, Origin::Kyomu)?);
+        if registration_quarters(&course).is_empty() {
             let missing = app_infra::clock::now().to_rfc3339();
-            tx.execute("UPDATE registrations SET missing_since=?2,value=json_set(value,'$.missingSince',?2) WHERE id=?1",params![id,missing])?;
+            tx.execute(
+                "UPDATE registrations SET missing_since=?2 WHERE id=?1",
+                params![id, missing],
+            )?;
         }
     }
     Ok(changed)
