@@ -1,4 +1,5 @@
 //! Moodle's two response envelopes and the REST form encoding. Pure: no I/O.
+use super::fields::{list, text};
 use serde_json::Value;
 
 /// Why a Moodle response carried no usable data.
@@ -22,8 +23,10 @@ pub(crate) enum EnvelopeError {
     Api(String),
 }
 
-fn classify(exception: &str, errorcode: &str) -> EnvelopeError {
-    match (exception, errorcode) {
+/// What the refusal `record` (`{exception, errorcode, message}`) says.
+fn classify(record: &Value) -> EnvelopeError {
+    let errorcode = text(record, "errorcode").unwrap_or_default();
+    match (text(record, "exception").unwrap_or_default(), errorcode) {
         (_, "invalidtoken") | ("webservice_access_exception", _) | (_, "accessexception") => {
             EnvelopeError::InvalidToken
         }
@@ -46,12 +49,8 @@ fn classify(exception: &str, errorcode: &str) -> EnvelopeError {
 /// `{exception, errorcode, message}`, so this runs before any success parsing.
 pub(crate) fn rest_result(body: &[u8]) -> Result<Value, EnvelopeError> {
     let value: Value = serde_json::from_slice(body).map_err(|_| EnvelopeError::NotJson)?;
-    if let Some(object) = value.as_object() {
-        let errorcode = object.get("errorcode").and_then(Value::as_str);
-        let exception = object.get("exception").and_then(Value::as_str);
-        if errorcode.is_some() || exception.is_some() {
-            return Err(classify(exception.unwrap_or(""), errorcode.unwrap_or("")));
-        }
+    if text(&value, "errorcode").is_some() || text(&value, "exception").is_some() {
+        return Err(classify(&value));
     }
     Ok(value)
 }
@@ -60,32 +59,15 @@ pub(crate) fn rest_result(body: &[u8]) -> Result<Value, EnvelopeError> {
 pub(crate) fn ajax_result(body: &[u8]) -> Result<Value, EnvelopeError> {
     let value: Value = serde_json::from_slice(body).map_err(|_| EnvelopeError::NotJson)?;
     // A whole-request failure is a bare object, not a batch.
-    if let Some(object) = value.as_object() {
-        let errorcode = object
-            .get("errorcode")
-            .and_then(Value::as_str)
-            .unwrap_or("");
-        let exception = object
-            .get("exception")
-            .and_then(Value::as_str)
-            .unwrap_or("");
-        return Err(classify(exception, errorcode));
+    if value.is_object() {
+        return Err(classify(&value));
     }
     let first = value
         .as_array()
         .and_then(|batch| batch.first())
         .ok_or(EnvelopeError::NotJson)?;
     if first.get("error").and_then(Value::as_bool) == Some(true) {
-        let exception = first.get("exception");
-        let errorcode = exception
-            .and_then(|e| e.get("errorcode"))
-            .and_then(Value::as_str)
-            .unwrap_or("");
-        let name = exception
-            .and_then(|e| e.get("exception"))
-            .and_then(Value::as_str)
-            .unwrap_or("");
-        return Err(classify(name, errorcode));
+        return Err(classify(first.get("exception").unwrap_or(&Value::Null)));
     }
     Ok(first.get("data").cloned().unwrap_or(Value::Null))
 }
@@ -97,20 +79,11 @@ pub(crate) fn ajax_result(body: &[u8]) -> Result<Value, EnvelopeError> {
 /// readable by any transport, so they are expected rather than missing. Every
 /// warning is logged by item, id and code; messages and values are not.
 pub(crate) fn has_warnings(value: &Value) -> bool {
-    let Some(warnings) = value.get("warnings").and_then(Value::as_array) else {
-        return false;
-    };
     let mut missing = false;
-    for warning in warnings {
-        let item = warning.get("item").and_then(Value::as_str).unwrap_or("");
-        let code = warning
-            .get("warningcode")
-            .map(|code| code.to_string())
-            .unwrap_or_default();
-        let id = warning
-            .get("itemid")
-            .map(|id| id.to_string())
-            .unwrap_or_default();
+    for warning in list(value, "warnings") {
+        let item = text(warning, "item").unwrap_or_default();
+        let shown = |key: &str| warning.get(key).map(Value::to_string).unwrap_or_default();
+        let (code, id) = (shown("warningcode"), shown("itemid"));
         log::info!(target: "app_school::moodle", "LMS warning item={item} itemid={id} code={code}");
         // A course or module the student cannot open (hidden, restricted,
         // not yet available) cannot be read by any transport.

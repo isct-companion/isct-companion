@@ -1,25 +1,34 @@
 //! Why an LMS read failed, and what that means for reading it another way.
 use super::MoodleFunction;
 use crate::{hosts::NetError, pages::SchoolParseError, session::OpError};
+use app_infra::http::host_failing;
 use app_rules::freshness::failure::ReadFailure;
 use serde_json::Value;
 
 /// Why one Moodle read failed. Carries error codes only, never response
 /// text, URLs or credentials.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, thiserror::Error)]
 pub enum MoodleError {
+    #[error("{0}")]
     Net(NetError),
+    #[error("sign-in required")]
     SignInRequired,
     /// The token was refused even after one relaunch.
+    #[error("token refused")]
     InvalidToken,
     /// The token path is not offered (launch refused, service or function
     /// unavailable); the cookie transport takes over.
+    #[error("service unavailable: {0}")]
     ServiceUnavailable(String),
+    #[error("sesskey refused")]
     InvalidSesskey,
+    #[error("moodle error: {0}")]
     Api(String),
+    #[error("unexpected response: {0}")]
     Malformed(&'static str),
     /// The answer reported warnings about something other than an
     /// inaccessible course, so it may be incomplete.
+    #[error("answer reported warnings")]
     Partial,
 }
 
@@ -32,40 +41,27 @@ impl From<NetError> for MoodleError {
     }
 }
 
-impl std::fmt::Display for MoodleError {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Net(error) => write!(formatter, "{error}"),
-            Self::SignInRequired => formatter.write_str("sign-in required"),
-            Self::InvalidToken => formatter.write_str("token refused"),
-            Self::ServiceUnavailable(code) => write!(formatter, "service unavailable: {code}"),
-            Self::InvalidSesskey => formatter.write_str("sesskey refused"),
-            Self::Api(code) => write!(formatter, "moodle error: {code}"),
-            Self::Malformed(what) => write!(formatter, "unexpected response: {what}"),
-            Self::Partial => formatter.write_str("answer reported warnings"),
-        }
-    }
-}
-
 impl MoodleError {
     /// The token path cannot serve this pull; read it with the cookie.
     pub(super) fn wants_cookie_fallback(&self) -> bool {
-        matches!(
-            self,
-            Self::InvalidToken | Self::ServiceUnavailable(_) | Self::Api(_) | Self::Malformed(_)
-        ) || matches!(
+        match self {
+            Self::InvalidToken
+            | Self::ServiceUnavailable(_)
+            | Self::Api(_)
+            | Self::Malformed(_) => true,
             // A gateway or a disabled web service answering the REST path;
             // a busy host is retried, not read another way.
-            self,
-            Self::Net(NetError::Http(status @ 400..=499)) if !app_infra::http::host_failing(*status)
-        )
+            Self::Net(NetError::Http(status @ 400..=499)) => !host_failing(*status),
+            _ => false,
+        }
     }
 }
 
 /// Why one LMS key could not be read in full: the part that failed (a REST
 /// function name, a page path or `validate`) and a short code. Never
 /// response text, URLs or credentials.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, thiserror::Error)]
+#[error("{part}: {error}")]
 pub struct KeyError {
     pub(crate) part: &'static str,
     error: MoodleError,
@@ -161,11 +157,5 @@ impl OpError for MoodleError {
 impl OpError for KeyError {
     fn signed_out(&self) -> bool {
         self.is_sign_in()
-    }
-}
-
-impl std::fmt::Display for KeyError {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(formatter, "{}: {}", self.part, self.error)
     }
 }
