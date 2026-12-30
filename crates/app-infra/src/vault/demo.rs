@@ -1,3 +1,5 @@
+//! The vault of the demo, which keeps nothing once it ends.
+
 use super::{SecretError, SecretVault};
 use std::{collections::HashMap, sync::Mutex};
 

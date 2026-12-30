@@ -9,6 +9,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
+/// How much of a file is read to tell text from binary.
+const SNIFF_BYTES: usize = 1024;
+
 /// The real path of `path`. Every root check and every path Core hands out
 /// goes through here, so the two keep one spelling. On Windows that is the
 /// plain `C:\…` one wherever it names the same file (`dunce`): the `\\?\`
@@ -55,28 +58,28 @@ pub fn failure_text(error: &std::io::Error) -> String {
 /// prevent a lost update.
 pub fn durable_replace(path: &Path, contents: &[u8]) -> std::io::Result<()> {
     let temp = path.with_extension(format!("{}.tmp", uuid::Uuid::new_v4()));
-    let result = (|| {
-        let mut options = fs::OpenOptions::new();
-        options.create_new(true).write(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.mode(0o600);
-        }
-        let mut file = options.open(&temp)?;
-        file.write_all(contents)?;
-        file.sync_all()?;
-        drop(file);
+    let result = write_new(&temp, contents).and_then(|()| {
         fs::rename(&temp, path)?;
-        if let Some(parent) = path.parent() {
-            sync_directory(parent)?;
-        }
-        Ok(())
-    })();
+        path.parent().map_or(Ok(()), sync_directory)
+    });
     if result.is_err() {
         let _ = fs::remove_file(temp);
     }
     result
+}
+
+/// Writes and syncs a file nothing else has, which only the person may read.
+fn write_new(path: &Path, contents: &[u8]) -> std::io::Result<()> {
+    let mut options = fs::OpenOptions::new();
+    options.create_new(true).write(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options.open(path)?;
+    file.write_all(contents)?;
+    file.sync_all()
 }
 
 /// Makes a closed file's contents durable. Unix flushes through any handle,
@@ -106,14 +109,6 @@ pub fn sync_directory(_directory: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-#[cfg(any(test, feature = "test-support"))]
-#[allow(clippy::unwrap_used)] // Shared test directories for dependent crates.
-#[path = "../tests/folders.rs"]
-pub mod test_support;
-
-/// How much of a file is read to tell text from binary.
-const SNIFF_BYTES: usize = 1024;
-
 /// [`viewer`] of the file at `path`, reading its first bytes; a file that
 /// cannot be read opens in another app.
 pub fn viewer_of_file(path: &Path, name: &str, mime: Option<&str>) -> Viewer {
@@ -130,6 +125,11 @@ pub fn viewer_of_file(path: &Path, name: &str, mime: Option<&str>) -> Viewer {
         None => Viewer::External,
     }
 }
+
+#[cfg(any(test, feature = "test-support"))]
+#[allow(clippy::unwrap_used)] // Shared test directories for dependent crates.
+#[path = "../tests/folders.rs"]
+pub mod test_support;
 
 #[cfg(all(test, unix))]
 #[path = "../tests/files.rs"]

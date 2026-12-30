@@ -6,6 +6,8 @@ use std::sync::{Arc, Mutex};
 use tokio::sync::{Notify, OwnedSemaphorePermit, Semaphore};
 
 const SMALL_FILE: u64 = 2 * 1024 * 1024;
+/// How many small transfers run at once.
+const SMALL_PLACES: usize = 4;
 
 pub struct Lanes {
     small: Arc<SmallPool>,
@@ -113,7 +115,7 @@ impl SmallPool {
             changed.as_mut().enable();
             {
                 let mut state = self.state.lock().map_err(|_| RuntimeTaskError::Panicked)?;
-                if state.active < 4 && (foreground || state.foreground_waiters == 0) {
+                if state.active < SMALL_PLACES && (foreground || state.foreground_waiters == 0) {
                     state.active += 1;
                     if waiter.registered {
                         state.foreground_waiters = state.foreground_waiters.saturating_sub(1);

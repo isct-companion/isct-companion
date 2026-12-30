@@ -127,22 +127,10 @@ impl CodeExchange {
             .send()
             .await
             .map_err(|_| OAuthError::Request)?;
-        let status = response.status();
-        if !status.is_success() {
-            let detail = crate::http::read_response_limited(response, 64 * 1024)
-                .await
-                .ok()
-                .and_then(|bytes| serde_json::from_slice::<Rejection>(&bytes).ok())
-                .map_or("", |body| match body.error.as_str() {
-                    "invalid_client" => " invalid_client",
-                    "invalid_grant" => " invalid_grant",
-                    "unauthorized_client" => " unauthorized_client",
-                    "redirect_uri_mismatch" => " redirect_uri_mismatch",
-                    "invalid_request" => " invalid_request",
-                    _ => "",
-                });
-            return Err(OAuthError::Rejected { status: status.as_u16(), detail });
+        if !response.status().is_success() {
+            return Err(read_rejection(response).await);
         }
+
         let bytes = crate::http::read_response_limited(response, 1024 * 1024)
             .await
             .map_err(|_| OAuthError::Response)?;
@@ -157,6 +145,25 @@ impl CodeExchange {
 #[derive(Deserialize)]
 struct Rejection {
     error: String,
+}
+
+/// Why Google refused a token request. Only an error code known here is
+/// named; the rest of the answer goes nowhere.
+async fn read_rejection(response: reqwest::Response) -> OAuthError {
+    let status = response.status().as_u16();
+    let detail = crate::http::read_response_limited(response, 64 * 1024)
+        .await
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<Rejection>(&bytes).ok())
+        .map_or("", |body| match body.error.as_str() {
+            "invalid_client" => " invalid_client",
+            "invalid_grant" => " invalid_grant",
+            "unauthorized_client" => " unauthorized_client",
+            "redirect_uri_mismatch" => " redirect_uri_mismatch",
+            "invalid_request" => " invalid_request",
+            _ => "",
+        });
+    OAuthError::Rejected { status, detail }
 }
 
 pub(super) fn begin(
