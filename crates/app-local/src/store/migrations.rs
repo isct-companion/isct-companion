@@ -165,11 +165,6 @@ CREATE TABLE settings (
   updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, rev INTEGER NOT NULL,
   source TEXT, deleted_at TEXT
 );
-CREATE TABLE intensive_schedules (
-  id TEXT PRIMARY KEY, course_id TEXT UNIQUE, value TEXT NOT NULL, hash TEXT NOT NULL,
-  updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, rev INTEGER NOT NULL,
-  source TEXT, deleted_at TEXT
-);
 CREATE TABLE subscriptions (
   id TEXT PRIMARY KEY, url TEXT, kind TEXT, enabled INTEGER, subscription_hash TEXT,
   fetched_at TEXT, last_error TEXT, value TEXT NOT NULL, hash TEXT NOT NULL,
@@ -216,6 +211,12 @@ CREATE TABLE IF NOT EXISTS assignment_marks (
   updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, deleted_at TEXT,
   source_key TEXT NOT NULL, assignment_id TEXT, hidden INTEGER NOT NULL,
   pinned INTEGER, completed_at TEXT
+) STRICT;
+CREATE TABLE IF NOT EXISTS intensive_schedules (
+  id TEXT PRIMARY KEY NOT NULL, rev INTEGER NOT NULL,
+  updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, deleted_at TEXT,
+  course_id TEXT NOT NULL, "from" TEXT NOT NULL, "to" TEXT NOT NULL,
+  periods TEXT NOT NULL, days TEXT, room TEXT
 ) STRICT;
 CREATE TABLE IF NOT EXISTS course_overrides (
   id TEXT PRIMARY KEY NOT NULL, rev INTEGER NOT NULL,

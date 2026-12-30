@@ -26,6 +26,12 @@ fn samples() -> Vec<(&'static str, Value)> {
         (EVENTS, event("Kept")),
         (OVERRIDES, course_edits()),
         (
+            "intensive_schedules",
+            json!({"courseId":COURSE,"from":"2026-08-03","to":"2026-08-05","periods":[1,8],
+                "days":[{"date":"2026-08-04","periods":[1,4]},{"date":"2026-08-05","periods":null}],
+                "room":"W935"}),
+        ),
+        (
             "assignment_marks",
             json!({"sourceKey":"lms:default:assignment:42","assignmentId":"lms-assignment:42",
                 "hidden":true,"pinned":false,"completedAt":"2026-10-20T00:00:00.000Z"}),

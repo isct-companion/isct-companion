@@ -27,6 +27,23 @@ fn a_local_write_keeps_the_fields_a_later_version_added() {
     let exam = json!({"room":"W3","later":{"deep":1}});
     assert_eq!(written["exam"], exam, "a cleared date stays cleared");
 
+    let days =
+        |first: &str| json!([{"date":first,"periods":[1,2]},{"date":"2026-08-05","periods":null}]);
+    let schedule = |days: Value| {
+        json!({"courseId":"c","from":"2026-08-03","to":"2026-08-05",
+        "periods":[1,8],"days":days})
+    };
+    let mut held = days("2026-08-03");
+    held[0]["later"] = json!(1);
+    held[1]["later"] = json!(2);
+    let next = schedule(days("2026-08-04"));
+    let written = write("intensive_schedules", schedule(held.clone()), next);
+    assert!(
+        written["when"]["days"][0].get("later").is_none(),
+        "a changed day is written anew"
+    );
+    assert_eq!(written["when"]["days"][1], held[1]);
+
     let content = json!({"courseId":"course","sourceKey":"s","lessonLog":[
         {"occurrence":"d1","sectionId":1,"later":1},{"occurrence":"d2","sectionId":2,"later":2}]});
     let next = json!({"courseId":"course","sourceKey":"s","lessonLog":[

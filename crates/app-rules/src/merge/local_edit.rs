@@ -41,6 +41,18 @@ pub fn keep_unread(kind: &str, previous: &Value, next: &mut Units) {
 
 /// [`keep_unread`] inside a field that merges as one value.
 fn keep_within(held: &Value, known: &Value, next: &mut Value) {
+    if let (Value::Array(held), Value::Array(known), Value::Array(next)) = (held, known, &mut *next)
+    {
+        // An item says nowhere which one it was. One that reads as before is
+        // the same; a changed one is written as this version knows it.
+        for item in next {
+            let same = known.iter().position(|known| known == item);
+            if let Some(held) = same.and_then(|at| held.get(at)) {
+                item.clone_from(held);
+            }
+        }
+        return;
+    }
     let (Some(held), Some(known), Some(next)) =
         (held.as_object(), known.as_object(), next.as_object_mut())
     else {
