@@ -19,10 +19,6 @@ pub enum CloudSyncError {
     /// provider waits until this app is updated (`ProviderState::blocked`).
     #[error("The cloud copy was saved by a newer version of the app (backup format {}; this one uses {}). Update the app to sync.", .0.found, .0.supported)]
     NewerFormat(FormatMismatch),
-    /// An older build wrote the cloud copy; the sync replaces it at once
-    /// (`CloudWorkspaceFile::outdated`). Never left as a result.
-    #[error("The cloud copy was written by an older version of the app.")]
-    OlderFormat,
     /// The provider's read or write failed.
     #[error(transparent)]
     Document(DocumentError),
@@ -47,9 +43,7 @@ impl Coded for CloudSyncError {
     fn code(&self) -> ErrorCode {
         match self {
             Self::Storage(_) => ErrorCode::Storage,
-            Self::Compatibility(_) | Self::NewerFormat(_) | Self::OlderFormat => {
-                ErrorCode::CloudFormat
-            }
+            Self::Compatibility(_) | Self::NewerFormat(_) => ErrorCode::CloudFormat,
             Self::Document(error) => error.code(),
             Self::NoCopy => ErrorCode::CloudCopyMissing,
             Self::UnsupportedProvider => ErrorCode::Unavailable,

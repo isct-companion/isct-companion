@@ -7,16 +7,22 @@ import kotlinx.coroutines.CancellationException
 
 /** The cloud journal and the backup operations that update it. */
 internal class CloudBackup(
+    private val clockWarning: () -> Unit,
     private val session: () -> Session?,
     private val refreshWorkspace: suspend () -> Unit,
 ) {
     var state: SyncState? by mutableStateOf(null)
         private set
 
+    private fun apply(snapshot: SyncState) {
+        if (snapshot.clockSkew && state?.clockSkew != true) clockWarning()
+        state = snapshot
+    }
+
     suspend fun refresh() {
         val session = session() ?: return
         (runCatching { session.cloudState().value() }.getOrNull() as? OperationResult.Cloud)
-            ?.let { state = it.state }
+            ?.let { apply(it.state) }
     }
 
     /** Turning Drive on first shows Google's consent; Core keeps it off with
@@ -98,7 +104,7 @@ internal class CloudBackup(
     private suspend fun cloudOperation(start: (Session) -> Operation) {
         val session = session() ?: throw sessionClosed()
         try {
-            (start(session).value() as? OperationResult.Cloud)?.let { state = it.state }
+            (start(session).value() as? OperationResult.Cloud)?.let { apply(it.state) }
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {

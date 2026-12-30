@@ -51,7 +51,7 @@ fn canonicalize(value: &Value) -> Value {
     }
 }
 
-fn canonical_json(value: &Value) -> Result<String, RuleError> {
+pub(crate) fn canonical_json(value: &Value) -> Result<String, RuleError> {
     serde_json::to_string(&canonicalize(value))
         .map_err(|_| RuleError::corrupt("value cannot be serialized as canonical JSON"))
 }

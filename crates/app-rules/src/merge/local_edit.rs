@@ -1,153 +1,77 @@
-//! Every local write of a synced record or setting (`approach/cloud-record-merge`).
-//! Writers build the new copy from the fields they know; 1.4.2 doing so wiped
-//! the rooms and extra class days a later version had added, so the fields
-//! this version does not read are written back here, for every writer.
-use super::edit_history::{self, Restored};
-use crate::error::RuleError;
+//! What a local write of a person's record or setting changes
+//! (`approach/cloud-record-merge`). Forms save the whole record they show, so
+//! the fields they changed are told by comparing it with the one stored.
+//! Automerge's `update_object` compares too, but it deletes the keys that are
+//! gone, and such a clear has no time and loses to any edit it had not seen.
+use crate::merge::units::{split, Units};
 use crate::workspace::{
-    backup::{is_backup_setting, USER_BACKUP_TABLES},
-    checks::{contract_shape, current_shape, read_as},
-    fields::{HISTORY, LISTS},
-    versions::content_hash,
+    backup::USER_BACKUP_TABLES,
+    checks::{contract_shape, read_as},
+    contracts::AcademicProfile,
+    fields::HISTORY,
 };
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::collections::BTreeSet;
 
-pub const VIEW_FIELDS: &[&str] = &["editVersion", "overlayId", HISTORY];
+pub const VIEW_FIELDS: &[&str] = &["editVersion", HISTORY];
 
-/// Returns whether the content changed. `kind` is the table or setting key.
-pub fn edit(
-    kind: &str,
-    previous: Option<&Value>,
-    next: &mut Value,
-    rev: u64,
-    at: &str,
-    by: &str,
-) -> Result<bool, RuleError> {
-    write(kind, previous, next, Restored::default(), &BTreeSet::new(), (rev, at, by))
-}
-
-/// [`edit`] that also writes the units `rewritten` where their value stays:
-/// a choice that decides them along with the rest of the edit.
-pub fn rewrite(
-    kind: &str,
-    previous: Option<&Value>,
-    next: &mut Value,
-    rewritten: &BTreeSet<String>,
-    rev: u64,
-    at: &str,
-    by: &str,
-) -> Result<bool, RuleError> {
-    write(kind, previous, next, Restored::default(), rewritten, (rev, at, by))
-}
-
-/// [`edit`] where `next` is a restored copy: what it cleared stays cleared.
-pub fn restore(
-    kind: &str,
-    previous: Option<&Value>,
-    next: &mut Value,
-    rev: u64,
-    at: &str,
-    by: &str,
-) -> Result<bool, RuleError> {
-    let restored = Restored::of(kind, next);
-    write(kind, previous, next, restored, &BTreeSet::new(), (rev, at, by))
-}
-
-fn write(
-    kind: &str,
-    previous: Option<&Value>,
-    next: &mut Value,
-    restored: Restored,
-    rewritten: &BTreeSet<String>,
-    (rev, at, by): (u64, &str, &str),
-) -> Result<bool, RuleError> {
-    *next = current_shape(kind, std::mem::take(next));
-    if let Some(previous) = previous {
-        if kind == "academicProfile" {
-            let known =
-                read_as::<crate::workspace::contracts::AcademicProfile>(kind, &previous["value"]);
-            carry(kind, &previous["value"], known, &mut next["value"], "value/", &restored);
-        } else if USER_BACKUP_TABLES.contains(&kind) {
-            let previous = current_shape(kind, previous.clone());
-            let known = contract_shape(kind, &previous);
-            carry(kind, &previous, known, next, "", &restored);
-        }
-    }
-    next["rev"] = rev.into();
-    next["updatedAt"] = at.into();
-    next["updatedBy"] = by.into();
-    let setting = next.get("key").is_some();
-    if setting {
-        next["hash"] = content_hash(&next["value"])?.into();
-    }
-    let cleared = (USER_BACKUP_TABLES.contains(&kind) || is_backup_setting(kind))
-        && edit_history::record(kind, previous, next, &restored, rewritten);
-    Ok(cleared
-        || match previous {
-            None => true,
-            Some(previous) if setting => previous["hash"] != next["hash"],
-            Some(previous) => !super::cloud::same_content(previous, next),
-        })
-}
-
-/// Nothing is carried from a `from` this version cannot read.
-fn carry(
-    kind: &str,
-    from: &Value,
-    known: Result<Value, RuleError>,
-    to: &mut Value,
-    unit: &str,
-    restored: &Restored,
-) {
-    let (Some(from), Ok(known), Some(to)) = (from.as_object(), known, to.as_object_mut()) else {
-        return;
+/// Gives `next` what this version does not read of `previous`, which a later
+/// one added: 1.4.2 wiped the rooms and extra class days that way. `kind` is
+/// the table or the setting's key.
+pub fn keep_unread(kind: &str, previous: &Value, next: &mut Units) {
+    let known = match kind {
+        "academicProfile" => read_as::<AcademicProfile>(kind, &previous["value"])
+            .map(|value| json!({"value": value})),
+        _ if USER_BACKUP_TABLES.contains(&kind) => contract_shape(kind, previous),
+        _ => return,
     };
-    for (field, value) in from {
-        if value.is_null()
-            || VIEW_FIELDS.contains(&field.as_str())
-            || restored.names(&format!("{unit}{field}"))
-        {
-            continue;
-        }
-        match (known.get(field), to.get_mut(field)) {
+    // Of a row this version cannot read at all, a write replaces everything.
+    let Ok(known) = known else { return };
+    let known = split(kind, &known);
+    for (unit, held) in split(kind, previous) {
+        match (known.get(&unit), next.get_mut(&unit)) {
             (None, None) => {
-                to.insert(field.clone(), value.clone());
+                next.insert(unit, held);
             }
-            (Some(known), Some(to)) => {
-                let list = LISTS
-                    .iter()
-                    .find(|(table, name, key)| *table == kind && name == field && !key.is_empty());
-                carry_within(value, known, to, list.map(|(_, _, key)| *key));
-            }
+            (Some(known), Some(next)) => keep_within(&held, known, next),
             _ => {}
         }
     }
 }
 
-/// [`carry`] inside a field both copies have. Items of a list are the same
-/// only where `key` names them; any other list is written whole.
-fn carry_within(from: &Value, known: &Value, to: &mut Value, key: Option<&str>) {
-    match (from, known, to) {
-        (Value::Object(from), Value::Object(known), Value::Object(to)) => {
-            for (field, value) in from.iter().filter(|(_, value)| !value.is_null()) {
-                match (known.get(field), to.get_mut(field)) {
-                    (None, None) => {
-                        to.insert(field.clone(), value.clone());
-                    }
-                    (Some(known), Some(to)) => carry_within(value, known, to, None),
-                    _ => {}
-                }
+/// [`keep_unread`] inside a field that merges as one value.
+fn keep_within(held: &Value, known: &Value, next: &mut Value) {
+    let (Some(held), Some(known), Some(next)) =
+        (held.as_object(), known.as_object(), next.as_object_mut())
+    else {
+        return;
+    };
+    for (field, value) in held.iter().filter(|(_, value)| !value.is_null()) {
+        match (known.get(field), next.get_mut(field)) {
+            (None, None) => {
+                next.insert(field.clone(), value.clone());
             }
+            (Some(known), Some(next)) => keep_within(value, known, next),
+            _ => {}
         }
-        (Value::Array(from), Value::Array(known), Value::Array(to)) => {
-            let Some(key) = key else { return };
-            for (from, known) in from.iter().zip(known) {
-                if let Some(to) = to.iter_mut().find(|to| to[key] == from[key]) {
-                    carry_within(from, known, to, None);
-                }
-            }
-        }
-        _ => {}
     }
 }
+
+/// The fields an edit of `previous` into `next` writes, null where it clears
+/// one, and those `rewritten` whether or not they changed: a choice can
+/// decide a field and leave it as it was.
+pub fn changes(previous: &Units, mut next: Units, rewritten: &BTreeSet<String>) -> Units {
+    let names: BTreeSet<String> = previous.keys().chain(next.keys()).cloned().collect();
+    let mut changes = Units::new();
+    for unit in names.iter().chain(rewritten.difference(&names)) {
+        let value = next.remove(unit);
+        if previous.get(unit) != value.as_ref() || rewritten.contains(unit) {
+            changes.insert(unit.clone(), value.unwrap_or(Value::Null));
+        }
+    }
+    changes
+}
+
+#[cfg(test)]
+#[path = "../tests/merge__local_edit.rs"]
+mod tests;

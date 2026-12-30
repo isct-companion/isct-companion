@@ -2180,7 +2180,7 @@ export type CloudDirection = "upload" | "pull";
 
 export type CloudTask = { id: string, direction: CloudDirection, version: string, createdAt: string, deliveries: Array<CloudDelivery>, };
 
-export type CloudVersion = { id: string, provider: CloudProvider, savedAt: string, device: string, version: string, };
+export type CloudVersion = { id: string, provider: CloudProvider, savedAt: string, device: string, };
 
 export type CloudHistoryEntry = { 
 /**
@@ -2196,7 +2196,6 @@ device: string, providers: Array<CloudProvider>, };
 export type CloudSyncState = { syncing: boolean, automatic: boolean, localVersion: string, providers: Array<CloudProviderState>, versions: Array<CloudVersion>, 
 /**
  * The restore list, newest first, deduplicated across clouds.
- * Each provider applies retention when writing its own history.
  */
 history: Array<CloudHistoryEntry>, tasks: Array<CloudTask>, 
 /**
@@ -2204,7 +2203,7 @@ history: Array<CloudHistoryEntry>, tasks: Array<CloudTask>,
  * transfer is unfinished: nothing here is missing from the restore list.
  * Derived for readers only.
  */
-uploaded: boolean, };
+uploaded: boolean, clockSkew: boolean, };
 
 export type RestoreText = { "kind": "text", text: string, } | { "kind": "label", key: string, } | { "kind": "date", date: string, } | { "kind": "color", color: string, };
 

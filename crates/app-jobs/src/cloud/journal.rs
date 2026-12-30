@@ -1,23 +1,21 @@
 //! The sync journal: the queue, the providers and what was last seen and sent,
 //! kept as one record in a file of its own (`app_local::store::record_file`).
 use super::{
-    history::history, CloudProvider, CloudSyncError, CloudVersion, Delivery, DeliveryStatus,
-    Direction, ProviderState, SyncState, Task, UploadKind,
+    history::{history, recovery_point},
+    CloudProvider, CloudSyncError, CloudVersion, Delivery, DeliveryStatus, Direction,
+    ProviderState, SyncState, Task,
 };
 use app_local::store::record_file;
-use app_rules::merge::cloud;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 use std::{path::PathBuf, sync::Mutex};
 
+/// A task sends or fetches the person's document as it is when it runs, so
+/// the queue holds none.
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub(super) struct Job {
     pub(super) task: Task,
-    pub(super) document: Value,
     #[serde(default)]
     pub(super) manual: bool,
-    #[serde(default)]
-    pub(super) kind: UploadKind,
 }
 
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -29,7 +27,7 @@ pub(super) struct Journal {
     #[serde(default)]
     pub(super) observed: String,
     #[serde(default)]
-    pub(super) pending_apply: Option<Value>,
+    pub(super) latest_ms: i64,
     /// Rows and history of providers this binary cannot run. An unsigned macOS
     /// debug build has no iCloud but shares the journal with the signed app.
     #[serde(default)]
@@ -39,36 +37,27 @@ pub(super) struct Journal {
 }
 
 impl Journal {
-    pub(super) fn observe(
-        &mut self,
-        document: Value,
-        schedule: bool,
-    ) -> Result<bool, CloudSyncError> {
-        let version = version(&document)?;
+    /// Notes that this device's document is at `version`.
+    pub(super) fn observe(&mut self, version: &str, schedule: bool) -> bool {
         if self.observed == version {
-            return Ok(false);
+            return false;
         }
-        self.observed = version.clone();
-        self.state.local_version = version;
+        version.clone_into(&mut self.observed);
+        version.clone_into(&mut self.state.local_version);
         if schedule && self.state.automatic {
-            self.enqueue(document, Direction::Upload)?;
+            self.enqueue(version, Direction::Upload);
         }
-        Ok(true)
+        true
     }
 
-    pub(super) fn enqueue(
-        &mut self,
-        document: Value,
-        direction: Direction,
-    ) -> Result<(), CloudSyncError> {
-        let version = version(&document)?;
+    pub(super) fn enqueue(&mut self, version: &str, direction: Direction) {
         let deliveries = self
             .state
             .providers
             .iter()
             .filter(|provider| provider.enabled)
             .filter(|provider| {
-                direction == Direction::Pull || provider.synced_version.as_ref() != Some(&version)
+                direction == Direction::Pull || provider.synced_version.as_deref() != Some(version)
             })
             .filter(|provider| {
                 !self.jobs.iter().any(|job| {
@@ -90,43 +79,30 @@ impl Journal {
             .collect::<Vec<_>>();
         if !deliveries.is_empty() {
             self.jobs.push(Job {
-                document,
                 manual: false,
-                kind: UploadKind::Sync,
                 task: Task {
                     id: uuid::Uuid::now_v7().to_string(),
                     direction,
-                    version,
+                    version: version.to_owned(),
                     created_at: app_infra::clock::now().to_rfc3339(),
                     deliveries,
                 },
             });
         }
-        Ok(())
     }
 
-    pub(super) fn request(
-        &mut self,
-        document: Value,
-        direction: Direction,
-        kind: UploadKind,
-    ) -> Result<(), CloudSyncError> {
-        let requested = version(&document)?;
-        self.enqueue(document, direction)?;
+    pub(super) fn request(&mut self, version: &str, direction: Direction) {
+        self.enqueue(version, direction);
         for job in &mut self.jobs {
-            if job.task.direction == direction && job.task.version == requested {
+            if job.task.direction == direction && job.task.version == version {
                 job.manual = true;
-                if kind == UploadKind::Restore {
-                    job.kind = kind;
-                }
             }
         }
-        Ok(())
     }
 
-    /// Pending snapshots describe state, not individual commands. Merge their
-    /// records/tombstones and keep each provider's retry budget when replacing them.
-    /// Only the serial worker calls this, before taking its execution snapshot.
+    /// Several waiting uploads are one: whenever it runs, it sends what the
+    /// document holds then. It keeps each provider's retry budget. Only the
+    /// serial worker calls this, before taking its execution snapshot.
     pub(super) fn coalesce_uploads(&mut self) -> Result<(), CloudSyncError> {
         let pending = self
             .jobs
@@ -157,11 +133,8 @@ impl Journal {
         combined.task.deliveries.clear();
         for index in &pending {
             let job = &self.jobs[*index];
-            combined.document = cloud::merge(&combined.document, &job.document);
             combined.manual |= job.manual;
-            if job.kind == UploadKind::Restore {
-                combined.kind = job.kind;
-            }
+            job.task.version.clone_into(&mut combined.task.version);
             for delivery in &job.task.deliveries {
                 if delivery.status != DeliveryStatus::Pending {
                     continue;
@@ -182,7 +155,6 @@ impl Journal {
                 }
             }
         }
-        combined.task.version = version(&combined.document)?;
         // Keep completed receipts tied to their original snapshot and identifier.
         if self.jobs.iter().any(|job| {
             job.task.id == combined.task.id
@@ -256,6 +228,8 @@ impl Journal {
 
     pub(super) fn public_state(&self) -> SyncState {
         let mut state = self.state.clone();
+        state.clock_skew =
+            app_rules::merge::document::ahead(self.latest_ms, app_infra::clock::now());
         state.tasks = self.jobs.iter().map(|job| job.task.clone()).collect();
         state.history = history(&state.versions);
         let pending = state.tasks.iter().any(|task| {
@@ -319,8 +293,14 @@ impl JournalStore {
                 provider.failure = None;
             }
         }
+        // Versions listed before the clouds kept the document itself named
+        // whole copies, which are listed no more.
+        let states = &mut journal.state.versions;
+        for listed in [states, &mut journal.parked_versions] {
+            listed.retain(|version| recovery_point(&version.id).is_some());
+        }
         // A provider absent from this binary cannot execute. Drop only its
-        // transport deliveries, preserving documents/recovery files and other receipts.
+        // transport deliveries, preserving other receipts.
         for job in &mut journal.jobs {
             job.task
                 .deliveries
@@ -399,10 +379,6 @@ pub(super) fn delivery_mut<'a>(
                 .find(|delivery| delivery.provider == provider)
         })
         .ok_or_else(|| CloudSyncError::Storage("Sync task missing".into()))
-}
-
-pub(super) fn version(document: &Value) -> Result<String, CloudSyncError> {
-    cloud::version(document).map_err(|error| CloudSyncError::Compatibility(error.to_string()))
 }
 
 fn storage(error: impl ToString) -> CloudSyncError {

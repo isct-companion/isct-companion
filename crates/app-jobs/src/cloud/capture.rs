@@ -1,8 +1,6 @@
 //! Captures this device's changes: what the journal has not seen goes into it,
 //! and in automatic mode into its queue.
-use super::{
-    blocking, error::backup_storage, journal::version, CloudServices, CloudSync, CloudSyncError,
-};
+use super::{blocking, error::backup_storage, CloudServices, CloudSync, CloudSyncError};
 use app_local::backup::BackupService;
 
 /// How long after a local change its capture waits for more.
@@ -47,24 +45,11 @@ impl CloudSync {
         backup: &BackupService,
         schedule: bool,
     ) -> Result<bool, CloudSyncError> {
-        if self
-            .0
-            .journal
-            .read(|journal| journal.pending_apply.is_some())?
-        {
-            return Ok(false);
-        }
-        let document = backup.snapshot().map_err(backup_storage)?;
-        let current = version(&document)?;
-        if self.0.journal.read(|journal| journal.observed == current)? {
-            return Ok(false);
-        }
+        let (version, latest) = backup.document_info().map_err(backup_storage)?;
         self.0.journal.change(|journal| {
-            if journal.pending_apply.is_some() {
-                Ok(false)
-            } else {
-                journal.observe(document, schedule)
-            }
+            let changed = journal.latest_ms != latest;
+            journal.latest_ms = latest;
+            Ok(journal.observe(&version, schedule) || changed)
         })
     }
 }

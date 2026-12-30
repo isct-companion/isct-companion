@@ -32,6 +32,8 @@ sha2 = "0.11"
 percent-encoding = "2"
 data-encoding = "2"
 zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
+# The person's document (`store::user_document`), see app-rules.
+automerge = "0.13"
 # zip uses flate2 without a backend of its own.
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 

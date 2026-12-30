@@ -1,5 +1,5 @@
 //! Small CloudKit private-database adapter used by the Apple-native backup
-//! provider. The workspace is a CKAsset so the same format and size limit can
+//! provider. Each object is a CKAsset so the same format and size limit can
 //! be shared with Drive without exposing it in iCloud Drive.
 
 use app_core::{
@@ -238,29 +238,34 @@ fn write_request(
 }
 
 fn temp_asset_path() -> PathBuf {
-    std::env::temp_dir().join(format!("isct-companion-{}.json", uuid::Uuid::new_v4()))
+    std::env::temp_dir().join(format!("isct-companion-{}", uuid::Uuid::new_v4()))
 }
 
-/// The workspace record, as the byte store behind Core's `TaggedWorkspace`.
+/// Core's cloud objects, each a record of its name.
 pub(crate) struct Store;
 
 impl ObjectStore for Store {
-    fn read<'a>(&'a self, _provider: CloudProvider) -> DocumentFuture<'a, Option<StoredObject>> {
-        Box::pin(read_tagged(app_core::cloud::CLOUD_FILE_NAME))
+    fn read<'a>(
+        &'a self,
+        _provider: CloudProvider,
+        name: &'a str,
+    ) -> DocumentFuture<'a, Vec<StoredObject>> {
+        Box::pin(async move { Ok(read_tagged(name).await?.into_iter().collect()) })
     }
 
     fn write<'a>(
         &'a self,
         _provider: CloudProvider,
+        name: &'a str,
         bytes: Vec<u8>,
-        expected: Option<String>,
+        replaces: Vec<String>,
     ) -> DocumentFuture<'a, ()> {
         Box::pin(async move {
             account_available().await?;
             let temp = temp_asset_path();
             std::fs::write(&temp, bytes)
                 .map_err(|error| DocumentError::failed(ErrorCode::Storage, error.to_string()))?;
-            write_request(app_core::cloud::CLOUD_FILE_NAME.to_string(), temp, expected)
+            write_request(name.to_owned(), temp, replaces.into_iter().next())
                 .await
                 .map_err(unanswered)?
         })

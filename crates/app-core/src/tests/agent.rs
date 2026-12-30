@@ -707,14 +707,15 @@ fn schedule_today_and_exams_carry_the_persons_changes() {
         .all(|block| block["cancelled"] == json!(true)));
     // A record Core skipped leaves the class as scheduled and is reported.
     assert_eq!(day("2026-11-09")[0]["overridden"], json!(null));
-    assert_eq!(schedule["problems"][0]["id"], "broken");
+    let problem = &schedule["problems"][0]["id"];
+    assert!(problem.as_str().unwrap().ends_with("-2026-11-09"), "{problem}");
     // The exam no course matches cannot be placed on the calendar.
     assert!(day("2026-11-27").is_empty());
 
     let today = service.call("today", json!({})).unwrap();
     assert_eq!(today["date"], "2026-10-19");
     assert_eq!(today["classes"][0]["quiz"], true);
-    assert_eq!(today["problems"][0]["id"], "broken");
+    assert_eq!(&today["problems"][0]["id"], problem);
     // Today counts as the app does: the cancelled class is not held.
     fn next_monday() -> chrono::DateTime<chrono::Utc> {
         "2026-10-26T00:30:00Z".parse().unwrap()

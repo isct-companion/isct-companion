@@ -1,93 +1,66 @@
-//! One delivery: the exchange of a task's document with one provider, and what
-//! the journal keeps of its outcome.
+//! One delivery: the exchange of the person's document with one provider, and
+//! what the journal keeps of its outcome.
 use super::{
     blocking,
     error::backup_storage,
-    journal::{delivery_mut, version, Job},
-    snapshot, CloudFuture, CloudProvider, CloudServices, CloudSync, CloudSyncError, CloudVersion,
-    DeliveryStatus, Direction, Task,
+    history::versions,
+    journal::{delivery_mut, Job},
+    snapshot, CloudFuture, CloudProvider, CloudServices, CloudSync, CloudSyncError, DeliveryStatus,
+    Direction, Task,
 };
 use app_local::store::WorkspaceChangeSource;
-use app_rules::{error::CoreFailure, merge::cloud};
-use serde_json::Value;
+use app_rules::{error::CoreFailure, merge::document::version};
+use automerge::AutoCommit;
 use std::time::Duration;
 
 const REMOTE_TIMEOUT: Duration = Duration::from_secs(45);
 
 impl CloudSync {
+    /// The exchange of the person's document with `provider`, and what the
+    /// cloud keeps after it.
     pub(super) async fn deliver(
         &self,
         services: &CloudServices,
         job: &Job,
         provider: CloudProvider,
-    ) -> Result<Option<(Value, Vec<CloudVersion>)>, CloudSyncError> {
-        // An older build's copy is replaced at once by this device's data,
-        // which counts as current, whichever way the job was going.
-        let (remote, outdated) = match self
-            .remote(services.transport.read_workspace(provider), CloudSyncError::Interrupted)
-            .await
-        {
-            Err(CloudSyncError::OlderFormat) => (None, true),
-            read => (read?, false),
-        };
-        // A pull that finds nothing names no workspace.
-        if job.task.direction == Direction::Pull && remote.is_none() && !outdated {
-            return if job.manual {
-                Err(CloudSyncError::NoCopy)
-            } else {
-                Ok(None)
-            };
-        }
-        let migrate = remote
-            .as_ref()
-            .and_then(|document| document["schemaVersion"].as_u64())
-            .is_some_and(|schema| schema < app_rules::workspace::backup::BACKUP_SCHEMA_VERSION);
-        if let Some(document) = remote.as_ref().filter(|_| migrate) {
-            self.apply_document(services, document, WorkspaceChangeSource::CloudSync)
-                .await?;
-        }
-        let document = if job.task.direction == Direction::Upload || outdated || migrate {
-            let source = if outdated || migrate {
-                snapshot(&services.backup).await?
-            } else {
-                job.document.clone()
-            };
-            let backup = services.backup.clone();
-            let device = blocking(move || backup.device_id().map_err(backup_storage)).await?;
-            self.remote(
-                services
-                    .transport
-                    .merge_and_push(provider, &source, &device, job.kind),
-                CloudSyncError::Interrupted,
-            )
-            .await?
-        } else {
-            remote.ok_or(CloudSyncError::NoCopy)?
-        };
-        // Re-read after every remote await. Applying a stale snapshot must not
-        // overwrite local edits made while the provider was in flight.
-        let latest = snapshot(&services.backup).await?;
-        let merged = cloud::merge(&latest, &document);
-        self.apply_document(services, &merged, WorkspaceChangeSource::CloudSync)
-            .await?;
-        self.capture_inner(services, false).await?;
-        // History is auxiliary metadata. A failed history listing must not
-        // turn an already committed cloud write into another upload attempt.
-        let versions = match self
-            .remote(services.transport.versions(provider), CloudSyncError::Interrupted)
-            .await
-        {
-            Ok(versions) => versions,
-            Err(error) => {
-                app_infra::diagnostics::report("cloud-history", &format!("{provider:?}: {error}"));
-                self.state()?
-                    .versions
-                    .into_iter()
-                    .filter(|version| version.provider == provider)
-                    .collect()
+    ) -> Result<Option<AutoCommit>, CloudSyncError> {
+        let pulled = match job.task.direction {
+            Direction::Upload => None,
+            Direction::Pull => {
+                let read = services.transport.read(provider);
+                match self.remote(read, CloudSyncError::Interrupted).await? {
+                    None if job.manual => return Err(CloudSyncError::NoCopy),
+                    None => return Ok(None),
+                    Some(copy) => Some(copy),
+                }
             }
         };
-        Ok(Some((document, versions)))
+        let document = match pulled {
+            Some(copy) if copy.current => copy.document,
+            _ => {
+                let local = snapshot(&services.backup).await?;
+                let backup = services.backup.clone();
+                let device = blocking(move || backup.device_id().map_err(backup_storage)).await?;
+                self.remote(
+                    services.transport.push(provider, local, &device),
+                    CloudSyncError::Interrupted,
+                )
+                .await?
+            }
+        };
+        // One transaction, which keeps edits made while the provider was in
+        // flight. Interrupted, the next sync reads the cloud again.
+        let backup = services.backup.clone();
+        let document = blocking(move || {
+            let mut received = document;
+            backup
+                .merge(&mut received, WorkspaceChangeSource::CloudSync)
+                .map_err(backup_storage)?;
+            Ok(received)
+        })
+        .await?;
+        self.capture_inner(services, false).await?;
+        Ok(Some(document))
     }
 
     /// `Ok(None)`: an automatic pull found no cloud copy, which is not a failure.
@@ -95,8 +68,13 @@ impl CloudSync {
         &self,
         task: &Task,
         provider: CloudProvider,
-        result: Result<Option<(Value, Vec<CloudVersion>)>, CloudSyncError>,
+        result: &mut Result<Option<AutoCommit>, CloudSyncError>,
     ) -> Result<(), CloudSyncError> {
+        let result = match result {
+            Ok(Some(copy)) => versions(provider, copy).map(|listed| Some((version(copy), listed))),
+            Ok(None) => Ok(None),
+            Err(error) => Err(error.clone()),
+        };
         let task = task.id.as_str();
         match &result {
             Ok(_) => app_infra::diagnostics::info(
@@ -147,17 +125,17 @@ impl CloudSync {
                 .ok_or(CloudSyncError::UnsupportedProvider)?;
             match result {
                 Ok(None) => {}
-                Ok(Some((document, versions))) => {
+                Ok(Some((synced, listed))) => {
                     let now = app_infra::clock::now().to_rfc3339();
                     provider_state.failure = None;
                     provider_state.blocked = None;
                     provider_state.last_synced_at = Some(now);
-                    provider_state.synced_version = Some(version(&document)?);
+                    provider_state.synced_version = Some(synced);
                     journal
                         .state
                         .versions
                         .retain(|version| version.provider != provider);
-                    journal.state.versions.extend(versions);
+                    journal.state.versions.extend(listed);
                 }
                 Err(CloudSyncError::Stopped) => {}
                 Err(error) => {

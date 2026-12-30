@@ -1,4 +1,5 @@
 use super::*;
+use crate::cloud::document::Providers;
 use app_infra::vault::test_support::MemoryVault;
 use CloudProvider::{GoogleDrive, Icloud};
 
@@ -47,15 +48,20 @@ async fn saved_authorization_is_read_and_disconnect_removes_only_drive() {
 #[tokio::test]
 async fn providers_route_each_provider_to_its_own_store() {
     struct Named(&'static str);
-    impl WorkspaceTransport for Named {
-        fn read<'a>(&'a self, _: CloudProvider) -> DocumentFuture<'a, Option<CloudWorkspaceFile>> {
+    impl ObjectStore for Named {
+        fn read<'a>(
+            &'a self,
+            _: CloudProvider,
+            _: &'a str,
+        ) -> DocumentFuture<'a, Vec<StoredObject>> {
             Box::pin(async move { Err(DocumentError::failed(ErrorCode::Network, self.0)) })
         }
         fn write<'a>(
             &'a self,
             _: CloudProvider,
-            _: &'a CloudWorkspaceFile,
-            _: Option<&'a CloudWorkspaceFile>,
+            _: &'a str,
+            _: Vec<u8>,
+            _: Vec<String>,
         ) -> DocumentFuture<'a, ()> {
             Box::pin(async { Ok(()) })
         }
@@ -63,18 +69,43 @@ async fn providers_route_each_provider_to_its_own_store() {
             Ok(())
         }
     }
-    let routed = document::Providers::default()
+    let routed = Providers::default()
         .with(Icloud, Named("icloud"))
         .with(GoogleDrive, Named("drive"));
     for (provider, name) in [(Icloud, "icloud"), (GoogleDrive, "drive")] {
         assert_eq!(
-            routed.read(provider).await.unwrap_err(),
+            routed.read(provider, "name").await.unwrap_err(),
             DocumentError::failed(ErrorCode::Network, name)
         );
     }
     // A provider with no transport routed refuses rather than doing nothing.
-    assert!(document::Providers::default()
+    assert!(Providers::default()
         .with(Icloud, Named("icloud"))
         .disconnect(GoogleDrive)
         .is_err());
+}
+
+#[tokio::test]
+async fn only_a_matching_document_tag_can_skip_downloading_and_disconnect_forgets_it() {
+    let drive = super::GoogleDrive::new(desktop()).unwrap();
+    let name = crate::cloud::document::CLOUD_FILE_NAME;
+    let mut file = DriveFile {
+        id: "one".into(),
+        etag: "v1".into(),
+    };
+    let object = StoredObject {
+        bytes: vec![1, 2, 3],
+        tag: file.tag(),
+    };
+    *drive.cached.lock().unwrap() = Some(object.clone());
+    assert_eq!(drive.read_object(name, &file).await.unwrap(), object);
+    // No grant: every path which needs the network stops before sending a request.
+    assert!(drive.read_object("other", &file).await.is_err());
+    file.etag = "v2".into();
+    assert!(drive.read_object(name, &file).await.is_err());
+    file.id = "two".into();
+    file.etag = "v1".into();
+    assert!(drive.read_object(name, &file).await.is_err());
+    drive.disconnect(GoogleDrive).unwrap();
+    assert!(drive.cached.lock().unwrap().is_none());
 }

@@ -773,6 +773,7 @@ const cloudProvider = (
 function cloudState(overrides: Partial<CloudSyncState> = {}): CloudSyncState {
   return {
     syncing: false,
+    clockSkew: false,
     automatic: false,
     localVersion: '',
     tasks: [],
@@ -784,7 +785,6 @@ function cloudState(overrides: Partial<CloudSyncState> = {}): CloudSyncState {
         provider: 'icloud',
         savedAt: '2026-10-12T02:00:00Z',
         device: 'MacBook',
-        version: '',
       },
     ],
     history: [
@@ -1049,6 +1049,27 @@ describe('Backup', () => {
     expect(sent(mounted.core, 'restore_cloud')).toEqual({
       id: 'v1',
     })
+  })
+
+  it('warns once per clock problem and allows sync to continue', async () => {
+    const mounted = await mountBackup({
+      handle: (command) => (command === 'cloud_state' ? cloudState() : undefined),
+    })
+    const report = (clockSkew: boolean) =>
+      act(async () => mounted.core.emit('cloud-sync-state', cloudState({ clockSkew })))
+    const warning = () => document.body.textContent?.includes('more than 5 minutes ahead')
+    await report(true)
+    await until(() => expect(warning()).toBe(true))
+    const close = document.querySelector<HTMLButtonElement>(
+      '[role="group"] button[aria-label="Close"]'
+    )
+    await click(close!)
+    await report(true)
+    expect(warning()).toBe(false)
+    expect(driveToggle(settingsPane(mounted)).disabled).toBe(false)
+    await report(false)
+    await report(true)
+    await until(() => expect(warning()).toBe(true))
   })
 
   it('switches Auto explicitly and holds Restore only while a transfer runs', async () => {

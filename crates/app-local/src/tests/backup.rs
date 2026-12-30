@@ -1,6 +1,7 @@
 use super::*;
 use crate::store::WorkspaceChangeSource;
-use crate::test_support::backup::Fixture;
+use crate::test_support::{backup::Fixture, sync};
+use automerge::AutoCommit;
 use serde_json::json;
 
 #[test]
@@ -24,26 +25,29 @@ fn subscription_restore_previews_only_the_switch() {
     use app_rules::freshness::reference::{followed, PUBLIC_INDEX};
 
     let fixture = Fixture::default();
-    let snapshot = |url: &str, enabled: bool| {
+    let snapshot = |url: &str, enabled: bool| -> AutoCommit {
         fixture.store.put_user_record("subscriptions", json!({
             "id":"subscription:public:calendar", "kind":"calendar", "enabled":enabled, "url":url
         })).unwrap();
-        fixture.backup.snapshot().unwrap()
+        fixture.store.user_document().unwrap()
     };
     // A row stored by 1.4.2 names the former index; its `url` is never read,
     // so it is no change to restore.
-    let selected = snapshot(
+    let mut selected = snapshot(
         "https://raw.githubusercontent.com/isct-companion/Isct-Data/main/index.json",
         false,
     );
-    let head = snapshot(PUBLIC_INDEX, true);
-    let preview = fixture.backup.preview(&selected, &head).unwrap();
+    snapshot(PUBLIC_INDEX, true);
+    let preview = fixture
+        .store
+        .preview_restore(selected.fork(), None)
+        .unwrap();
     let fields = &preview.sections[0].items[0].fields;
     assert_eq!(fields.len(), 1);
     assert!(fields[0].name.is_none());
     fixture
-        .backup
-        .restore_from_head(&selected, &head, WorkspaceChangeSource::CloudRestore)
+        .store
+        .restore(selected, None, WorkspaceChangeSource::CloudRestore)
         .unwrap();
     let workspace = fixture.store.load_workspace().unwrap();
     assert!(!followed(&workspace)
@@ -56,20 +60,24 @@ fn history_restore_overrides_unseen_edits_to_the_same_class() {
     let origin = Fixture::default();
     let restoring = Fixture::default();
     let session = |fixture: &Fixture| {
-        let mut connection = fixture.store.test_connection();
-        let tx = connection.transaction().unwrap();
-        let id = crate::store::resolve_course_id(&tx, "lms", "42", 2026, Some("202602440"), None)
-            .unwrap();
-        tx.commit().unwrap();
-        format!("{id}-weekly-0-2026-10-05")
+        let id = fixture.store.write(None, |transaction| {
+            crate::store::resolve_course_id(transaction, "lms", "42", 2026, Some("202602440"), None)
+        });
+        format!("{}-weekly-0-2026-10-05", id.unwrap())
     };
     let origin_key = session(&origin);
     let restoring_key = session(&restoring);
     assert_ne!(origin_key, restoring_key);
-    let mark = |id, kind| {
-        origin.store.put_user_record("schedule_overrides", json!({
-            "id":id, "targetKey":origin_key, "targetKind":"course", "mark":kind, "hidden":false
-        })).unwrap();
+    let mark = |kind| {
+        origin
+            .store
+            .put_user_record(
+                "schedule_overrides",
+                json!({
+                    "targetKey":origin_key, "targetKind":"course", "mark":kind, "hidden":false
+                }),
+            )
+            .unwrap();
     };
     let check_mark = |fixture: &Fixture, target: &str| {
         let workspace = fixture.store.load_workspace().unwrap();
@@ -77,32 +85,30 @@ fn history_restore_overrides_unseen_edits_to_the_same_class() {
         assert_eq!(rows.len(), 1);
         let row = &rows[0];
         assert_eq!(row["targetKey"], target);
-        assert_eq!(row["id"], "original");
         assert_eq!(row["mark"], "exam");
         assert!(row["deletedAt"].is_null());
         assert!(fixture.events().is_empty());
     };
-    mark("original", "exam");
-    let selected = origin.backup.snapshot().unwrap();
-    restoring.sync_in(&selected);
+    mark("exam");
+    let selected = origin.store.user_document().unwrap();
+    sync(&origin.store, &restoring.store);
 
     // The other device deleted the original and edited the same class again.
-    origin
-        .store
-        .delete_user_record("schedule_overrides", "original")
-        .unwrap();
-    mark("later", "class");
-    mark("later", "quiz");
+    let id = format!("schedule_overrides:{origin_key}");
+    let deleted = origin.store.delete_user_record("schedule_overrides", &id);
+    assert!(deleted.unwrap());
+    mark("class");
+    mark("quiz");
     origin.add_event("added after the selected version");
-    let head = origin.backup.snapshot().unwrap();
+    let head = origin.store.user_document().unwrap();
     check_mark(&restoring, &restoring_key);
     restoring
-        .backup
-        .restore_from_head(&selected, &head, WorkspaceChangeSource::CloudRestore)
+        .store
+        .restore(selected, Some(head), WorkspaceChangeSource::CloudRestore)
         .unwrap();
 
     check_mark(&restoring, &restoring_key);
-    origin.sync_in(&restoring.backup.snapshot().unwrap());
+    sync(&restoring.store, &origin.store);
     check_mark(&origin, &origin_key);
 }
 
@@ -114,10 +120,6 @@ fn invalid_records_are_rejected_before_any_local_changes() {
     let mut invalid = before.clone();
     invalid["tables"]["personal_events"][0]["rev"] = json!("not a revision");
     assert!(BackupService::validate(&invalid).is_err());
-    assert!(fixture
-        .backup
-        .apply(&invalid, WorkspaceChangeSource::CloudSync)
-        .is_err());
     assert!(fixture
         .backup
         .restore(&invalid, WorkspaceChangeSource::CloudRestore)
@@ -147,4 +149,51 @@ fn scheduled_export_replaces_a_complete_document_in_the_same_format() {
         use std::os::unix::fs::PermissionsExt;
         assert_eq!(std::fs::metadata(path).unwrap().permissions().mode() & 0o777, 0o600);
     }
+}
+
+#[test]
+fn a_rolled_back_edit_cannot_leak_from_the_writer_into_the_next_commit() {
+    let fixture = Fixture::default();
+    fixture.add_event("original");
+    let before = fixture.store.document_info().unwrap();
+    let result=fixture.store.workspace_write(WorkspaceChangeSource::UserIntent,&[],|write,_,_|{
+        write.put("personal_events",json!({"title":"cancelled","kind":"event","termId":"2026-3Q","room":"","days":[1],"startTime":"10:00","endTime":"11:00"}),None)?;
+        Err::<(),_>(crate::store::DataError::storage("cancelled"))
+    });
+    assert!(result.is_err());
+    assert_eq!(fixture.store.document_info().unwrap(), before);
+    fixture.add_event("next");
+    let mut doc = fixture.store.user_document().unwrap();
+    assert_eq!(
+        app_rules::merge::document::version(&mut doc),
+        fixture.store.document_info().unwrap().0
+    );
+    assert_eq!(fixture.events(), ["next", "original"]);
+}
+
+#[test]
+fn a_checkpoint_preserves_history_and_an_incomplete_tail_is_refused() {
+    let fixture = Fixture::default();
+    for index in 0..129 {
+        fixture.add_event(&index.to_string());
+    }
+    let mut doc = fixture.store.user_document().unwrap();
+    let rows = app_rules::merge::document::records_at(
+        &mut doc,
+        "personal_events",
+        app_infra::clock::now(),
+    )
+    .unwrap();
+    assert_eq!(rows.len(), 129);
+    let sql = fixture.store.test_connection();
+    let count: i64 = sql
+        .query_row("SELECT count(*) FROM user_changes", [], |row| row.get(0))
+        .unwrap();
+    assert!(count < 128);
+    sql.execute(
+        "UPDATE user_changes SET data=x'' WHERE seq=(SELECT max(seq) FROM user_changes)",
+        [],
+    )
+    .unwrap();
+    assert!(fixture.store.user_document().is_err());
 }

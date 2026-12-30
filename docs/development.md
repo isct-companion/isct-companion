@@ -309,8 +309,8 @@ The displayed version stays fixed after the build is committed.
 - School credentials, OTP material, OAuth tokens and the optional cloud
   encryption password live in the operating-system credential vault and are
   never returned to the WebView.
-- Google Drive stores the readable workspace export as
-  `IsctCompanion.json` in the provider's private app folder.
+- iCloud and Google Drive store the user document as
+  `IsctCompanion.automerge` in the provider's private app folder.
 - Optional school-credential sync uses a separate AES-256-GCM encrypted file.
   Its encryption password (12–128 characters for a new one) stays on the local
   device and must be entered separately on another device.

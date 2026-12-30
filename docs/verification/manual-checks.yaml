@@ -1059,7 +1059,7 @@ checks:
       after restore, the delivery state after the network returns, and the
       second device's Drive row after this one turns Drive off.
     expected: |
-      The consent screen returns to the app, IsctCompanion.json appears in the
+      The consent screen returns to the app, IsctCompanion.automerge appears in the
       private app folder, an upload over an existing copy completes and
       updates it, pull and restore change only what they claim, the
       interrupted upload retries without duplicating the document, and the
@@ -5778,7 +5778,7 @@ checks:
       - apps/android/app/src/main/java/app/isctcompanion/features/settings/SettingsScreen.kt
       - apps/android/app/src/main/java/app/isctcompanion/features/settings/AppearanceSettings.kt
       - apps/desktop/src/pages/settings/AppearanceSettings.tsx
-      - crates/app-local/src/store/settings.rs
+      - crates/app-local/src/store/user_document.rs
       - crates/app-rules/src/workspace/settings.rs
     verified: null
 
@@ -7896,7 +7896,6 @@ checks:
       and `a_device_with_both_providers_relays_on_its_remote_checks_without_a_local_edit`.
     covers:
       - crates/app-jobs/src/cloud/mod.rs
-      - crates/app-jobs/src/cloud/apply.rs
       - crates/app-jobs/src/cloud/capture.rs
       - crates/app-jobs/src/cloud/delivery.rs
       - crates/app-jobs/src/cloud/duty.rs
@@ -7904,7 +7903,7 @@ checks:
       - crates/app-local/src/store/record_file.rs
       - crates/app-jobs/src/cloud/queue.rs
       - crates/app-jobs/src/cloud/restore.rs
-      - crates/app-rules/src/merge/cloud.rs
+      - crates/app-rules/src/merge/document.rs
       - crates/app-local/src/store/backup_store.rs
     verified: null
 

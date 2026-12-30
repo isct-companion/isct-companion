@@ -6,14 +6,27 @@
 //! restored, so rows an older copy brings are converted too; a change it
 //! cannot place stays as it was and is tried again next time.
 use super::*;
-use app_rules::merge::edit_history::with_history;
+use app_rules::merge::document::DELETED;
+use app_rules::merge::old_copy::{edits, OldEdit};
 use app_rules::schedule::occurrence::{convert_legacy_sessions, LegacyRows};
 use app_rules::workspace::changes::WorkspaceChange;
+use app_rules::workspace::fields::Stamp;
+
+const RECORDS: &str = "session_records";
 
 impl DataStore {
     /// Converts what the workspace still holds in the old session format.
     /// Nothing is written when nothing is left to convert.
     pub fn convert_legacy_sessions(&self, source: WorkspaceChangeSource) -> Result<(), DataError> {
+        self.convert_sessions(source, false)
+    }
+
+    /// `restored` says that a restore just brought the old rows back.
+    pub(super) fn convert_sessions(
+        &self,
+        source: WorkspaceChangeSource,
+        restored: bool,
+    ) -> Result<(), DataError> {
         // Everything the agenda reads to place a course's lessons: its
         // placements in plans and registrations, and the terms' dates in
         // the settings, besides the calendar, courses and exams.
@@ -26,10 +39,9 @@ impl DataStore {
             WorkspaceChange::Settings,
         ];
         self.workspace_write(source, &reads, |write, current, school| {
-            let rows = |table| write.rows(table).map(|rows| with_history(table, rows));
             let stored = LegacyRows {
-                schedule_overrides: rows("schedule_overrides")?,
-                course_overrides: rows("course_overrides")?,
+                schedule_overrides: write.written_rows("schedule_overrides")?,
+                course_overrides: write.written_rows("course_overrides")?,
             };
             let conversion = convert_legacy_sessions(current, school, &stored)?;
             if conversion.is_empty() {
@@ -38,15 +50,23 @@ impl DataStore {
             // Each record comes as the conversion makes it, its id and its
             // write times included: the same record whichever device or copy
             // converts it, merged into one this store already holds.
-            for record in conversion.records {
-                write.adopt("session_records", record)?;
+            let mut made = Vec::new();
+            for row in conversion.records {
+                let id = string_field(&row, "id")?;
+                let mut synced = row.clone();
+                course_keys::to_synced(write.transaction, RECORDS, &mut synced)?;
+                made.push((row.clone(), edits(RECORDS, RECORDS, id, &synced)));
             }
-            for id in &conversion.retired {
-                retire(write, &stored, id)?;
-            }
+            made.extend(
+                conversion
+                    .retired
+                    .iter()
+                    .filter_map(|id| retired(&stored, id)),
+            );
             for (course_id, dates) in &conversion.converted_dates {
-                leave_extra_classes(write, &stored, current, course_id, dates)?;
+                made.extend(without_extra_classes(&stored, course_id, dates));
             }
+            write.adopt(made, restored)?;
             log::info!(
                 target: "app_local::store",
                 "Converted {} session changes and the added dates of {} courses",
@@ -59,81 +79,46 @@ impl DataStore {
     }
 }
 
+fn edit(table: &str, unit: String, value: Value, after: &Stamp) -> OldEdit {
+    OldEdit {
+        table: table.to_owned(),
+        id: String::new(),
+        unit,
+        value,
+        at: after.conversion_time(),
+    }
+}
+
 /// Deletes an old session row the conversion holds now, at the time just
 /// after its own last write (`conversion_time`): an edit of it made since on
 /// another device, still on the old version, outranks the removal and is
 /// converted when it arrives; and a removal the person made stays told apart.
-fn retire(write: &WorkspaceWrite<'_, '_>, stored: &LegacyRows, id: &str) -> Result<(), DataError> {
-    let Some((row, history)) = stored
-        .schedule_overrides
-        .iter()
-        .find(|(row, _)| row["id"].as_str() == Some(id))
-    else {
-        return Ok(());
-    };
-    let after = history.fields.values().max().cloned().unwrap_or_default();
-    let at = after.conversion_time();
-    let rev = row["rev"].as_u64().unwrap_or_default() + 1;
-    let mut retired = row.clone();
-    retired["rev"] = rev.into();
-    retired["deletedAt"] = row["updatedAt"].clone();
-    retired["history"] = json!({
-        "rev": rev,
-        "fields": history.fields,
-        "deletion": {"at": at, "deleted": row["updatedAt"]},
-    });
-    write.adopt("schedule_overrides", retired)
+fn retired(stored: &LegacyRows, id: &str) -> Option<(Value, Vec<OldEdit>)> {
+    let mut rows = stored.schedule_overrides.iter();
+    let (row, written) = rows.find(|(row, _)| row["id"] == id)?;
+    let after = written.fields.values().max().cloned().unwrap_or_default();
+    let deleted = row["updatedAt"].clone();
+    let edit = edit("schedule_overrides", DELETED.into(), deleted, &after);
+    Some((row.clone(), vec![edit]))
 }
 
-/// Takes the converted dates out of the course's `extraClasses`, in the
-/// course's one overlay row.
-fn leave_extra_classes(
-    write: &WorkspaceWrite<'_, '_>,
-    stored: &LegacyRows,
-    current: &Value,
-    course_id: &str,
-    dates: &std::collections::BTreeSet<String>,
-) -> Result<(), DataError> {
-    let Some(course) = app_rules::workspace::records::array(current, "courses")
-        .iter()
-        .find(|course| course["id"].as_str() == Some(course_id))
-    else {
-        return Ok(());
-    };
-    let Some(mut listed) = course["overrides"]["extraClasses"].as_array().cloned() else {
-        return Ok(());
-    };
-    let count = listed.len();
-    listed.retain(|date| date.as_str().is_none_or(|date| !dates.contains(date)));
-    if listed.len() == count {
-        return Ok(());
-    }
-    let target = write.overlay_id("course_overrides", course)?;
-    // Each date leaves at the time just after it was added: an edit of the
-    // list made since elsewhere outranks it, and taking a date out stays the
-    // person's own to tell apart (`conversion_time`).
-    if let Some((row, history)) = stored
-        .course_overrides
-        .iter()
-        .find(|(row, _)| row["id"].as_str() == Some(target.as_str()))
-    {
-        let mut fields = history.fields.clone();
-        for date in dates {
-            let at = fields.entry(format!("extraClasses/{date}")).or_default();
-            *at = at.conversion_time();
-        }
-        let rev = row["rev"].as_u64().unwrap_or_default() + 1;
-        let mut kept = row.clone();
-        kept["extraClasses"] = listed.into();
-        kept["rev"] = rev.into();
-        kept["history"] = json!({"rev": rev, "fields": fields});
-        return write.adopt("course_overrides", kept);
-    }
-    let mut overlay = course["overrides"].clone();
-    overlay["extraClasses"] = listed.into();
-    overlay["id"] = target.into();
-    overlay["sourceKey"] = course["sourceKey"].as_str().unwrap_or(course_id).into();
-    overlay["courseId"] = course_id.into();
-    write.put("course_overrides", overlay, None)?;
-    Ok(())
+/// Takes the converted dates out of the course's `extraClasses`, each at the
+/// time just after it was added: an edit of the list made since elsewhere
+/// outranks it, and taking a date out stays the person's own to tell apart
+/// (`conversion_time`).
+fn without_extra_classes<'a>(
+    stored: &'a LegacyRows,
+    course_id: &'a str,
+    dates: &'a BTreeSet<String>,
+) -> impl Iterator<Item = (Value, Vec<OldEdit>)> + 'a {
+    let rows = stored.course_overrides.iter();
+    let rows = rows.filter(move |(row, _)| row["courseId"] == course_id);
+    rows.map(move |(row, written)| {
+        let edits = dates.iter().filter_map(|date| {
+            let unit = format!("extraClasses/{date}");
+            let after = written.fields.get(&unit)?;
+            Some(edit("course_overrides", unit, Value::Null, after))
+        });
+        (row.clone(), edits.collect())
+    })
 }

@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
+import { desktopBridge } from '@app/api/desktop-bridge'
+import { t } from '@app/i18n'
 import { useSettings } from '@app/stores/settings'
 import { dataNoticeDialog } from '@app/features/guide/DataNotice'
 import { useWelcome, WelcomeSheet } from '@app/features/guide/guide'
@@ -61,6 +63,13 @@ interface WorkspaceDialogsProps {
 
 export function WorkspaceDialogs({ connected }: WorkspaceDialogsProps) {
   const settings = useSettings()
+  const clockWarning = useRef(false)
+  useEffect(() => {
+    return desktopBridge.onCloudSyncState(({ clockSkew }) => {
+      if (clockSkew && !clockWarning.current) notify.info(t('settings.backup.clockSkew'))
+      clockWarning.current = clockSkew
+    })
+  }, [])
   // Answered here but not yet stored: the notice must not queue again while
   // the write is on its way.
   const [dataNoticeAnswered, setDataNoticeAnswered] = useState(false)

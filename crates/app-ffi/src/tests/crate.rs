@@ -787,40 +787,39 @@ async fn ocr_progress_correlates_to_the_operation_and_bad_images_leave_core_usab
 /// One CloudKit-like record shared by two sessions: each accepted write gets
 /// a new tag, and a write against another tag is a conflict.
 #[derive(Default)]
-struct SharedRecord {
-    object: Mutex<Option<CloudObject>>,
+struct SharedRecords {
+    objects: Mutex<HashMap<String, CloudObject>>,
     writes: AtomicU64,
     /// Another device replaces the record just before the next write lands.
     race_next_write: std::sync::atomic::AtomicBool,
 }
 #[async_trait::async_trait]
-impl NativeCloud for SharedRecord {
+impl NativeCloud for SharedRecords {
     fn disconnect(&self, _: CloudProvider) -> Result<(), SdkError> {
         Ok(())
     }
-    async fn read(&self, _: CloudProvider) -> Result<Option<CloudObject>, SdkError> {
-        Ok(self.object.lock().unwrap().clone())
+    async fn read(&self, _: CloudProvider, name: String) -> Result<Option<CloudObject>, SdkError> {
+        Ok(self.objects.lock().unwrap().get(&name).cloned())
     }
     async fn write(
         &self,
         _: CloudProvider,
+        name: String,
         bytes: Vec<u8>,
         expected: Option<String>,
     ) -> Result<(), SdkError> {
         let attempt = self.writes.fetch_add(1, Ordering::SeqCst) + 1;
-        let mut object = self.object.lock().unwrap();
+        let mut objects = self.objects.lock().unwrap();
         if self.race_next_write.swap(false, Ordering::SeqCst) {
-            if let Some(object) = object.as_mut() {
+            if let Some(object) = objects.get_mut(&name) {
                 object.tag = format!("raced-{attempt}");
             }
         }
-        if object.as_ref().map(|o| o.tag.clone()) != expected {
+        if objects.get(&name).map(|o| o.tag.clone()) != expected {
             return Err(SdkError::new(ErrorCode::Conflict, "record changed"));
         }
-        *object = Some(CloudObject {
-            bytes,
-            tag: format!("tag-{attempt}"),
-        });
+        let tag = format!("tag-{attempt}");
+        objects.insert(name, CloudObject { bytes, tag });
         Ok(())
     }
 }
@@ -863,7 +862,7 @@ async fn transfer(session: &Session, direction: Direction) {
 /// re-read and merged instead of overwritten.
 #[tokio::test]
 async fn sessions_sharing_one_cloud_record_load_each_others_data() {
-    let record = Arc::new(SharedRecord::default());
+    let record = Arc::new(SharedRecords::default());
     let mac = Fixture::with_cloud(Some(record.clone())).await;
     let phone = Fixture::with_cloud(Some(record.clone())).await;
 

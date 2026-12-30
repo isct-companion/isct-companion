@@ -1,12 +1,15 @@
+use super::document::{DocumentCloud, DocumentError, DocumentFuture, ObjectStore, StoredObject};
 use super::history::history;
-use super::journal::version;
 use super::queue::queue_due;
 use super::*;
 use app_infra::tasks::RuntimeTaskError;
 use app_local::{store::WorkspaceChangeSource, test_support::backup::Fixture as Backup};
+use app_rules::merge::document::records_at;
 use app_rules::workspace::backup::BACKUP_SCHEMA_VERSION;
-use serde_json::json;
+use automerge::{transaction::Transactable, ROOT};
+use serde_json::{json, Value};
 use std::{
+    collections::HashMap,
     path::PathBuf,
     sync::{
         atomic::{AtomicBool, AtomicUsize, Ordering},
@@ -16,10 +19,6 @@ use std::{
 };
 use tokio::sync::Notify;
 use Ordering::SeqCst;
-
-fn document(revision: u64) -> Value {
-    json!({"tables":{"personal_events":[{"id":"plan","rev":revision}]}})
-}
 
 fn journal() -> Journal {
     Journal {
@@ -41,16 +40,16 @@ fn journal() -> Journal {
 #[test]
 fn manual_is_quiet_auto_queues_each_save_and_pull_does_not_echo() {
     let mut journal = journal();
-    journal.observe(document(1), true).unwrap();
+    journal.observe("1", true);
     assert!(journal.jobs.is_empty());
     journal.state.automatic = true;
-    journal.observe(document(2), true).unwrap();
-    journal.observe(document(3), true).unwrap();
-    journal.observe(document(3), true).unwrap();
+    journal.observe("2", true);
+    journal.observe("3", true);
+    journal.observe("3", true);
     assert_eq!(journal.jobs.len(), 2);
-    journal.observe(document(4), false).unwrap();
+    journal.observe("4", false);
     assert_eq!(journal.jobs.len(), 2);
-    assert_eq!(journal.state.local_version, version(&document(4)).unwrap());
+    assert_eq!(journal.state.local_version, "4");
     let now = app_infra::clock::now();
     // An upload in the last minute no longer holds this edit back.
     journal.state.providers[0].last_synced_at = Some(now.to_rfc3339());
@@ -62,22 +61,21 @@ fn manual_is_quiet_auto_queues_each_save_and_pull_does_not_echo() {
 #[test]
 fn history_lists_each_version_once_with_its_device_newest_first() {
     let (drive, icloud) = (CloudProvider::GoogleDrive, CloudProvider::Icloud);
-    let (mac, pixel, ipad) = ("macos · d1cb098e", "Pixel 8", "Study iPad");
+    let (mac, pixel, ipad) = ("Mac", "Pixel 8", "Study iPad");
     let versions = [
-        ("drive:3", drive, "2026-10-29T08:00:00Z", pixel, "b"),
-        ("icloud:7", icloud, "2026-10-30T11:00:00Z", mac, "a"),
-        ("drive:4", drive, "2026-10-30T11:00:00Z", mac, "a"),
-        ("icloud:6", icloud, "2026-10-29T20:00:00Z", ipad, "c"),
-        ("icloud:5", icloud, "2026-10-29T07:00:00Z", ipad, "d"),
+        ("drive:3", drive, "2026-10-29T08:00:00Z", pixel),
+        ("icloud:7", icloud, "2026-10-30T11:00:00Z", mac),
+        ("drive:4", drive, "2026-10-30T11:00:00Z", mac),
+        ("icloud:6", icloud, "2026-10-29T20:00:00Z", ipad),
+        ("icloud:5", icloud, "2026-10-29T07:00:00Z", ipad),
         // Older than four weeks.
-        ("icloud:1", icloud, "2026-09-01T00:00:00Z", ipad, "e"),
+        ("icloud:1", icloud, "2026-09-01T00:00:00Z", ipad),
     ]
-    .map(|(id, provider, saved_at, device, version)| CloudVersion {
+    .map(|(id, provider, saved_at, device)| CloudVersion {
         id: id.into(),
         provider,
         saved_at: saved_at.into(),
         device: device.into(),
-        version: version.into(),
     });
     let rows = history(&versions)
         .into_iter()
@@ -86,7 +84,7 @@ fn history_lists_each_version_once_with_its_device_newest_first() {
     assert_eq!(
         rows,
         [
-            ("icloud:7".into(), "Mac".into(), vec![icloud, drive]),
+            ("icloud:7".into(), mac.into(), vec![icloud, drive]),
             ("icloud:6".into(), ipad.into(), vec![icloud]),
             ("drive:3".into(), pixel.into(), vec![drive]),
             ("icloud:5".into(), ipad.into(), vec![icloud]),
@@ -104,7 +102,6 @@ fn history_lists_each_version_once_with_its_device_newest_first() {
         many.push(CloudVersion {
             id: format!("{key}:{}", n + 10),
             provider,
-            version: format!("v{n}"),
             saved_at: format!("2026-10-30T10:{n:02}:00Z"),
             ..versions[0].clone()
         });
@@ -118,9 +115,9 @@ fn history_lists_each_version_once_with_its_device_newest_first() {
 #[test]
 fn queue_retains_changes_and_restart_recovers_running_delivery() {
     let mut journal = journal();
-    journal.enqueue(document(1), Direction::Upload).unwrap();
-    journal.enqueue(document(2), Direction::Upload).unwrap();
-    journal.enqueue(document(2), Direction::Upload).unwrap();
+    journal.enqueue("1", Direction::Upload);
+    journal.enqueue("2", Direction::Upload);
+    journal.enqueue("2", Direction::Upload);
     assert_eq!(journal.jobs.len(), 2);
     let id = journal.jobs[0].task.id.clone();
     journal.jobs[0].task.deliveries[0].status = DeliveryStatus::Running;
@@ -129,7 +126,7 @@ fn queue_retains_changes_and_restart_recovers_running_delivery() {
     restored.recover();
     assert_eq!(restored.jobs[0].task.id, id);
     assert_eq!(restored.jobs[0].task.deliveries[0].status, DeliveryStatus::Pending);
-    assert_eq!(restored.jobs[0].document, document(1));
+    assert_eq!(restored.jobs[0].task.version, "1");
 }
 
 #[test]
@@ -138,17 +135,17 @@ fn pull_deliveries_remain_explicit_and_provider_acknowledgements_independent() {
     let mut second = journal.state.providers[0].clone();
     second.provider = CloudProvider::Icloud;
     journal.state.providers.push(second);
-    journal.state.providers[0].synced_version = Some(version(&document(1)).unwrap());
-    journal.enqueue(document(1), Direction::Upload).unwrap();
+    journal.state.providers[0].synced_version = Some("1".into());
+    journal.enqueue("1", Direction::Upload);
     assert_eq!(journal.jobs[0].task.deliveries.len(), 1);
     assert_eq!(journal.jobs[0].task.deliveries[0].provider, CloudProvider::Icloud);
-    journal.enqueue(document(1), Direction::Pull).unwrap();
+    journal.enqueue("1", Direction::Pull);
     assert_eq!(journal.jobs[1].task.deliveries.len(), 2);
     assert!(!journal.state.automatic);
     journal.jobs[0].task.deliveries[0].status = DeliveryStatus::Completed;
     let receipt = journal.jobs[0].clone();
-    journal.enqueue(document(2), Direction::Upload).unwrap();
-    journal.enqueue(document(3), Direction::Upload).unwrap();
+    journal.enqueue("2", Direction::Upload);
+    journal.enqueue("3", Direction::Upload);
     journal.coalesce_uploads().unwrap();
     assert!(
         journal.jobs[0] == receipt,
@@ -175,7 +172,7 @@ fn pull_deliveries_remain_explicit_and_provider_acknowledgements_independent() {
         })
         .unwrap();
     assert_eq!(upload.task.deliveries.len(), 2);
-    assert_eq!(upload.task.version, version(&document(3)).unwrap());
+    assert_eq!(upload.task.version, "3");
 }
 
 #[test]
@@ -185,7 +182,10 @@ fn unsupported_provider_deliveries_do_not_replay_and_supported_provider_can_retu
     let providers = [CloudProvider::GoogleDrive, CloudProvider::Icloud];
     let store = JournalStore::open(journal_file.clone(), &providers, &providers).unwrap();
     store
-        .change(|journal| journal.enqueue(document(1), Direction::Upload))
+        .change(|journal| {
+            journal.enqueue("1", Direction::Upload);
+            Ok(())
+        })
         .unwrap();
     // The person turned iCloud off after it had synced once.
     let synced = "2026-10-20T09:00:00+00:00".to_string();
@@ -199,13 +199,19 @@ fn unsupported_provider_deliveries_do_not_replay_and_supported_provider_can_retu
                 .unwrap();
             icloud.enabled = false;
             icloud.last_synced_at = Some(synced.clone());
-            journal.state.versions.push(CloudVersion {
-                id: "icloud:1".into(),
-                provider: CloudProvider::Icloud,
-                saved_at: synced.clone(),
-                device: "mac".into(),
-                version: version(&document(1)).unwrap(),
-            });
+            // What a version before the document listed is not offered.
+            for id in [
+                format!("icloud@{}", "a".repeat(64)),
+                format!("icloud@{synced}"),
+                "icloud:1".into(),
+            ] {
+                journal.state.versions.push(CloudVersion {
+                    id,
+                    provider: CloudProvider::Icloud,
+                    saved_at: synced.clone(),
+                    device: "mac".into(),
+                });
+            }
             Ok(())
         })
         .unwrap();
@@ -269,9 +275,8 @@ fn failed_sqlite_commit_does_not_change_memory() {
 
 #[derive(Default)]
 struct FakeTransport {
-    remote: Mutex<Option<Value>>,
+    remote: Mutex<Option<AutoCommit>>,
     fail_push: AtomicBool,
-    fail_versions: AtomicBool,
     pushes: AtomicUsize,
     reads: AtomicUsize,
     started: Notify,
@@ -280,33 +285,25 @@ struct FakeTransport {
     panic_push: AtomicBool,
 }
 
-/// A request the network failed.
-fn unreachable_cloud<T>(message: &str) -> Result<T, CloudSyncError> {
-    Err(CloudSyncError::Document(document::DocumentError::failed(
-        app_rules::error::ErrorCode::Network,
-        message,
-    )))
-}
-
 impl CloudTransport for FakeTransport {
     fn disconnect(&self, _provider: CloudProvider) -> Result<(), CloudSyncError> {
         Ok(())
     }
 
-    fn read_workspace<'a>(&'a self, _provider: CloudProvider) -> CloudFuture<'a, Option<Value>> {
+    fn read(&self, _provider: CloudProvider) -> CloudFuture<'_, Option<CloudCopy>> {
         Box::pin(async move {
             self.reads.fetch_add(1, SeqCst);
-            Ok(self.remote.lock().unwrap().clone())
+            let remote = self.remote.lock().unwrap().clone();
+            Ok(remote.map(|document| CloudCopy { document, current: true }))
         })
     }
 
-    fn merge_and_push<'a>(
+    fn push<'a>(
         &'a self,
         _provider: CloudProvider,
-        document: &'a Value,
+        mut document: AutoCommit,
         _device: &'a str,
-        _kind: UploadKind,
-    ) -> CloudFuture<'a, Value> {
+    ) -> CloudFuture<'a, AutoCommit> {
         Box::pin(async move {
             self.pushes.fetch_add(1, SeqCst);
             self.started.notify_one();
@@ -315,28 +312,18 @@ impl CloudTransport for FakeTransport {
             }
             assert!(!self.panic_push.swap(false, SeqCst), "fake provider panic");
             if self.fail_push.swap(false, SeqCst) {
-                return unreachable_cloud("offline");
+                return Err(CloudSyncError::Document(DocumentError::failed(
+                    app_rules::error::ErrorCode::Network,
+                    "offline",
+                )));
             }
-            self.remote.lock().unwrap().replace(document.clone());
-            Ok(document.clone())
-        })
-    }
-
-    fn versions<'a>(&'a self, _provider: CloudProvider) -> CloudFuture<'a, Vec<CloudVersion>> {
-        Box::pin(async move {
-            if self.fail_versions.swap(false, SeqCst) {
-                return unreachable_cloud("history unavailable");
+            let mut remote = self.remote.lock().unwrap();
+            if let Some(kept) = remote.as_mut() {
+                document.merge(kept).unwrap();
             }
-            Ok(Vec::new())
+            *remote = Some(document.clone());
+            Ok(document)
         })
-    }
-
-    fn restore_documents<'a>(
-        &'a self,
-        _provider: CloudProvider,
-        _revision: u64,
-    ) -> CloudFuture<'a, (Value, Value)> {
-        Box::pin(async { unreachable_cloud("version missing") })
     }
 }
 
@@ -367,59 +354,94 @@ impl app_local::store::CommitObserver for FakeObserver {
     }
 }
 
-/// Every provider's workspace envelope in memory, behind the real
-/// `DocumentCloud` merge-and-push loop, so devices with different provider
-/// sets can share clouds the way real ones do.
-#[derive(Default)]
-struct MemoryClouds(Mutex<std::collections::HashMap<CloudProvider, document::CloudWorkspaceFile>>);
+const DOCUMENT: &str = "IsctCompanion.automerge";
+const OLD_FILE: &str = "IsctCompanion.json";
 
-impl document::WorkspaceTransport for Arc<MemoryClouds> {
+/// Every provider's objects in memory, behind the real `DocumentCloud`, so
+/// devices with different provider sets can share clouds the way real ones do.
+/// An object's tag counts its writes.
+#[derive(Default)]
+struct MemoryClouds(Mutex<HashMap<(CloudProvider, String), StoredObject>>);
+
+impl ObjectStore for Arc<MemoryClouds> {
     fn read<'a>(
         &'a self,
         provider: CloudProvider,
-    ) -> document::DocumentFuture<'a, Option<document::CloudWorkspaceFile>> {
-        // Read back as a provider's bytes are, so the envelope checks run.
-        Box::pin(async move {
-            let stored = self.0.lock().unwrap().get(&provider).cloned();
-            stored
-                .map(|file| document::parse_cloud_workspace(&serde_json::to_vec(&file).unwrap()))
-                .transpose()
-        })
+        name: &'a str,
+    ) -> DocumentFuture<'a, Vec<StoredObject>> {
+        Box::pin(async move { Ok(self.object(provider, name).into_iter().collect()) })
     }
 
     fn write<'a>(
         &'a self,
         provider: CloudProvider,
-        file: &'a document::CloudWorkspaceFile,
-        expected: Option<&'a document::CloudWorkspaceFile>,
-    ) -> document::DocumentFuture<'a, ()> {
+        name: &'a str,
+        bytes: Vec<u8>,
+        replaces: Vec<String>,
+    ) -> DocumentFuture<'a, ()> {
         Box::pin(async move {
-            let mut clouds = self.0.lock().unwrap();
-            if clouds.get(&provider).map(|file| file.revision) != expected.map(|old| old.revision) {
-                return Err(document::DocumentError::Conflict);
+            let tag = self.object(provider, name).map(|held| held.tag);
+            if tag.as_ref() != replaces.first() {
+                return Err(DocumentError::Conflict);
             }
-            clouds.insert(provider, file.clone());
+            let writes: u64 = tag.map_or(0, |tag| tag.parse().unwrap());
+            self.put(provider, name, bytes, writes + 1);
             Ok(())
         })
     }
 
-    fn disconnect(&self, _provider: CloudProvider) -> Result<(), document::DocumentError> {
+    fn disconnect(&self, _provider: CloudProvider) -> Result<(), DocumentError> {
         Ok(())
     }
 }
 
 impl MemoryClouds {
-    fn document(&self, provider: CloudProvider) -> Value {
-        self.0.lock().unwrap()[&provider].document.clone()
+    fn object(&self, provider: CloudProvider, name: &str) -> Option<StoredObject> {
+        self.0
+            .lock()
+            .unwrap()
+            .get(&(provider, name.into()))
+            .cloned()
+    }
+
+    fn put(&self, provider: CloudProvider, name: &str, bytes: Vec<u8>, writes: u64) {
+        let object = StoredObject { bytes, tag: writes.to_string() };
+        self.0
+            .lock()
+            .unwrap()
+            .insert((provider, name.into()), object);
+    }
+
+    fn old_file(&self, provider: CloudProvider) -> Value {
+        serde_json::from_slice(&self.object(provider, OLD_FILE).unwrap().bytes).unwrap()
+    }
+
+    fn document(&self, provider: CloudProvider) -> AutoCommit {
+        AutoCommit::load(&self.object(provider, DOCUMENT).unwrap().bytes).unwrap()
     }
 
     fn titles(&self, provider: CloudProvider) -> Vec<String> {
-        titles(
-            self.document(provider)["tables"]["personal_events"]
-                .as_array()
-                .unwrap(),
-        )
+        document_titles(&mut self.document(provider))
     }
+}
+
+/// A file as versions with backup formats up to 10 keep, around the records
+/// of `device`.
+fn old_file(device: &Fixture, schema: u64) -> Value {
+    let mut document = device.local.backup.snapshot().unwrap();
+    document["schemaVersion"] = json!(schema);
+    json!({"format":"IsctCompanion","formatVersion":2,"revision":7,"version":"v",
+        "updatedAt":"2026-10-21T00:00:00Z","updatedBy":"old-device","document":document,
+        "previous":[]})
+}
+
+fn document_titles(document: &mut AutoCommit) -> Vec<String> {
+    let events = records_at(document, "personal_events", app_infra::clock::now()).unwrap();
+    let rows: Vec<Value> = events
+        .values()
+        .map(|record| Value::Object(record.row("personal_events")))
+        .collect();
+    titles(&rows)
 }
 
 fn titles(rows: &[Value]) -> Vec<String> {
@@ -448,7 +470,7 @@ impl Fixture {
 
     /// A device with these providers on, sharing `clouds` with other devices.
     fn on(providers: &[CloudProvider], clouds: &Arc<MemoryClouds>) -> Self {
-        let transport = document::DocumentCloud::new(clouds.clone(), None);
+        let transport = DocumentCloud::new(clouds.clone(), None);
         Self::with(providers, Some(Arc::new(transport)))
     }
 
@@ -562,11 +584,8 @@ async fn a_new_edit_restarts_the_quiet_period_without_delaying_queued_work() {
     assert!(sync.next_due().unwrap() <= app_infra::clock::now());
     sync.run_due().await.unwrap();
     assert_eq!(fixture.pushes(), 2);
-    let remote = fixture.transport.remote.lock().unwrap().clone().unwrap();
-    assert_eq!(
-        titles(remote["tables"]["personal_events"].as_array().unwrap()),
-        ["first", "second"]
-    );
+    let mut remote = fixture.transport.remote.lock().unwrap().clone().unwrap();
+    assert_eq!(document_titles(&mut remote), ["first", "second"]);
 
     fixture.local.add_event("queued");
     fixture.changed().await;
@@ -614,13 +633,8 @@ async fn automatic_saves_upload_without_waiting_and_coalesce_pending_changes_acr
     fixture.restart().await;
     fixture.resume().await;
     assert_eq!(fixture.pushes(), 4, "a pending burst is one upload after restart");
-    assert_eq!(
-        fixture.transport.remote.lock().unwrap().as_ref().unwrap()["tables"]["personal_events"]
-            .as_array()
-            .unwrap()
-            .len(),
-        4
-    );
+    let uploaded = || document_titles(fixture.transport.remote.lock().unwrap().as_mut().unwrap());
+    assert_eq!(uploaded().len(), 4);
     let reads = fixture.reads();
     fixture.local.add_event("fifth");
     fixture.changed().await;
@@ -646,14 +660,7 @@ async fn automatic_saves_upload_without_waiting_and_coalesce_pending_changes_acr
         .unwrap();
     fixture.resume().await;
     assert_eq!(fixture.pushes(), 5);
-    let remote = fixture.transport.remote.lock().unwrap().clone().unwrap();
-    assert_eq!(
-        remote["tables"]["personal_events"]
-            .as_array()
-            .unwrap()
-            .len(),
-        5
-    );
+    assert_eq!(uploaded().len(), 5);
     fixture.changed().await;
     let idle_reads = fixture.reads();
     fixture.resume().await;
@@ -788,7 +795,7 @@ async fn failed_delivery_is_durable_and_manual_retry_reuses_it() {
     // is a store write with its own source.
     let other = Fixture::new();
     other.local.add_event("from another device");
-    *fixture.transport.remote.lock().unwrap() = Some(other.local.backup.snapshot().unwrap());
+    *fixture.transport.remote.lock().unwrap() = Some(other.local.backup.document().unwrap());
     let retried = fixture.sync(Direction::Upload).await;
     assert_eq!(fixture.pushes(), 2);
     let receipt = retried.tasks.iter().find(|row| row.id == task).unwrap();
@@ -798,11 +805,10 @@ async fn failed_delivery_is_durable_and_manual_retry_reuses_it() {
 }
 
 #[tokio::test]
-async fn history_and_observer_failures_do_not_retry_a_completed_delivery() {
+async fn an_observer_failure_does_not_retry_a_completed_delivery() {
     let fixture = Fixture::new();
     fixture.local.add_event("saved");
     fixture.observer.broken.store(true, SeqCst);
-    fixture.transport.fail_versions.store(true, SeqCst);
 
     let state = fixture.sync(Direction::Upload).await;
     assert_eq!(fixture.pushes(), 1);
@@ -896,71 +902,7 @@ async fn shutdown_interrupts_remote_work_and_leaves_delivery_retryable() {
     assert_eq!(state.tasks[0].deliveries[0].retry_at, 0);
 }
 
-#[tokio::test]
-async fn pending_apply_survives_journal_failure_and_replays() {
-    let fixture = Fixture::new();
-    let source = Fixture::new();
-    source.local.add_event("replayed");
-    let document = source.local.backup.snapshot().unwrap();
-    fixture.journal(|journal| journal.pending_apply = Some(document));
-
-    let connection = rusqlite::Connection::open(&fixture.sync.0.journal.path).unwrap();
-    connection
-        .execute_batch(
-            "CREATE TRIGGER fail_pending_apply_ack BEFORE UPDATE ON journal
-             BEGIN SELECT RAISE(FAIL, 'injected journal failure'); END;",
-        )
-        .unwrap();
-    drop(connection);
-
-    assert!(matches!(
-        fixture.sync.resume(fixture.services()).await,
-        Err(CloudSyncError::Storage(_))
-    ));
-    assert!(fixture
-        .sync
-        .0
-        .journal
-        .read(|journal| journal.pending_apply.is_some())
-        .unwrap());
-    // The record tables are applied in the same attempt, before the journal
-    // acknowledgement fails.
-    assert_eq!(
-        fixture
-            .local
-            .store
-            .user_rows("personal_events")
-            .unwrap()
-            .len(),
-        1
-    );
-
-    let connection = rusqlite::Connection::open(&fixture.sync.0.journal.path).unwrap();
-    connection
-        .execute_batch("DROP TRIGGER fail_pending_apply_ack")
-        .unwrap();
-    drop(connection);
-
-    fixture.resume().await;
-    // The replay applies the records again without duplicating them.
-    assert_eq!(
-        fixture
-            .local
-            .store
-            .user_rows("personal_events")
-            .unwrap()
-            .len(),
-        1
-    );
-    assert!(fixture
-        .sync
-        .0
-        .journal
-        .read(|journal| journal.pending_apply.is_none())
-        .unwrap());
-}
-
-/// Overwrites in one window share the pre-edit recovery point. Restoring
+/// Uploads in one window share the recovery point before them. Restoring
 /// during the same window still leaves a way back to the latest edit.
 #[tokio::test]
 async fn nearby_uploads_share_one_history_entry_across_restart_and_restore_can_be_undone() {
@@ -968,143 +910,114 @@ async fn nearby_uploads_share_one_history_entry_across_restart_and_restore_can_b
     let clouds = Arc::new(MemoryClouds::default());
     let mut device = Fixture::on(&[provider], &clouds);
     device.automatic();
-    for title in ["base", "first", "second"] {
-        device.local.add_event(title);
-        device.changed().await;
-        device.resume().await;
-    }
-    device.restart().await;
-    device.local.add_event("third");
-    let state = device.sync(Direction::Upload).await;
-    assert_eq!(clouds.titles(provider), ["base", "first", "second", "third"]);
-    assert_eq!(state.history.len(), 1);
-    assert_eq!(clouds.0.lock().unwrap()[&provider].previous.len(), 1);
-    let restored = device
+    device.local.add_event("base");
+    device.changed().await;
+    assert_eq!(device.resume().await.history, []);
+    // Nothing of the test's length opens a window but a restore.
+    let imported = device.local.backup.snapshot().unwrap();
+    device.local.add_event("first");
+    device
         .sync
-        .restore(device.services(), state.history[0].id.clone())
+        .restore_document(device.services(), imported)
         .await
         .unwrap();
     assert_eq!(device.local.events(), ["base"]);
+    device.restart().await;
+    let state = device.sync(Direction::Upload).await;
+    assert_eq!(state.history.len(), 1);
+    assert_eq!(state.history[0].device, document::device_kind());
+    let undo = |state: &SyncState| {
+        device
+            .sync
+            .restore(device.services(), state.history[0].id.clone())
+    };
+    let restored = undo(&state).await.unwrap();
+    assert_eq!(device.local.events(), ["base", "first"]);
+    assert_eq!(clouds.titles(provider), ["base", "first"]);
     assert_eq!(restored.history.len(), 2);
-    device
-        .sync
-        .restore(device.services(), restored.history[0].id.clone())
-        .await
-        .unwrap();
-    assert_eq!(device.local.events(), ["base", "first", "second", "third"]);
+    undo(&restored).await.unwrap();
+    assert_eq!(device.local.events(), ["base"]);
 }
 
-/// A pull upgrades a readable envelope once, preserving remote-only data
-/// and giving Restore the exact prior document on either provider.
+/// The first sync of this version, a pull included, takes in what the old
+/// file holds, keeps the file and closes it to older versions.
 #[tokio::test]
-async fn readable_cloud_copies_upgrade_once_and_remain_restorable() {
-    for (provider, legacy_schema) in [(CloudProvider::GoogleDrive, 7), (CloudProvider::Icloud, 8)] {
+async fn an_old_cloud_file_is_converted_once_and_closed_to_older_versions() {
+    for (provider, schema) in [(CloudProvider::GoogleDrive, 7), (CloudProvider::Icloud, 10)] {
         let clouds = Arc::new(MemoryClouds::default());
-        let source = Fixture::on(&[provider], &clouds);
+        let source = Fixture::new();
         source.local.add_event("remote only");
-        source.sync(Direction::Upload).await;
-        let old = {
-            let mut storage = clouds.0.lock().unwrap();
-            let file = storage.get_mut(&provider).unwrap();
-            file.format_version = 2;
-            file.document["schemaVersion"] = json!(legacy_schema);
-            file.document["tables"]["settings"]
-                .as_array_mut()
-                .unwrap()
-                .push(json!({
-                    "key": "userPreferences", "value": {"theme": "moss", "notifications": {"classes": false}},
-                    "updatedAt": "2026-10-21T00:00:00Z", "updatedBy": "old-device", "rev": 30, "source": "user"
-                }));
-            file.clone()
-        };
+        let mut old = old_file(&source, schema);
+        old["document"]["tables"]["settings"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({
+                "key": "userPreferences", "value": {"theme": "moss", "notifications": {"classes": false}},
+                "updatedAt": "2026-10-21T00:00:00Z", "updatedBy": "old-device", "rev": 30, "source": "user"
+            }));
+        clouds.put(provider, OLD_FILE, serde_json::to_vec(&old).unwrap(), 1);
 
         let device = Fixture::on(&[provider], &clouds);
         device.local.add_event("local only");
-        let state = device.sync(Direction::Pull).await;
+        device.sync(Direction::Pull).await;
         assert_eq!(device.local.events(), ["local only", "remote only"]);
         assert_eq!(clouds.titles(provider), ["local only", "remote only"]);
-        let upgraded = clouds.0.lock().unwrap()[&provider].clone();
-        assert_eq!(upgraded.format_version, 3);
-        assert_eq!(upgraded.revision, old.revision + 1);
-        assert_eq!(upgraded.previous[0].document, old.document);
-        let theme = |file: &document::CloudWorkspaceFile| {
-            file.document["tables"]["settings"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .find(|row| row["key"] == "preference.theme")
-                .map(|row| row["value"].clone())
-        };
-        assert_eq!(theme(&upgraded), Some(json!("moss")));
-        let settings = || device.local.store.load_workspace().unwrap()["settings"].clone();
-        assert_eq!(settings()["theme"], "moss");
-        assert_eq!(settings()["notifications"]["exams"], false);
-        let old_version = state
-            .versions
-            .iter()
-            .find(|version| version.provider == provider)
-            .expect("the previous copy has a restorable version");
+        let settings = device.local.store.load_workspace().unwrap()["settings"].clone();
+        assert_eq!(settings["theme"], "moss");
+        assert_eq!(settings["notifications"]["exams"], false);
 
-        device.sync(Direction::Pull).await;
-        assert_eq!(clouds.0.lock().unwrap()[&provider].revision, upgraded.revision);
+        let mut closed = clouds.old_file(provider);
+        assert_eq!(closed["document"]["schemaVersion"], 11);
+        closed["document"]["schemaVersion"] = json!(schema);
+        let kept = closed["document"].as_object_mut().unwrap();
+        assert_eq!(kept.remove("convertedFrom"), Some(json!(schema)));
+        assert_eq!(closed, old, "its content stays");
 
-        device
-            .local
-            .store
-            .put_workspace_setting("preference.theme", json!("warm"))
-            .unwrap();
-        device.sync(Direction::Upload).await;
-        assert_eq!(theme(&clouds.0.lock().unwrap()[&provider]), Some(json!("warm")));
-        device
-            .sync
-            .restore(device.services(), old_version.id.clone())
-            .await
-            .unwrap();
-        assert_eq!(device.local.events(), ["remote only"]);
+        // Interrupted between the two writes, the next sync finishes.
+        clouds
+            .0
+            .lock()
+            .unwrap()
+            .remove(&(provider, DOCUMENT.into()));
+        let writes = clouds.object(provider, OLD_FILE).unwrap().tag;
+        let next = Fixture::on(&[provider], &clouds);
+        next.sync(Direction::Pull).await;
+        assert_eq!(next.local.events(), ["remote only"]);
         assert_eq!(clouds.titles(provider), ["remote only"]);
-        assert_eq!(settings()["theme"], "moss");
-        assert_eq!(theme(&clouds.0.lock().unwrap()[&provider]), Some(json!("moss")));
+        device.local.add_event("later");
+        device.sync(Direction::Upload).await;
+        assert_eq!(clouds.titles(provider), ["later", "local only", "remote only"]);
+        assert_eq!(clouds.object(provider, OLD_FILE).unwrap().tag, writes);
     }
 }
 
-/// For backup formats before the readable range, this
-/// device's data counts as current. Its copy is replaced at once, unmerged
-/// and without history, and an apply queued in it is dropped. A newer
-/// build's copy is never overwritten: the provider waits for an update.
+/// An old file of a format before the readable range gives nothing and is
+/// closed like any. A newer version's copy is never overwritten: the provider
+/// waits for an update.
 #[tokio::test]
-async fn an_older_format_is_replaced_at_once_and_a_newer_one_waits_for_an_update() {
+async fn an_unreadable_old_file_gives_nothing_and_a_newer_copy_waits_for_an_update() {
     use CloudProvider::GoogleDrive as Drive;
     let clouds = Arc::new(MemoryClouds::default());
-    let old = Fixture::on(&[Drive], &clouds);
-    old.local.add_event("from the old build");
-    old.sync(Direction::Upload).await;
-    let at_format = |format: u64| {
-        let mut clouds = clouds.0.lock().unwrap();
-        let file = clouds.get_mut(&Drive).unwrap();
-        file.document["schemaVersion"] = json!(format);
-        file.document.clone()
-    };
-    let queued = at_format(5);
+    let source = Fixture::new();
+    source.local.add_event("from the old build");
+    let old = serde_json::to_vec(&old_file(&source, 5)).unwrap();
+    clouds.put(Drive, OLD_FILE, old, 1);
 
     let device = Fixture::on(&[Drive], &clouds);
     device.local.add_event("on this device");
-    device.journal(|journal| journal.pending_apply = Some(queued));
-    // Even a pull replaces it.
     let state = device.sync(Direction::Pull).await;
-    assert!(device
-        .sync
-        .0
-        .journal
-        .read(|journal| journal.pending_apply.is_none())
-        .unwrap());
     assert_eq!(device.local.events(), ["on this device"]);
-    assert_eq!(clouds.document(Drive)["schemaVersion"], BACKUP_SCHEMA_VERSION);
     assert_eq!(clouds.titles(Drive), ["on this device"]);
-    assert!(clouds.0.lock().unwrap()[&Drive].previous.is_empty());
+    assert_eq!(clouds.old_file(Drive)["document"]["convertedFrom"], 5);
     assert_eq!(state.providers[0].failure, None);
     assert_eq!(state.providers[0].blocked, None);
 
-    at_format(BACKUP_SCHEMA_VERSION + 1);
+    let mut newer = clouds.document(Drive);
+    newer
+        .put(ROOT, "format", (BACKUP_SCHEMA_VERSION + 1).to_string())
+        .unwrap();
+    let newer = newer.save();
+    clouds.put(Drive, DOCUMENT, newer.clone(), 9);
     device.local.add_event("edited here");
     let state = device.sync(Direction::Upload).await;
     assert_eq!(
@@ -1131,7 +1044,7 @@ async fn an_older_format_is_replaced_at_once_and_a_newer_one_waits_for_an_update
         .read(|journal| journal.clone())
         .unwrap();
     assert_eq!(queue_due(&journal, app_infra::clock::now()), None);
-    assert_eq!(clouds.document(Drive)["schemaVersion"], BACKUP_SCHEMA_VERSION + 1);
+    assert_eq!(clouds.object(Drive, DOCUMENT).unwrap().bytes, newer);
 }
 
 #[tokio::test]
@@ -1161,8 +1074,7 @@ async fn idle_pass_neither_rewrites_the_journal_nor_publishes() {
 }
 
 /// iCloud on the iPhone and Drive on the Android phone were started apart, so
-/// their copies carry different workspace ids, and Android's backup import
-/// put it a restore generation ahead. A Mac with both providers must join them
+/// their documents share no edit. A Mac with both providers must join them
 /// instead of rejecting either; every device then ends on one workspace with
 /// every record, including a never-synced tablet that brings its own data.
 #[tokio::test]
@@ -1185,8 +1097,10 @@ async fn copies_started_separately_merge_across_providers_and_every_device_conve
 
     let mac = Fixture::on(&[Drive, Icloud], &clouds);
     mac.local.add_event("mac");
-    let state = mac.sync(Direction::Upload).await;
-    assert!(state.providers.iter().all(|row| row.failure.is_none()));
+    mac.sync(Direction::Upload).await;
+    // Drive was written before iCloud's edits came in; they follow at once.
+    let state = mac.resume().await;
+    assert!(state.uploaded);
     let all = ["android", "iphone", "mac"].map(String::from).to_vec();
     assert_eq!(mac.local.events(), all);
     for provider in [Drive, Icloud] {
@@ -1293,4 +1207,25 @@ async fn a_device_with_both_providers_relays_on_its_remote_checks_without_a_loca
     for device in [android, iphone, mac] {
         device.sync.shutdown().await;
     }
+}
+
+#[test]
+fn a_clock_warning_clears_after_the_device_catches_up() {
+    let mut journal = journal();
+    let now = app_infra::clock::now().timestamp_millis();
+    journal.latest_ms = now + 3_600_000;
+    assert!(journal.public_state().clock_skew);
+    journal.latest_ms = now;
+    assert!(!journal.public_state().clock_skew);
+}
+
+#[test]
+fn histories_keep_distinct_states_saved_at_the_same_time() {
+    let versions = ['a', 'b'].map(|key| CloudVersion {
+        id: format!("icloud@{}", key.to_string().repeat(64)),
+        provider: CloudProvider::Icloud,
+        saved_at: "2026-01-05T12:00:00Z".into(),
+        device: "phone".into(),
+    });
+    assert_eq!(history(&versions).len(), 2);
 }

@@ -3,8 +3,7 @@
 //! access token through [`DriveAuthorization`] (and, for PKCE, the browser).
 
 use super::document::{
-    self, CloudWorkspaceFile, DocumentError, DocumentFuture, WorkspaceTransport, CLOUD_FILE_NAME,
-    MAX_DOCUMENT_BYTES,
+    DocumentError, DocumentFuture, ObjectStore, StoredObject, MAX_DOCUMENT_BYTES,
 };
 use super::CloudProvider;
 use app_infra::http::read_response_limited;
@@ -51,9 +50,21 @@ fn refused(what: &str, status: reqwest::StatusCode) -> DocumentError {
 }
 
 #[derive(Clone, Debug, Deserialize)]
-pub(super) struct DriveFile {
+struct DriveFile {
     id: String,
     etag: String,
+}
+
+impl DriveFile {
+    /// Both as one object tag; an id has no space.
+    fn tag(&self) -> String {
+        format!("{} {}", self.id, self.etag)
+    }
+
+    fn of_tag(tag: &str) -> Option<Self> {
+        let (id, etag) = tag.split_once(' ')?;
+        Some(Self { id: id.into(), etag: etag.into() })
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -64,11 +75,12 @@ struct DriveFiles {
     next: Option<String>,
 }
 
-/// The workspace envelope and the encrypted credential file in Drive's
-/// application-data folder.
+/// The document and the encrypted credential file in Drive's application-data
+/// folder.
 pub struct GoogleDrive<A> {
     client: reqwest::Client,
     auth: A,
+    cached: std::sync::Mutex<Option<StoredObject>>,
 }
 
 impl<A: DriveAuthorization> GoogleDrive<A> {
@@ -78,7 +90,11 @@ impl<A: DriveAuthorization> GoogleDrive<A> {
             .timeout(Duration::from_secs(45))
             .build()
             .map_err(internal)?;
-        Ok(Self { client, auth })
+        Ok(Self {
+            client,
+            auth,
+            cached: Default::default(),
+        })
     }
 
     pub fn authorization(&self) -> &A {
@@ -157,16 +173,19 @@ impl<A: DriveAuthorization> GoogleDrive<A> {
         Ok(files)
     }
 
-    async fn download(&self, id: &str) -> Result<Vec<u8>, DocumentError> {
+    async fn download(&self, id: &str, etag: Option<&str>) -> Result<Vec<u8>, DocumentError> {
         let response = self
             .send(
                 reqwest::Method::GET,
                 endpoint(&format!("https://www.googleapis.com/drive/v3/files/{id}?alt=media"))?,
                 None,
                 None,
-                None,
+                etag,
             )
             .await?;
+        if response.status() == reqwest::StatusCode::PRECONDITION_FAILED {
+            return Err(DocumentError::Conflict);
+        }
         if !response.status().is_success() {
             return Err(refused("read", response.status()));
         }
@@ -176,7 +195,7 @@ impl<A: DriveAuthorization> GoogleDrive<A> {
     /// Reads a file by name; `None` when the folder has none.
     pub(crate) async fn read_file(&self, name: &str) -> Result<Option<Vec<u8>>, DocumentError> {
         match self.files_named(name).await?.first() {
-            Some(file) => self.download(&file.id).await.map(Some),
+            Some(file) => self.download(&file.id, None).await.map(Some),
             None => Ok(None),
         }
     }
@@ -215,7 +234,7 @@ impl<A: DriveAuthorization> GoogleDrive<A> {
         let boundary = format!("isct-companion-{}", code_exchange::random_urlsafe::<18>()?);
         let metadata = serde_json::json!({ "name": name, "parents": ["appDataFolder"] });
         let mut body = format!(
-                "--{boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n{metadata}\r\n--{boundary}\r\nContent-Type: application/json\r\n\r\n"
+                "--{boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n{metadata}\r\n--{boundary}\r\nContent-Type: application/octet-stream\r\n\r\n"
             )
             .into_bytes();
         body.extend_from_slice(&bytes);
@@ -241,42 +260,52 @@ impl<A: DriveAuthorization> GoogleDrive<A> {
         Ok(())
     }
 
-    async fn read_workspace(&self) -> Result<Option<CloudWorkspaceFile>, DocumentError> {
-        // Drive names are not unique. Two first-time offline devices can
-        // create siblings; choose a stable canonical id and retain both
-        // documents until their union has been committed there.
-        let mut current: Option<CloudWorkspaceFile> = None;
-
-        for object in self.files_named(CLOUD_FILE_NAME).await? {
-            let mut file = document::parse_cloud_workspace(&self.download(&object.id).await?)?;
-            match current.as_mut() {
-                Some(current) => {
-                    current.siblings.push(file.document);
-                    current.drive_files.push(object);
-                }
-                None => {
-                    file.drive_files.push(object);
-                    current = Some(file);
-                }
-            }
+    /// Drive names are not unique: two devices syncing for the first time can
+    /// create a file each. Both are read, until a write leaves one.
+    async fn read_objects(&self, name: &str) -> Result<Vec<StoredObject>, DocumentError> {
+        let mut objects = Vec::new();
+        for file in self.files_named(name).await? {
+            objects.push(self.read_object(name, &file).await?);
         }
-        Ok(current)
+        Ok(objects)
     }
 
-    async fn write_workspace(
+    /// Only reuse the current document, after an authenticated listing confirms its tag.
+    async fn read_object(
         &self,
-        file: &CloudWorkspaceFile,
-        expected: Option<&CloudWorkspaceFile>,
+        name: &str,
+        file: &DriveFile,
+    ) -> Result<StoredObject, DocumentError> {
+        let tag = file.tag();
+        let cacheable = name == super::document::CLOUD_FILE_NAME && !file.etag.is_empty();
+        if cacheable {
+            let held = self.cached.lock().map_err(internal)?;
+            if let Some(object) = held.as_ref().filter(|held| held.tag == tag) {
+                return Ok(object.clone());
+            }
+        }
+        let bytes = self
+            .download(&file.id, cacheable.then_some(file.etag.as_str()))
+            .await?;
+        let object = StoredObject { bytes, tag };
+        if cacheable && object.bytes.len() <= 512 * 1024 {
+            *self.cached.lock().map_err(internal)? = Some(object.clone());
+        }
+        Ok(object)
+    }
+
+    async fn write_object(
+        &self,
+        name: &str,
+        bytes: Vec<u8>,
+        replaces: &[String],
     ) -> Result<(), DocumentError> {
-        let bytes = document::workspace_bytes(file)?;
-        let Some(expected) = expected else {
+        let replaced: Option<Vec<_>> = replaces.iter().map(|tag| DriveFile::of_tag(tag)).collect();
+        let replaced = replaced.ok_or(DocumentError::Conflict)?;
+        let Some((primary, duplicates)) = replaced.split_first() else {
             // A concurrent first upload creates a sibling for the next merge.
-            return self.create_file(CLOUD_FILE_NAME, bytes).await;
+            return self.create_file(name, bytes).await;
         };
-        let (primary, duplicates) = expected
-            .drive_files
-            .split_first()
-            .ok_or(DocumentError::Conflict)?;
         let id = &primary.id;
         let response = self
             .send(
@@ -284,7 +313,7 @@ impl<A: DriveAuthorization> GoogleDrive<A> {
                 endpoint(&format!(
                     "https://www.googleapis.com/upload/drive/v2/files/{id}?uploadType=media"
                 ))?,
-                Some("application/json"),
+                Some("application/octet-stream"),
                 Some(bytes),
                 Some(&primary.etag),
             )
@@ -340,31 +369,34 @@ fn only_drive(provider: CloudProvider) -> Result<(), DocumentError> {
     }
 }
 
-impl<A: DriveAuthorization> WorkspaceTransport for GoogleDrive<A> {
+impl<A: DriveAuthorization> ObjectStore for GoogleDrive<A> {
     fn read<'a>(
         &'a self,
         provider: CloudProvider,
-    ) -> DocumentFuture<'a, Option<CloudWorkspaceFile>> {
+        name: &'a str,
+    ) -> DocumentFuture<'a, Vec<StoredObject>> {
         Box::pin(async move {
             only_drive(provider)?;
-            self.read_workspace().await
+            self.read_objects(name).await
         })
     }
 
     fn write<'a>(
         &'a self,
         provider: CloudProvider,
-        file: &'a CloudWorkspaceFile,
-        expected: Option<&'a CloudWorkspaceFile>,
+        name: &'a str,
+        bytes: Vec<u8>,
+        replaces: Vec<String>,
     ) -> DocumentFuture<'a, ()> {
         Box::pin(async move {
             only_drive(provider)?;
-            self.write_workspace(file, expected).await
+            self.write_object(name, bytes, &replaces).await
         })
     }
 
     fn disconnect(&self, provider: CloudProvider) -> Result<(), DocumentError> {
         only_drive(provider)?;
+        *self.cached.lock().map_err(internal)? = None;
         self.auth.disconnect()
     }
 }

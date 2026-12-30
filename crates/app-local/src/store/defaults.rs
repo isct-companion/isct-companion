@@ -16,7 +16,6 @@ pub(super) fn empty_workspace() -> Value {
 
 /// Device identity, settings and built-in tasks a new or reset database needs.
 pub(super) fn ensure_defaults_in(transaction: &Transaction<'_>) -> Result<(), DataError> {
-    schedule_overrides::initialize_lookup(transaction)?;
     let existing_device_id = read_setting(transaction, "deviceId")?;
     let workspace = empty_workspace();
     let device_id = existing_device_id
@@ -35,7 +34,12 @@ pub(super) fn ensure_defaults_in(transaction: &Transaction<'_>) -> Result<(), Da
             "logs",
         ] {
             if let Some(value) = workspace.get(key) {
-                seed_setting(transaction, key, value, device_id)?;
+                // A default, which is no one's edit: its first revision.
+                write_setting(
+                    transaction,
+                    &json!({"key": key, "value": value, "source": "user", "rev": 1,
+                        "updatedAt": now(), "updatedBy": device_id}),
+                )?;
             }
         }
         // Synced preferences start as the defaults, with no record.
@@ -43,15 +47,14 @@ pub(super) fn ensure_defaults_in(transaction: &Transaction<'_>) -> Result<(), Da
         save_setting(transaction, "devicePreferences", &device, device_id)?;
         save_setting(transaction, "cloud", &cloud, device_id)?;
     }
-    settings::migrate_legacy_preferences(transaction)?;
     retire_builtin_refresh_tasks(transaction, device_id)?;
-    Ok(())
+    user_document::ensure(transaction)
 }
 
 /// The built-in reference, LMS and school refresh tasks retired: the
 /// planner reads that data on its own (`the job engine`). A device on an
 /// earlier version shows a stored one with a switch that nothing behind it
-/// follows, so it is deleted, as a tombstone other devices take too.
+/// follows, so it is deleted.
 fn retire_builtin_refresh_tasks(
     transaction: &Transaction<'_>,
     device_id: &str,
@@ -64,11 +67,11 @@ fn retire_builtin_refresh_tasks(
         if !retired || task["deletedAt"].is_string() {
             continue;
         }
-        let previous = task.clone();
         let now = defaults::now();
         task["deletedAt"] = json!(now);
-        let rev = previous["rev"].as_u64().unwrap_or(0) + 1;
-        local_edit::edit("scheduled_tasks", Some(&previous), &mut task, rev, &now, device_id)?;
+        task["rev"] = (task["rev"].as_u64().unwrap_or(0) + 1).into();
+        task["updatedAt"] = json!(now);
+        task["updatedBy"] = json!(device_id);
         upsert_row(transaction, "scheduled_tasks", &task, false)?;
     }
     Ok(())

@@ -17,20 +17,18 @@ mod error;
 pub mod ledger_store;
 mod lms_store;
 pub mod migrations;
-mod overlays;
 pub mod record_file;
 mod records;
 mod reset_store;
 mod restore_preview;
 mod room_table_store;
 pub mod root;
-mod schedule_overrides;
 mod school_projection;
 mod session_records;
-mod settings;
 mod syllabus_store;
 pub mod sync_state;
 mod table_changes;
+pub(crate) mod user_document;
 pub mod versioned;
 mod views;
 pub mod workspace_changes;
@@ -257,11 +255,7 @@ impl DataStore {
         store.write(None, ensure_defaults_in)?;
         // Courses the registry named since the last start take their formal
         // ids; the first start after an upgrade folds older ids too.
-        store.write(None, |transaction| {
-            // Rows a sync imported before every write kept these columns.
-            index_overlay_columns(transaction, None)?;
-            course_keys::settle(transaction)
-        })?;
+        store.write(None, course_keys::settle)?;
         // Session changes of the old format become records (`7crxyp`).
         store.convert_legacy_sessions(WorkspaceChangeSource::Scheduler)?;
         Ok((store, created))
@@ -456,7 +450,14 @@ impl DataStore {
         expected_rev: Option<u64>,
     ) -> Result<Value, DataError> {
         self.write(Some(source), |transaction| {
-            put_user_record_in_transaction(transaction, table, value, source.actor(), expected_rev)
+            put_user_record_in_transaction(
+                transaction,
+                &self.connections.document,
+                table,
+                value,
+                source.actor(),
+                expected_rev,
+            )
         })
     }
 
@@ -475,8 +476,15 @@ impl DataStore {
     ) -> Result<bool, DataError> {
         let source = WorkspaceChangeSource::UserIntent;
         self.write(Some(source), |transaction| {
-            delete_user_record_in_transaction(transaction, table, id, source.actor(), expected_rev)
-                .map(|deleted| deleted.is_some())
+            delete_user_record_in_transaction(
+                transaction,
+                &self.connections.document,
+                table,
+                id,
+                source.actor(),
+                expected_rev,
+            )
+            .map(|deleted| deleted.is_some())
         })
     }
 
@@ -599,6 +607,7 @@ impl DataStore {
         let source = WorkspaceChangeSource::UserIntent;
         self.write(Some(source), |transaction| {
             WorkspaceWrite {
+                cache: &self.connections.document,
                 transaction,
                 actor: source.actor(),
             }

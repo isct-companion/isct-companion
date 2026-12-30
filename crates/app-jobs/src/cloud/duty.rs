@@ -1,10 +1,11 @@
 //! When cloud sync runs on its own, and what one pass does: ask the clouds for
 //! other devices' changes when that is due, then work through the queue.
 use super::{
-    queue::queue_due, snapshot, CloudServices, CloudSync, CloudSyncError, Direction, SyncState,
+    local_version, queue::queue_due, CloudServices, CloudSync, CloudSyncError, Direction, SyncState,
 };
 use crate::engine::{BackgroundWork, Duty};
 use app_infra::http::BoxFuture;
+
 use chrono::{DateTime, Utc};
 use std::sync::{Arc, OnceLock};
 
@@ -162,10 +163,11 @@ impl CloudSync {
         // without this a device that is only read never sees another's edits,
         // and a device with two providers relays only when it is edited.
         if before.automatic && self.remote_check_due()? {
-            let document = snapshot(&services.backup).await?;
-            self.0
-                .journal
-                .change(|journal| journal.enqueue(document, Direction::Pull))?;
+            let local = local_version(&services.backup).await?;
+            self.0.journal.change(|journal| {
+                journal.enqueue(&local, Direction::Pull);
+                Ok(())
+            })?;
         }
         let worker = self.clone();
         let worker_services = services.clone();
