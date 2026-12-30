@@ -7,7 +7,7 @@ use super::{
 };
 use crate::session::auth::SchoolAuthProfile;
 use app_infra::lock::Guarded;
-use app_infra::web_view::{SharedStore, StoreError, WEB_STORE_LIMIT};
+use app_infra::web_view::{SharedStore, StoreAnswer, StoreError, WEB_STORE_LIMIT};
 use std::sync::{Arc, Weak};
 
 /// The web views of the accounts, as a sign-out stops them.
@@ -63,7 +63,7 @@ pub(crate) struct Prepared {
 }
 
 /// A write of an identity into the web view, queued.
-pub(crate) struct WebWrite(tokio::sync::oneshot::Receiver<Result<(), StoreError>>);
+pub(crate) struct WebWrite(StoreAnswer);
 
 impl WebWrite {
     /// The platform's answer. It comes well within `WEB_STORE_LIMIT` (macOS:

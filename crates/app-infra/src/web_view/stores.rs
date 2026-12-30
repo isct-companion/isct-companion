@@ -106,45 +106,51 @@ pub trait SharedStore: Send + Sync {
 }
 
 /// Why a write or clear did not happen.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, thiserror::Error, Eq, PartialEq)]
 pub enum StoreError {
     /// The shell has no shared store.
+    #[error("the shell has no web cookie store")]
     Unsupported,
     /// The admission it was queued under closed, or it is no longer the write
     /// to make.
+    #[error("the write was stale before its turn")]
     Stale,
     /// A call ran past `WEB_STORE_LIMIT` and has not answered, or the queue
     /// stopped.
+    #[error("the web cookie store is unavailable")]
     Unavailable,
     /// The platform's own error.
+    #[error("{0}")]
     Platform(String),
-}
-
-impl std::fmt::Display for StoreError {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Unsupported => formatter.write_str("the shell has no web cookie store"),
-            Self::Stale => formatter.write_str("the write was stale before its turn"),
-            Self::Unavailable => formatter.write_str("the web cookie store is unavailable"),
-            Self::Platform(message) => formatter.write_str(message),
-        }
-    }
 }
 
 /// Whether a write is still the one to make, asked right before it reaches
 /// the platform.
 pub type Valid = Box<dyn Fn() -> bool + Send>;
 
-enum Command {
+/// The wait for what became of a queued write or clear.
+pub type StoreAnswer = oneshot::Receiver<Result<(), StoreError>>;
+
+/// The answer to a call that is not queued.
+fn refused(error: StoreError) -> StoreAnswer {
+    let (done, wait) = oneshot::channel();
+    let _ = done.send(Err(error));
+    wait
+}
+
+enum Call {
     Write {
         admission: u64,
         cookies: Vec<WebCookie>,
         valid: Valid,
-        done: oneshot::Sender<Result<(), StoreError>>,
     },
-    Clear {
-        done: oneshot::Sender<Result<(), StoreError>>,
-    },
+    Clear,
+}
+
+/// A call in the queue and where its answer goes.
+struct Command {
+    call: Call,
+    done: oneshot::Sender<Result<(), StoreError>>,
 }
 
 #[derive(Default)]
@@ -217,7 +223,8 @@ impl StoreQueue {
                         None => break,
                     },
                 };
-                shared.run(command, &stop).await;
+                let result = shared.run(command.call, &stop).await;
+                let _ = command.done.send(result);
             }
             // Commands still queued are answered by their dropped senders.
         });
@@ -235,93 +242,65 @@ impl StoreQueue {
         tasks: &RuntimeTasks,
         cookies: Vec<WebCookie>,
         valid: Valid,
-    ) -> oneshot::Receiver<Result<(), StoreError>> {
-        let (done, wait) = oneshot::channel();
+    ) -> StoreAnswer {
         if !self.attached() {
-            let _ = done.send(Err(StoreError::Unsupported));
-            return wait;
+            return refused(StoreError::Unsupported);
         }
         let admission = {
             let state = self.shared.state.guard();
             if state.stuck {
-                let _ = done.send(Err(StoreError::Unavailable));
-                return wait;
+                return refused(StoreError::Unavailable);
             }
             state.admission
         };
-        let command = Command::Write { admission, cookies, valid, done };
-        match self.sender(tasks) {
-            Some(sender) => {
-                if let Err(mpsc::error::SendError(Command::Write { done, .. })) =
-                    sender.send(command)
-                {
-                    let _ = done.send(Err(StoreError::Unavailable));
-                }
-            }
-            None => {
-                if let Command::Write { done, .. } = command {
-                    let _ = done.send(Err(StoreError::Unavailable));
-                }
-            }
-        }
-        wait
+
+        self.queue(tasks, Call::Write { admission, cookies, valid })
     }
 
     /// Queues a clear and returns the wait for its completion. Close admission
     /// first.
-    pub fn clear(&self, tasks: &RuntimeTasks) -> oneshot::Receiver<Result<(), StoreError>> {
-        let (done, wait) = oneshot::channel();
+    pub fn clear(&self, tasks: &RuntimeTasks) -> StoreAnswer {
         if !self.attached() {
-            let _ = done.send(Err(StoreError::Unsupported));
-            return wait;
+            return refused(StoreError::Unsupported);
         }
-        match self.sender(tasks) {
-            Some(sender) => {
-                if let Err(mpsc::error::SendError(Command::Clear { done })) =
-                    sender.send(Command::Clear { done })
-                {
-                    let _ = done.send(Err(StoreError::Unavailable));
-                }
-            }
-            None => {
-                let _ = done.send(Err(StoreError::Unavailable));
-            }
+
+        self.queue(tasks, Call::Clear)
+    }
+
+    fn queue(&self, tasks: &RuntimeTasks, call: Call) -> StoreAnswer {
+        let Some(sender) = self.sender(tasks) else {
+            return refused(StoreError::Unavailable);
+        };
+        let (done, wait) = oneshot::channel();
+        match sender.send(Command { call, done }) {
+            Ok(()) => wait,
+            Err(_) => refused(StoreError::Unavailable),
         }
-        wait
     }
 }
 
 impl Shared {
-    async fn run(&self, command: Command, stop: &RuntimeTasks) {
-        let Some(seed) = self.seed.get().cloned() else {
-            match command {
-                Command::Write { done, .. } | Command::Clear { done, .. } => {
-                    let _ = done.send(Err(StoreError::Unsupported));
-                }
-            }
-            return;
-        };
-        match command {
-            Command::Write { admission, cookies, valid, done } => {
+    async fn run(&self, call: Call, stop: &RuntimeTasks) -> Result<(), StoreError> {
+        let seed = self.seed.get().cloned().ok_or(StoreError::Unsupported)?;
+        match call {
+            Call::Write { admission, cookies, valid } => {
                 let admitted = {
                     let state = self.state.guard();
                     state.admission == admission && !state.stuck
                 };
                 if !admitted || !valid() {
-                    let _ = done.send(Err(StoreError::Stale));
-                    return;
+                    return Err(StoreError::Stale);
                 }
+
                 let (count, started) = (cookies.len(), tokio::time::Instant::now());
                 let result = self.answer(seed.write(cookies), stop).await;
                 log::info!(target: "app_infra::web_view", "{count} web cookies written in {} ms", started.elapsed().as_millis());
-                let _ = done.send(result);
+                result
             }
-            Command::Clear { done } => {
-                let result = self.answer(seed.clear(), stop).await;
-                if result.is_ok() {
-                    self.state.guard().storage += 1;
-                }
-                let _ = done.send(result);
+            Call::Clear => {
+                self.answer(seed.clear(), stop).await?;
+                self.state.guard().storage += 1;
+                Ok(())
             }
         }
     }

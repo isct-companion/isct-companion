@@ -24,7 +24,7 @@ pub use screen::Screen;
 #[cfg(any(test, feature = "test-support"))]
 pub use stores::test_support;
 pub use stores::{
-    SharedStore, StoreError, StoreQueue, Valid, WebCookie, WebCookieRead, HTTP_DATE,
+    SharedStore, StoreAnswer, StoreError, StoreQueue, Valid, WebCookie, WebCookieRead, HTTP_DATE,
     WEB_STORE_LIMIT,
 };
 pub use views::{PageState, View, Views, Window};
