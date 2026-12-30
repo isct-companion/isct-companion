@@ -152,3 +152,18 @@ trailer for an AI or any other AI attribution to commits or PR descriptions.
   [CONTRIBUTING.md](CONTRIBUTING.md#make-a-change).
 - **Clean up.** Once a branch is merged or abandoned, delete it locally and on
   the remote, with its worktree. Ask first if it holds unmerged work.
+
+## 10. Write code that someone who knows the product can follow
+
+These hold in every language; [docs/code-quality.md](docs/code-quality.md#6-how-code-reads-in-every-language)
+spells them out and adds what each language needs.
+
+- A main function reads top to bottom as one complete operation.
+- Data has a named type; JSON stays where it enters or leaves.
+- Behaviour stands with its data, and operations with the dependency they share.
+- Shape the data first, then build the result.
+- Leave the simple in place; split the complex where a part has a name of its
+  own.
+- Plain control flow, without deep nesting or clever expressions.
+- Organise files by subject, so a feature's name leads to its code.
+- Some repetition is fine; an abstraction has to make the code easier to read.
