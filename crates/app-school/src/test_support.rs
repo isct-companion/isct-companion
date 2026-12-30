@@ -3,7 +3,7 @@
 //! reads them.
 
 use crate::{
-    moodle::validate,
+    moodle,
     pages::kyomu::{extract_page, parse_payload, Menu},
 };
 use app_rules::school::{
@@ -14,15 +14,15 @@ use serde_json::Value;
 use std::error::Error;
 
 pub fn validate_enrolment(raw: Value) -> Result<LmsEnrolment, impl Error> {
-    validate::validate_enrolment(raw)
+    moodle::validate_enrolment(raw)
 }
 
 pub fn validate_course(course_id: u64, state: Value) -> Result<LmsCourseContent, impl Error> {
-    validate::validate_course(course_id, state)
+    moodle::validate_course(course_id, state)
 }
 
 pub fn validate_deadlines(raw: LmsDeadlines) -> Result<LmsDeadlines, impl Error> {
-    validate::validate_deadlines(raw)
+    moodle::validate_deadlines(raw)
 }
 
 /// The student page `kind` saved as `html`, at the address the menu of the

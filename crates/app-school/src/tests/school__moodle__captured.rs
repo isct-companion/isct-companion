@@ -23,74 +23,16 @@
 //! `MOODLE_COURSE_ID` is set (`moodle_course_id`); an answer missing from the
 //! directory fails its test.
 //!
-//! `MOODLE_WS_CAPTURES=/path/to/dir cargo test -p app-school --lib moodle::mapping`
-use super::*;
-#[cfg(moodle_ws_captures)]
+//! `MOODLE_WS_CAPTURES=/path/to/dir cargo test -p app-school --lib moodle::captured`
+use super::{
+    calendar::month_deadlines, coursework::assign_state, forum::forum_post, links::plain_file_url,
+    outline::structure_from_contents, timetable::dashboard_timetable,
+};
 use crate::moodle::envelope::has_warnings;
-#[cfg(moodle_ws_captures)]
+use app_rules::school::lms::id_of;
 use serde_json::json;
+use std::collections::HashSet;
 
-const WS_FILE: &str =
-    "https://lms.s.isct.ac.jp/2025/webservice/pluginfile.php/9/mod_resource/content/2/notes.pdf";
-const FILE: &str =
-    "https://lms.s.isct.ac.jp/2025/pluginfile.php/9/mod_resource/content/2/notes.pdf";
-
-#[test]
-fn file_links_are_stored_without_web_service_path_or_credential() {
-    assert_eq!(
-        plain_file_url(&format!("{WS_FILE}?forcedownload=1&token=abc")).as_deref(),
-        Some(format!("{FILE}?forcedownload=1").as_str())
-    );
-    assert_eq!(plain_file_url(&format!("{WS_FILE}?token=abc")).as_deref(), Some(FILE));
-    // Never another origin, however it looks.
-    assert_eq!(
-        plain_file_url("https://evil.lms.s.isct.ac.jp/2025/webservice/pluginfile.php/1/x"),
-        None
-    );
-    assert_eq!(
-        plain_html(&format!(r#"<img src="{WS_FILE}">"#)),
-        format!(r#"<img src="{FILE}">"#)
-    );
-}
-
-#[test]
-fn history_months_cover_the_enrolled_academic_years_up_to_today() {
-    let today = NaiveDate::from_ymd_opt(2026, 6, 15).unwrap();
-    assert_eq!(
-        months_to_read(&[2026, 2025, 2026], today),
-        [
-            (2026, 4),
-            (2026, 5),
-            (2026, 6),
-            (2025, 4),
-            (2025, 5),
-            (2025, 6),
-            (2025, 7),
-            (2025, 8),
-            (2025, 9),
-            (2025, 10),
-            (2025, 11),
-            (2025, 12),
-            (2026, 1),
-            (2026, 2),
-            (2026, 3),
-        ]
-    );
-    let years: Vec<i32> = (2000..2010).collect();
-    assert_eq!(months_to_read(&years, today).len(), 48);
-}
-
-/// One body is cut short and a whole course read stops taking bodies, so
-/// later ones keep their cached copy.
-#[test]
-fn body_budget_bounds_each_body_and_the_whole_course_read() {
-    let budget = BodyBudget::new();
-    let long = "あ".repeat(150_000);
-    assert!(budget.take(&long).unwrap().chars().count() < 150_000);
-    assert!((0..100).any(|_| budget.take(&long).is_none()));
-}
-
-#[cfg(moodle_ws_captures)]
 use crate::moodle::capture::{capture, course_rows};
 
 /// One account's real answers mapped to the shapes the trust boundaries
@@ -101,13 +43,12 @@ use crate::moodle::capture::{capture, course_rows};
 /// assignment status reads as one of the page's states, and announcements
 /// retain their IDs and credential-free source links.
 #[test]
-#[cfg(moodle_ws_captures)]
 fn captured_rest_answers_map_to_what_the_trust_boundaries_take() {
     let blocks = capture("core_block_get_dashboard_blocks");
     assert!(!has_warnings(&blocks));
     let grid = dashboard_timetable(&blocks).expect("the dashboard shows the timetable block");
     let courses = course_rows();
-    let enrolment = crate::moodle::validate::validate_enrolment(
+    let enrolment = crate::moodle::enrolment::validate_enrolment(
         json!({"language": "ja", "courses": courses, "timetables": [grid]}),
     )
     .unwrap();
@@ -131,7 +72,7 @@ fn captured_rest_answers_map_to_what_the_trust_boundaries_take() {
             assert_eq!(plain_file_url(&file.url).as_deref(), Some(file.url.as_str()));
         }
     }
-    crate::moodle::validate::validate_course(1, state).unwrap();
+    crate::moodle::outline::validate_course(1, state).unwrap();
 
     let deadlines = month_deadlines(&capture("core_calendar_get_calendar_monthly_view"));
     assert!(!deadlines.is_empty(), "the captured month has a deadline");
@@ -139,7 +80,7 @@ fn captured_rest_answers_map_to_what_the_trust_boundaries_take() {
         .iter()
         .all(|event| matches!(event["modulename"].as_str(), Some("assign" | "quiz"))));
     // None is dropped at the boundary as a site or personal event.
-    let month = crate::moodle::validate::validate_history("2026-01", deadlines.clone()).unwrap();
+    let month = crate::moodle::calendar::validate_history("2026-01", deadlines.clone()).unwrap();
     assert_eq!(month.events.len(), deadlines.len());
 
     let assign = assign_state(7, &capture("mod_assign_get_submission_status"))

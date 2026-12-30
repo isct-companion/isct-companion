@@ -1,13 +1,16 @@
 //! The token transport: `webservice/rest/server.php`, form-encoded, with the
 //! mobile token in the body.
 use super::{
+    body_budget::BodyBudget,
+    client::lms_url,
+    coursework::{assign_state, quiz_state, takes_files},
     envelope::{form_fields, has_warnings, rest_result},
-    lms_url,
-    mapping::{
-        assign_state, attachment_links, folder_tree, forum_post, plain_html, quiz_state,
-        structure_from_contents, takes_files, BodyBudget, ModuleInfo, DETAIL_MODULES,
+    forum::forum_post,
+    links::{attachment_links, plain_html},
+    outline::{
+        folder_tree, remove_detail, set_detail, structure_from_contents, ModuleInfo, DETAIL_MODULES,
     },
-    reader::{remove_detail, set_detail, MAX_STATES, WORKERS},
+    reader::{MAX_STATES, WORKERS},
     KeyError, MoodleClient, MoodleError, MoodleFunction,
 };
 use crate::hosts::{Host, NetError, NetRequest};

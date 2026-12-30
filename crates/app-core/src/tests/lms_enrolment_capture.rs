@@ -1,6 +1,6 @@
 //! The course list a real account's token read gets, through to the store: saved
 //! into the directory in `MOODLE_WS_CAPTURES` as
-//! `crates/app-school/src/tests/school__moodle__mapping.rs` describes
+//! `crates/app-school/src/tests/school__moodle__captured.rs` describes
 //! (`core_course_get_enrolled_courses_by_timeline_classification.json`), and
 //! compiled only when that variable names a directory (`moodle_ws_captures`,
 //! `build.rs`); a missing file fails the test.

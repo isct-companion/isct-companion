@@ -6,6 +6,8 @@
 //! express a write. The submission writes are a separate closed list in
 //! `submission`, reachable only through the submission service's grant.
 
+use app_rules::freshness::Dataset;
+
 /// One read-only Moodle external function.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum MoodleFunction {
@@ -82,5 +84,57 @@ impl MoodleFunction {
                 | Self::CalendarUpcomingView
                 | Self::CalendarMonthlyView
         )
+    }
+}
+
+/// The token functions a read of `dataset` calls (`site_info` proves the
+/// token first). When the token is known unable to serve any of them, the
+/// key reads with the session cookie only (`app_jobs::school::holds::usable_path`).
+pub fn token_functions(dataset: Dataset) -> &'static [MoodleFunction] {
+    use MoodleFunction as F;
+    match dataset {
+        Dataset::LmsEnrolment => &[
+            F::SiteInfo,
+            F::EnrolledCoursesByTimeline,
+            F::DashboardBlocks,
+        ],
+        Dataset::LmsDeadlines => &[
+            F::SiteInfo,
+            F::ActionEventsByTimesort,
+            F::CalendarUpcomingView,
+        ],
+        Dataset::LmsCourse => &[
+            F::SiteInfo,
+            F::CourseContents,
+            F::PageGetPagesByCourses,
+            F::ResourceGetResourcesByCourses,
+            F::FolderGetFoldersByCourses,
+            F::UrlGetUrlsByCourses,
+            F::AssignGetAssignments,
+            F::ForumGetForumsByCourses,
+            F::ForumGetForumDiscussions,
+        ],
+        Dataset::LmsAssign => &[
+            F::SiteInfo,
+            F::AssignGetAssignments,
+            F::QuizGetQuizzesByCourses,
+            F::AssignGetSubmissionStatus,
+            F::QuizGetUserAttempts,
+            F::QuizGetUserBestGrade,
+        ],
+        Dataset::LmsHistory => &[F::SiteInfo, F::CalendarMonthlyView],
+        Dataset::KyomuPage | Dataset::Reference | Dataset::Announcements => &[],
+    }
+}
+
+/// The canonical `sync_runs.source` of an LMS key: the function that reads
+/// its inventory.
+pub fn source(dataset: Dataset) -> &'static str {
+    match dataset {
+        Dataset::LmsEnrolment => MoodleFunction::EnrolledCoursesByTimeline.name(),
+        Dataset::LmsDeadlines => MoodleFunction::ActionEventsByTimesort.name(),
+        Dataset::LmsAssign => MoodleFunction::AssignGetSubmissionStatus.name(),
+        Dataset::LmsHistory => MoodleFunction::CalendarMonthlyView.name(),
+        _ => MoodleFunction::CourseContents.name(),
     }
 }

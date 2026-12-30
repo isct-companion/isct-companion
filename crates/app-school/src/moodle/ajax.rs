@@ -2,12 +2,14 @@
 //! sesskey, and course and activity pages read with Rust HTML parsing. Used
 //! when the token path is not available.
 use super::{
+    body_budget::BodyBudget,
+    client::{lms_url, sign_in_redirect, Dashboard},
     envelope::ajax_result,
-    lms_url,
-    mapping::{pick, BodyBudget, DETAIL_MODULES},
-    reader::{set_detail, MAX_STATES, WORKERS},
-    required_list, sign_in_redirect, Dashboard, KeyError, MoodleClient, MoodleError,
-    MoodleFunction,
+    error::required_list,
+    fields::pick,
+    outline::{set_detail, DETAIL_MODULES},
+    reader::{MAX_STATES, WORKERS},
+    KeyError, MoodleClient, MoodleError, MoodleFunction,
 };
 use crate::{
     hosts::NetError,

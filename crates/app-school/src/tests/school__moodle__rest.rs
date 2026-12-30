@@ -259,7 +259,7 @@ fn quiz_config(quiz: &Value, now: i64) -> Value {
 /// `2026-3Q` from the course's `[2026]` shortname suffix and its category,
 /// which names the starting quarter (`app_rules::school::lms::quarter_of`).
 fn course_term(course: &Value) -> Option<String> {
-    let year = crate::moodle::mapping::course_year(course)?;
+    let year = crate::moodle::enrolment::course_year(course)?;
     let quarter = int(course, "coursecategory");
     (1..=4)
         .contains(&quarter)
@@ -295,7 +295,7 @@ async fn write_surface_survey() {
     // A detached attempt runs in account generation 0, the token's.
     client.set(
         0,
-        super::super::TokenState::Held {
+        super::super::token::TokenState::Held {
             token: stored_token(),
             unavailable: Default::default(),
         },
@@ -576,7 +576,7 @@ async fn captured_maintenance_html_on_the_ajax_and_rest_paths_pauses_the_host() 
             .and_then(|maintenance| maintenance.notice)
     };
     let cookie = || {
-        super::super::ajax::CookieTransport::new(&super::super::Dashboard {
+        super::super::ajax::CookieTransport::new(&super::super::client::Dashboard {
             html: String::new(),
             url: lms_url("my/").unwrap(),
             config: crate::pages::lms::PageConfig {

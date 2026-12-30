@@ -1,5 +1,5 @@
 //! Real REST answers shared by the mapping and store tests.
-use super::mapping::{course_row, structure_from_contents};
+use super::{enrolment::course_row, outline::structure_from_contents};
 use serde_json::Value;
 
 pub(crate) fn capture(function: &str) -> Value {

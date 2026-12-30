@@ -576,7 +576,11 @@ checks:
       - crates/app-local/src/ingest/lms.rs
       - crates/app-rules/src/school/lms.rs
       - crates/app-school/src/session/site.rs
-      - crates/app-school/src/moodle/validate.rs
+      - crates/app-school/src/moodle/enrolment.rs
+      - crates/app-school/src/moodle/timetable.rs
+      - crates/app-school/src/moodle/calendar.rs
+      - crates/app-school/src/moodle/outline.rs
+      - crates/app-school/src/moodle/coursework.rs
       - crates/app-school/src/pages/lms/**
       - crates/app-school/src/moodle/reader.rs
       - crates/app-school/src/moodle/ajax.rs
@@ -699,9 +703,18 @@ checks:
       parsing and mapping are covered by the net::moodle unit tests.
     covers:
       - crates/app-school/src/moodle/mod.rs
-      - crates/app-school/src/moodle/reader.rs
-      - crates/app-school/src/moodle/mapping.rs
+      - crates/app-school/src/moodle/client.rs
       - crates/app-school/src/moodle/token.rs
+      - crates/app-school/src/moodle/error.rs
+      - crates/app-school/src/moodle/reader.rs
+      - crates/app-school/src/moodle/enrolment.rs
+      - crates/app-school/src/moodle/timetable.rs
+      - crates/app-school/src/moodle/calendar.rs
+      - crates/app-school/src/moodle/outline.rs
+      - crates/app-school/src/moodle/coursework.rs
+      - crates/app-school/src/moodle/forum.rs
+      - crates/app-school/src/moodle/links.rs
+      - crates/app-school/src/moodle/launch.rs
       - crates/app-school/src/moodle/rest.rs
       - crates/app-school/src/moodle/ajax.rs
       - crates/app-school/src/session/auth/mod.rs
@@ -798,6 +811,9 @@ checks:
       - crates/app-jobs/src/status/snapshot.rs
       - crates/app-school/src/session/**
       - crates/app-school/src/moodle/mod.rs
+      - crates/app-school/src/moodle/client.rs
+      - crates/app-school/src/moodle/token.rs
+      - crates/app-school/src/moodle/error.rs
       - crates/app-school/src/moodle/reader.rs
       - crates/app-school/src/moodle/rest.rs
     verified: null
@@ -3249,7 +3265,6 @@ checks:
       - apps/desktop/src/features/reader/TextDocument.tsx
       - apps/desktop/src/features/lms/OfficialLmsView.tsx
       - apps/desktop/src/features/reader/_reader.scss
-      - apps/desktop/src/features/reader/_reader.scss
       - apps/desktop/vite.config.ts
       - apps/desktop/src-tauri/src/school_downloads.rs
       - apps/desktop/src/features/lms/FilePreview.tsx
@@ -4415,7 +4430,13 @@ checks:
       covered by the workspace Core tests and the lms-workspace e2e suite.
     covers:
       - crates/app-school/src/pages/lms/content.rs
-      - crates/app-school/src/moodle/mapping.rs
+      - crates/app-school/src/moodle/enrolment.rs
+      - crates/app-school/src/moodle/timetable.rs
+      - crates/app-school/src/moodle/calendar.rs
+      - crates/app-school/src/moodle/outline.rs
+      - crates/app-school/src/moodle/coursework.rs
+      - crates/app-school/src/moodle/forum.rs
+      - crates/app-school/src/moodle/links.rs
       - apps/desktop/src/features/lms/AssignmentWorkspaceCard.tsx
     verified: null
 
@@ -4750,6 +4771,9 @@ checks:
       - crates/app-school/src/session/site.rs
       - crates/app-infra/src/http/tls.rs
       - crates/app-school/src/moodle/mod.rs
+      - crates/app-school/src/moodle/client.rs
+      - crates/app-school/src/moodle/token.rs
+      - crates/app-school/src/moodle/error.rs
       - crates/app-school/src/kyomu.rs
     verified: null
 
@@ -9390,6 +9414,9 @@ checks:
       - crates/app-school/src/session/site.rs
       - crates/app-school/src/session/walk.rs
       - crates/app-school/src/moodle/mod.rs
+      - crates/app-school/src/moodle/client.rs
+      - crates/app-school/src/moodle/token.rs
+      - crates/app-school/src/moodle/error.rs
       - crates/app-school/src/moodle/ajax.rs
       - crates/app-school/src/moodle/rest.rs
       - crates/app-school/src/moodle/submission/**
@@ -9892,7 +9919,6 @@ checks:
       - crates/app-jobs/src/runtime.rs
       - crates/app-local/src/files/notes.rs
       - apps/desktop/src-tauri/src/commands/backup.rs
-      - apps/desktop/src/stores/workspace.ts
       - crates/app-local/src/ingest/lms.rs
       - crates/app-rules/src/school/lms.rs
     verified: null

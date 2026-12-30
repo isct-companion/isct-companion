@@ -1,25 +1,27 @@
 //! Per-key LMS reads, each over the transport its key names. A key read
 //! returns the whole key or an error naming the part that failed; there is no
-//! partial key. Each result passes the `validate` trust boundary
-//! for its key. Every read runs on one attempt of the LMS site session.
+//! partial key. Each result passes the trust boundary of its key. Every read
+//! runs on one attempt of the LMS site session.
 use super::{
     ajax::{self, CookieTransport},
+    body_budget::BodyBudget,
+    calendar::{
+        month_deadlines, normalize_event, validate_deadlines, validate_history, ACTION_EVENT_KEYS,
+        UPCOMING_EVENT_KEYS,
+    },
+    client::Dashboard,
+    coursework::validate_assign,
+    enrolment::{course_row, course_year, validate_enrolment},
     envelope::has_warnings,
-    mapping::{
-        course_row, course_year, dashboard_timetable, month_deadlines, normalize_event, BodyBudget,
-        ACTION_EVENT_KEYS, UPCOMING_EVENT_KEYS,
-    },
-    required_list,
+    error::required_list,
+    outline::validate_course,
     rest::{self, TokenTransport},
-    validate::{
-        validate_assign, validate_course, validate_deadlines, validate_enrolment, validate_history,
-    },
-    Dashboard, KeyError, MoodleClient, MoodleError, MoodleFunction,
+    timetable::{dashboard_timetable, grid_term},
+    KeyError, MoodleClient, MoodleError, MoodleFunction,
 };
 use crate::session::Attempt;
 use app_rules::school::lms::{
-    id_of, LmsAssignStates, LmsCourseContent, LmsDeadlines, LmsEnrolment, LmsHistoryMonth,
-    StoredModule,
+    LmsAssignStates, LmsCourseContent, LmsDeadlines, LmsEnrolment, LmsHistoryMonth, StoredModule,
 };
 use serde_json::{json, Value};
 use std::{
@@ -50,31 +52,6 @@ impl Transport {
             Self::Token(transport) => transport.call(attempt, function, &args).await,
             Self::Cookie(transport) => transport.call(attempt, function, &args).await,
         }
-    }
-}
-
-fn entry_mut<'v>(state: &'v mut Value, list: &str, id: u64) -> Option<&'v mut Value> {
-    state
-        .get_mut(list)
-        .and_then(Value::as_array_mut)
-        .and_then(|entries| {
-            entries
-                .iter_mut()
-                .find(|entry| id_of(entry.get("id")) == Some(id))
-        })
-}
-
-/// Writes `key` onto the entry `id` of the outline's `list` (`cm`, `section`).
-pub(super) fn set_detail(state: &mut Value, list: &str, id: u64, key: &str, value: Value) {
-    if let Some(entry) = entry_mut(state, list, id) {
-        entry[key] = value;
-    }
-}
-
-/// Removes `key` from the entry `id`, so the stored value stays.
-pub(super) fn remove_detail(state: &mut Value, list: &str, id: u64, key: &str) {
-    if let Some(entry) = entry_mut(state, list, id).and_then(Value::as_object_mut) {
-        entry.remove(key);
     }
 }
 
@@ -253,7 +230,7 @@ impl LmsReader {
     }
 
     fn validated(&self, courses: Vec<Value>, grids: Vec<Value>) -> Result<LmsEnrolment, KeyError> {
-        log::info!(target: "app_school::moodle", "LMS enrolment read terms={:?}", grids.iter().map(super::grid_term).collect::<Vec<_>>());
+        log::info!(target: "app_school::moodle", "LMS enrolment read terms={:?}", grids.iter().map(grid_term).collect::<Vec<_>>());
         validate_enrolment(
             json!({"language": self.language, "courses": courses, "timetables": grids}),
         )

@@ -36,9 +36,9 @@ pub use limits::{within_limits, Breach, Limit};
 #[cfg(feature = "agent")]
 use super::envelope::form_fields;
 use super::{
+    client::lms_url,
+    coursework::{submission_setting, takes_files},
     envelope::{has_warnings, rest_result},
-    lms_url,
-    mapping::{submission_setting, takes_files},
     rest::TokenTransport,
     MoodleClient, MoodleError, MoodleFunction,
 };
