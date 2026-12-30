@@ -19,6 +19,7 @@ import type {
 import { t } from '@app/i18n'
 import { createWorkspace } from './assignment-workspace'
 import { HandInDrop } from './HandInDrop'
+import { HandInIssueList } from './HandInIssueList'
 import { FileTile, LmsIcon } from './LmsIcon'
 import { useHandIn, type HandIn } from './use-hand-in'
 
@@ -48,12 +49,15 @@ function ZipName({ saved, save }: ZipNameProps) {
 interface WorkspaceCardProps {
   workspace: AssignmentWorkspace
   handIn: HandIn
+  /** Takes files into this folder; absent when it takes none. */
+  drop?: ReactNode
 }
 
-/** The assignment's folder: what is in it, where to open it, and how it is
- * handed in. */
-function WorkspaceCard({ workspace, handIn }: WorkspaceCardProps) {
+/** The assignment's folder: what is in it, adding to it, where to open it, and
+ * how it is handed in. */
+function WorkspaceCard({ workspace, handIn, drop }: WorkspaceCardProps) {
   const { name, path, submitFiles, zip, zipName } = workspace
+  const { issues, limits } = handIn
   const remove = async () => {
     const confirmed = await confirmAction(
       t('lms.deleteTheWorkspaceNameAnd', { name }),
@@ -91,6 +95,8 @@ function WorkspaceCard({ workspace, handIn }: WorkspaceCardProps) {
             <LmsIcon name="trash" />
           </IconButton>
         </Group>
+        {drop}
+        {issues && limits && <HandInIssueList issues={issues} limits={limits} />}
         <Group gap="space4">
           <Button
             variant="default"
@@ -156,11 +162,19 @@ export function AssignmentWorkspaceFooter({
   const handIn = useHandIn(assignment.id, { state, availability, dueAt })
   const { view, workspace, lost, missing, busy, error } = handIn
   const draft = view?.handIn === 'prepareDraft'
+  const drop = submit && availability === 'prepareDraft' && (
+    <HandInDrop assignmentId={assignment.id} busy={busy} add={handIn.create} />
+  )
   return (
     <>
-      {workspace && <WorkspaceCard workspace={workspace} handIn={handIn} />}
-      {submit && availability === 'prepareDraft' && (
-        <HandInDrop assignmentId={assignment.id} busy={busy} add={handIn.create} />
+      {workspace ? (
+        <WorkspaceCard workspace={workspace} handIn={handIn} drop={drop} />
+      ) : (
+        drop && (
+          <Box maw={520} mt="space5">
+            {drop}
+          </Box>
+        )
       )}
       {draft && (
         <Text size="sm" c="muted" mt="space4">

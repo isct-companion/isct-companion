@@ -1,28 +1,25 @@
 import { useRef } from 'react'
-import { useQuery } from '@tanstack/react-query'
 import { Button, Group, Text } from '@mantine/core'
-import { deviceClient } from '@app/api/device-client'
 import type { CreatedWorkspace, HandInLimits } from '@app/generated/persistence'
 import { t } from '@app/i18n'
 import { useFileDrop } from '@app/hooks/use-file-drop'
 import { fileSize } from './file-row'
+import { acceptedTypes } from './HandInIssueList'
 import { LmsIcon } from './LmsIcon'
-import {
-  dropHandInFiles,
-  pickHandInFiles,
-  readHandInLimits,
-} from './assignment-workspace'
+import { dropHandInFiles, pickHandInFiles } from './assignment-workspace'
 import styles from './lms.module.scss'
+import { useHandInLimits } from './use-hand-in'
 
-const formatLimits = ({ maxFiles, maxFileBytes, fileTypes }: HandInLimits) => {
+const formatLimits = (limits: HandInLimits) => {
+  const { maxFiles, maxFileBytes } = limits
   const parts: string[] = []
   if (maxFiles > 0) parts.push(t('handIn.limitMaxFiles', { count: maxFiles }))
   if (maxFileBytes > 0)
     parts.push(t('handIn.limitMaxSize', { size: fileSize(maxFileBytes) }))
   // A line may break between limits, not inside "250 MB".
   const whole = parts.map((part) => part.replaceAll(' ', '\u00a0'))
-  const types = fileTypes.filter((entry) => entry && entry !== '*')
-  if (types.length > 0) whole.push(types.join(', '))
+  const types = acceptedTypes(limits)
+  if (types) whole.push(types)
   return whole.join('\u00a0· ')
 }
 
@@ -35,16 +32,9 @@ interface HandInDropProps {
 /** Takes files, dropped or chosen, into the assignment's `submit/`. */
 export function HandInDrop({ assignmentId, busy, add }: HandInDropProps) {
   const area = useRef<HTMLDivElement>(null)
-  // Shown for reference only, so asked for when the person comes near: a
-  // failed read is asked again on the next visit.
-  const limits = useQuery(
-    {
-      queryKey: ['hand-in-limits', assignmentId],
-      queryFn: () => readHandInLimits(assignmentId),
-      enabled: false,
-    },
-    deviceClient
-  )
+  // With nothing to check yet, asked for when the person comes near: a failed
+  // read is asked again on the next visit.
+  const limits = useHandInLimits(assignmentId, false)
   const requestLimits = () => {
     if (!limits.data && !limits.isFetching) void limits.refetch()
   }

@@ -58,7 +58,7 @@ const ENTRIES: &[(Place, Names, Names)] = &[
     (Is("notes.read"), &["read_course_note"], &[]),
     (Is("notes.move"), &["move_course_note"], &[]),
     (Is("notes.list"), &["list_course_notes"], &[]),
-    (Planned("workspaces.show"), &["assignment_workspace"], &[]),
+    (Planned("workspaces.show"), &["assignment_workspace", "check_hand_in"], &[]),
     (Planned("workspaces.create"), &["create_assignment_workspace"], &[]),
     (Planned("workspaces.add-files"), &["hand_in_limits", "pick_hand_in_files", "drop_hand_in_files"], &[]),
     (Planned("workspaces.set-submission"), &["set_workspace_submission"], &[]),

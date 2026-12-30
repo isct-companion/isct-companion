@@ -25,6 +25,7 @@ use app_rules::{
 };
 #[cfg(feature = "agent")]
 use app_school::moodle::submission;
+use app_school::moodle::submission::{HandInIssues, HandInLimits};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 
@@ -160,6 +161,19 @@ impl AssignmentWorkspaces {
     pub fn hand_in(&self, assignment: &str) -> Result<HandInView, WorkspaceError> {
         let (detail, _) = self.detail(assignment)?;
         Ok(HandInView::of(self.find(assignment)?, detail.hand_in_availability))
+    }
+
+    /// Checks what the assignment's folder would send now against `limits`.
+    pub fn check_hand_in(
+        &self,
+        assignment: &str,
+        limits: &HandInLimits,
+    ) -> Result<HandInIssues, WorkspaceError> {
+        let Some(workspace) = self.find(assignment)? else {
+            return Ok(HandInIssues::default());
+        };
+        let files = self.at()?.planned_upload(&workspace.path)?;
+        Ok(limits.issues(&files))
     }
 
     /// Resolve eligibility and the LMS destination from the current store before

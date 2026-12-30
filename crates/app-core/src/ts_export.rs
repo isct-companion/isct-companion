@@ -165,6 +165,7 @@ fn workspaces(cfg: &Config) -> Vec<String> {
         workspaces::MissingAttachment::decl(cfg),
         workspaces::CreatedWorkspace::decl(cfg),
         app_school::moodle::submission::HandInLimits::decl(cfg),
+        app_school::moodle::submission::HandInIssues::decl(cfg),
     ]
 }
 

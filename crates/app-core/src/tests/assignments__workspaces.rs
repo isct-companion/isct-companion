@@ -71,3 +71,42 @@ fn draft_upload_rechecks_the_stored_assignment_before_reading_files() {
         Err(HandInError::Unavailable)
     ));
 }
+
+#[test]
+fn files_over_the_limits_are_named_and_a_zip_counts_as_one_file() {
+    let fixture = Fixture::new("hand-in-issues");
+    let service = Workspaces::new(fixture.0.clone());
+    let folder = created(&service, "a");
+    let limits = |types: &[&str]| HandInLimits {
+        max_files: 1,
+        max_file_bytes: 4,
+        file_types: types.iter().map(|entry| entry.to_string()).collect(),
+    };
+    let issues =
+        |types: &[&str]| limits(types).issues(&service.planned_upload(&folder.path).unwrap());
+    let submit = PathBuf::from(&folder.path).join("submit");
+
+    // Exactly at the limits, and an extension in capitals, is fine.
+    assert_eq!(issues(&[".ipynb"]), HandInIssues::default());
+    fs::write(submit.join("A.IPYNB"), "1234").unwrap();
+    assert_eq!(issues(&[".ipynb"]), HandInIssues::default());
+
+    fs::write(submit.join("b.txt"), "12345").unwrap();
+    let over = HandInIssues {
+        too_many: true,
+        too_large: vec!["b.txt".into()],
+        wrong_type: vec!["b.txt".into()],
+    };
+    assert_eq!(issues(&[".ipynb"]), over);
+    // Only the LMS knows what a type group holds.
+    let unknown = HandInIssues { wrong_type: Vec::new(), ..over };
+    assert_eq!(issues(&["document", ".ipynb"]), unknown);
+
+    // One file, of a size known once packed, but still of a type of its own.
+    service
+        .set_submission(&folder.path, true, "work.zip")
+        .unwrap();
+    assert_eq!(issues(&[".ipynb, .zip"]), HandInIssues::default());
+    assert_eq!(issues(&[".ipynb"]).wrong_type, ["work.zip"]);
+    assert!(!issues(&[".ipynb"]).too_many);
+}
