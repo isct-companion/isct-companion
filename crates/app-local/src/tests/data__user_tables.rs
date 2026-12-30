@@ -3,7 +3,7 @@ use crate::test_support::{
     data, manual_course, receive_old_copy, row, save_at, sync, with_json_rows, without_document,
 };
 use app_rules::merge::document::{field_key, Origin};
-use app_rules::workspace::{course_ids, fields::HISTORY};
+use app_rules::workspace::{backup::USER_BACKUP_TABLES, course_ids, fields::HISTORY};
 
 const EVENTS: &str = "personal_events";
 const OVERRIDES: &str = "course_overrides";
@@ -128,6 +128,11 @@ fn contents(store: &DataStore) -> Vec<Value> {
 /// show once such a row is read or written.
 #[test]
 fn a_table_declares_exactly_its_structs_fields() {
+    let mut names: Vec<_> = USER_TABLES.iter().map(|table| table.name).collect();
+    let mut generated = USER_BACKUP_TABLES.to_vec();
+    names.sort_unstable();
+    generated.sort_unstable();
+    assert_eq!(names, generated);
     let connection = migrations::open_in_memory().unwrap();
     for table in USER_TABLES {
         let strict: bool = connection

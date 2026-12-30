@@ -10,7 +10,7 @@
 //! fetched again when it is lost, so tables of another school format are not
 //! read: they are dropped and created empty
 //! (`approach/store-generation-publication`).
-use super::{user_document, user_tables, DataError};
+use super::{user_document, DataError};
 use app_rules::freshness::{Dataset, Key};
 use app_rules::workspace::backup::USER_BACKUP_TABLES;
 use rusqlite::{Connection, Transaction};
@@ -564,9 +564,6 @@ pub(super) fn upgrade_user(
     let json_tables = json_tables(transaction)?;
     user_document::convert_older(transaction, &json_tables)?;
     for table in json_tables {
-        if user_tables::find(table).is_none() {
-            continue;
-        }
         transaction.execute(
             &format!(
                 "INSERT INTO user_hidden_revisions (table_name, id, rev)

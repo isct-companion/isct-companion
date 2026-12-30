@@ -129,7 +129,8 @@ pub(super) fn flattened<S, F: Columns>(_: fn(&S) -> &F, out: &mut Vec<Column>) {
 
 /// Lists a struct's fields as the columns of `table`. After a field:
 /// nothing = SQLite's own type, `text` = an enum by its serde name, `json` =
-/// JSON text, `json_or_null` = JSON text of an `Option`, `flatten` = the inner struct's columns, `skip` = not stored.
+/// JSON text, `json_or_null` = JSON text of an `Option`, `flatten` = the inner
+/// struct's columns, `skip` = not stored.
 /// A field left out, or listed twice, does not compile.
 macro_rules! record {
     ($name:ident in $table:literal { $($list:tt)* }) => {

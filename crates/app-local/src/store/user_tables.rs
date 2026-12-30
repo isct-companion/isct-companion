@@ -1,6 +1,7 @@
-//! The user tables whose columns are their struct's fields, and the JSON rows
-//! the callers that are not typed yet still take of them. A user table not
-//! listed here keeps its rows as JSON in `value`.
+//! The tables generated from the person's document, whose columns are their
+//! struct's fields, and the JSON rows the callers that are not typed yet still
+//! take of them. `scheduled_tasks`, which no document holds, keeps its rows as
+//! JSON in `value`.
 use super::record::{record, select, upsert, Record};
 use super::*;
 use app_rules::workspace::contracts::{

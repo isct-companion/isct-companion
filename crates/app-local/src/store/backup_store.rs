@@ -2,7 +2,6 @@ use super::workspace_write::revision;
 use super::*;
 use app_rules::merge::document::{self, Origin, DELETED, SETTINGS};
 use app_rules::workspace::backup::{backup_document, is_backup_setting, USER_BACKUP_TABLES};
-use app_rules::workspace::checks::current_shape;
 use app_rules::workspace::fields::HISTORY;
 use app_rules::workspace::records::not_deleted;
 use app_rules::workspace::settings::SYNCED_PREFERENCES;
@@ -213,39 +212,22 @@ fn synced_rows(
     doc: &mut AutoCommit,
     table: &str,
 ) -> Result<Vec<Value>, DataError> {
-    if let Some(known) = user_tables::find(table) {
-        // A history entry without its value is a clear on restore. Take both
-        // from the same document record, including fields absent from SQLite.
-        let mut held = user_document::rows_of(transaction, doc, table)?;
-        let mut rows = Vec::new();
-        let sql = format!("SELECT id, rev FROM {} ORDER BY id", known.name);
-        let mut statement = transaction.prepare(&sql)?;
-        let mut visible = statement.query([])?;
-        while let Some(stored) = visible.next()? {
-            let id: String = stored.get(0)?;
-            let rev: u64 = stored.get(1)?;
-            let before = held
-                .remove(&id)
-                .ok_or_else(|| DataError::storage(format!("missing document record in {table}")))?;
-            let mut row = before.row;
-            row["rev"] = rev.into();
-            row[HISTORY] = before.record.history(rev);
-            course_keys::to_synced(transaction, table, &mut row)?;
-            rows.push(row);
-        }
-        return Ok(rows);
-    }
-    let records = document::records_at(doc, table, app_infra::clock::now())?;
+    // A history entry without its value is a clear on restore. Take both
+    // from the same document record, including fields absent from SQLite.
+    let mut held = user_document::rows_of(transaction, doc, table)?;
     let mut rows = Vec::new();
-    for row in read_rows(transaction, table)? {
-        let id = &string_field(&row, "id")?.to_owned();
-        let name = user_document::record_name(transaction, table, id, None, &row)?;
-        let mut row = current_shape(table, row);
+    let mut statement = transaction.prepare(&format!("SELECT id, rev FROM {table} ORDER BY id"))?;
+    let mut visible = statement.query([])?;
+    while let Some(stored) = visible.next()? {
+        let id: String = stored.get(0)?;
+        let rev: u64 = stored.get(1)?;
+        let before = held
+            .remove(&id)
+            .ok_or_else(|| DataError::storage(format!("missing document record in {table}")))?;
+        let mut row = before.row;
+        row["rev"] = rev.into();
+        row[HISTORY] = before.record.history(rev);
         course_keys::to_synced(transaction, table, &mut row)?;
-        // A course is known by its own id until it has a key.
-        if let Some(record) = records.get(&name).or_else(|| records.get(id)) {
-            row[HISTORY] = record.history(revision(&row));
-        }
         rows.push(row);
     }
     Ok(rows)

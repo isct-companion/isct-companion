@@ -3,7 +3,6 @@ use super::catalog_store::catalog_offering_in;
 use super::*;
 use app_rules::merge::old_copy::OldEdit;
 use app_rules::workspace::backup::USER_BACKUP_TABLES;
-use app_rules::workspace::checks::current_shape;
 use app_rules::workspace::fields::Written;
 use app_rules::workspace::records::{content_value, not_deleted};
 use app_rules::workspace::{course_ids, dates::Term};
@@ -84,7 +83,6 @@ fn put_rewriting(
         }
     }
     normalize_optional_nulls(&mut value);
-    let mut value = current_shape(table, value);
     let device = device_id(transaction, actor)?;
     value["rev"] = (previous.as_ref().map_or(0, revision) + 1).into();
     value["updatedAt"] = now().into();
@@ -112,10 +110,8 @@ fn put_rewriting(
     if previous.is_none() {
         user_document::check_unread(&mut doc, table, &id, &held)?;
     }
-    if user_tables::find(table).is_some() {
-        for row in previous.iter_mut().chain(renamed.iter_mut()) {
-            user_document::complete_row(transaction, &mut doc, table, &held, row)?;
-        }
+    for row in previous.iter_mut().chain(renamed.iter_mut()) {
+        user_document::complete_row(transaction, &mut doc, table, &held, row)?;
     }
     let mut next = user_document::units(transaction, table, &value)?;
     if let Some(edited) = renamed.as_ref().or(previous.as_ref()) {

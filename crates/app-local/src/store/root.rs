@@ -24,9 +24,10 @@
 //! generations go in low-frequency maintenance ([`StoreRoot::collect_retired`]).
 //! Every path comes from [`StorePaths`].
 //!
-//! The user tables are not migrated in place: another user format is refused
-//! with the file intact. School tables of another format are only fetched data,
-//! so they are dropped and created empty in one transaction of the store.
+//! A known older format of the user tables is upgraded in place
+//! (`migrations::upgrade_user`); any other is refused with the file intact.
+//! School tables of another format are only fetched data, so they are dropped
+//! and created empty in one transaction of the store.
 //!
 //! A folder with no active store gets a new, empty one; files of the layouts
 //! before 1.4.0 are not read. A database file is never renamed over another: a

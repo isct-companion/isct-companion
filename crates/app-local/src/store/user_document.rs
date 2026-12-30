@@ -66,8 +66,9 @@ pub(super) fn ensure(transaction: &Transaction<'_>) -> Result<(), DataError> {
 }
 
 /// Makes the document of an older store's rows, which still are JSON in
-/// `value` of `json_tables`. A store without a device id never got its defaults, so it holds
-/// nothing of the person's: it is given a document as a new one is.
+/// `value` of `json_tables`. A store without a device id never got its
+/// defaults, so it holds nothing of the person's: it is given a document as a
+/// new one is.
 pub(super) fn convert_older(
     transaction: &Transaction<'_>,
     json_tables: &[&str],
