@@ -20,6 +20,19 @@ fn course_edits() -> Value {
         "extraClasses":["2026-05-02"],"rooms":[{"slot":"2026-1Q:1:1-2","room":"W9","base":"W1"}]})
 }
 
+/// A record of each table with every field a writer gives it.
+fn samples() -> Vec<(&'static str, Value)> {
+    vec![
+        (EVENTS, event("Kept")),
+        (OVERRIDES, course_edits()),
+        (
+            "plan_items",
+            json!({"id":"catalog-plan:2026-3Q:202602431","kind":"plan-item",
+            "termId":"2026-3Q","courseId":COURSE,"offeringId":"202602431","state":"planned"}),
+        ),
+    ]
+}
+
 /// What another device wrote into the record `id`, whatever its version.
 fn write_field(store: &DataStore, table: &str, id: &str, field: &str, value: Value) {
     let edit = (field_key(table, id, field), value);
@@ -40,9 +53,10 @@ fn held_field(store: &DataStore, table: &str, id: &str, field: &str) -> Value {
 
 /// The rows without their revisions, which count this store's own writes.
 fn contents(store: &DataStore) -> Vec<Value> {
-    let mut rows = [EVENTS, OVERRIDES]
-        .map(|table| store.user_rows(table).unwrap())
-        .concat();
+    let mut rows: Vec<Value> = samples()
+        .into_iter()
+        .flat_map(|(table, _)| store.user_rows(table).unwrap())
+        .collect();
     for row in &mut rows {
         row.as_object_mut().unwrap().remove("rev");
     }
@@ -76,6 +90,20 @@ fn a_table_declares_exactly_its_structs_fields() {
     }
 }
 
+/// A field a writer gives and the struct lacks would be gone from every view.
+#[test]
+fn a_row_gives_back_every_field_its_writer_gave() {
+    let store = data("columns-fields");
+    for (table, sample) in samples() {
+        let id = store.put_user_record(table, sample.clone()).unwrap()["id"].clone();
+        let rows = store.user_rows(table).unwrap();
+        let stored = row(&rows, id.as_str().unwrap());
+        for (field, value) in sample.as_object().unwrap() {
+            assert_eq!(&stored[field], value, "{table}.{field}");
+        }
+    }
+}
+
 /// An older store's rows, deleted ones and a later version's fields included,
 /// are all there after its tables get their columns; whether or not the store
 /// had a document yet.
@@ -83,16 +111,18 @@ fn a_table_declares_exactly_its_structs_fields() {
 fn an_older_store_keeps_every_row_when_its_tables_get_columns() {
     let store = data("columns-upgrade");
     let directory = store.directory().to_owned();
-    let kept = store.put_user_record(EVENTS, event("Kept")).unwrap();
+    for (table, sample) in samples() {
+        store.put_user_record(table, sample).unwrap();
+    }
+    let kept = store.user_rows(EVENTS).unwrap().remove(0);
     let id = kept["id"].as_str().unwrap();
     let deleted = store.put_user_record(EVENTS, event("Deleted")).unwrap();
     store
         .delete_user_record(EVENTS, deleted["id"].as_str().unwrap())
         .unwrap();
-    store.put_user_record(OVERRIDES, course_edits()).unwrap();
     write_field(&store, EVENTS, id, "later", json!({"deep": 1}));
     let before = contents(&store);
-    assert_eq!(before.len(), 3);
+    assert_eq!(before.len(), samples().len() + 1);
 
     with_json_rows(&store);
     let connection = store.test_connection();

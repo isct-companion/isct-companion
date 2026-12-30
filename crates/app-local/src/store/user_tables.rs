@@ -3,7 +3,7 @@
 //! listed here keeps its rows as JSON in `value`.
 use super::record::{record, select, upsert, Record};
 use super::*;
-use app_rules::workspace::contracts::{CourseOverride, PersonalEvent, SyncMeta};
+use app_rules::workspace::contracts::{CourseOverride, PersonalEvent, PlanItem, SyncMeta};
 use serde::{de::DeserializeOwned, Serialize};
 
 record!(SyncMeta {
@@ -13,6 +13,15 @@ record!(SyncMeta {
     updated_at,
     updated_by,
     deleted_at,
+});
+
+record!(PlanItem in "plan_items" {
+    meta: flatten,
+    kind,
+    term_id,
+    offering_id,
+    course_id,
+    state,
 });
 
 record!(PersonalEvent in "personal_events" {
@@ -53,6 +62,7 @@ pub(super) struct UserTable {
 }
 
 pub(super) const USER_TABLES: &[UserTable] = &[
+    user_table::<PlanItem>(),
     user_table::<PersonalEvent>(),
     user_table::<CourseOverride>(),
 ];

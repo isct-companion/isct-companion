@@ -70,20 +70,29 @@ fn corrupt_stored_rows_are_storage_failures() {
     let connection = Connection::open_in_memory().unwrap();
     connection
         .execute_batch(
-            "CREATE TABLE plan_items (id TEXT, value TEXT);
+            "CREATE TABLE scheduled_tasks (id TEXT, value TEXT);
              CREATE TABLE assignments (id TEXT, value TEXT, missing_since TEXT);
-             INSERT INTO plan_items VALUES ('broken', 'not JSON');
+             INSERT INTO scheduled_tasks VALUES ('broken', 'not JSON');
              INSERT INTO assignments VALUES ('broken', 'not JSON', NULL);",
         )
         .unwrap();
     for result in [
-        read_rows(&connection, "plan_items"),
+        read_rows(&connection, "scheduled_tasks"),
         read_visible_rows(&connection, "assignments"),
     ] {
         let error = result.unwrap_err();
         assert!(matches!(error, DataError::Storage(_)));
         assert!(error.to_string().ends_with("contains invalid JSON"));
     }
+    let connection = migrations::open_in_memory().unwrap();
+    connection
+        .execute_batch(
+            "INSERT INTO personal_events
+               (id, rev, updated_at, updated_by, kind, term_id, title, room, days, start_time, end_time)
+             VALUES ('broken', 1, '', '', 'event', '', '', '', 'not JSON', '', '');",
+        )
+        .unwrap();
+    assert!(matches!(read_rows(&connection, "personal_events"), Err(DataError::Storage(_))));
 }
 
 fn store(name: &str) -> DataStore {

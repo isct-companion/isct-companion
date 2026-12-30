@@ -102,15 +102,15 @@ pub(super) fn refresh(
                 ids.extend(course);
                 continue;
             }
-            let raw: Option<String> = transaction
-                .query_row(&format!("SELECT value FROM {table} WHERE rowid=?1"), [rowid], |row| {
+            let id: Option<String> = transaction
+                .query_row(&format!("SELECT id FROM {table} WHERE rowid=?1"), [rowid], |row| {
                     row.get(0)
                 })
                 .optional()?;
-            let Some(value) = raw.and_then(|raw| serde_json::from_str::<Value>(&raw).ok()) else {
-                continue;
-            };
-            ids.extend(courses_fed_by(transaction, table, &value)?);
+            let row = id.map(|id| workspace_write::read_row(transaction, table, &id));
+            if let Some(value) = row.transpose()?.flatten() {
+                ids.extend(courses_fed_by(transaction, table, &value)?);
+            }
         }
     }
     if ids.is_empty() {

@@ -12,6 +12,7 @@
 //! (`approach/store-generation-publication`).
 use super::{user_document, user_tables, DataError};
 use app_rules::freshness::{Dataset, Key};
+use app_rules::workspace::backup::USER_BACKUP_TABLES;
 use rusqlite::{Connection, Transaction};
 use std::path::Path;
 
@@ -22,9 +23,9 @@ pub(super) const STORE_FILE: &str = "store.db";
 /// (`approach/cloud-record-merge`). Version 6 appends changes between checkpoints.
 /// Version 7 gives `personal_events` and `course_overrides` a column per field
 /// (`store::user_tables`). Version 8 remembers the last local revision of a
-/// record while this version cannot show it.
-pub(crate) const USER_SCHEMA_VERSION: i64 = 8;
-const COLUMNS_FROM: i64 = 7;
+/// record while this version cannot show it. Version 9 gives the other tables
+/// the document generates a column per field.
+pub(crate) const USER_SCHEMA_VERSION: i64 = 9;
 /// The oldest user format `upgrade_user` brings forward.
 const OLDEST_USER_SCHEMA: i64 = 3;
 /// The school tables' format. A build with the campus map (iOS, Android) has one
@@ -159,11 +160,6 @@ CREATE TABLE manual_memberships (
   updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, rev INTEGER NOT NULL,
   source TEXT, deleted_at TEXT
 );
-CREATE TABLE plan_items (
-  id TEXT PRIMARY KEY, term TEXT, offering_id TEXT, course_id TEXT, state TEXT,
-  value TEXT NOT NULL, hash TEXT NOT NULL, updated_at TEXT NOT NULL,
-  updated_by TEXT NOT NULL, rev INTEGER NOT NULL, source TEXT, deleted_at TEXT
-);
 CREATE TABLE calendar_exceptions (
   id TEXT PRIMARY KEY, value TEXT NOT NULL, hash TEXT NOT NULL,
   updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, rev INTEGER NOT NULL,
@@ -208,13 +204,19 @@ CREATE TABLE scheduled_tasks (
 /// (`store::user_tables`). They are generated from the document, so an upgrade
 /// creates them anew.
 const COLUMN_SCHEMA: &str = r#"
-CREATE TABLE personal_events (
+CREATE TABLE IF NOT EXISTS plan_items (
+  id TEXT PRIMARY KEY NOT NULL, rev INTEGER NOT NULL,
+  updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, deleted_at TEXT,
+  kind TEXT NOT NULL, term_id TEXT NOT NULL, offering_id TEXT, course_id TEXT,
+  state TEXT NOT NULL
+) STRICT;
+CREATE TABLE IF NOT EXISTS personal_events (
   id TEXT PRIMARY KEY NOT NULL, rev INTEGER NOT NULL,
   updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, deleted_at TEXT,
   kind TEXT NOT NULL, term_id TEXT NOT NULL, title TEXT NOT NULL, room TEXT NOT NULL,
   days TEXT NOT NULL, start_time TEXT NOT NULL, end_time TEXT NOT NULL, color TEXT
 ) STRICT;
-CREATE TABLE course_overrides (
+CREATE TABLE IF NOT EXISTS course_overrides (
   id TEXT PRIMARY KEY NOT NULL, rev INTEGER NOT NULL,
   updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, deleted_at TEXT,
   source_key TEXT NOT NULL, course_id TEXT, title TEXT, instructor TEXT, color TEXT,
@@ -549,26 +551,40 @@ pub(super) fn upgrade_user(
         return Ok(false);
     }
     transaction.execute_batch(ADDED_USER_SCHEMA)?;
-    if from < COLUMNS_FROM {
-        // The old JSON rows must still exist while we convert the document.
-        transaction.execute_batch("DROP INDEX IF EXISTS schedule_override_candidates;")?;
-        user_document::convert_older(transaction)?;
-        for known in user_tables::USER_TABLES {
-            let table = known.name;
-            transaction.execute(
-                &format!(
-                    "INSERT INTO user_hidden_revisions (table_name, id, rev)
-                     SELECT ?1, id, rev FROM {table}"
-                ),
-                [table],
-            )?;
-            transaction.execute_batch(&format!("DROP TABLE {table};"))?;
+    transaction.execute_batch("DROP INDEX IF EXISTS schedule_override_candidates;")?;
+    // The old JSON rows must still exist while we convert the document.
+    let json_tables = json_tables(transaction)?;
+    user_document::convert_older(transaction, &json_tables)?;
+    for table in json_tables {
+        if user_tables::find(table).is_none() {
+            continue;
         }
-        transaction.execute_batch(COLUMN_SCHEMA)?;
-        user_document::mark_stale(transaction)?;
+        transaction.execute(
+            &format!(
+                "INSERT INTO user_hidden_revisions (table_name, id, rev)
+                 SELECT ?1, id, rev FROM {table}"
+            ),
+            [table],
+        )?;
+        transaction.execute_batch(&format!("DROP TABLE {table};"))?;
     }
+    transaction.execute_batch(COLUMN_SCHEMA)?;
+    user_document::mark_stale(transaction)?;
     transaction.pragma_update(None, "user_version", store_version(USER_SCHEMA_VERSION, school))?;
     Ok(true)
+}
+
+/// The tables of the document whose rows an older format left as JSON.
+fn json_tables(transaction: &Transaction<'_>) -> Result<Vec<&'static str>, DataError> {
+    let mut held = transaction
+        .prepare("SELECT EXISTS(SELECT 1 FROM pragma_table_info(?1) WHERE name='value')")?;
+    let mut tables = Vec::new();
+    for table in USER_BACKUP_TABLES {
+        if held.query_row([table], |row| row.get(0))? {
+            tables.push(*table);
+        }
+    }
+    Ok(tables)
 }
 
 /// Drops every table that is not a user table, of whatever school format, and
