@@ -380,7 +380,7 @@ contract!(Exam {
 });
 contract!(ScheduleOverride {
     #[serde(flatten)] #[cfg_attr(feature = "ts", ts(flatten))] pub meta: SyncMeta,
-    #[serde(flatten)] #[cfg_attr(feature = "ts", ts(flatten))] pub(crate) change: ScheduleChange,
+    #[serde(flatten)] #[cfg_attr(feature = "ts", ts(flatten))] pub change: ScheduleChange,
 });
 // One record of the person's class-session changes (slotledger `ftq4h5`): its
 // course and the lesson it changes. The change itself is the session rules'
@@ -395,11 +395,11 @@ contract!(SessionRecord {
 // What the person changed about one class session or exam. Rules read this
 // alone, so a change still being drafted reads like a stored one.
 contract!(ScheduleChange {
-    pub(crate) target_key: String,
+    pub target_key: String,
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional, type = "\"course\" | \"exam\""))] pub target_kind: Option<String>,
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub course_id: Option<String>,
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub date: Option<String>,
-    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub periods: Option<(u8, u8)>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional))] pub periods: Option<(u8, u8)>,
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub start_time: Option<String>,
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub end_time: Option<String>,
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub room: Option<String>,

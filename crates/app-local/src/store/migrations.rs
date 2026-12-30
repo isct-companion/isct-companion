@@ -160,11 +160,6 @@ CREATE TABLE settings (
   updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, rev INTEGER NOT NULL,
   source TEXT, deleted_at TEXT
 );
-CREATE TABLE schedule_overrides (
-  id TEXT PRIMARY KEY, target_key TEXT UNIQUE, value TEXT NOT NULL, hash TEXT NOT NULL,
-  updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, rev INTEGER NOT NULL,
-  source TEXT, deleted_at TEXT
-);
 CREATE TABLE scheduled_tasks (
   id TEXT PRIMARY KEY, name TEXT, action TEXT, hook_id TEXT, schedule TEXT,
   enabled INTEGER, last_run_at TEXT, last_result TEXT,
@@ -218,6 +213,13 @@ CREATE TABLE IF NOT EXISTS subscriptions (
   id TEXT PRIMARY KEY NOT NULL, rev INTEGER NOT NULL,
   updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, deleted_at TEXT,
   url TEXT NOT NULL, kind TEXT NOT NULL, enabled INTEGER NOT NULL
+) STRICT;
+CREATE TABLE IF NOT EXISTS schedule_overrides (
+  id TEXT PRIMARY KEY NOT NULL, rev INTEGER NOT NULL,
+  updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, deleted_at TEXT,
+  target_key TEXT NOT NULL, target_kind TEXT, course_id TEXT, date TEXT,
+  periods TEXT, start_time TEXT, end_time TEXT, room TEXT, title TEXT,
+  hidden INTEGER NOT NULL, mark TEXT, base TEXT, exam TEXT
 ) STRICT;
 CREATE TABLE IF NOT EXISTS course_overrides (
   id TEXT PRIMARY KEY NOT NULL, rev INTEGER NOT NULL,
@@ -554,7 +556,6 @@ pub(super) fn upgrade_user(
         return Ok(false);
     }
     transaction.execute_batch(ADDED_USER_SCHEMA)?;
-    transaction.execute_batch("DROP INDEX IF EXISTS schedule_override_candidates;")?;
     // The old JSON rows must still exist while we convert the document.
     let json_tables = json_tables(transaction)?;
     user_document::convert_older(transaction, &json_tables)?;

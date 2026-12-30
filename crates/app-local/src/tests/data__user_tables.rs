@@ -26,6 +26,16 @@ fn samples() -> Vec<(&'static str, Value)> {
         (EVENTS, event("Kept")),
         (OVERRIDES, course_edits()),
         (
+            "schedule_overrides",
+            json!({"targetKey":"reference:exams:2026:undergraduate:3q:42","targetKind":"exam",
+                "courseId":COURSE,"date":"2026-11-30","periods":[3,4],"startTime":"10:45",
+                "endTime":"12:25","room":"W9","title":"Final","hidden":false,"mark":"exam",
+                "base":{"date":"2026-11-27","startTime":"10:45","endTime":"12:25","room":"W1",
+                    "term":"2026-3Q","code":"PHY.Q206","kind":"exam","title":"Physics",
+                    "courseId":COURSE},
+                "exam":{"date":"2026-11-30","startTime":"10:45","endTime":"12:25","room":"W9"}}),
+        ),
+        (
             "manual_memberships",
             json!({"id":"lms-membership:42:2026-3Q","kind":"membership","termId":"2026-3Q",
                 "courseId":COURSE,"status":"lms-member",

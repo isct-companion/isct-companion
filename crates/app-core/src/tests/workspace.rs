@@ -2112,6 +2112,7 @@ fn a_class_takes_a_room_every_week_or_once_and_the_schools_comes_back() {
 #[test]
 fn a_mark_and_its_undo_keep_the_correction_of_an_exam_the_school_renamed() {
     use app_local::{ingest::subscriptions::apply_exam_feed, test_support::exams};
+    use app_rules::merge::document::{self, field_key, records_at, Origin};
     let service = service("exam-renamed");
     let publish = |raw: &str| {
         let published = exams(raw);
@@ -2137,15 +2138,22 @@ fn a_mark_and_its_undo_keep_the_correction_of_an_exam_the_school_renamed() {
         },
     );
     // What a later version stored on the correction, the exam's facts included.
+    let table = "schedule_overrides";
+    let held = || {
+        let mut doc = service.store.user_document().unwrap();
+        let mut records = records_at(&mut doc, table, clock::now()).unwrap();
+        records.retain(|_, record| record.deleted_at().is_none());
+        (doc, records.into_iter().next().unwrap())
+    };
+    let (mut doc, (name, record)) = held();
+    let mut base = record.0["base"].value.clone();
+    base["later"] = json!(2);
+    let later = [("later", json!(1)), ("base", base)]
+        .map(|(field, value)| (field_key(table, &name, field), value));
+    document::write(&mut doc, later, clock::now(), "later", Origin::Edit).unwrap();
     service
         .store
-        .write(None, |tx| {
-            tx.execute(
-                "UPDATE schedule_overrides SET value=json_set(value, '$.later', 1, '$.base.later', 2)",
-                [],
-            )
-            .map_err(DataError::from)
-        })
+        .merge_document(&mut doc, store::WorkspaceChangeSource::CloudSync)
         .unwrap();
     publish(&feed.replace(id, &format!("{id}-moved")));
 
@@ -2162,8 +2170,9 @@ fn a_mark_and_its_undo_keep_the_correction_of_an_exam_the_school_renamed() {
             .filter(|row| row["deletedAt"].is_null())
             .collect();
         assert_eq!(live.len(), 1);
-        assert_eq!(live[0]["later"], 1);
-        assert_eq!(live[0]["base"]["later"], 2);
+        let (_, (_, record)) = held();
+        assert_eq!(record.0["later"].value, 1);
+        assert_eq!(record.0["base"].value["later"], 2);
         let target = live[0]["targetKey"].as_str().unwrap().to_owned();
         (exam.kind, exam.room, target)
     };
