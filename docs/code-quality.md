@@ -174,8 +174,9 @@ own section below.
   also the LMS's own number.
 - **A file has one subject and is named for it.** No `utils`, `helpers` or
   `common`.
-- **Comments say why,** in a sentence or two. What a line does is said by names.
-  A rewrite keeps every reason it finds.
+- **Comments say why,** in a sentence or two: a reason the code cannot show and
+  someone would otherwise undo, such as a password that may be sent only once.
+  What a line does is said by names. A rewrite keeps every reason it finds.
 
 ### Splitting
 
@@ -303,9 +304,6 @@ Ordinary Rust such as an iterator chain or `?` is no finding.
 - A file runs: the `//!` sentence that states its scope, imports, constants,
   types, what others call, then its own helpers. `mod.rs` declares modules and
   what they offer.
-- At most one comment line on a function, and none where the name says it.
-  Inside the flow, only one line for a reason the code cannot show and someone
-  would otherwise undo, such as a password that may be sent only once.
 - Layout is `rustfmt`'s.
 
 The shape, on the course editor:
