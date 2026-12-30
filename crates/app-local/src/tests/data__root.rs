@@ -170,8 +170,8 @@ fn school_tables_of_another_format_are_emptied_and_the_rest_refused() {
         // 教務's offerings stay until Isct-Data's file of their year replaces them.
         assert!(store.catalog_offering("202501234").unwrap().is_some());
         // From 9/10 on the stored rows are the same, so only the catalog is
-        // read again, and whole: its offerings do not say yet whether their
-        // syllabus is written.
+        // read again, and whole: below 17/18 its offerings do not say yet
+        // whether their syllabus is written.
         let mut states: Vec<_> = store
             .freshness(None)
             .unwrap()
@@ -180,10 +180,11 @@ fn school_tables_of_another_format_are_emptied_and_the_rest_refused() {
             .collect();
         states.sort();
         let same = written >= 9;
+        let whole = written >= 17;
         assert_eq!(
             states,
             [
-                ("courses/2026".into(), None, false),
+                ("courses/2026".into(), whole.then(|| "v".into()), whole),
                 ("exams/2026".into(), Some("v".into()), same),
                 ("grades".into(), None, same),
             ],

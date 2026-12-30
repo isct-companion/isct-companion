@@ -140,7 +140,11 @@ export type AcademicCalendarDay = { sourceKey?: string, academicYear?: number, q
  */
 editVersion?: string, id: string, rev: number, updatedAt: string, updatedBy: string, deletedAt?: string, };
 
-export type GpaSummary = { scope: string, gpa?: number, gpt?: number, earnedCredits: number, fetchedAt: string, sourceKey?: string, lastSeenAt?: string, missingSince?: string, 
+export type GpaSummary = { scope: string, gpa?: number, gpt?: number, earnedCredits: number, 
+/**
+ * The share of credits passed, in percent.
+ */
+passRate?: number, fetchedAt: string, source?: SourceRef, sourceKey?: string, lastSeenAt?: string, missingSince?: string, 
 /**
  * Core's opaque form baseline, present on editable views only.
  */

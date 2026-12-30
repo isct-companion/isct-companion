@@ -280,7 +280,7 @@ fn project(
             .unwrap_or(0),
     };
     row["rev"] = rev.into();
-    if let Some(known) = user_tables::find(table) {
+    if let Some(known) = tables::find(table) {
         row = (known.known)(&row)?;
     }
     if stored != Some(&row) {

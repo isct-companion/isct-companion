@@ -1,16 +1,13 @@
 //! The tables generated from the person's document, whose columns are their
-//! struct's fields, and the JSON rows the callers that are not typed yet still
-//! take of them. `scheduled_tasks`, which no document holds, keeps its rows as
-//! JSON in `value`.
-use super::record::{record, select, upsert, Record};
-use super::*;
+//! struct's fields. `scheduled_tasks`, which no document holds, keeps its rows
+//! as JSON in `value`.
+use super::record::record;
+use super::tables::{table, Table};
 use app_rules::workspace::contracts::{
     AssignmentMark, CalendarException, Course, CourseOverride, IntensiveSchedule, Membership,
     PersonalEvent, PlanItem, ScheduleChange, ScheduleOverride, SessionChange, SessionRecord,
     Subscription, SyncMeta,
 };
-use app_rules::workspace::versions::canonical_numbers;
-use serde::{de::DeserializeOwned, Serialize};
 
 record!(SyncMeta {
     edit_version: skip,
@@ -160,62 +157,19 @@ record!(CourseOverride in "course_overrides" {
     rooms: json_or_null,
 });
 
-/// What callers that hold a table's name and JSON rows do with its struct.
-pub(super) struct UserTable {
-    pub name: &'static str,
-    #[cfg(test)]
-    pub columns: fn() -> Vec<record::Column>,
-    /// Every row, or the one with this id, ordered by id.
-    pub rows: fn(&Connection, Option<&str>) -> Result<Vec<Value>, DataError>,
-    /// A row as [`Self::rows`] would give it back, without the fields this
-    /// version does not know or store.
-    pub known: fn(&Value) -> Result<Value, DataError>,
-    pub save: fn(&Transaction<'_>, &Value) -> Result<(), DataError>,
-}
-
-pub(super) const USER_TABLES: &[UserTable] = &[
-    user_table::<Course>(),
-    user_table::<Membership>(),
-    user_table::<PlanItem>(),
-    user_table::<PersonalEvent>(),
-    user_table::<CalendarException>(),
-    user_table::<AssignmentMark>(),
-    user_table::<IntensiveSchedule>(),
-    user_table::<Subscription>(),
-    user_table::<ScheduleOverride>(),
-    user_table::<SessionRecord>(),
-    user_table::<CourseOverride>(),
+pub(super) const USER_TABLES: &[Table] = &[
+    table::<Course, false>(),
+    table::<Membership, false>(),
+    table::<PlanItem, false>(),
+    table::<PersonalEvent, false>(),
+    table::<CalendarException, false>(),
+    table::<AssignmentMark, false>(),
+    table::<IntensiveSchedule, false>(),
+    table::<Subscription, false>(),
+    table::<ScheduleOverride, false>(),
+    table::<SessionRecord, false>(),
+    table::<CourseOverride, false>(),
 ];
-
-pub(super) fn find(table: &str) -> Option<&'static UserTable> {
-    USER_TABLES.iter().find(|known| known.name == table)
-}
-
-const fn user_table<R: Record + Serialize + DeserializeOwned>() -> UserTable {
-    UserTable {
-        name: R::TABLE,
-        #[cfg(test)]
-        columns: record::columns::<R>,
-        rows: |connection, id| select::<R>(connection, id)?.iter().map(to_row).collect(),
-        known: |row| to_row(&from_row::<R>(row)?),
-        save: |transaction, row| Ok(upsert(transaction, &from_row::<R>(row)?)?),
-    }
-}
-
-fn from_row<R: Record + DeserializeOwned>(row: &Value) -> Result<R, DataError> {
-    let mut record: R = serde_json::from_value(row.clone())
-        .map_err(|error| format!("{} validation failed: {error}", R::TABLE))?;
-    record.clear_skipped();
-    Ok(record)
-}
-
-fn to_row(record: &impl Serialize) -> Result<Value, DataError> {
-    let mut row = serde_json::to_value(record)?;
-    normalize_optional_nulls(&mut row);
-    // The document writes 2, not 2.0: an edit compares the two.
-    canonical_numbers(&mut row);
-    Ok(row)
-}
 
 #[cfg(test)]
 #[path = "../tests/data__user_tables.rs"]

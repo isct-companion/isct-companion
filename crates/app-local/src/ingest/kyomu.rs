@@ -3,7 +3,7 @@ use crate::{
     store::{
         resolve_course_id,
         sync_state::{self, Commit},
-        versioned::{content_hash, keep_unchanged},
+        versioned::{content_hash, keep_unchanged, put_read_row, Origin},
     },
 };
 use app_rules::school::kyomu::{registration_scope, RegistrationScope};
@@ -12,6 +12,8 @@ use app_rules::{
     school::kyomu::{
         declared_credits, gpa_summaries, requirements, supported_kyomu_kind, KyomuPayload,
     },
+    workspace::contracts::GpaSummary,
+    workspace::school_records::{GpaByTerm, Grade, RegistrationState, RequirementProgress},
 };
 use rusqlite::{params, OptionalExtension, Transaction};
 use serde_json::{json, Value};
@@ -173,7 +175,8 @@ fn apply_page(
                 if let Some(o) = value.as_object_mut() {
                     o.insert("id".into(), id.into());
                 }
-                changed += usize::from(upsert(tx, "registration_states", id, &value)?);
+                changed +=
+                    usize::from(put_read_row::<RegistrationState>(tx, value, Origin::Kyomu)?);
             }
             let mut ids = HashSet::new();
             for course in payload
@@ -265,7 +268,7 @@ fn apply_page(
                         o.insert("id".into(), id.clone().into());
                         o.insert("category".into(), json!({"ja":category}));
                     }
-                    changed += usize::from(upsert(tx, "grades", &id, &value)?);
+                    changed += usize::from(put_read_row::<Grade>(tx, value, Origin::Kyomu)?);
                 }
             }
             changed += mark_missing(tx, "grades", "kyomu-grade:", &live)?;
@@ -273,17 +276,17 @@ fn apply_page(
         "requirements" => {
             let mut live = HashSet::new();
             for (id, record) in requirements(&payload.data) {
-                live.insert(id.clone());
-                changed += usize::from(upsert(tx, "requirement_progress", &id, &record)?);
+                live.insert(id);
+                changed +=
+                    usize::from(put_read_row::<RequirementProgress>(tx, record, Origin::Kyomu)?);
             }
             changed += mark_missing(tx, "requirement_progress", "kyomu-requirement:", &live)?;
         }
         "gpa" => {
             let mut summary_ids = HashSet::new();
             for summary in gpa_summaries(&payload.data, app_infra::clock::now()) {
-                let id = summary["id"].as_str().unwrap_or_default().to_string();
-                summary_ids.insert(id.clone());
-                changed += usize::from(upsert(tx, "gpa_summary", &id, &summary)?);
+                summary_ids.insert(summary["id"].as_str().unwrap_or_default().to_string());
+                changed += usize::from(put_read_row::<GpaSummary>(tx, summary, Origin::Kyomu)?);
             }
             let mut term_ids = HashSet::new();
             for (index, row) in payload
@@ -295,9 +298,9 @@ fn apply_page(
                 .enumerate()
             {
                 let id = format!("kyomu-gpa-term:{index}");
-                term_ids.insert(id.clone());
                 let value = json!({"id":id,"cells":row});
-                changed += usize::from(upsert(tx, "gpa_by_term", &id, &value)?);
+                term_ids.insert(id);
+                changed += usize::from(put_read_row::<GpaByTerm>(tx, value, Origin::Kyomu)?);
             }
             changed += mark_missing(tx, "gpa_summary", "kyomu-gpa:", &summary_ids)?;
             changed += mark_missing(tx, "gpa_by_term", "kyomu-gpa-term:", &term_ids)?;

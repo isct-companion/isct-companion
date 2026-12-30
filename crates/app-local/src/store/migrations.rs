@@ -10,10 +10,13 @@
 //! fetched again when it is lost, so tables of another school format are not
 //! read: they are dropped and created empty
 //! (`approach/store-generation-publication`).
+use super::school_tables::{SchoolTable, SCHOOL_TABLES};
 use super::{user_document, DataError};
 use app_rules::freshness::{Dataset, Key};
 use app_rules::workspace::backup::USER_BACKUP_TABLES;
 use rusqlite::{Connection, Transaction};
+use serde_json::Value;
+use std::collections::BTreeSet;
 use std::path::Path;
 
 pub(super) const STORE_FILE: &str = "store.db";
@@ -46,10 +49,12 @@ const OLDEST_USER_SCHEMA: i64 = 3;
 /// Versions 13/14 add `room_table`.
 /// Versions 15/16 add `syllabus_files`.
 /// Versions 17/18 store with each offering whether its syllabus is written.
+/// Versions 19/20 give the records a column per field
+/// (`store::school_tables`).
 #[cfg(not(feature = "campus-map"))]
-pub(crate) const SCHOOL_SCHEMA_VERSION: i64 = 17;
+pub(crate) const SCHOOL_SCHEMA_VERSION: i64 = 19;
 #[cfg(feature = "campus-map")]
-pub(crate) const SCHOOL_SCHEMA_VERSION: i64 = 18;
+pub(crate) const SCHOOL_SCHEMA_VERSION: i64 = 20;
 /// From this format on, only the course catalog is read again by an upgrade.
 const SAME_ROWS_FROM: i64 = 9;
 /// From this format on, a stored offering says whether its syllabus is written.
@@ -257,6 +262,46 @@ CREATE TABLE IF NOT EXISTS user_hidden_revisions (
 ) STRICT;
 "#;
 
+/// The school tables with a column per field, each the fields of its struct
+/// and the hash of what the last read of the row said
+/// (`store::school_tables`).
+const READ_SCHEMA: &str = r#"
+CREATE TABLE IF NOT EXISTS registration_states (
+  id TEXT PRIMARY KEY NOT NULL, rev INTEGER NOT NULL,
+  updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, deleted_at TEXT,
+  source TEXT, source_key TEXT, last_seen_at TEXT, missing_since TEXT,
+  state TEXT NOT NULL, raw TEXT NOT NULL, saved_at TEXT, hash TEXT NOT NULL
+) STRICT;
+CREATE TABLE IF NOT EXISTS grades (
+  id TEXT PRIMARY KEY NOT NULL, rev INTEGER NOT NULL,
+  updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, deleted_at TEXT,
+  source TEXT, source_key TEXT, last_seen_at TEXT, missing_since TEXT,
+  category TEXT NOT NULL, title TEXT NOT NULL, code TEXT, instructor TEXT,
+  recommended TEXT, credits TEXT, effective_credits REAL, result TEXT,
+  quarter TEXT, completed TEXT, hash TEXT NOT NULL
+) STRICT;
+CREATE TABLE IF NOT EXISTS requirement_progress (
+  id TEXT PRIMARY KEY NOT NULL, rev INTEGER NOT NULL,
+  updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, deleted_at TEXT,
+  source TEXT, source_key TEXT, last_seen_at TEXT, missing_since TEXT,
+  "table" INTEGER NOT NULL, category TEXT NOT NULL, label TEXT NOT NULL,
+  value TEXT NOT NULL, hash TEXT NOT NULL
+) STRICT;
+CREATE TABLE IF NOT EXISTS gpa_summary (
+  id TEXT PRIMARY KEY NOT NULL, rev INTEGER NOT NULL,
+  updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, deleted_at TEXT,
+  scope TEXT NOT NULL, gpa REAL, gpt REAL, earned_credits REAL NOT NULL, pass_rate REAL,
+  fetched_at TEXT NOT NULL,
+  source TEXT, source_key TEXT, last_seen_at TEXT, missing_since TEXT, hash TEXT NOT NULL
+) STRICT;
+CREATE TABLE IF NOT EXISTS gpa_by_term (
+  id TEXT PRIMARY KEY NOT NULL, rev INTEGER NOT NULL,
+  updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, deleted_at TEXT,
+  source TEXT, source_key TEXT, last_seen_at TEXT, missing_since TEXT,
+  cells TEXT NOT NULL, hash TEXT NOT NULL
+) STRICT;
+"#;
+
 /// Record rows keep their content in `value` only; a field a query filters
 /// on is a VIRTUAL generated column over it, indexed, so writers never copy
 /// fields into columns and a column cannot drift from its row.
@@ -306,31 +351,7 @@ CREATE TABLE registrations (
   updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, rev INTEGER NOT NULL,
   source TEXT, deleted_at TEXT, last_seen_at TEXT, missing_since TEXT
 );
-CREATE TABLE registration_states (
-  id TEXT PRIMARY KEY, value TEXT NOT NULL, hash TEXT NOT NULL,
-  updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, rev INTEGER NOT NULL,
-  source TEXT, deleted_at TEXT, last_seen_at TEXT, missing_since TEXT
-);
-CREATE TABLE grades (
-  id TEXT PRIMARY KEY, value TEXT NOT NULL, hash TEXT NOT NULL,
-  updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, rev INTEGER NOT NULL,
-  source TEXT, deleted_at TEXT, last_seen_at TEXT, missing_since TEXT
-);
-CREATE TABLE requirement_progress (
-  id TEXT PRIMARY KEY, value TEXT NOT NULL, hash TEXT NOT NULL,
-  updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, rev INTEGER NOT NULL,
-  source TEXT, deleted_at TEXT, last_seen_at TEXT, missing_since TEXT
-);
-CREATE TABLE gpa_summary (
-  id TEXT PRIMARY KEY, value TEXT NOT NULL, hash TEXT NOT NULL,
-  updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, rev INTEGER NOT NULL,
-  source TEXT, deleted_at TEXT, last_seen_at TEXT, missing_since TEXT
-);
-CREATE TABLE gpa_by_term (
-  id TEXT PRIMARY KEY, value TEXT NOT NULL, hash TEXT NOT NULL,
-  updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, rev INTEGER NOT NULL,
-  source TEXT, deleted_at TEXT, last_seen_at TEXT, missing_since TEXT
-);
+
 CREATE TABLE academic_calendar (
   id TEXT PRIMARY KEY, value TEXT NOT NULL, hash TEXT NOT NULL,
   updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, rev INTEGER NOT NULL,
@@ -455,6 +476,7 @@ fn create_user(connection: &Connection) -> Result<(), DataError> {
 
 fn create_school(connection: &Connection) -> Result<(), DataError> {
     connection.execute_batch(CACHE_SCHEMA)?;
+    connection.execute_batch(READ_SCHEMA)?;
     connection.execute_batch(ADDED_SCHEMA)?;
     #[cfg(feature = "campus-map")]
     connection.execute_batch(CAMPUS_MAP_SCHEMA)?;
@@ -464,9 +486,11 @@ fn create_school(connection: &Connection) -> Result<(), DataError> {
 }
 
 /// Brings school tables of an older format of this build (1/2 of 1.4.0, 3/4,
-/// 5/6, 7/8, 9/10, 11/12, 13/14, 15/16) forward in place, inside the caller's transaction: every school row
-/// stays, so an upgrade is not seen even offline or signed out. Returns
-/// `false` for any other format (a newer one, or the other build's).
+/// 5/6, 7/8, 9/10, 11/12, 13/14, 15/16, 17/18) forward in place, inside the
+/// caller's transaction: every school row stays, as the columns of its table
+/// ([`convert_json_rows`]), so an upgrade is not seen even offline or signed
+/// out. Returns `false` for any other format (a newer one, or the other
+/// build's).
 ///
 /// Earlier schema additions include `dataset_state`'s change
 /// time and due marks (3/4; a store of 3/4 may have either), the tables of
@@ -511,6 +535,7 @@ pub(super) fn upgrade_school(transaction: &Transaction<'_>, from: i64) -> Result
          DELETE FROM sync_runs WHERE dataset='catalog.official';
          DELETE FROM settings WHERE key LIKE 'kyomuSearchOptions:%';",
     )?;
+    convert_json_rows(transaction)?;
     if from < SAME_ROWS_FROM {
         let keys: Vec<(String, String)> = {
             let mut statement = transaction.prepare("SELECT dataset, key FROM dataset_state")?;
@@ -527,21 +552,117 @@ pub(super) fn upgrade_school(transaction: &Transaction<'_>, from: i64) -> Result
         }
     }
     if from < SYLLABUS_WRITTEN_FROM {
-        // Without its validator a catalog is downloaded whole.
-        let keys: Vec<String> = transaction
-            .prepare(
-                "UPDATE dataset_state SET validator=NULL
-                 WHERE dataset='reference' AND key LIKE 'courses/%' RETURNING key",
-            )?
-            .query_map([], |row| row.get(0))?
-            .collect::<Result<_, _>>()?;
-        for key in keys {
-            let key = Key::new(Dataset::Reference, key);
-            crate::store::sync_state::mark_due(transaction, &key, app_infra::clock::now())?;
-        }
+        read_again(transaction, Dataset::Reference, "courses/")?;
     }
     transaction.pragma_update(None, "user_version", STORE_VERSION)?;
     Ok(true)
+}
+
+/// Makes every key of `dataset` whose name starts with `prefix` due, and
+/// forgets its validator: without one a file is downloaded whole.
+fn read_again(
+    transaction: &Transaction<'_>,
+    dataset: Dataset,
+    prefix: &str,
+) -> Result<(), DataError> {
+    let keys: Vec<String> = transaction
+        .prepare(
+            "UPDATE dataset_state SET validator=NULL
+             WHERE dataset=?1 AND key LIKE ?2 || '%' RETURNING key",
+        )?
+        .query_map([dataset.name(), prefix], |row| row.get(0))?
+        .collect::<Result<_, _>>()?;
+    for key in keys {
+        let key = Key::new(dataset, key);
+        crate::store::sync_state::mark_due(transaction, &key, app_infra::clock::now())?;
+    }
+    Ok(())
+}
+
+/// Gives the school tables an older format kept as JSON rows their columns.
+/// A row that cannot be read is left out, and what it came from is read again.
+fn convert_json_rows(transaction: &Transaction<'_>) -> Result<(), DataError> {
+    let mut json = Vec::new();
+    for school in SCHOOL_TABLES {
+        if has_json_rows(transaction, school.table.name)? {
+            json.push(school);
+        }
+    }
+    for school in &json {
+        set_aside(transaction, school.table.name)?;
+    }
+    transaction.execute_batch(READ_SCHEMA)?;
+    let mut unread = BTreeSet::new();
+    for school in json {
+        let left_out = convert_table(transaction, school)?;
+        if left_out > 0 {
+            log::warn!(target: "app_local::store", "{left_out} rows of {} could not be read and are fetched again", school.table.name);
+            unread.extend(school.read_by);
+        }
+        transaction.execute_batch(&format!("DROP TABLE {}_json;", school.table.name))?;
+    }
+    for (dataset, prefix) in unread {
+        read_again(transaction, dataset, prefix)?;
+    }
+    Ok(())
+}
+
+/// Whether `table` keeps its rows as JSON, as older formats did: in `value`,
+/// right after the id. A record can have a field of that name, but not there.
+fn has_json_rows(transaction: &Transaction<'_>, table: &str) -> Result<bool, DataError> {
+    Ok(transaction.query_row(
+        "SELECT EXISTS(SELECT 1 FROM pragma_table_info(?1) WHERE cid=1 AND name='value')",
+        [table],
+        |row| row.get(0),
+    )?)
+}
+
+/// Renames a table of JSON rows to `<table>_json`. Its indexes go, so that the
+/// new table can have theirs.
+fn set_aside(transaction: &Transaction<'_>, table: &str) -> Result<(), DataError> {
+    let indexes: Vec<String> = transaction
+        .prepare(
+            "SELECT name FROM sqlite_master
+             WHERE type='index' AND tbl_name=?1 AND sql IS NOT NULL",
+        )?
+        .query_map([table], |row| row.get(0))?
+        .collect::<Result<_, _>>()?;
+    for index in indexes {
+        transaction.execute_batch(&format!("DROP INDEX {index};"))?;
+    }
+    transaction.execute_batch(&format!("ALTER TABLE {table} RENAME TO {table}_json;"))?;
+    Ok(())
+}
+
+/// Stores each row of `<table>_json` as the columns of `table`; returns how
+/// many could not be read. Queries went by the columns beside the JSON, so
+/// these say whether a row is missing or deleted.
+fn convert_table(transaction: &Transaction<'_>, school: &SchoolTable) -> Result<usize, DataError> {
+    let table = school.table.name;
+    let mut left_out = 0;
+    let mut statement = transaction.prepare(&format!(
+        "SELECT value, hash, missing_since, deleted_at, last_seen_at FROM {table}_json"
+    ))?;
+    let mut rows = statement.query([])?;
+    while let Some(row) = rows.next()? {
+        let mut record: Value = serde_json::from_str(&row.get::<_, String>(0)?).unwrap_or_default();
+        if let Some(object) = record.as_object_mut() {
+            for (field, column) in [("missingSince", 2), ("deletedAt", 3)] {
+                object.insert(field.into(), row.get::<_, Option<String>>(column)?.into());
+            }
+            if let Some(seen) = row.get::<_, Option<String>>(4)? {
+                object.insert("lastSeenAt".into(), seen.into());
+            }
+        }
+        match (school.convert)(transaction, &record, row.get(1)?) {
+            Err(DataError::InvalidInput(error)) => {
+                log::warn!(target: "app_local::store", "A row was left out: {error}");
+                left_out += 1;
+            }
+            converted => converted?,
+        }
+    }
+    Ok(left_out)
 }
 
 /// Brings a store of an older, known user format to this one in place, inside
@@ -581,11 +702,9 @@ pub(super) fn upgrade_user(
 
 /// The tables of the document whose rows an older format left as JSON.
 fn json_tables(transaction: &Transaction<'_>) -> Result<Vec<&'static str>, DataError> {
-    let mut held = transaction
-        .prepare("SELECT EXISTS(SELECT 1 FROM pragma_table_info(?1) WHERE name='value')")?;
     let mut tables = Vec::new();
     for table in USER_BACKUP_TABLES {
-        if held.query_row([table], |row| row.get(0))? {
+        if has_json_rows(transaction, table)? {
             tables.push(*table);
         }
     }

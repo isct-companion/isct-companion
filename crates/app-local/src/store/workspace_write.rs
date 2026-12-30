@@ -89,7 +89,7 @@ fn put_rewriting(
     value["updatedBy"] = device.as_str().into();
     validate_user_record(table, &value)?;
     validate_local_record(table, &value)?;
-    if let Some(known) = user_tables::find(table) {
+    if let Some(known) = tables::find(table) {
         value = (known.known)(&value)?;
     }
     // A session record the person's layer could not read is refused here
@@ -140,8 +140,8 @@ pub(super) fn read_row(
     table: &str,
     id: &str,
 ) -> Result<Option<Value>, DataError> {
-    if let Some(known) = user_tables::find(table) {
-        return Ok((known.rows)(connection, Some(id))?.pop());
+    if let Some(known) = tables::find(table) {
+        return Ok((known.rows)(connection, "WHERE t.id=?1", &[&id])?.pop());
     }
     let sql = format!("SELECT value FROM {table} WHERE id=?1");
     Ok(read_json_rows(connection, table, &sql, [id])?.pop())

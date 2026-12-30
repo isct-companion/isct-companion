@@ -12,6 +12,7 @@ pub mod periods;
 pub mod contracts;
 pub mod courses;
 pub mod rows;
+pub mod school_records;
 pub mod study_profile;
 
 pub mod academic_profile;

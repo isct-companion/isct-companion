@@ -5,8 +5,8 @@ use app_rules::workspace::records::string_field;
 use app_rules::workspace::versions::{row_version, setting_version};
 
 pub(super) fn read_rows(connection: &Connection, table: &str) -> Result<Vec<Value>, DataError> {
-    if let Some(known) = user_tables::find(table) {
-        return (known.rows)(connection, None);
+    if let Some(known) = tables::find(table) {
+        return (known.rows)(connection, "ORDER BY t.id", &[]);
     }
     let sql = format!("SELECT value FROM {table} ORDER BY id");
     read_json_rows(connection, table, &sql, [])
@@ -15,8 +15,8 @@ pub(super) fn read_rows(connection: &Connection, table: &str) -> Result<Vec<Valu
 /// Form baselines come from persisted columns in the same read as the
 /// displayed row. They never enter a stored record or a backup.
 pub(super) fn editable_rows(connection: &Connection, table: &str) -> Result<Vec<Value>, DataError> {
-    if let Some(known) = user_tables::find(table) {
-        let mut rows = (known.rows)(connection, None)?;
+    if let Some(known) = tables::find(table) {
+        let mut rows = (known.rows)(connection, "ORDER BY t.id", &[])?;
         for row in &mut rows {
             let read = ["id", "rev", "updatedAt", "updatedBy", "deletedAt"].map(|key| &row[key]);
             row["editVersion"] = json!(read).to_string().into();
@@ -44,6 +44,9 @@ pub(super) fn read_visible_rows(
     }
     if !SCHOOL_CACHE_TABLES.contains(&table) {
         return read_rows(connection, table);
+    }
+    if let Some(known) = tables::find(table) {
+        return (known.rows)(connection, "WHERE t.missing_since IS NULL ORDER BY t.id", &[]);
     }
     let sql = format!("SELECT value FROM {table} WHERE missing_since IS NULL ORDER BY id");
     read_json_rows(connection, table, &sql, [])
@@ -140,7 +143,7 @@ pub(crate) fn upsert_row(
     value: &Value,
     force: bool,
 ) -> Result<bool, DataError> {
-    if let Some(known) = user_tables::find(table) {
+    if let Some(known) = tables::find(table) {
         (known.save)(transaction, value)?;
         return Ok(true);
     }

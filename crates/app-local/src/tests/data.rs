@@ -2,7 +2,7 @@ use super::*;
 use crate::{
     store::assignments::insert_school_assignment,
     test_support::{
-        manual_course, receive_old_copy, row, save_at, school_row, seed_row, sync, without_document,
+        manual_course, receive_old_copy, row, save_at, seed_row, sync, without_document,
     },
 };
 use app_rules::{
@@ -813,11 +813,7 @@ fn a_view_read_as_a_commit_lands_is_read_again_once_the_versions_move() {
     let (before, _, _) = store.view(&grades).unwrap();
     let (_, tables) =
         connection::commit_on::<_, DataError>(&mut store.connections.writer(), |transaction| {
-            Ok(transaction.execute_batch(&school_row(
-                "grades",
-                "grade:1",
-                r#"{"id":"grade:1"}"#,
-            ))?)
+            seed_row(transaction, "grades", &json!({"id":"grade:1"}))
         })
         .unwrap();
 

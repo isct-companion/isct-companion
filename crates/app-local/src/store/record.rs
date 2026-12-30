@@ -4,12 +4,12 @@
 //! and cannot read a `bool` of a flattened struct, and the derives for this
 //! `rusqlite` know neither flattened structs nor JSON columns.
 use rusqlite::types::{FromSql, ToSql, ToSqlOutput, Type, Value as Sql};
-use rusqlite::{params_from_iter, Connection, Row};
+use rusqlite::{params_from_iter, Connection, Params, Row};
 use serde::{de::DeserializeOwned, Serialize};
 
 /// A column as `CREATE TABLE` must declare it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(super) struct Column {
+pub(crate) struct Column {
     pub name: &'static str,
     pub sql_type: &'static str,
     pub nullable: bool,
@@ -28,7 +28,7 @@ macro_rules! plain {
 }
 plain! {
     "TEXT": String;
-    "INTEGER": bool, u8, u64;
+    "INTEGER": bool, u8, u32, u64, i32, i64;
     "REAL": f64;
 }
 
@@ -38,7 +38,7 @@ impl<T: Plain> Plain for Option<T> {
 }
 
 /// A struct whose fields are columns.
-pub(super) trait Columns: Sized {
+pub(crate) trait Columns: Sized {
     fn columns(out: &mut Vec<Column>);
     fn write<'a>(&'a self, out: &mut Vec<ToSqlOutput<'a>>) -> rusqlite::Result<()>;
     fn read(row: &mut Reader<'_, '_>) -> rusqlite::Result<Self>;
@@ -46,23 +46,25 @@ pub(super) trait Columns: Sized {
     fn clear_skipped(&mut self);
 }
 
-/// Columns with a table of their own, whose key is `id`.
-pub(super) trait Record: Columns {
+/// Columns with a table of their own.
+pub(crate) trait Record: Columns {
     const TABLE: &'static str;
+    /// The column that names a row.
+    const KEY: &'static str;
     fn sql() -> &'static Statements;
 }
 
 /// SQL text is shared by every connection. Prepared statements still belong
 /// to the connection that runs them.
-pub(super) struct Statements {
-    all: String,
-    by_id: String,
+pub(crate) struct Statements {
+    /// Every column of the table, as `t`.
+    select: String,
     upsert: String,
     width: usize,
 }
 
 /// Reads a row's columns in the order [`Columns::columns`] lists them.
-pub(super) struct Reader<'r, 's> {
+pub(crate) struct Reader<'r, 's> {
     row: &'r Row<'s>,
     next: usize,
 }
@@ -77,6 +79,13 @@ impl Reader<'_, '_> {
     pub(super) fn text<T: DeserializeOwned>(&mut self) -> rusqlite::Result<T> {
         let name = self.plain::<String>()?;
         serde_json::from_value(name.into()).map_err(|error| self.unreadable(error))
+    }
+
+    pub(super) fn text_or_null<T: DeserializeOwned>(&mut self) -> rusqlite::Result<Option<T>> {
+        let name = self.plain::<Option<String>>()?;
+        name.map(|name| serde_json::from_value(name.into()))
+            .transpose()
+            .map_err(|error| self.unreadable(error))
     }
 
     pub(super) fn json<T: DeserializeOwned>(&mut self) -> rusqlite::Result<T> {
@@ -104,11 +113,11 @@ pub(super) fn to_json<'a>(value: &impl Serialize) -> rusqlite::Result<ToSqlOutpu
     Ok(ToSqlOutput::Owned(Sql::Text(raw)))
 }
 
-/// The name serde gives the variant of an enum without fields.
+/// What serde writes as one string: an enum without fields, a time.
 pub(super) fn to_text<'a>(value: &impl Serialize) -> rusqlite::Result<ToSqlOutput<'a>> {
     match serde_json::to_value(value) {
         Ok(serde_json::Value::String(name)) => Ok(ToSqlOutput::Owned(Sql::Text(name))),
-        Ok(_) => Err(rusqlite::Error::ToSqlConversionFailure("not a plain enum".into())),
+        Ok(_) => Err(rusqlite::Error::ToSqlConversionFailure("not one string".into())),
         Err(error) => Err(rusqlite::Error::ToSqlConversionFailure(error.into())),
     }
 }
@@ -127,20 +136,29 @@ pub(super) fn flattened<S, F: Columns>(_: fn(&S) -> &F, out: &mut Vec<Column>) {
     F::columns(out);
 }
 
-/// Lists a struct's fields as the columns of `table`. After a field:
-/// nothing = SQLite's own type, `text` = an enum by its serde name, `json` =
-/// JSON text, `json_or_null` = JSON text of an `Option`, `flatten` = the inner
-/// struct's columns, `skip` = not stored.
+/// Lists a struct's fields as the columns of `table`, whose rows `id` names,
+/// or the column after `by`. After a field: nothing = SQLite's own type,
+/// `text` = what serde writes as one string (an enum, a time), `text_or_null`
+/// = the same of an `Option`, `json` = JSON text, `json_or_null` = JSON text
+/// of an `Option`, `flatten` = the inner struct's columns, `skip` = not
+/// stored.
 /// A field left out, or listed twice, does not compile.
 macro_rules! record {
     ($name:ident in $table:literal { $($list:tt)* }) => {
+        $crate::store::record::record!($name in $table by "id" { $($list)* });
+    };
+    ($name:ident in $table:literal by $key:literal { $($list:tt)* }) => {
         $crate::store::record::record!($name { $($list)* });
-        impl $crate::store::record::Record for $name {
+        $crate::store::record::record!(@table $name, $table, $key);
+    };
+    (@table $record:ty, $table:literal, $key:literal) => {
+        impl $crate::store::record::Record for $record {
             const TABLE: &'static str = $table;
+            const KEY: &'static str = $key;
             fn sql() -> &'static $crate::store::record::Statements {
                 use $crate::store::record::Statements;
                 static SQL: std::sync::LazyLock<Statements> =
-                    std::sync::LazyLock::new(Statements::new::<$name>);
+                    std::sync::LazyLock::new(Statements::new::<$record>);
                 &SQL
             }
         }
@@ -182,6 +200,9 @@ macro_rules! record {
             name: stringify!($field), sql_type: "TEXT", nullable: false,
         })
     };
+    (@column $out:ident $field:ident text_or_null) => {
+        $crate::store::record::record!(@column $out $field json_or_null)
+    };
     (@column $out:ident $field:ident json_or_null) => {
         $out.push($crate::store::record::Column {
             name: stringify!($field), sql_type: "TEXT", nullable: true,
@@ -205,6 +226,12 @@ macro_rules! record {
             None => rusqlite::types::ToSqlOutput::Owned(rusqlite::types::Value::Null),
         })
     };
+    (@write $out:ident $field:ident text_or_null) => {
+        $out.push(match $field {
+            Some(value) => $crate::store::record::to_text(value)?,
+            None => rusqlite::types::ToSqlOutput::Owned(rusqlite::types::Value::Null),
+        })
+    };
     (@write $out:ident $field:ident flatten) => {
         $crate::store::record::Columns::write($field, $out)?
     };
@@ -214,6 +241,7 @@ macro_rules! record {
     (@read $row:ident text) => { $row.text()? };
     (@read $row:ident json) => { $row.json()? };
     (@read $row:ident json_or_null) => { $row.json_or_null()? };
+    (@read $row:ident text_or_null) => { $row.text_or_null()? };
     (@read $row:ident flatten) => { $crate::store::record::Columns::read($row)? };
     (@read $row:ident skip) => { Default::default() };
 
@@ -237,7 +265,7 @@ impl Statements {
         let select = format!("SELECT t.{} FROM {} t", names.join(", t."), R::TABLE);
         let updates: Vec<_> = columns
             .iter()
-            .filter(|column| column.name != "id")
+            .filter(|column| column.name != R::KEY)
             .map(|column| format!("\"{0}\"=excluded.\"{0}\"", column.name))
             .collect();
         let action = if updates.is_empty() {
@@ -246,29 +274,29 @@ impl Statements {
             format!("UPDATE SET {}", updates.join(", "))
         };
         let upsert = format!(
-            "INSERT INTO {} ({}) VALUES ({}) ON CONFLICT(id) DO {action}",
+            "INSERT INTO {} ({}) VALUES ({}) ON CONFLICT(\"{}\") DO {action}",
             R::TABLE,
             names.join(", "),
             vec!["?"; names.len()].join(", "),
+            R::KEY,
         );
         Self {
-            all: format!("{select} ORDER BY t.id"),
-            by_id: format!("{select} WHERE t.id=?1"),
+            select,
             upsert,
             width: names.len(),
         }
     }
 }
 
+/// The rows of the table, as `t`, that `rest` of the statement picks and
+/// orders: `WHERE t.id=?1`.
 pub(super) fn select<R: Record>(
     connection: &Connection,
-    id: Option<&str>,
+    rest: &str,
+    params: impl Params,
 ) -> rusqlite::Result<Vec<R>> {
-    let sql = R::sql();
-    let mut statement =
-        connection.prepare_cached(if id.is_some() { &sql.by_id } else { &sql.all })?;
-    let rows =
-        statement.query_map(params_from_iter(id), |row| R::read(&mut Reader { row, next: 0 }))?;
+    let mut statement = connection.prepare_cached(&format!("{} {rest}", R::sql().select))?;
+    let rows = statement.query_map(params, |row| R::read(&mut Reader { row, next: 0 }))?;
     rows.collect()
 }
 

@@ -1,9 +1,9 @@
-use super::*;
+use crate::store::*;
 use crate::test_support::{
     data, manual_course, receive_old_copy, row, save_at, sync, with_json_rows, without_document,
 };
 use app_rules::merge::document::{field_key, Origin};
-use app_rules::workspace::{backup::USER_BACKUP_TABLES, course_ids, fields::HISTORY};
+use app_rules::workspace::{course_ids, fields::HISTORY};
 
 const EVENTS: &str = "personal_events";
 const OVERRIDES: &str = "course_overrides";
@@ -122,38 +122,6 @@ fn contents(store: &DataStore) -> Vec<Value> {
         row.as_object_mut().unwrap().remove("rev");
     }
     rows
-}
-
-/// A field of a struct without its column, or of another type, would only
-/// show once such a row is read or written.
-#[test]
-fn a_table_declares_exactly_its_structs_fields() {
-    let mut names: Vec<_> = USER_TABLES.iter().map(|table| table.name).collect();
-    let mut generated = USER_BACKUP_TABLES.to_vec();
-    names.sort_unstable();
-    generated.sort_unstable();
-    assert_eq!(names, generated);
-    let connection = migrations::open_in_memory().unwrap();
-    for table in USER_TABLES {
-        let strict: bool = connection
-            .query_row("SELECT strict FROM pragma_table_list(?1)", [table.name], |row| row.get(0))
-            .unwrap();
-        assert!(strict, "{}", table.name);
-        let mut declared: Vec<(String, String, bool)> = connection
-            .prepare("SELECT name, type, NOT \"notnull\" FROM pragma_table_info(?1)")
-            .unwrap()
-            .query_map([table.name], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
-            .unwrap()
-            .collect::<Result<_, _>>()
-            .unwrap();
-        let mut fields: Vec<_> = (table.columns)()
-            .iter()
-            .map(|column| (column.name.to_owned(), column.sql_type.to_owned(), column.nullable))
-            .collect();
-        declared.sort();
-        fields.sort();
-        assert_eq!(declared, fields, "{}", table.name);
-    }
 }
 
 /// A field a writer gives and the struct lacks would be gone from every view.

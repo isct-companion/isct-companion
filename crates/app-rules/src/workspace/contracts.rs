@@ -307,11 +307,17 @@ contract!(AcademicCalendarDay {
 });
 contract!(GpaSummary {
     #[serde(flatten)] #[cfg_attr(feature = "ts", ts(flatten))] pub meta: SyncMeta,
-    pub scope: String, #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub gpa: Option<f64>,
-    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub gpt: Option<f64>, pub earned_credits: f64, pub fetched_at: String,
-    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub source_key: Option<String>,
-    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub last_seen_at: Option<String>,
-    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub missing_since: Option<String>,
+    pub scope: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional))] pub gpa: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional))] pub gpt: Option<f64>,
+    pub earned_credits: f64,
+    /// The share of credits passed, in percent.
+    #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional))] pub pass_rate: Option<f64>,
+    pub fetched_at: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional))] pub source: Option<SourceRef>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional))] pub source_key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional))] pub last_seen_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional))] pub missing_since: Option<String>,
 });
 contract!(Department {
     #[serde(flatten)] #[cfg_attr(feature = "ts", ts(flatten))] pub meta: SyncMeta,

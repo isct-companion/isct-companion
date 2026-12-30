@@ -22,10 +22,7 @@ pub fn seed_row(
     table: &str,
     value: &Value,
 ) -> Result<(), DataError> {
-    let mut row = json!({"rev":1,"updatedAt":"2026-10-01T00:00:00Z","updatedBy":"school"});
-    row.as_object_mut()
-        .unwrap()
-        .extend(value.as_object().unwrap().clone());
+    let mut row = school_record(table, value);
     if !app_rules::workspace::backup::USER_BACKUP_TABLES.contains(&table) {
         return crate::store::upsert_row(tx, table, &row, true).map(|_| ());
     }
@@ -33,6 +30,22 @@ pub fn seed_row(
     let mut copy = app_rules::merge::old_copy::convert(&json!({"tables": {table: [row]}}))?;
     let mut doc = crate::store::user_document::load(tx)?;
     crate::store::user_document::merge(tx, &mut doc, &mut copy)
+}
+
+/// `fields` with every field a row of `table` cannot do without: a row that
+/// lacks one cannot be stored.
+fn school_record(table: &str, fields: &Value) -> Value {
+    let mut row = match table {
+        "grades" => json!({"category":{"ja":"専門科目"},"title":"Physics"}),
+        "gpa_by_term" => json!({"cells":[]}),
+        _ => json!({}),
+    };
+    let row_fields = row.as_object_mut().unwrap();
+    row_fields.insert("rev".into(), 1.into());
+    row_fields.insert("updatedAt".into(), "2026-10-01T00:00:00Z".into());
+    row_fields.insert("updatedBy".into(), "school".into());
+    row_fields.extend(fields.as_object().unwrap().clone());
+    row
 }
 
 /// Makes `store`'s file one of the version before the document (user format
@@ -313,12 +326,4 @@ pub mod backup {
             titles
         }
     }
-}
-
-/// Inserts a row as a school read stores it.
-pub fn school_row(table: &str, id: &str, value: &str) -> String {
-    format!(
-        "INSERT INTO {table}(id,value,hash,updated_at,updated_by,rev)
-           VALUES('{id}','{value}','hash','2026-10-01T00:00:00Z','kyomu',1);"
-    )
 }
