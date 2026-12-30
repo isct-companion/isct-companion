@@ -3,7 +3,7 @@
 //! fields was last written. Two of its copies merged into the later write of
 //! every field. Remove with app-rules' merge/old_copy.rs.
 use super::{Value, WorkspaceService};
-use app_rules::merge::document::{records, DELETED, SETTINGS};
+use app_rules::merge::document::{records_at, DELETED, SETTINGS};
 use app_rules::merge::local_edit;
 use app_rules::merge::old_copy::convert;
 use app_rules::merge::units::split;
@@ -61,7 +61,7 @@ fn written_out(mut doc: AutoCommit, at: Value) -> Value {
     }
     for (table, rows) in &mut tables {
         let rows = rows.as_array_mut().unwrap();
-        for (id, record) in records(&mut doc, table).unwrap() {
+        for (id, record) in records_at(&mut doc, table, app_infra::clock::now()).unwrap() {
             let setting = table == SETTINGS;
             let mut row = record.row(if setting { &id } else { table });
             row.insert(if setting { "key" } else { "id" }.into(), json!(id));

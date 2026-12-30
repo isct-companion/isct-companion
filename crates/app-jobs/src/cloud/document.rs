@@ -13,7 +13,7 @@ use std::collections::HashMap;
 use std::{future::Future, pin::Pin};
 
 /// Every provider stores the document under this one name.
-const CLOUD_FILE_NAME: &str = "IsctCompanion.automerge";
+pub(super) const CLOUD_FILE_NAME: &str = "IsctCompanion.automerge";
 /// What versions with backup formats up to 10 keep: a JSON envelope with the
 /// records and their earlier copies. It stays, for its content, but says it
 /// has format 11: those versions then stop syncing and ask for an update,
@@ -274,17 +274,21 @@ impl<T: ObjectStore> DocumentCloud<T> {
     async fn merge_and_write(
         &self,
         provider: CloudProvider,
-        local: AutoCommit,
+        mut local: AutoCommit,
         device: &str,
     ) -> Result<AutoCommit, DocumentError> {
         for _ in 0..3 {
             let mut kept = self.kept(provider).await?;
-            let mut merged = local.clone();
-            if let Some(copy) = &mut kept.document {
-                merged.merge(copy).map_err(unreadable)?;
-            }
-            document::name_device(&mut merged, device, &self.device_name).map_err(unreadable)?;
             let known = kept.document.as_mut().map(document::version);
+            // Each retry starts with the same local edits and only this attempt's cloud copy.
+            let mut merged = match kept.document {
+                Some(mut copy) => {
+                    copy.merge(&mut local).map_err(unreadable)?;
+                    copy
+                }
+                None => local.clone(),
+            };
+            document::name_device(&mut merged, device, &self.device_name).map_err(unreadable)?;
             if kept.tags.len() == 1 && known == Some(document::version(&mut merged)) {
                 return Ok(merged);
             }

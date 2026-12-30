@@ -20,7 +20,7 @@ impl DataStore {
         for table in USER_BACKUP_TABLES {
             tables.insert((*table).into(), synced_rows(&transaction, &mut doc, table)?.into());
         }
-        let records = document::records(&mut doc, SETTINGS)?;
+        let records = document::records_at(&mut doc, SETTINGS, app_infra::clock::now())?;
         let mut settings = read_settings_export(&transaction)?;
         settings.retain(|row| row["key"].as_str().is_some_and(is_backup_setting));
         for row in &mut settings {
@@ -32,9 +32,16 @@ impl DataStore {
         Ok(backup_document(Value::String(now()), Value::Object(tables)))
     }
 
+    /// The committed heads digest and latest device timestamp, without opening Automerge.
+    pub fn document_info(&self) -> Result<(String, i64), DataError> {
+        user_document::info(&*self.open()?)
+    }
+
     /// The person's document, with everything committed so far.
     pub fn user_document(&self) -> Result<AutoCommit, DataError> {
-        user_document::load(&*self.open()?)
+        let mut reader = self.open()?;
+        let tx = reader.transaction()?;
+        user_document::load(&tx)
     }
 
     /// Merges another copy's document under an IMMEDIATE transaction,
@@ -42,12 +49,14 @@ impl DataStore {
     /// own settings and identity are in no document.
     pub fn merge_document(
         &self,
-        mut other: AutoCommit,
+        other: &mut AutoCommit,
         source: WorkspaceChangeSource,
     ) -> Result<(), DataError> {
         self.write(Some(source), |transaction| {
-            let mut doc = user_document::load(transaction)?;
-            user_document::merge(transaction, &mut doc, &mut other)?;
+            let cache = &self.connections.document;
+            let mut doc = cache.take(transaction)?;
+            user_document::merge(transaction, &mut doc, other)?;
+            cache.keep(transaction, doc)?;
             course_keys::settle(transaction)
         })?;
         // A copy of an older format brings session changes of that format.
@@ -166,7 +175,7 @@ fn restored_settings(
     transaction: &Transaction<'_>,
     state: &mut AutoCommit,
 ) -> Result<Vec<(String, Value)>, DataError> {
-    let kept = document::records(state, SETTINGS)?;
+    let kept = document::records_at(state, SETTINGS, app_infra::clock::now())?;
     let local = read_settings_export(transaction)?;
     let mut edits = Vec::new();
     // A synced preference the copy lacks was at its default then (it gets a
@@ -204,7 +213,7 @@ fn synced_rows(
     doc: &mut AutoCommit,
     table: &str,
 ) -> Result<Vec<Value>, DataError> {
-    let records = document::records(doc, table)?;
+    let records = document::records_at(doc, table, app_infra::clock::now())?;
     let mut rows = Vec::new();
     for row in read_rows(transaction, table)? {
         let id = &string_field(&row, "id")?.to_owned();

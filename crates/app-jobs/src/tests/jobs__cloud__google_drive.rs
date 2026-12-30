@@ -84,3 +84,28 @@ async fn providers_route_each_provider_to_its_own_store() {
         .disconnect(GoogleDrive)
         .is_err());
 }
+
+#[tokio::test]
+async fn only_a_matching_document_tag_can_skip_downloading_and_disconnect_forgets_it() {
+    let drive = super::GoogleDrive::new(desktop()).unwrap();
+    let name = crate::cloud::document::CLOUD_FILE_NAME;
+    let mut file = DriveFile {
+        id: "one".into(),
+        etag: "v1".into(),
+    };
+    let object = StoredObject {
+        bytes: vec![1, 2, 3],
+        tag: file.tag(),
+    };
+    *drive.cached.lock().unwrap() = Some(object.clone());
+    assert_eq!(drive.read_object(name, &file).await.unwrap(), object);
+    // No grant: every path which needs the network stops before sending a request.
+    assert!(drive.read_object("other", &file).await.is_err());
+    file.etag = "v2".into();
+    assert!(drive.read_object(name, &file).await.is_err());
+    file.id = "two".into();
+    file.etag = "v1".into();
+    assert!(drive.read_object(name, &file).await.is_err());
+    drive.disconnect(GoogleDrive).unwrap();
+    assert!(drive.cached.lock().unwrap().is_none());
+}

@@ -1,7 +1,6 @@
 //! Revision-checked user records and settings within a single workspace transaction.
 use super::catalog_store::catalog_offering_in;
 use super::*;
-use app_rules::merge::document::Origin;
 use app_rules::merge::old_copy::OldEdit;
 use app_rules::workspace::backup::USER_BACKUP_TABLES;
 use app_rules::workspace::checks::current_shape;
@@ -11,18 +10,20 @@ use app_rules::workspace::{course_ids, dates::Term};
 
 pub(super) fn put_user_record_in_transaction(
     transaction: &rusqlite::Transaction<'_>,
+    cache: &user_document::Cache,
     table: &str,
     value: Value,
     actor: &str,
     expected_rev: Option<u64>,
 ) -> Result<Value, DataError> {
-    put_rewriting(transaction, table, value, (actor, expected_rev), &BTreeSet::new())
+    put_rewriting(transaction, cache, table, value, (actor, expected_rev), &BTreeSet::new())
 }
 
 /// [`put_user_record_in_transaction`], where the units `rewritten` are
 /// written whether or not their value changed (`local_edit::changes`).
 fn put_rewriting(
     transaction: &rusqlite::Transaction<'_>,
+    cache: &user_document::Cache,
     table: &str,
     mut value: Value,
     (actor, expected_rev): (&str, Option<u64>),
@@ -103,8 +104,8 @@ fn put_rewriting(
             _ => upsert_row(transaction, table, &value, true).map(|_| value),
         };
     }
-    let mut doc = user_document::load(transaction)?;
-    let held = user_document::rows_of(transaction, &mut doc, table)?;
+    let mut doc = cache.take(transaction)?;
+    let held = user_document::held_for_edit(transaction, &mut doc, table, renamed.is_some())?;
     let mut next = user_document::units(transaction, table, &value)?;
     if let Some(edited) = edited {
         let edited = user_document::synced(transaction, table, edited)?;
@@ -122,12 +123,12 @@ fn put_rewriting(
         let own = string_field(renamed, "id")?;
         edits.push(user_document::deletion(transaction, table, own, held.get(own), renamed)?);
     }
-    user_document::write(transaction, &mut doc, edits, (&device, Origin::Edit))?;
+    cache.write(transaction, doc, edits, &device)?;
     read_row(transaction, table, &id)?
         .ok_or_else(|| DataError::storage(format!("the written record of {table} is missing")))
 }
 
-fn read_row(
+pub(super) fn read_row(
     transaction: &rusqlite::Transaction<'_>,
     table: &str,
     id: &str,
@@ -166,6 +167,7 @@ pub(super) fn device_id(
 
 pub(super) fn delete_user_record_in_transaction(
     transaction: &rusqlite::Transaction<'_>,
+    cache: &user_document::Cache,
     table: &str,
     id: &str,
     actor: &str,
@@ -189,10 +191,10 @@ pub(super) fn delete_user_record_in_transaction(
         upsert_row(transaction, table, &row, true)?;
         return Ok(Some(row));
     }
-    let mut doc = user_document::load(transaction)?;
-    let held = user_document::rows_of(transaction, &mut doc, table)?;
+    let mut doc = cache.take(transaction)?;
+    let held = user_document::held_for_edit(transaction, &mut doc, table, false)?;
     let edit = user_document::deletion(transaction, table, id, held.get(id), &row)?;
-    user_document::write(transaction, &mut doc, vec![edit], (&device, Origin::Edit))?;
+    cache.write(transaction, doc, vec![edit], &device)?;
     read_row(transaction, table, id)
 }
 
@@ -214,6 +216,7 @@ impl From<DataError> for AgentWriteError {
 /// provides revision-checked persistence inside one IMMEDIATE transaction.
 pub struct WorkspaceWrite<'transaction, 'connection> {
     pub(super) transaction: &'transaction rusqlite::Transaction<'connection>,
+    pub(super) cache: &'transaction user_document::Cache,
     pub(super) actor: &'static str,
 }
 
@@ -233,7 +236,14 @@ impl WorkspaceWrite<'_, '_> {
         value: Value,
         expected_rev: Option<u64>,
     ) -> Result<Value, DataError> {
-        put_user_record_in_transaction(self.transaction, table, value, self.actor, expected_rev)
+        put_user_record_in_transaction(
+            self.transaction,
+            self.cache,
+            table,
+            value,
+            self.actor,
+            expected_rev,
+        )
     }
 
     /// [`Self::put`], where the units `rewritten` count as written though
@@ -245,7 +255,14 @@ impl WorkspaceWrite<'_, '_> {
         expected_rev: Option<u64>,
         rewritten: &BTreeSet<String>,
     ) -> Result<Value, DataError> {
-        put_rewriting(self.transaction, table, value, (self.actor, expected_rev), rewritten)
+        put_rewriting(
+            self.transaction,
+            self.cache,
+            table,
+            value,
+            (self.actor, expected_rev),
+            rewritten,
+        )
     }
 
     pub fn delete(
@@ -254,15 +271,23 @@ impl WorkspaceWrite<'_, '_> {
         id: &str,
         expected_rev: Option<u64>,
     ) -> Result<Option<Value>, DataError> {
-        delete_user_record_in_transaction(self.transaction, table, id, self.actor, expected_rev)
+        delete_user_record_in_transaction(
+            self.transaction,
+            self.cache,
+            table,
+            id,
+            self.actor,
+            expected_rev,
+        )
     }
 
     /// The rows of `table`, deleted ones included, each with when its fields
     /// were written.
     pub(super) fn written_rows(&self, table: &str) -> Result<Vec<(Value, Written)>, DataError> {
         user_document::refresh(self.transaction)?;
-        let mut doc = user_document::load(self.transaction)?;
+        let mut doc = self.cache.take(self.transaction)?;
         let mut held = user_document::rows_of(self.transaction, &mut doc, table)?;
+        self.cache.keep(self.transaction, doc)?;
         let rows = self.rows(table)?.into_iter().filter_map(|row| {
             let held = held.remove(row["id"].as_str()?)?;
             Some((row, held.record.written()))
@@ -349,7 +374,7 @@ impl WorkspaceWrite<'_, '_> {
         }
         validate_setting(key, value)?;
         let device = device_id(self.transaction, self.actor)?;
-        save_setting(self.transaction, key, value, &device)
+        records::save_with_cache(self.transaction, key, value, &device, self.cache)
     }
 
     pub fn save_settings(&self, settings: &Value) -> Result<(), DataError> {

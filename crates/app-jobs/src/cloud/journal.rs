@@ -26,6 +26,8 @@ pub(super) struct Journal {
     pub(super) jobs: Vec<Job>,
     #[serde(default)]
     pub(super) observed: String,
+    #[serde(default)]
+    pub(super) latest_ms: i64,
     /// Rows and history of providers this binary cannot run. An unsigned macOS
     /// debug build has no iCloud but shares the journal with the signed app.
     #[serde(default)]
@@ -226,6 +228,8 @@ impl Journal {
 
     pub(super) fn public_state(&self) -> SyncState {
         let mut state = self.state.clone();
+        state.clock_skew =
+            app_rules::merge::document::ahead(self.latest_ms, app_infra::clock::now());
         state.tasks = self.jobs.iter().map(|job| job.task.clone()).collect();
         state.history = history(&state.versions);
         let pending = state.tasks.iter().any(|task| {

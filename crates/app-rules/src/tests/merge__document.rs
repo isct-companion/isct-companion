@@ -40,8 +40,12 @@ impl Device {
 
     /// Every value of the field no edit has replaced, the one that shows first.
     fn values(&mut self, field: &str) -> Vec<Edit> {
-        let times = Times::of(&mut self.doc);
-        read(&self.doc, &times, &field_key("course_overrides", COURSE, field)).unwrap()
+        read(
+            &mut self.doc,
+            DateTime::<Utc>::MAX_UTC,
+            &field_key("course_overrides", COURSE, field),
+        )
+        .unwrap()
     }
 
     fn shows(&mut self, field: &str) -> Value {
@@ -205,7 +209,7 @@ fn a_recovery_point_is_the_state_then() {
     assert_eq!(points.len(), 1, "{points:?}");
     assert_eq!(points[0].device, "phone", "its id, until it is named");
     let mut then = Device {
-        doc: state_at(&mut phone.doc, points[0].at).unwrap(),
+        doc: state_at(&mut phone.doc, &points[0].heads).unwrap(),
         ..Device::new("phone")
     };
     assert_eq!(then.shows("color"), "#111111");
@@ -221,7 +225,7 @@ fn a_recovery_point_is_the_state_then() {
     let points = recovery_points(&mut phone.doc, now).unwrap();
     assert_eq!(points.len(), 2, "{points:?}");
     assert_eq!(points[0].device, "Pixel");
-    then.doc = state_at(&mut phone.doc, points[0].at).unwrap();
+    then.doc = state_at(&mut phone.doc, &points[0].heads).unwrap();
     assert_eq!(then.shows("color"), "#222222");
 }
 
@@ -232,4 +236,48 @@ fn a_key_reads_back_as_the_record_it_names() {
         let key = field_key("personal_events", id, "value/x");
         assert_eq!(parse_key(&key), Some(("personal_events", id.to_owned(), "value/x")));
     }
+}
+
+#[test]
+fn a_future_concurrent_edit_never_advances_a_local_clock_or_overrides_a_choice() {
+    let (mut a, mut b) = (Device::new("a"), Device::new("b"));
+    a.put("color", json!("one"));
+    b.sees(&mut a);
+    a.put("color", json!("two"));
+    b.clock += TimeDelta::days(200);
+    b.put("color", json!("future"));
+    a.sees(&mut b);
+    let key = field_key("course_overrides", COURSE, "color");
+    let candidates = read(&mut a.doc, a.clock, &key).unwrap();
+    assert_eq!(candidates.len(), 2);
+    assert_eq!(candidates[0].value, "two");
+    assert!(candidates[1].ahead);
+    assert_eq!(read(&mut a.doc, b.clock, &key).unwrap()[0].value, "future");
+    a.put("color", json!("two"));
+    let chosen = read(&mut a.doc, b.clock, &key).unwrap();
+    assert_eq!(chosen.len(), 1);
+    assert_eq!(chosen[0].value, "two");
+    assert_eq!(chosen[0].at.0, a.clock.timestamp_millis());
+    assert!(!ahead(a.clock.timestamp_millis() + 300_000, a.clock));
+    assert!(ahead(a.clock.timestamp_millis() + 300_001, a.clock));
+}
+
+#[test]
+fn an_observed_delete_or_edit_follows_causality_across_a_clock_rollback() {
+    let mut phone = Device::new("phone");
+    phone.clock += TimeDelta::days(30);
+    phone.put("title", json!("before"));
+    phone.clock = start();
+    phone.put(DELETED, json!(time(phone.clock.timestamp_millis())));
+    assert!(phone.record().deleted_at().is_some());
+    phone.clock -= TimeDelta::days(1);
+    phone.put("color", json!("#333333"));
+    assert!(phone.record().deleted_at().is_none());
+    let points = recovery_points(&mut phone.doc, phone.clock).unwrap();
+    assert_eq!(points.len(), 2);
+    let mut past = state_at(&mut phone.doc, &points[0].heads).unwrap();
+    let deleted = records(&mut past, "course_overrides").unwrap();
+    assert!(deleted[COURSE].deleted_at().is_some());
+    assert_eq!(deleted[COURSE].0["title"].value, "before");
+    assert!(!deleted[COURSE].0.contains_key("color"));
 }

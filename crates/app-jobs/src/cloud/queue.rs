@@ -3,8 +3,8 @@
 use super::{
     document::unreadable,
     journal::{delivery_mut, Job, Journal},
-    snapshot, CloudProvider, CloudServices, CloudSync, CloudSyncError, Delivery, DeliveryStatus,
-    Direction, ProviderState,
+    local_version, CloudProvider, CloudServices, CloudSync, CloudSyncError, Delivery,
+    DeliveryStatus, Direction, ProviderState,
 };
 use app_rules::merge::document::version;
 use automerge::AutoCommit;
@@ -74,27 +74,28 @@ impl CloudSync {
                     Ok(())
                 })?;
                 self.publish(services)?;
-                let outcome = self.deliver(services, &job, delivery.provider).await;
-                if let Ok(Some(copy)) = &outcome {
-                    delivered = true;
-                    let mut copy = copy.clone();
-                    if let Some(others) = &mut convergence {
-                        copy.merge(others).map_err(unreadable)?;
-                    }
-                    convergence = Some(copy);
-                }
+                let mut outcome = self.deliver(services, &job, delivery.provider).await;
                 let stopped = matches!(&outcome, Err(CloudSyncError::Stopped));
                 if outcome.is_err() {
                     cooling.insert(delivery.provider);
                 }
-                self.record_delivery(&job.task, delivery.provider, outcome)?;
+                self.record_delivery(&job.task, delivery.provider, &mut outcome)?;
+                if let Ok(Some(mut copy)) = outcome {
+                    delivered = true;
+                    if job.task.direction == Direction::Upload {
+                        if let Some(others) = &mut convergence {
+                            copy.merge(others).map_err(unreadable)?;
+                        }
+                        convergence = Some(copy);
+                    }
+                }
                 self.publish(services)?;
                 if stopped {
                     return Err(CloudSyncError::Stopped);
                 }
             }
             // A cloud reached before another's edits came in still lacks them.
-            if let Some(mut all) = convergence.filter(|_| job.task.direction == Direction::Upload) {
+            if let Some(mut all) = convergence {
                 let all = version(&mut all);
                 self.0.journal.change(|journal| {
                     journal.enqueue(&all, Direction::Upload);
@@ -107,7 +108,7 @@ impl CloudSync {
                 && (job.task.direction == Direction::Upload || !job.manual)
                 && self.state()?.automatic
             {
-                let latest = version(&mut snapshot(&services.backup).await?);
+                let latest = local_version(&services.backup).await?;
                 self.0.journal.change(|journal| {
                     if self
                         .capture_at()

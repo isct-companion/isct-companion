@@ -80,6 +80,7 @@ struct DriveFiles {
 pub struct GoogleDrive<A> {
     client: reqwest::Client,
     auth: A,
+    cached: std::sync::Mutex<Option<StoredObject>>,
 }
 
 impl<A: DriveAuthorization> GoogleDrive<A> {
@@ -89,7 +90,11 @@ impl<A: DriveAuthorization> GoogleDrive<A> {
             .timeout(Duration::from_secs(45))
             .build()
             .map_err(internal)?;
-        Ok(Self { client, auth })
+        Ok(Self {
+            client,
+            auth,
+            cached: Default::default(),
+        })
     }
 
     pub fn authorization(&self) -> &A {
@@ -168,16 +173,19 @@ impl<A: DriveAuthorization> GoogleDrive<A> {
         Ok(files)
     }
 
-    async fn download(&self, id: &str) -> Result<Vec<u8>, DocumentError> {
+    async fn download(&self, id: &str, etag: Option<&str>) -> Result<Vec<u8>, DocumentError> {
         let response = self
             .send(
                 reqwest::Method::GET,
                 endpoint(&format!("https://www.googleapis.com/drive/v3/files/{id}?alt=media"))?,
                 None,
                 None,
-                None,
+                etag,
             )
             .await?;
+        if response.status() == reqwest::StatusCode::PRECONDITION_FAILED {
+            return Err(DocumentError::Conflict);
+        }
         if !response.status().is_success() {
             return Err(refused("read", response.status()));
         }
@@ -187,7 +195,7 @@ impl<A: DriveAuthorization> GoogleDrive<A> {
     /// Reads a file by name; `None` when the folder has none.
     pub(crate) async fn read_file(&self, name: &str) -> Result<Option<Vec<u8>>, DocumentError> {
         match self.files_named(name).await?.first() {
-            Some(file) => self.download(&file.id).await.map(Some),
+            Some(file) => self.download(&file.id, None).await.map(Some),
             None => Ok(None),
         }
     }
@@ -257,12 +265,33 @@ impl<A: DriveAuthorization> GoogleDrive<A> {
     async fn read_objects(&self, name: &str) -> Result<Vec<StoredObject>, DocumentError> {
         let mut objects = Vec::new();
         for file in self.files_named(name).await? {
-            objects.push(StoredObject {
-                bytes: self.download(&file.id).await?,
-                tag: file.tag(),
-            });
+            objects.push(self.read_object(name, &file).await?);
         }
         Ok(objects)
+    }
+
+    /// Only reuse the current document, after an authenticated listing confirms its tag.
+    async fn read_object(
+        &self,
+        name: &str,
+        file: &DriveFile,
+    ) -> Result<StoredObject, DocumentError> {
+        let tag = file.tag();
+        let cacheable = name == super::document::CLOUD_FILE_NAME && !file.etag.is_empty();
+        if cacheable {
+            let held = self.cached.lock().map_err(internal)?;
+            if let Some(object) = held.as_ref().filter(|held| held.tag == tag) {
+                return Ok(object.clone());
+            }
+        }
+        let bytes = self
+            .download(&file.id, cacheable.then_some(file.etag.as_str()))
+            .await?;
+        let object = StoredObject { bytes, tag };
+        if cacheable && object.bytes.len() <= 512 * 1024 {
+            *self.cached.lock().map_err(internal)? = Some(object.clone());
+        }
+        Ok(object)
     }
 
     async fn write_object(
@@ -367,6 +396,7 @@ impl<A: DriveAuthorization> ObjectStore for GoogleDrive<A> {
 
     fn disconnect(&self, provider: CloudProvider) -> Result<(), DocumentError> {
         only_drive(provider)?;
+        *self.cached.lock().map_err(internal)? = None;
         self.auth.disconnect()
     }
 }

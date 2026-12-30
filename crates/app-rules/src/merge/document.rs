@@ -3,16 +3,11 @@
 //! `<table>/<record id>/<field>`, whose value is its JSON text. The SQLite
 //! user tables are generated from it.
 //!
-//! Automerge keeps the changes, what each had seen, and every value of a key
-//! that no other edit had seen when it was written. Which of those shows is
-//! decided here: the one recorded later. A commit's time is therefore past
-//! every time the document holds, so an edit that saw another is always the
-//! later, whatever the two clocks say.
-//!
+//! Automerge keeps causal order. Only concurrent writes compete on time.
+//! A clock far ahead cannot advance unrelated commits or hide a credible peer.
 //! Nothing is deleted from the document. A cleared field is `null`, and a
-//! deleted record has its [`DELETED`] field set, compared by time like any
-//! edit: Automerge's own delete loses to any edit it had not seen, however
-//! old, and leaves no time to compare.
+//! deleted record has its [`DELETED`] field set. That makes an observed delete
+//! distinguishable from one concurrent with a field edit.
 use crate::error::RuleError;
 use crate::merge::units::{unite, Units};
 use crate::workspace::backup::BACKUP_SCHEMA_VERSION;
@@ -21,12 +16,12 @@ use crate::workspace::retention::expired;
 use crate::workspace::versions::canonical_json;
 use automerge::legacy::Key;
 use automerge::{transaction::CommitOptions, transaction::Transactable, ReadDoc};
-use automerge::{ActorId, AutoCommit, AutomergeError, ChangeHash, ObjId, ROOT};
+use automerge::{ActorId, AutoCommit, Automerge, AutomergeError, ChangeHash, ObjId, ROOT};
 use chrono::{DateTime, SecondsFormat, Utc};
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 use std::cmp::Ordering;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
 
 /// The document format this version reads and writes, counted with the
 /// backups it replaced. A later one that this version must not merge raises it.
@@ -82,7 +77,7 @@ pub fn field_key(table: &str, id: &str, unit: &str) -> String {
     format!("{table}/{id}/{unit}")
 }
 
-fn parse_key(key: &str) -> Option<(&str, String, &str)> {
+pub fn parse_key(key: &str) -> Option<(&str, String, &str)> {
     let (table, rest) = key.split_once('/')?;
     let (id, unit) = rest.split_once('/')?;
     Some((table, id.replace("%2F", "/").replace("%25", "%"), unit))
@@ -123,7 +118,10 @@ pub fn format(doc: &AutoCommit) -> Result<u64, RuleError> {
 
 /// What a document holds, told from any other: the hash of its latest changes.
 pub fn version(doc: &mut AutoCommit) -> String {
-    let mut heads = doc.get_heads();
+    heads_version(doc.get_heads())
+}
+
+fn heads_version(mut heads: Vec<ChangeHash>) -> String {
     heads.sort_unstable();
     let mut hash = Sha256::new();
     for head in heads {
@@ -153,6 +151,8 @@ pub struct Edit {
     /// When and on which device.
     pub at: Stamp,
     actor: ActorId,
+    hash: ChangeHash,
+    ahead: bool,
 }
 
 /// Which of two edits of one field of `table` shows: the one recorded later;
@@ -164,71 +164,98 @@ pub struct Edit {
 /// whatever their times.
 fn later(table: &str, a: &Edit, b: &Edit) -> Ordering {
     let written = |Edit { at, .. }: &Edit| {
-        table != "session_records" || (*at != Stamp::default() && !at.by_conversion())
+        *at != Stamp::default() && (table != "session_records" || !at.by_conversion())
     };
     written(a)
         .cmp(&written(b))
+        .then_with(|| b.ahead.cmp(&a.ahead))
         .then_with(|| a.at.cmp(&b.at))
         .then_with(|| a.value.to_string().cmp(&b.value.to_string()))
         .then_with(|| a.actor.cmp(&b.actor))
 }
 
-/// When each change of a document was recorded, read once for many fields.
-pub struct Times(HashMap<ChangeHash, Stamp>);
-
-impl Times {
-    pub fn of(doc: &mut AutoCommit) -> Self {
-        let stamps = doc.get_changes_meta(&[]).into_iter().map(|change| {
-            let (_, by) = Origin::of(change.message.as_deref().unwrap_or_default());
-            (change.hash, Stamp(change.timestamp, 0, by.to_owned()))
-        });
-        Self(stamps.collect())
-    }
-
-    fn latest(&self) -> i64 {
-        self.0.values().map(|at| at.0).max().unwrap_or(0)
-    }
+/// Allow ordinary clock drift when ranking concurrent writes.
+pub fn ahead(ms: i64, now: DateTime<Utc>) -> bool {
+    ms > now.timestamp_millis().saturating_add(5 * 60 * 1000)
 }
 
-/// The values of the field `key`, the one that shows first. Several are edits
-/// of it that had not seen each other. Every field is read through here.
-pub fn read(doc: &AutoCommit, times: &Times, key: &str) -> Result<Vec<Edit>, RuleError> {
+/// An edit superseded by a causal successor is absent from get_all, regardless of time.
+pub fn read(doc: &mut AutoCommit, now: DateTime<Utc>, key: &str) -> Result<Vec<Edit>, RuleError> {
+    read_field(doc.document(), now, key)
+}
+
+fn read_field(doc: &Automerge, now: DateTime<Utc>, key: &str) -> Result<Vec<Edit>, RuleError> {
     let table = key.split('/').next().unwrap_or_default();
     let mut edits = Vec::new();
     for (value, op) in doc.get_all(ROOT, key)? {
-        let at = doc.hash_for_opid(&op).and_then(|hash| times.0.get(&hash));
-        let (Some(text), Some(at), ObjId::Id(_, actor, _)) = (value.as_str(), at, op) else {
+        let Some(hash) = doc.hash_for_opid(&op) else {
+            return Err(RuleError::corrupt("missing edit in the user document"));
+        };
+        let (Some(text), ObjId::Id(_, actor, _)) = (value.as_str(), op) else {
             return Err(RuleError::corrupt(format!("the user document cannot read {key}")));
         };
+        let change = doc
+            .get_change_meta_by_hash(&hash)
+            .ok_or_else(|| RuleError::corrupt("missing change in the user document"))?;
+        let (_, by) = Origin::of(change.message.as_deref().unwrap_or_default());
         edits.push(Edit {
             value: serde_json::from_str(text)?,
-            at: at.clone(),
+            at: Stamp(change.timestamp, 0, by.to_owned()),
             actor,
+            hash,
+            ahead: ahead(change.timestamp, now),
         });
     }
     edits.sort_by(|a, b| later(table, b, a));
     Ok(edits)
 }
 
-/// One record of the document: the edit of each field that shows, cleared
-/// ones included.
 #[derive(Clone, Debug, Default)]
-pub struct Record(pub BTreeMap<String, Edit>);
+pub struct Record(pub BTreeMap<String, Edit>, bool);
 
-/// Reads the records of `table`, by id.
-pub fn records(doc: &mut AutoCommit, table: &str) -> Result<BTreeMap<String, Record>, RuleError> {
-    let times = Times::of(doc);
+/// Read one record by encoded prefix, or all records in the table.
+pub fn select(
+    doc: &mut AutoCommit,
+    table: &str,
+    id: Option<&str>,
+    now: DateTime<Utc>,
+) -> Result<BTreeMap<String, Record>, RuleError> {
+    let prefix = id.map_or_else(|| format!("{table}/"), |id| field_key(table, id, ""));
+    let end = format!("{}0", &prefix[..prefix.len() - 1]);
+    let doc = doc.document();
     let mut found = BTreeMap::<String, Record>::new();
-    // Every key of the table: `0` is what follows a slash.
-    for item in doc.map_range(ROOT, format!("{table}/")..format!("{table}0")) {
-        let Some((_, id, unit)) = parse_key(&item.key) else {
+    for entry in doc.map_range(ROOT, prefix..end) {
+        let Some((_, name, unit)) = parse_key(entry.key.as_ref()) else {
             continue;
         };
-        if let Some(edit) = read(doc, &times, &item.key)?.into_iter().next() {
-            found.entry(id).or_default().0.insert(unit.to_owned(), edit);
+        if let Some(edit) = read_field(doc, now, entry.key.as_ref())?.into_iter().next() {
+            found
+                .entry(name)
+                .or_default()
+                .0
+                .insert(unit.to_owned(), edit);
         }
     }
+    for (name, record) in &mut found {
+        record.resolve_deletion(doc, table, std::slice::from_ref(name))?;
+    }
     Ok(found)
+}
+
+pub fn records_at(
+    doc: &mut AutoCommit,
+    table: &str,
+    now: DateTime<Utc>,
+) -> Result<BTreeMap<String, Record>, RuleError> {
+    select(doc, table, None, now)
+}
+
+#[cfg(test)]
+pub(crate) fn records(
+    doc: &mut AutoCommit,
+    table: &str,
+) -> Result<BTreeMap<String, Record>, RuleError> {
+    records_at(doc, table, DateTime::<Utc>::MAX_UTC)
 }
 
 impl Record {
@@ -249,16 +276,50 @@ impl Record {
         self.0.get(DELETED).filter(|edit| edit.value.is_string())
     }
 
-    /// A deletion holds until a field is written after it: the edit of a
-    /// device that did not know of it keeps the record when it is the later.
+    /// A delete covers observed edits even on a slow clock. Only unseen writes race it.
+    pub fn resolve_deletion(
+        &mut self,
+        doc: &Automerge,
+        table: &str,
+        ids: &[String],
+    ) -> Result<(), RuleError> {
+        let Some(deletion) = self.deletion() else {
+            self.1 = false;
+            return Ok(());
+        };
+        let mut deleted = true;
+        for (unit, edit) in &self.0 {
+            if unit == DELETED || edit.hash == deletion.hash {
+                continue;
+            }
+            let seen = |key: &str, at: ChangeHash, target: ChangeHash| -> Result<bool, RuleError> {
+                for id in ids {
+                    if doc
+                        .get_all_at(ROOT, field_key(table, id, key), [at])?
+                        .iter()
+                        .any(|(_, op)| doc.hash_for_opid(op) == Some(target))
+                    {
+                        return Ok(true);
+                    }
+                }
+                Ok(false)
+            };
+            if seen(unit, deletion.hash, edit.hash)? {
+                continue;
+            }
+            if seen(DELETED, edit.hash, deletion.hash)?
+                || (!edit.ahead, &edit.at) > (!deletion.ahead, &deletion.at)
+            {
+                deleted = false;
+                break;
+            }
+        }
+        self.1 = deleted;
+        Ok(())
+    }
+
     pub fn deleted_at(&self) -> Option<&str> {
-        let deletion = self.deletion()?;
-        let edited = self.0.iter().filter(|(unit, _)| *unit != DELETED);
-        let written = edited.map(|(_, edit)| &edit.at).max();
-        written
-            .is_none_or(|written| *written <= deletion.at)
-            .then(|| deletion.value.as_str())
-            .flatten()
+        self.deletion().filter(|_| self.1)?.value.as_str()
     }
 
     /// The fields that are not cleared.
@@ -325,8 +386,7 @@ pub fn time(ms: i64) -> String {
 }
 
 /// Commits one edit made on `device`: the new values of the fields it
-/// changed. It is recorded at `now`, or just after the latest edit the
-/// document holds.
+/// changed. Wall time is descriptive and cannot advance another device’s clock.
 pub fn write(
     doc: &mut AutoCommit,
     changes: impl IntoIterator<Item = (String, Value)>,
@@ -334,7 +394,7 @@ pub fn write(
     device: &str,
     origin: Origin,
 ) -> Result<(), RuleError> {
-    let at = now.timestamp_millis().max(Times::of(doc).latest() + 1);
+    let at = now.timestamp_millis();
     for (key, value) in changes {
         let text = canonical_json(&value)?;
         // Automerge writes nothing where a key shows the value already, but
@@ -359,8 +419,7 @@ pub fn write(
 /// It is no edit of theirs, so it has no time.
 pub fn name_device(doc: &mut AutoCommit, device: &str, name: &str) -> Result<(), RuleError> {
     let key = field_key(DEVICES, device, "name");
-    let times = Times::of(doc);
-    let known = read(doc, &times, &key)?;
+    let known = read(doc, DateTime::<Utc>::MAX_UTC, &key)?;
     if known.first().is_none_or(|known| known.value != name) {
         doc.put(ROOT, key, canonical_json(&json!(name))?)?;
         doc.commit_with(CommitOptions::default().with_time(0));
@@ -368,88 +427,8 @@ pub fn name_device(doc: &mut AutoCommit, device: &str, name: &str) -> Result<(),
     Ok(())
 }
 
-/// A state a person can go back to (`state_at`).
-#[derive(Clone, Debug, PartialEq)]
-pub struct Point {
-    pub at: DateTime<Utc>,
-    /// The name of the device of its last edit, or its id.
-    pub device: String,
-}
-
-/// The states before the one the document holds, newest first: the last edit
-/// of each run of edits, and what each restore replaced, thinned out as they
-/// age (`workspace::retention`). What was converted from an older format is
-/// one state; how it came to be is not known.
-pub fn recovery_points(doc: &mut AutoCommit, now: DateTime<Utc>) -> Result<Vec<Point>, RuleError> {
-    let mut edits = Vec::new();
-    let mut converted = None;
-    for change in doc.get_changes_meta(&[]) {
-        let Some(message) = change.message.as_deref() else {
-            continue;
-        };
-        let (origin, by) = Origin::of(message);
-        let edit = (change.timestamp, by.to_owned(), origin);
-        if origin == Origin::Converted {
-            converted = converted.max(Some(edit).filter(|edit| edit.0 > 0));
-        } else {
-            edits.push(edit);
-        }
-    }
-    edits.extend(converted);
-    edits.sort_unstable();
-    let mut points: Vec<(i64, String)> = Vec::new();
-    let mut opened = 0;
-    for (at, by, origin) in edits {
-        match points.last_mut() {
-            Some(last) if origin != Origin::Restore && at - opened < POINT_WINDOW_MS => {
-                *last = (at, by);
-            }
-            _ => {
-                opened = at;
-                points.push((at, by));
-            }
-        }
-    }
-    // The newest is what the document holds now.
-    points.pop();
-    points.reverse();
-    let dates: Vec<String> = points.iter().map(|(at, _)| time(*at)).collect();
-    let expired = expired(dates.iter().map(String::as_str), now);
-    let names = records(doc, DEVICES)?;
-    let named = |id: &str| {
-        names
-            .get(id)?
-            .0
-            .get("name")?
-            .value
-            .as_str()
-            .map(str::to_owned)
-    };
-    Ok(points
-        .into_iter()
-        .enumerate()
-        .filter(|(index, _)| !expired.contains(index))
-        .filter_map(|(_, (at, by))| {
-            Some(Point {
-                at: DateTime::from_timestamp_millis(at)?,
-                device: named(&by).unwrap_or(by),
-            })
-        })
-        .collect())
-}
-
-/// The document as of `at`: the edits recorded by then, and everything
-/// converted from older data, whenever its device converted it.
-pub fn state_at(doc: &mut AutoCommit, at: DateTime<Utc>) -> Result<AutoCommit, RuleError> {
-    let mut past = AutoCommit::new();
-    past.apply_changes(doc.get_changes(&[]).into_iter().filter(|change| {
-        change.timestamp() <= at.timestamp_millis()
-            || change
-                .message()
-                .is_some_and(|message| Origin::of(message).0 == Origin::Converted)
-    }))?;
-    Ok(past)
-}
+mod recovery;
+pub use recovery::{recovery_points, state_at, Point};
 
 #[cfg(test)]
 #[path = "../tests/merge__document.rs"]

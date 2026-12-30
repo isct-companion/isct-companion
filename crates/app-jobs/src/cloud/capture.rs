@@ -2,7 +2,6 @@
 //! and in automatic mode into its queue.
 use super::{blocking, error::backup_storage, CloudServices, CloudSync, CloudSyncError};
 use app_local::backup::BackupService;
-use app_rules::merge::document::version;
 
 /// How long after a local change its capture waits for more.
 const CAPTURE_DELAY: chrono::Duration = chrono::Duration::seconds(5);
@@ -46,10 +45,11 @@ impl CloudSync {
         backup: &BackupService,
         schedule: bool,
     ) -> Result<bool, CloudSyncError> {
-        let mut document = backup.document().map_err(backup_storage)?;
-        let version = version(&mut document);
-        self.0
-            .journal
-            .change(|journal| Ok(journal.observe(&version, schedule)))
+        let (version, latest) = backup.document_info().map_err(backup_storage)?;
+        self.0.journal.change(|journal| {
+            let changed = journal.latest_ms != latest;
+            journal.latest_ms = latest;
+            Ok(journal.observe(&version, schedule) || changed)
+        })
     }
 }

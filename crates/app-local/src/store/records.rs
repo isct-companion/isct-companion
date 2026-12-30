@@ -1,5 +1,4 @@
 use super::*;
-use app_rules::merge::document::Origin;
 use app_rules::workspace::backup::is_backup_setting;
 use app_rules::workspace::course_ids;
 use app_rules::workspace::records::string_field;
@@ -246,6 +245,16 @@ pub(super) fn save_setting(
     value: &Value,
     device_id: &str,
 ) -> Result<(), DataError> {
+    save_with_cache(transaction, key, value, device_id, &user_document::Cache::default())
+}
+
+pub(super) fn save_with_cache(
+    transaction: &Transaction<'_>,
+    key: &str,
+    value: &Value,
+    device_id: &str,
+    cache: &user_document::Cache,
+) -> Result<(), DataError> {
     let previous = read_settings_export(transaction)?
         .into_iter()
         .find(|row| row["key"] == key);
@@ -255,8 +264,10 @@ pub(super) fn save_setting(
             local_edit::keep_unread(key, previous, &mut next);
         }
         let edits = user_document::setting_edits(key, previous.as_ref(), next);
-        let mut doc = user_document::load(transaction)?;
-        return user_document::write(transaction, &mut doc, edits, (device_id, Origin::Edit));
+        if edits.is_empty() {
+            return Ok(());
+        }
+        return cache.write(transaction, cache.take(transaction)?, edits, device_id);
     }
     let live = |row: &Value| row["deletedAt"].is_null() && row["value"] == *value;
     if previous.as_ref().is_some_and(live) {

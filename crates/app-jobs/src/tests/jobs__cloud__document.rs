@@ -1,5 +1,5 @@
 use super::*;
-use app_rules::merge::document::{field_key, records, version, write, Origin};
+use app_rules::merge::document::{field_key, records_at, version, write, Origin};
 use serde_json::json;
 use std::sync::Mutex;
 
@@ -14,7 +14,7 @@ fn document_with(title: &str) -> AutoCommit {
 }
 
 fn events(document: &mut AutoCommit) -> Vec<String> {
-    let found = records(document, "personal_events").unwrap();
+    let found = records_at(document, "personal_events", app_infra::clock::now()).unwrap();
     found.into_keys().collect()
 }
 

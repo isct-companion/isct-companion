@@ -68,6 +68,8 @@ const TABLES: &[(&str, &[WorkspaceChange], Owner)] = &[
     ("settings", &[Settings], Owner::User),
     // What the user tables are generated from; they carry the change.
     ("user_document", &[], Owner::User),
+    ("user_changes", &[], Owner::User),
+    ("user_direct_tables", &[], Owner::User),
     ("dataset_state", &[Freshness], Owner::Sync),
     // Run records are diagnostics; no view shows them.
     ("sync_runs", &[], Owner::Sync),

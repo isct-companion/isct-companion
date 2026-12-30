@@ -191,7 +191,8 @@ fn a_form_saves_only_onto_the_row_it_was_opened_on() {
     {
         row.as_object_mut().unwrap().remove("history");
         row["title"] = json!("Renamed elsewhere");
-        row["updatedAt"] = json!("2030-01-01T00:00:00Z");
+        row["updatedAt"] =
+            json!((app_infra::clock::now() + chrono::Duration::seconds(30)).to_rfc3339());
         row["updatedBy"] = json!("other-device");
     }
     receive_old_copy(&service.store, &document).unwrap();
@@ -951,7 +952,10 @@ fn a_lesson_mark_shows_after_sync_brings_another_devices_override_row() {
     row["id"] = "other-physical-overlay".into();
     row["updatedAt"] = "invalid".into();
     assert!(backup::BackupService::validate(&competing).is_err());
-    competing["tables"]["course_overrides"][0]["updatedAt"] = "2099-01-01T00:00:00Z".into();
+    competing["tables"]["course_overrides"][0]["updatedAt"] = (app_infra::clock::now()
+        + chrono::Duration::seconds(30))
+    .to_rfc3339()
+    .into();
     competing["tables"]["course_overrides"]
         .as_array_mut()
         .unwrap()

@@ -2203,7 +2203,7 @@ history: Array<CloudHistoryEntry>, tasks: Array<CloudTask>,
  * transfer is unfinished: nothing here is missing from the restore list.
  * Derived for readers only.
  */
-uploaded: boolean, };
+uploaded: boolean, clockSkew: boolean, };
 
 export type RestoreText = { "kind": "text", text: string, } | { "kind": "label", key: string, } | { "kind": "date", date: string, } | { "kind": "color", color: string, };
 

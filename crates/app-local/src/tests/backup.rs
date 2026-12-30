@@ -150,3 +150,50 @@ fn scheduled_export_replaces_a_complete_document_in_the_same_format() {
         assert_eq!(std::fs::metadata(path).unwrap().permissions().mode() & 0o777, 0o600);
     }
 }
+
+#[test]
+fn a_rolled_back_edit_cannot_leak_from_the_writer_into_the_next_commit() {
+    let fixture = Fixture::default();
+    fixture.add_event("original");
+    let before = fixture.store.document_info().unwrap();
+    let result=fixture.store.workspace_write(WorkspaceChangeSource::UserIntent,&[],|write,_,_|{
+        write.put("personal_events",json!({"title":"cancelled","kind":"event","termId":"2026-3Q","room":"","days":[1],"startTime":"10:00","endTime":"11:00"}),None)?;
+        Err::<(),_>(crate::store::DataError::storage("cancelled"))
+    });
+    assert!(result.is_err());
+    assert_eq!(fixture.store.document_info().unwrap(), before);
+    fixture.add_event("next");
+    let mut doc = fixture.store.user_document().unwrap();
+    assert_eq!(
+        app_rules::merge::document::version(&mut doc),
+        fixture.store.document_info().unwrap().0
+    );
+    assert_eq!(fixture.events(), ["next", "original"]);
+}
+
+#[test]
+fn a_checkpoint_preserves_history_and_an_incomplete_tail_is_refused() {
+    let fixture = Fixture::default();
+    for index in 0..129 {
+        fixture.add_event(&index.to_string());
+    }
+    let mut doc = fixture.store.user_document().unwrap();
+    let rows = app_rules::merge::document::records_at(
+        &mut doc,
+        "personal_events",
+        app_infra::clock::now(),
+    )
+    .unwrap();
+    assert_eq!(rows.len(), 129);
+    let sql = fixture.store.test_connection();
+    let count: i64 = sql
+        .query_row("SELECT count(*) FROM user_changes", [], |row| row.get(0))
+        .unwrap();
+    assert!(count < 128);
+    sql.execute(
+        "UPDATE user_changes SET data=x'' WHERE seq=(SELECT max(seq) FROM user_changes)",
+        [],
+    )
+    .unwrap();
+    assert!(fixture.store.user_document().is_err());
+}

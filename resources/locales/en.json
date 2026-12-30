@@ -979,6 +979,7 @@
   "settings.backup.checkingGoogleDrive": "Checking Google Drive…",
   "settings.backup.chooseANewPassword": "Choose a new password of {{min}}–{{max}} characters",
   "settings.backup.chooseAPassword": "Choose a password of {{min}}–{{max}} characters",
+  "settings.backup.clockSkew": "A synced change is more than 5 minutes ahead of this device. Conflicts may be resolved incorrectly. Check the date and time on your devices.",
   "settings.backup.cloudBackups": "Cloud backups",
   "settings.backup.cloudSync": "Cloud sync",
   "settings.backup.confirmCredentialEncryptionPassword": "Confirm credential encryption password",

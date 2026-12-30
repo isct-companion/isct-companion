@@ -20,9 +20,10 @@ pub(super) const STORE_FILE: &str = "store.db";
 /// The user tables' format (slotledger `7crxyp`). Version 4 adds
 /// `session_records`, the person's class-session changes as records. Version 5
 /// adds `user_document`, which the other user tables are generated from
-/// (`approach/cloud-record-merge`). An older store gains them in place
+/// (`approach/cloud-record-merge`). Version 6 appends changes between checkpoints.
+/// An older store gains them in place
 /// (`upgrade_user`).
-pub(crate) const USER_SCHEMA_VERSION: i64 = 5;
+pub(crate) const USER_SCHEMA_VERSION: i64 = 6;
 /// The oldest user format `upgrade_user` brings forward.
 const OLDEST_USER_SCHEMA: i64 = 3;
 /// The school tables' format. A build with the campus map (iOS, Android) has one
@@ -84,6 +85,8 @@ pub(crate) const USER_TABLES: &[&str] = &[
     "scheduled_tasks",
     "session_records",
     "user_document",
+    "user_changes",
+    "user_direct_tables",
 ];
 
 /// The cache tables: school and reference records, the catalog and its
@@ -223,6 +226,10 @@ CREATE TABLE IF NOT EXISTS session_records (
 CREATE TABLE IF NOT EXISTS user_document (
   id INTEGER PRIMARY KEY CHECK (id=1), data BLOB NOT NULL, stale INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS user_changes (
+  seq INTEGER PRIMARY KEY, version TEXT NOT NULL, data BLOB NOT NULL, latest_ms INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS user_direct_tables (name TEXT PRIMARY KEY);
 "#;
 
 /// Record rows keep their content in `value` only; a field a query filters

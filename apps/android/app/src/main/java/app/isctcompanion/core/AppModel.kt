@@ -122,6 +122,7 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
     internal var session: Session? = null
         private set
     internal val backup = CloudBackup(
+        clockWarning = { notices.show(t("settings.backup.clockSkew")) },
         session = { session },
         refreshWorkspace = { refresh() },
     )

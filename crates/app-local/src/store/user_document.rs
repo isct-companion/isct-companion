@@ -30,11 +30,9 @@ pub(super) struct Held {
     names: Vec<String>,
 }
 
-pub(crate) fn load(connection: &Connection) -> Result<AutoCommit, DataError> {
-    let bytes: Vec<u8> =
-        connection.query_row("SELECT data FROM user_document", [], |row| row.get(0))?;
-    Ok(document::load(&bytes)?)
-}
+mod storage;
+pub(super) use storage::Cache;
+pub(crate) use storage::{info, load};
 
 /// Course ids moved: the rows that name courses must be generated again.
 pub(super) fn mark_stale(transaction: &Transaction<'_>) -> Result<(), DataError> {
@@ -63,8 +61,9 @@ pub(super) fn ensure(transaction: &Transaction<'_>) -> Result<(), DataError> {
     let held = transaction
         .query_row("SELECT EXISTS(SELECT 1 FROM user_document)", [], |row| row.get::<_, bool>(0))?;
     if held {
-        return Ok(());
+        return storage::initialize(transaction);
     }
+    transaction.execute("DELETE FROM user_changes", [])?;
     let mut tables = Map::new();
     for table in USER_BACKUP_TABLES {
         let mut rows = read_rows(transaction, table)?;
@@ -89,6 +88,7 @@ pub(super) fn ensure(transaction: &Transaction<'_>) -> Result<(), DataError> {
     tables.insert(SETTINGS.into(), settings.into());
     let mut doc = old_copy::convert(&json!({"tables": tables}))?;
     transaction.execute("INSERT INTO user_document (id, data) VALUES (1, ?1)", [doc.save()])?;
+    storage::initialize(transaction)?;
     transaction.execute("DELETE FROM settings WHERE key LIKE 'history:%'", [])?;
     generate(transaction, &mut doc)
 }
@@ -99,7 +99,7 @@ pub(super) fn rows_of(
     doc: &mut AutoCommit,
     table: &str,
 ) -> Result<BTreeMap<String, Held>, DataError> {
-    let records = document::records(doc, table)?;
+    let records = document::records_at(doc, table, app_infra::clock::now())?;
     let was_stale = is_stale(transaction)?;
     loop {
         transaction.execute("UPDATE user_document SET stale=0 WHERE stale=1", [])?;
@@ -117,6 +117,8 @@ pub(super) fn rows_of(
                 Some(held) => {
                     held.record.join(table, record.clone());
                     held.names.push(name.clone());
+                    held.record
+                        .resolve_deletion(doc.document(), table, &held.names)?;
                     held.row = internal_row(transaction, table, name, &held.record)?;
                 }
                 None => {
@@ -190,6 +192,15 @@ fn generate_table(
     table: &str,
 ) -> Result<(), DataError> {
     let held = rows_of(transaction, doc, table)?;
+    let direct = held
+        .iter()
+        .all(|(id, row)| row.names.len() == 1 && row.names[0] == *id);
+    if direct {
+        transaction
+            .execute("INSERT OR IGNORE INTO user_direct_tables(name) VALUES (?1)", [table])?;
+    } else {
+        transaction.execute("DELETE FROM user_direct_tables WHERE name=?1", [table])?;
+    }
     let mut stored = BTreeMap::new();
     for row in read_rows(transaction, table)? {
         let id = string_field(&row, "id")?.to_owned();
@@ -199,22 +210,67 @@ fn generate_table(
             transaction.execute(&format!("DELETE FROM {table} WHERE id=?1"), [id])?;
         }
     }
-    for (id, Held { mut row, .. }) in held.into_iter().filter(|(_, held)| held.readable) {
-        // A row's revision counts its changes here: forms check it.
-        let rev = stored
-            .get(&id)
-            .map_or(0, |row| row["rev"].as_u64().unwrap_or(0));
-        row["rev"] = rev.into();
-        if stored.get(&id) != Some(&row) {
-            row["rev"] = (rev + 1).into();
-            upsert_row(transaction, table, &row, true)?;
-        }
+    for (id, held) in held.into_iter().filter(|(_, held)| held.readable) {
+        project(transaction, table, held.row, stored.get(&id))?;
     }
     Ok(())
 }
 
+fn project(
+    tx: &Transaction<'_>,
+    table: &str,
+    mut row: Value,
+    stored: Option<&Value>,
+) -> Result<(), DataError> {
+    let rev = stored.map_or(0, workspace_write::revision);
+    row["rev"] = rev.into();
+    if stored != Some(&row) {
+        row["rev"] = (rev + 1).into();
+        upsert_row(tx, table, &row, true)?;
+    }
+    Ok(())
+}
+
+/// Only tables whose document names match their local ids allow a point lookup.
+fn direct(tx: &Transaction<'_>, table: &str) -> Result<bool, DataError> {
+    Ok(tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM user_direct_tables WHERE name=?1)",
+        [table],
+        |row| row.get(0),
+    )?)
+}
+
+pub(super) fn held_for_edit(
+    tx: &Transaction<'_>,
+    doc: &mut AutoCommit,
+    table: &str,
+    renamed: bool,
+) -> Result<BTreeMap<String, Held>, DataError> {
+    if !renamed && table != "manual_courses" && direct(tx, table)? {
+        return Ok(BTreeMap::new());
+    }
+    rows_of(tx, doc, table)
+}
+
+fn generate_record(
+    tx: &Transaction<'_>,
+    doc: &mut AutoCommit,
+    table: &str,
+    id: &str,
+) -> Result<(), DataError> {
+    let mut found = document::select(doc, table, Some(id), app_infra::clock::now())?;
+    if let Some(record) = found.remove(id) {
+        let row = internal_row(tx, table, id, &record)?;
+        if identity(table, &row).as_deref() == Some(id) && !is_stale(tx)? && readable(table, &row) {
+            let stored = workspace_write::read_row(tx, table, id)?;
+            return project(tx, table, row, stored.as_ref());
+        }
+    }
+    generate_table(tx, doc, table)
+}
+
 fn generate_settings(transaction: &Transaction<'_>, doc: &mut AutoCommit) -> Result<(), DataError> {
-    let records = document::records(doc, SETTINGS)?;
+    let records = document::records_at(doc, SETTINGS, app_infra::clock::now())?;
     let mut stored: BTreeMap<String, Value> = BTreeMap::new();
     for row in read_settings_export(transaction)? {
         let key = string_field(&row, "key")?;
@@ -304,7 +360,13 @@ pub(super) fn edits(
     if previous.is_some_and(|row| row["deletedAt"].is_string()) {
         changes.insert(DELETED.into(), Value::Null);
     }
-    let name = record_name(transaction, table, string_field(row, "id")?, held, row)?;
+    let id = string_field(row, "id")?;
+    // A direct row keeps its original name even if it has since gained an external key.
+    let name = if previous.is_some() && held.is_none() {
+        id.to_owned()
+    } else {
+        record_name(transaction, table, id, held, row)?
+    };
     Ok(changes
         .into_iter()
         .map(|(unit, value)| (field_key(table, &name, &unit), value))
@@ -340,6 +402,20 @@ pub(super) fn write(
         return Ok(());
     }
     let before = doc.get_heads();
+    let target = edits.first().and_then(|(key, _)| document::parse_key(key));
+    if let Some((table, id, _)) = target {
+        let prefix = field_key(table, &id, "");
+        if USER_BACKUP_TABLES.contains(&table)
+            && table != "manual_courses"
+            && direct(transaction, table)?
+            && edits.iter().all(|(key, _)| key.starts_with(&prefix))
+        {
+            let table = table.to_owned();
+            document::write(doc, edits, app_infra::clock::now(), device, origin)?;
+            storage::persist(transaction, doc, &before)?;
+            return generate_record(transaction, doc, &table, &id);
+        }
+    }
     document::write(doc, edits, app_infra::clock::now(), device, origin)?;
     save(transaction, doc, &before)
 }
@@ -354,7 +430,7 @@ fn save(
     if doc.get_heads() == before {
         return Ok(());
     }
-    transaction.execute("UPDATE user_document SET data=?1", [doc.save()])?;
+    storage::persist(transaction, doc, before)?;
     // References to a course are read by its row.
     if edited.contains("manual_courses") {
         return generate(transaction, doc);
@@ -378,7 +454,11 @@ pub(super) fn deletion(
     held: Option<&Held>,
     row: &Value,
 ) -> Result<(String, Value), DataError> {
-    let name = record_name(transaction, table, id, held, row)?;
+    let name = if held.is_none() {
+        id.to_owned()
+    } else {
+        record_name(transaction, table, id, held, row)?
+    };
     Ok((field_key(table, &name, DELETED), now().into()))
 }
 

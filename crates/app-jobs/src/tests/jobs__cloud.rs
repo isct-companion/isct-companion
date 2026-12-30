@@ -4,7 +4,7 @@ use super::queue::queue_due;
 use super::*;
 use app_infra::tasks::RuntimeTaskError;
 use app_local::{store::WorkspaceChangeSource, test_support::backup::Fixture as Backup};
-use app_rules::merge::document::records;
+use app_rules::merge::document::records_at;
 use app_rules::workspace::backup::BACKUP_SCHEMA_VERSION;
 use automerge::{transaction::Transactable, ROOT};
 use serde_json::{json, Value};
@@ -200,7 +200,11 @@ fn unsupported_provider_deliveries_do_not_replay_and_supported_provider_can_retu
             icloud.enabled = false;
             icloud.last_synced_at = Some(synced.clone());
             // What a version before the document listed is not offered.
-            for id in [format!("icloud@{synced}"), "icloud:1".into()] {
+            for id in [
+                format!("icloud@{}", "a".repeat(64)),
+                format!("icloud@{synced}"),
+                "icloud:1".into(),
+            ] {
                 journal.state.versions.push(CloudVersion {
                     id,
                     provider: CloudProvider::Icloud,
@@ -432,7 +436,7 @@ fn old_file(device: &Fixture, schema: u64) -> Value {
 }
 
 fn document_titles(document: &mut AutoCommit) -> Vec<String> {
-    let events = records(document, "personal_events").unwrap();
+    let events = records_at(document, "personal_events", app_infra::clock::now()).unwrap();
     let rows: Vec<Value> = events
         .values()
         .map(|record| Value::Object(record.row("personal_events")))
@@ -1203,4 +1207,25 @@ async fn a_device_with_both_providers_relays_on_its_remote_checks_without_a_loca
     for device in [android, iphone, mac] {
         device.sync.shutdown().await;
     }
+}
+
+#[test]
+fn a_clock_warning_clears_after_the_device_catches_up() {
+    let mut journal = journal();
+    let now = app_infra::clock::now().timestamp_millis();
+    journal.latest_ms = now + 3_600_000;
+    assert!(journal.public_state().clock_skew);
+    journal.latest_ms = now;
+    assert!(!journal.public_state().clock_skew);
+}
+
+#[test]
+fn histories_keep_distinct_states_saved_at_the_same_time() {
+    let versions = ['a', 'b'].map(|key| CloudVersion {
+        id: format!("icloud@{}", key.to_string().repeat(64)),
+        provider: CloudProvider::Icloud,
+        saved_at: "2026-01-05T12:00:00Z".into(),
+        device: "phone".into(),
+    });
+    assert_eq!(history(&versions).len(), 2);
 }

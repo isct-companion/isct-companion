@@ -423,6 +423,7 @@ impl DataStore {
                     });
                 }
                 let write = WorkspaceWrite {
+                    cache: &self.connections.document,
                     transaction,
                     actor: source.actor(),
                 };

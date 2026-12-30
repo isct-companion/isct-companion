@@ -43,7 +43,9 @@ pub fn without_document(store: &DataStore) {
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
     connection
-        .execute_batch("DROP TABLE user_document;")
+        .execute_batch(
+            "DROP TABLE user_changes; DROP TABLE user_direct_tables; DROP TABLE user_document;",
+        )
         .unwrap();
     connection
         .pragma_update(None, "user_version", 4000 + version % 1000)
@@ -216,15 +218,15 @@ pub mod workspace {
 
 /// `to` receives what `from` holds, as a sync brings it.
 pub fn sync(from: &DataStore, to: &DataStore) {
-    to.merge_document(from.user_document().unwrap(), WorkspaceChangeSource::CloudSync)
+    to.merge_document(&mut from.user_document().unwrap(), WorkspaceChangeSource::CloudSync)
         .unwrap();
 }
 
 /// A readable copy, as versions before the document synced it, reaching
 /// `store`: a document of its own, merged.
 pub fn receive_old_copy(store: &DataStore, copy: &Value) -> Result<(), DataError> {
-    let converted = app_rules::merge::old_copy::convert(copy)?;
-    store.merge_document(converted, WorkspaceChangeSource::CloudSync)
+    let mut converted = app_rules::merge::old_copy::convert(copy)?;
+    store.merge_document(&mut converted, WorkspaceChangeSource::CloudSync)
 }
 
 pub mod backup {

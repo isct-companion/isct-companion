@@ -5,11 +5,11 @@ use super::{
     document::{unreadable, DocumentError},
     error::{backup_compatibility, backup_storage},
     history::recovery_point,
-    snapshot, CloudServices, CloudSync, CloudSyncError, Direction, RestorePreview, SyncState,
+    local_version, CloudServices, CloudSync, CloudSyncError, Direction, RestorePreview, SyncState,
 };
 use app_local::{backup::BackupService, store::WorkspaceChangeSource};
 use app_rules::error::ErrorCode;
-use app_rules::merge::document::{state_at, version};
+use app_rules::merge::document::{recovery_points, state_at};
 use automerge::AutoCommit;
 use serde_json::Value;
 
@@ -96,7 +96,9 @@ impl CloudSync {
         let versions = self.state()?.versions;
         let listed = versions.into_iter().find(|version| version.id == id);
         let provider = listed.ok_or(DocumentError::VersionMissing)?.provider;
-        let at = recovery_point(id).ok_or(DocumentError::VersionMissing)?;
+        let key = recovery_point(id)
+            .ok_or(DocumentError::VersionMissing)?
+            .to_owned();
         let copy = self
             .remote(
                 services.transport.read(provider),
@@ -106,8 +108,16 @@ impl CloudSync {
             )
             .await?;
         let mut head = copy.ok_or(DocumentError::VersionMissing)?.document;
-        let state = state_at(&mut head, at).map_err(unreadable)?;
-        Ok((state, head))
+        blocking(move || {
+            let point = recovery_points(&mut head, app_infra::clock::now())
+                .map_err(unreadable)?
+                .into_iter()
+                .find(|point| point.id() == key)
+                .ok_or(DocumentError::VersionMissing)?;
+            let state = state_at(&mut head, &point.heads).map_err(unreadable)?;
+            Ok((state, head))
+        })
+        .await
     }
 
     /// A restore is this device's newest edit (`DataStore::restore`). It goes
@@ -121,7 +131,7 @@ impl CloudSync {
         let _run = self.0.run.lock().await;
         let backup = services.backup.clone();
         blocking(move || restore(&backup)).await?;
-        let restored = version(&mut snapshot(&services.backup).await?);
+        let restored = local_version(&services.backup).await?;
         self.0.journal.change(|journal| {
             journal.request(&restored, Direction::Upload);
             Ok(())

@@ -979,6 +979,7 @@
   "settings.backup.checkingGoogleDrive": "Google Driveを確認しています…",
   "settings.backup.chooseANewPassword": "{{min}}～{{max}}文字の新しいパスワード",
   "settings.backup.chooseAPassword": "{{min}}～{{max}}文字のパスワード",
+  "settings.backup.clockSkew": "同期した変更の時刻がこの端末より5分以上進んでいます。競合が正しく解決されない可能性があります。各端末の日時を確認してください。",
   "settings.backup.cloudBackups": "クラウドバックアップ",
   "settings.backup.cloudSync": "クラウド同期",
   "settings.backup.confirmCredentialEncryptionPassword": "アカウントとパスワードの暗号化パスワードを確認",

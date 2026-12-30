@@ -23,7 +23,7 @@ pub use state::{
 
 use app_infra::tasks::RuntimeTasks;
 use app_local::backup::BackupService;
-use app_rules::{error::CoreFailure, merge::document::version};
+use app_rules::error::CoreFailure;
 use automerge::AutoCommit;
 use duty::RemoteCheck;
 use error::backup_storage;
@@ -163,7 +163,7 @@ impl CloudSync {
         self.0
             .tasks
             .run(async move {
-                let local = version(&mut snapshot(&services.backup).await?);
+                let local = local_version(&services.backup).await?;
                 service.0.journal.change(|journal| {
                     for job in &mut journal.jobs {
                         for delivery in &mut job.task.deliveries {
@@ -302,7 +302,7 @@ impl CloudSync {
             Ok(())
         })?;
         if enabled && self.state()?.automatic {
-            let local = version(&mut snapshot(&services.backup).await?);
+            let local = local_version(&services.backup).await?;
             self.0.journal.change(|journal| {
                 journal.enqueue(&local, Direction::Upload);
                 Ok(())
@@ -330,6 +330,17 @@ impl CloudSync {
         })?;
         self.publish(services)
     }
+}
+
+async fn local_version(backup: &BackupService) -> Result<String, CloudSyncError> {
+    let backup = backup.clone();
+    blocking(move || {
+        backup
+            .document_info()
+            .map(|(version, _)| version)
+            .map_err(backup_storage)
+    })
+    .await
 }
 
 async fn snapshot(backup: &BackupService) -> Result<AutoCommit, CloudSyncError> {

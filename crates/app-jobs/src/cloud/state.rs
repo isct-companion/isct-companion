@@ -25,6 +25,8 @@ pub struct SyncState {
     /// Derived for readers only.
     #[serde(default)]
     pub uploaded: bool,
+    #[serde(default)]
+    pub clock_skew: bool,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]

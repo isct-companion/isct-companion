@@ -6,14 +6,21 @@ import Observation
 @MainActor
 @Observable
 final class CloudBackup {
-    private(set) var state: SyncState?
+    private let clockWarning: @MainActor () -> Void
+    private(set) var state: SyncState? {
+        didSet {
+            if state?.clockSkew == true && oldValue?.clockSkew != true { clockWarning() }
+        }
+    }
     private let session: @MainActor () -> Session?
     private let refreshWorkspace: @MainActor () async -> Void
 
     init(
+        clockWarning: @escaping @MainActor () -> Void,
         session: @escaping @MainActor () -> Session?,
         refreshWorkspace: @escaping @MainActor () async -> Void
     ) {
+        self.clockWarning = clockWarning
         self.session = session
         self.refreshWorkspace = refreshWorkspace
     }

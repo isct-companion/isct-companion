@@ -39,9 +39,13 @@ impl BackupService {
         Ok(self.store.user_document()?)
     }
 
+    pub fn document_info(&self) -> Result<(String, i64), BackupError> {
+        Ok(self.store.document_info()?)
+    }
+
     pub fn merge(
         &self,
-        document: AutoCommit,
+        document: &mut AutoCommit,
         source: WorkspaceChangeSource,
     ) -> Result<(), BackupError> {
         Ok(self.store.merge_document(document, source)?)

@@ -51,11 +51,12 @@ impl CloudSync {
         // One transaction, which keeps edits made while the provider was in
         // flight. Interrupted, the next sync reads the cloud again.
         let backup = services.backup.clone();
-        let received = document.clone();
-        blocking(move || {
+        let document = blocking(move || {
+            let mut received = document;
             backup
-                .merge(received, WorkspaceChangeSource::CloudSync)
-                .map_err(backup_storage)
+                .merge(&mut received, WorkspaceChangeSource::CloudSync)
+                .map_err(backup_storage)?;
+            Ok(received)
         })
         .await?;
         self.capture_inner(services, false).await?;
@@ -67,14 +68,12 @@ impl CloudSync {
         &self,
         task: &Task,
         provider: CloudProvider,
-        result: Result<Option<AutoCommit>, CloudSyncError>,
+        result: &mut Result<Option<AutoCommit>, CloudSyncError>,
     ) -> Result<(), CloudSyncError> {
         let result = match result {
-            Ok(Some(mut copy)) => {
-                versions(provider, &mut copy).map(|listed| Some((version(&mut copy), listed)))
-            }
+            Ok(Some(copy)) => versions(provider, copy).map(|listed| Some((version(copy), listed))),
             Ok(None) => Ok(None),
-            Err(error) => Err(error),
+            Err(error) => Err(error.clone()),
         };
         let task = task.id.as_str();
         match &result {

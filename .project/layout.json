@@ -7,7 +7,7 @@
  {"kind":"cond","name":"修改关系","def":"同一字段的两次修改，取值为看过对方或互相没看过"},
  {"kind":"cond","name":"字段在记录里","def":"这份副本是否写出了该字段（值为空也算写出）"},
  {"kind":"cond","name":"学校后来又改","def":"学校是否在用户修改之后又改了这个值"},
- {"kind":"cond","name":"旧版记录","def":"记录没有本版本的字段时间戳"},
+ {"kind":"cond","name":"时钟异常","def":"同步记录的时间超过本机时间五分钟"},
  {"kind":"object","name":"Auto 开关","def":"设备级的自动同步开关"},
  {"kind":"object","name":"不认识的字段","def":"当前版本的记录格式里没有的字段及其时间戳"},
  {"kind":"object","name":"云同步数据形状的方案","def":"会改变云同步记录格式的设计方案"},
@@ -24,8 +24,7 @@
  {"kind":"object","name":"旧格式数据","def":"改用文档前的本机用户表、旧云端文件和备份文件"},
  {"kind":"object","name":"条目内的未知属性","def":"后来版本加在列表条目上、本版本不认识的属性"},
  {"kind":"object","name":"校正字段","def":"日期、时间、教室、教师这类纠正学校数据的字段"},
- {"kind":"object","name":"用户文档","def":"存用户记录和可同步设置的 Automerge 文档"},
- {"kind":"object","name":"记录副本","def":"同一条用户记录在两台设备或云端的两份内容"}]},
+ {"kind":"object","name":"用户文档","def":"存用户记录和可同步设置的 Automerge 文档"}]},
 {"id":"t6","title":"桌面界面、设置与关于","kind":"design","desc":"桌面端的质感与外壳，以及设置、工具、关于和反馈入口","members":["approach/desktop-about-page","approach/desktop-close-window","approach/desktop-tools-page","approach/feedback-google-form","approach/settings-layering","d/0n9dsj","d/15zzt8","d/bt8c1x","goal/desktop-polish-direction"],"names":[
  {"kind":"cond","name":"桌面系统","def":"桌面 App 运行的操作系统"},
  {"kind":"cond","name":"运行端","def":"界面所在的平台，取值为桌面或移动"},

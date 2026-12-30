@@ -50,6 +50,7 @@ final class AppModel {
     /// touched what that screen read.
     private(set) var contentRevision = 0
     @ObservationIgnored private(set) lazy var backup = CloudBackup(
+        clockWarning: { [weak self] in self?.notices.show(t("settings.backup.clockSkew")) },
         session: { [weak self] in self?.session },
         refreshWorkspace: { [weak self] in
             await self?.refresh()

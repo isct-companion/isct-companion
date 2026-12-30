@@ -979,6 +979,7 @@
   "settings.backup.checkingGoogleDrive": "正在检查 Google Drive…",
   "settings.backup.chooseANewPassword": "设置新的 {{min}}–{{max}} 位密码",
   "settings.backup.chooseAPassword": "设置 {{min}}–{{max}} 位密码",
+  "settings.backup.clockSkew": "同步记录中的时间比本机快了 5 分钟以上，无法保证冲突处理结果正确。请检查各设备的日期和时间。",
   "settings.backup.cloudBackups": "云端备份",
   "settings.backup.cloudSync": "云同步",
   "settings.backup.confirmCredentialEncryptionPassword": "确认账号和密码的加密密码",
