@@ -8,10 +8,11 @@
 //! memberships and terms its LMS quarters imply. The school timetable is built
 //! first. Draft descriptions then supply courses or quarters that have only a
 //! personal plan.
+use super::catalog_store::offerings;
 use super::*;
 use app_rules::merge::courses::{merged_rows, Sources};
 use app_rules::workspace::course_ids;
-use app_rules::workspace::records::{array, normalize_optional_nulls, text_or_empty as text};
+use app_rules::workspace::records::{array, text_or_empty as text};
 use rusqlite::hooks::Action;
 use std::collections::{BTreeMap, HashMap};
 
@@ -335,20 +336,12 @@ pub(super) fn offerings_by_id<'a>(
     connection: &Connection,
     ids: impl IntoIterator<Item = &'a str>,
 ) -> Result<HashMap<String, Value>, DataError> {
-    let mut statement = connection
-        .prepare_cached("SELECT value FROM offerings WHERE id = ?1 AND missing_since IS NULL")?;
     let mut catalog = HashMap::new();
     for id in ids {
-        let Some(raw) = statement
-            .query_row([id], |row| row.get::<_, String>(0))
-            .optional()?
-        else {
-            continue;
-        };
-        let mut offering: Value = serde_json::from_str(&raw)
-            .map_err(|_| DataError::storage("offerings contains invalid JSON"))?;
-        normalize_optional_nulls(&mut offering);
-        catalog.insert(id.to_owned(), offering);
+        let mut found = offerings(connection, "WHERE t.id=?1 AND t.missing_since IS NULL", &[&id])?;
+        if let Some(offering) = found.pop() {
+            catalog.insert(id.to_owned(), offering);
+        }
     }
     Ok(catalog)
 }

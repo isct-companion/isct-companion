@@ -294,7 +294,7 @@ pub fn apply_courses(
     // Only retire rows from files the manifest replaced or dropped.
     let mut statement = tx
         .prepare(
-            "SELECT id, json_extract(value,'$.catalogFile') FROM offerings
+            "SELECT id, catalog_file FROM offerings
              WHERE year=?1 AND missing_since IS NULL AND deleted_at IS NULL",
         )
         .map_err(SubscriptionError::from)?;

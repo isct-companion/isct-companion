@@ -137,8 +137,6 @@ export type CalendarException = { date: string, type: "no-class" | "replacement"
  */
 editVersion?: string, id: string, rev: number, updatedAt: string, updatedBy: string, deletedAt?: string, };
 
-export type ScheduleEntry = { "kind": "weekly", day: number, periods: [number, number], room: Localized | null, } | { "kind": "intensive", room: Localized | null, } | { "kind": "seminar", room: Localized | null, } | { "kind": "internship", room: Localized | null, } | { "kind": "on-demand", room: Localized | null, } | { "kind": "tba", room: Localized | null, } | { "kind": "registration-only", room: Localized | null, };
-
 export type ClassFormat = { kinds: Array<string>, };
 
 export type IntensiveDay = { date: string, periods: [number, number] | null, };

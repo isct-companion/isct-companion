@@ -262,9 +262,8 @@ CREATE TABLE IF NOT EXISTS user_hidden_revisions (
 ) STRICT;
 "#;
 
-/// The school tables with a column per field, each the fields of its struct
-/// and the hash of what the last read of the row said
-/// (`store::school_tables`).
+/// The school's records, each table the fields of its struct
+/// (`store::school_tables`). `hash` is of what the last read of the row said.
 const READ_SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS lms_courses (
   id TEXT PRIMARY KEY NOT NULL, rev INTEGER NOT NULL,
@@ -303,6 +302,16 @@ CREATE TABLE IF NOT EXISTS assignments (
 CREATE INDEX IF NOT EXISTS assignments_by_cmid ON assignments(lms_cmid);
 CREATE INDEX IF NOT EXISTS assignments_by_lms_course ON assignments(lms_course_id);
 CREATE INDEX IF NOT EXISTS assignments_by_course ON assignments(course_id);
+CREATE TABLE IF NOT EXISTS offerings (
+  id TEXT PRIMARY KEY NOT NULL, rev INTEGER NOT NULL,
+  updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, deleted_at TEXT,
+  year INTEGER NOT NULL, quarters TEXT NOT NULL, code TEXT NOT NULL, class TEXT,
+  source_key TEXT, unit_code TEXT, units TEXT, title TEXT NOT NULL, instructors TEXT NOT NULL,
+  instruction_language TEXT NOT NULL, format TEXT NOT NULL, credits TEXT NOT NULL,
+  schedule TEXT NOT NULL, intensive INTEGER NOT NULL, syllabus_url TEXT NOT NULL,
+  syllabus_written INTEGER, catalog_file TEXT, last_seen_at TEXT, missing_since TEXT
+) STRICT;
+CREATE INDEX IF NOT EXISTS offerings_by_year ON offerings(year);
 CREATE TABLE IF NOT EXISTS registrations (
   id TEXT PRIMARY KEY NOT NULL, rev INTEGER NOT NULL,
   updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, deleted_at TEXT,
@@ -405,17 +414,8 @@ CREATE TABLE IF NOT EXISTS exams (
 CREATE INDEX IF NOT EXISTS exams_by_course ON exams(course_id);
 "#;
 
-/// Record rows keep their content in `value` only; a field a query filters
-/// on is a VIRTUAL generated column over it, indexed, so writers never copy
-/// fields into columns and a column cannot drift from its row.
-const CACHE_SCHEMA: &str = r#"
-CREATE TABLE offerings (
-  id TEXT PRIMARY KEY, value TEXT NOT NULL, hash TEXT NOT NULL,
-  updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, rev INTEGER NOT NULL,
-  source TEXT, deleted_at TEXT, last_seen_at TEXT, missing_since TEXT,
-  year INTEGER GENERATED ALWAYS AS (json_extract(value,'$.year')) VIRTUAL
-);
-CREATE INDEX offerings_by_year ON offerings(year);
+/// The catalog's search index.
+const CATALOG_INDEX_SCHEMA: &str = r#"
 CREATE VIRTUAL TABLE offerings_fts USING fts5(
   offering_id UNINDEXED, code, title_ja, title_en, instructors_ja, instructors_en
 );
@@ -512,7 +512,7 @@ fn create_user(connection: &Connection) -> Result<(), DataError> {
 }
 
 fn create_school(connection: &Connection) -> Result<(), DataError> {
-    connection.execute_batch(CACHE_SCHEMA)?;
+    connection.execute_batch(CATALOG_INDEX_SCHEMA)?;
     connection.execute_batch(READ_SCHEMA)?;
     connection.execute_batch(ADDED_SCHEMA)?;
     #[cfg(feature = "campus-map")]

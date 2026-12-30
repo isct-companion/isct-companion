@@ -51,8 +51,7 @@ fn printed_codes_of(
     let lms = "SELECT shortname FROM lms_courses
                WHERE offering_id=?1 AND (year IS NULL OR year=?2)";
     for sql in [
-        "SELECT json_extract(value,'$.code') FROM offerings
-         WHERE id=?1 AND year=?2 AND deleted_at IS NULL",
+        "SELECT code FROM offerings WHERE id=?1 AND year=?2 AND deleted_at IS NULL",
         lms,
         "SELECT code FROM registrations WHERE offering_id=?1 AND ?2 IS NOT NULL",
     ] {

@@ -46,6 +46,10 @@ fn school_record(table: &str, fields: &Value) -> Value {
         "lms_courses" => {
             json!({"lmsId":42,"shortname":"","title":{},"quarters":[],"url":""})
         }
+        "offerings" => json!({"year":2026,"quarters":["3Q"],"code":"MTH.A201","title":{},
+            "instructors":[],"instructionLanguage":"ja","format":{"kinds":[]},
+            "credits":{"lecture":2,"exercise":0,"lab":0},"schedule":[],"intensive":false,
+            "syllabusUrl":""}),
         "academic_calendar" => {
             json!({"date":"2026-10-13","type":"holiday","label":{"ja":"休日"}})
         }

@@ -248,54 +248,83 @@ contract!(CalendarException {
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub replacement_day: Option<u8>, pub label: String,
 });
 
+/// One line of an offering's schedule, as the syllabus prints it.
 #[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts", derive(TS))]
 #[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum ScheduleEntry {
     Weekly {
         day: u8,
         periods: (u8, u8),
-        #[serde(default)]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         room: Option<Localized>,
     },
-    Intensive {
-        #[serde(default)]
-        room: Option<Localized>,
-    },
-    Seminar {
-        #[serde(default)]
-        room: Option<Localized>,
-    },
-    Internship {
-        #[serde(default)]
-        room: Option<Localized>,
-    },
-    OnDemand {
-        #[serde(default)]
-        room: Option<Localized>,
-    },
-    Tba {
-        #[serde(default)]
-        room: Option<Localized>,
-    },
-    RegistrationOnly {
-        #[serde(default)]
-        room: Option<Localized>,
-    },
+    Intensive(UntimedEntry),
+    Seminar(UntimedEntry),
+    Internship(UntimedEntry),
+    OnDemand(UntimedEntry),
+    Tba(UntimedEntry),
+    RegistrationOnly(UntimedEntry),
+}
+
+/// What the syllabus says of an arrangement that is not weekly.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct UntimedEntry {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub periods: Option<(u8, u8)>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub room: Option<Localized>,
+    /// The arrangement in the syllabus' words.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+}
+
+/// The class kinds of an offering, and how it is given (`face-to-face`).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct OfferingFormat {
+    pub kinds: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delivery: Option<String>,
 }
 contract!(ClassFormat { pub kinds: Vec<String>, });
-contract!(Offering {
-    #[serde(flatten)] #[cfg_attr(feature = "ts", ts(flatten))] pub meta: SyncMeta,
-    pub year: i32, pub quarters: Vec<Quarter>, pub code: String,
-    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub source_key: Option<String>,
-    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub unit_code: Option<String>,
-    pub title: Localized, pub instructors: Vec<Localized>,
-    pub instruction_language: InstructionLanguage, pub format: ClassFormat,
-    pub credits: CreditSplit, pub schedule: Vec<ScheduleEntry>,
-    pub intensive: bool, pub syllabus_url: String,
-    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub last_seen_at: Option<String>,
-    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub missing_since: Option<String>,
-});
+/// An offering of the catalog. A field an earlier version did not store is
+/// optional.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Offering {
+    #[serde(flatten)]
+    pub meta: SyncMeta,
+    pub year: i32,
+    pub quarters: Vec<Quarter>,
+    pub code: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub class: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unit_code: Option<String>,
+    /// The offering units that list it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub units: Option<Vec<String>>,
+    pub title: Localized,
+    pub instructors: Vec<Localized>,
+    pub instruction_language: InstructionLanguage,
+    pub format: OfferingFormat,
+    pub credits: CreditSplit,
+    pub schedule: Vec<ScheduleEntry>,
+    pub intensive: bool,
+    pub syllabus_url: String,
+    /// Whether the school has written its syllabus.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub syllabus_written: Option<bool>,
+    /// The course file that lists it (`undergraduate-7`): none for an offering
+    /// an earlier version read from 教務.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub catalog_file: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_seen_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub missing_since: Option<String>,
+}
 
 contract!(IntensiveDay { pub date: String, pub periods: Option<(u8, u8)>, });
 contract!(IntensiveSchedule {
@@ -813,7 +842,6 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         PersonalEvent::decl(cfg),
         PlanItem::decl(cfg),
         CalendarException::decl(cfg),
-        ScheduleEntry::decl(cfg),
         ClassFormat::decl(cfg),
         IntensiveDay::decl(cfg),
         IntensiveSchedule::decl(cfg),

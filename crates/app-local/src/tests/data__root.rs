@@ -118,6 +118,26 @@ fn school_tables_of_another_format_are_emptied_and_the_rest_refused() {
             "url":"https://lms.s.isct.ac.jp/2025/course/view.php?id=42","hidden":false,
             "timetables":{},"sections":[],"rev":1,"updatedAt":"2026-10-01T00:00:00Z",
             "updatedBy":"lms"}','hash','2026-10-01T00:00:00Z','lms',1);
+        DROP TABLE offerings;
+        CREATE TABLE offerings (
+          id TEXT PRIMARY KEY, value TEXT NOT NULL, hash TEXT NOT NULL,
+          updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, rev INTEGER NOT NULL,
+          source TEXT, deleted_at TEXT, last_seen_at TEXT, missing_since TEXT,
+          year INTEGER GENERATED ALWAYS AS (json_extract(value,'$.year')) VIRTUAL
+        );
+        CREATE INDEX offerings_by_year ON offerings(year);
+        INSERT INTO offerings(id,value,hash,updated_at,updated_by,rev)
+          VALUES('202501234','{"id":"202501234","year":2025,"quarters":["1Q"],"code":"PHY.Q206",
+            "title":{"ja":"量子力学"},"instructors":[{"ja":"佐藤"}],
+            "credits":{"lecture":2,"exercise":0,"lab":0},"instructionLanguage":"ja",
+            "format":{"kinds":["lecture"]},"intensive":false,"syllabusUrl":"https://example.org",
+            "schedule":[{"kind":"weekly","day":1,"periods":[3,4],"room":{"ja":""}},
+              {"kind":"on-demand","room":{"ja":""}}],
+            "kyomu":{"group":"A","mark":"required","category":"","prerequisite":false,
+              "fetchedAt":"2025-04-01"},
+            "sourceKey":"kyomu:2025:offering:PHY.Q206","rev":1,
+            "updatedAt":"2025-10-01T00:00:00Z","updatedBy":"catalog",
+            "lastSeenAt":"2025-10-01T00:00:00Z"}','h','2025-10-01T00:00:00Z','catalog',1);
     "#;
     let count = |sql: &str| -> i64 {
         rusqlite::Connection::open(&path)
@@ -149,9 +169,6 @@ fn school_tables_of_another_format_are_emptied_and_the_rest_refused() {
                  DROP TABLE room_table; DROP TABLE syllabus_files; {older} {json_rows}
                  CREATE TABLE timetable_courses(id TEXT PRIMARY KEY);
                  CREATE TABLE memberships(id TEXT PRIMARY KEY);
-                 INSERT OR REPLACE INTO offerings(id,value,hash,updated_at,updated_by,rev)
-                   VALUES('202501234','{{\"id\":\"202501234\",\"year\":2025}}','h',
-                          '2025-10-01T00:00:00Z','catalog',1);
                  INSERT INTO dataset_state(dataset,key,fetched_at)
                    VALUES('catalog.official','2025/PHY','2025-10-01T00:00:00Z');
                  INSERT INTO sync_runs(run,dataset,key,started_at,finished_at,outcome)

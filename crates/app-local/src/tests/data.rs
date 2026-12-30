@@ -1049,12 +1049,10 @@ fn isct_data_older_course_ids_fold_into_formal_ids_once_at_start() {
             upsert_row(
                 transaction,
                 "manual_courses",
-                &row(
-                    json!({"id":"mine","kind":"course","termId":"2026-1Q","code":"",
+                &row(json!({"id":"mine","kind":"course","termId":"2026-1Q","code":"",
                     "title":"Reading group","instructor":"","credits":0,
                     "creditSplit":{"lecture":0,"exercise":0,"lab":0},"instructionLanguage":"other",
-                    "color":"#526e91","source":{"provider":"manual"},"meetings":[]}),
-                ),
+                    "color":"#526e91","source":{"provider":"manual"},"meetings":[]})),
                 true,
             )?;
             upsert_row(
@@ -1064,22 +1062,14 @@ fn isct_data_older_course_ids_fold_into_formal_ids_once_at_start() {
                     "courseId":edited,"lessonLog":[{"occurrence":"2026-04-13","sectionId":3}]})),
                 true,
             )?;
-            upsert_row(
-                transaction,
-                "lms_courses",
-                &row(
-                    json!({"id":"lms-course:8001","lmsId":8001,"offeringId":"202501234",
-                    "shortname":"PHY.M204-01[2025]","year":2025,"title":{"ja":"物理数学I"}}),
-                ),
-                true,
-            )?;
-            upsert_row(
-                transaction,
-                "lms_courses",
-                &row(json!({"id":"lms-course:8002","lmsId":8002,"offeringId":"202509876",
-                    "shortname":"ENT.B101(LAS.F101)-02[2025]","year":2025,"title":{"ja":"Seminar"}})),
-                true,
-            )?;
+            for (lms_id, offering, name) in [
+                (8001, "202501234", "PHY.M204-01[2025]"),
+                (8002, "202509876", "ENT.B101(LAS.F101)-02[2025]"),
+            ] {
+                let course = json!({"id":format!("lms-course:{lms_id}"),"lmsId":lms_id,
+                    "offeringId":offering,"shortname":name,"year":2025});
+                seed_row(transaction, "lms_courses", &course)?;
+            }
             upsert_row(
                 transaction,
                 "manual_courses",

@@ -6,7 +6,7 @@ use super::*;
 use app_rules::freshness::Dataset;
 use app_rules::workspace::contracts::{
     AcademicCalendarDay, Assignment, ClassSchedule, Department, Exam, GpaSummary, GuideCourse,
-    ImportantDate, Material, RecommendedCourse,
+    ImportantDate, Material, Offering, RecommendedCourse,
 };
 use app_rules::workspace::school_records::{
     GpaByTerm, Grade, LmsCourseRecord, Registration, RegistrationState, RequirementProgress,
@@ -357,6 +357,29 @@ read_record!(Exam in "exams" {
     missing_since,
 });
 
+record!(Offering in "offerings" {
+    meta: flatten,
+    year,
+    quarters: json,
+    code,
+    class,
+    source_key,
+    unit_code,
+    units: json_or_null,
+    title: json,
+    instructors: json,
+    instruction_language: text,
+    format: json,
+    credits: json,
+    schedule: json,
+    intensive,
+    syllabus_url,
+    syllabus_written,
+    catalog_file,
+    last_seen_at,
+    missing_since,
+});
+
 /// A school table, and what an upgrade needs to know of it.
 pub(super) struct SchoolTable {
     pub table: Table,
@@ -390,6 +413,12 @@ pub(super) const SCHOOL_TABLES: &[SchoolTable] = &[
     read_table::<ImportantDate>(&[(Dataset::Reference, "important-dates/")]),
     read_table::<ClassSchedule>(&[(Dataset::Reference, "class-schedules/")]),
     read_table::<Exam>(&[(Dataset::Reference, "exams/")]),
+    SchoolTable {
+        table: table::<Offering, true>(),
+        read_by: &[(Dataset::Reference, "courses/")],
+        // A catalog import compares the rows themselves.
+        convert: |transaction, row, _| Ok(upsert(transaction, &from_row::<Offering>(row)?)?),
+    },
 ];
 
 const fn read_table<R: ReadRecord>(read_by: &'static [(Dataset, &'static str)]) -> SchoolTable {

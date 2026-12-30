@@ -124,7 +124,38 @@ fn reference_samples() -> Vec<(&'static str, Value)> {
     let notice = json!({"id":"notice","title":"Notice","url":"https://example.org/n",
         "landingPageUrl":"https://example.org","publishedAt":"2026-04-01",
         "retrievedAt":"2026-04-02","sha256":"00"});
+    let offering = |id: &str, fields: Value| {
+        let mut row = json!({"id":id,"rev":1,"updatedAt":"2026-10-02T00:00:00.000Z",
+            "updatedBy":"catalog","lastSeenAt":"2026-10-02T00:00:00.000Z",
+            "quarters":["3Q","4Q"],"code":"CSC.T241","title":{"ja":"計算","en":"Computing"},
+            "instructors":[{"ja":"佐藤","en":"Sato"},{"ja":"鈴木"}],
+            "credits":{"lecture":2,"exercise":0.5,"lab":0},"instructionLanguage":"ja",
+            "syllabusUrl":"https://syllabus.s.isct.ac.jp/ja/courses/202602433"});
+        let object = row.as_object_mut().unwrap();
+        object.extend(fields.as_object().unwrap().clone());
+        ("offerings", row)
+    };
     vec![
+        offering(
+            "202602433",
+            json!({"year":2026,"class":"A","unitCode":"0-904-342000-0-0",
+                "units":["0-904-342000-0-0"],"format":{"kinds":["lecture"],"delivery":"face-to-face"},
+                "intensive":true,"syllabusWritten":false,"catalogFile":"undergraduate-4",
+                "sourceKey":"reference:courses:2026:202602433","schedule":[
+                    {"kind":"weekly","day":2,"periods":[3,4],"room":{"ja":"W9-101"}},
+                    {"kind":"weekly","day":5,"periods":[1,2]},
+                    {"kind":"intensive","periods":[1,4],"room":{"ja":"W935"}},
+                    {"kind":"seminar","label":"講究等"},{"kind":"registration-only"},
+                    {"kind":"tba","label":"調整中","room":{"ja":"W8E"}}]}),
+        ),
+        // As a version before Isct-Data's catalog read it from 教務, but for
+        // `kyomu`, which no version reads any more.
+        offering(
+            "202502433",
+            json!({"year":2025,"format":{"kinds":["lecture"]},"intensive":false,
+                "sourceKey":"kyomu:2025:offering:CSC.T241","schedule":[
+                    {"kind":"on-demand","room":{"ja":""}}]}),
+        ),
         (
             "academic_calendar",
             stored(
