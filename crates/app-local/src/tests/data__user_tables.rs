@@ -1,5 +1,7 @@
 use super::*;
-use crate::test_support::{data, row, save_at, sync, with_json_rows, without_document};
+use crate::test_support::{
+    data, receive_old_copy, row, save_at, sync, with_json_rows, without_document,
+};
 use app_rules::merge::document::{field_key, Origin};
 use app_rules::workspace::fields::HISTORY;
 
@@ -265,4 +267,28 @@ fn renaming_cannot_overwrite_an_unreadable_destination() {
     source["date"] = target["date"].clone();
     let refused = store.put_user_record(table, source);
     assert!(matches!(refused, Err(DataError::Compatibility(_))));
+}
+
+#[test]
+fn the_conversion_of_old_class_changes_reads_the_id_a_row_was_made_with() {
+    let store = data("columns-legacy-id");
+    let mut edits = course_edits();
+    edits["id"] = json!("made-on-an-old-version");
+    edits["rev"] = json!(1);
+    edits["updatedAt"] = json!("2026-10-01T00:00:00Z");
+    edits["updatedBy"] = json!("phone");
+    edits["extraClasses"] = json!(["2026-10-05"]);
+    receive_old_copy(&store, &json!({"tables": {OVERRIDES: [edits]}})).unwrap();
+    let rows = store
+        .write(None, |transaction| {
+            let cache = &user_document::Cache::default();
+            WorkspaceWrite {
+                transaction,
+                cache,
+                actor: "test",
+            }
+            .written_rows(OVERRIDES)
+        })
+        .unwrap();
+    assert_eq!(rows[0].0["legacyId"], "made-on-an-old-version");
 }

@@ -295,16 +295,18 @@ impl WorkspaceWrite<'_, '_> {
         )
     }
 
-    /// The rows of `table`, deleted ones included, each with when its fields
-    /// were written.
+    /// The records of `table` that have a row, deleted ones included, each
+    /// whole as the document has it, `legacyId` too, with when its fields were
+    /// written.
     pub(super) fn written_rows(&self, table: &str) -> Result<Vec<(Value, Written)>, DataError> {
         user_document::refresh(self.transaction)?;
         let mut doc = self.cache.take(self.transaction)?;
         let mut held = user_document::rows_of(self.transaction, &mut doc, table)?;
         self.cache.keep(self.transaction, doc)?;
         let rows = self.rows(table)?.into_iter().filter_map(|row| {
-            let held = held.remove(row["id"].as_str()?)?;
-            Some((row, held.record.written()))
+            let mut held = held.remove(row["id"].as_str()?)?;
+            held.row["rev"] = row["rev"].clone();
+            Some((held.row, held.record.written()))
         });
         Ok(rows.collect())
     }
