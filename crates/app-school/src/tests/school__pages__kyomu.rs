@@ -16,7 +16,7 @@
 //!
 //! `KYOMU_CAPTURES=/path/to/dir cargo test -p app-school --lib pages::kyomu::tests`
 use super::*;
-use app_rules::school::kyomu::{expected_kind, KyomuPayload, HOST, PAGES, STUDENT_TOP};
+use app_rules::school::kyomu::{expected_kind, HOST, PAGES, STUDENT_TOP};
 use serde_json::Value;
 use std::collections::HashSet;
 use url::Url;
@@ -57,15 +57,12 @@ fn captured_student_pages_read_through_the_menu_and_the_trust_boundary() {
             .url(kind)
             .unwrap_or_else(|error| panic!("{kind}: {error}"));
         assert_eq!(expected_kind(Url::parse(&url).unwrap().path()), Some(kind));
-        let payload = extract_page(&url, &capture(&format!("{kind}.html")));
-        let (stage, _) = parse_payload(&serde_json::to_string(&payload).unwrap())
-            .unwrap_or_else(|error| panic!("{kind}: {error}"));
+        let read = extract_page(&url, &capture(&format!("{kind}.html")));
+        let payload = accept_page(read.clone()).unwrap_or_else(|error| panic!("{kind}: {error}"));
         match kind {
             // Open in every season, whatever the 申告 window.
-            "grades" | "requirements" | "profile" => {
-                assert_eq!(stage, KyomuStage::Ready, "{kind}")
-            }
-            _ => assert!(matches!(stage, KyomuStage::Ready | KyomuStage::Unavailable), "{kind}"),
+            "grades" | "requirements" | "profile" => assert_eq!(payload.status, "ok", "{kind}"),
+            _ => assert!(matches!(payload.status.as_str(), "ok" | "unavailable"), "{kind}"),
         }
         if kind == "requirements" {
             assert_requirement_tables(&payload.data);
@@ -73,15 +70,15 @@ fn captured_student_pages_read_through_the_menu_and_the_trust_boundary() {
 
         // The same read from another host, or labelled as another page, is
         // refused.
-        let foreign = KyomuPayload {
+        let foreign = PageRead {
             source_url: url.replace(HOST, "kyomu0.gakumu.titech.ac.jp.invalid"),
-            ..payload.clone()
+            ..read.clone()
         };
-        assert!(parse_payload(&serde_json::to_string(&foreign).unwrap()).is_err());
-        let relabelled = KyomuPayload {
+        assert!(accept_page(foreign).is_err());
+        let relabelled = PageRead {
             kind: if kind == "grades" { "gpa" } else { "grades" }.into(),
-            ..payload
+            ..read
         };
-        assert!(parse_payload(&serde_json::to_string(&relabelled).unwrap()).is_err());
+        assert!(accept_page(relabelled).is_err());
     }
 }

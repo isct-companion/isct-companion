@@ -27,8 +27,10 @@ mod student_pages;
 
 pub(crate) use login::is_login_page;
 pub(crate) use menu::Menu;
-pub(crate) use payload::{parse_payload, KyomuStage};
+pub(crate) use payload::accept_page;
 pub(crate) use student_pages::extract_page;
+#[cfg(all(test, kyomu_captures))]
+use student_pages::PageRead;
 
 /// The notice of a 教務Web page that says the site is under maintenance now.
 pub(crate) fn maintenance_notice(html: &str) -> Option<String> {

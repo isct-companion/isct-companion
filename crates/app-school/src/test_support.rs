@@ -5,7 +5,7 @@
 use crate::{
     moodle::{self, MoodleFunction},
     pages::{
-        kyomu::{extract_page, parse_payload, Menu},
+        kyomu::{accept_page, extract_page, Menu},
         lms::{Slot, TimetableGrid},
     },
 };
@@ -93,7 +93,5 @@ pub fn student_page(
     html: &str,
 ) -> Result<KyomuPayload, Box<dyn Error>> {
     let url = Menu::read(STUDENT_TOP, student_top)?.url(kind)?;
-    let read = extract_page(&url, html);
-    let (_, payload) = parse_payload(&serde_json::to_string(&read)?)?;
-    payload.ok_or_else(|| "no payload".into())
+    Ok(accept_page(extract_page(&url, html))?)
 }
