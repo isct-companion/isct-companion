@@ -644,19 +644,11 @@ fn local_backup_contains_user_data_overlays_and_notes_but_no_school_cache() {
         .unwrap();
     // An older build kept a subscription's last fetch on its row; that is
     // this device's, so neither a backup nor the next edit carries it.
-    store
-        .put_user_record(
-            "subscriptions",
-            json!({"kind":"calendar","url":"https://example.org/index.json","enabled":true}),
-        )
-        .unwrap();
-    store
-        .write::<_, DataError>(None, |transaction| {
-            Ok(transaction.execute_batch(
-                "UPDATE subscriptions SET value=json_set(value,'$.fetchedAt','2026-01-01T00:00:00Z','$.lastError','offline')",
-            )?)
-        })
-        .unwrap();
+    let fetched = json!({"id":"subscription:public:calendar","kind":"calendar",
+        "url":"https://example.org/index.json","enabled":true,"lastError":"offline",
+        "fetchedAt":"2026-01-01T00:00:00Z","rev":1,"updatedAt":"2026-01-01T00:00:00Z",
+        "updatedBy":"phone"});
+    receive_old_copy(&store, &json!({"tables": {"subscriptions": [fetched]}})).unwrap();
     let document = store.export_document().unwrap();
     let subscription = &document["tables"]["subscriptions"][0];
     assert_eq!(subscription["url"], "https://example.org/index.json");
