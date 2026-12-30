@@ -23,6 +23,22 @@ const STALL: Duration = Duration::from_secs(20);
 #[cfg(any(test, feature = "test-support", not(feature = "demo")))]
 const CONNECT: Duration = Duration::from_secs(15);
 
+/// How hard a host may be asked.
+#[derive(Clone, Copy, Debug)]
+pub struct Budget {
+    /// Requests under way at once.
+    pub concurrent: usize,
+    /// The least time between two request starts.
+    pub spacing: Duration,
+}
+
+/// A host [`Http`] may ask, its budget and the client that asks it.
+pub struct HostClient {
+    pub host: &'static str,
+    pub budget: Budget,
+    pub builder: reqwest::ClientBuilder,
+}
+
 struct Lane {
     client: reqwest::Client,
     permits: Semaphore,
@@ -31,6 +47,24 @@ struct Lane {
 }
 
 impl Lane {
+    #[cfg(any(test, feature = "test-support", not(feature = "demo")))]
+    fn new(budget: Budget, builder: reqwest::ClientBuilder) -> Result<Self, NetError> {
+        let client = builder
+            .user_agent(USER_AGENT)
+            .redirect(reqwest::redirect::Policy::none())
+            .connect_timeout(CONNECT)
+            .pool_idle_timeout(Duration::from_secs(90))
+            .build()
+            .map_err(|error| NetError::Invalid(format!("HTTP client: {error}")))?;
+
+        Ok(Self {
+            client,
+            permits: Semaphore::new(budget.concurrent),
+            spacing: budget.spacing,
+            next_start: Mutex::new(None),
+        })
+    }
+
     /// Waits for this request's turn: a free slot, then the fixed spacing
     /// after the previous start.
     async fn turn(&self) -> Result<tokio::sync::SemaphorePermit<'_>, NetError> {
@@ -67,28 +101,10 @@ fn now_unix() -> i64 {
 
 impl Http {
     #[cfg(any(test, feature = "test-support", not(feature = "demo")))]
-    pub fn new(
-        hosts: impl IntoIterator<Item = (&'static str, (usize, Duration), reqwest::ClientBuilder)>,
-    ) -> Result<Self, NetError> {
+    pub fn new(hosts: impl IntoIterator<Item = HostClient>) -> Result<Self, NetError> {
         let mut lanes = HashMap::new();
-        for (host, (concurrent, spacing), builder) in hosts {
-            let builder = builder
-                .user_agent(USER_AGENT)
-                .redirect(reqwest::redirect::Policy::none())
-                .connect_timeout(CONNECT)
-                .pool_idle_timeout(Duration::from_secs(90));
-            let client = builder
-                .build()
-                .map_err(|error| NetError::Invalid(format!("HTTP client: {error}")))?;
-            lanes.insert(
-                host,
-                Lane {
-                    client,
-                    permits: Semaphore::new(concurrent),
-                    spacing,
-                    next_start: Mutex::new(None),
-                },
-            );
+        for HostClient { host, budget, builder } in hosts {
+            lanes.insert(host, Lane::new(budget, builder)?);
         }
         Ok(Self(Arc::new(Inner {
             lanes,
@@ -103,8 +119,7 @@ impl Http {
     ///
     /// Every status comes back as `Ok`; the caller decides what a 302, 404 or
     /// 503 means. Statuses [`super::host_failing`] names still count as host
-    /// failures. The deadline
-    /// starts when the request leaves the host queue.
+    /// failures. The deadline starts when the request leaves the host queue.
     pub async fn send(&self, request: NetRequest) -> Result<Response, NetError> {
         let host = request.host;
         let lane = self
@@ -112,6 +127,7 @@ impl Http {
             .lanes
             .get(host)
             .ok_or_else(|| NetError::Invalid("no client for host".into()))?;
+
         // Checked before queueing so paused hosts fail fast, and again at the
         // turn so a pause that began meanwhile still holds the request.
         if let Some(until_unix) = self.paused_until(host) {
@@ -129,16 +145,10 @@ impl Http {
             admission,
             settled: false,
         };
+
         let result = exchange(&lane.client, request).await;
-        let outcome = match &result {
-            Ok(response) if super::host_failing(response.status) => Outcome::Failure,
-            Ok(_) => Outcome::Success,
-            Err(NetError::Connect(_) | NetError::Dns | NetError::Stalled | NetError::Deadline) => {
-                Outcome::Failure
-            }
-            Err(_) => Outcome::Neutral,
-        };
-        ticket.settle(outcome);
+
+        ticket.settle(outcome_for_host(&result));
         result
     }
 
@@ -156,6 +166,18 @@ impl Http {
     /// (`Breaker::probe_early`); returns whether it did.
     pub fn probe_early(&self, host: &'static str) -> bool {
         self.0.breaker.probe_early(host, now_unix())
+    }
+}
+
+/// What a finished exchange says about the host's health.
+fn outcome_for_host(result: &Result<Response, NetError>) -> Outcome {
+    match result {
+        Ok(response) if super::host_failing(response.status) => Outcome::Failure,
+        Ok(_) => Outcome::Success,
+        Err(NetError::Connect(_) | NetError::Dns | NetError::Stalled | NetError::Deadline) => {
+            Outcome::Failure
+        }
+        Err(_) => Outcome::Neutral,
     }
 }
 
@@ -200,10 +222,34 @@ async fn bounded<T>(
 async fn exchange(client: &reqwest::Client, request: NetRequest) -> Result<Response, NetError> {
     let deadline = Instant::now() + request.limits.deadline;
     let max_bytes = request.limits.max_bytes;
+
+    let response = start(client, request, deadline).await?;
+    if response
+        .content_length()
+        .is_some_and(|length| length > max_bytes as u64)
+    {
+        return Err(NetError::TooLarge);
+    }
+
+    let status = response.status().as_u16();
+    let url = response.url().clone();
+    let headers = response.headers().clone();
+    let body = read_body(response, max_bytes, deadline).await?;
+
+    Ok(Response { status, url, headers, body })
+}
+
+/// Sends `request` and answers once the response's headers are here.
+async fn start(
+    client: &reqwest::Client,
+    request: NetRequest,
+    deadline: Instant,
+) -> Result<reqwest::Response, NetError> {
     let mut builder = client.request(request.method, request.url);
     for (name, value) in request.headers {
         builder = builder.header(name, value);
     }
+
     let upload = matches!(request.body, Body::Bytes { .. });
     builder = match request.body {
         Body::None => builder,
@@ -213,6 +259,7 @@ async fn exchange(client: &reqwest::Client, request: NetRequest) -> Result<Respo
             .header(reqwest::header::CONTENT_TYPE, content_type)
             .body(bytes),
     };
+
     let sent = if upload {
         tokio::time::timeout_at(deadline, builder.send())
             .await
@@ -220,18 +267,19 @@ async fn exchange(client: &reqwest::Client, request: NetRequest) -> Result<Respo
     } else {
         bounded(deadline, builder.send()).await?
     };
-    let mut response = sent.map_err(classify)?;
-    let length = response.content_length();
-    if length.is_some_and(|length| length > max_bytes as u64) {
-        return Err(NetError::TooLarge);
-    }
-    let status = response.status().as_u16();
+    sent.map_err(classify)
+}
+
+async fn read_body(
+    mut response: reqwest::Response,
+    max_bytes: usize,
+    deadline: Instant,
+) -> Result<bytes::Bytes, NetError> {
     // What a server refuses with only says why. The one in front of 教務Web
     // names no length and hangs up without ending TLS, so what came is the
     // answer; anywhere else the same may be data cut short.
-    let may_hang_up = status >= 500 && length.is_none();
-    let url = response.url().clone();
-    let headers = response.headers().clone();
+    let may_hang_up = response.status().as_u16() >= 500 && response.content_length().is_none();
+
     let mut body = bytes::BytesMut::new();
     loop {
         let chunk = match bounded(deadline, response.chunk()).await? {
@@ -245,12 +293,7 @@ async fn exchange(client: &reqwest::Client, request: NetRequest) -> Result<Respo
         }
         body.extend_from_slice(&chunk);
     }
-    Ok(Response {
-        status,
-        url,
-        headers,
-        body: body.freeze(),
-    })
+    Ok(body.freeze())
 }
 
 /// Whether the connection closed with no end of TLS before it.

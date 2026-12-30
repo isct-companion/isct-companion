@@ -71,6 +71,40 @@ fn pause_secs(trips: u32) -> i64 {
     secs.min(MAX_PAUSE_SECS)
 }
 
+impl Health {
+    /// Pauses the host from `now`, for the next step's length.
+    fn trip(&mut self, now: i64) {
+        self.paused_until = Some(now.saturating_add(pause_secs(self.trips)));
+        self.trips = self.trips.saturating_add(1);
+        self.consecutive_failures = 0;
+    }
+
+    /// A normal request ended while the host was open.
+    fn requested(&mut self, outcome: Outcome, now: i64) {
+        match outcome {
+            Outcome::Success => *self = Self::default(),
+            Outcome::Failure => {
+                self.consecutive_failures += 1;
+                if self.consecutive_failures >= FAILURES_TO_TRIP {
+                    self.trip(now);
+                }
+            }
+            Outcome::Neutral => {}
+        }
+    }
+
+    /// The probe that was out ended.
+    fn probed(&mut self, outcome: Outcome, now: i64) {
+        self.probing = false;
+        match outcome {
+            Outcome::Success => *self = Self::default(),
+            Outcome::Failure => self.trip(now),
+            // Released: the next request is the probe.
+            Outcome::Neutral => {}
+        }
+    }
+}
+
 impl Breaker {
     fn with<T>(&self, host: &'static str, f: impl FnOnce(&mut HostState) -> T) -> T {
         let mut hosts = self
@@ -141,27 +175,12 @@ impl Breaker {
         self.with(host, |state| {
             let health = &mut state.health;
             match admission {
-                Admission::Probe if health.probing => {
-                    health.probing = false;
-                    match outcome {
-                        Outcome::Success => *health = Health::default(),
-                        Outcome::Failure => trip(health, now),
-                        // Released: the next request is the probe.
-                        Outcome::Neutral => {}
-                    }
-                }
+                Admission::Probe if health.probing => health.probed(outcome, now),
                 // A probe a newer pause superseded says nothing.
                 Admission::Probe => {}
-                Admission::Normal if health.paused_until.is_none() => match outcome {
-                    Outcome::Success => *health = Health::default(),
-                    Outcome::Failure => {
-                        health.consecutive_failures += 1;
-                        if health.consecutive_failures >= FAILURES_TO_TRIP {
-                            trip(health, now);
-                        }
-                    }
-                    Outcome::Neutral => {}
-                },
+                Admission::Normal if health.paused_until.is_none() => {
+                    health.requested(outcome, now)
+                }
                 // Admitted before the pause began: says nothing new.
                 Admission::Normal => {}
             }
@@ -172,15 +191,9 @@ impl Breaker {
     pub(crate) fn trip(&self, host: &'static str, now: i64) {
         self.with(host, |state| {
             state.health.probing = false;
-            trip(&mut state.health, now);
+            state.health.trip(now);
         });
     }
-}
-
-fn trip(health: &mut Health, now: i64) {
-    health.paused_until = Some(now.saturating_add(pause_secs(health.trips)));
-    health.trips = health.trips.saturating_add(1);
-    health.consecutive_failures = 0;
 }
 
 #[cfg(test)]
