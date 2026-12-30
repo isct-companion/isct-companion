@@ -48,7 +48,7 @@ mod token;
 
 #[cfg(feature = "test-support")]
 pub(crate) use self::{
-    calendar::validate_deadlines, enrolment::validate_enrolment, outline::validate_course,
+    calendar::DeadlineEvent, enrolment::validate_enrolment, outline::validate_course,
 };
 pub use calendar::months_to_read;
 pub use client::MoodleClient;

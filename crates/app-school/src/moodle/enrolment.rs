@@ -1,37 +1,24 @@
 //! `lms.enrolment`: the enrolled courses and the timetable grids that place
 //! them.
-use super::fields::pick;
-use crate::pages::SchoolParseError;
-use app_rules::school::lms::{
-    decode_entities, id_of, lms_url, LmsCourse, LmsEnrolment, LmsTimetable, LMS_WWWROOT,
+use super::fields::text;
+use crate::pages::{
+    lms::{Slot, TimetableGrid},
+    SchoolParseError,
 };
-use serde::Deserialize;
+use app_rules::school::lms::{
+    decode_entities, lms_url, LmsCourse, LmsEnrolment, LmsTimetable, LMS_WWWROOT,
+};
 use serde_json::{json, Value};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 const MAX_COURSES: usize = 500;
 const MAX_GRIDS: usize = 80;
+const MAX_SLOTS: usize = 500;
+const MAX_UNSCHEDULED: usize = 200;
 
-pub(crate) fn course_row(course: &Value) -> Value {
-    pick(
-        course,
-        &[
-            "id",
-            "fullname",
-            "shortname",
-            "idnumber",
-            "coursecategory",
-            "startdate",
-            "enddate",
-            "viewurl",
-            "hidden",
-        ],
-    )
-}
-
-/// The academic year in a shortname's `[2026]` suffix.
-pub(crate) fn course_year(course: &Value) -> Option<i32> {
-    let shortname = course.get("shortname").and_then(Value::as_str)?.trim_end();
+/// The academic year in the `[2026]` suffix of a listed course's shortname.
+pub(super) fn course_year(course: &Value) -> Option<i32> {
+    let shortname = text(course, "shortname")?.trim_end();
     let inner = shortname.strip_suffix(']')?;
     let open = inner.rfind('[')?;
     let year = &inner[open + 1..];
@@ -43,139 +30,105 @@ pub(crate) fn course_year(course: &Value) -> Option<i32> {
 /// The trust boundary of `lms.enrolment`. The course list is the inventory
 /// courses are marked missing against, so one invalid course or unreadable
 /// grid rejects the whole key rather than dropping a course.
-pub(crate) fn validate_enrolment(raw: Value) -> Result<LmsEnrolment, SchoolParseError> {
-    #[derive(Deserialize)]
-    #[serde(rename_all = "camelCase")]
-    struct Raw {
-        #[serde(default)]
-        language: String,
-        #[serde(default)]
-        courses: Vec<Value>,
-        #[serde(default)]
-        timetables: Vec<Value>,
-    }
-    let raw: Raw = serde_json::from_value(raw).map_err(|_| "LMS enrolment has an invalid shape")?;
-    if raw.courses.len() > MAX_COURSES || raw.timetables.len() > MAX_GRIDS {
+pub(crate) fn validate_enrolment(
+    language: String,
+    listed: Vec<Value>,
+    grids: Vec<TimetableGrid>,
+) -> Result<LmsEnrolment, SchoolParseError> {
+    if listed.len() > MAX_COURSES || grids.len() > MAX_GRIDS {
         return Err("LMS enrolment exceeds a collection limit".into());
     }
+
     let mut ids = HashSet::new();
-    let mut courses = Vec::with_capacity(raw.courses.len());
-    for value in raw.courses {
-        // Only a record without an id fails the key: one odd name or link
-        // must not keep the whole course list from ever committing.
-        let mut course = serde_json::from_value::<LmsCourse>(value)
-            .ok()
-            .filter(|course| course.id != 0)
-            .ok_or("LMS enrolment lists a course without an id")?;
-        if !ids.insert(course.id) {
-            continue;
+    let mut courses = Vec::with_capacity(listed.len());
+    for value in listed {
+        let course = parse_course(value).ok_or("LMS enrolment lists a course without an id")?;
+        if ids.insert(course.id) {
+            courses.push(course);
         }
-        if course.fullname.trim().is_empty() {
-            course.fullname = course.shortname.clone();
-        }
-        course.fullname = decode_entities(&course.fullname)
-            .chars()
-            .take(1_000)
-            .collect();
-        course.shortname = course.shortname.chars().take(255).collect();
-        if !lms_url(&course.viewurl) {
-            course.viewurl = format!("{LMS_WWWROOT}/course/view.php?id={}", course.id);
-        }
-        courses.push(course);
     }
-    let mut timetables = Vec::with_capacity(raw.timetables.len());
-    for grid in &raw.timetables {
-        timetables.push(parse_timetable(grid, &ids).ok_or("LMS timetable grid is unreadable")?);
+    let mut timetables = Vec::with_capacity(grids.len());
+    for grid in grids {
+        timetables.push(place_courses(grid, &ids).ok_or("LMS timetable grid is unreadable")?);
     }
-    Ok(LmsEnrolment {
-        language: raw.language,
-        courses,
-        timetables,
-    })
+
+    Ok(LmsEnrolment { language, courses, timetables })
 }
 
-fn parse_timetable(raw: &Value, courses: &HashSet<u64>) -> Option<LmsTimetable> {
-    let year = raw
-        .get("year")?
-        .as_u64()
-        .filter(|year| (2000..2100).contains(year))?;
-    let quarter = raw
-        .get("quarter")?
-        .as_str()?
-        .trim()
-        .parse::<u8>()
+/// Only a record without an id is no course: one odd name or link must not
+/// keep the whole course list from ever committing.
+fn parse_course(value: Value) -> Option<LmsCourse> {
+    let mut course = serde_json::from_value::<LmsCourse>(value)
         .ok()
-        .filter(|quarter| (1..=4).contains(quarter))?;
-    let slots = raw.get("slots")?.as_array()?;
-    if slots.len() > 500 {
+        .filter(|course| course.id != 0)?;
+    if course.fullname.trim().is_empty() {
+        course.fullname = course.shortname.clone();
+    }
+    course.fullname = decode_entities(&course.fullname)
+        .chars()
+        .take(1_000)
+        .collect();
+    course.shortname = course.shortname.chars().take(255).collect();
+    if !lms_url(&course.viewurl) {
+        course.viewurl = format!("{LMS_WWWROOT}/course/view.php?id={}", course.id);
+    }
+    Some(course)
+}
+
+/// The grid's meetings and unscheduled courses, of the enrolled `courses`
+/// only; `None` for a grid no timetable is as large as.
+fn place_courses(mut grid: TimetableGrid, courses: &HashSet<u64>) -> Option<LmsTimetable> {
+    if grid.slots.len() > MAX_SLOTS {
         return None;
     }
-    let mut cells = Vec::new();
-    for slot in slots {
-        let course = id_of(slot.get("courseId"))?;
-        let day = slot
-            .get("day")?
-            .as_u64()
-            .filter(|day| (1..=7).contains(day))? as u8;
-        let period = slot
-            .get("period")?
-            .as_u64()
-            .filter(|period| (1..=12).contains(period))? as u8;
-        if courses.contains(&course) {
-            cells.push((course, day, period));
-        }
-    }
-    let unscheduled = raw
-        .get("unscheduled")
-        .and_then(Value::as_array)
-        .map(|list| {
-            list.iter()
-                .filter_map(|id| id_of(Some(id)))
-                .filter(|id| courses.contains(id))
-                .take(200)
-                .collect()
-        })
-        .unwrap_or_default();
+    let term = grid.term();
+    grid.slots.retain(|slot| courses.contains(&slot.course));
+    grid.unscheduled.retain(|id| courses.contains(id));
+    grid.unscheduled.truncate(MAX_UNSCHEDULED);
+
     Some(LmsTimetable {
-        term: format!("{year}-{quarter}Q"),
-        meetings: aggregate_slots(&cells),
-        unscheduled,
+        term,
+        meetings: aggregate_slots(&grid.slots),
+        unscheduled: grid.unscheduled,
     })
 }
 
-fn aggregate_slots(cells: &[(u64, u8, u8)]) -> HashMap<u64, Vec<Value>> {
-    let mut by_course: HashMap<u64, std::collections::BTreeMap<u8, Vec<u8>>> = HashMap::new();
-    for &(course, day, period) in cells {
-        by_course
-            .entry(course)
-            .or_default()
-            .entry(day)
-            .or_default()
-            .push(period);
+/// Each course's weekly meetings: periods that follow one another on a day
+/// are one meeting.
+fn aggregate_slots(slots: &[Slot]) -> HashMap<u64, Vec<Value>> {
+    let mut by_course: HashMap<u64, BTreeMap<u8, Vec<u8>>> = HashMap::new();
+    for slot in slots {
+        let days = by_course.entry(slot.course).or_default();
+        days.entry(slot.day).or_default().push(slot.period);
     }
+
     by_course
         .into_iter()
         .map(|(course, days)| {
-            let mut meetings = Vec::new();
-            for (day, mut periods) in days {
-                periods.sort_unstable();
-                periods.dedup();
-                let mut start = periods[0];
-                let mut end = start;
-                for &period in &periods[1..] {
-                    if period == end + 1 {
-                        end = period;
-                    } else {
-                        meetings.push(json!({"day": day, "periods": [start, end]}));
-                        start = period;
-                        end = period;
-                    }
-                }
-                meetings.push(json!({"day": day, "periods": [start, end]}));
-            }
+            let meetings = days
+                .into_iter()
+                .flat_map(|(day, periods)| {
+                    let runs = consecutive_runs(periods).into_iter();
+                    runs.map(move |(start, end)| json!({"day": day, "periods": [start, end]}))
+                })
+                .collect();
             (course, meetings)
         })
         .collect()
+}
+
+/// The first and last of each run of consecutive `periods`, in order.
+fn consecutive_runs(mut periods: Vec<u8>) -> Vec<(u8, u8)> {
+    periods.sort_unstable();
+    periods.dedup();
+    let mut runs: Vec<(u8, u8)> = Vec::new();
+    for period in periods {
+        match runs.last_mut() {
+            Some((_, end)) if period == *end + 1 => *end = period,
+            _ => runs.push((period, period)),
+        }
+    }
+    runs
 }
 
 #[cfg(test)]

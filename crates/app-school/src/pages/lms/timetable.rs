@@ -4,18 +4,46 @@
 use super::{child_elements, lms_path, select_all, text_of};
 use app_rules::school::lms::is_lms_origin;
 use scraper::{ElementRef, Html};
-use serde_json::{json, Value};
 use url::Url;
 
 /// The year and quarter choices of the timetable block, and the hidden
 /// search flag its form posts back.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub(crate) struct TimetableFilters {
-    /// `(value, label)` of every offered year.
-    pub years: Vec<(String, String)>,
-    /// `(value, label)` of every offered quarter.
-    pub quarters: Vec<(String, String)>,
+    pub years: Vec<Choice>,
+    pub quarters: Vec<Choice>,
     pub search: String,
+}
+
+/// One option of the block's form: what it sends, and what it shows.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct Choice {
+    pub value: String,
+    pub label: String,
+}
+
+/// The grid of one year and quarter.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct TimetableGrid {
+    pub year: u32,
+    pub quarter: u8,
+    pub slots: Vec<Slot>,
+    pub unscheduled: Vec<u64>,
+}
+
+/// A course in one cell of the grid: `day` 1 is Monday.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct Slot {
+    pub course: u64,
+    pub day: u8,
+    pub period: u8,
+}
+
+impl TimetableGrid {
+    /// `2026-3Q`.
+    pub(crate) fn term(&self) -> String {
+        format!("{}-{}Q", self.year, self.quarter)
+    }
 }
 
 fn timetable_block(page: &Html) -> Option<ElementRef<'_>> {
@@ -73,11 +101,10 @@ fn course_link_id(link: ElementRef<'_>, page_url: &Url) -> Option<u64> {
         .filter(|id| *id > 0)
 }
 
-/// The grid of the selected year and quarter, in the raw shape
-/// `validate_enrolment` accepts: `{year, quarter, slots:[{courseId, day,
-/// period}], unscheduled}`. `None` when the block is missing or is not the
-/// shape this reader knows; one unknown row rejects the whole grid.
-pub(crate) fn read_timetable(html: &str, page_url: &Url) -> Option<Value> {
+/// The grid of the selected year and quarter. `None` when the block is
+/// missing or is not the shape this reader knows; one unknown row rejects the
+/// whole grid.
+pub(crate) fn read_timetable(html: &str, page_url: &Url) -> Option<TimetableGrid> {
     let page = Html::parse_document(html);
     let block = timetable_block(&page)?;
     let tables = select_all(block, "table");
@@ -87,34 +114,41 @@ pub(crate) fn read_timetable(html: &str, page_url: &Url) -> Option<Value> {
         return None;
     }
     let year = selected_label(block, "year")
-        .parse::<u64>()
+        .parse()
         .ok()
         .filter(|year| (2000..2100).contains(year))?;
-    let quarter = selected_label(block, "quota");
-    if !matches!(quarter.as_str(), "1" | "2" | "3" | "4") {
-        return None;
-    }
+    let quarter = Some(selected_label(block, "quota"))
+        .filter(|quarter| matches!(quarter.as_str(), "1" | "2" | "3" | "4"))?
+        .parse()
+        .ok()?;
+
     let links = r#"a[href*="/course/view.php?id="]"#;
     let mut slots = Vec::new();
     for row in rows.iter().skip(1) {
         let cells = row_cells(*row);
         let period = cells
             .first()
-            .and_then(|cell| text_of(*cell).trim().parse::<u64>().ok())
+            .and_then(|cell| text_of(*cell).trim().parse().ok())
             .filter(|period| (1..=12).contains(period))?;
-        for (index, cell) in cells.iter().skip(1).enumerate().take(7) {
+        for (day, cell) in (1..=7).zip(cells.iter().skip(1)) {
             for link in select_all(*cell, links) {
-                if let Some(id) = course_link_id(link, page_url) {
-                    slots.push(json!({"courseId": id, "day": index + 1, "period": period}));
+                if let Some(course) = course_link_id(link, page_url) {
+                    slots.push(Slot { course, day, period });
                 }
             }
         }
     }
-    let unscheduled: Vec<u64> = select_all(other, links)
+    let unscheduled = select_all(other, links)
         .into_iter()
         .filter_map(|link| course_link_id(link, page_url))
         .collect();
-    Some(json!({"year": year, "quarter": quarter, "slots": slots, "unscheduled": unscheduled}))
+
+    Some(TimetableGrid {
+        year,
+        quarter,
+        slots,
+        unscheduled,
+    })
 }
 
 /// The block's year and quarter choices; `None` without the block.
@@ -128,7 +162,7 @@ pub(crate) fn timetable_filters(html: &str) -> Option<TimetableFilters> {
                 let label = text_of(option).trim().to_string();
                 accept(&label).then(|| {
                     let value = option.value().attr("value").unwrap_or(&label).to_string();
-                    (value, label)
+                    Choice { value, label }
                 })
             })
             .collect::<Vec<_>>()

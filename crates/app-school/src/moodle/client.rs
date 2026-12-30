@@ -78,12 +78,11 @@ impl MoodleClient {
 
     /// One request with the LMS site session's cookies. Every cookie answer
     /// passes the maintenance check here, whatever its caller expected.
-    pub(super) async fn cookie_send(
+    async fn cookie_send(
         attempt: &Attempt,
         method: Method,
         url: Url,
         body: Body,
-        limits: fn() -> Limits,
     ) -> Result<Response, MoodleError> {
         let response = attempt
             .send(NetRequest {
@@ -92,11 +91,23 @@ impl MoodleClient {
                 url,
                 headers: Vec::new(),
                 body,
-                limits: limits(),
+                limits: Limits::page(),
             })
             .await?;
         Self::maintenance(attempt, &response)?;
         Ok(response)
+    }
+
+    pub(super) async fn cookie_get(attempt: &Attempt, url: Url) -> Result<Response, MoodleError> {
+        Self::cookie_send(attempt, Method::GET, url, Body::None).await
+    }
+
+    pub(super) async fn cookie_post(
+        attempt: &Attempt,
+        url: Url,
+        body: Body,
+    ) -> Result<Response, MoodleError> {
+        Self::cookie_send(attempt, Method::POST, url, body).await
     }
 
     /// Moodle's maintenance page, with any status, is the site session's
@@ -123,8 +134,7 @@ impl MoodleClient {
     /// A page GET that must answer 200 with HTML; a redirect to sign-in is
     /// `SignInRequired`.
     pub(super) async fn cookie_page(attempt: &Attempt, url: Url) -> Result<String, MoodleError> {
-        let response =
-            Self::cookie_send(attempt, Method::GET, url.clone(), Body::None, Limits::page).await?;
+        let response = Self::cookie_get(attempt, url.clone()).await?;
         match response.status {
             200 => Ok(response.text()?),
             300..=399 => Err(match response.location() {

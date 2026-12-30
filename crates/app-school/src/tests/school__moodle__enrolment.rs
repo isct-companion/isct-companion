@@ -2,14 +2,15 @@ use super::*;
 
 #[test]
 fn dashboard_grid_cells_aggregate_into_contiguous_meetings() {
+    let slot = |course, day, period| Slot { course, day, period };
     let meetings = aggregate_slots(&[
-        (7, 1, 3),
-        (7, 1, 4),
-        (7, 4, 4),
-        (7, 4, 3),
-        (7, 2, 1),
-        (7, 2, 5),
-        (9, 3, 1),
+        slot(7, 1, 3),
+        slot(7, 1, 4),
+        slot(7, 4, 4),
+        slot(7, 4, 3),
+        slot(7, 2, 1),
+        slot(7, 2, 5),
+        slot(9, 3, 1),
     ]);
     assert_eq!(
         meetings[&7],

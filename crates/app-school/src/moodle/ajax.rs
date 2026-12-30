@@ -19,12 +19,11 @@ use crate::{
     },
     session::Attempt,
 };
-use app_infra::http::{Body, Limits};
+use app_infra::http::Body;
 use app_rules::school::lms::{
     id_of, is_lms_origin, ForumPost, ResolvedResource, StoredModule, LMS_PATH,
 };
 use futures_util::stream::{self, StreamExt};
-use reqwest::Method;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -112,14 +111,7 @@ impl CookieTransport {
             .append_pair("sesskey", sesskey)
             .append_pair("info", function.name());
         let body = json!([{"index": 0, "methodname": function.name(), "args": args}]);
-        let response = MoodleClient::cookie_send(
-            attempt,
-            Method::POST,
-            url.clone(),
-            Body::Json(body),
-            Limits::page,
-        )
-        .await?;
+        let response = MoodleClient::cookie_post(attempt, url.clone(), Body::Json(body)).await?;
         if (300..400).contains(&response.status) {
             return Err(match response.location() {
                 Some(location) if sign_in_redirect(&location, &url) => MoodleError::SignInRequired,
@@ -211,9 +203,7 @@ async fn read_page(
     else {
         return Ok(detail);
     };
-    let response =
-        MoodleClient::cookie_send(attempt, Method::GET, target.clone(), Body::None, Limits::page)
-            .await?;
+    let response = MoodleClient::cookie_get(attempt, target.clone()).await?;
     if (300..400).contains(&response.status) {
         if let Some(location) = response.location() {
             if sign_in_redirect(&location, &target) {

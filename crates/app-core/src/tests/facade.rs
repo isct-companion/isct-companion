@@ -751,7 +751,7 @@ fn lms_course(store: &DataStore) -> serde_json::Value {
 /// person's plans, events, exceptions, a placed course and a session mark.
 fn seeded_store(name: &str) -> DataStore {
     use app_rules::school::lms::LmsDeadlines;
-    use app_school::test_support::{validate_course, validate_deadlines, validate_enrolment};
+    use app_school::test_support::{read_deadlines, validate_course, validate_enrolment};
     let store = store(name);
     let enrolment = validate_enrolment(json!({
         "language":"en",
@@ -775,13 +775,16 @@ fn seeded_store(name: &str) -> DataStore {
              "url":"https://lms.s.isct.ac.jp/2025/mod/resource/view.php?id=1002"}]}),
     )
     .unwrap();
-    let deadlines = validate_deadlines(LmsDeadlines {
-        action_events: vec![json!({"instance":1001,"modulename":"assign","course":{"id":42},
-            "timesort":1791900000,"url":"https://lms.s.isct.ac.jp/2025/mod/assign/view.php?id=1001"})],
-        dated_events: vec![json!({"instance":1001,"modulename":"assign","course":{"id":42},
-            "eventtype":"due","timesort":1791900000})],
-    })
-    .unwrap();
+    let deadlines = read_deadlines(LmsDeadlines {
+        action_events: vec![
+            json!({"instance":1001,"modulename":"assign","course":{"id":42},
+            "timesort":1791900000,"url":"https://lms.s.isct.ac.jp/2025/mod/assign/view.php?id=1001"}),
+        ],
+        dated_events: vec![
+            json!({"instance":1001,"modulename":"assign","course":{"id":42},
+            "eventtype":"due","timesort":1791900000}),
+        ],
+    });
     store
         .write(Some(WorkspaceChangeSource::SchoolPull), |tx| {
             let now = clock::now();

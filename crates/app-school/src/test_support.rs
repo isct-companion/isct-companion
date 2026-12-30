@@ -4,25 +4,82 @@
 
 use crate::{
     moodle,
-    pages::kyomu::{extract_page, parse_payload, Menu},
+    pages::{
+        kyomu::{extract_page, parse_payload, Menu},
+        lms::{Slot, TimetableGrid},
+    },
 };
 use app_rules::school::{
     kyomu::{KyomuPayload, STUDENT_TOP},
     lms::{LmsCourseContent, LmsDeadlines, LmsEnrolment},
 };
+use serde::Deserialize;
 use serde_json::Value;
 use std::error::Error;
 
-pub fn validate_enrolment(raw: Value) -> Result<LmsEnrolment, impl Error> {
-    moodle::validate_enrolment(raw)
+/// An enrolment as the tests write it: the LMS's course records and the grids
+/// that place them.
+#[derive(Deserialize)]
+struct Enrolment {
+    language: String,
+    courses: Vec<Value>,
+    #[serde(default)]
+    timetables: Vec<Grid>,
+}
+
+#[derive(Deserialize)]
+struct Grid {
+    year: u32,
+    quarter: String,
+    slots: Vec<GridSlot>,
+    unscheduled: Vec<u64>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct GridSlot {
+    course_id: u64,
+    day: u8,
+    period: u8,
+}
+
+impl Grid {
+    fn read(self) -> Result<TimetableGrid, Box<dyn Error>> {
+        let slots = self.slots.into_iter().map(|slot| Slot {
+            course: slot.course_id,
+            day: slot.day,
+            period: slot.period,
+        });
+        Ok(TimetableGrid {
+            year: self.year,
+            quarter: self.quarter.parse()?,
+            slots: slots.collect(),
+            unscheduled: self.unscheduled,
+        })
+    }
+}
+
+pub fn validate_enrolment(raw: Value) -> Result<LmsEnrolment, Box<dyn Error>> {
+    let raw: Enrolment = serde_json::from_value(raw)?;
+    let grids = raw.timetables.into_iter().map(Grid::read);
+    let grids = grids.collect::<Result<_, _>>()?;
+    Ok(moodle::validate_enrolment(raw.language, raw.courses, grids)?)
 }
 
 pub fn validate_course(course_id: u64, state: Value) -> Result<LmsCourseContent, impl Error> {
     moodle::validate_course(course_id, state)
 }
 
-pub fn validate_deadlines(raw: LmsDeadlines) -> Result<LmsDeadlines, impl Error> {
-    moodle::validate_deadlines(raw)
+/// The deadlines among calendar events, as a read keeps them.
+pub fn read_deadlines(raw: LmsDeadlines) -> LmsDeadlines {
+    let kept = |events: Vec<Value>| {
+        let deadlines = events.iter().filter_map(moodle::DeadlineEvent::parse);
+        deadlines.map(moodle::DeadlineEvent::into_record).collect()
+    };
+    LmsDeadlines {
+        action_events: kept(raw.action_events),
+        dated_events: kept(raw.dated_events),
+    }
 }
 
 /// The student page `kind` saved as `html`, at the address the menu of the

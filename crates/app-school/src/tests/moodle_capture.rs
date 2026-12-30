@@ -1,5 +1,5 @@
 //! Real REST answers shared by the mapping and store tests.
-use super::{enrolment::course_row, outline::structure_from_contents};
+use super::outline::structure_from_contents;
 use serde_json::Value;
 
 pub(crate) fn capture(function: &str) -> Value {
@@ -10,12 +10,7 @@ pub(crate) fn capture(function: &str) -> Value {
 
 pub fn course_rows() -> Vec<Value> {
     let timeline = capture("core_course_get_enrolled_courses_by_timeline_classification");
-    timeline["courses"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(course_row)
-        .collect()
+    timeline["courses"].as_array().unwrap().clone()
 }
 
 pub fn course_state() -> Value {

@@ -8,12 +8,8 @@ use crate::{
         Attempt,
     },
 };
-use app_infra::{
-    http::{Body, Limits},
-    lock::Guarded,
-};
+use app_infra::lock::Guarded;
 use app_rules::school::lms::LMS_WWWROOT;
-use reqwest::Method;
 use std::collections::HashSet;
 
 /// The LMS token as sync reads it, for the account generation asked about.
@@ -294,8 +290,7 @@ impl MoodleClient {
         let passport = launch::new_passport();
         let url = launch::launch_url(LMS_WWWROOT, &passport)
             .map_err(|_| MoodleError::Malformed("launch URL"))?;
-        let response =
-            Self::cookie_send(attempt, Method::GET, url.clone(), Body::None, Limits::page).await?;
+        let response = Self::cookie_get(attempt, url.clone()).await?;
         // A failing or busy host (5xx, 408, 429) says nothing about whether
         // this account may have a token: it is retried after a backoff like
         // any other LMS read (`approach/kyomu-maintenance-handling`). Only an answer of the launch

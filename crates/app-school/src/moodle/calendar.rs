@@ -1,36 +1,19 @@
 //! `lms.deadlines` and `lms.history`: the LMS calendar's events that are
 //! deadlines.
 use super::{
-    fields::{decode_fields, pick},
+    error::required_list,
+    fields::{id, list, text},
     links::view_url_cmid,
+    KeyError, MoodleFunction,
 };
 use crate::pages::SchoolParseError;
-use app_rules::school::lms::{id_of, LmsDeadlines, LmsHistoryMonth};
+use app_rules::school::lms::{decode_entities, LmsHistoryMonth};
 use chrono::NaiveDate;
 use serde_json::{json, Value};
 use std::collections::HashSet;
 
-const MAX_EVENTS: usize = 5_000;
-pub(crate) const ACTION_EVENT_KEYS: [&str; 9] = [
-    "id",
-    "instance",
-    "modulename",
-    "name",
-    "activityname",
-    "timesort",
-    "overdue",
-    "eventtype",
-    "url",
-];
-pub(crate) const UPCOMING_EVENT_KEYS: [&str; 7] = [
-    "id",
-    "instance",
-    "modulename",
-    "name",
-    "timesort",
-    "eventtype",
-    "url",
-];
+/// The most events one answer or one key may list.
+pub(super) const MAX_EVENTS: usize = 5_000;
 
 /// The `lms.history` months: April to March of every enrolled academic
 /// year, up to today, at most 48.
@@ -55,107 +38,117 @@ pub fn months_to_read(years: &[i32], today: NaiveDate) -> Vec<(i32, u32)> {
     months
 }
 
-/// One calendar event in the stored shape. Ingest keys work by cmid; the
-/// activity link names it, so it is used whenever present. (The calendar
-/// exporter fills `instance` with the cmid as well; the link makes that
-/// independent of the exporter.)
-pub(crate) fn normalize_event(event: &Value, keys: &[&str]) -> Value {
-    let mut out = pick(event, keys);
-    if let Some(cmid) = event
-        .get("url")
-        .and_then(Value::as_str)
-        .and_then(view_url_cmid)
-    {
-        out["instance"] = json!(cmid);
+/// One deadline of the calendar as the app keeps it.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct DeadlineEvent {
+    /// The activity's cmid.
+    activity: u64,
+    course: u64,
+    /// Unix seconds.
+    time: i64,
+    /// The activity's type (`assign`, `quiz`).
+    module: String,
+    /// What happens then (`due`, `close`).
+    kind: String,
+    name: String,
+    /// The activity's own name, which an open-work event carries apart from
+    /// the event's.
+    activity_name: Option<String>,
+    url: String,
+}
+
+impl DeadlineEvent {
+    /// Calendar entries without an activity, a course or a time are site and
+    /// personal events, not deadlines: they are dropped, not a failure.
+    pub(crate) fn parse(event: &Value) -> Option<Self> {
+        let string = |key: &str| text(event, key).unwrap_or_default().to_owned();
+        let url = string("url");
+        Some(Self {
+            // Ingest keys work by cmid; the activity link names it, so it is
+            // used whenever present. (The calendar exporter fills `instance`
+            // with the cmid as well; the link makes that independent of the
+            // exporter.)
+            activity: view_url_cmid(&url).or_else(|| id(event, "instance"))?,
+            course: id(event.get("course")?, "id")?,
+            time: event
+                .get("timesort")
+                .or_else(|| event.get("timestart"))?
+                .as_i64()?,
+            module: string("modulename"),
+            kind: string("eventtype"),
+            name: decode_entities(&string("name")),
+            activity_name: event
+                .get("activityname")
+                .map(|_| decode_entities(&string("activityname"))),
+            url,
+        })
     }
-    if out.get("timesort").is_none() {
-        if let Some(time) = event.get("timesort").or_else(|| event.get("timestart")) {
-            out["timesort"] = time.clone();
+
+    /// The record `LmsDeadlines` and `LmsHistoryMonth` hold.
+    pub(crate) fn into_record(self) -> Value {
+        let mut record = json!({
+            "instance": self.activity,
+            "course": {"id": self.course},
+            "timesort": self.time,
+            "modulename": self.module,
+            "eventtype": self.kind,
+            "name": self.name,
+            "url": self.url,
+        });
+        if let Some(name) = self.activity_name {
+            record["activityname"] = name.into();
         }
+        record
     }
-    out["course"] = json!({"id": event.get("course").and_then(|course| course.get("id"))});
-    out
 }
 
-/// Assignment and quiz deadlines from a monthly calendar view.
-pub(crate) fn month_deadlines(view: &Value) -> Vec<Value> {
-    let list = |value: Option<&Value>, key: &str| {
-        value
-            .and_then(|value| value.get(key))
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default()
-    };
-    let mut out = Vec::new();
-    for week in list(Some(view), "weeks") {
-        for day in list(Some(&week), "days") {
-            for event in list(Some(&day), "events") {
-                let module = event.get("modulename").and_then(Value::as_str);
-                let kind = event.get("eventtype").and_then(Value::as_str);
-                if matches!(module, Some("assign" | "quiz"))
-                    && matches!(kind, Some("due" | "close"))
-                {
-                    out.push(normalize_event(
-                        &event,
-                        &["id", "instance", "modulename", "name", "eventtype", "url"],
-                    ));
-                }
-            }
-        }
-    }
-    out
+/// One page of the open-work list.
+pub(super) struct ActionEventPage {
+    pub(super) events: Vec<DeadlineEvent>,
+    /// How many entries it lists, those that are no deadlines included.
+    pub(super) listed: usize,
+    /// The entry the next page starts after.
+    pub(super) last: Option<i64>,
 }
 
-/// The trust boundary of `lms.deadlines`.
-pub(crate) fn validate_deadlines(raw: LmsDeadlines) -> Result<LmsDeadlines, SchoolParseError> {
-    if raw.action_events.len() > MAX_EVENTS || raw.dated_events.len() > MAX_EVENTS {
-        return Err("LMS deadlines exceed the event limit".into());
+impl ActionEventPage {
+    pub(super) fn parse(answer: &Value, function: MoodleFunction) -> Result<Self, KeyError> {
+        let listed = required_list(answer, "events", function)?;
+        let entry_id = |entry: &Value, key: &str| entry.get(key).and_then(Value::as_i64);
+        Ok(Self {
+            events: listed.iter().filter_map(DeadlineEvent::parse).collect(),
+            listed: listed.len(),
+            last: entry_id(answer, "lastid")
+                .or_else(|| listed.last().and_then(|entry| entry_id(entry, "id"))),
+        })
     }
-    Ok(LmsDeadlines {
-        action_events: deadline_events(raw.action_events),
-        dated_events: deadline_events(raw.dated_events),
-    })
 }
 
-/// The trust boundary of `lms.history`: `month` is `YYYY-MM`.
-pub(crate) fn validate_history(
-    month: &str,
-    events: Vec<Value>,
+/// `lms.history` from a monthly calendar view: `month` (`YYYY-MM`) and its
+/// assignment and quiz deadlines.
+pub(super) fn history_of_month(
+    month: String,
+    view: &Value,
 ) -> Result<LmsHistoryMonth, SchoolParseError> {
-    let valid = month.len() == 7
-        && month.as_bytes()[4] == b'-'
-        && month
-            .bytes()
-            .enumerate()
-            .all(|(index, byte)| index == 4 || byte.is_ascii_digit());
-    if !valid {
-        return Err("LMS history month is malformed".into());
-    }
-    if events.len() > MAX_EVENTS {
+    let deadlines: Vec<&Value> = list(view, "weeks")
+        .iter()
+        .flat_map(|week| list(week, "days"))
+        .flat_map(|day| list(day, "events"))
+        .filter(|event| matches!(text(event, "modulename"), Some("assign" | "quiz")))
+        .filter(|event| matches!(text(event, "eventtype"), Some("due" | "close")))
+        .collect();
+    if deadlines.len() > MAX_EVENTS {
         return Err("LMS history exceeds the event limit".into());
     }
+
     Ok(LmsHistoryMonth {
-        month: month.to_string(),
-        events: deadline_events(events),
+        month,
+        events: deadlines
+            .into_iter()
+            .filter_map(DeadlineEvent::parse)
+            .map(DeadlineEvent::into_record)
+            .collect(),
     })
-}
-
-fn valid_event(event: &Value) -> bool {
-    id_of(event.get("instance")).is_some()
-        && id_of(event.get("course").and_then(|course| course.get("id"))).is_some()
-        && event.get("timesort").and_then(Value::as_i64).is_some()
-}
-
-/// Calendar entries without an activity, a course or a time are site and
-/// personal events, not deadlines: they are dropped, not a failure.
-fn deadline_events(list: Vec<Value>) -> Vec<Value> {
-    list.into_iter()
-        .filter(valid_event)
-        .map(|mut event| {
-            decode_fields(&mut event, &["name", "activityname"]);
-            event
-        })
-        .collect()
 }
 
 #[cfg(test)]

@@ -15,7 +15,9 @@ pub(crate) use content::{
     page_assign_state,
 };
 pub(crate) use resource::parse_resource_page;
-pub(crate) use timetable::{read_timetable, timetable_filters, timetable_shape};
+pub(crate) use timetable::{
+    read_timetable, timetable_filters, timetable_shape, Slot, TimetableFilters, TimetableGrid,
+};
 
 fn selector(raw: &str) -> Option<Selector> {
     Selector::parse(raw).ok()

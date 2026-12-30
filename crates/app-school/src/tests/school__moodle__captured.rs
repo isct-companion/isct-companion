@@ -25,12 +25,11 @@
 //!
 //! `MOODLE_WS_CAPTURES=/path/to/dir cargo test -p app-school --lib moodle::captured`
 use super::{
-    calendar::month_deadlines, coursework::assign_state, forum::forum_post, links::plain_file_url,
+    calendar::history_of_month, coursework::assign_state, forum::forum_post, links::plain_file_url,
     outline::structure_from_contents, timetable::dashboard_timetable,
 };
 use crate::moodle::envelope::has_warnings;
 use app_rules::school::lms::id_of;
-use serde_json::json;
 use std::collections::HashSet;
 
 use crate::moodle::capture::{capture, course_rows};
@@ -48,10 +47,8 @@ fn captured_rest_answers_map_to_what_the_trust_boundaries_take() {
     assert!(!has_warnings(&blocks));
     let grid = dashboard_timetable(&blocks).expect("the dashboard shows the timetable block");
     let courses = course_rows();
-    let enrolment = crate::moodle::enrolment::validate_enrolment(
-        json!({"language": "ja", "courses": courses, "timetables": [grid]}),
-    )
-    .unwrap();
+    let enrolment =
+        crate::moodle::enrolment::validate_enrolment("ja".into(), courses, vec![grid]).unwrap();
     let enrolled: HashSet<u64> = enrolment.courses.iter().map(|course| course.id).collect();
     let timetable = &enrolment.timetables[0];
     assert!(!timetable.term.is_empty());
@@ -74,14 +71,21 @@ fn captured_rest_answers_map_to_what_the_trust_boundaries_take() {
     }
     crate::moodle::outline::validate_course(1, state).unwrap();
 
-    let deadlines = month_deadlines(&capture("core_calendar_get_calendar_monthly_view"));
-    assert!(!deadlines.is_empty(), "the captured month has a deadline");
-    assert!(deadlines
+    let view = capture("core_calendar_get_calendar_monthly_view");
+    let month = history_of_month("2026-01".into(), &view).unwrap();
+    assert!(!month.events.is_empty(), "the captured month has a deadline");
+    assert!(month
+        .events
         .iter()
         .all(|event| matches!(event["modulename"].as_str(), Some("assign" | "quiz"))));
     // None is dropped at the boundary as a site or personal event.
-    let month = crate::moodle::calendar::validate_history("2026-01", deadlines.clone()).unwrap();
-    assert_eq!(month.events.len(), deadlines.len());
+    let listed = view["weeks"].as_array().unwrap().iter();
+    let listed = listed
+        .flat_map(|week| week["days"].as_array().unwrap())
+        .flat_map(|day| day["events"].as_array().unwrap())
+        .filter(|event| matches!(event["modulename"].as_str(), Some("assign" | "quiz")))
+        .filter(|event| matches!(event["eventtype"].as_str(), Some("due" | "close")));
+    assert_eq!(month.events.len(), listed.count());
 
     let assign = assign_state(7, &capture("mod_assign_get_submission_status"))
         .expect("the status names the student's attempt");
