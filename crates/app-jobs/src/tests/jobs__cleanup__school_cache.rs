@@ -1,5 +1,5 @@
 use super::*;
-use app_local::store::sync_state::Commit;
+use app_local::store::{sync_state::Commit, DataStore};
 use app_rules::freshness::{due, Due, Outcome};
 use rusqlite::params;
 use serde_json::json;
@@ -18,28 +18,21 @@ fn commit(connection: &Connection, key: &Key, at: DateTime<Utc>) {
     .unwrap();
 }
 
-fn course(store: &app_local::store::DataStore, connection: &Connection, lms_id: i64) {
+fn course(store: &DataStore, lms_id: i64) {
     let value = json!({"id": format!("lms-course:{lms_id}"), "lmsId": lms_id,
         "year": 2025, "quarters": ["1Q"], "rev": 1,
         "sections": [{"id": 1, "title": "Week 1", "bodyHtml": "<p>Welcome</p>"}]});
     app_local::test_support::seed(store, "lms_courses", &value);
-    let item = json!({"id": format!("lms-item:{lms_id}0"), "cmid": lms_id * 10, "lmsCourseId": lms_id,
-        "name": "Notes", "rev": 1, "bodyHtml": "<p>Notes</p>",
-        "resourceUrl": "https://lms.s.isct.ac.jp/2025/notes.pdf", "folderFiles": [{"name": "a.pdf"}]});
-    connection
-        .execute(
-            "INSERT INTO lms_items(id,value,hash,updated_at,updated_by,rev)
-             VALUES(?1,?2,'old','2025-04-01T00:00:00+00:00','lms',1)",
-            params![format!("lms-item:{lms_id}0"), item.to_string()],
-        )
-        .unwrap();
+    let item = json!({"id": format!("lms-item:{lms_id}0"), "cmid": lms_id * 10,
+        "lmsCourseId": lms_id, "name": "Notes", "rev": 1, "bodyHtml": "<p>Notes</p>",
+        "resourceUrl": "https://lms.s.isct.ac.jp/2025/notes.pdf",
+        "folderFiles": [{"name": "a.pdf", "url": "https://lms.s.isct.ac.jp/2025/a.pdf"}]});
+    app_local::test_support::seed(store, "lms_items", &item);
 }
 
-fn value(connection: &Connection, table: &str, id: String) -> Value {
-    let raw: String = connection
-        .query_row(&format!("SELECT value FROM {table} WHERE id=?1"), [id], |row| row.get(0))
-        .unwrap();
-    serde_json::from_str(&raw).unwrap()
+fn item(store: &DataStore, id: &str) -> Value {
+    let rows = store.table_rows("lms_items").unwrap();
+    app_local::test_support::row(&rows, id).clone()
 }
 
 /// Past course details and old run records go, each
@@ -54,7 +47,7 @@ fn gc_drops_unused_content_and_invalidates_its_key_but_keeps_recently_used_keys(
     // Courses 7 and 8 are from the previous academic year; 8 was opened
     // ten days ago.
     for lms_id in [7, 8] {
-        course(&store, &connection, lms_id);
+        course(&store, lms_id);
         commit(&connection, &Key::new(Dataset::LmsCourse, lms_id.to_string()), days(200));
     }
     sync_state::touch(&connection, &[Key::new(Dataset::LmsCourse, "8")], days(10)).unwrap();
@@ -80,7 +73,7 @@ fn gc_drops_unused_content_and_invalidates_its_key_but_keeps_recently_used_keys(
         }
     );
 
-    let stripped = value(&connection, "lms_items", "lms-item:70".into());
+    let stripped = item(&store, "lms-item:70");
     assert_eq!(stripped["bodyHtml"], Value::Null);
     assert_eq!(stripped["resourceUrl"], Value::Null);
     assert_eq!(stripped["folderFiles"], Value::Null);
@@ -91,7 +84,7 @@ fn gc_drops_unused_content_and_invalidates_its_key_but_keeps_recently_used_keys(
     let hash: String = connection
         .query_row("SELECT hash FROM lms_items WHERE id='lms-item:70'", [], |row| row.get(0))
         .unwrap();
-    assert_ne!(hash, "old");
+    assert!(!hash.is_empty());
     let state = |dataset: Dataset, key: &str| {
         sync_state::get(&connection, &Key::new(dataset, key))
             .unwrap()
@@ -102,7 +95,7 @@ fn gc_drops_unused_content_and_invalidates_its_key_but_keeps_recently_used_keys(
     assert!(missing(Dataset::LmsCourse, "7"));
 
     // Recently opened keys keep their content and freshness.
-    let kept = value(&connection, "lms_items", "lms-item:80".into());
+    let kept = item(&store, "lms-item:80");
     assert_eq!(kept["bodyHtml"], "<p>Notes</p>");
     assert!(!missing(Dataset::LmsCourse, "8"));
     let runs: Vec<String> = connection

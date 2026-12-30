@@ -66,6 +66,11 @@ grade?: string,
  */
 gradedAt?: string, 
 /**
+ * Whether a read of the assignment's state has landed: a later one
+ * compares the grade.
+ */
+stateRead?: boolean, 
+/**
  * Whether the LMS still takes work after the deadline, once it said so.
  */
 acceptsSubmission?: boolean, 
@@ -82,11 +87,23 @@ export type ForumPost = { id: string, title: string, sourceUrl: string, postedAt
 
 export type FolderFile = { name: string, url: string, };
 
-export type Material = { kind: "material", courseId: string, session: number, title: string, type: "pdf" | "link" | "video", sourceKey?: string, cmid?: number, lmsCourseId?: number, sectionId?: number, sectionNumber?: number, sectionTitle?: string, module?: string, visible?: boolean, bodyHtml?: string, resourceUrl?: string, forumPosts?: Array<ForumPost>, 
+export type Material = { kind: "material", courseId: string, session: number, title: string, type: "pdf" | "link" | "video", 
+/**
+ * The module's name as the LMS gives it; `title` is what is shown.
+ */
+name?: string, sourceKey?: string, cmid?: number, lmsCourseId?: number, sectionId?: number, sectionNumber?: number, sectionTitle?: string, module?: string, visible?: boolean, bodyHtml?: string, resourceUrl?: string, forumPosts?: Array<ForumPost>, 
 /**
  * A folder's files, kept from its last successful read.
  */
-folderFiles?: Array<FolderFile>, url?: string, source: SourceRef, lastSeenAt?: string, missingSince?: string, 
+folderFiles?: Array<FolderFile>, url?: string, 
+/**
+ * The time of its newest file, in Unix seconds, when the LMS gives one.
+ */
+modified?: number, 
+/**
+ * When a read of the LMS first saw it in a course read before.
+ */
+newAt?: string, source: SourceRef, lastSeenAt?: string, missingSince?: string, 
 /**
  * Core's opaque form baseline, present on editable views only.
  */

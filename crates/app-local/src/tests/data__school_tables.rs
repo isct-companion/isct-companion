@@ -46,6 +46,53 @@ fn lms_samples() -> Vec<(&'static str, Value)> {
                     "year":null,"quarters":[],"url":page,"hidden":false,"timetables":{},"sections":[]}),
             ),
         ),
+        (
+            "lms_items",
+            lms(
+                "lms-item:11",
+                "material:11",
+                json!({"kind":"material","courseId":"c","cmid":11,"lmsCourseId":99,"sectionNumber":1,
+                    "sectionId":7,"bodyHtml":"<p>News</p>","resourceUrl":"https://lms.s.isct.ac.jp/f",
+                    "folderFiles":[{"name":"a.pdf","url":"https://lms.s.isct.ac.jp/a.pdf"}],
+                    "sectionTitle":"第1回","module":"forum","name":"News","session":1,"title":"News",
+                    "type":"link","url":"https://lms.s.isct.ac.jp/2025/mod/forum/view.php?id=11",
+                    "modified":1790812800,"visible":true,"newAt":"2026-10-01T00:00:00+00:00",
+                    "forumPosts":[{"id":"1","title":"Room","sourceUrl":"https://lms.s.isct.ac.jp/d",
+                        "postedAt":null,"bodyHtml":"<p>W9</p>"}]}),
+            ),
+        ),
+        (
+            "lms_items",
+            lms(
+                "lms-item:12",
+                "material:12",
+                json!({"kind":"material","courseId":"c","cmid":12,"lmsCourseId":99,"sectionNumber":0,
+                    "sectionId":null,"bodyHtml":null,"resourceUrl":null,"folderFiles":null,
+                    "sectionTitle":"","module":"label","name":"","session":0,"title":"","type":"link",
+                    "url":"","modified":null,"visible":false}),
+            ),
+        ),
+        (
+            "assignments",
+            lms(
+                "lms-assignment:13",
+                "assignment:13",
+                json!({"kind":"assignment","courseId":"c","lmsCmid":13,"lmsCourseId":99,
+                    "title":"Report","details":"","sourceUrl":"https://lms.s.isct.ac.jp/13",
+                    "dueAt":"2026-10-20T14:59:00+00:00","submission":"graded","grade":"8 / 10",
+                    "gradedAt":"2026-10-25T00:00:00+00:00","stateRead":true,
+                    "acceptsSubmission":false,"takesFiles":true}),
+            ),
+        ),
+        (
+            "assignments",
+            lms(
+                "lms-assignment:14",
+                "assignment:14",
+                json!({"kind":"assignment","courseId":"c","lmsCmid":14,"lmsCourseId":99,
+                    "title":"Quiz","details":"","sourceUrl":"","dueAt":null,"submission":"unknown"}),
+            ),
+        ),
     ]
 }
 

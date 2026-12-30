@@ -621,21 +621,17 @@ fn assignment(
     names: &Names<'_>,
     source_key: &str,
 ) -> Result<(RestoreText, Option<RestoreText>), DataError> {
-    let stored: Option<String> = connection
+    let stored: Option<(String, String)> = connection
         .query_row(
-            "SELECT value FROM assignments WHERE json_extract(value,'$.sourceKey')=?1",
+            "SELECT title, course_id FROM assignments WHERE source_key=?1",
             [source_key],
-            |row| row.get(0),
+            |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .optional()?;
-    let Some(assignment) = stored.and_then(|raw| serde_json::from_str::<Value>(&raw).ok()) else {
+    let Some((title, course)) = stored else {
         return Ok((label("restorePreview.unknownAssignment"), None));
     };
-    let course = assignment["courseId"]
-        .as_str()
-        .and_then(|id| names.courses.get(id))
-        .map(|(title, _)| text(title));
-    let title = assignment["title"].as_str().unwrap_or_default();
+    let course = names.courses.get(&course).map(|(title, _)| text(title));
     Ok((text(title), course))
 }
 

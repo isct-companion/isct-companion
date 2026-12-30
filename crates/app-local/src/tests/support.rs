@@ -39,6 +39,10 @@ fn school_record(table: &str, fields: &Value) -> Value {
         "grades" => json!({"category":{"ja":"専門科目"},"title":"Physics"}),
         "gpa_by_term" => json!({"cells":[]}),
         "registrations" => json!({"offeringId":"202602440"}),
+        "lms_items" => json!({"kind":"material","courseId":"","session":0,"title":"","type":"link",
+            "source":{"provider":"lms"}}),
+        "assignments" => json!({"kind":"assignment","courseId":"","title":"","details":"",
+            "source":{"provider":"lms"}}),
         "lms_courses" => {
             json!({"lmsId":42,"shortname":"","title":{},"quarters":[],"url":""})
         }

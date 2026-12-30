@@ -276,6 +276,33 @@ CREATE TABLE IF NOT EXISTS lms_courses (
 ) STRICT;
 CREATE INDEX IF NOT EXISTS lms_courses_by_lms_id ON lms_courses(lms_id);
 CREATE INDEX IF NOT EXISTS lms_courses_by_offering ON lms_courses(offering_id);
+CREATE TABLE IF NOT EXISTS lms_items (
+  id TEXT PRIMARY KEY NOT NULL, rev INTEGER NOT NULL,
+  updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, deleted_at TEXT,
+  kind TEXT NOT NULL, course_id TEXT NOT NULL, session INTEGER NOT NULL, title TEXT NOT NULL,
+  material_type TEXT NOT NULL, name TEXT, source_key TEXT, cmid INTEGER, lms_course_id INTEGER,
+  section_id INTEGER, section_number INTEGER, section_title TEXT, module TEXT, visible INTEGER,
+  url TEXT, modified INTEGER, new_at TEXT, source TEXT NOT NULL, last_seen_at TEXT,
+  missing_since TEXT, hash TEXT NOT NULL, resource_url TEXT, folder_files TEXT,
+  forum_posts TEXT, body_html TEXT
+) STRICT;
+CREATE INDEX IF NOT EXISTS lms_items_by_cmid ON lms_items(cmid);
+CREATE INDEX IF NOT EXISTS lms_items_by_lms_course ON lms_items(lms_course_id);
+CREATE INDEX IF NOT EXISTS lms_items_by_url ON lms_items(url);
+CREATE INDEX IF NOT EXISTS lms_items_by_resource_url ON lms_items(resource_url);
+CREATE INDEX IF NOT EXISTS lms_items_by_course ON lms_items(course_id);
+CREATE TABLE IF NOT EXISTS assignments (
+  id TEXT PRIMARY KEY NOT NULL, rev INTEGER NOT NULL,
+  updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, deleted_at TEXT,
+  kind TEXT NOT NULL, course_id TEXT NOT NULL, title TEXT NOT NULL, details TEXT NOT NULL,
+  due_at TEXT, source_key TEXT, source_url TEXT, lms_cmid INTEGER, lms_course_id INTEGER,
+  submission TEXT, grade TEXT, graded_at TEXT, state_read INTEGER, accepts_submission INTEGER,
+  takes_files INTEGER, submission_status TEXT, source TEXT NOT NULL, last_seen_at TEXT,
+  missing_since TEXT, hash TEXT NOT NULL
+) STRICT;
+CREATE INDEX IF NOT EXISTS assignments_by_cmid ON assignments(lms_cmid);
+CREATE INDEX IF NOT EXISTS assignments_by_lms_course ON assignments(lms_course_id);
+CREATE INDEX IF NOT EXISTS assignments_by_course ON assignments(course_id);
 CREATE TABLE IF NOT EXISTS registrations (
   id TEXT PRIMARY KEY NOT NULL, rev INTEGER NOT NULL,
   updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, deleted_at TEXT,
@@ -382,16 +409,6 @@ CREATE INDEX IF NOT EXISTS exams_by_course ON exams(course_id);
 /// on is a VIRTUAL generated column over it, indexed, so writers never copy
 /// fields into columns and a column cannot drift from its row.
 const CACHE_SCHEMA: &str = r#"
-CREATE TABLE assignments (
-  id TEXT PRIMARY KEY, value TEXT NOT NULL, hash TEXT NOT NULL,
-  updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, rev INTEGER NOT NULL,
-  source TEXT, deleted_at TEXT, last_seen_at TEXT, missing_since TEXT,
-  lms_cmid INTEGER GENERATED ALWAYS AS (json_extract(value,'$.lmsCmid')) VIRTUAL,
-  lms_course_id INTEGER GENERATED ALWAYS AS (json_extract(value,'$.lmsCourseId')) VIRTUAL,
-  submission TEXT GENERATED ALWAYS AS (json_extract(value,'$.submission')) VIRTUAL
-);
-CREATE INDEX assignments_by_cmid ON assignments(lms_cmid);
-CREATE INDEX assignments_by_lms_course ON assignments(lms_course_id);
 CREATE TABLE offerings (
   id TEXT PRIMARY KEY, value TEXT NOT NULL, hash TEXT NOT NULL,
   updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, rev INTEGER NOT NULL,
@@ -402,21 +419,6 @@ CREATE INDEX offerings_by_year ON offerings(year);
 CREATE VIRTUAL TABLE offerings_fts USING fts5(
   offering_id UNINDEXED, code, title_ja, title_en, instructors_ja, instructors_en
 );
-CREATE TABLE lms_items (
-  id TEXT PRIMARY KEY, value TEXT NOT NULL, hash TEXT NOT NULL,
-  updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, rev INTEGER NOT NULL,
-  source TEXT, deleted_at TEXT, last_seen_at TEXT, missing_since TEXT,
-  cmid INTEGER GENERATED ALWAYS AS (json_extract(value,'$.cmid')) VIRTUAL,
-  lms_course_id INTEGER GENERATED ALWAYS AS (json_extract(value,'$.lmsCourseId')) VIRTUAL,
-  url TEXT GENERATED ALWAYS AS (json_extract(value,'$.url')) VIRTUAL,
-  resource_url TEXT GENERATED ALWAYS AS (json_extract(value,'$.resourceUrl')) VIRTUAL
-);
-CREATE INDEX lms_items_by_cmid ON lms_items(cmid);
-CREATE INDEX lms_items_by_lms_course ON lms_items(lms_course_id);
-CREATE INDEX lms_items_by_url ON lms_items(url);
-CREATE INDEX lms_items_by_resource_url ON lms_items(resource_url);
-
-
 "#;
 
 /// The tables school formats after 1/2 added, which `upgrade_school` adds to

@@ -5,7 +5,7 @@
 use crate::store::{
     resolve_course_id,
     sync_state::{self, Commit},
-    versioned::{content_hash, keep_unchanged, put_read_row, records, Origin},
+    versioned::{put_read_row, records, Origin},
     DataError,
 };
 use app_rules::freshness::lms::StoredLmsCourse;
@@ -16,10 +16,11 @@ use app_rules::{
         id_of, lms_url, quarter_of, split_title, year_of, LmsAssignStates, LmsCourseContent,
         LmsDeadlines, LmsEnrolment, LmsHistoryMonth, StoredModule,
     },
+    workspace::contracts::{self, Material},
     workspace::school_records::{LmsCourseRecord, LmsGridSlot, LmsSection},
 };
 use chrono::{DateTime, Datelike, Utc};
-use rusqlite::{params, Connection, OptionalExtension, Transaction};
+use rusqlite::{Connection, Transaction};
 use serde_json::{json, Value};
 use std::collections::{BTreeSet, HashMap, HashSet};
 
@@ -63,73 +64,6 @@ impl From<serde_json::Error> for IngestError {
     fn from(error: serde_json::Error) -> Self {
         Self::InvalidPayload(error.to_string())
     }
-}
-
-fn upsert_versioned(
-    tx: &Transaction<'_>,
-    table: &str,
-    id: &str,
-    value: &Value,
-) -> Result<bool, IngestError> {
-    let hash = content_hash(value)?;
-    let existing: Option<(String, bool)> = tx
-        .query_row(
-            &format!(
-                "SELECT hash, missing_since IS NOT NULL OR deleted_at IS NOT NULL
-                 FROM {table} WHERE id=?1"
-            ),
-            [id],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .optional()
-        .map_err(IngestError::from)?;
-    let timestamp = app_infra::clock::now().to_rfc3339();
-    if let Some((stored, gone)) = &existing {
-        if stored == &hash {
-            return keep_unchanged(tx, table, id, *gone, &timestamp).map_err(IngestError::from);
-        }
-    }
-    let old_rev: u64 = tx
-        .query_row(&format!("SELECT rev FROM {table} WHERE id=?1"), [id], |r| r.get(0))
-        .optional()
-        .map_err(IngestError::from)?
-        .unwrap_or(0);
-    let rev = old_rev + 1;
-    let mut stored = value.clone();
-    if let Some(object) = stored.as_object_mut() {
-        object.insert("rev".into(), rev.into());
-        object.insert("updatedAt".into(), timestamp.clone().into());
-        object.insert("updatedBy".into(), "lms".into());
-        object.insert("source".into(), json!({"provider":"lms"}));
-        object.insert("lastSeenAt".into(), timestamp.clone().into());
-        object.remove("missingSince");
-        object.remove("deletedAt");
-    }
-    let json = serde_json::to_string(&stored).map_err(IngestError::from)?;
-    tx.execute(
-        &format!(
-            "INSERT INTO {table}
-             (id,value,hash,updated_at,updated_by,rev,source,deleted_at,last_seen_at,missing_since)
-             VALUES (?1,?2,?3,?4,'lms',?5,'lms',NULL,?4,NULL)
-             ON CONFLICT(id) DO UPDATE SET value=excluded.value,hash=excluded.hash,
-               updated_at=excluded.updated_at,updated_by=excluded.updated_by,rev=excluded.rev,
-               source=excluded.source,deleted_at=NULL,last_seen_at=excluded.last_seen_at,
-               missing_since=NULL"
-        ),
-        params![id, json, hash, timestamp, rev as i64],
-    )
-    .map_err(IngestError::from)?;
-    Ok(true)
-}
-
-fn stored_value(tx: &Transaction<'_>, table: &str, id: &str) -> Result<Option<Value>, IngestError> {
-    Ok(tx
-        .query_row(&format!("SELECT value FROM {table} WHERE id=?1"), [id], |row| {
-            row.get::<_, String>(0)
-        })
-        .optional()
-        .map_err(IngestError::from)?
-        .and_then(|raw| serde_json::from_str(&raw).ok()))
 }
 
 /// Marks the rows `sql` selects (ids of rows still present) that `live`
@@ -236,31 +170,21 @@ impl Assignment {
 
     /// The present (not missing) row of `cmid`.
     fn load(tx: &Transaction<'_>, cmid: u64) -> Result<Option<Self>, IngestError> {
-        let raw: Option<String> = tx
-            .query_row(
-                "SELECT value FROM assignments WHERE lms_cmid=?1 AND missing_since IS NULL",
-                [cmid],
-                |row| row.get(0),
-            )
-            .optional()
-            .map_err(IngestError::from)?;
-        let Some(value) = raw.and_then(|raw| serde_json::from_str::<Value>(&raw).ok()) else {
-            return Ok(None);
-        };
-        let text = |key: &str| value.get(key).and_then(Value::as_str).map(str::to_string);
-        Ok(Some(Self {
+        let present = "WHERE t.lms_cmid=?1 AND t.missing_since IS NULL";
+        let stored = records::<contracts::Assignment>(tx, present, [cmid])?.pop();
+        Ok(stored.map(|row| Self {
             cmid,
-            lms_course: id_of(value.get("lmsCourseId")).unwrap_or(0),
-            course: text("courseId").unwrap_or_default(),
-            title: text("title").unwrap_or_default(),
-            url: text("sourceUrl").unwrap_or_default(),
-            due_at: text("dueAt"),
-            submission: text("submission").unwrap_or_else(|| "unknown".into()),
-            grade: text("grade"),
-            graded_at: text("gradedAt"),
-            state_read: value.get("stateRead").and_then(Value::as_bool) == Some(true),
-            accepts_submission: value.get("acceptsSubmission").and_then(Value::as_bool),
-            takes_files: value.get("takesFiles").and_then(Value::as_bool),
+            lms_course: row.lms_course_id.unwrap_or(0),
+            course: row.course_id,
+            title: row.title,
+            url: row.source_url.unwrap_or_default(),
+            due_at: row.due_at,
+            submission: row.submission.unwrap_or_else(|| "unknown".into()),
+            grade: row.grade,
+            graded_at: row.graded_at,
+            state_read: row.state_read == Some(true),
+            accepts_submission: row.accepts_submission,
+            takes_files: row.takes_files,
         }))
     }
 
@@ -297,7 +221,7 @@ impl Assignment {
         if let Some(files) = self.takes_files {
             assignment["takesFiles"] = files.into();
         }
-        upsert_versioned(tx, "assignments", &format!("lms-assignment:{cmid}"), &assignment)
+        Ok(put_read_row::<contracts::Assignment>(tx, assignment, Origin::Lms)?)
     }
 }
 
@@ -369,9 +293,8 @@ pub fn apply_lms_enrolment(
 /// LMS dates a changed file or a new post itself (`schedule::news_at`), so
 /// only this news gets a stamp; any other rewrite of a row (a resolved link,
 /// a moved section, a row that came back) is not news.
-fn first_shown(previous: Option<&Value>, item: &Value) -> bool {
-    let shown = |row: &Value| row.get("visible").and_then(Value::as_bool) == Some(true);
-    shown(item) && previous.is_none_or(|previous| !shown(previous))
+fn first_shown(previous: Option<&Material>, item: &Value) -> bool {
+    item["visible"] == true && previous.is_none_or(|previous| previous.visible != Some(true))
 }
 
 /// Commits `lms.course/{id}`: the course's sections and every module as one
@@ -427,32 +350,40 @@ pub fn apply_lms_course(
         let item_id = format!("lms-item:{cmid}");
         live.insert(item_id.clone());
         let name = cm.get("name").and_then(Value::as_str).unwrap_or("");
-        let previous = stored_value(tx, "lms_items", &item_id)?;
+        let previous = records::<Material>(tx, "WHERE t.id=?1", [&item_id])?.pop();
+        let stored = previous.as_ref();
+        // What a read leaves out, a stored row keeps. A folder's files come
+        // from opening it, not from the crawl.
         let body = cm
             .get("bodyHtml")
-            .or_else(|| previous.as_ref().and_then(|v| v.get("bodyHtml")));
-        let posts = cm
-            .get("forumPosts")
-            .or_else(|| previous.as_ref().and_then(|v| v.get("forumPosts")));
+            .cloned()
+            .or_else(|| Some(stored?.body_html.clone()?.into()));
         let resource_url = cm
             .get("resourceUrl")
-            .or_else(|| previous.as_ref().and_then(|v| v.get("resourceUrl")));
-        // A folder's files come from opening it, not from the crawl; keep them.
-        let folder_files = previous.as_ref().and_then(|v| v.get("folderFiles"));
+            .cloned()
+            .or_else(|| Some(stored?.resource_url.clone()?.into()));
+        let posts = match cm.get("forumPosts") {
+            Some(posts) => Some(posts.clone()),
+            None => stored
+                .and_then(|row| row.forum_posts.as_ref())
+                .map(serde_json::to_value)
+                .transpose()?,
+        };
+        let folder_files = stored.and_then(|row| row.folder_files.as_ref());
         let mut item = json!({"id":item_id,"sourceKey":format!("lms:default:material:{cmid}"),"kind":"material","courseId":linked,"cmid":cmid,"lmsCourseId":course_id,"sectionNumber":section.1,
             "sectionId":id_of(cm.get("sectionid")),"bodyHtml":body,"resourceUrl":resource_url,"folderFiles":folder_files,"sectionTitle":section.0,"module":module,"name":name,
             "session":section.1,"title":name,"type":"link","url":url,"modified":cm.get("modified"),
             "visible":cm.get("visible").and_then(Value::as_bool).unwrap_or(false) && cm.get("uservisible").and_then(Value::as_bool).unwrap_or(false)});
         if let Some(posts) = posts {
-            item["forumPosts"] = posts.clone();
+            item["forumPosts"] = posts;
         }
         // Only a row with news carries the stamp, so the others keep their hash.
-        if read_before && first_shown(previous.as_ref(), &item) {
+        if read_before && first_shown(stored, &item) {
             item["newAt"] = now.to_rfc3339().into();
-        } else if let Some(at) = previous.as_ref().and_then(|row| row.get("newAt")) {
-            item["newAt"] = at.clone();
+        } else if let Some(at) = stored.and_then(|row| row.new_at.as_deref()) {
+            item["newAt"] = at.into();
         }
-        changed += usize::from(upsert_versioned(tx, "lms_items", &item_id, &item)?);
+        changed += usize::from(put_read_row::<Material>(tx, item, Origin::Lms)?);
         if matches!(module, "assign" | "quiz") {
             let row = match Assignment::load(tx, cmid)? {
                 Some(mut row) => {
@@ -699,32 +630,23 @@ pub fn stored_modules(
     connection: &Connection,
     lms_course: u64,
 ) -> Result<HashMap<u64, StoredModule>, IngestError> {
-    let mut statement = connection
-        .prepare("SELECT value FROM lms_items WHERE lms_course_id=?1 AND missing_since IS NULL")
-        .map_err(IngestError::from)?;
-    let rows = statement
-        .query_map([lms_course], |row| row.get::<_, String>(0))
-        .map_err(IngestError::from)?
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(IngestError::from)?;
-    Ok(rows
-        .iter()
-        .filter_map(|raw| serde_json::from_str::<Value>(raw).ok())
-        .filter_map(|item| {
-            Some((
-                id_of(item.get("cmid"))?,
-                StoredModule {
-                    modified: item.get("modified").and_then(Value::as_i64),
-                    // A cached introduction alone does not include the forum's posts.
-                    has_body: if item["module"] == "forum" {
-                        item["forumPosts"].is_array()
-                    } else {
-                        !item["bodyHtml"].is_null()
-                    },
-                },
-            ))
-        })
-        .collect())
+    // A cached introduction alone does not include a forum's posts.
+    let mut statement = connection.prepare(
+        "SELECT cmid, modified,
+                CASE module WHEN 'forum' THEN forum_posts ELSE body_html END IS NOT NULL
+         FROM lms_items
+         WHERE lms_course_id=?1 AND missing_since IS NULL AND cmid IS NOT NULL",
+    )?;
+    let modules = statement
+        .query_map([lms_course], |row| {
+            let module = StoredModule {
+                modified: row.get(1)?,
+                has_body: row.get(2)?,
+            };
+            Ok((row.get(0)?, module))
+        })?
+        .collect::<Result<_, _>>()?;
+    Ok(modules)
 }
 
 /// Every enrolled (not missing) LMS course.

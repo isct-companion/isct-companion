@@ -178,31 +178,6 @@ fn revive(
     )
 }
 
-/// A school row of a JSON table a complete read found with its stored hash.
-/// A row that had
-/// gone missing or been deleted is written, to bring it back; returns
-/// whether it was. Otherwise nothing is written, so a read that finds
-/// nothing new commits no record row and no shell hears of it.
-pub(crate) fn keep_unchanged(
-    connection: &rusqlite::Connection,
-    table: &str,
-    id: &str,
-    revive: bool,
-    timestamp: &str,
-) -> rusqlite::Result<bool> {
-    if !revive {
-        return Ok(false);
-    }
-    connection.execute(
-        &format!(
-            "UPDATE {table} SET last_seen_at=?2, missing_since=NULL, deleted_at=NULL,
-             value=json_remove(value,'$.missingSince','$.deletedAt') WHERE id=?1"
-        ),
-        rusqlite::params![id, timestamp],
-    )?;
-    Ok(true)
-}
-
 /// Marks absent rows within the caller's authoritative inventory scope.
 /// `table` is a trusted schema name and the caller supplies the timestamp.
 pub(crate) fn mark_missing_rows<T: AsRef<str>>(

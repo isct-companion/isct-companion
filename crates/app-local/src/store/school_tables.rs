@@ -5,8 +5,8 @@ use super::tables::{from_row, table, Table};
 use super::*;
 use app_rules::freshness::Dataset;
 use app_rules::workspace::contracts::{
-    AcademicCalendarDay, ClassSchedule, Department, Exam, GpaSummary, GuideCourse, ImportantDate,
-    RecommendedCourse,
+    AcademicCalendarDay, Assignment, ClassSchedule, Department, Exam, GpaSummary, GuideCourse,
+    ImportantDate, Material, RecommendedCourse,
 };
 use app_rules::workspace::school_records::{
     GpaByTerm, Grade, LmsCourseRecord, Registration, RegistrationState, RequirementProgress,
@@ -104,6 +104,62 @@ read_record!(LmsCourseRecord in "lms_courses" {
     hidden,
     timetables: json,
     sections: json,
+});
+
+read_record!(Material in "lms_items" {
+    meta: flatten,
+    kind,
+    course_id,
+    session,
+    title,
+    material_type,
+    name,
+    source_key,
+    cmid,
+    lms_course_id,
+    section_id,
+    section_number,
+    section_title,
+    module,
+    visible,
+    body_html,
+    resource_url,
+    forum_posts: json_or_null,
+    folder_files: json_or_null,
+    url,
+    modified,
+    new_at,
+    source: json,
+    last_seen_at,
+    missing_since,
+});
+
+// `hidden`, `pinned` and `completed_at` are the person's marks, which a view
+// adds (`assignment_marks`).
+read_record!(Assignment in "assignments" {
+    meta: flatten,
+    kind,
+    course_id,
+    title,
+    details,
+    due_at,
+    source_key,
+    source_url,
+    lms_cmid,
+    lms_course_id,
+    submission,
+    grade,
+    graded_at,
+    state_read,
+    accepts_submission,
+    takes_files,
+    submission_status,
+    hidden: skip,
+    pinned: skip,
+    completed_at: skip,
+    source: json,
+    last_seen_at,
+    missing_since,
 });
 
 read_record!(Registration in "registrations" {
@@ -312,6 +368,13 @@ pub(super) struct SchoolTable {
 
 pub(super) const SCHOOL_TABLES: &[SchoolTable] = &[
     read_table::<LmsCourseRecord>(&[(Dataset::LmsEnrolment, ""), (Dataset::LmsCourse, "")]),
+    read_table::<Material>(&[(Dataset::LmsCourse, "")]),
+    read_table::<Assignment>(&[
+        (Dataset::LmsCourse, ""),
+        (Dataset::LmsDeadlines, ""),
+        (Dataset::LmsAssign, ""),
+        (Dataset::LmsHistory, ""),
+    ]),
     read_table::<Registration>(&[
         (Dataset::KyomuPage, "registrations"),
         (Dataset::KyomuPage, "declared"),

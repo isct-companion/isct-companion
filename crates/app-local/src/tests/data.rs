@@ -70,19 +70,12 @@ fn corrupt_stored_rows_are_storage_failures() {
     connection
         .execute_batch(
             "CREATE TABLE scheduled_tasks (id TEXT, value TEXT);
-             CREATE TABLE assignments (id TEXT, value TEXT, missing_since TEXT);
-             INSERT INTO scheduled_tasks VALUES ('broken', 'not JSON');
-             INSERT INTO assignments VALUES ('broken', 'not JSON', NULL);",
+             INSERT INTO scheduled_tasks VALUES ('broken', 'not JSON');",
         )
         .unwrap();
-    for result in [
-        read_rows(&connection, "scheduled_tasks"),
-        read_visible_rows(&connection, "assignments"),
-    ] {
-        let error = result.unwrap_err();
-        assert!(matches!(error, DataError::Storage(_)));
-        assert!(error.to_string().ends_with("contains invalid JSON"));
-    }
+    let error = read_rows(&connection, "scheduled_tasks").unwrap_err();
+    assert!(matches!(error, DataError::Storage(_)));
+    assert!(error.to_string().ends_with("contains invalid JSON"));
     let connection = migrations::open_in_memory().unwrap();
     connection
         .execute_batch(
@@ -162,16 +155,8 @@ fn cloud_merge_preserves_offline_edits_device_state_and_concurrent_local_writes(
 fn keeps_a_resolved_folder_listing_once_and_reads_it_back() {
     let store = store("folder-files");
     let url = "https://lms.s.isct.ac.jp/2025/mod/folder/view.php?id=9";
-    {
-        let connection = store.test_connection();
-        connection
-            .execute(
-                "INSERT INTO lms_items (id,value,hash,updated_at,updated_by,rev,source)
-                     VALUES ('m9',?1,'h','2026-10-01T00:00:00Z','lms',1,'lms')",
-                [json!({"id":"m9","cmid":9,"module":"folder","url":url}).to_string()],
-            )
-            .unwrap();
-    }
+    let folder = json!({"id":"m9","cmid":9,"module":"folder","url":url});
+    crate::test_support::seed(&store, "lms_items", &folder);
     let files = vec![app_rules::workspace::contracts::FolderFile {
         name: "20260928.zip".into(),
         url: "https://lms.s.isct.ac.jp/2025/pluginfile.php/1/mod_folder/content/0/20260928.zip"
@@ -612,7 +597,7 @@ fn overlay_survives_school_disappearance_and_reappearance() {
             .write::<_, DataError>(None, |transaction| Ok(transaction.execute_batch(sql)?))
             .unwrap();
     };
-    commit("UPDATE assignments SET missing_since='2026-10-07T00:00:00Z',value=json_set(value,'$.missingSince','2026-10-07T00:00:00Z') WHERE id='assignment-1'");
+    commit("UPDATE assignments SET missing_since='2026-10-07T00:00:00Z' WHERE id='assignment-1'");
     assert_eq!(
         store.load_workspace().unwrap()["assignments"]
             .as_array()
@@ -622,7 +607,7 @@ fn overlay_survives_school_disappearance_and_reappearance() {
     );
     assert_eq!(store.user_rows("assignment_marks").unwrap().len(), 1);
 
-    commit("UPDATE assignments SET missing_since=NULL,value=json_remove(value,'$.missingSince') WHERE id='assignment-1'");
+    commit("UPDATE assignments SET missing_since=NULL WHERE id='assignment-1'");
     assert_eq!(store.load_workspace().unwrap()["assignments"][0]["hidden"], true);
 }
 
