@@ -92,6 +92,9 @@ fn put_rewriting(
     value["updatedBy"] = device.as_str().into();
     validate_user_record(table, &value)?;
     validate_local_record(table, &value)?;
+    if let Some(known) = user_tables::find(table) {
+        value = (known.known)(&value)?;
+    }
     // A session record the person's layer could not read is refused here
     // rather than dropped by every read (slotledger `ftq4h5`).
     if table == "session_records" {
@@ -106,6 +109,9 @@ fn put_rewriting(
     }
     let mut doc = cache.take(transaction)?;
     let held = user_document::held_for_edit(transaction, &mut doc, table, renamed.is_some())?;
+    if edited.is_none() {
+        user_document::check_unread(&mut doc, table, &id, &held)?;
+    }
     let mut next = user_document::units(transaction, table, &value)?;
     if let Some(edited) = edited {
         let edited = user_document::synced(transaction, table, edited)?;
@@ -133,6 +139,9 @@ pub(super) fn read_row(
     table: &str,
     id: &str,
 ) -> Result<Option<Value>, DataError> {
+    if let Some(known) = user_tables::find(table) {
+        return Ok((known.rows)(transaction, Some(id))?.pop());
+    }
     let sql = format!("SELECT value FROM {table} WHERE id=?1");
     Ok(read_json_rows(transaction, table, &sql, [id])?.pop())
 }

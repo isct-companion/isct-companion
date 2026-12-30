@@ -23,7 +23,7 @@ pub(super) struct Held {
     pub row: Value,
     pub record: Record,
     /// Whether this version can read it. One it cannot stays in the document
-    /// and changes no row.
+    /// and has no row.
     pub readable: bool,
     /// The ids the document has it under: one course can be known by several
     /// keys until devices agree on one.
@@ -55,18 +55,41 @@ pub(super) fn refresh(transaction: &Transaction<'_>) -> Result<(), DataError> {
     Ok(())
 }
 
-/// Gives a store without a document one: a new store's of its defaults, an
-/// older store's of its rows, as any older copy is converted.
+/// Gives a new store a document, of its defaults, and generates the tables an
+/// upgrade left to it.
 pub(super) fn ensure(transaction: &Transaction<'_>) -> Result<(), DataError> {
-    let held = transaction
-        .query_row("SELECT EXISTS(SELECT 1 FROM user_document)", [], |row| row.get::<_, bool>(0))?;
-    if held {
-        return storage::initialize(transaction);
+    if !exists(transaction)? {
+        convert(transaction, &[])?;
     }
+    storage::initialize(transaction)?;
+    refresh(transaction)
+}
+
+/// Makes the document of an older store's rows, which still are JSON in
+/// `value`. A store without a device id never got its defaults, so it holds
+/// nothing of the person's: it is given a document as a new one is.
+pub(super) fn convert_older(transaction: &Transaction<'_>) -> Result<(), DataError> {
+    if exists(transaction)? || read_setting(transaction, "deviceId")?.is_none() {
+        return Ok(());
+    }
+    convert(transaction, USER_BACKUP_TABLES)
+}
+
+fn exists(transaction: &Transaction<'_>) -> Result<bool, DataError> {
+    Ok(
+        transaction
+            .query_row("SELECT EXISTS(SELECT 1 FROM user_document)", [], |row| row.get(0))?,
+    )
+}
+
+/// Stores a document of the synced settings and the JSON rows of `tables`, as
+/// any older copy is converted. The tables are stale until generated from it.
+fn convert(transaction: &Transaction<'_>, json_tables: &[&str]) -> Result<(), DataError> {
     transaction.execute("DELETE FROM user_changes", [])?;
     let mut tables = Map::new();
-    for table in USER_BACKUP_TABLES {
-        let mut rows = read_rows(transaction, table)?;
+    for table in json_tables {
+        let sql = format!("SELECT value FROM {table} ORDER BY id");
+        let mut rows = read_json_rows(transaction, table, &sql, [])?;
         for row in &mut rows {
             course_keys::to_synced(transaction, table, row)?;
         }
@@ -87,10 +110,10 @@ pub(super) fn ensure(transaction: &Transaction<'_>) -> Result<(), DataError> {
     }
     tables.insert(SETTINGS.into(), settings.into());
     let mut doc = old_copy::convert(&json!({"tables": tables}))?;
-    transaction.execute("INSERT INTO user_document (id, data) VALUES (1, ?1)", [doc.save()])?;
-    storage::initialize(transaction)?;
+    transaction
+        .execute("INSERT INTO user_document (id, data, stale) VALUES (1, ?1, 1)", [doc.save()])?;
     transaction.execute("DELETE FROM settings WHERE key LIKE 'history:%'", [])?;
-    generate(transaction, &mut doc)
+    Ok(())
 }
 
 /// The records of `table` in `doc`, by their row's id.
@@ -204,7 +227,7 @@ fn generate_table(
     let mut stored = BTreeMap::new();
     for row in read_rows(transaction, table)? {
         let id = string_field(&row, "id")?.to_owned();
-        if held.contains_key(&id) {
+        if held.get(&id).is_some_and(|held| held.readable) {
             stored.insert(id, row);
         } else {
             transaction.execute(&format!("DELETE FROM {table} WHERE id=?1"), [id])?;
@@ -224,6 +247,9 @@ fn project(
 ) -> Result<(), DataError> {
     let rev = stored.map_or(0, workspace_write::revision);
     row["rev"] = rev.into();
+    if let Some(known) = user_tables::find(table) {
+        row = (known.known)(&row)?;
+    }
     if stored != Some(&row) {
         row["rev"] = (rev + 1).into();
         upsert_row(tx, table, &row, true)?;
@@ -250,6 +276,30 @@ pub(super) fn held_for_edit(
         return Ok(BTreeMap::new());
     }
     rows_of(tx, doc, table)
+}
+
+/// Fails when the document holds the record `id` though it has no row: this
+/// version cannot read it, and an edit would write over what it says.
+/// `held` is what [`held_for_edit`] gave.
+pub(super) fn check_unread(
+    doc: &mut AutoCommit,
+    table: &str,
+    id: &str,
+    held: &BTreeMap<String, Held>,
+) -> Result<(), DataError> {
+    let unread = match held.get(id) {
+        Some(held) => !held.readable,
+        // Nothing is given where the document names the records by their rows' ids.
+        None if held.is_empty() => {
+            document::select(doc, table, Some(id), app_infra::clock::now())?.contains_key(id)
+        }
+        None => false,
+    };
+    if unread {
+        let message = format!("a newer version wrote this record of {table}");
+        return Err(DataError::Compatibility(message));
+    }
+    Ok(())
 }
 
 fn generate_record(

@@ -70,14 +70,14 @@ fn corrupt_stored_rows_are_storage_failures() {
     let connection = Connection::open_in_memory().unwrap();
     connection
         .execute_batch(
-            "CREATE TABLE personal_events (id TEXT, value TEXT);
+            "CREATE TABLE plan_items (id TEXT, value TEXT);
              CREATE TABLE assignments (id TEXT, value TEXT, missing_since TEXT);
-             INSERT INTO personal_events VALUES ('broken', 'not JSON');
+             INSERT INTO plan_items VALUES ('broken', 'not JSON');
              INSERT INTO assignments VALUES ('broken', 'not JSON', NULL);",
         )
         .unwrap();
     for result in [
-        read_rows(&connection, "personal_events"),
+        read_rows(&connection, "plan_items"),
         read_visible_rows(&connection, "assignments"),
     ] {
         let error = result.unwrap_err();
@@ -1076,15 +1076,12 @@ fn isct_data_older_course_ids_fold_into_formal_ids_once_at_start() {
                 ),
                 true,
             )?;
-            // A cloud merge wrote only the row, not its columns.
-            transaction.execute(
-                "INSERT INTO course_overrides(id, value, hash, updated_at, updated_by, rev)
-                 VALUES ('imported', ?1, 'h', '2026-05-01T00:00:00Z', 'device-a', 3)",
-                [row(
-                    json!({"id":"imported","sourceKey":"lms:default:course:8433",
-                    "courseId":edited,"lessonLog":[{"occurrence":"2026-04-13","sectionId":3}]}),
-                )
-                .to_string()],
+            upsert_row(
+                transaction,
+                "course_overrides",
+                &row(json!({"id":"imported","sourceKey":"lms:default:course:8433",
+                    "courseId":edited,"lessonLog":[{"occurrence":"2026-04-13","sectionId":3}]})),
+                true,
             )?;
             upsert_row(
                 transaction,

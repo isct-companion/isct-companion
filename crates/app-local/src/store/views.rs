@@ -523,7 +523,7 @@ impl DataStore {
         }
         let catalog = school_projection::catalog_entries(connection, &workspace)?;
         let overrides = if wants("courses") {
-            editable_rows(connection, "course_overrides", "", [])?
+            editable_rows(connection, "course_overrides")?
         } else {
             Vec::new()
         };

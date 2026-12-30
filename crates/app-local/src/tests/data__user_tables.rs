@@ -1,0 +1,173 @@
+use super::*;
+use crate::test_support::{data, row, save_at, sync, with_json_rows, without_document};
+use app_rules::merge::document::{field_key, Origin};
+
+const EVENTS: &str = "personal_events";
+const OVERRIDES: &str = "course_overrides";
+const COURSE: &str = "8892d064.2026.202601691";
+
+fn event(title: &str) -> Value {
+    json!({"title":title,"kind":"event","termId":"2026-3Q","room":"W1","days":[1,3],
+        "startTime":"10:00","endTime":"11:00","color":"#526e91"})
+}
+
+fn course_edits() -> Value {
+    json!({"sourceKey":COURSE,"courseId":COURSE,"title":"Physics","instructor":"Sato",
+        "color":"#aa3355","lessonLog":[{"occurrence":"2026-04-13","sectionId":3}],
+        "extraClasses":["2026-05-02"],"rooms":[{"slot":"2026-1Q:1:1-2","room":"W9","base":"W1"}]})
+}
+
+/// What another device wrote into the record `id`, whatever its version.
+fn write_field(store: &DataStore, table: &str, id: &str, field: &str, value: Value) {
+    let edit = (field_key(table, id, field), value);
+    store
+        .write::<_, DataError>(None, |transaction| {
+            let mut doc = user_document::load(transaction)?;
+            user_document::write(transaction, &mut doc, vec![edit], ("later", Origin::Edit))
+        })
+        .unwrap();
+}
+
+fn held_field(store: &DataStore, table: &str, id: &str, field: &str) -> Value {
+    let mut doc = store.user_document().unwrap();
+    let now = app_infra::clock::now();
+    let records = app_rules::merge::document::records_at(&mut doc, table, now).unwrap();
+    records[id].0[field].value.clone()
+}
+
+/// The rows without their revisions, which count this store's own writes.
+fn contents(store: &DataStore) -> Vec<Value> {
+    let mut rows = [EVENTS, OVERRIDES]
+        .map(|table| store.user_rows(table).unwrap())
+        .concat();
+    for row in &mut rows {
+        row.as_object_mut().unwrap().remove("rev");
+    }
+    rows
+}
+
+/// A field of a struct without its column, or of another type, would only
+/// show once such a row is read or written.
+#[test]
+fn a_table_declares_exactly_its_structs_fields() {
+    let connection = migrations::open_in_memory().unwrap();
+    for table in USER_TABLES {
+        let strict: bool = connection
+            .query_row("SELECT strict FROM pragma_table_list(?1)", [table.name], |row| row.get(0))
+            .unwrap();
+        assert!(strict, "{}", table.name);
+        let mut declared: Vec<(String, String, bool)> = connection
+            .prepare("SELECT name, type, NOT \"notnull\" FROM pragma_table_info(?1)")
+            .unwrap()
+            .query_map([table.name], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        let mut fields: Vec<_> = (table.columns)()
+            .iter()
+            .map(|column| (column.name.to_owned(), column.sql_type.to_owned(), column.nullable))
+            .collect();
+        declared.sort();
+        fields.sort();
+        assert_eq!(declared, fields, "{}", table.name);
+    }
+}
+
+/// An older store's rows, deleted ones and a later version's fields included,
+/// are all there after its tables get their columns; whether or not the store
+/// had a document yet.
+#[test]
+fn an_older_store_keeps_every_row_when_its_tables_get_columns() {
+    let store = data("columns-upgrade");
+    let directory = store.directory().to_owned();
+    let kept = store.put_user_record(EVENTS, event("Kept")).unwrap();
+    let id = kept["id"].as_str().unwrap();
+    let deleted = store.put_user_record(EVENTS, event("Deleted")).unwrap();
+    store
+        .delete_user_record(EVENTS, deleted["id"].as_str().unwrap())
+        .unwrap();
+    store.put_user_record(OVERRIDES, course_edits()).unwrap();
+    write_field(&store, EVENTS, id, "later", json!({"deep": 1}));
+    let before = contents(&store);
+    assert_eq!(before.len(), 3);
+
+    with_json_rows(&store);
+    let connection = store.test_connection();
+    let version: i64 = connection
+        .query_row("PRAGMA user_version", [], |row| row.get(0))
+        .unwrap();
+    connection
+        .pragma_update(None, "user_version", 6000 + version % 1000)
+        .unwrap();
+    drop((store, connection));
+    let store = DataStore::initialize_dir(directory.clone()).unwrap().0;
+    assert_eq!(contents(&store), before);
+    assert_eq!(held_field(&store, EVENTS, id, "later"), json!({"deep": 1}));
+
+    without_document(&store);
+    drop(store);
+    let store = DataStore::initialize_dir(directory).unwrap().0;
+    assert_eq!(contents(&store), before);
+}
+
+/// Devices edit different fields of one record while a later version added a
+/// field: each keeps what the others wrote.
+#[test]
+fn an_edit_keeps_what_other_devices_and_versions_wrote() {
+    let (a, b) = (data("columns-a"), data("columns-b"));
+    let made = a.put_user_record(EVENTS, event("Study")).unwrap();
+    let id = made["id"].as_str().unwrap();
+    a.put_user_record(OVERRIDES, course_edits()).unwrap();
+    let course = a.user_rows(OVERRIDES).unwrap()[0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    write_field(&a, EVENTS, id, "later", json!("new"));
+    write_field(&a, OVERRIDES, &course, "later", json!("new"));
+    sync(&a, &b);
+
+    let edit = |store: &DataStore, table: &str, id: &str, field: &str, value: Value| {
+        let mut edited = row(&store.user_rows(table).unwrap(), id).clone();
+        edited[field] = value;
+        let rev = edited["rev"].as_u64().unwrap();
+        save_at(store, table, edited, rev).unwrap();
+    };
+    edit(&a, EVENTS, id, "title", json!("Seminar"));
+    edit(&b, EVENTS, id, "room", json!("W2"));
+    edit(&a, OVERRIDES, &course, "color", json!("#111111"));
+    let added = json!([{"occurrence":"2026-04-13","sectionId":3},{"occurrence":"2026-04-20","sectionId":4}]);
+    edit(&b, OVERRIDES, &course, "lessonLog", added.clone());
+    sync(&a, &b);
+    sync(&b, &a);
+
+    for store in [&a, &b] {
+        let events = store.user_rows(EVENTS).unwrap();
+        assert_eq!((&events[0]["title"], &events[0]["room"]), (&json!("Seminar"), &json!("W2")));
+        let courses = store.user_rows(OVERRIDES).unwrap();
+        assert_eq!(courses[0]["color"], "#111111");
+        assert_eq!(courses[0]["lessonLog"], added);
+        assert_eq!(held_field(store, EVENTS, id, "later"), "new");
+        assert_eq!(held_field(store, OVERRIDES, &course, "later"), "new");
+    }
+}
+
+/// A record a later version changed beyond this one's reading has no row, and
+/// an edit cannot take its place; it shows again once it can be read.
+#[test]
+fn a_record_this_version_cannot_read_is_neither_shown_nor_overwritten() {
+    let store = data("columns-unread");
+    store.put_user_record(OVERRIDES, course_edits()).unwrap();
+    let id = store.user_rows(OVERRIDES).unwrap()[0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    write_field(&store, OVERRIDES, &id, "color", json!({"light":"#fff","dark":"#000"}));
+    assert!(store.user_rows(OVERRIDES).unwrap().is_empty());
+
+    let refused = store.put_user_record(OVERRIDES, course_edits());
+    assert!(matches!(refused, Err(DataError::Compatibility(_))), "{refused:?}");
+    assert_eq!(held_field(&store, OVERRIDES, &id, "color")["dark"], "#000");
+
+    write_field(&store, OVERRIDES, &id, "color", json!("#222222"));
+    assert_eq!(store.user_rows(OVERRIDES).unwrap()[0]["color"], "#222222");
+}

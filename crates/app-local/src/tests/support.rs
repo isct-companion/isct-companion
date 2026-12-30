@@ -39,6 +39,7 @@ pub fn seed_row(
 /// 4), whose user rows are what it holds: opening it again upgrades it.
 pub fn without_document(store: &DataStore) {
     let connection = store.test_connection();
+    with_json_rows(store);
     let version: i64 = connection
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
@@ -50,6 +51,47 @@ pub fn without_document(store: &DataStore) {
     connection
         .pragma_update(None, "user_version", 4000 + version % 1000)
         .unwrap();
+}
+
+/// Gives every user table the form user format 6 and older had: the whole row as
+/// JSON in `value`.
+pub fn with_json_rows(store: &DataStore) {
+    let connection = store.test_connection();
+    for table in app_rules::workspace::backup::USER_BACKUP_TABLES {
+        let columns = "SELECT count(*) FROM pragma_table_info(?1) WHERE name='value'";
+        let json: bool = connection
+            .query_row(columns, [table], |row| row.get(0))
+            .unwrap();
+        if json {
+            continue;
+        }
+        let rows = store.user_rows(table).unwrap();
+        connection
+            .execute_batch(&format!(
+                "DROP TABLE {table};
+                 CREATE TABLE {table} (
+                   id TEXT PRIMARY KEY, value TEXT NOT NULL, hash TEXT NOT NULL,
+                   updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, rev INTEGER NOT NULL,
+                   source TEXT, deleted_at TEXT
+                 );"
+            ))
+            .unwrap();
+        for row in rows {
+            connection
+                .execute(
+                    &format!("INSERT INTO {table} VALUES (?1,?2,'h',?3,?4,?5,NULL,?6)"),
+                    rusqlite::params![
+                        row["id"].as_str(),
+                        row.to_string(),
+                        row["updatedAt"].as_str(),
+                        row["updatedBy"].as_str(),
+                        row["rev"].as_i64(),
+                        row["deletedAt"].as_str(),
+                    ],
+                )
+                .unwrap();
+        }
+    }
 }
 
 pub fn seed(store: &DataStore, table: &str, value: &Value) {

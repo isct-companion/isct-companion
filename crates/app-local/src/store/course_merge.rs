@@ -212,7 +212,7 @@ fn lms_course_id(transaction: &Transaction<'_>, lms: &Value) -> Result<Option<St
 /// Merges the courses `ids` names, or every course, and replaces their rows.
 fn merge(transaction: &Transaction<'_>, ids: Option<&BTreeSet<String>>) -> Result<(), DataError> {
     let wanted = |id: &str| ids.is_none_or(|ids| ids.contains(id));
-    let saved = editable_rows(transaction, "manual_courses", "", [])?;
+    let saved = editable_rows(transaction, "manual_courses")?;
     let manual: Vec<_> = saved
         .iter()
         .filter(|row| {

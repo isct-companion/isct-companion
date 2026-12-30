@@ -11,7 +11,7 @@
 //! fetched again when it is lost, so tables of another school format are not
 //! read: they are dropped and created empty
 //! (`approach/store-generation-publication`).
-use super::DataError;
+use super::{user_document, user_tables, DataError};
 use app_rules::freshness::{Dataset, Key};
 use rusqlite::{Connection, Transaction};
 use std::path::Path;
@@ -21,9 +21,10 @@ pub(super) const STORE_FILE: &str = "store.db";
 /// `session_records`, the person's class-session changes as records. Version 5
 /// adds `user_document`, which the other user tables are generated from
 /// (`approach/cloud-record-merge`). Version 6 appends changes between checkpoints.
-/// An older store gains them in place
+/// Version 7 gives `personal_events` and `course_overrides` a column per field
+/// (`store::user_tables`). An older store is brought here in place
 /// (`upgrade_user`).
-pub(crate) const USER_SCHEMA_VERSION: i64 = 6;
+pub(crate) const USER_SCHEMA_VERSION: i64 = 7;
 /// The oldest user format `upgrade_user` brings forward.
 const OLDEST_USER_SCHEMA: i64 = 3;
 /// The school tables' format. A build with the campus map (iOS, Android) has one
@@ -157,20 +158,10 @@ CREATE TABLE manual_memberships (
   updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, rev INTEGER NOT NULL,
   source TEXT, deleted_at TEXT
 );
-CREATE TABLE course_overrides (
-  id TEXT PRIMARY KEY, source_key TEXT UNIQUE, course_id TEXT, title TEXT, instructor TEXT, color TEXT,
-  value TEXT NOT NULL, hash TEXT NOT NULL, updated_at TEXT NOT NULL,
-  updated_by TEXT NOT NULL, rev INTEGER NOT NULL, source TEXT, deleted_at TEXT
-);
 CREATE TABLE plan_items (
   id TEXT PRIMARY KEY, term TEXT, offering_id TEXT, course_id TEXT, state TEXT,
   value TEXT NOT NULL, hash TEXT NOT NULL, updated_at TEXT NOT NULL,
   updated_by TEXT NOT NULL, rev INTEGER NOT NULL, source TEXT, deleted_at TEXT
-);
-CREATE TABLE personal_events (
-  id TEXT PRIMARY KEY, value TEXT NOT NULL, hash TEXT NOT NULL,
-  updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, rev INTEGER NOT NULL,
-  source TEXT, deleted_at TEXT
 );
 CREATE TABLE calendar_exceptions (
   id TEXT PRIMARY KEY, value TEXT NOT NULL, hash TEXT NOT NULL,
@@ -210,6 +201,24 @@ CREATE TABLE scheduled_tasks (
   value TEXT NOT NULL, hash TEXT NOT NULL, updated_at TEXT NOT NULL,
   updated_by TEXT NOT NULL, rev INTEGER NOT NULL, source TEXT, deleted_at TEXT
 );
+"#;
+
+/// The user tables with a column per field, each the fields of its struct
+/// (`store::user_tables`). They are generated from the document, so an upgrade
+/// creates them anew.
+const COLUMN_SCHEMA: &str = r#"
+CREATE TABLE personal_events (
+  id TEXT PRIMARY KEY NOT NULL, rev INTEGER NOT NULL,
+  updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, deleted_at TEXT,
+  kind TEXT NOT NULL, term_id TEXT NOT NULL, title TEXT NOT NULL, room TEXT NOT NULL,
+  days TEXT NOT NULL, start_time TEXT NOT NULL, end_time TEXT NOT NULL, color TEXT
+) STRICT;
+CREATE TABLE course_overrides (
+  id TEXT PRIMARY KEY NOT NULL, rev INTEGER NOT NULL,
+  updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, deleted_at TEXT,
+  source_key TEXT NOT NULL, course_id TEXT, title TEXT, instructor TEXT, color TEXT,
+  lesson_log TEXT, extra_classes TEXT, rooms TEXT
+) STRICT;
 "#;
 
 /// The user tables formats after `OLDEST_USER_SCHEMA` added, which
@@ -410,8 +419,7 @@ CREATE INDEX sync_runs_by_key ON sync_runs(dataset, key, finished_at);
 pub(super) fn create(path: &Path) -> Result<(), DataError> {
     let mut connection = Connection::open(path)?;
     let transaction = connection.transaction()?;
-    transaction.execute_batch(USER_SCHEMA)?;
-    transaction.execute_batch(ADDED_USER_SCHEMA)?;
+    create_user(&transaction)?;
     create_school(&transaction)?;
     transaction.pragma_update(None, "user_version", STORE_VERSION)?;
     transaction.commit()?;
@@ -419,6 +427,13 @@ pub(super) fn create(path: &Path) -> Result<(), DataError> {
     if check != "ok" {
         return Err(DataError::storage(format!("The new store failed its check: {check}")));
     }
+    Ok(())
+}
+
+fn create_user(connection: &Connection) -> Result<(), DataError> {
+    connection.execute_batch(USER_SCHEMA)?;
+    connection.execute_batch(COLUMN_SCHEMA)?;
+    connection.execute_batch(ADDED_USER_SCHEMA)?;
     Ok(())
 }
 
@@ -516,8 +531,10 @@ pub(super) fn upgrade_school(transaction: &Transaction<'_>, from: i64) -> Result
 /// Brings a store of an older, known user format to this one in place, inside
 /// the caller's transaction (slotledger `7crxyp`): its tables gain what the
 /// newer format has, and the version names the user format reached with the
-/// store's school format unchanged. Contents are converted when the store
-/// opens (`user_document::ensure`). False for a format this build does not know.
+/// store's school format unchanged. The rows of a store without a document
+/// become one here, while their tables have the old format; the tables are
+/// generated from it when the store opens (`user_document::ensure`). False for a
+/// format this build does not know.
 pub(super) fn upgrade_user(
     transaction: &Transaction<'_>,
     from: i64,
@@ -529,6 +546,12 @@ pub(super) fn upgrade_user(
     transaction.execute_batch(ADDED_USER_SCHEMA)?;
     // Told which of several rows for one target shows; there is one now.
     transaction.execute_batch("DROP INDEX IF EXISTS schedule_override_candidates;")?;
+    user_document::convert_older(transaction)?;
+    for known in user_tables::USER_TABLES {
+        transaction.execute_batch(&format!("DROP TABLE {};", known.name))?;
+    }
+    transaction.execute_batch(COLUMN_SCHEMA)?;
+    user_document::mark_stale(transaction)?;
     transaction.pragma_update(None, "user_version", store_version(USER_SCHEMA_VERSION, school))?;
     Ok(true)
 }
@@ -562,8 +585,7 @@ pub(super) fn recreate_cache(transaction: &Transaction<'_>) -> Result<(), DataEr
 /// transaction and is tested without a store.
 pub fn open_in_memory() -> Result<Connection, DataError> {
     let mut connection = Connection::open_in_memory()?;
-    connection.execute_batch(USER_SCHEMA)?;
-    connection.execute_batch(ADDED_USER_SCHEMA)?;
+    create_user(&connection)?;
     create_school(&connection)?;
     connection.pragma_update(None, "user_version", STORE_VERSION)?;
     super::connection::forbid_truncate(&mut connection)?;

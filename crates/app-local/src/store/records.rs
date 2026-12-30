@@ -5,25 +5,31 @@ use app_rules::workspace::records::string_field;
 use app_rules::workspace::versions::{row_version, setting_version};
 
 pub(super) fn read_rows(connection: &Connection, table: &str) -> Result<Vec<Value>, DataError> {
+    if let Some(known) = user_tables::find(table) {
+        return (known.rows)(connection, None);
+    }
     let sql = format!("SELECT value FROM {table} ORDER BY id");
     read_json_rows(connection, table, &sql, [])
 }
 
 /// Form baselines come from persisted columns in the same read as the
 /// displayed row. They never enter a stored record or a backup.
-pub(super) fn editable_rows(
-    connection: &Connection,
-    table: &str,
-    filter: &str,
-    params: impl rusqlite::Params,
-) -> Result<Vec<Value>, DataError> {
+pub(super) fn editable_rows(connection: &Connection, table: &str) -> Result<Vec<Value>, DataError> {
+    if let Some(known) = user_tables::find(table) {
+        let mut rows = (known.rows)(connection, None)?;
+        for row in &mut rows {
+            let read = ["id", "rev", "updatedAt", "updatedBy", "deletedAt"].map(|key| &row[key]);
+            row["editVersion"] = json!(read).to_string().into();
+        }
+        return Ok(rows);
+    }
     // Concatenation makes the JSON array an opaque text token inside the row.
     let sql = format!(
         "SELECT json_set(value, '$.editVersion',
              json_array(id, rev, updated_at, updated_by, deleted_at, hash) || '')
-         FROM {table} {filter} ORDER BY id"
+         FROM {table} ORDER BY id"
     );
-    read_json_rows(connection, table, &sql, params)
+    read_json_rows(connection, table, &sql, [])
 }
 
 pub(super) fn read_visible_rows(
@@ -34,7 +40,7 @@ pub(super) fn read_visible_rows(
         table,
         "calendar_exceptions" | "personal_events" | "intensive_schedules" | "schedule_overrides"
     ) {
-        return editable_rows(connection, table, "", []);
+        return editable_rows(connection, table);
     }
     if !SCHOOL_CACHE_TABLES.contains(&table) {
         return read_rows(connection, table);
@@ -134,6 +140,10 @@ pub(crate) fn upsert_row(
     value: &Value,
     force: bool,
 ) -> Result<bool, DataError> {
+    if let Some(known) = user_tables::find(table) {
+        (known.save)(transaction, value)?;
+        return Ok(true);
+    }
     let id = string_field(value, "id")?;
     let version = row_version(value)?;
     if let Some((stored_hash, stored_rev, _, _, _, stored_deleted)) =

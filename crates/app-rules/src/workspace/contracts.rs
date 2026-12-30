@@ -66,8 +66,8 @@ contract!(SyncMeta {
     #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional))] pub edit_version: Option<String>,
     pub id: String,
     #[cfg_attr(feature = "ts", ts(type = "number"))] pub rev: u64,
-    pub(crate) updated_at: String,
-    pub(crate) updated_by: String,
+    pub updated_at: String,
+    pub updated_by: String,
     #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional))] pub deleted_at: Option<String>,
 });
 
@@ -214,7 +214,7 @@ contract!(PersonalEvent {
     /// of its quarter. A copy synced from an older app may hold a one-date
     /// event without days, which then never occurs.
     #[serde(default)] pub days: Vec<u8>,
-    pub(crate) start_time: String, pub end_time: String,
+    pub start_time: String, pub end_time: String,
     /// `#rrggbb`; Core gives a new event a palette colour when none is chosen.
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub color: Option<String>,
 });
@@ -511,7 +511,8 @@ contract!(AssignmentMark {
 });
 contract!(CourseOverride {
     #[serde(flatten)] #[cfg_attr(feature = "ts", ts(flatten))] pub meta: SyncMeta,
-    pub(crate) source_key: String,
+    pub source_key: String,
+    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub course_id: Option<String>,
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub title: Option<String>,
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub instructor: Option<String>,
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub color: Option<String>,
