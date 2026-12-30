@@ -1,17 +1,20 @@
-//! The school's records no shell contract names: what 教務Web lists about the
-//! student, as the store keeps it.
+//! The school's records no shell contract names, as the store keeps them: what
+//! 教務Web lists about the student, and the LMS's courses.
 //!
 //! A field a page may leave out is optional and left out again; one its reader
 //! always gives, as `null` when there is nothing, is written as `null`.
+use crate::school::lms::id_of;
 use crate::text::locale::Localized;
 use crate::workspace::contracts::{CreditSplit, SourceRef, SyncMeta};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::collections::BTreeMap;
 
 macro_rules! record {
     ($(#[$extra:meta])* $name:ident { $($body:tt)* }) => {
-        $(#[$extra])*
         #[derive(Clone, Debug, Serialize, Deserialize)]
         #[serde(rename_all = "camelCase")]
+        $(#[$extra])*
         pub struct $name { $($body)* }
     };
 }
@@ -169,3 +172,77 @@ record!(
         pub raw: Option<String>,
     }
 );
+
+record!(
+    /// A course of the LMS's enrolment list.
+    LmsCourseRecord {
+        #[serde(flatten)]
+        pub meta: SyncMeta,
+        #[serde(flatten)]
+        pub origin: SchoolOrigin,
+        pub lms_id: u64,
+        #[serde(default)]
+        pub offering_id: Option<String>,
+        pub shortname: String,
+        pub title: Localized,
+        #[serde(default)]
+        pub year: Option<i32>,
+        pub quarters: Vec<String>,
+        pub url: String,
+        #[serde(default)]
+        pub hidden: bool,
+        /// The weekly slots of each quarter (`2026-3Q`) whose grid was read:
+        /// none for a grid that does not list the course, an empty list for a
+        /// course without weekly slots.
+        #[serde(default)]
+        pub timetables: BTreeMap<String, Option<Vec<LmsGridSlot>>>,
+        #[serde(default)]
+        pub sections: Vec<LmsSection>,
+    }
+);
+
+record!(
+    LmsGridSlot {
+        /// 1 = Monday.
+        pub day: u8,
+        /// The first and the last period.
+        pub periods: (u8, u8),
+    }
+);
+
+record!(
+    /// One section of an LMS course page. The page gives a number as a number
+    /// or as text, and may leave a field out.
+    #[serde(from = "Value")]
+    LmsSection {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        pub id: Option<u64>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        pub number: Option<i64>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        pub title: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        pub visible: Option<bool>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        pub anchor: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        pub body_html: Option<String>,
+    }
+);
+
+impl From<Value> for LmsSection {
+    fn from(section: Value) -> Self {
+        let text = |key: &str| section[key].as_str().map(str::to_owned);
+        let number = &section["number"];
+        Self {
+            id: id_of(section.get("id")),
+            number: number
+                .as_i64()
+                .or_else(|| number.as_str()?.trim().parse().ok()),
+            title: text("title"),
+            visible: section["visible"].as_bool(),
+            anchor: text("anchor"),
+            body_html: text("bodyHtml"),
+        }
+    }
+}

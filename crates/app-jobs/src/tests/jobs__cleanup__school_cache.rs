@@ -18,17 +18,11 @@ fn commit(connection: &Connection, key: &Key, at: DateTime<Utc>) {
     .unwrap();
 }
 
-fn course(connection: &Connection, lms_id: i64) {
+fn course(store: &app_local::store::DataStore, connection: &Connection, lms_id: i64) {
     let value = json!({"id": format!("lms-course:{lms_id}"), "lmsId": lms_id,
         "year": 2025, "quarters": ["1Q"], "rev": 1,
         "sections": [{"id": 1, "title": "Week 1", "bodyHtml": "<p>Welcome</p>"}]});
-    connection
-        .execute(
-            "INSERT INTO lms_courses(id,value,hash,updated_at,updated_by,rev)
-             VALUES(?1,?2,'old','2025-04-01T00:00:00+00:00','lms',1)",
-            params![format!("lms-course:{lms_id}"), value.to_string()],
-        )
-        .unwrap();
+    app_local::test_support::seed(store, "lms_courses", &value);
     let item = json!({"id": format!("lms-item:{lms_id}0"), "cmid": lms_id * 10, "lmsCourseId": lms_id,
         "name": "Notes", "rev": 1, "bodyHtml": "<p>Notes</p>",
         "resourceUrl": "https://lms.s.isct.ac.jp/2025/notes.pdf", "folderFiles": [{"name": "a.pdf"}]});
@@ -60,7 +54,7 @@ fn gc_drops_unused_content_and_invalidates_its_key_but_keeps_recently_used_keys(
     // Courses 7 and 8 are from the previous academic year; 8 was opened
     // ten days ago.
     for lms_id in [7, 8] {
-        course(&connection, lms_id);
+        course(&store, &connection, lms_id);
         commit(&connection, &Key::new(Dataset::LmsCourse, lms_id.to_string()), days(200));
     }
     sync_state::touch(&connection, &[Key::new(Dataset::LmsCourse, "8")], days(10)).unwrap();
@@ -91,7 +85,7 @@ fn gc_drops_unused_content_and_invalidates_its_key_but_keeps_recently_used_keys(
     assert_eq!(stripped["resourceUrl"], Value::Null);
     assert_eq!(stripped["folderFiles"], Value::Null);
     assert_eq!(stripped["name"], "Notes");
-    let section = &value(&connection, "lms_courses", "lms-course:7".into())["sections"][0];
+    let section = &lms_course(&connection, 7).unwrap().unwrap()["sections"][0];
     assert_eq!(section["title"], "Week 1");
     assert!(section.get("bodyHtml").is_none());
     let hash: String = connection

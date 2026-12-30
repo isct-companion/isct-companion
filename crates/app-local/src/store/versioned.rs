@@ -140,6 +140,17 @@ pub(crate) fn put_read_row<R: ReadRecord>(
     }
 }
 
+/// Stores a record changed here, under the hash of what it says now: the next
+/// read that finds something else writes it back instead of taking it for
+/// what the last one found.
+pub(super) fn put_changed<R: ReadRecord>(
+    connection: &Connection,
+    record: R,
+) -> Result<(), DataError> {
+    let hash = read_hash(tables::to_row::<_, true>(&record)?, None)?;
+    Ok(upsert(connection, &ReadRow { record, hash })?)
+}
+
 /// A field a reader gives and the struct lacks would be gone without a word.
 #[cfg(debug_assertions)]
 pub(super) fn assert_keeps_every_field(table: &str, given: &Value, kept: &Value) {

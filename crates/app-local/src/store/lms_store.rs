@@ -1,5 +1,7 @@
+use super::versioned::{put_changed, records};
 use super::*;
 use app_rules::workspace::contracts::FolderFile;
+use app_rules::workspace::school_records::LmsCourseRecord;
 use app_rules::workspace::versions::content_hash;
 
 impl DataStore {
@@ -122,13 +124,10 @@ impl DataStore {
     }
 }
 
-/// The stored record of one LMS course; none when it is not readable JSON.
+/// The stored record of one LMS course.
 pub fn lms_course(connection: &Connection, lms_id: i64) -> Result<Option<Value>, DataError> {
-    let raw: Option<String> = connection
-        .query_row("SELECT value FROM lms_courses WHERE lms_id=?1", [lms_id], |row| row.get(0))
-        .optional()
-        .map_err(DataError::from)?;
-    Ok(raw.and_then(|raw| serde_json::from_str(&raw).ok()))
+    let mut courses = records::<LmsCourseRecord>(connection, "WHERE t.lms_id=?1", [lms_id])?;
+    Ok(courses.pop().map(serde_json::to_value).transpose()?)
 }
 
 /// Removes page bodies, resource links and folder listings of one course's
@@ -157,23 +156,15 @@ pub fn strip_lms_course(
             rewrite_stripped(connection, "lms_items", &id, value, now)?;
         }
     }
-    for (id, mut value) in
-        course_rows(connection, "SELECT id,value FROM lms_courses WHERE lms_id=?1", lms_id)?
-    {
+    for mut course in records::<LmsCourseRecord>(connection, "WHERE t.lms_id=?1", [lms_id])? {
         let mut stripped = false;
-        for section in value
-            .get_mut("sections")
-            .and_then(Value::as_array_mut)
-            .into_iter()
-            .flatten()
-        {
-            stripped |= section
-                .as_object_mut()
-                .and_then(|section| section.remove("bodyHtml"))
-                .is_some();
+        for section in &mut course.sections {
+            stripped |= section.body_html.take().is_some();
         }
         if stripped {
-            rewrite_stripped(connection, "lms_courses", &id, value, now)?;
+            course.meta.rev += 1;
+            course.meta.updated_at = now.to_rfc3339();
+            put_changed(connection, course)?;
         }
     }
     Ok(())

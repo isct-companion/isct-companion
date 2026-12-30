@@ -266,6 +266,16 @@ CREATE TABLE IF NOT EXISTS user_hidden_revisions (
 /// and the hash of what the last read of the row said
 /// (`store::school_tables`).
 const READ_SCHEMA: &str = r#"
+CREATE TABLE IF NOT EXISTS lms_courses (
+  id TEXT PRIMARY KEY NOT NULL, rev INTEGER NOT NULL,
+  updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, deleted_at TEXT,
+  source TEXT, source_key TEXT, last_seen_at TEXT, missing_since TEXT,
+  lms_id INTEGER NOT NULL, offering_id TEXT, shortname TEXT NOT NULL, title TEXT NOT NULL,
+  year INTEGER, quarters TEXT NOT NULL, url TEXT NOT NULL, hidden INTEGER NOT NULL,
+  timetables TEXT NOT NULL, sections TEXT NOT NULL, hash TEXT NOT NULL
+) STRICT;
+CREATE INDEX IF NOT EXISTS lms_courses_by_lms_id ON lms_courses(lms_id);
+CREATE INDEX IF NOT EXISTS lms_courses_by_offering ON lms_courses(offering_id);
 CREATE TABLE IF NOT EXISTS registrations (
   id TEXT PRIMARY KEY NOT NULL, rev INTEGER NOT NULL,
   updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, deleted_at TEXT,
@@ -392,13 +402,6 @@ CREATE INDEX offerings_by_year ON offerings(year);
 CREATE VIRTUAL TABLE offerings_fts USING fts5(
   offering_id UNINDEXED, code, title_ja, title_en, instructors_ja, instructors_en
 );
-CREATE TABLE lms_courses (
-  id TEXT PRIMARY KEY, value TEXT NOT NULL, hash TEXT NOT NULL,
-  updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, rev INTEGER NOT NULL,
-  source TEXT, deleted_at TEXT, last_seen_at TEXT, missing_since TEXT,
-  lms_id INTEGER GENERATED ALWAYS AS (json_extract(value,'$.lmsId')) VIRTUAL
-);
-CREATE INDEX lms_courses_by_lms_id ON lms_courses(lms_id);
 CREATE TABLE lms_items (
   id TEXT PRIMARY KEY, value TEXT NOT NULL, hash TEXT NOT NULL,
   updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, rev INTEGER NOT NULL,

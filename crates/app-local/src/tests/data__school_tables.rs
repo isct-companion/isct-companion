@@ -8,7 +8,45 @@ use app_rules::freshness::Key;
 fn samples() -> Vec<(&'static str, Value)> {
     let mut rows = kyomu_samples();
     rows.extend(reference_samples());
+    rows.extend(lms_samples());
     rows
+}
+
+/// What the LMS's enrolment list, course pages and assignments give.
+fn lms_samples() -> Vec<(&'static str, Value)> {
+    let lms = |id: &str, key: &str, fields: Value| {
+        let mut row = json!({"id":id,"rev":2,"updatedAt":"2026-10-02T00:00:00+00:00",
+            "updatedBy":"lms","source":{"provider":"lms"},
+            "sourceKey":format!("lms:default:{key}"),"lastSeenAt":"2026-10-02T00:00:00+00:00"});
+        let object = row.as_object_mut().unwrap();
+        object.extend(fields.as_object().unwrap().clone());
+        row
+    };
+    let page = "https://lms.s.isct.ac.jp/2025/course/view.php?id=99";
+    vec![
+        (
+            "lms_courses",
+            lms(
+                "lms-course:99",
+                "course:99",
+                json!({"lmsId":99,"offeringId":"202602431","shortname":"CSC.T273[2026]",
+                    "title":{"ja":"コンパイラ","en":"Compilers"},"year":2026,"quarters":["3Q"],
+                    "url":page,"hidden":true,
+                    "timetables":{"2026-3Q":[{"day":2,"periods":[3,4]}],"2026-4Q":null,"2026-1Q":[]},
+                    "sections":[{"id":7,"number":1,"title":"第1回","visible":true,
+                        "anchor":"section-1","bodyHtml":"<p>Intro</p>"},{"id":8,"title":"第2回"}]}),
+            ),
+        ),
+        (
+            "lms_courses",
+            lms(
+                "lms-course:100",
+                "course:100",
+                json!({"lmsId":100,"offeringId":null,"shortname":"Library","title":{"en":"Library"},
+                    "year":null,"quarters":[],"url":page,"hidden":false,"timetables":{},"sections":[]}),
+            ),
+        ),
+    ]
 }
 
 /// What Isct-Data's files give, as their feeds write it.

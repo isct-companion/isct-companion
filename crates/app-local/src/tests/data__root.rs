@@ -96,14 +96,29 @@ fn school_tables_of_another_format_are_emptied_and_the_rest_refused() {
         rusqlite::Connection::open(&path)
             .unwrap()
             .execute_batch(&format!(
-                "INSERT OR REPLACE INTO lms_courses(id,value,hash,updated_at,updated_by,rev)
-                   VALUES('lms-course:42','{{}}','hash','2026-10-01T00:00:00Z','school',1);
-                 INSERT OR REPLACE INTO dataset_state(dataset,key) VALUES('kyomu.page','grades');
+                "INSERT OR REPLACE INTO dataset_state(dataset,key) VALUES('kyomu.page','grades');
                  PRAGMA user_version={};",
                 migrations::store_version(user, school)
             ))
             .unwrap();
     };
+    // The rows of formats before 19/20 were JSON.
+    let json_rows = r#"
+        DROP TABLE lms_courses;
+        CREATE TABLE lms_courses (
+          id TEXT PRIMARY KEY, value TEXT NOT NULL, hash TEXT NOT NULL,
+          updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, rev INTEGER NOT NULL,
+          source TEXT, deleted_at TEXT, last_seen_at TEXT, missing_since TEXT,
+          lms_id INTEGER GENERATED ALWAYS AS (json_extract(value,'$.lmsId')) VIRTUAL
+        );
+        CREATE INDEX lms_courses_by_lms_id ON lms_courses(lms_id);
+        INSERT INTO lms_courses(id,value,hash,updated_at,updated_by,rev)
+          VALUES('lms-course:42','{"id":"lms-course:42","lmsId":42,"offeringId":null,
+            "shortname":"CSC.T273[2026]","title":{"en":"Compilers"},"year":2026,"quarters":["3Q"],
+            "url":"https://lms.s.isct.ac.jp/2025/course/view.php?id=42","hidden":false,
+            "timetables":{},"sections":[],"rev":1,"updatedAt":"2026-10-01T00:00:00Z",
+            "updatedBy":"lms"}','hash','2026-10-01T00:00:00Z','lms',1);
+    "#;
     let count = |sql: &str| -> i64 {
         rusqlite::Connection::open(&path)
             .unwrap()
@@ -131,7 +146,7 @@ fn school_tables_of_another_format_are_emptied_and_the_rest_refused() {
             .unwrap()
             .execute_batch(&format!(
                 "DROP TABLE subjects; DROP TABLE subject_codes; DROP TABLE catalog_files;
-                 DROP TABLE room_table; DROP TABLE syllabus_files; {older}
+                 DROP TABLE room_table; DROP TABLE syllabus_files; {older} {json_rows}
                  CREATE TABLE timetable_courses(id TEXT PRIMARY KEY);
                  CREATE TABLE memberships(id TEXT PRIMARY KEY);
                  INSERT OR REPLACE INTO offerings(id,value,hash,updated_at,updated_by,rev)
@@ -241,7 +256,7 @@ fn school_tables_of_another_format_are_emptied_and_the_rest_refused() {
         }))
     ));
     assert_eq!(
-        count("SELECT count(*) FROM lms_courses"),
+        count("SELECT count(*) FROM personal_events"),
         1,
         "a refused store is left as it was"
     );

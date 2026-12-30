@@ -9,7 +9,8 @@ use app_rules::workspace::contracts::{
     RecommendedCourse,
 };
 use app_rules::workspace::school_records::{
-    GpaByTerm, Grade, Registration, RegistrationState, RequirementProgress, SchoolOrigin,
+    GpaByTerm, Grade, LmsCourseRecord, Registration, RegistrationState, RequirementProgress,
+    SchoolOrigin,
 };
 use rusqlite::types::ToSqlOutput;
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
@@ -88,6 +89,21 @@ record!(SchoolOrigin {
     source_key,
     last_seen_at,
     missing_since,
+});
+
+read_record!(LmsCourseRecord in "lms_courses" {
+    meta: flatten,
+    origin: flatten,
+    lms_id,
+    offering_id,
+    shortname,
+    title: json,
+    year,
+    quarters: json,
+    url,
+    hidden,
+    timetables: json,
+    sections: json,
 });
 
 read_record!(Registration in "registrations" {
@@ -295,6 +311,7 @@ pub(super) struct SchoolTable {
 }
 
 pub(super) const SCHOOL_TABLES: &[SchoolTable] = &[
+    read_table::<LmsCourseRecord>(&[(Dataset::LmsEnrolment, ""), (Dataset::LmsCourse, "")]),
     read_table::<Registration>(&[
         (Dataset::KyomuPage, "registrations"),
         (Dataset::KyomuPage, "declared"),

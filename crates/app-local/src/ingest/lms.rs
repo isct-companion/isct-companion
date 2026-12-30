@@ -5,7 +5,7 @@
 use crate::store::{
     resolve_course_id,
     sync_state::{self, Commit},
-    versioned::{content_hash, keep_unchanged},
+    versioned::{content_hash, keep_unchanged, put_read_row, records, Origin},
     DataError,
 };
 use app_rules::freshness::lms::StoredLmsCourse;
@@ -16,6 +16,7 @@ use app_rules::{
         id_of, lms_url, quarter_of, split_title, year_of, LmsAssignStates, LmsCourseContent,
         LmsDeadlines, LmsEnrolment, LmsHistoryMonth, StoredModule,
     },
+    workspace::school_records::{LmsCourseRecord, LmsGridSlot, LmsSection},
 };
 use chrono::{DateTime, Datelike, Utc};
 use rusqlite::{params, Connection, OptionalExtension, Transaction};
@@ -121,29 +122,6 @@ fn upsert_versioned(
     Ok(true)
 }
 
-/// The fields `upsert_versioned` adds to a stored value; the content hash is
-/// computed without them.
-const STORED_META: [&str; 7] = [
-    "rev",
-    "updatedAt",
-    "updatedBy",
-    "source",
-    "lastSeenAt",
-    "missingSince",
-    "deletedAt",
-];
-
-/// A stored value as it was before `upsert_versioned` added its metadata,
-/// so writing it back unchanged keeps its hash.
-fn content_of(mut stored: Value) -> Value {
-    if let Some(object) = stored.as_object_mut() {
-        for key in STORED_META {
-            object.remove(key);
-        }
-    }
-    stored
-}
-
 fn stored_value(tx: &Transaction<'_>, table: &str, id: &str) -> Result<Option<Value>, IngestError> {
     Ok(tx
         .query_row(&format!("SELECT value FROM {table} WHERE id=?1"), [id], |row| {
@@ -191,38 +169,27 @@ fn commit_key(tx: &Transaction<'_>, key: Key, now: DateTime<Utc>) -> Result<(), 
 }
 
 /// The internal course id of an enrolled LMS course, from its stored row.
-fn linked_course(
-    tx: &Transaction<'_>,
-    lms_course: u64,
-    stored: &Value,
-) -> Result<String, IngestError> {
-    let offering = stored.get("offeringId").and_then(Value::as_str);
-    let year = stored
-        .get("year")
-        .and_then(Value::as_i64)
-        .map(|year| year as i32)
+fn linked_course(tx: &Transaction<'_>, course: &LmsCourseRecord) -> Result<String, IngestError> {
+    let year = course
+        .year
         .unwrap_or_else(|| app_infra::clock::now().year());
     Ok(resolve_course_id(
         tx,
         "lms",
-        &lms_course.to_string(),
+        &course.lms_id.to_string(),
         year,
-        offering,
-        stored.get("shortname").and_then(Value::as_str),
+        course.offering_id.as_deref(),
+        Some(&course.shortname),
     )?)
 }
 
-/// The stored row of an enrolled (not missing) LMS course.
-fn enrolled_course(tx: &Transaction<'_>, lms_course: u64) -> Result<Option<Value>, IngestError> {
-    Ok(tx
-        .query_row(
-            "SELECT value FROM lms_courses WHERE id=?1 AND missing_since IS NULL",
-            [format!("lms-course:{lms_course}")],
-            |row| row.get::<_, String>(0),
-        )
-        .optional()
-        .map_err(IngestError::from)?
-        .and_then(|raw| serde_json::from_str(&raw).ok()))
+/// The stored record of an enrolled (not missing) LMS course.
+fn enrolled_course(
+    tx: &Transaction<'_>,
+    lms_course: u64,
+) -> Result<Option<LmsCourseRecord>, IngestError> {
+    let id = format!("lms-course:{lms_course}");
+    Ok(records(tx, "WHERE t.id=?1 AND t.missing_since IS NULL", [id])?.pop())
 }
 
 /// One assignment row. Three keys share it, and each writes only what it
@@ -351,14 +318,12 @@ pub fn apply_lms_enrolment(
         .then(|| course.idnumber.clone());
         let lms_course_id = format!("lms-course:{}", course.id);
         live.insert(lms_course_id.clone());
-        let stored = stored_value(tx, "lms_courses", &lms_course_id)?;
+        let stored: Option<LmsCourseRecord> = records(tx, "WHERE t.id=?1", [&lms_course_id])?.pop();
+        let (mut timetables, sections) = stored
+            .map(|stored| (stored.timetables, stored.sections))
+            .unwrap_or_default();
         // Weekly meetings by term from the dashboard grids; terms this read
         // did not show keep what an earlier read saw.
-        let mut timetables = stored
-            .as_ref()
-            .and_then(|stored| stored.get("timetables").cloned())
-            .filter(Value::is_object)
-            .unwrap_or_else(|| json!({}));
         for grid in &enrolment.timetables {
             let shown = grid
                 .meetings
@@ -366,20 +331,17 @@ pub fn apply_lms_enrolment(
                 .cloned()
                 .or_else(|| grid.unscheduled.contains(&course.id).then(Vec::new));
             if year.is_some_and(|year| grid.term.starts_with(&format!("{year}-"))) {
-                if let Some(map) = timetables.as_object_mut() {
-                    map.insert(grid.term.clone(), shown.map(Value::Array).unwrap_or(Value::Null));
-                }
+                let slots = shown.map(|slots| slots.into_iter().map(serde_json::from_value));
+                let slots: Option<Vec<LmsGridSlot>> =
+                    slots.map(Iterator::collect::<Result<_, _>>).transpose()?;
+                timetables.insert(grid.term.clone(), slots);
             }
         }
-        let sections = stored
-            .as_ref()
-            .and_then(|stored| stored.get("sections").cloned())
-            .unwrap_or_else(|| json!([]));
         let value = json!({"id":lms_course_id,"sourceKey":format!("lms:default:course:{}",course.id),"lmsId":course.id,"offeringId":offering,
             "shortname":course.shortname,"title":split_title(&course.fullname,&enrolment.language),"year":year,
             "quarters":quarter_of(year,course.coursecategory),"url":course.viewurl,"hidden":course.hidden,
             "timetables":timetables,"sections":sections});
-        changed += usize::from(upsert_versioned(tx, "lms_courses", &lms_course_id, &value)?);
+        changed += usize::from(put_read_row::<LmsCourseRecord>(tx, value, Origin::Lms)?);
         let lms_id = course.id.to_string();
         let academic_year = year.unwrap_or_else(|| app_infra::clock::now().year() as u32) as i32;
         resolve_course_id(
@@ -421,50 +383,31 @@ pub fn apply_lms_course(
     now: DateTime<Utc>,
 ) -> Result<usize, IngestError> {
     let course_id = content.course_id;
-    let lms_course_id = format!("lms-course:{course_id}");
-    let stored = enrolled_course(tx, course_id)?.ok_or(IngestError::NotEnrolled(course_id))?;
-    let linked = linked_course(tx, course_id, &stored)?;
+    let mut course = enrolled_course(tx, course_id)?.ok_or(IngestError::NotEnrolled(course_id))?;
+    let linked = linked_course(tx, &course)?;
     let read_before = sync_state::get(tx, &Key::new(Dataset::LmsCourse, course_id.to_string()))?
         .is_some_and(|state| state.fetched_at.is_some());
     let mut changed = 0;
 
     // Sections: the new outline; a section read without a body keeps its
     // stored one.
-    let prior_sections = stored.get("sections").cloned();
-    let mut sections = content.sections.clone();
-    for section in &mut sections {
-        if section.get("bodyHtml").is_some() {
-            continue;
-        }
-        if let Some(body) = prior_sections
-            .as_ref()
-            .and_then(Value::as_array)
-            .and_then(|old| {
-                old.iter()
-                    .find(|s| id_of(s.get("id")) == id_of(section.get("id")))
-            })
-            .and_then(|s| s.get("bodyHtml"))
-        {
-            if let Some(section) = section.as_object_mut() {
-                section.insert("bodyHtml".into(), body.clone());
-            }
-        }
+    let mut sections: Vec<LmsSection> = content
+        .sections
+        .iter()
+        .cloned()
+        .map(LmsSection::from)
+        .collect();
+    for section in sections.iter_mut().filter(|s| s.body_html.is_none()) {
+        let prior = course.sections.iter().find(|old| old.id == section.id);
+        section.body_html = prior.and_then(|old| old.body_html.clone());
     }
-    let mut course = content_of(stored);
-    course["sections"] = Value::Array(sections.clone());
-    changed += usize::from(upsert_versioned(tx, "lms_courses", &lms_course_id, &course)?);
+    course.sections = sections.clone();
+    let row = serde_json::to_value(&course)?;
+    changed += usize::from(put_read_row::<LmsCourseRecord>(tx, row, Origin::Lms)?);
 
     let section_of: HashMap<u64, (&str, i64)> = sections
         .iter()
-        .filter_map(|s| {
-            Some((
-                id_of(s.get("id"))?,
-                (
-                    s.get("title").and_then(Value::as_str).unwrap_or(""),
-                    s.get("number").and_then(Value::as_i64).unwrap_or(0),
-                ),
-            ))
-        })
+        .filter_map(|s| Some((s.id?, (s.title.as_deref().unwrap_or(""), s.number.unwrap_or(0)))))
         .collect();
     let mut live = HashSet::new();
     let mut live_assignments = HashSet::new();
@@ -638,7 +581,7 @@ pub fn apply_lms_deadlines(
                 else {
                     continue;
                 };
-                let Some(stored) = enrolled_course(tx, lms_course)? else {
+                let Some(course) = enrolled_course(tx, lms_course)? else {
                     continue;
                 };
                 let title = event
@@ -648,13 +591,7 @@ pub fn apply_lms_deadlines(
                     .unwrap_or("");
                 let url = event.get("url").and_then(Value::as_str).unwrap_or("");
                 stateless.insert(lms_course);
-                Assignment::new(
-                    cmid,
-                    lms_course,
-                    linked_course(tx, lms_course, &stored)?,
-                    title,
-                    url,
-                )
+                Assignment::new(cmid, lms_course, linked_course(tx, &course)?, title, url)
             }
         };
         if let Some(due) = due_of(cmid) {
@@ -792,19 +729,13 @@ pub fn stored_modules(
 
 /// Every enrolled (not missing) LMS course.
 pub fn stored_courses(connection: &Connection) -> Result<Vec<StoredLmsCourse>, IngestError> {
-    let mut statement = connection
-        .prepare("SELECT value FROM lms_courses WHERE missing_since IS NULL ORDER BY id")
-        .map_err(IngestError::from)?;
-    let rows = statement
-        .query_map([], |row| row.get::<_, String>(0))
-        .map_err(IngestError::from)?
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(IngestError::from)?;
-    Ok(rows
-        .iter()
-        .filter_map(|raw| serde_json::from_str::<Value>(raw).ok())
-        .filter_map(|row| stored_course(&row))
-        .collect())
+    let enrolled: Vec<LmsCourseRecord> =
+        records(connection, "WHERE t.missing_since IS NULL ORDER BY t.id", [])?;
+    let mut courses = Vec::new();
+    for course in enrolled {
+        courses.extend(stored_course(&serde_json::to_value(course)?));
+    }
+    Ok(courses)
 }
 
 impl Coded for IngestError {
