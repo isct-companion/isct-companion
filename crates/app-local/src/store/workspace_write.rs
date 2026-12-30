@@ -140,15 +140,15 @@ fn put_rewriting(
 }
 
 pub(super) fn read_row(
-    transaction: &rusqlite::Transaction<'_>,
+    connection: &Connection,
     table: &str,
     id: &str,
 ) -> Result<Option<Value>, DataError> {
     if let Some(known) = user_tables::find(table) {
-        return Ok((known.rows)(transaction, Some(id))?.pop());
+        return Ok((known.rows)(connection, Some(id))?.pop());
     }
     let sql = format!("SELECT value FROM {table} WHERE id=?1");
-    Ok(read_json_rows(transaction, table, &sql, [id])?.pop())
+    Ok(read_json_rows(connection, table, &sql, [id])?.pop())
 }
 
 pub(super) fn revision(row: &Value) -> u64 {

@@ -146,11 +146,6 @@ pub(super) fn all_tables() -> std::collections::BTreeSet<String> {
 }
 
 pub(super) const USER_SCHEMA: &str = r#"
-CREATE TABLE manual_courses (
-  id TEXT PRIMARY KEY, value TEXT NOT NULL, hash TEXT NOT NULL,
-  updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, rev INTEGER NOT NULL,
-  source TEXT, deleted_at TEXT
-);
 CREATE TABLE course_keys (
   key TEXT PRIMARY KEY, course_id TEXT NOT NULL, updated_at TEXT NOT NULL
 );
@@ -172,6 +167,15 @@ CREATE TABLE scheduled_tasks (
 /// (`store::user_tables`). They are generated from the document, so an upgrade
 /// creates them anew.
 const COLUMN_SCHEMA: &str = r#"
+CREATE TABLE IF NOT EXISTS manual_courses (
+  id TEXT PRIMARY KEY NOT NULL, rev INTEGER NOT NULL,
+  updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, deleted_at TEXT,
+  kind TEXT NOT NULL, term_id TEXT NOT NULL, source_key TEXT, offering_id TEXT,
+  names TEXT, lms_course_id INTEGER, code TEXT NOT NULL, title TEXT NOT NULL,
+  instructor TEXT NOT NULL, credits REAL NOT NULL, credit_split TEXT NOT NULL,
+  instruction_language TEXT NOT NULL, color TEXT NOT NULL, meetings TEXT NOT NULL,
+  source TEXT NOT NULL, url TEXT, last_seen_at TEXT, missing_since TEXT
+) STRICT;
 CREATE TABLE IF NOT EXISTS manual_memberships (
   id TEXT PRIMARY KEY NOT NULL, rev INTEGER NOT NULL,
   updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, deleted_at TEXT,

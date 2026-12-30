@@ -29,6 +29,7 @@ macro_rules! plain {
 plain! {
     "TEXT": String;
     "INTEGER": bool, u8, u64;
+    "REAL": f64;
 }
 
 impl<T: Plain> Plain for Option<T> {
@@ -41,6 +42,8 @@ pub(super) trait Columns: Sized {
     fn columns(out: &mut Vec<Column>);
     fn write<'a>(&'a self, out: &mut Vec<ToSqlOutput<'a>>) -> rusqlite::Result<()>;
     fn read(row: &mut Reader<'_, '_>) -> rusqlite::Result<Self>;
+    /// Empties the fields that have no column, as reading the row back does.
+    fn clear_skipped(&mut self);
 }
 
 /// Columns with a table of their own, whose key is `id`.
@@ -71,6 +74,11 @@ impl Reader<'_, '_> {
         self.row.get(column)
     }
 
+    pub(super) fn text<T: DeserializeOwned>(&mut self) -> rusqlite::Result<T> {
+        let name = self.plain::<String>()?;
+        serde_json::from_value(name.into()).map_err(|error| self.unreadable(error))
+    }
+
     pub(super) fn json<T: DeserializeOwned>(&mut self) -> rusqlite::Result<T> {
         let raw = self.plain::<String>()?;
         self.parsed(&raw)
@@ -82,10 +90,11 @@ impl Reader<'_, '_> {
     }
 
     fn parsed<T: DeserializeOwned>(&self, raw: &str) -> rusqlite::Result<T> {
-        serde_json::from_str(raw).map_err(|error| {
-            let column = self.next - 1;
-            rusqlite::Error::FromSqlConversionFailure(column, Type::Text, error.into())
-        })
+        serde_json::from_str(raw).map_err(|error| self.unreadable(error))
+    }
+
+    fn unreadable(&self, error: serde_json::Error) -> rusqlite::Error {
+        rusqlite::Error::FromSqlConversionFailure(self.next - 1, Type::Text, error.into())
     }
 }
 
@@ -93,6 +102,15 @@ pub(super) fn to_json<'a>(value: &impl Serialize) -> rusqlite::Result<ToSqlOutpu
     let raw = serde_json::to_string(value)
         .map_err(|error| rusqlite::Error::ToSqlConversionFailure(error.into()))?;
     Ok(ToSqlOutput::Owned(Sql::Text(raw)))
+}
+
+/// The name serde gives the variant of an enum without fields.
+pub(super) fn to_text<'a>(value: &impl Serialize) -> rusqlite::Result<ToSqlOutput<'a>> {
+    match serde_json::to_value(value) {
+        Ok(serde_json::Value::String(name)) => Ok(ToSqlOutput::Owned(Sql::Text(name))),
+        Ok(_) => Err(rusqlite::Error::ToSqlConversionFailure("not a plain enum".into())),
+        Err(error) => Err(rusqlite::Error::ToSqlConversionFailure(error.into())),
+    }
 }
 
 /// The column of a plain field, whose type the field itself gives.
@@ -110,8 +128,8 @@ pub(super) fn flattened<S, F: Columns>(_: fn(&S) -> &F, out: &mut Vec<Column>) {
 }
 
 /// Lists a struct's fields as the columns of `table`. After a field:
-/// nothing = SQLite's own type, `json` = JSON text, `json_or_null` = JSON text
-/// of an `Option`, `flatten` = the inner struct's columns, `skip` = not stored.
+/// nothing = SQLite's own type, `text` = an enum by its serde name, `json` =
+/// JSON text, `json_or_null` = JSON text of an `Option`, `flatten` = the inner struct's columns, `skip` = not stored.
 /// A field left out, or listed twice, does not compile.
 macro_rules! record {
     ($name:ident in $table:literal { $($list:tt)* }) => {
@@ -142,6 +160,10 @@ macro_rules! record {
             fn read(row: &mut $crate::store::record::Reader<'_, '_>) -> rusqlite::Result<Self> {
                 Ok(Self { $($field: $crate::store::record::record!(@read row $($how)?)),* })
             }
+            fn clear_skipped(&mut self) {
+                let Self { $($field),* } = self;
+                $($crate::store::record::record!(@clear $field $($how)?);)*
+            }
         }
     };
 
@@ -150,6 +172,9 @@ macro_rules! record {
             stringify!($field),
             |record: &Self| &record.$field,
         ))
+    };
+    (@column $out:ident $field:ident text) => {
+        $crate::store::record::record!(@column $out $field json)
     };
     (@column $out:ident $field:ident json) => {
         $out.push($crate::store::record::Column {
@@ -167,6 +192,9 @@ macro_rules! record {
     (@column $out:ident $field:ident skip) => {};
 
     (@write $out:ident $field:ident) => { $out.push(rusqlite::ToSql::to_sql($field)?) };
+    (@write $out:ident $field:ident text) => {
+        $out.push($crate::store::record::to_text($field)?)
+    };
     (@write $out:ident $field:ident json) => {
         $out.push($crate::store::record::to_json($field)?)
     };
@@ -182,10 +210,15 @@ macro_rules! record {
     (@write $out:ident $field:ident skip) => { let _ = $field; };
 
     (@read $row:ident) => { $row.plain()? };
+    (@read $row:ident text) => { $row.text()? };
     (@read $row:ident json) => { $row.json()? };
     (@read $row:ident json_or_null) => { $row.json_or_null()? };
     (@read $row:ident flatten) => { $crate::store::record::Columns::read($row)? };
     (@read $row:ident skip) => { Default::default() };
+
+    (@clear $field:ident skip) => { *$field = Default::default() };
+    (@clear $field:ident flatten) => { $crate::store::record::Columns::clear_skipped($field) };
+    (@clear $field:ident $($how:ident)?) => { let _ = $field; };
 }
 pub(super) use record;
 

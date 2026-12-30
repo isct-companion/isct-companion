@@ -89,12 +89,20 @@ fn exists(transaction: &Transaction<'_>) -> Result<bool, DataError> {
 /// any older copy is converted. The tables are stale until generated from it.
 fn convert(transaction: &Transaction<'_>, json_tables: &[&str]) -> Result<(), DataError> {
     transaction.execute("DELETE FROM user_changes", [])?;
+    let json_rows = |table: &str| {
+        let sql = format!("SELECT value FROM {table} ORDER BY id");
+        read_json_rows(transaction, table, &sql, [])
+    };
+    let courses = if json_tables.contains(&"manual_courses") {
+        json_rows("manual_courses")?
+    } else {
+        Vec::new()
+    };
     let mut tables = Map::new();
     for table in json_tables {
-        let sql = format!("SELECT value FROM {table} ORDER BY id");
-        let mut rows = read_json_rows(transaction, table, &sql, [])?;
+        let mut rows = json_rows(table)?;
         for row in &mut rows {
-            course_keys::to_synced(transaction, table, row)?;
+            course_keys::to_synced_among(transaction, &courses, table, row)?;
         }
         tables.insert((*table).into(), rows.into());
     }

@@ -1,25 +1,28 @@
 use super::*;
+use app_rules::merge::drafts::offering_key as offering_key_of;
 use app_rules::workspace::course_ids::{is_formal, lms_key, manual_key, offering_key};
 use app_rules::workspace::records::string_field;
 
 /// A personal record may refer to a saved catalog description by its own
 /// record ID. Its offering still identifies the course after a device change.
 fn described_offering(connection: &Connection, id: &str) -> Result<Option<String>, DataError> {
-    let raw: Option<String> = connection
-        .query_row("SELECT value FROM manual_courses WHERE id=?1 AND source='kyomu'", [id], |row| {
-            row.get(0)
-        })
-        .optional()?;
-    match raw {
-        Some(raw) => Ok(app_rules::merge::drafts::offering_key(&serde_json::from_str(&raw)?)),
-        None => Ok(None),
-    }
+    let course = workspace_write::read_row(connection, "manual_courses", id)?;
+    Ok(course.as_ref().and_then(offering_of_description))
+}
+
+fn offering_of_description(course: &Value) -> Option<String> {
+    let described = course["source"]["provider"] == "kyomu";
+    described.then(|| offering_key_of(course)).flatten()
 }
 
 /// The reference a synced copy names `course_id` by: a formal id as it is,
 /// else its most authoritative external key, or the id itself when it has
 /// none (a course made on a device is known by its own id).
-fn external_of(connection: &Connection, course_id: &str) -> Result<String, DataError> {
+fn external_of(
+    connection: &Connection,
+    course_id: &str,
+    described: impl Fn(&str) -> Result<Option<String>, DataError>,
+) -> Result<String, DataError> {
     // A formal id is the same on every device (`synced-records-use-course-keys` v2).
     if is_formal(course_id) {
         return Ok(course_id.to_owned());
@@ -28,7 +31,7 @@ fn external_of(connection: &Connection, course_id: &str) -> Result<String, DataE
         .into_iter()
         .find(|key| !key.starts_with("internal:"));
     if key.as_deref().is_none_or(|key| key.starts_with("manual:")) {
-        if let Some(offering) = described_offering(connection, course_id)? {
+        if let Some(offering) = described(course_id)? {
             return Ok(offering);
         }
     }
@@ -92,7 +95,24 @@ pub(crate) fn to_synced(
     table: &str,
     row: &mut Value,
 ) -> Result<(), DataError> {
-    references::map_synced(table, row, |id| external_of(connection, id))
+    references::map_synced(table, row, |id| {
+        external_of(connection, id, |id| described_offering(connection, id))
+    })
+}
+
+/// [`to_synced`] for a row of an older store, whose `courses` are not in a
+/// table this version reads.
+pub(crate) fn to_synced_among(
+    connection: &Connection,
+    courses: &[Value],
+    table: &str,
+    row: &mut Value,
+) -> Result<(), DataError> {
+    let described = |id: &str| {
+        let course = courses.iter().find(|course| course["id"] == id);
+        Ok(course.and_then(offering_of_description))
+    };
+    references::map_synced(table, row, |id| external_of(connection, id, described))
 }
 
 /// A synced copy of `row` as this device stores it: course references by

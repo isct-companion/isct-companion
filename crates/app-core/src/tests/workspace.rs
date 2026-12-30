@@ -1,6 +1,7 @@
 use super::*;
 use app_local::test_support::{receive_old_copy, sync};
 use app_local::{backup, store, test_support};
+use app_rules::merge::{document, units::Units};
 use app_rules::test_support::Day;
 use occurrence::SessionMark;
 
@@ -2112,7 +2113,6 @@ fn a_class_takes_a_room_every_week_or_once_and_the_schools_comes_back() {
 #[test]
 fn a_mark_and_its_undo_keep_the_correction_of_an_exam_the_school_renamed() {
     use app_local::{ingest::subscriptions::apply_exam_feed, test_support::exams};
-    use app_rules::merge::document::{self, field_key, records_at, Origin};
     let service = service("exam-renamed");
     let publish = |raw: &str| {
         let published = exams(raw);
@@ -2139,22 +2139,10 @@ fn a_mark_and_its_undo_keep_the_correction_of_an_exam_the_school_renamed() {
     );
     // What a later version stored on the correction, the exam's facts included.
     let table = "schedule_overrides";
-    let held = || {
-        let mut doc = service.store.user_document().unwrap();
-        let mut records = records_at(&mut doc, table, clock::now()).unwrap();
-        records.retain(|_, record| record.deleted_at().is_none());
-        (doc, records.into_iter().next().unwrap())
-    };
-    let (mut doc, (name, record)) = held();
-    let mut base = record.0["base"].value.clone();
-    base["later"] = json!(2);
-    let later = [("later", json!(1)), ("base", base)]
-        .map(|(field, value)| (field_key(table, &name, field), value));
-    document::write(&mut doc, later, clock::now(), "later", Origin::Edit).unwrap();
-    service
-        .store
-        .merge_document(&mut doc, store::WorkspaceChangeSource::CloudSync)
-        .unwrap();
+    write_later(&service, table, |fields| {
+        fields.insert("later".into(), json!(1));
+        fields.get_mut("base").unwrap()["later"] = json!(2);
+    });
     publish(&feed.replace(id, &format!("{id}-moved")));
 
     let shown = |snapshot: &ReadBack| {
@@ -2170,9 +2158,9 @@ fn a_mark_and_its_undo_keep_the_correction_of_an_exam_the_school_renamed() {
             .filter(|row| row["deletedAt"].is_null())
             .collect();
         assert_eq!(live.len(), 1);
-        let (_, (_, record)) = held();
-        assert_eq!(record.0["later"].value, 1);
-        assert_eq!(record.0["base"].value["later"], 2);
+        let (_, fields) = held(&service, table);
+        assert_eq!(fields["later"], 1);
+        assert_eq!(fields["base"]["later"], 2);
         let target = live[0]["targetKey"].as_str().unwrap().to_owned();
         (exam.kind, exam.room, target)
     };
@@ -2187,6 +2175,33 @@ fn a_mark_and_its_undo_keep_the_correction_of_an_exam_the_school_renamed() {
     assert_eq!(shown(&mutate(&service, undo)), own("exam", &key));
 }
 
+/// The one live record of `table`, by its name and fields in the document.
+fn held(service: &WorkspaceService, table: &str) -> (String, Units) {
+    let mut doc = service.store.user_document().unwrap();
+    let records = document::records_at(&mut doc, table, clock::now()).unwrap();
+    let mut live = records
+        .into_iter()
+        .filter(|(_, record)| record.deleted_at().is_none());
+    let (name, record) = live.next().unwrap();
+    assert!(live.next().is_none());
+    (name, record.units())
+}
+
+/// What a device with a later version writes into the one record of `table`.
+fn write_later(service: &WorkspaceService, table: &str, change: impl FnOnce(&mut Units)) {
+    let (name, mut fields) = held(service, table);
+    change(&mut fields);
+    let edits = fields
+        .into_iter()
+        .map(|(field, value)| (document::field_key(table, &name, &field), value));
+    let mut doc = service.store.user_document().unwrap();
+    document::write(&mut doc, edits, clock::now(), "later", document::Origin::Edit).unwrap();
+    service
+        .store
+        .merge_document(&mut doc, store::WorkspaceChangeSource::CloudSync)
+        .unwrap();
+}
+
 /// A course of the person's own has no school room: its meeting takes the room.
 #[test]
 fn a_persons_own_course_takes_the_weekly_room_in_its_meeting() {
@@ -2196,7 +2211,7 @@ fn a_persons_own_course_takes_the_weekly_room_in_its_meeting() {
         WorkspaceIntent::SaveCourse {
             draft: json!({"code":"OWN.O100","title":"Own","meetings":[
                 {"days":[1],"periods":[1,2],"startTime":"08:50","endTime":"10:30","room":"A"},
-                {"days":[3],"periods":[],"startTime":"18:00","endTime":"19:00","room":"B","later":1}
+                {"days":[3],"periods":[],"startTime":"18:00","endTime":"19:00","room":"B"}
             ]}),
             term_id: "2026-3Q".into(),
             editing: None,
@@ -2206,6 +2221,10 @@ fn a_persons_own_course_takes_the_weekly_room_in_its_meeting() {
         .as_str()
         .unwrap()
         .to_owned();
+    write_later(&service, "manual_courses", |fields| {
+        fields.get_mut("meetings").unwrap()[0]["later"] = json!(1);
+    });
+    let saved = service.read_back().unwrap();
     let key = format!("{id}-weekly-1800-1900-2026-10-14");
     let form = class_room(&saved, &key);
     assert_eq!(form.scopes[0], RoomScope::Course);
@@ -2213,8 +2232,10 @@ fn a_persons_own_course_takes_the_weekly_room_in_its_meeting() {
     assert_eq!(form.slot.unwrap().periods, None);
     let changed = set_room(&service, &key, "C", RoomScope::Slot).unwrap();
     assert_eq!(rooms_of(&changed, &id), ["A", "C"]);
-    // What a later version stored on the meeting stays.
-    assert_eq!(course(&changed, &id)["meetings"][1]["later"], 1);
+    // What a later version stored on the other meeting stays.
+    let (_, fields) = held(&service, "manual_courses");
+    assert_eq!(fields["meetings"][0]["later"], 1);
+    assert_eq!(fields["meetings"][1]["room"], "C");
 }
 
 /// CAP.H204 moved from M-157 to M-103 between these two releases. A room set

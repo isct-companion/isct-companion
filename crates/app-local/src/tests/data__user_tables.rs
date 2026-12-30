@@ -1,9 +1,9 @@
 use super::*;
 use crate::test_support::{
-    data, receive_old_copy, row, save_at, sync, with_json_rows, without_document,
+    data, manual_course, receive_old_copy, row, save_at, sync, with_json_rows, without_document,
 };
 use app_rules::merge::document::{field_key, Origin};
-use app_rules::workspace::fields::HISTORY;
+use app_rules::workspace::{course_ids, fields::HISTORY};
 
 const EVENTS: &str = "personal_events";
 const OVERRIDES: &str = "course_overrides";
@@ -25,6 +25,18 @@ fn samples() -> Vec<(&'static str, Value)> {
     vec![
         (EVENTS, event("Kept")),
         (OVERRIDES, course_edits()),
+        (
+            "manual_courses",
+            json!({"id":"catalog-description:2026:202602431","kind":"course","termId":"2026-3Q",
+                "offeringId":"202602431","sourceKey":"kyomu:202602431","lmsCourseId":42,
+                "names":{"title":{"ja":"コンパイラ","en":"Compilers"},"instructor":{"en":"Sato"}},
+                "code":"CSC.T273","title":"Compilers","instructor":"Sato","credits":1.5,
+                "creditSplit":{"lecture":1,"exercise":0.5,"lab":0},"instructionLanguage":"ja-en",
+                "color":"#556b8d","url":"https://example.org/syllabus",
+                "meetings":[{"days":[2],"periods":[3,4],"startTime":"10:45","endTime":"12:25",
+                    "room":"W5"}],
+                "source":{"provider":"kyomu","externalId":"202602431"}}),
+        ),
         (
             "schedule_overrides",
             json!({"targetKey":"reference:exams:2026:undergraduate:3q:42","targetKind":"exam",
@@ -178,6 +190,62 @@ fn an_older_store_keeps_every_row_when_its_tables_get_columns() {
     drop(store);
     let store = DataStore::initialize_dir(directory).unwrap().0;
     assert_eq!(contents(&store), before);
+}
+
+/// The rows of a store without a document can name a course by the catalog
+/// description saved with its plan, which only the old rows know.
+#[test]
+fn an_older_row_that_names_a_catalog_description_finds_its_course() {
+    let store = data("columns-described");
+    let directory = store.directory().to_owned();
+    for (table, sample) in samples() {
+        if matches!(table, "manual_courses" | "manual_memberships") {
+            store.put_user_record(table, sample).unwrap();
+        }
+    }
+    let described = store.user_rows("manual_courses").unwrap()[0]["id"].clone();
+    let key = course_ids::offering_key(2026, "202602431").unwrap();
+    let course = course_keys::lookup(&store.test_connection(), &key).unwrap();
+    without_document(&store);
+    store
+        .test_connection()
+        .execute(
+            "UPDATE manual_memberships SET value=json_set(value, '$.courseId', ?1)",
+            [described.as_str()],
+        )
+        .unwrap();
+    drop(store);
+    let store = DataStore::initialize_dir(directory).unwrap().0;
+    let rows = store.user_rows("manual_memberships").unwrap();
+    assert_eq!(rows[0]["courseId"].as_str(), course.as_deref());
+}
+
+/// 2 and 2.0 are one number of credits: saving another field writes neither
+/// them nor the edits a view put on the course.
+#[test]
+fn renaming_a_course_leaves_its_credits_as_they_were_written() {
+    let store = data("columns-credits");
+    let credits = json!({"credits":2.0,"creditSplit":{"lecture":2.0,"exercise":0.0,"lab":0.0}});
+    let made = manual_course("own", "2026-3Q", credits);
+    let mut edit = store.put_user_record("manual_courses", made).unwrap();
+    assert_eq!(edit["credits"], 2);
+    let stamp = |field: &str| {
+        let mut doc = store.user_document().unwrap();
+        let now = app_infra::clock::now();
+        let records =
+            app_rules::merge::document::records_at(&mut doc, "manual_courses", now).unwrap();
+        records["own"].0.get(field).map(|edit| edit.at.clone())
+    };
+    let written = stamp("credits").unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(2));
+    edit["title"] = json!("Renamed");
+    edit["credits"] = json!(2.0);
+    edit["overrides"] = json!({"title":"Shown"});
+    let saved = store.put_user_record("manual_courses", edit).unwrap();
+    assert_eq!(saved["title"], "Renamed");
+    assert_eq!(stamp("credits").unwrap(), written);
+    assert!(stamp("title").unwrap() > written);
+    assert!(stamp("overrides").is_none() && saved.get("overrides").is_none());
 }
 
 /// Devices edit different fields of one record while a later version added a

@@ -4,9 +4,10 @@
 use super::record::{record, select, upsert, Record};
 use super::*;
 use app_rules::workspace::contracts::{
-    AssignmentMark, CalendarException, CourseOverride, IntensiveSchedule, Membership,
+    AssignmentMark, CalendarException, Course, CourseOverride, IntensiveSchedule, Membership,
     PersonalEvent, PlanItem, ScheduleChange, ScheduleOverride, Subscription, SyncMeta,
 };
+use app_rules::workspace::versions::canonical_numbers;
 use serde::{de::DeserializeOwned, Serialize};
 
 record!(SyncMeta {
@@ -16,6 +17,29 @@ record!(SyncMeta {
     updated_at,
     updated_by,
     deleted_at,
+});
+
+record!(Course in "manual_courses" {
+    meta: flatten,
+    kind,
+    term_id,
+    source_key,
+    offering_id,
+    names: json_or_null,
+    lms_course_id,
+    code,
+    title,
+    instructor,
+    credits,
+    credit_split: json,
+    instruction_language: text,
+    color,
+    meetings: json,
+    source: json,
+    overrides: skip,
+    url,
+    last_seen_at,
+    missing_since,
 });
 
 record!(Membership in "manual_memberships" {
@@ -123,12 +147,13 @@ pub(super) struct UserTable {
     /// Every row, or the one with this id, ordered by id.
     pub rows: fn(&Connection, Option<&str>) -> Result<Vec<Value>, DataError>,
     /// A row as [`Self::rows`] would give it back, without the fields this
-    /// version does not know.
+    /// version does not know or store.
     pub known: fn(&Value) -> Result<Value, DataError>,
     pub save: fn(&Transaction<'_>, &Value) -> Result<(), DataError>,
 }
 
 pub(super) const USER_TABLES: &[UserTable] = &[
+    user_table::<Course>(),
     user_table::<Membership>(),
     user_table::<PlanItem>(),
     user_table::<PersonalEvent>(),
@@ -156,13 +181,17 @@ const fn user_table<R: Record + Serialize + DeserializeOwned>() -> UserTable {
 }
 
 fn from_row<R: Record + DeserializeOwned>(row: &Value) -> Result<R, DataError> {
-    serde_json::from_value(row.clone())
-        .map_err(|error| format!("{} validation failed: {error}", R::TABLE).into())
+    let mut record: R = serde_json::from_value(row.clone())
+        .map_err(|error| format!("{} validation failed: {error}", R::TABLE))?;
+    record.clear_skipped();
+    Ok(record)
 }
 
 fn to_row(record: &impl Serialize) -> Result<Value, DataError> {
     let mut row = serde_json::to_value(record)?;
     normalize_optional_nulls(&mut row);
+    // The document writes 2, not 2.0: an edit compares the two.
+    canonical_numbers(&mut row);
     Ok(row)
 }
 
