@@ -1,6 +1,5 @@
-//! The schema of the store's one database file. A store generation is created
-//! at the current schema (`store::root`); the user tables are not migrated in
-//! place.
+//! The schema of the store's one database file. A generation starts at the
+//! current schema (`store::root`). Known older user formats upgrade in place.
 //!
 //! Three groups of tables share the file, so a transaction that writes several
 //! is one commit and a read sees one state of all of them. The user tables hold
@@ -22,9 +21,10 @@ pub(super) const STORE_FILE: &str = "store.db";
 /// adds `user_document`, which the other user tables are generated from
 /// (`approach/cloud-record-merge`). Version 6 appends changes between checkpoints.
 /// Version 7 gives `personal_events` and `course_overrides` a column per field
-/// (`store::user_tables`). An older store is brought here in place
-/// (`upgrade_user`).
-pub(crate) const USER_SCHEMA_VERSION: i64 = 7;
+/// (`store::user_tables`). Version 8 remembers the last local revision of a
+/// record while this version cannot show it.
+pub(crate) const USER_SCHEMA_VERSION: i64 = 8;
+const COLUMNS_FROM: i64 = 7;
 /// The oldest user format `upgrade_user` brings forward.
 const OLDEST_USER_SCHEMA: i64 = 3;
 /// The school tables' format. A build with the campus map (iOS, Android) has one
@@ -88,6 +88,7 @@ pub(crate) const USER_TABLES: &[&str] = &[
     "user_document",
     "user_changes",
     "user_direct_tables",
+    "user_hidden_revisions",
 ];
 
 /// The cache tables: school and reference records, the catalog and its
@@ -239,6 +240,10 @@ CREATE TABLE IF NOT EXISTS user_changes (
   seq INTEGER PRIMARY KEY, version TEXT NOT NULL, data BLOB NOT NULL, latest_ms INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS user_direct_tables (name TEXT PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS user_hidden_revisions (
+  table_name TEXT NOT NULL, id TEXT NOT NULL, rev INTEGER NOT NULL,
+  PRIMARY KEY (table_name, id)
+) STRICT;
 "#;
 
 /// Record rows keep their content in `value` only; a field a query filters
@@ -544,14 +549,24 @@ pub(super) fn upgrade_user(
         return Ok(false);
     }
     transaction.execute_batch(ADDED_USER_SCHEMA)?;
-    // Told which of several rows for one target shows; there is one now.
-    transaction.execute_batch("DROP INDEX IF EXISTS schedule_override_candidates;")?;
-    user_document::convert_older(transaction)?;
-    for known in user_tables::USER_TABLES {
-        transaction.execute_batch(&format!("DROP TABLE {};", known.name))?;
+    if from < COLUMNS_FROM {
+        // The old JSON rows must still exist while we convert the document.
+        transaction.execute_batch("DROP INDEX IF EXISTS schedule_override_candidates;")?;
+        user_document::convert_older(transaction)?;
+        for known in user_tables::USER_TABLES {
+            let table = known.name;
+            transaction.execute(
+                &format!(
+                    "INSERT INTO user_hidden_revisions (table_name, id, rev)
+                     SELECT ?1, id, rev FROM {table}"
+                ),
+                [table],
+            )?;
+            transaction.execute_batch(&format!("DROP TABLE {table};"))?;
+        }
+        transaction.execute_batch(COLUMN_SCHEMA)?;
+        user_document::mark_stale(transaction)?;
     }
-    transaction.execute_batch(COLUMN_SCHEMA)?;
-    user_document::mark_stale(transaction)?;
     transaction.pragma_update(None, "user_version", store_version(USER_SCHEMA_VERSION, school))?;
     Ok(true)
 }

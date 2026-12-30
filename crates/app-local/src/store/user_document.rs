@@ -124,8 +124,12 @@ pub(super) fn rows_of(
 ) -> Result<BTreeMap<String, Held>, DataError> {
     let records = document::records_at(doc, table, app_infra::clock::now())?;
     let was_stale = is_stale(transaction)?;
+    let mut stale = was_stale;
     loop {
-        transaction.execute("UPDATE user_document SET stale=0 WHERE stale=1", [])?;
+        // A backup reads an already settled snapshot on a read-only connection.
+        if stale {
+            transaction.execute("UPDATE user_document SET stale=0 WHERE stale=1", [])?;
+        }
         let mut found = BTreeMap::<String, Held>::new();
         for (name, record) in &records {
             let row = internal_row(transaction, table, name, record)?;
@@ -156,7 +160,8 @@ pub(super) fn rows_of(
             }
         }
         // Naming a course can find that two ids are one: read them again.
-        if is_stale(transaction)? {
+        stale = is_stale(transaction)?;
+        if stale {
             continue;
         }
         if was_stale {
@@ -230,6 +235,11 @@ fn generate_table(
         if held.get(&id).is_some_and(|held| held.readable) {
             stored.insert(id, row);
         } else {
+            // Even the field that gives the row its id may be unreadable.
+            transaction.execute(
+                "INSERT INTO user_hidden_revisions (table_name, id, rev) VALUES (?1, ?2, ?3)",
+                params![table, id, workspace_write::revision(&row)],
+            )?;
             transaction.execute(&format!("DELETE FROM {table} WHERE id=?1"), [id])?;
         }
     }
@@ -245,7 +255,18 @@ fn project(
     mut row: Value,
     stored: Option<&Value>,
 ) -> Result<(), DataError> {
-    let rev = stored.map_or(0, workspace_write::revision);
+    // A form may still hold the last visible revision when a row returns.
+    // Consume it in the same transaction as the new projection.
+    let rev = match stored {
+        Some(before) => workspace_write::revision(before),
+        None => tx
+            .prepare_cached(
+                "DELETE FROM user_hidden_revisions WHERE table_name=?1 AND id=?2 RETURNING rev",
+            )?
+            .query_row([table, string_field(&row, "id")?], |r| r.get::<_, u64>(0))
+            .optional()?
+            .unwrap_or(0),
+    };
     row["rev"] = rev.into();
     if let Some(known) = user_tables::find(table) {
         row = (known.known)(&row)?;
@@ -278,6 +299,31 @@ pub(super) fn held_for_edit(
     rows_of(tx, doc, table)
 }
 
+/// The projection omits fields from newer versions, even inside a room or
+/// lesson. Compare the complete row on both sides of a local edit so those
+/// fields keep their values and their original timestamps.
+pub(super) fn complete_row(
+    tx: &Transaction<'_>,
+    doc: &mut AutoCommit,
+    table: &str,
+    held: &BTreeMap<String, Held>,
+    row: &mut Value,
+) -> Result<(), DataError> {
+    let id = string_field(row, "id")?;
+    let mut full = match held.get(id) {
+        Some(before) => before.row.clone(),
+        None => {
+            let record = document::select(doc, table, Some(id), app_infra::clock::now())?
+                .remove(id)
+                .ok_or_else(|| DataError::storage(format!("missing document record in {table}")))?;
+            internal_row(tx, table, id, &record)?
+        }
+    };
+    full["rev"] = row["rev"].take();
+    *row = full;
+    Ok(())
+}
+
 /// Fails when the document holds the record `id` though it has no row: this
 /// version cannot read it, and an edit would write over what it says.
 /// `held` is what [`held_for_edit`] gave.
@@ -289,11 +335,9 @@ pub(super) fn check_unread(
 ) -> Result<(), DataError> {
     let unread = match held.get(id) {
         Some(held) => !held.readable,
-        // Nothing is given where the document names the records by their rows' ids.
-        None if held.is_empty() => {
-            document::select(doc, table, Some(id), app_infra::clock::now())?.contains_key(id)
-        }
-        None => false,
+        // A direct lookup skips the table scan. A scan can also miss a record
+        // whose identity field (for example its date) is itself unreadable.
+        None => document::select(doc, table, Some(id), app_infra::clock::now())?.contains_key(id),
     };
     if unread {
         let message = format!("a newer version wrote this record of {table}");

@@ -1,7 +1,7 @@
 //! The user tables whose columns are their struct's fields, and the JSON rows
 //! the callers that are not typed yet still take of them. A user table not
 //! listed here keeps its rows as JSON in `value`.
-use super::record::{columns, record, select, upsert, Column, Record};
+use super::record::{record, select, upsert, Record};
 use super::*;
 use app_rules::workspace::contracts::{CourseOverride, PersonalEvent, SyncMeta};
 use serde::{de::DeserializeOwned, Serialize};
@@ -42,8 +42,8 @@ record!(CourseOverride in "course_overrides" {
 /// What callers that hold a table's name and JSON rows do with its struct.
 pub(super) struct UserTable {
     pub name: &'static str,
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub columns: fn() -> Vec<Column>,
+    #[cfg(test)]
+    pub columns: fn() -> Vec<record::Column>,
     /// Every row, or the one with this id, ordered by id.
     pub rows: fn(&Connection, Option<&str>) -> Result<Vec<Value>, DataError>,
     /// A row as [`Self::rows`] would give it back, without the fields this
@@ -64,14 +64,9 @@ pub(super) fn find(table: &str) -> Option<&'static UserTable> {
 const fn user_table<R: Record + Serialize + DeserializeOwned>() -> UserTable {
     UserTable {
         name: R::TABLE,
-        columns: columns::<R>,
-        rows: |connection, id| {
-            let records = match id {
-                Some(id) => select::<R>(connection, "WHERE t.id=?1", [id]),
-                None => select::<R>(connection, "ORDER BY t.id", []),
-            };
-            records?.iter().map(to_row).collect()
-        },
+        #[cfg(test)]
+        columns: record::columns::<R>,
+        rows: |connection, id| select::<R>(connection, id)?.iter().map(to_row).collect(),
         known: |row| to_row(&from_row::<R>(row)?),
         save: |transaction, row| Ok(upsert(transaction, &from_row::<R>(row)?)?),
     }

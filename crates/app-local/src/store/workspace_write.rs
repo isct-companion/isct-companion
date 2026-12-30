@@ -59,17 +59,16 @@ fn put_rewriting(
         .ok_or_else(|| format!("a record of {table} does not say what it is about"))?;
     value["id"] = id.as_str().into();
     user_document::refresh(transaction)?;
-    let previous = read_row(transaction, table, &id)?;
+    let mut previous = read_row(transaction, table, &id)?;
     // An edit can change what its record is about, which is then another
     // record: what this version cannot read of the old one goes with it.
-    let renamed = match &requested {
+    let mut renamed = match &requested {
         Some(requested) if *requested != id => {
             read_row(transaction, table, requested)?.filter(not_deleted)
         }
         _ => None,
     };
-    let edited = renamed.as_ref().or(previous.as_ref());
-    check_revision(table, &id, edited, expected_rev)?;
+    check_revision(table, &id, renamed.as_ref().or(previous.as_ref()), expected_rev)?;
     if let Some(object) = value.as_object_mut() {
         object.entry("source").or_insert_with(|| {
             let provider = if table == "plan_items" && actor == WorkspaceChangeSource::Mcp.actor() {
@@ -109,11 +108,17 @@ fn put_rewriting(
     }
     let mut doc = cache.take(transaction)?;
     let held = user_document::held_for_edit(transaction, &mut doc, table, renamed.is_some())?;
-    if edited.is_none() {
+    // A rename can have a readable source and an unreadable destination.
+    if previous.is_none() {
         user_document::check_unread(&mut doc, table, &id, &held)?;
     }
+    if user_tables::find(table).is_some() {
+        for row in previous.iter_mut().chain(renamed.iter_mut()) {
+            user_document::complete_row(transaction, &mut doc, table, &held, row)?;
+        }
+    }
     let mut next = user_document::units(transaction, table, &value)?;
-    if let Some(edited) = edited {
+    if let Some(edited) = renamed.as_ref().or(previous.as_ref()) {
         let edited = user_document::synced(transaction, table, edited)?;
         local_edit::keep_unread(table, &edited, &mut next);
     }

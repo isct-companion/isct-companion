@@ -1,6 +1,7 @@
 use super::*;
 use crate::test_support::{data, row, save_at, sync, with_json_rows, without_document};
 use app_rules::merge::document::{field_key, Origin};
+use app_rules::workspace::fields::HISTORY;
 
 const EVENTS: &str = "personal_events";
 const OVERRIDES: &str = "course_overrides";
@@ -156,11 +157,10 @@ fn an_edit_keeps_what_other_devices_and_versions_wrote() {
 #[test]
 fn a_record_this_version_cannot_read_is_neither_shown_nor_overwritten() {
     let store = data("columns-unread");
-    store.put_user_record(OVERRIDES, course_edits()).unwrap();
-    let id = store.user_rows(OVERRIDES).unwrap()[0]["id"]
-        .as_str()
-        .unwrap()
-        .to_owned();
+    let directory = store.directory().to_owned();
+    let old = store.put_user_record(OVERRIDES, course_edits()).unwrap();
+    let rev = old["rev"].as_u64().unwrap();
+    let id = old["id"].as_str().unwrap().to_owned();
     write_field(&store, OVERRIDES, &id, "color", json!({"light":"#fff","dark":"#000"}));
     assert!(store.user_rows(OVERRIDES).unwrap().is_empty());
 
@@ -168,6 +168,101 @@ fn a_record_this_version_cannot_read_is_neither_shown_nor_overwritten() {
     assert!(matches!(refused, Err(DataError::Compatibility(_))), "{refused:?}");
     assert_eq!(held_field(&store, OVERRIDES, &id, "color")["dark"], "#000");
 
+    drop(store);
+    let store = DataStore::initialize_dir(directory).unwrap().0;
     write_field(&store, OVERRIDES, &id, "color", json!("#222222"));
-    assert_eq!(store.user_rows(OVERRIDES).unwrap()[0]["color"], "#222222");
+    let restored = store.user_rows(OVERRIDES).unwrap();
+    assert_eq!(restored[0]["color"], "#222222");
+    assert_eq!(restored[0]["rev"], rev + 1);
+    assert!(matches!(save_at(&store, OVERRIDES, old, rev), Err(DataError::Conflict(_))));
+    assert_eq!(hidden_count(&store), 0);
+}
+
+fn hidden_count(store: &DataStore) -> u64 {
+    store
+        .test_connection()
+        .query_row("SELECT count(*) FROM user_hidden_revisions", [], |row| row.get(0))
+        .unwrap()
+}
+
+#[test]
+fn adding_hidden_revisions_keeps_existing_columns_and_revisions() {
+    let store = data("columns-v7");
+    let directory = store.directory().to_owned();
+    let mut edit = store.put_user_record(EVENTS, event("Before")).unwrap();
+    edit["title"] = json!("After");
+    let saved = store.put_user_record(EVENTS, edit).unwrap();
+    assert_eq!(saved["rev"], 2);
+    let connection = store.test_connection();
+    connection
+        .execute_batch("DROP TABLE user_hidden_revisions")
+        .unwrap();
+    let version = migrations::store_version(7, migrations::SCHOOL_SCHEMA_VERSION);
+    connection
+        .pragma_update(None, "user_version", version)
+        .unwrap();
+    drop((store, connection));
+    let store = DataStore::initialize_dir(directory).unwrap().0;
+    assert_eq!(store.user_rows(EVENTS).unwrap(), vec![saved]);
+    assert_eq!(hidden_count(&store), 0);
+}
+
+#[test]
+fn editing_and_restoring_keep_unknown_fields_inside_a_room_and_on_the_record() {
+    let store = data("columns-room");
+    let saved = store.put_user_record(OVERRIDES, course_edits()).unwrap();
+    let id = saved["id"].as_str().unwrap();
+    let mut room = saved["rooms"][0].clone();
+    let key = format!("rooms/{}", room["slot"].as_str().unwrap());
+    room["later"] = json!(42);
+    write_field(&store, OVERRIDES, id, &key, room);
+    write_field(&store, OVERRIDES, id, "later", json!({"future":1}));
+    let before = store.export_document().unwrap();
+    let mut edit = store.user_rows(OVERRIDES).unwrap().remove(0);
+    let rev = edit["rev"].as_u64().unwrap();
+    edit["rooms"][0]["room"] = json!("W10");
+    save_at(&store, OVERRIDES, edit, rev).unwrap();
+    assert_eq!(held_field(&store, OVERRIDES, id, &key)["later"], 42);
+
+    let snapshot = store.export_document().unwrap();
+    let exported = &snapshot["tables"][OVERRIDES][0];
+    assert_eq!(
+        exported[HISTORY]["fields"]["later"],
+        before["tables"][OVERRIDES][0][HISTORY]["fields"]["later"]
+    );
+    assert_eq!(exported["later"]["future"], 1);
+    assert_eq!(exported["rooms"][0]["later"], 42);
+    assert_eq!(exported["rooms"][0]["room"], "W10");
+    crate::backup::BackupService::new(store.clone())
+        .restore(&snapshot, WorkspaceChangeSource::CloudRestore)
+        .unwrap();
+    assert_eq!(held_field(&store, OVERRIDES, id, &key)["later"], 42);
+    assert_eq!(held_field(&store, OVERRIDES, id, "later")["future"], 1);
+}
+
+#[test]
+fn renaming_cannot_overwrite_an_unreadable_destination() {
+    let store = data("unread-destination");
+    let table = "calendar_exceptions";
+    let exception = |date: &str| json!({"date":date,"type":"no-class","label":"Class"});
+    let mut source = store
+        .put_user_record(table, exception("2026-06-04"))
+        .unwrap();
+    let target = store
+        .put_user_record(table, exception("2026-06-05"))
+        .unwrap();
+    let id = target["id"].as_str().unwrap();
+    write_field(&store, table, id, "label", json!({"en":"Hidden"}));
+    source["date"] = target["date"].clone();
+    let refused = store.put_user_record(table, source);
+    assert!(matches!(refused, Err(DataError::Compatibility(_))));
+    assert_eq!(held_field(&store, table, id, "label")["en"], "Hidden");
+    assert_eq!(store.user_rows(table).unwrap()[0]["date"], "2026-06-04");
+
+    // The destination still exists even when its date cannot give it an id.
+    write_field(&store, table, id, "date", json!({"day":"2026-06-05"}));
+    let mut source = store.user_rows(table).unwrap().remove(0);
+    source["date"] = target["date"].clone();
+    let refused = store.put_user_record(table, source);
+    assert!(matches!(refused, Err(DataError::Compatibility(_))));
 }

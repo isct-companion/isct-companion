@@ -8,6 +8,8 @@ use std::collections::BTreeSet;
 #[derive(Clone, Copy, PartialEq)]
 enum Owner {
     User,
+    /// Stored with the user tables, but never sent to another device.
+    Local,
     Cache,
     /// The sync engine's bookkeeping about cache rows.
     Sync,
@@ -70,6 +72,7 @@ const TABLES: &[(&str, &[WorkspaceChange], Owner)] = &[
     ("user_document", &[], Owner::User),
     ("user_changes", &[], Owner::User),
     ("user_direct_tables", &[], Owner::User),
+    ("user_hidden_revisions", &[], Owner::Local),
     ("dataset_state", &[Freshness], Owner::Sync),
     // Run records are diagnostics; no view shows them.
     ("sync_runs", &[], Owner::Sync),

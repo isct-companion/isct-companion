@@ -43,6 +43,9 @@ fn tables_map_to_change_names_and_cloud_capture() {
     // A run record alone changes nothing a shell shows, and no user data.
     assert!(changes_for(&tables(&["sync_runs"])).is_empty());
     assert!(!touches_user_data(&tables(&["sync_runs", "dataset_state", "grades"])));
+    let local = tables(&["user_hidden_revisions"]);
+    assert!(changes_for(&local).is_empty());
+    assert!(!touches_user_data(&local));
     assert!(touches_user_data(&tables(&["dataset_state", "plan_items"])));
     // An unknown table is over-refreshed and captured, never missed.
     let unknown = tables(&["catalog_staging"]);

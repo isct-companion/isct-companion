@@ -57,6 +57,9 @@ pub fn without_document(store: &DataStore) {
 /// JSON in `value`.
 pub fn with_json_rows(store: &DataStore) {
     let connection = store.test_connection();
+    connection
+        .execute_batch("DROP TABLE IF EXISTS user_hidden_revisions;")
+        .unwrap();
     for table in app_rules::workspace::backup::USER_BACKUP_TABLES {
         let columns = "SELECT count(*) FROM pragma_table_info(?1) WHERE name='value'";
         let json: bool = connection
