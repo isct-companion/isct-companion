@@ -3,10 +3,10 @@
 //! refuses such files first, the person's own hand-in is warned.
 
 use super::SubmissionRules;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 /// The assignment's file limits, shown for reference when handing files in.
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct HandInLimits {
@@ -29,6 +29,79 @@ impl From<&SubmissionRules> for HandInLimits {
     }
 }
 
+/// What the assignment may not take of the files about to go to its draft.
+/// Only a warning: the LMS decides.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct HandInIssues {
+    pub too_many: bool,
+    /// Names of the files over the size limit.
+    pub too_large: Vec<String>,
+    /// Names of the files of a type the assignment does not accept.
+    pub wrong_type: Vec<String>,
+}
+
+impl HandInLimits {
+    /// Checks `files`, each a name and its size where known.
+    pub fn issues(&self, files: &[(String, Option<u64>)]) -> HandInIssues {
+        let extensions = accepted_extensions(&self.file_types);
+        let names = |over: &dyn Fn(&str, Option<u64>) -> bool| {
+            files
+                .iter()
+                .filter(|(name, bytes)| over(name, *bytes))
+                .map(|(name, _)| name.clone())
+                .collect()
+        };
+
+        HandInIssues {
+            too_many: is_over_count(files.len(), self.max_files),
+            too_large: names(&|_, bytes| {
+                bytes.is_some_and(|bytes| is_over_size(bytes, self.max_file_bytes))
+            }),
+            wrong_type: names(&|name, _| {
+                extensions
+                    .as_ref()
+                    .is_some_and(|extensions| !has_extension(name, extensions))
+            }),
+        }
+    }
+}
+
+fn is_over_count(count: usize, max: u32) -> bool {
+    max > 0 && count > max as usize
+}
+
+fn is_over_size(bytes: u64, max: u64) -> bool {
+    max > 0 && bytes > max
+}
+
+/// The extensions `filetypeslist` accepts, empty for any; `None` when it names
+/// type groups (`document`, `image`), which only the LMS can resolve.
+fn accepted_extensions(file_types: &[String]) -> Option<Vec<String>> {
+    let types: Vec<String> = file_types
+        .iter()
+        .flat_map(|entry| entry.split([',', ';', ' ']))
+        .map(|entry| entry.trim().to_lowercase())
+        .filter(|entry| !entry.is_empty())
+        .collect();
+    if types.iter().any(|entry| entry == "*") {
+        return Some(Vec::new());
+    }
+    types
+        .iter()
+        .all(|entry| entry.starts_with('.'))
+        .then_some(types)
+}
+
+fn has_extension(name: &str, extensions: &[String]) -> bool {
+    let name = name.to_lowercase();
+    extensions.is_empty()
+        || extensions
+            .iter()
+            .any(|extension| name.ends_with(extension.as_str()))
+}
+
 /// The count or size limit the files are over.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Excess<'a> {
@@ -44,12 +117,12 @@ pub fn excess<'a>(
     files: &[(&'a str, u64)],
     rules: &SubmissionRules,
 ) -> Option<Excess<'a>> {
-    if rules.max_files > 0 && count > rules.max_files as usize {
+    if is_over_count(count, rules.max_files) {
         return Some(Excess::Files);
     }
     files
         .iter()
-        .find(|(_, bytes)| rules.max_file_bytes > 0 && *bytes > rules.max_file_bytes)
+        .find(|(_, bytes)| is_over_size(*bytes, rules.max_file_bytes))
         .map(|(name, _)| Excess::FileSize(name))
 }
 
@@ -108,26 +181,11 @@ pub fn within_limits(files: &[(&str, u64)], rules: &SubmissionRules) -> Result<(
     if !files.iter().all(|(name, _)| kept(name)) {
         return Err(Breach::Limit(Limit::FileName));
     }
-    let types: Vec<String> = rules
-        .file_types
+    let extensions = accepted_extensions(&rules.file_types).ok_or(Breach::TypeGroups)?;
+    if files
         .iter()
-        .flat_map(|entry| entry.split([',', ';', ' ']))
-        .map(|entry| entry.trim().to_lowercase())
-        .filter(|entry| !entry.is_empty())
-        .collect();
-    if types.is_empty() || types.iter().any(|entry| entry == "*") {
-        return Ok(());
-    }
-    if types.iter().any(|entry| !entry.starts_with('.')) {
-        return Err(Breach::TypeGroups);
-    }
-    let accepted = |name: &str| {
-        let name = name.to_lowercase();
-        types
-            .iter()
-            .any(|extension| name.ends_with(extension.as_str()))
-    };
-    if files.iter().all(|(name, _)| accepted(name)) {
+        .all(|(name, _)| has_extension(name, &extensions))
+    {
         Ok(())
     } else {
         Err(Breach::Limit(Limit::FileType))

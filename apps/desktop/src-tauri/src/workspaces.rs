@@ -5,7 +5,8 @@ use crate::{failed, CommandError};
 use app_core::{
     error::ErrorCode,
     hand_in::{
-        CreatedWorkspace, HandInView, SubmissionMessages, WorkspaceError, WorkspaceInfo, Workspaces,
+        CreatedWorkspace, HandInIssues, HandInLimits, HandInView, SubmissionMessages,
+        WorkspaceError, WorkspaceInfo, Workspaces,
     },
 };
 use tauri::AppHandle;
@@ -42,6 +43,19 @@ pub(crate) async fn assignment_workspace(
     crate::require_local_main(&webview)?;
     let workspaces = crate::core_ports::core(&app).assignment_workspaces.clone();
     run_workspace(&app, move || workspaces.hand_in(&assignment)).await
+}
+
+/// What the assignment's folder would send that is over `limits`.
+#[tauri::command]
+pub(crate) async fn check_hand_in(
+    webview: tauri::Webview,
+    app: AppHandle,
+    assignment: String,
+    limits: HandInLimits,
+) -> Result<HandInIssues, CommandError> {
+    crate::require_local_main(&webview)?;
+    let workspaces = crate::core_ports::core(&app).assignment_workspaces.clone();
+    run_workspace(&app, move || workspaces.check_hand_in(&assignment, &limits)).await
 }
 
 /// Core downloads the attachments, writes `ASSIGNMENT.md` and creates the

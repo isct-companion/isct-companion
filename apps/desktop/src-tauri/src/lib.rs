@@ -375,6 +375,7 @@ pub fn run() {
             workspaces::delete_workspace,
             workspaces::clean_workspaces,
             hand_in::hand_in_limits,
+            workspaces::check_hand_in,
             hand_in::pick_hand_in_files,
             hand_in::drop_hand_in_files,
             commands::platform::recognize_matrix_image,

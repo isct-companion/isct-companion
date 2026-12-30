@@ -13,6 +13,7 @@ import {
   installComponentHost,
   mount,
   schoolProfiles,
+  segmentByText,
   typeInto,
   until,
   workspaceFixture,
@@ -173,6 +174,18 @@ describe("an assignment's workspace folder", () => {
                 detail: 'The submit folder is empty',
               })
             return { workspace: folder, url: draft }
+          case 'hand_in_limits':
+            return { maxFiles: 1, maxFileBytes: 0, fileTypes: ['.ipynb'] }
+          case 'check_hand_in':
+            // Core's answer follows how the folder is handed in.
+            return {
+              tooMany: false,
+              tooLarge: [],
+              wrongType: [folder?.zip ? folder.zipName : 'report.pdf'],
+            }
+          case 'set_workspace_submission':
+            folder = { ...report, zip: args.zip === true }
+            return folder
           case 'create_assignment_workspace':
             folder = report
             return { workspace: folder, missing: [] }
@@ -193,6 +206,7 @@ describe("an assignment's workspace folder", () => {
         <AssignmentWorkspaceFooter
           assignment={{ id: 'a1' }}
           state={undefined}
+          availability="prepareDraft"
           submit={(url) => lms.push(url)}
         />
         <ConfirmDialogs />
@@ -215,6 +229,22 @@ describe("an assignment's workspace folder", () => {
         required(dialog() && buttonByText(dialog()!, label), 'the confirmation')
       )
 
+    const chooseFiles = () =>
+      [...host.querySelectorAll('button')].filter(
+        (item) => item.textContent?.trim() === 'Choose files'
+      )
+
+    // Files are added in the folder's own card, not in a second box beside it.
+    const card = (await trash()).closest('section')
+    expect(chooseFiles()).toHaveLength(1)
+    expect(card?.contains(chooseFiles()[0])).toBe(true)
+
+    // What the LMS may not take is named, for the files and then for their ZIP.
+    const warning = () => host.querySelector('[role="status"]')?.textContent
+    await waitFor(() => expect(warning()).toContain('report.pdf'))
+    await click(await waitFor(() => required(segmentByText(host, 'ZIP'), 'ZIP')))
+    await waitFor(() => expect(warning()).toContain('Report.zip'))
+
     // The files go to the requested assignment's draft, which the shell opens.
     await click(await button('Upload to LMS draft'))
     await waitFor(() => expect(lms).toEqual([draft]))
@@ -231,6 +261,7 @@ describe("an assignment's workspace folder", () => {
     folder = null
     await click(await button('Upload to LMS draft'))
     const create = await button('Create assignment folder')
+    expect(chooseFiles()).toHaveLength(1)
     await click(await button('View in LMS'))
     expect(lms).toEqual([draft, undefined])
 

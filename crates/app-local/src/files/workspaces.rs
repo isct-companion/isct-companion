@@ -222,6 +222,30 @@ impl Workspaces {
         info(&dir, &meta)
     }
 
+    /// Name and size of what `prepare_upload` would send: the files, or one
+    /// ZIP, whose size is only known once it is packed.
+    pub fn planned_upload(&self, path: &str) -> Result<Vec<(String, Option<u64>)>, WorkspaceError> {
+        let (dir, meta) = self.workspace_dir(path)?;
+        let info = info(&dir, &meta)?;
+        if info.submit_files.is_empty() {
+            return Ok(Vec::new());
+        }
+        if info.zip {
+            return Ok(vec![(info.zip_name, None)]);
+        }
+
+        let submit = dir.join(SUBMIT_DIR);
+        let mut planned = Vec::new();
+        for name in info.submit_files {
+            let entry = fs::symlink_metadata(submit.join(&name))?;
+            // A folder only goes up in a ZIP; `prepare_upload` says so.
+            if entry.is_file() {
+                planned.push((name, Some(entry.len())));
+            }
+        }
+        Ok(planned)
+    }
+
     /// The files explicitly placed in this assignment's submission area, or
     /// their ZIP.
     pub fn prepare_upload(

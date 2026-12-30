@@ -2294,6 +2294,16 @@ maxFileBytes: number,
  */
 fileTypes: Array<string>, };
 
+export type HandInIssues = { tooMany: boolean, 
+/**
+ * Names of the files over the size limit.
+ */
+tooLarge: Array<string>, 
+/**
+ * Names of the files of a type the assignment does not accept.
+ */
+wrongType: Array<string>, };
+
 export type WorkspaceChangeSource = "user-intent" | "reference-pull" | "school-pull" | "scheduler" | "mcp" | "cloud-sync" | "cloud-restore" | "reset";
 
 export type AppLastInstall = { "outcome": "installed", version: string, } | { "outcome": "incomplete", version: string, } | { "outcome": "failed", version: string, };
