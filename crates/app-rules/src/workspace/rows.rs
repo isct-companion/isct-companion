@@ -1,8 +1,8 @@
 //! Rows of the workspace document as their types (`workspace::contracts`), for
 //! every rule that reads one. A type leaves out the fields a later version
 //! added. The store puts them back on every write
-//! (`merge::local_edit`), except in the items of a list nothing names, such as
-//! a course's meetings, so a write changes the stored row and never writes a
+//! (`merge::local_edit`), except in a changed item of a list nothing names, such
+//! as a course's meetings, so a write changes the stored row and never writes a
 //! type back.
 use crate::error::RuleError;
 use crate::workspace::contracts::{

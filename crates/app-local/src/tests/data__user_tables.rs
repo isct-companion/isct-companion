@@ -20,11 +20,23 @@ fn course_edits() -> Value {
         "extraClasses":["2026-05-02"],"rooms":[{"slot":"2026-1Q:1:1-2","room":"W9","base":"W1"}]})
 }
 
+fn class_edit() -> Value {
+    let class = json!({"date":"2026-10-12","time":{"periods":[3,4]}});
+    let moved = json!({"date":"2026-10-13","time":{"clock":{"start":"18:00:00","end":"19:00:00"}}});
+    json!({"courseId":COURSE,"target":{"slot":class,"added":false},
+        "nearby":{"after":{"date":"2026-10-19","time":{"periods":[3,4]}}},
+        "presence":{"base":true,"mine":false},"when":{"base":class,"mine":moved},
+        "room":{"base":"W1","mine":"W9"},"mark":{"base":"class","mine":"quiz"},
+        "title":{"mine":"Quiz 1"},"exam":{"mine":{"date":"2026-10-13","room":"W9"}},
+        "placed":[json!({"slot":class,"added":false}).to_string()]})
+}
+
 /// A record of each table with every field a writer gives it.
 fn samples() -> Vec<(&'static str, Value)> {
     vec![
         (EVENTS, event("Kept")),
         (OVERRIDES, course_edits()),
+        ("session_records", class_edit()),
         (
             "manual_courses",
             json!({"id":"catalog-description:2026:202602431","kind":"course","termId":"2026-3Q",
@@ -218,6 +230,24 @@ fn an_older_row_that_names_a_catalog_description_finds_its_course() {
     let store = DataStore::initialize_dir(directory).unwrap().0;
     let rows = store.user_rows("manual_memberships").unwrap();
     assert_eq!(rows[0]["courseId"].as_str(), course.as_deref());
+}
+
+/// The class rules read when each field was written, and that a change was
+/// taken back before its lesson was known.
+#[test]
+fn a_class_change_says_when_its_fields_were_written_and_that_it_was_removed() {
+    let store = data("columns-sessions");
+    let saved = store
+        .put_user_record("session_records", class_edit())
+        .unwrap();
+    assert!(saved["history"]["fields"]["room"].is_array());
+
+    let removed = json!({"id":"taken-back","courseId":COURSE,"target":{},"rev":1,
+        "updatedAt":"2026-10-01T00:00:00Z","updatedBy":"phone",
+        "deletedAt":"2026-10-01T00:00:00Z"});
+    receive_old_copy(&store, &json!({"tables": {"session_records": [removed]}})).unwrap();
+    let rows = store.user_rows("session_records").unwrap();
+    assert!(row(&rows, "taken-back")["deletedAt"].is_string());
 }
 
 /// 2 and 2.0 are one number of credits: saving another field writes neither

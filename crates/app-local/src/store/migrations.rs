@@ -225,6 +225,12 @@ CREATE TABLE IF NOT EXISTS schedule_overrides (
   periods TEXT, start_time TEXT, end_time TEXT, room TEXT, title TEXT,
   hidden INTEGER NOT NULL, mark TEXT, base TEXT, exam TEXT
 ) STRICT;
+CREATE TABLE IF NOT EXISTS session_records (
+  id TEXT PRIMARY KEY NOT NULL, rev INTEGER NOT NULL,
+  updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, deleted_at TEXT,
+  course_id TEXT NOT NULL, target TEXT NOT NULL, nearby TEXT, presence TEXT, "when" TEXT,
+  room TEXT, mark TEXT, title TEXT, exam TEXT, placed TEXT, history TEXT
+) STRICT;
 CREATE TABLE IF NOT EXISTS course_overrides (
   id TEXT PRIMARY KEY NOT NULL, rev INTEGER NOT NULL,
   updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, deleted_at TEXT,
@@ -234,16 +240,10 @@ CREATE TABLE IF NOT EXISTS course_overrides (
 "#;
 
 /// The user tables formats after `OLDEST_USER_SCHEMA` added, which
-/// `upgrade_user` adds to an older store: the person's class-session changes,
-/// one record per change with its own id (slotledger `ftq4h5`), and the
-/// document (`store::user_document`), one row whose `stale` says that the
-/// tables generated from it are behind.
+/// `upgrade_user` adds to an older store: the document
+/// (`store::user_document`), one row whose `stale` says that the tables
+/// generated from it are behind, and what is kept about it.
 const ADDED_USER_SCHEMA: &str = r#"
-CREATE TABLE IF NOT EXISTS session_records (
-  id TEXT PRIMARY KEY, value TEXT NOT NULL, hash TEXT NOT NULL,
-  updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, rev INTEGER NOT NULL,
-  source TEXT, deleted_at TEXT
-);
 CREATE TABLE IF NOT EXISTS user_document (
   id INTEGER PRIMARY KEY CHECK (id=1), data BLOB NOT NULL, stale INTEGER NOT NULL DEFAULT 0
 );

@@ -5,7 +5,8 @@ use super::record::{record, select, upsert, Record};
 use super::*;
 use app_rules::workspace::contracts::{
     AssignmentMark, CalendarException, Course, CourseOverride, IntensiveSchedule, Membership,
-    PersonalEvent, PlanItem, ScheduleChange, ScheduleOverride, Subscription, SyncMeta,
+    PersonalEvent, PlanItem, ScheduleChange, ScheduleOverride, SessionChange, SessionRecord,
+    Subscription, SyncMeta,
 };
 use app_rules::workspace::versions::canonical_numbers;
 use serde::{de::DeserializeOwned, Serialize};
@@ -127,6 +128,25 @@ record!(ScheduleChange {
 
 record!(ScheduleOverride in "schedule_overrides" { meta: flatten, change: flatten });
 
+record!(SessionChange {
+    nearby: json_or_null,
+    presence: json_or_null,
+    when: json_or_null,
+    room: json_or_null,
+    mark: json_or_null,
+    title: json_or_null,
+    exam: json_or_null,
+});
+
+record!(SessionRecord in "session_records" {
+    meta: flatten,
+    course_id,
+    target: json,
+    change: flatten,
+    placed: json_or_null,
+    history: json_or_null,
+});
+
 record!(CourseOverride in "course_overrides" {
     meta: flatten,
     source_key,
@@ -162,6 +182,7 @@ pub(super) const USER_TABLES: &[UserTable] = &[
     user_table::<IntensiveSchedule>(),
     user_table::<Subscription>(),
     user_table::<ScheduleOverride>(),
+    user_table::<SessionRecord>(),
     user_table::<CourseOverride>(),
 ];
 

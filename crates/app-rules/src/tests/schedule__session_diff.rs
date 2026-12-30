@@ -721,3 +721,15 @@ fn equal_moves_are_quiet_but_overlapping_replacements_and_competing_moves_need_a
         .unwrap();
     assert!(prior.resolve(&collide).unwrap().conflicts.is_empty());
 }
+
+/// A field of the difference that the stored record does not name would be
+/// lost when the record is saved.
+#[test]
+fn a_stored_record_names_every_field_of_the_difference() {
+    let mut row = serde_json::json!({"id":"r","rev":1,"updatedAt":"","updatedBy":"","courseId":"c","target":{}});
+    for unit in Delta::units() {
+        row[unit] = serde_json::json!({});
+    }
+    let stored = crate::workspace::checks::contract_shape("session_records", &row).unwrap();
+    assert_eq!(stored, row);
+}

@@ -69,6 +69,12 @@ impl Stamp {
     }
 }
 
+/// When each field of a record was written, as its row says it (`HISTORY`).
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct FieldTimes {
+    pub fields: std::collections::BTreeMap<String, Stamp>,
+}
+
 /// Per-field writes (including clears) and the deletion, if still in effect.
 #[derive(Clone, Debug, Default)]
 pub struct Written {

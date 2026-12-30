@@ -6,9 +6,11 @@ use crate::school::lms::ForumPost;
 use crate::text::locale::Localized;
 use crate::workspace::class_groups::ClassGroup;
 use crate::workspace::dates::parse_civil_date;
+use crate::workspace::fields::FieldTimes;
 use crate::workspace::periods::{validate_period_range, TeachingPeriod};
 use crate::workspace::study_profile::StudyEnrollment;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 #[cfg(feature = "ts")]
 use ts_rs::TS;
 
@@ -384,15 +386,36 @@ contract!(ScheduleOverride {
     #[serde(flatten)] #[cfg_attr(feature = "ts", ts(flatten))] pub change: ScheduleChange,
 });
 // One record of the person's class-session changes (slotledger `ftq4h5`): its
-// course and the lesson it changes. The change itself is the session rules'
-// (`schedule::session_diff`), which read and validate it; it is kept here as
-// written.
+// course, the lesson it changes and what of it. The values are the session
+// rules' (`schedule::session_diff`), which read and check them.
 contract!(SessionRecord {
     #[serde(flatten)] #[cfg_attr(feature = "ts", ts(flatten))] pub meta: SyncMeta,
     pub course_id: String,
-    #[cfg_attr(feature = "ts", ts(type = "unknown"))] pub target: serde_json::Value,
-    #[serde(flatten)] #[cfg_attr(feature = "ts", ts(skip))] pub change: serde_json::Map<String, serde_json::Value>,
+    #[cfg_attr(feature = "ts", ts(type = "unknown"))] pub target: Value,
+    #[serde(flatten)] #[cfg_attr(feature = "ts", ts(skip))] pub change: SessionChange,
+    // The lessons the conversion of the old format placed the record on.
+    #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(skip))] pub placed: Option<Vec<String>>,
+    // When each field was written, which the session rules read.
+    #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(skip))] pub history: Option<FieldTimes>,
 });
+/// A session record's change by its fields, those of `session_diff::Delta`.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct SessionChange {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nearby: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub presence: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub when: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub room: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mark: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exam: Option<Value>,
+}
 // What the person changed about one class session or exam. Rules read this
 // alone, so a change still being drafted reads like a stored one.
 contract!(ScheduleChange {
