@@ -4429,7 +4429,7 @@ checks:
       window is in the background. The typed missing-folder path itself is
       covered by the workspace Core tests and the lms-workspace e2e suite.
     covers:
-      - crates/app-school/src/pages/lms/content.rs
+      - crates/app-school/src/pages/lms/activity.rs
       - crates/app-school/src/moodle/enrolment.rs
       - crates/app-school/src/moodle/timetable.rs
       - crates/app-school/src/moodle/calendar.rs
