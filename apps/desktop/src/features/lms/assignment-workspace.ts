@@ -1,6 +1,7 @@
 import type {
   AssignmentWorkspace,
   CreatedWorkspace,
+  HandInIssues,
   HandInLimits,
   HandInView,
 } from '@app/generated/persistence'
@@ -40,6 +41,10 @@ const submissionMessages = () => ({
 
 export const readHandInLimits = (assignment: string) =>
   invoke<HandInLimits>('hand_in_limits', { assignment })
+
+/** What the folder would hand in now, as files or as one ZIP, over `limits`. */
+export const checkHandIn = (assignment: string, limits: HandInLimits) =>
+  invoke<HandInIssues>('check_hand_in', { assignment, limits })
 
 /** Copies files chosen in the system dialog into `submit/`, creating the
  * folder first when there is none; null when none were chosen. */

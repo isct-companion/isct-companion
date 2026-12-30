@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { keepPreviousData, skipToken, useQuery } from '@tanstack/react-query'
 import { useWindowEvent } from '@mantine/hooks'
 import { deviceClient } from '@app/api/device-client'
 import type {
@@ -12,10 +12,12 @@ import type {
 import { useSubmissionGuard } from '@app/hooks/use-submission-guard'
 import { wallNow } from '@app/lib/clock'
 import {
+  checkHandIn,
   deleteWorkspace,
   findWorkspace,
   openWorkspace,
   prepareSubmission,
+  readHandInLimits,
   setWorkspaceSubmission,
   workspaceMissing,
 } from './assignment-workspace'
@@ -28,6 +30,19 @@ interface HandInFacts {
 
 export type HandIn = ReturnType<typeof useHandIn>
 
+/** The assignment's file limits, read from the LMS once `wanted` or on
+ * `refetch`, and shared by all who show them. */
+export function useHandInLimits(assignmentId: string, wanted: boolean) {
+  return useQuery(
+    {
+      queryKey: ['hand-in-limits', assignmentId],
+      queryFn: () => readHandInLimits(assignmentId),
+      enabled: wanted,
+    },
+    deviceClient
+  )
+}
+
 /** An assignment's folder on this device, and handing it in from there. */
 export function useHandIn(
   assignmentId: string,
@@ -35,7 +50,11 @@ export function useHandIn(
 ) {
   // Core answers for the state and dates the assignment has now.
   const queryKey = ['hand-in', assignmentId, state, availability]
-  const { data: view, refetch } = useQuery(
+  const {
+    data: view,
+    dataUpdatedAt,
+    refetch,
+  } = useQuery(
     {
       queryKey,
       queryFn: () => findWorkspace(assignmentId).catch(() => null),
@@ -45,6 +64,21 @@ export function useHandIn(
     deviceClient
   )
   const workspace = view?.workspace
+  const hasFiles = Boolean(workspace?.submitFiles.length)
+  const { data: limits } = useHandInLimits(
+    assignmentId,
+    hasFiles && availability === 'prepareDraft'
+  )
+  const { data: issues } = useQuery(
+    {
+      // Checked with every read of the folder: a file can change under its name.
+      queryKey: ['hand-in-issues', assignmentId, dataUpdatedAt, limits],
+      queryFn: hasFiles && limits ? () => checkHandIn(assignmentId, limits) : skipToken,
+      placeholderData: keepPreviousData,
+      gcTime: 0,
+    },
+    deviceClient
+  )
   const { busy, error, run } = useSubmissionGuard()
   /** Attachments Core could not download when it created the workspace. */
   const [missing, setMissing] = useState<string[]>([])
@@ -90,6 +124,9 @@ export function useHandIn(
     workspace,
     /** The folder that vanished outside the app. */
     lost: view && !workspace ? seen : undefined,
+    limits,
+    /** What the files, as they are handed in now, are over. */
+    issues: hasFiles ? issues : undefined,
     missing,
     busy,
     error,

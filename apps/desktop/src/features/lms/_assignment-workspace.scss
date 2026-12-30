@@ -1,7 +1,5 @@
 /* A plain block: as a grid, WebKit keeps its old height when a narrower pane wraps the row. */
 .lmsHandInDrop {
-  max-width: 520px;
-  margin-top: var(--space-5);
   padding: var(--space-5) var(--space-6);
   border: 1px dashed var(--line-strong);
   border-radius: var(--radius-surface);
