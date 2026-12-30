@@ -26,6 +26,12 @@ fn samples() -> Vec<(&'static str, Value)> {
         (EVENTS, event("Kept")),
         (OVERRIDES, course_edits()),
         (
+            "manual_memberships",
+            json!({"id":"lms-membership:42:2026-3Q","kind":"membership","termId":"2026-3Q",
+                "courseId":COURSE,"status":"lms-member",
+                "evidence":{"provider":"lms","externalId":"42"}}),
+        ),
+        (
             "subscriptions",
             json!({"id":"subscription:public:calendar","kind":"calendar",
                 "url":"https://example.org/index.json","enabled":true}),

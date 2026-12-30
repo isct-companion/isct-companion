@@ -155,11 +155,6 @@ CREATE TABLE course_keys (
   key TEXT PRIMARY KEY, course_id TEXT NOT NULL, updated_at TEXT NOT NULL
 );
 CREATE INDEX course_keys_by_course ON course_keys(course_id);
-CREATE TABLE manual_memberships (
-  id TEXT PRIMARY KEY, value TEXT NOT NULL, hash TEXT NOT NULL,
-  updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, rev INTEGER NOT NULL,
-  source TEXT, deleted_at TEXT
-);
 CREATE TABLE settings (
   key TEXT PRIMARY KEY, value TEXT NOT NULL, hash TEXT NOT NULL,
   updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, rev INTEGER NOT NULL,
@@ -182,6 +177,13 @@ CREATE TABLE scheduled_tasks (
 /// (`store::user_tables`). They are generated from the document, so an upgrade
 /// creates them anew.
 const COLUMN_SCHEMA: &str = r#"
+CREATE TABLE IF NOT EXISTS manual_memberships (
+  id TEXT PRIMARY KEY NOT NULL, rev INTEGER NOT NULL,
+  updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, deleted_at TEXT,
+  kind TEXT NOT NULL, term_id TEXT NOT NULL, course_id TEXT NOT NULL,
+  status TEXT NOT NULL, evidence TEXT NOT NULL, source_key TEXT,
+  last_seen_at TEXT, missing_since TEXT
+) STRICT;
 CREATE TABLE IF NOT EXISTS plan_items (
   id TEXT PRIMARY KEY NOT NULL, rev INTEGER NOT NULL,
   updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, deleted_at TEXT,

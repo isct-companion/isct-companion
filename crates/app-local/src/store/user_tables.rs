@@ -4,8 +4,8 @@
 use super::record::{record, select, upsert, Record};
 use super::*;
 use app_rules::workspace::contracts::{
-    AssignmentMark, CalendarException, CourseOverride, IntensiveSchedule, PersonalEvent, PlanItem,
-    Subscription, SyncMeta,
+    AssignmentMark, CalendarException, CourseOverride, IntensiveSchedule, Membership,
+    PersonalEvent, PlanItem, Subscription, SyncMeta,
 };
 use serde::{de::DeserializeOwned, Serialize};
 
@@ -16,6 +16,18 @@ record!(SyncMeta {
     updated_at,
     updated_by,
     deleted_at,
+});
+
+record!(Membership in "manual_memberships" {
+    meta: flatten,
+    kind,
+    term_id,
+    course_id,
+    status,
+    evidence: json,
+    source_key,
+    last_seen_at,
+    missing_since,
 });
 
 record!(PlanItem in "plan_items" {
@@ -99,6 +111,7 @@ pub(super) struct UserTable {
 }
 
 pub(super) const USER_TABLES: &[UserTable] = &[
+    user_table::<Membership>(),
     user_table::<PlanItem>(),
     user_table::<PersonalEvent>(),
     user_table::<CalendarException>(),
