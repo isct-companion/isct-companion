@@ -1,10 +1,10 @@
-use super::record::{select, upsert, Record};
+use super::record::{select, upsert};
+pub(crate) use super::school_tables::ReadRecord;
 use super::school_tables::ReadRow;
 use super::{tables, DataError};
 use app_rules::workspace::records::string_field;
 use app_rules::workspace::versions;
 use rusqlite::{params, Connection, OptionalExtension, Params, Transaction};
-use serde::{de::DeserializeOwned, Serialize};
 use serde_json::{json, Value};
 
 /// `versions::content_hash`, failing as the store does.
@@ -48,14 +48,11 @@ impl Origin<'_> {
 }
 
 /// The records of `R`'s table, as `t`, that the rest of the statement picks.
-pub(crate) fn records<R>(
+pub(crate) fn records<R: ReadRecord>(
     connection: &Connection,
     rest: &str,
     params: impl Params,
-) -> Result<Vec<R>, DataError>
-where
-    ReadRow<R>: Record,
-{
+) -> Result<Vec<R>, DataError> {
     let rows = select::<ReadRow<R>>(connection, rest, params)?;
     Ok(rows.into_iter().map(|row| row.record).collect())
 }
@@ -93,16 +90,12 @@ pub(super) fn read_hash(mut row: Value, source_key: Option<&str>) -> Result<Stri
 /// deleted; returns whether it was written. When an unchanged row was last
 /// seen follows from its key's freshness: a row that is not missing was in the
 /// latest complete read of its key.
-pub(crate) fn put_read_row<R>(
+pub(crate) fn put_read_row<R: ReadRecord>(
     tx: &Transaction<'_>,
     mut row: Value,
     origin: Origin<'_>,
-) -> Result<bool, DataError>
-where
-    R: Serialize + DeserializeOwned,
-    ReadRow<R>: Record,
-{
-    let table = ReadRow::<R>::TABLE;
+) -> Result<bool, DataError> {
+    let table = R::TABLE;
     let id = string_field(&row, "id")?.to_owned();
     let stored: Option<(String, u64, bool)> = tx
         .prepare_cached(&format!(

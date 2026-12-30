@@ -149,16 +149,13 @@ macro_rules! record {
     };
     ($name:ident in $table:literal by $key:literal { $($list:tt)* }) => {
         $crate::store::record::record!($name { $($list)* });
-        $crate::store::record::record!(@table $name, $table, $key);
-    };
-    (@table $record:ty, $table:literal, $key:literal) => {
-        impl $crate::store::record::Record for $record {
+        impl $crate::store::record::Record for $name {
             const TABLE: &'static str = $table;
             const KEY: &'static str = $key;
             fn sql() -> &'static $crate::store::record::Statements {
                 use $crate::store::record::Statements;
                 static SQL: std::sync::LazyLock<Statements> =
-                    std::sync::LazyLock::new(Statements::new::<$record>);
+                    std::sync::LazyLock::new(Statements::new::<$name>);
                 &SQL
             }
         }

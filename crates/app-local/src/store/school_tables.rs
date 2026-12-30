@@ -1,15 +1,19 @@
 //! The tables of what the school lists, whose columns are their struct's
 //! fields, and which freshness keys write each.
-use super::record::{record, upsert, Column, Columns, Reader, Record};
+use super::record::{record, upsert, Column, Columns, Reader, Record, Statements};
 use super::tables::{from_row, table, Table};
 use super::*;
 use app_rules::freshness::Dataset;
-use app_rules::workspace::contracts::GpaSummary;
+use app_rules::workspace::contracts::{
+    AcademicCalendarDay, ClassSchedule, Department, Exam, GpaSummary, GuideCourse, ImportantDate,
+    RecommendedCourse,
+};
 use app_rules::workspace::school_records::{
     GpaByTerm, Grade, Registration, RegistrationState, RequirementProgress, SchoolOrigin,
 };
 use rusqlite::types::ToSqlOutput;
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
+use std::sync::LazyLock;
 
 /// A record a read of the school found, and the hash of what it said then, by
 /// which the next read knows that nothing changed (`versioned::put_read_row`).
@@ -19,6 +23,21 @@ pub(crate) struct ReadRow<R> {
     pub record: R,
     #[serde(skip)]
     pub hash: String,
+}
+
+/// A record a read writes to a table of its own, as a [`ReadRow`].
+pub(crate) trait ReadRecord: Columns + Serialize + DeserializeOwned {
+    const TABLE: &'static str;
+    /// The statements of the table of its rows.
+    fn row_sql() -> &'static Statements;
+}
+
+impl<R: ReadRecord> Record for ReadRow<R> {
+    const TABLE: &'static str = R::TABLE;
+    const KEY: &'static str = "id";
+    fn sql() -> &'static Statements {
+        R::row_sql()
+    }
 }
 
 impl<R: Columns> Columns for ReadRow<R> {
@@ -53,7 +72,14 @@ impl<R: Columns> Columns for ReadRow<R> {
 macro_rules! read_record {
     ($name:ident in $table:literal { $($list:tt)* }) => {
         record!($name { $($list)* });
-        record!(@table ReadRow<$name>, $table, "id");
+        impl ReadRecord for $name {
+            const TABLE: &'static str = $table;
+            fn row_sql() -> &'static Statements {
+                static SQL: LazyLock<Statements> =
+                    LazyLock::new(Statements::new::<ReadRow<$name>>);
+                &SQL
+            }
+        }
     };
 }
 
@@ -136,6 +162,129 @@ read_record!(GpaByTerm in "gpa_by_term" {
     cells: json,
 });
 
+read_record!(AcademicCalendarDay in "academic_calendar" {
+    meta: flatten,
+    academic_year,
+    quarter: text_or_null,
+    teaching_ranges: json_or_null,
+    exam_ranges: json_or_null,
+    date,
+    day_type,
+    replacement_day,
+    label: json,
+    provenance: json_or_null,
+    source: json_or_null,
+    source_key,
+    last_seen_at,
+    missing_since,
+});
+
+read_record!(Department in "departments" {
+    meta: flatten,
+    admission_year,
+    name: json,
+    syllabus_scope,
+    unit_code,
+    guide_pdf,
+    cohort_year,
+    recommended: json_or_null,
+    provenance: json_or_null,
+    source: json_or_null,
+    source_key,
+    last_seen_at,
+    missing_since,
+});
+
+record!(GuideCourse {
+    category: json,
+    level,
+    code,
+    code_alias: json_or_null,
+    group,
+    mark,
+    title: json,
+    credits: json_or_null,
+    competencies: json,
+    content: json,
+    note,
+    source_pages: json_or_null,
+    source_kind,
+});
+
+read_record!(RecommendedCourse in "recommended_courses" {
+    meta: flatten,
+    admission_year,
+    department_id,
+    course: flatten,
+    cohort_year,
+    department_row_id,
+    provenance: json_or_null,
+    source: json_or_null,
+    source_key,
+    last_seen_at,
+    missing_since,
+});
+
+read_record!(ImportantDate in "important_dates" {
+    meta: flatten,
+    academic_year,
+    start_date,
+    end_date,
+    label: json,
+    category,
+    source_ids: json,
+    label_english_source,
+    provenance: json_or_null,
+    source: json_or_null,
+    source_key,
+    last_seen_at,
+    missing_since,
+});
+
+read_record!(ClassSchedule in "class_schedules" {
+    meta: flatten,
+    academic_year,
+    course_code,
+    class_label: json_or_null,
+    offering_ids: json,
+    quarters: json,
+    source_ids: json,
+    sessions: json,
+    provenance: json_or_null,
+    source: json_or_null,
+    source_key,
+    last_seen_at,
+    missing_since,
+});
+
+read_record!(Exam in "exams" {
+    meta: flatten,
+    kind,
+    academic_year,
+    level,
+    quarter: text,
+    course_code,
+    date,
+    label: json,
+    course_id,
+    class_label: json_or_null,
+    syllabus_course_id,
+    periods: json_or_null,
+    start_time,
+    end_time,
+    room: json_or_null,
+    rooms: json,
+    status,
+    notes: json_or_null,
+    source_ids: json,
+    source_pages: json,
+    provenance: json_or_null,
+    source: json_or_null,
+    source_key,
+    last_seen_at,
+    missing_since,
+});
+
 /// A school table, and what an upgrade needs to know of it.
 pub(super) struct SchoolTable {
     pub table: Table,
@@ -155,13 +304,15 @@ pub(super) const SCHOOL_TABLES: &[SchoolTable] = &[
     read_table::<RequirementProgress>(&[(Dataset::KyomuPage, "requirements")]),
     read_table::<GpaSummary>(&[(Dataset::KyomuPage, "gpa")]),
     read_table::<GpaByTerm>(&[(Dataset::KyomuPage, "gpa")]),
+    read_table::<AcademicCalendarDay>(&[(Dataset::Reference, "calendar/")]),
+    read_table::<Department>(&[(Dataset::Reference, "departments/")]),
+    read_table::<RecommendedCourse>(&[(Dataset::Reference, "departments/")]),
+    read_table::<ImportantDate>(&[(Dataset::Reference, "important-dates/")]),
+    read_table::<ClassSchedule>(&[(Dataset::Reference, "class-schedules/")]),
+    read_table::<Exam>(&[(Dataset::Reference, "exams/")]),
 ];
 
-const fn read_table<R>(read_by: &'static [(Dataset, &'static str)]) -> SchoolTable
-where
-    R: Serialize + DeserializeOwned,
-    ReadRow<R>: Record,
-{
+const fn read_table<R: ReadRecord>(read_by: &'static [(Dataset, &'static str)]) -> SchoolTable {
     SchoolTable {
         table: table::<ReadRow<R>, true>(),
         read_by,

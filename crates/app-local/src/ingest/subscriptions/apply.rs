@@ -2,65 +2,17 @@ use super::{
     feeds::object_mut, AcademicCalendar, ClassSchedules, CourseManifest, Departments,
     ImportantDates, PublishedExamFeed, SubjectRegistry, SubscriptionError,
 };
-use crate::store::{offering_course_id, versioned::content_hash};
-use rusqlite::{OptionalExtension, Transaction};
+use crate::store::{
+    offering_course_id,
+    versioned::{content_hash, put_read_row, Origin, ReadRecord},
+};
+use app_rules::workspace::contracts::{
+    AcademicCalendarDay, ClassSchedule, Department, Exam, ImportantDate, RecommendedCourse,
+};
+use rusqlite::Transaction;
 use serde::Serialize;
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, HashMap, HashSet};
-
-fn apply_row(
-    tx: &Transaction<'_>,
-    table: &str,
-    id: &str,
-    value: &Value,
-    source_hash: &str,
-) -> Result<bool, SubscriptionError> {
-    let hash = content_hash(value)?;
-    let old: Option<(String, u64, bool)> = tx
-        .query_row(
-            &format!("SELECT hash,rev,missing_since IS NOT NULL OR deleted_at IS NOT NULL FROM {table} WHERE id=?1"),
-            [id],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-        )
-        .optional()
-        .map_err(SubscriptionError::from)?;
-    let timestamp = app_infra::clock::now().to_rfc3339();
-    if let Some((stored, _, gone)) = &old {
-        if stored == &hash {
-            return crate::store::versioned::keep_unchanged(tx, table, id, *gone, &timestamp)
-                .map_err(SubscriptionError::from);
-        }
-    }
-    let rev = old.map_or(0, |x| x.1) + 1;
-    let mut stored = value.clone();
-    if let Some(object) = stored.as_object_mut() {
-        object.insert("rev".into(), rev.into());
-        object.insert("updatedAt".into(), timestamp.clone().into());
-        object.insert("updatedBy".into(), "subscription".into());
-        object.insert("source".into(), json!({"provider":"subscription","hash":source_hash}));
-        object
-            .entry("sourceKey")
-            .or_insert_with(|| format!("reference:{table}:{id}").into());
-        object.insert("lastSeenAt".into(), timestamp.clone().into());
-        object.remove("missingSince");
-        object.remove("deletedAt");
-    }
-    let json = serde_json::to_string(&stored).map_err(SubscriptionError::from)?;
-    tx.execute(
-        &format!(
-            "INSERT INTO {table}
-             (id,value,hash,updated_at,updated_by,rev,source,deleted_at,last_seen_at,missing_since)
-             VALUES (?1,?2,?3,?4,'subscription',?5,?6,NULL,?4,NULL)
-             ON CONFLICT(id) DO UPDATE SET value=excluded.value,hash=excluded.hash,
-               updated_at=excluded.updated_at,updated_by=excluded.updated_by,rev=excluded.rev,
-               source=excluded.source,deleted_at=NULL,last_seen_at=excluded.last_seen_at,
-               missing_since=NULL"
-        ),
-        rusqlite::params![id, json, hash, timestamp, rev as i64, source_hash],
-    )
-    .map_err(SubscriptionError::from)?;
-    Ok(true)
-}
 
 pub fn apply_reference(
     tx: &Transaction<'_>,
@@ -88,6 +40,8 @@ pub fn apply_reference(
     let departments_value = serde_json::to_value(departments).map_err(SubscriptionError::from)?;
     let calendar_hash = content_hash(&calendar_value)?;
     let guide_hash = content_hash(&departments_value)?;
+    let (from_calendar, from_guide) =
+        (Origin::Reference(&calendar_hash), Origin::Reference(&guide_hash));
     let mut changed = 0;
     let mut calendar_ids = HashSet::new();
     for (quarter, range) in &calendar.quarters {
@@ -104,8 +58,7 @@ pub fn apply_reference(
                     value["examRanges"] = json!(ranges);
                 }
             }
-            changed +=
-                usize::from(apply_row(tx, "academic_calendar", &id, &value, &calendar_hash)?);
+            changed += usize::from(put_read_row::<AcademicCalendarDay>(tx, value, from_calendar)?);
         }
     }
     for day in &calendar.days {
@@ -113,10 +66,10 @@ pub fn apply_reference(
         calendar_ids.insert(id.clone());
         let mut value = serde_json::to_value(day).map_err(SubscriptionError::from)?;
         let object = object_mut(&mut value, "calendar day")?;
-        object.insert("id".into(), id.clone().into());
+        object.insert("id".into(), id.into());
         object.insert("academicYear".into(), calendar.academic_year.into());
         object.insert("provenance".into(), json!({"source":calendar.source}));
-        changed += usize::from(apply_row(tx, "academic_calendar", &id, &value, &calendar_hash)?);
+        changed += usize::from(put_read_row::<AcademicCalendarDay>(tx, value, from_calendar)?);
     }
     let mut department_ids = HashSet::new();
     let mut recommended_ids = HashSet::new();
@@ -125,11 +78,11 @@ pub fn apply_reference(
         department_ids.insert(id.clone());
         let mut value = serde_json::to_value(department).map_err(SubscriptionError::from)?;
         let object = object_mut(&mut value, "department")?;
-        object.insert("id".into(), id.clone().into());
+        object.insert("id".into(), id.into());
         object.insert("admissionYear".into(), departments.admission_year.into());
         object.insert("cohortYear".into(), departments.admission_year.into());
         object.insert("provenance".into(), json!({"source":departments.source}));
-        changed += usize::from(apply_row(tx, "departments", &id, &value, &guide_hash)?);
+        changed += usize::from(put_read_row::<Department>(tx, value, from_guide)?);
         for course in &department.recommended {
             let id = format!(
                 "cohort:{}:recommended:{}:{}:{}",
@@ -138,7 +91,7 @@ pub fn apply_reference(
             recommended_ids.insert(id.clone());
             let mut value = serde_json::to_value(course).map_err(SubscriptionError::from)?;
             let object = object_mut(&mut value, "recommended course")?;
-            object.insert("id".into(), id.clone().into());
+            object.insert("id".into(), id.into());
             object.insert("admissionYear".into(), departments.admission_year.into());
             object.insert("cohortYear".into(), departments.admission_year.into());
             object.insert("departmentId".into(), department.id.clone().into());
@@ -151,7 +104,7 @@ pub fn apply_reference(
                 "provenance".into(),
                 json!({"source":departments.source,"guidePdf":department.guide_pdf}),
             );
-            changed += usize::from(apply_row(tx, "recommended_courses", &id, &value, &guide_hash)?);
+            changed += usize::from(put_read_row::<RecommendedCourse>(tx, value, from_guide)?);
         }
     }
     for (table, prefix, live) in [
@@ -202,22 +155,21 @@ fn mark_missing(
     .map_err(SubscriptionError::from)
 }
 
-/// Where a published feed's entries are kept: one row each in `table`, named
+/// Where a published feed's entries are kept: one row each, named
 /// `row:<entry>` and known to the school's side as `source_key:<entry>`.
-struct FeedRows<'a> {
-    table: &'a str,
+struct FeedRows {
     row: String,
     source_key: String,
     academic_year: i32,
     provenance: Value,
 }
 
-/// Writes a feed's entries and marks the rows it no longer lists missing.
-/// `extend` adds what one kind of entry keeps besides its own fields.
-fn apply_feed<T: Serialize>(
+/// Writes a feed's entries as rows of `R` and marks the rows it no longer lists
+/// missing. `extend` adds what one kind of entry keeps besides its own fields.
+fn apply_feed<R: ReadRecord, T: Serialize>(
     tx: &Transaction<'_>,
     feed: &impl Serialize,
-    rows: &FeedRows<'_>,
+    rows: &FeedRows,
     entries: &[T],
     extend: impl Fn(&T, &mut Map<String, Value>) -> Result<(), SubscriptionError>,
 ) -> Result<usize, SubscriptionError> {
@@ -226,7 +178,7 @@ fn apply_feed<T: Serialize>(
     let mut live = HashSet::new();
     for entry in entries {
         let mut value = serde_json::to_value(entry)?;
-        let object = object_mut(&mut value, rows.table)?;
+        let object = object_mut(&mut value, R::TABLE)?;
         let entry_id = object
             .get("id")
             .and_then(Value::as_str)
@@ -238,10 +190,10 @@ fn apply_feed<T: Serialize>(
         extend(entry, object)?;
         object.insert("sourceKey".into(), source_key.into());
         object.insert("provenance".into(), rows.provenance.clone());
-        changed += usize::from(apply_row(tx, rows.table, &id, &value, &source_hash)?);
+        changed += usize::from(put_read_row::<R>(tx, value, Origin::Reference(&source_hash))?);
         live.insert(id);
     }
-    changed += mark_missing(tx, rows.table, &format!("{}:%", rows.row), &live)?;
+    changed += mark_missing(tx, R::TABLE, &format!("{}:%", rows.row), &live)?;
     Ok(changed)
 }
 
@@ -250,13 +202,12 @@ pub fn apply_important_dates(
     feed: &ImportantDates,
 ) -> Result<usize, SubscriptionError> {
     let rows = FeedRows {
-        table: "important_dates",
         row: format!("important-date:{}", feed.academic_year),
         source_key: format!("reference:important-dates:{}", feed.academic_year),
         academic_year: feed.academic_year,
         provenance: json!({"source":feed.source}),
     };
-    apply_feed(tx, feed, &rows, &feed.entries, |_, _| Ok(()))
+    apply_feed::<ImportantDate, _>(tx, feed, &rows, &feed.entries, |_, _| Ok(()))
 }
 
 pub fn apply_class_schedules(
@@ -264,13 +215,12 @@ pub fn apply_class_schedules(
     feed: &ClassSchedules,
 ) -> Result<usize, SubscriptionError> {
     let rows = FeedRows {
-        table: "class_schedules",
         row: format!("class-schedule:{}", feed.academic_year),
         source_key: format!("reference:class-schedules:{}", feed.academic_year),
         academic_year: feed.academic_year,
         provenance: json!({"source":feed.source}),
     };
-    apply_feed(tx, feed, &rows, &feed.entries, |_, _| Ok(()))
+    apply_feed::<ClassSchedule, _>(tx, feed, &rows, &feed.entries, |_, _| Ok(()))
 }
 
 pub fn apply_exam_feed(
@@ -280,14 +230,13 @@ pub fn apply_exam_feed(
     let academic_year = published.feed.academic_year;
     let of = format!("{academic_year}:{}:{}", published.level, published.quarter);
     let rows = FeedRows {
-        table: "exams",
         row: format!("{}:{of}", published.kind.row_prefix()),
         source_key: format!("{}:{of}", published.kind.source_key_prefix()),
         academic_year,
         provenance: json!({"source":published.feed.source,"dataUrl":published.url}),
     };
     let entries = &published.feed.entries;
-    apply_feed(tx, &published.feed, &rows, entries, |entry, object| {
+    apply_feed::<Exam, _>(tx, &published.feed, &rows, entries, |entry, object| {
         object.insert("level".into(), published.level.clone().into());
         if let Some(offering_id) = entry.syllabus_course_id.as_deref() {
             let course_id = offering_course_id(tx, academic_year, offering_id)?;

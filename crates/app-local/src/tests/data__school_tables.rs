@@ -3,9 +3,135 @@ use crate::store::versioned::{put_read_row, Origin};
 use crate::test_support::{completed, data, key_state, row};
 use app_rules::freshness::Key;
 
-/// A row of each table as the reader of its page or file gives it, every field
-/// and every `null` in it, with what the store adds.
+/// Rows of each table as the readers of their pages and files give them, every
+/// field and every `null` in them, with what the store adds.
 fn samples() -> Vec<(&'static str, Value)> {
+    let mut rows = kyomu_samples();
+    rows.extend(reference_samples());
+    rows
+}
+
+/// What Isct-Data's files give, as their feeds write it.
+fn reference_samples() -> Vec<(&'static str, Value)> {
+    let stored = |table: &str, id: &str, fields: Value| {
+        let mut row = json!({"id":id,"rev":2,"updatedAt":"2026-10-02T00:00:00+00:00",
+            "updatedBy":"subscription","source":{"provider":"subscription","hash":"abc"},
+            "sourceKey":format!("reference:{table}:{id}"),
+            "lastSeenAt":"2026-10-02T00:00:00+00:00"});
+        let object = row.as_object_mut().unwrap();
+        object.extend(fields.as_object().unwrap().clone());
+        row
+    };
+    let guide = json!({"category":{"ja":"専門科目"},"level":200,"code":"CSC.T241",
+        "codeAlias":["MCS.T241"],"group":"A","mark":"required","title":{"ja":"計算","en":"Computing"},
+        "credits":{"lecture":2,"exercise":0.5,"lab":0},"competencies":[1,3],"content":["計算機"],
+        "note":"隔年","sourcePages":[12],"sourceKind":"table"});
+    let mut recommended = guide.clone();
+    recommended.as_object_mut().unwrap().extend(
+        json!({"admissionYear":2025,"cohortYear":2025,"departmentId":"csc",
+            "departmentRowId":"cohort:2025:department:csc",
+            "provenance":{"source":[{"title":"Guide","url":"https://example.org/g"}],
+                "guidePdf":"https://example.org/csc.pdf"}})
+        .as_object()
+        .unwrap()
+        .clone(),
+    );
+    let notice = json!({"id":"notice","title":"Notice","url":"https://example.org/n",
+        "landingPageUrl":"https://example.org","publishedAt":"2026-04-01",
+        "retrievedAt":"2026-04-02","sha256":"00"});
+    vec![
+        (
+            "academic_calendar",
+            stored(
+                "academic_calendar",
+                "calendar:2026:quarter-start:3Q",
+                json!({"academicYear":2026,"date":"2026-10-01","type":"quarter-start","quarter":"3Q",
+                    "label":{"ja":"3Q 開始","en":"3Q starts"},
+                    "provenance":{"source":[{"title":"Calendar","url":"https://example.org/c"}]},
+                    "teachingRanges":[{"start":"2026-10-01","end":"2026-11-25"}],
+                    "examRanges":[{"start":"2026-11-26","end":"2026-12-02"}]}),
+            ),
+        ),
+        (
+            "academic_calendar",
+            stored(
+                "academic_calendar",
+                "calendar:2026:day:2026-10-13",
+                json!({"academicYear":2026,"date":"2026-10-13","type":"replacement",
+                    "replacementDay":1,"label":{"ja":"月曜の授業"},"provenance":{"source":[]}}),
+            ),
+        ),
+        (
+            "departments",
+            stored(
+                "departments",
+                "cohort:2025:department:csc",
+                json!({"name":{"ja":"情報工学系","en":"Computer Science"},"syllabusScope":"school",
+                    "unitCode":"0-904-342000-0-0","guidePdf":"https://example.org/csc.pdf",
+                    "recommended":[guide],"admissionYear":2025,"cohortYear":2025,
+                    "provenance":{"source":[]}}),
+            ),
+        ),
+        (
+            "recommended_courses",
+            stored("recommended_courses", "cohort:2025:recommended:csc:CSC.T241:A", recommended),
+        ),
+        (
+            "important_dates",
+            stored(
+                "important_dates",
+                "important-date:2026:registration",
+                json!({"startDate":"2026-09-25","endDate":"2026-10-05","label":{"ja":"申告"},
+                    "category":"registration","sourceIds":["notice"],"labelEnglishSource":"official",
+                    "academicYear":2026,"sourceKey":"reference:important-dates:2026:registration",
+                    "provenance":{"source":[notice]}}),
+            ),
+        ),
+        (
+            "class_schedules",
+            stored(
+                "class_schedules",
+                "class-schedule:2026:physics-lab",
+                json!({"courseCode":"LAS.P106","classLabel":{"ja":"A"},"offeringIds":["202600001"],
+                    "quarters":["3Q","4Q"],"sourceIds":["notice"],"academicYear":2026,
+                    "sessions":[{"date":"2026-10-06","kind":"orientation"},
+                        {"date":"2026-10-13","kind":"lab","group":"red","number":"1"}],
+                    "sourceKey":"reference:class-schedules:2026:physics-lab",
+                    "provenance":{"source":[notice]}}),
+            ),
+        ),
+        (
+            "exams",
+            stored(
+                "exams",
+                "exam:2026:undergraduate:3q:42",
+                json!({"kind":"exam","status":"scheduled","quarter":"3Q","courseCode":"PHY.Q206",
+                    "date":"2026-11-27","label":{"ja":"量子力学"},"sourceIds":["notice"],
+                    "room":{"ja":"W9-101"},"periods":[3,4],"startTime":"10:45","endTime":"12:25",
+                    "syllabusCourseId":"202601691","classLabel":{"ja":"A"},"notes":{"ja":"持込可"},
+                    "sourcePages":[1],"rooms":[{"ja":"W9-101"}],"academicYear":2026,
+                    "level":"undergraduate","courseId":"8892d064.2026.202601691",
+                    "sourceKey":"reference:exams:2026:undergraduate:3q:42",
+                    "provenance":{"source":[notice],"dataUrl":"https://example.org/3q.json"}}),
+            ),
+        ),
+        (
+            "exams",
+            stored(
+                "exams",
+                "exam-week-class:2026:undergraduate:3q:7",
+                json!({"kind":"class","status":"scheduled","quarter":"3Q","courseCode":"LAS.A101",
+                    "date":"2026-11-28","label":{"ja":"補講"},"sourceIds":[],"room":null,
+                    "periods":null,"startTime":null,"endTime":null,"syllabusCourseId":null,
+                    "classLabel":null,"notes":null,"sourcePages":[],"rooms":[],"academicYear":2026,
+                    "level":"undergraduate"}),
+            ),
+        ),
+    ]
+}
+
+/// What 教務's pages give.
+fn kyomu_samples() -> Vec<(&'static str, Value)> {
     let kyomu = |table: &str, id: &str, fields: Value| {
         let mut row = json!({"id":id,"rev":3,"updatedAt":"2026-10-02T00:00:00+00:00",
             "updatedBy":"kyomu","source":{"provider":"kyomu"},

@@ -309,6 +309,63 @@ CREATE TABLE IF NOT EXISTS gpa_by_term (
   source TEXT, source_key TEXT, last_seen_at TEXT, missing_since TEXT,
   cells TEXT NOT NULL, hash TEXT NOT NULL
 ) STRICT;
+CREATE TABLE IF NOT EXISTS academic_calendar (
+  id TEXT PRIMARY KEY NOT NULL, rev INTEGER NOT NULL,
+  updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, deleted_at TEXT,
+  academic_year INTEGER, quarter TEXT, teaching_ranges TEXT, exam_ranges TEXT,
+  date TEXT NOT NULL, day_type TEXT NOT NULL, replacement_day INTEGER, label TEXT NOT NULL,
+  provenance TEXT, source TEXT, source_key TEXT, last_seen_at TEXT, missing_since TEXT,
+  hash TEXT NOT NULL
+) STRICT;
+CREATE TABLE IF NOT EXISTS departments (
+  id TEXT PRIMARY KEY NOT NULL, rev INTEGER NOT NULL,
+  updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, deleted_at TEXT,
+  admission_year INTEGER NOT NULL, name TEXT NOT NULL, syllabus_scope TEXT NOT NULL,
+  unit_code TEXT NOT NULL, guide_pdf TEXT NOT NULL, cohort_year INTEGER, recommended TEXT,
+  provenance TEXT, source TEXT, source_key TEXT, last_seen_at TEXT, missing_since TEXT,
+  hash TEXT NOT NULL
+) STRICT;
+CREATE TABLE IF NOT EXISTS recommended_courses (
+  id TEXT PRIMARY KEY NOT NULL, rev INTEGER NOT NULL,
+  updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, deleted_at TEXT,
+  admission_year INTEGER NOT NULL, department_id TEXT NOT NULL, category TEXT NOT NULL,
+  level INTEGER NOT NULL, code TEXT NOT NULL, code_alias TEXT, "group" TEXT NOT NULL,
+  mark TEXT, title TEXT NOT NULL, credits TEXT, competencies TEXT NOT NULL,
+  content TEXT NOT NULL, note TEXT, source_pages TEXT, source_kind TEXT,
+  cohort_year INTEGER, department_row_id TEXT,
+  provenance TEXT, source TEXT, source_key TEXT, last_seen_at TEXT, missing_since TEXT,
+  hash TEXT NOT NULL
+) STRICT;
+CREATE TABLE IF NOT EXISTS important_dates (
+  id TEXT PRIMARY KEY NOT NULL, rev INTEGER NOT NULL,
+  updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, deleted_at TEXT,
+  academic_year INTEGER NOT NULL, start_date TEXT NOT NULL, end_date TEXT NOT NULL,
+  label TEXT NOT NULL, category TEXT NOT NULL, source_ids TEXT NOT NULL,
+  label_english_source TEXT,
+  provenance TEXT, source TEXT, source_key TEXT, last_seen_at TEXT, missing_since TEXT,
+  hash TEXT NOT NULL
+) STRICT;
+CREATE TABLE IF NOT EXISTS class_schedules (
+  id TEXT PRIMARY KEY NOT NULL, rev INTEGER NOT NULL,
+  updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, deleted_at TEXT,
+  academic_year INTEGER NOT NULL, course_code TEXT NOT NULL, class_label TEXT,
+  offering_ids TEXT NOT NULL, quarters TEXT NOT NULL, source_ids TEXT NOT NULL,
+  sessions TEXT NOT NULL,
+  provenance TEXT, source TEXT, source_key TEXT, last_seen_at TEXT, missing_since TEXT,
+  hash TEXT NOT NULL
+) STRICT;
+CREATE TABLE IF NOT EXISTS exams (
+  id TEXT PRIMARY KEY NOT NULL, rev INTEGER NOT NULL,
+  updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, deleted_at TEXT,
+  kind TEXT, academic_year INTEGER NOT NULL, level TEXT NOT NULL, quarter TEXT NOT NULL,
+  course_code TEXT NOT NULL, date TEXT NOT NULL, label TEXT NOT NULL, course_id TEXT,
+  class_label TEXT, syllabus_course_id TEXT, periods TEXT, start_time TEXT, end_time TEXT,
+  room TEXT, rooms TEXT NOT NULL, status TEXT NOT NULL, notes TEXT,
+  source_ids TEXT NOT NULL, source_pages TEXT NOT NULL,
+  provenance TEXT, source TEXT, source_key TEXT, last_seen_at TEXT, missing_since TEXT,
+  hash TEXT NOT NULL
+) STRICT;
+CREATE INDEX IF NOT EXISTS exams_by_course ON exams(course_id);
 "#;
 
 /// Record rows keep their content in `value` only; a field a query filters
@@ -357,36 +414,6 @@ CREATE INDEX lms_items_by_url ON lms_items(url);
 CREATE INDEX lms_items_by_resource_url ON lms_items(resource_url);
 
 
-CREATE TABLE academic_calendar (
-  id TEXT PRIMARY KEY, value TEXT NOT NULL, hash TEXT NOT NULL,
-  updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, rev INTEGER NOT NULL,
-  source TEXT, deleted_at TEXT, last_seen_at TEXT, missing_since TEXT
-);
-CREATE TABLE departments (
-  id TEXT PRIMARY KEY, value TEXT NOT NULL, hash TEXT NOT NULL,
-  updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, rev INTEGER NOT NULL,
-  source TEXT, deleted_at TEXT, last_seen_at TEXT, missing_since TEXT
-);
-CREATE TABLE recommended_courses (
-  id TEXT PRIMARY KEY, value TEXT NOT NULL, hash TEXT NOT NULL,
-  updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, rev INTEGER NOT NULL,
-  source TEXT, deleted_at TEXT, last_seen_at TEXT, missing_since TEXT
-);
-CREATE TABLE important_dates (
-  id TEXT PRIMARY KEY, value TEXT NOT NULL, hash TEXT NOT NULL,
-  updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, rev INTEGER NOT NULL,
-  source TEXT, deleted_at TEXT, last_seen_at TEXT, missing_since TEXT
-);
-CREATE TABLE exams (
-  id TEXT PRIMARY KEY, value TEXT NOT NULL, hash TEXT NOT NULL,
-  updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, rev INTEGER NOT NULL,
-  source TEXT, deleted_at TEXT, last_seen_at TEXT, missing_since TEXT
-);
-CREATE TABLE class_schedules (
-  id TEXT PRIMARY KEY, value TEXT NOT NULL, hash TEXT NOT NULL,
-  updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, rev INTEGER NOT NULL,
-  source TEXT, deleted_at TEXT, last_seen_at TEXT, missing_since TEXT
-);
 "#;
 
 /// The tables school formats after 1/2 added, which `upgrade_school` adds to

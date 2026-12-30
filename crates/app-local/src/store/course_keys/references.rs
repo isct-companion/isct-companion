@@ -65,6 +65,14 @@ pub(super) fn move_cached(
     into: &str,
 ) -> Result<(), DataError> {
     for table in CACHE_TABLES {
+        if tables::find(table).is_some() {
+            // Without its hash the next read writes the row again, as its own.
+            transaction.execute(
+                &format!("UPDATE {table} SET course_id=?2, hash='' WHERE course_id=?1"),
+                [from, into],
+            )?;
+            continue;
+        }
         let rows = read_json_rows(
             transaction,
             table,

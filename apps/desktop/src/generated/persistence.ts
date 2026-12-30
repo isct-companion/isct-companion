@@ -132,9 +132,13 @@ export type IntensiveSchedule = { courseId: string, from: string, to: string, pe
  */
 editVersion?: string, id: string, rev: number, updatedAt: string, updatedBy: string, deletedAt?: string, };
 
+export type Provenance = { source: Array<PublishedSource>, guidePdf?: string, dataUrl?: string, };
+
+export type PublishedSource = { id?: string, title: string, url: string, landingPageUrl?: string, publishedAt?: string, retrievedAt?: string, sha256?: string, };
+
 export type DateRange = { start: string, end: string, };
 
-export type AcademicCalendarDay = { sourceKey?: string, academicYear?: number, quarter?: Quarter, teachingRanges?: Array<DateRange>, examRanges?: Array<DateRange>, date: string, type: string, replacementDay?: number, label: Localized, lastSeenAt?: string, missingSince?: string, 
+export type AcademicCalendarDay = { academicYear?: number, quarter?: Quarter, teachingRanges?: Array<DateRange>, examRanges?: Array<DateRange>, date: string, type: string, replacementDay?: number, label: Localized, provenance?: Provenance, source?: SourceRef, sourceKey?: string, lastSeenAt?: string, missingSince?: string, 
 /**
  * Core's opaque form baseline, present on editable views only.
  */
@@ -150,19 +154,49 @@ passRate?: number, fetchedAt: string, source?: SourceRef, sourceKey?: string, la
  */
 editVersion?: string, id: string, rev: number, updatedAt: string, updatedBy: string, deletedAt?: string, };
 
-export type Department = { admissionYear: number, name: Localized, syllabusScope: string, unitCode: string, guidePdf: string, sourceKey?: string, lastSeenAt?: string, missingSince?: string, 
+export type Department = { admissionYear: number, name: Localized, syllabusScope: string, unitCode: string, guidePdf: string, 
+/**
+ * The admission year again, as rows of either list name it.
+ */
+cohortYear?: number, 
+/**
+ * The department's part of the guide as published.
+ */
+recommended?: Array<GuideCourse>, provenance?: Provenance, source?: SourceRef, sourceKey?: string, lastSeenAt?: string, missingSince?: string, 
 /**
  * Core's opaque form baseline, present on editable views only.
  */
 editVersion?: string, id: string, rev: number, updatedAt: string, updatedBy: string, deletedAt?: string, };
 
-export type RecommendedCourse = { admissionYear: number, departmentId: string, category: Localized, level: number, code: string, group: string, mark?: "required" | "recommended", title: Localized, credits?: CreditSplit, sourcePages?: Array<number>, sourceKind?: string, note?: string, sourceKey?: string, lastSeenAt?: string, missingSince?: string, 
+export type GuideCourse = { category: Localized, level: number, 
+/**
+ * The code the department's table prints.
+ */
+code: string, 
+/**
+ * Other codes the same subject is printed under.
+ */
+codeAlias?: Array<string>, group: string, mark?: "required" | "recommended", title: Localized, credits?: CreditSplit, competencies: Array<number>, content: Array<string>, note?: string, sourcePages?: Array<number>, sourceKind?: string, };
+
+export type RecommendedCourse = { admissionYear: number, departmentId: string, 
+/**
+ * The admission year again, as rows of either list name it.
+ */
+cohortYear?: number, departmentRowId?: string, provenance?: Provenance, source?: SourceRef, sourceKey?: string, lastSeenAt?: string, missingSince?: string, 
 /**
  * Core's opaque form baseline, present on editable views only.
  */
-editVersion?: string, id: string, rev: number, updatedAt: string, updatedBy: string, deletedAt?: string, };
+editVersion?: string, id: string, rev: number, updatedAt: string, updatedBy: string, deletedAt?: string, category: Localized, level: number, 
+/**
+ * The code the department's table prints.
+ */
+code: string, 
+/**
+ * Other codes the same subject is printed under.
+ */
+codeAlias?: Array<string>, group: string, mark?: "required" | "recommended", title: Localized, credits?: CreditSplit, competencies: Array<number>, content: Array<string>, note?: string, sourcePages?: Array<number>, sourceKind?: string, };
 
-export type ImportantDate = { academicYear: number, startDate: string, endDate: string, label: Localized, category: string, sourceIds: Array<string>, labelEnglishSource?: string, sourceKey?: string, lastSeenAt?: string, missingSince?: string, 
+export type ImportantDate = { academicYear: number, startDate: string, endDate: string, label: Localized, category: string, sourceIds: Array<string>, labelEnglishSource?: string, provenance?: Provenance, source?: SourceRef, sourceKey?: string, lastSeenAt?: string, missingSince?: string, 
 /**
  * Core's opaque form baseline, present on editable views only.
  */
@@ -170,7 +204,7 @@ editVersion?: string, id: string, rev: number, updatedAt: string, updatedBy: str
 
 export type ClassSession = { date: string, kind: "orientation" | "exercise" | "lab" | "exam" | "no-class", group?: ClassGroup, number?: string, };
 
-export type ClassSchedule = { academicYear: number, courseCode: string, classLabel?: Localized, offeringIds: Array<string>, quarters: Array<Quarter>, sourceIds: Array<string>, sessions: Array<ClassSession>, sourceKey?: string, lastSeenAt?: string, missingSince?: string, 
+export type ClassSchedule = { academicYear: number, courseCode: string, classLabel?: Localized, offeringIds: Array<string>, quarters: Array<Quarter>, sourceIds: Array<string>, sessions: Array<ClassSession>, provenance?: Provenance, source?: SourceRef, sourceKey?: string, lastSeenAt?: string, missingSince?: string, 
 /**
  * Core's opaque form baseline, present on editable views only.
  */

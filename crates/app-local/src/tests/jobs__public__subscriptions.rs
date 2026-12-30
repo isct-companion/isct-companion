@@ -1,8 +1,9 @@
 use super::*;
-use crate::store::{commit_on, migrations};
+use crate::store::{commit_on, migrations, versioned::records};
 use crate::test_support::isct_data;
+use app_rules::workspace::contracts::RecommendedCourse;
 use rusqlite::Connection;
-use serde_json::Value;
+
 fn guide(year: i32) -> Departments {
     serde_json::from_str(&isct_data(&format!("departments-v2/{year}.json"))).unwrap()
 }
@@ -28,26 +29,15 @@ fn isct_data_stored_recommendations_are_namespaced_and_tagged_by_admission_cohor
     applied(&mut connection, Some(&calendar), Some(&departments_2025));
     applied(&mut connection, Some(&calendar), Some(&departments_2026));
 
-    let mut statement = connection
-        .prepare(
-            "SELECT id,value FROM recommended_courses
-             WHERE json_extract(value,'$.code')='CSC.T241' AND json_extract(value,'$.group')='A'",
-        )
-        .unwrap();
-    let rows = statement
-        .query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))
-        .unwrap()
-        .collect::<Result<Vec<_>, _>>()
-        .unwrap();
+    let rows: Vec<RecommendedCourse> =
+        records(&connection, "WHERE t.code='CSC.T241' AND t.\"group\"='A'", []).unwrap();
     assert_eq!(rows.len(), 2, "both real cohorts must remain stored");
     for (expected_year, expected_guide) in [(2025, "guide_2025"), (2026, "guide_2026")] {
         let expected_id = format!("cohort:{expected_year}:recommended:cs:CSC.T241:A");
-        let (_, raw) = rows.iter().find(|(id, _)| id == &expected_id).unwrap();
-        let value: Value = serde_json::from_str(raw).unwrap();
-        assert_eq!(value["admissionYear"], expected_year);
-        assert_eq!(value["departmentId"], "cs");
-        assert!(value["provenance"]["guidePdf"]
-            .as_str()
+        let course = rows.iter().find(|row| row.meta.id == expected_id).unwrap();
+        assert_eq!((course.admission_year, course.department_id.as_str()), (expected_year, "cs"));
+        let pdf = course.provenance.as_ref().unwrap().guide_pdf.as_deref();
+        assert!(pdf
             .unwrap()
             .contains(&format!("/guide/{expected_guide}/gakubu1/")));
     }
