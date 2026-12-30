@@ -11,15 +11,24 @@ macro_rules! regex {
     }};
 }
 
+mod course_rows;
+mod declared;
 pub(crate) mod form;
+mod gpa;
+mod grades;
 mod html;
+mod login;
 mod menu;
 mod payload;
+mod profile;
+mod registrations;
+mod requirements;
 mod student_pages;
 
+pub(crate) use login::is_login_page;
 pub(crate) use menu::Menu;
 pub(crate) use payload::{parse_payload, KyomuStage};
-pub(crate) use student_pages::{extract_page, is_login_page};
+pub(crate) use student_pages::extract_page;
 
 /// The notice of a 教務Web page that says the site is under maintenance now.
 pub(crate) fn maintenance_notice(html: &str) -> Option<String> {

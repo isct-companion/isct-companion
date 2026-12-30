@@ -266,7 +266,7 @@ an unverified area becomes an assumed-good one.
 | `SCHOOL-ASSIGNMENT-LMS-EXIT` | school | 理工学系 3年生・履修計画期 | —<br>not run | crates/app-school/src/pages/lms/work.rs<br>crates/app-school/src/moodle/enrolment.rs<br>crates/app-school/src/moodle/timetable.rs<br>crates/app-school/src/moodle/calendar.rs<br>crates/app-school/src/moodle/outline.rs<br>crates/app-school/src/moodle/coursework.rs<br>crates/app-school/src/moodle/forum.rs<br>crates/app-school/src/moodle/links.rs<br>apps/desktop/src/features/lms/AssignmentWorkspaceCard.tsx |
 | `DESKTOP-REMINDER-TIMES` | desktop | Narrow window, keyboard only | —<br>not run | apps/desktop/src/pages/settings/NotificationSettings.tsx<br>apps/desktop/src-tauri/src/commands/notifications.rs<br>apps/desktop/src-tauri/src/notifications_macos.rs<br>apps/desktop/src-tauri/src/commands/platform.rs<br>apps/desktop/src/app/use-workspace-runtime.ts<br>scripts/desktop/tauri.mjs<br>crates/app-jobs/src/reminders/mod.rs<br>crates/app-rules/src/schedule/reminders/mod.rs<br>crates/app-jobs/src/reminders/duty.rs<br>apps/desktop/src-tauri/src/core_ports.rs |
 | `DESKTOP-PHYSICS-PAIR` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src/features/timetable/timetable.tsx<br>crates/app-rules/src/schedule/alternation.rs |
-| `SCHOOL-OFFICIAL-COURSE-PAGES` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | crates/app-jobs/src/school/lms.rs<br>crates/app-local/src/ingest/subscriptions/courses.rs<br>crates/app-school/src/pages/kyomu/student_pages.rs<br>crates/app-school/src/kyomu.rs<br>crates/app-core/src/read_models/finder.rs<br>crates/app-rules/src/school/syllabus.rs<br>crates/app-local/src/store/school_projection.rs<br>apps/desktop/src/pages/courses/CourseFinder.tsx<br>apps/desktop/src/pages/courses/CoursePlanningPage.tsx |
+| `SCHOOL-OFFICIAL-COURSE-PAGES` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | crates/app-jobs/src/school/lms.rs<br>crates/app-local/src/ingest/subscriptions/courses.rs<br>crates/app-school/src/pages/kyomu/**<br>crates/app-school/src/kyomu.rs<br>crates/app-core/src/read_models/finder.rs<br>crates/app-rules/src/school/syllabus.rs<br>crates/app-local/src/store/school_projection.rs<br>apps/desktop/src/pages/courses/CourseFinder.tsx<br>apps/desktop/src/pages/courses/CoursePlanningPage.tsx |
 | `DESKTOP-SIGNED-UPDATES` | desktop | 理工学系 3年生・履修計画期 | pass ⚠<br>2026-10-16 · agent · `af4f026` | apps/desktop/src-tauri/src/desktop_updates.rs<br>apps/desktop/src-tauri/src/lib.rs<br>apps/desktop/src-tauri/tauri.conf.json |
 | `DESKTOP-WINDOWS-UPDATES` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src-tauri/src/desktop_updates.rs<br>apps/desktop/src-tauri/src/lib.rs<br>apps/desktop/src/app/use-desktop-updates.ts<br>apps/desktop/src/stores/app-update.ts<br>apps/desktop/src/pages/about/AboutPage.tsx<br>crates/app-jobs/src/public/updates/** |
 | `DESKTOP-DEV-BUILD-UPDATES` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src-tauri/src/desktop_updates.rs |
@@ -5266,7 +5266,7 @@ Headless tests exercise the parser, shared projections and UI paging only.
 
 - `crates/app-jobs/src/school/lms.rs`
 - `crates/app-local/src/ingest/subscriptions/courses.rs`
-- `crates/app-school/src/pages/kyomu/student_pages.rs`
+- `crates/app-school/src/pages/kyomu/**`
 - `crates/app-school/src/kyomu.rs`
 - `crates/app-core/src/read_models/finder.rs`
 - `crates/app-rules/src/school/syllabus.rs`

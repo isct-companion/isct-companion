@@ -4616,7 +4616,7 @@ checks:
     covers:
       - crates/app-jobs/src/school/lms.rs
       - crates/app-local/src/ingest/subscriptions/courses.rs
-      - crates/app-school/src/pages/kyomu/student_pages.rs
+      - crates/app-school/src/pages/kyomu/**
       - crates/app-school/src/kyomu.rs
       - crates/app-core/src/read_models/finder.rs
       - crates/app-rules/src/school/syllabus.rs
