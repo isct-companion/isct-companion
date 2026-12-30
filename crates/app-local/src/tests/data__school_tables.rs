@@ -427,7 +427,13 @@ fn an_older_store_keeps_its_school_rows_when_their_tables_get_columns() {
         .execute_batch(
             "INSERT INTO gpa_by_term(id,value,hash,updated_at,updated_by,rev)
                VALUES('no-cells','{\"id\":\"no-cells\"}','h','','kyomu',1),
-                     ('no-json','{','h','','kyomu',1);",
+                     ('no-json','{','h','','kyomu',1);
+             DROP TABLE room_changes;
+             CREATE TABLE room_changes (offering_id TEXT PRIMARY KEY, value TEXT NOT NULL);
+             INSERT INTO room_changes VALUES
+               ('202602433','{\"offeringId\":\"202602433\",
+                 \"changedAt\":\"2026-10-02T00:00:00.123456Z\",\"rooms\":[[\"W9-101\",\"W935\"]]}'),
+               ('202602434','{}');",
         )
         .unwrap();
     drop(store);
@@ -439,6 +445,10 @@ fn an_older_store_keeps_its_school_rows_when_their_tables_get_columns() {
         assert_eq!(row(&rows, sample["id"].as_str().unwrap()), sample, "{table}");
     }
     assert_eq!(read_rows(&connection, "gpa_by_term").unwrap().len(), 1);
+    let changes = course_rooms::changes(&connection).unwrap();
+    assert_eq!(changes.len(), 1);
+    assert_eq!(changes[0].rooms, [("W9-101".to_owned(), "W935".to_owned())]);
+    assert_eq!(changes[0].changed_at.to_rfc3339(), "2026-10-02T00:00:00.123456+00:00");
     let due = |key: &Key| !key_state(&store, key).unwrap().due_marks.is_empty();
     assert!(due(&gpa) && !due(&grades));
     let hashes: i64 = connection

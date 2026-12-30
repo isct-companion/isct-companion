@@ -11,7 +11,7 @@
 //! read: they are dropped and created empty
 //! (`approach/store-generation-publication`).
 use super::school_tables::{SchoolTable, SCHOOL_TABLES};
-use super::{user_document, DataError};
+use super::{course_rooms, user_document, DataError};
 use app_rules::freshness::{Dataset, Key};
 use app_rules::workspace::backup::USER_BACKUP_TABLES;
 use rusqlite::{Connection, Transaction};
@@ -312,6 +312,9 @@ CREATE TABLE IF NOT EXISTS offerings (
   syllabus_written INTEGER, catalog_file TEXT, last_seen_at TEXT, missing_since TEXT
 ) STRICT;
 CREATE INDEX IF NOT EXISTS offerings_by_year ON offerings(year);
+CREATE TABLE IF NOT EXISTS room_changes (
+  offering_id TEXT PRIMARY KEY NOT NULL, changed_at TEXT NOT NULL, rooms TEXT NOT NULL
+) STRICT;
 CREATE TABLE IF NOT EXISTS registrations (
   id TEXT PRIMARY KEY NOT NULL, rev INTEGER NOT NULL,
   updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, deleted_at TEXT,
@@ -426,9 +429,8 @@ CREATE VIRTUAL TABLE offerings_fts USING fts5(
 /// registry (`d/ty6xqz`), every subject id with the subject it was merged into
 /// and the subject each printed code belongs to, and the stored copy of each
 /// course file of a year, the hash it was read at and how many offerings it
-/// had (7/8); the room changes the reminder plan tells (11/12); the room
-/// table's file (`store::room_table_store`, 13/14); and the syllabus files
-/// opened on this device (`store::syllabus_store`, 15/16).
+/// had (7/8); the room table's file (`store::room_table_store`, 13/14); and
+/// the syllabus files opened on this device (`store::syllabus_store`, 15/16).
 const ADDED_SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS announcements (
   format INTEGER PRIMARY KEY, data TEXT NOT NULL
@@ -439,7 +441,6 @@ CREATE TABLE IF NOT EXISTS catalog_files (
   year INTEGER NOT NULL, source TEXT NOT NULL, hash TEXT NOT NULL, rows INTEGER NOT NULL,
   PRIMARY KEY (year, source)
 );
-CREATE TABLE IF NOT EXISTS room_changes (offering_id TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS room_table (
   format INTEGER PRIMARY KEY, data TEXT NOT NULL, rooms INTEGER NOT NULL
 );
@@ -628,7 +629,15 @@ fn convert_json_rows(transaction: &Transaction<'_>) -> Result<(), DataError> {
     for school in &json {
         set_aside(transaction, school.table.name)?;
     }
+    let room_changes = has_json_rows(transaction, "room_changes")?;
+    if room_changes {
+        set_aside(transaction, "room_changes")?;
+    }
     transaction.execute_batch(READ_SCHEMA)?;
+    if room_changes {
+        course_rooms::convert(transaction)?;
+        transaction.execute_batch("DROP TABLE room_changes_json;")?;
+    }
     let mut unread = BTreeSet::new();
     for school in json {
         let left_out = convert_table(transaction, school)?;

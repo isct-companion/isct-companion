@@ -10,11 +10,18 @@
 //! Development builds also check the premise: 教務 never names a room the
 //! syllabus lacks. Release builds do not compile the check, and nothing it
 //! finds leaves the device.
+use super::record::{record, select, upsert};
 use super::*;
 use app_rules::schedule::course_rooms::{changed_rooms, taken_courses, RoomChange};
 #[cfg(debug_assertions)]
 use app_rules::schedule::course_rooms::{printed_room, same_slot};
 use app_rules::workspace::records::{array, text_or_empty as text};
+
+record!(RoomChange in "room_changes" by "offering_id" {
+    offering_id,
+    changed_at: text,
+    rooms: json,
+});
 
 /// The stored offerings of the person's courses, to compare with after a
 /// catalog write.
@@ -57,21 +64,29 @@ pub(crate) fn record_changes(
             changed_at: now,
             rooms,
         };
-        transaction.execute(
-            "INSERT OR REPLACE INTO room_changes(offering_id, value) VALUES (?1, ?2)",
-            params![id, serde_json::to_string(&change)?],
-        )?;
+        upsert(transaction, &change)?;
     }
     Ok(())
 }
 
 pub(super) fn changes(connection: &Connection) -> Result<Vec<RoomChange>, DataError> {
-    let mut statement = connection.prepare_cached("SELECT value FROM room_changes")?;
-    let rows = statement
-        .query_map([], |row| row.get::<_, String>(0))?
-        .map(|raw| Ok(serde_json::from_str(&raw?)?))
-        .collect();
-    rows
+    Ok(select(connection, "ORDER BY t.changed_at, t.offering_id", [])?)
+}
+
+/// Stores the changes an older format kept as JSON in `room_changes_json`. One
+/// that cannot be read is left out: it was worth telling for two days.
+pub(super) fn convert(transaction: &Transaction<'_>) -> Result<(), DataError> {
+    let mut statement = transaction.prepare("SELECT value FROM room_changes_json")?;
+    let mut rows = statement.query([])?;
+    while let Some(row) = rows.next()? {
+        match serde_json::from_str::<RoomChange>(&row.get::<_, String>(0)?) {
+            Ok(change) => upsert(transaction, &change)?,
+            Err(error) => {
+                log::warn!(target: "app_local::store", "A room change was left out: {error}")
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Compares the registrations with the catalog once a write touched either.

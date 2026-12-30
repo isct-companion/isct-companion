@@ -1,4 +1,6 @@
 use super::*;
+use crate::store::record::columns;
+use app_rules::schedule::course_rooms::RoomChange;
 use app_rules::workspace::backup::USER_BACKUP_TABLES;
 
 /// A field of a struct without its column, or of another type, would only
@@ -14,24 +16,27 @@ fn a_table_declares_exactly_its_structs_fields() {
     let school = school_tables::SCHOOL_TABLES
         .iter()
         .map(|known| &known.table);
-    for table in user_tables::USER_TABLES.iter().chain(school) {
+    let listed = user_tables::USER_TABLES.iter().chain(school);
+    let mut tables: Vec<_> = listed.map(|t| (t.name, (t.columns)())).collect();
+    tables.push((RoomChange::TABLE, columns::<RoomChange>()));
+    for (table, columns) in tables {
         let strict: bool = connection
-            .query_row("SELECT strict FROM pragma_table_list(?1)", [table.name], |row| row.get(0))
+            .query_row("SELECT strict FROM pragma_table_list(?1)", [table], |row| row.get(0))
             .unwrap();
-        assert!(strict, "{}", table.name);
+        assert!(strict, "{table}");
         let mut declared: Vec<(String, String, bool)> = connection
             .prepare("SELECT name, type, NOT \"notnull\" FROM pragma_table_info(?1)")
             .unwrap()
-            .query_map([table.name], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+            .query_map([table], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
             .unwrap()
             .collect::<Result<_, _>>()
             .unwrap();
-        let mut fields: Vec<_> = (table.columns)()
+        let mut fields: Vec<_> = columns
             .iter()
             .map(|column| (column.name.to_owned(), column.sql_type.to_owned(), column.nullable))
             .collect();
         declared.sort();
         fields.sort();
-        assert_eq!(declared, fields, "{}", table.name);
+        assert_eq!(declared, fields, "{table}");
     }
 }
