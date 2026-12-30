@@ -26,6 +26,11 @@ fn samples() -> Vec<(&'static str, Value)> {
         (EVENTS, event("Kept")),
         (OVERRIDES, course_edits()),
         (
+            "calendar_exceptions",
+            json!({"date":"2026-10-12","type":"replacement","replacementDay":4,
+                "label":"Thursday classes"}),
+        ),
+        (
             "plan_items",
             json!({"id":"catalog-plan:2026-3Q:202602431","kind":"plan-item",
             "termId":"2026-3Q","courseId":COURSE,"offeringId":"202602431","state":"planned"}),

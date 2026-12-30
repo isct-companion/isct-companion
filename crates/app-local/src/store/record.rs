@@ -28,7 +28,7 @@ macro_rules! plain {
 }
 plain! {
     "TEXT": String;
-    "INTEGER": u64;
+    "INTEGER": u8, u64;
 }
 
 impl<T: Plain> Plain for Option<T> {

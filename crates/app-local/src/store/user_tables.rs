@@ -3,7 +3,9 @@
 //! listed here keeps its rows as JSON in `value`.
 use super::record::{record, select, upsert, Record};
 use super::*;
-use app_rules::workspace::contracts::{CourseOverride, PersonalEvent, PlanItem, SyncMeta};
+use app_rules::workspace::contracts::{
+    CalendarException, CourseOverride, PersonalEvent, PlanItem, SyncMeta,
+};
 use serde::{de::DeserializeOwned, Serialize};
 
 record!(SyncMeta {
@@ -36,6 +38,14 @@ record!(PersonalEvent in "personal_events" {
     color,
 });
 
+record!(CalendarException in "calendar_exceptions" {
+    meta: flatten,
+    date,
+    exception_type,
+    replacement_day,
+    label,
+});
+
 record!(CourseOverride in "course_overrides" {
     meta: flatten,
     source_key,
@@ -64,6 +74,7 @@ pub(super) struct UserTable {
 pub(super) const USER_TABLES: &[UserTable] = &[
     user_table::<PlanItem>(),
     user_table::<PersonalEvent>(),
+    user_table::<CalendarException>(),
     user_table::<CourseOverride>(),
 ];
 
