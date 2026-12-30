@@ -58,13 +58,14 @@ export const blockHalves = (block: Block): BlockHalf[] => {
   return pair.map((course, index) => ({
     block: {
       ...block,
-      key: `${block.key}:${course.courseId}`,
+      key: course.key,
       id: course.courseId,
       title: course.title,
       subtitle: course.code,
       roomLabel: course.roomLabel,
       color: course.color,
       review: course.review,
+      sourceChanged: course.sourceChanged,
       startTime: course.startTime,
       endTime: course.endTime,
     },

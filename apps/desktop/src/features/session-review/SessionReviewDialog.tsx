@@ -2,7 +2,7 @@ import { Badge, Button, Group, NavLink, Stack, Text } from '@mantine/core'
 import { useScheduleQuery } from '@app/api/core-query'
 import { ConflictChoice } from '@app/components/ConflictChoice'
 import { confirmAction } from '@app/components/confirm'
-import { Modal } from '@app/components/ui'
+import { ErrorBanner, Modal, Skeleton } from '@app/components/ui'
 import type {
   ReviewLesson,
   SessionDecision,
@@ -38,13 +38,34 @@ const isSameLesson = (a: ReviewLesson, b: ReviewLesson | null) =>
 export function SessionReviewDialog() {
   const opened = useOpenSessionReview((state) => state.opened)
   const waiting = useScheduleQuery({ kind: 'sessionReviews' }, opened !== null)
-  if (!opened || !waiting.value) return null
+  if (!opened) return null
+  const { value: reviews, pending, error, retry } = waiting
+  if (!reviews)
+    return (
+      <Modal opened onClose={sessionReview.close} title={t('sessionReview.title')}>
+        {error ? (
+          <ErrorBanner onRetry={retry}>{error}</ErrorBanner>
+        ) : (
+          <Skeleton count={2} />
+        )}
+      </Modal>
+    )
   return (
-    <ReviewModal reviews={waiting.value} named={opened.id} pending={waiting.pending} />
+    <ReviewModal
+      reviews={reviews}
+      named={opened.id}
+      pending={pending}
+      failure={error}
+      retry={retry}
+    />
   )
 }
 
-function ReviewModal(props: SessionReviewProps) {
+interface ReviewModalProps extends SessionReviewProps {
+  retry?: () => void
+}
+
+function ReviewModal({ retry, ...props }: ReviewModalProps) {
   const dialog = useSessionReview(props)
   const { review, busy } = dialog
   if (dialog.finished) return null
@@ -57,6 +78,7 @@ function ReviewModal(props: SessionReviewProps) {
       title={review?.title ?? t('sessionReview.title')}
     >
       <Stack aria-busy={busy}>
+        {props.failure && <ErrorBanner onRetry={retry}>{props.failure}</ErrorBanner>}
         {dialog.changed && (
           <Text role="status" fw={600}>
             {t('sessionReview.changed')}

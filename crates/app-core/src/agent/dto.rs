@@ -476,12 +476,14 @@ pub(super) struct PairedCourse {
 impl From<alternation::PairedCourse> for PairedCourse {
     fn from(course: alternation::PairedCourse) -> Self {
         let alternation::PairedCourse {
+            key: _,
             course_id,
             title,
             code,
             room_label,
             color: _,
             review: _,
+            source_changed: _,
             start_time,
             end_time,
         } = course;

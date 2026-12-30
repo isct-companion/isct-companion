@@ -2204,7 +2204,20 @@ fn an_exam_entered_before_its_publication_agrees_with_it_and_stays_editable() {
         if_changed: false,
     };
     mutate(&service, mark_intent(&class, SessionMark::Exam));
-    mutate(&service, edit(&class, "W8E-101"));
+    let entered = mutate(&service, edit(&class, "W8E-101"));
+    // Deleted, it is as before the mark; undone, it has the room entered for
+    // it again.
+    let own = |view: &ReadBack| {
+        let block = shown_on(view, &class)
+            .into_iter()
+            .find(|block| block.key == class);
+        let block = block.unwrap();
+        (block.room, block.mark)
+    };
+    let removed = mutate(&service, WorkspaceIntent::RemoveExam { exam_key: class.clone() });
+    assert_eq!(own(&removed), own(&saved));
+    let undone = mutate(&service, WorkspaceIntent::UndoMarkSession { key: class.clone() });
+    assert_eq!(own(&undone), own(&entered));
     let feed = exams(include_str!("../../tests/fixtures/schedule/earlier-exams.json"));
     service
         .store

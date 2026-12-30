@@ -12,17 +12,24 @@ export interface SessionReviewProps {
   named?: string
   /** The list is being read again: what it shows may be settled already. */
   pending: boolean
+  /** Why reading it again failed: what it shows can be read, not decided. */
+  failure?: string
 }
 
 /** The review chosen in the dialog, and what its buttons do. */
-export function useSessionReview({ reviews, named, pending }: SessionReviewProps) {
+export function useSessionReview({
+  reviews,
+  named,
+  pending,
+  failure,
+}: SessionReviewProps) {
   const only = reviews.length === 1 ? reviews[0].id : undefined
   const [chosen, setChosen] = useState(named ?? only)
   const [changed, setChanged] = useState(false)
   // The review the last decision was on: what came of it is said there only.
   const [decided, setDecided] = useState<string>()
   const { busy: saving, error, run } = useSubmissionGuard()
-  const busy = saving || pending
+  const busy = saving || pending || failure !== undefined
   const review = reviews.find((row) => row.id === chosen)
   const told = review !== undefined && review.id === decided
   const finished = !busy && (!reviews.length || (named !== undefined && !review))

@@ -48,12 +48,12 @@ export const examActions = {
   remove: (examKey: string): Commit =>
     workspaceActions.mutate({ kind: 'removeExam', examKey }),
   /** Puts back what `remove` changed: a published exam's course link, or a
-   * session's mark. */
-  undoRemove: ({ origin, key, courseId, kind }: ExamView): Commit =>
+   * session's mark with its own date, times and room. */
+  undoRemove: ({ origin, key, courseId }: ExamView): Commit =>
     workspaceActions.mutate(
       origin === 'published'
         ? { kind: 'linkExam', examKey: key, courseId: courseId ?? undefined }
-        : { kind: 'markSession', key, mark: kind }
+        : { kind: 'undoMarkSession', key }
     ),
 }
 

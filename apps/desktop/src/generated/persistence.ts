@@ -855,7 +855,11 @@ number?: string,
  */
 pair?: Array<PairedCourse>, };
 
-export type PairedCourse = { courseId: string, title: string, code?: string, 
+export type PairedCourse = { 
+/**
+ * Its own session's key (`Occurrence::key`), which an action on it names.
+ */
+key: string, courseId: string, title: string, code?: string, 
 /**
  * As shown (`Occurrence::room_label`).
  */
@@ -864,6 +868,11 @@ roomLabel: string, color: string,
  * Its own waiting change (`Occurrence::review`).
  */
 review?: string, 
+/**
+ * The school changed what the person had changed in it
+ * (`Occurrence::source_changed`).
+ */
+sourceChanged?: boolean, 
 /**
  * This course's own meeting, which may be shorter than the shared block.
  */

@@ -794,7 +794,12 @@ fn apply_intent(
             if !exams::is_exam_key(school, &exam_key) {
                 let done =
                     occurrence::session_write(current, school, &exam_key, SessionChange::Unmark)?;
-                return save_session(write, current, &done);
+                save_session(write, current, &done)?;
+                undo.session = Some(SessionMarkReceipt {
+                    key: exam_key,
+                    done: MarkUndo::Session(Box::new(done)),
+                });
+                return Ok(());
             }
             let row = exams::removed_exam_override(current, school, &exam_key)?;
             save_exam_override(write, current, school, &exam_key, row)

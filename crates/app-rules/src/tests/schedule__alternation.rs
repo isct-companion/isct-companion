@@ -112,6 +112,8 @@ fn exercise_and_lab_share_their_slot_without_a_schedule() {
         assert!(!alternation(shared).scheduled && alternation(shared).turn.is_none());
         let pair = alternation(shared).pair.as_ref().unwrap();
         assert_eq!((pair[0].course_id.as_str(), pair[1].course_id.as_str()), ("ex", "lab"));
+        // Each names its own session, for an action on that half.
+        assert_ne!(pair[0].key, pair[1].key);
         // The pair is not a clash, but another course in the slot still is.
         assert_eq!(shared.conflict_with.as_deref(), Some(&["Seminar".to_owned()][..]));
     };
