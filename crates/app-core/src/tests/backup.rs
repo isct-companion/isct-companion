@@ -2,9 +2,9 @@ use app_jobs::cleanup;
 use app_local::{
     backup::BackupService,
     store::{DataStore, WorkspaceChangeSource},
-    test_support::backup::Fixture,
+    test_support::{backup::Fixture, sync},
 };
-use app_rules::merge::cloud;
+use app_rules::merge::document::version;
 use serde_json::{json, Value};
 
 /// A settings edit without a form.
@@ -35,6 +35,7 @@ fn opening_an_old_store_fills_missing_preferences_without_replacing_edits() {
         )
         .unwrap();
     change_settings(&original, json!({"theme": "warm"}));
+    app_local::test_support::without_document(&original);
     drop(original);
 
     let (store, _) = DataStore::initialize_dir(root.clone()).unwrap();
@@ -66,9 +67,7 @@ fn opening_an_old_store_fills_missing_preferences_without_replacing_edits() {
             "key": "preference.siteStyle.lms.css", "value": "", "rev": 1, "source": "user",
             "updatedAt": "2026-10-01T00:00:00Z", "updatedBy": "old-device"
         }));
-    BackupService::new(store.clone())
-        .apply(&synced, WorkspaceChangeSource::CloudSync)
-        .unwrap();
+    app_local::test_support::receive_old_copy(&store, &synced).unwrap();
     change_settings(&store, json!({"theme": "mist"}));
     assert_eq!(store.load_workspace().unwrap()["settings"]["theme"], "mist");
     // The save put the row right, for the devices it syncs to.
@@ -119,6 +118,7 @@ fn restore_rewrites_old_records_as_new_edits_that_other_devices_merge() {
     );
     style("lms", "js", "a();\nb();", "");
     let old = laptop.backup.snapshot().unwrap();
+    let state = laptop.backup.document().unwrap();
     laptop
         .store
         .delete_user_record("personal_events", &deleted)
@@ -130,7 +130,7 @@ fn restore_rewrites_old_records_as_new_edits_that_other_devices_merge() {
         fixture.store.load_workspace().unwrap()["settings"]["notifications"]["exams"].clone()
     };
     let phone = Fixture::default();
-    phone.sync_in(&laptop.backup.snapshot().unwrap());
+    sync(&laptop.store, &phone.store);
     phone.add_event("offline on the phone");
 
     // A mark that is off again shows nothing, and a course counts once
@@ -154,8 +154,9 @@ fn restore_rewrites_old_records_as_new_edits_that_other_devices_merge() {
         "personal_events",
         json!({"id": kept, "title": "kept", "kind": "event", "termId": "2026-3Q", "room": "", "days": [2], "startTime": "10:00", "endTime": "11:00"}),
     );
-    let head = laptop.backup.snapshot().unwrap();
-    let preview = || laptop.backup.preview(&old, &head).unwrap();
+    let before = laptop.backup.snapshot().unwrap();
+    let head = laptop.backup.document().unwrap();
+    let preview = || laptop.backup.preview(state.clone(), head.clone()).unwrap();
     let text = |text: &str| json!({"kind": "text", "text": text});
     let label = |key: &str| json!({"kind": "label", "key": key});
     let sections = serde_json::to_value(preview()).unwrap()["sections"].clone();
@@ -237,27 +238,24 @@ fn restore_rewrites_old_records_as_new_edits_that_other_devices_merge() {
             },
         ])
     );
-    assert_eq!(laptop.backup.snapshot().unwrap()["tables"], head["tables"]);
+    assert_eq!(laptop.backup.snapshot().unwrap()["tables"], before["tables"]);
 
     laptop
         .backup
-        .restore(&old, WorkspaceChangeSource::CloudRestore)
+        .restore_state(state.clone(), head.clone(), WorkspaceChangeSource::CloudRestore)
         .unwrap();
     assert_eq!(preview(), app_local::store::RestoreChanges::default(), "it did what it said");
     assert_eq!(laptop.events(), ["deleted by mistake", "kept"]);
     assert_eq!(exam_reminders(&laptop), true);
-    let restored = laptop.backup.snapshot().unwrap();
-    // Restoring the same copy again changes nothing.
+    let once = version(&mut laptop.backup.document().unwrap());
+    // Restoring a backup file of the same state changes nothing.
     laptop
         .backup
         .restore(&old, WorkspaceChangeSource::CloudRestore)
         .unwrap();
-    assert_eq!(
-        cloud::version(&laptop.backup.snapshot().unwrap()).unwrap(),
-        cloud::version(&restored).unwrap()
-    );
+    assert_eq!(version(&mut laptop.backup.document().unwrap()), once);
 
-    phone.sync_in(&restored);
+    sync(&laptop.store, &phone.store);
     assert_eq!(phone.events(), ["deleted by mistake", "kept", "offline on the phone"]);
     assert_eq!(exam_reminders(&phone), true);
     // The old copy arriving late cannot undo the restore.
@@ -313,7 +311,7 @@ fn a_restored_clear_holds_on_a_device_that_never_saw_the_item() {
     let rows = phone.store.user_rows("course_overrides").unwrap();
     assert!(!rows[0]["extraClasses"].to_string().contains("2026-05-01"), "{rows:?}");
     // Restoring it again changes nothing.
-    let version = || cloud::version(&phone.backup.snapshot().unwrap()).unwrap();
+    let version = || version(&mut phone.backup.document().unwrap());
     let restore = || {
         phone
             .backup

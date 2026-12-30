@@ -4,10 +4,7 @@ use crate::CommandError;
 pub(crate) use app_core::cloud::{CloudProvider, Direction, SyncState};
 use app_core::{
     cloud::{DocumentCloud, RestorePreview},
-    ports::{
-        CloudServices, CloudSignIn, CloudWorkspaceFile, DocumentError, DocumentFuture,
-        WorkspaceTransport,
-    },
+    ports::{CloudServices, CloudSignIn, DocumentError, DocumentFuture, ObjectStore, StoredObject},
 };
 use serde_json::Value;
 use std::{path::PathBuf, sync::Arc};
@@ -15,23 +12,25 @@ use tauri::{AppHandle, Manager};
 
 /// Reads the managed service on each call so the transport never outlives it.
 struct NativeCloud(AppHandle);
-impl WorkspaceTransport for NativeCloud {
+impl ObjectStore for NativeCloud {
     fn read<'a>(
         &'a self,
         provider: CloudProvider,
-    ) -> DocumentFuture<'a, Option<CloudWorkspaceFile>> {
-        WorkspaceTransport::read(self.service(), provider)
+        name: &'a str,
+    ) -> DocumentFuture<'a, Vec<StoredObject>> {
+        self.service().read(provider, name)
     }
     fn write<'a>(
         &'a self,
         provider: CloudProvider,
-        file: &'a CloudWorkspaceFile,
-        expected: Option<&'a CloudWorkspaceFile>,
+        name: &'a str,
+        bytes: Vec<u8>,
+        replaces: Vec<String>,
     ) -> DocumentFuture<'a, ()> {
-        WorkspaceTransport::write(self.service(), provider, file, expected)
+        self.service().write(provider, name, bytes, replaces)
     }
     fn disconnect(&self, provider: CloudProvider) -> Result<(), DocumentError> {
-        WorkspaceTransport::disconnect(self.service(), provider)
+        self.service().disconnect(provider)
     }
 }
 impl NativeCloud {

@@ -36,12 +36,9 @@ pub use app_infra::oauth::{code_exchange::OAuthClient, NativeBrowserAuth, OAuthE
 // The clouds a copy of the person's data goes to: how one is reached, signed
 // in to and read.
 pub use app_jobs::cloud::{
-    document::{
-        CloudWorkspaceFile, DocumentError, DocumentFuture, ObjectStore, StoredObject,
-        WorkspaceTransport,
-    },
+    document::{DocumentError, DocumentFuture, ObjectStore, StoredObject},
     google_drive::DriveAuthorization,
-    CloudFuture, CloudServices, CloudSignIn, CloudTransport, CloudVersion, UploadKind,
+    CloudCopy, CloudFuture, CloudServices, CloudSignIn, CloudTransport,
 };
 
 // The system's notifications and, on phones, its reminder schedule.

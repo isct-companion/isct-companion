@@ -7,8 +7,7 @@ pub use app_jobs::cloud::{
         CredentialBackup, CredentialBackupError, CredentialBackupState, PASSWORD_LENGTH,
     },
     document::{
-        DocumentCloud, Providers, TaggedWorkspace, CLOUDKIT_ASSET_KEY, CLOUDKIT_CONTAINER,
-        CLOUDKIT_RECORD_TYPE, CLOUD_FILE_NAME,
+        DocumentCloud, Providers, CLOUDKIT_ASSET_KEY, CLOUDKIT_CONTAINER, CLOUDKIT_RECORD_TYPE,
     },
     CloudProvider, CloudSync, CloudSyncError, Direction, RestorePreview, SyncState,
 };

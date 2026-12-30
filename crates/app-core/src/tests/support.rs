@@ -13,9 +13,10 @@ pub(crate) fn course_files(store: &DataStore) -> crate::course_files::CourseFile
 }
 
 use crate::events::{CoreEvent, EventError, EventSink};
-use app_jobs::cloud::{CloudFuture, CloudProvider, CloudSyncError, CloudTransport, CloudVersion};
+use app_jobs::cloud::{CloudCopy, CloudFuture, CloudProvider, CloudSyncError, CloudTransport};
 use app_local::store::WorkspaceChangeSource;
 use app_rules::workspace::changes::WorkspaceChange;
+use automerge::AutoCommit;
 use serde_json::Value;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
@@ -47,32 +48,16 @@ impl CloudTransport for TestCloud {
     fn disconnect(&self, _provider: CloudProvider) -> Result<(), CloudSyncError> {
         Ok(())
     }
-    fn read_workspace<'a>(&'a self, _provider: CloudProvider) -> CloudFuture<'a, Option<Value>> {
+    fn read(&self, _provider: CloudProvider) -> CloudFuture<'_, Option<CloudCopy>> {
         self.answer(Ok(None))
     }
-    fn merge_and_push<'a>(
+    fn push<'a>(
         &'a self,
         _provider: CloudProvider,
-        document: &'a Value,
+        document: AutoCommit,
         _device: &'a str,
-        _kind: app_jobs::cloud::UploadKind,
-    ) -> CloudFuture<'a, Value> {
-        self.answer(Ok(document.clone()))
-    }
-    fn versions<'a>(&'a self, _provider: CloudProvider) -> CloudFuture<'a, Vec<CloudVersion>> {
-        self.answer(Ok(Vec::new()))
-    }
-    fn restore_documents<'a>(
-        &'a self,
-        _provider: CloudProvider,
-        _revision: u64,
-    ) -> CloudFuture<'a, (Value, Value)> {
-        self.answer(Err(CloudSyncError::Document(
-            app_jobs::cloud::document::DocumentError::failed(
-                app_rules::error::ErrorCode::Network,
-                "version missing",
-            ),
-        )))
+    ) -> CloudFuture<'a, AutoCommit> {
+        self.answer(Ok(document))
     }
 }
 

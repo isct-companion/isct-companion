@@ -21,6 +21,9 @@ mobile-reminders = []
 [dependencies]
 # The campus map file is gzip (`campus_map`).
 flate2 = { version = "1", default-features = false, features = ["rust_backend"], optional = true }
+# The person's records and settings (`merge::document`). A document picks a random
+# actor of its own; edit times arrive as a parameter.
+automerge = "0.13"
 # Without `clock`: the time arrives as a parameter.
 chrono = { version = "0.4", default-features = false, features = ["std", "serde"] }
 data-encoding = "2"

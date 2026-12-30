@@ -1,6 +1,8 @@
 //! Exports and restores the store's user records, leaving cloud transport to callers.
-use crate::store::{DataError, DataStore, WorkspaceChangeSource};
+use crate::store::{DataError, DataStore, RestoreChanges, WorkspaceChangeSource};
 use app_rules::error::{Coded, ErrorCode as C};
+use app_rules::merge::old_copy;
+use automerge::AutoCommit;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
@@ -32,6 +34,42 @@ impl BackupService {
         Ok(self.store.export_document()?)
     }
 
+    /// The person's document, which clouds keep.
+    pub fn document(&self) -> Result<AutoCommit, BackupError> {
+        Ok(self.store.user_document()?)
+    }
+
+    pub fn document_info(&self) -> Result<(String, i64), BackupError> {
+        Ok(self.store.document_info()?)
+    }
+
+    pub fn merge(
+        &self,
+        document: &mut AutoCommit,
+        source: WorkspaceChangeSource,
+    ) -> Result<(), BackupError> {
+        Ok(self.store.merge_document(document, source)?)
+    }
+
+    /// Goes back to `state`, an earlier state of `head` (`DataStore::restore`).
+    pub fn restore_state(
+        &self,
+        state: AutoCommit,
+        head: AutoCommit,
+        source: WorkspaceChangeSource,
+    ) -> Result<(), BackupError> {
+        Ok(self.store.restore(state, Some(head), source)?)
+    }
+
+    /// What `restore_state` would change here.
+    pub fn preview(
+        &self,
+        state: AutoCommit,
+        head: AutoCommit,
+    ) -> Result<RestoreChanges, BackupError> {
+        Ok(self.store.preview_restore(state, Some(head))?)
+    }
+
     pub fn export(&self) -> Result<String, BackupError> {
         Ok(serde_json::to_string_pretty(&self.snapshot()?)?)
     }
@@ -41,51 +79,15 @@ impl BackupService {
             .map_err(DataError::from)?)
     }
 
-    /// Merges another copy record by record. The sync journal records
-    /// pending_apply before entering this operation, so it can be replayed.
-    pub fn apply(
-        &self,
-        document: &Value,
-        source: WorkspaceChangeSource,
-    ) -> Result<(), BackupError> {
-        Self::validate(document)?;
-        Ok(self.store.merge_cloud_data(document, source)?)
-    }
-
-    /// Makes `document` this device's newest edits (`DataStore::restore_records`).
+    /// Makes a backup file this device's newest edits (`DataStore::restore`).
     pub fn restore(
         &self,
         document: &Value,
         source: WorkspaceChangeSource,
     ) -> Result<(), BackupError> {
         Self::validate(document)?;
-        Ok(self.store.restore_records(document, source)?)
-    }
-
-    /// A history restore has observed the provider's current records. Merge
-    /// and restore together so both use the device's latest committed edits.
-    pub fn restore_from_head(
-        &self,
-        selected: &Value,
-        head: &Value,
-        source: WorkspaceChangeSource,
-    ) -> Result<(), BackupError> {
-        Self::validate(selected)?;
-        Self::validate(head)?;
-        Ok(self
-            .store
-            .restore_records_with_head(selected, Some(head), source)?)
-    }
-
-    /// What `restore_from_head` would change on this device.
-    pub fn preview(
-        &self,
-        selected: &Value,
-        head: &Value,
-    ) -> Result<crate::store::RestoreChanges, BackupError> {
-        Self::validate(selected)?;
-        Self::validate(head)?;
-        Ok(self.store.preview_restore(selected, Some(head))?)
+        let state = old_copy::convert(document).map_err(DataError::from)?;
+        Ok(self.store.restore(state, None, source)?)
     }
 
     pub fn device_id(&self) -> Result<String, BackupError> {

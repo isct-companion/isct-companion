@@ -47,6 +47,10 @@ opt-level = 3
 [profile.dev.package.ring]
 opt-level = 3
 
+# Every write of a person's record reads and saves their whole document.
+[profile.dev.package.automerge]
+opt-level = 3
+
 [profile.test]
 debug = "line-tables-only"
 incremental = false

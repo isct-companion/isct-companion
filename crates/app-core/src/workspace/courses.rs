@@ -65,11 +65,22 @@ pub(super) fn save_course(
         if school.iter().any(|key| draft.contains_key(*key)) {
             return Err("the school sets this course's code, credits, language and times".into());
         }
+        let own = course_override(write, string(existing, "id")?)?;
+        // What the form showed and the person left is no choice of theirs.
+        let written = |key: &&str| {
+            let shown = own
+                .get(*key)
+                .is_none_or(Value::is_null)
+                .then(|| existing.get(*key));
+            draft
+                .get(*key)
+                .filter(|value| shown.flatten() != Some(*value))
+        };
         put_course_override(
             write,
             existing,
             ["title", "instructor", "color"]
-                .map(|key| (key, draft.get(key).cloned().unwrap_or(Value::Null))),
+                .map(|key| (key, written(&key).cloned().unwrap_or(Value::Null))),
         )?;
         if let Some(on) = draft.get("onTimetable").and_then(Value::as_bool) {
             set_course_on_timetable(write, current, string(existing, "id")?, on)?;
@@ -191,6 +202,20 @@ pub(super) fn is_live(row: &Value) -> bool {
     row.get("deletedAt").is_none_or(Value::is_null)
 }
 
+/// The person's own changes to the course `id`, as stored. What the course
+/// shows can come from elsewhere, such as the colour of the same subject in
+/// another year.
+fn course_override(
+    write: &WorkspaceWrite<'_, '_>,
+    id: &str,
+) -> Result<Map<String, Value>, DataError> {
+    let rows = write.rows("course_overrides")?;
+    let own = rows
+        .iter()
+        .find(|row| is_live(row) && row["courseId"] == id);
+    Ok(own.and_then(Value::as_object).cloned().unwrap_or_default())
+}
+
 /// One overlay row holds every personal change to a non-manual course. Each
 /// edit replaces only its own fields after the caller checks the form baseline.
 pub(super) fn put_course_override<const N: usize>(
@@ -199,26 +224,13 @@ pub(super) fn put_course_override<const N: usize>(
     changes: [(&str, Value); N],
 ) -> Result<(), DataError> {
     let id = string(course, "id")?;
-    let mut overlay = course
-        .get("overrides")
-        .and_then(Value::as_object)
-        .cloned()
-        .unwrap_or_default();
+    let mut overlay = course_override(write, id)?;
     for (key, value) in changes {
         overlay.insert(key.into(), value);
     }
-    overlay.insert(
-        "sourceKey".into(),
-        Value::from(
-            course
-                .get("sourceKey")
-                .and_then(Value::as_str)
-                .unwrap_or(id),
-        ),
-    );
-    overlay.insert("courseId".into(), Value::from(id));
-    let target = write.overlay_id("course_overrides", course)?;
-    overlay.insert("id".into(), target.into());
+    let source_key = course.get("sourceKey").and_then(Value::as_str);
+    overlay.insert("sourceKey".into(), source_key.unwrap_or(id).into());
+    overlay.insert("courseId".into(), id.into());
     write
         .put("course_overrides", Value::Object(overlay), None)
         .map(|_| ())

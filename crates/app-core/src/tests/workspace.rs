@@ -1,10 +1,13 @@
 use super::*;
+use app_local::test_support::{receive_old_copy, sync};
 use app_local::{backup, store, test_support};
 use app_rules::test_support::Day;
 use occurrence::SessionMark;
 
 #[path = "workspace__migration_order.rs"]
 mod migration_order;
+#[path = "workspace__old_version.rs"]
+mod old_version;
 #[path = "workspace__replicas.rs"]
 mod replicas;
 
@@ -147,12 +150,8 @@ fn two_devices_changing_different_preferences_both_keep_their_change() {
     // both.
     mutate(&phone, settings_patch(json!({"customization": {"background": "dawn.png"}})));
     mutate(&mac, settings_patch(json!({"customization": {"background": "dusk.png"}})));
-    let backup = |service: &WorkspaceService| backup::BackupService::new(service.store.clone());
-    let from_phone = backup(&phone).snapshot().unwrap();
-    let from_mac = backup(&mac).snapshot().unwrap();
-    let synced = store::WorkspaceChangeSource::CloudSync;
-    backup(&phone).apply(&from_mac, synced).unwrap();
-    backup(&mac).apply(&from_phone, synced).unwrap();
+    sync(&mac.store, &phone.store);
+    sync(&phone.store, &mac.store);
     for service in [&phone, &mac] {
         let settings = &service.read_back().unwrap().workspace["settings"];
         assert_eq!(settings["notifications"]["classes"], false);
@@ -165,18 +164,6 @@ fn two_devices_changing_different_preferences_both_keep_their_change() {
         service.read_back().unwrap().workspace["settings"]["customization"]["background"].clone()
     };
     assert_eq!(shown(&phone), shown(&mac));
-    let background = |service: &WorkspaceService| {
-        service.store.export_document().unwrap()["tables"]["settings"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|row| row["key"] == "preference.customization.background")
-            .unwrap()["rev"]
-            .as_u64()
-            .unwrap()
-    };
-    let merged = background(&phone);
-    assert_eq!(background(&mac), merged);
 }
 
 #[test]
@@ -195,20 +182,20 @@ fn a_form_saves_only_onto_the_row_it_was_opened_on() {
     let edited = save(Some(opened(&created)), "Edited here").unwrap();
 
     // Another device edited the same revision offline and later; its edit
-    // wins the merge without changing its revision.
+    // wins the merge.
     let backup = backup::BackupService::new(service.store.clone());
     let mut document = backup.snapshot().unwrap();
     for row in document["tables"]["personal_events"]
         .as_array_mut()
         .unwrap()
     {
+        row.as_object_mut().unwrap().remove("history");
         row["title"] = json!("Renamed elsewhere");
-        row["updatedAt"] = json!("2030-01-01T00:00:00Z");
+        row["updatedAt"] =
+            json!((app_infra::clock::now() + chrono::Duration::seconds(30)).to_rfc3339());
         row["updatedBy"] = json!("other-device");
     }
-    backup
-        .apply(&document, store::WorkspaceChangeSource::CloudSync)
-        .unwrap();
+    receive_old_copy(&service.store, &document).unwrap();
     let merged = service.read_back().unwrap();
     assert_eq!(merged.workspace["events"][0]["title"], "Renamed elsewhere");
     let stale = save(Some(opened(&edited)), "Edited on an old form").unwrap_err();
@@ -928,12 +915,7 @@ fn a_lesson_mark_shows_after_sync_brings_another_devices_override_row() {
     mark(&phone, &add(&phone), "2026-10-05T08:50:00+09:00", 101);
     let course_id = add(&mac);
     mark(&mac, &course_id, "2026-10-12T08:50:00+09:00", 102);
-    mac.store
-        .merge_cloud_data(
-            &phone.store.export_document().unwrap(),
-            store::WorkspaceChangeSource::CloudSync,
-        )
-        .unwrap();
+    sync(&phone.store, &mac.store);
     // Independently created overrides share one synced identity.
     assert_eq!(
         mac.store
@@ -956,15 +938,11 @@ fn a_lesson_mark_shows_after_sync_brings_another_devices_override_row() {
     // one the form showed, instead of finding none ("actual rev 0").
     let tablet = service("lesson-mark-tablet");
     let tablet_course = add(&tablet);
-    tablet
-        .store
-        .merge_cloud_data(
-            &phone.store.export_document().unwrap(),
-            store::WorkspaceChangeSource::CloudSync,
-        )
-        .unwrap();
+    sync(&phone.store, &tablet.store);
     let opened = tablet.read_back().unwrap();
     let mut competing = phone.store.export_document().unwrap();
+    let overlay = &mut competing["tables"]["course_overrides"][0];
+    overlay.as_object_mut().unwrap().remove("history");
     // These aliases counted edits independently. A larger revision on the
     // older physical row must not displace the most recently edited one.
     let mut old_id = competing["tables"]["course_overrides"][0].clone();
@@ -974,15 +952,15 @@ fn a_lesson_mark_shows_after_sync_brings_another_devices_override_row() {
     row["id"] = "other-physical-overlay".into();
     row["updatedAt"] = "invalid".into();
     assert!(backup::BackupService::validate(&competing).is_err());
-    competing["tables"]["course_overrides"][0]["updatedAt"] = "2099-01-01T00:00:00Z".into();
+    competing["tables"]["course_overrides"][0]["updatedAt"] = (app_infra::clock::now()
+        + chrono::Duration::seconds(30))
+    .to_rfc3339()
+    .into();
     competing["tables"]["course_overrides"]
         .as_array_mut()
         .unwrap()
         .push(old_id);
-    tablet
-        .store
-        .merge_cloud_data(&competing, store::WorkspaceChangeSource::CloudSync)
-        .unwrap();
+    receive_old_copy(&tablet.store, &competing).unwrap();
     let stale = WorkspaceIntent::SaveCourse {
         draft: json!({"title":"stale"}),
         term_id: "2026-3Q".into(),
@@ -1001,9 +979,60 @@ fn a_lesson_mark_shows_after_sync_brings_another_devices_override_row() {
     assert_eq!(course(&renamed, &tablet_course)["overrides"]["title"], "Renamed");
     assert_eq!(course(&renamed, &tablet_course)["overrides"]["lessonLog"][0]["sectionId"], 101);
     let rows = tablet.store.user_rows("course_overrides").unwrap();
-    assert!(rows
+    assert_eq!(rows.len(), 1, "one record of the course, whatever ids it came under");
+}
+
+/// A course without a colour of its own shows the one the person gave its
+/// subject in another year. Neither another edit of the course nor its form
+/// writes what the course merely shows, which would hold over later changes.
+#[test]
+fn what_a_course_merely_shows_is_not_written_as_the_persons() {
+    let service = service("inherited-colour");
+    service
+        .store
+        .test_connection()
+        .execute_batch(
+            "INSERT INTO subjects (id) VALUES ('0a1b2c3d');
+             INSERT INTO subject_codes (code, subject_id) VALUES ('CSC.T364', '0a1b2c3d');",
+        )
+        .unwrap();
+    let mut last_year = systems();
+    last_year["id"] = json!("202500002");
+    last_year["year"] = json!(2025);
+    mutate(&service, add_courses(&service, &[systems()]));
+    let added = mutate(&service, add_courses(&service, &[last_year]));
+    let this_year = id_where(&added, "offeringId", "202600002");
+    let last_year = id_where(&added, "offeringId", "202500002");
+    let save = |id: &str, term: &str, draft: Value| {
+        let shown = service.read_back().unwrap();
+        let editing = Some(EditedRow::current(course(&shown, id)).unwrap());
+        let term_id = term.into();
+        mutate(&service, WorkspaceIntent::SaveCourse { draft, term_id, editing })
+    };
+    let form = |color: &str| json!({"title":"Systems","instructor":"Teacher One","color":color});
+    let colored = save(&last_year, "2025-3Q", form("#aa3355"));
+    let color = |view: &ReadBack, id: &str| course(view, id)["overrides"]["color"].clone();
+    assert_eq!(color(&colored, &this_year), "#aa3355");
+
+    mutate(
+        &service,
+        WorkspaceIntent::RecordLesson {
+            course_id: this_year.clone(),
+            occurrence: "2026-10-05T08:50:00+09:00".into(),
+            section_id: 3,
+        },
+    );
+    save(&this_year, "2026-3Q", form("#aa3355"));
+    let recolored = save(&last_year, "2025-3Q", form("#123456"));
+    assert_eq!(color(&recolored, &this_year), "#123456");
+    let rows = service.store.user_rows("course_overrides").unwrap();
+    let own = rows
         .iter()
-        .any(|row| row["id"] == "other-physical-overlay" && row["title"] == "Renamed"));
+        .find(|row| row["courseId"] == this_year.as_str());
+    let own = own.unwrap();
+    for field in ["title", "instructor", "color"] {
+        assert_eq!(own[field], Value::Null, "{field}");
+    }
 }
 
 #[test]
@@ -1083,7 +1112,7 @@ fn course_edits_merge_into_one_overlay_and_batch_credits_reach_every_course() {
         course_id: catalog_id.clone(),
         marks,
     };
-    assert_eq!(lesson_log(&mutate(&service, set_all(Vec::new()))), json!([]));
+    assert_eq!(lesson_log(&mutate(&service, set_all(Vec::new()))), Value::Null);
     assert_eq!(marks_of(&mutate(&service, set_all(before))).len(), 2);
     let bad = lesson_plan::LessonAnchor {
         occurrence: "2026-10-12".into(),
@@ -1223,18 +1252,13 @@ fn an_assignment_marked_done_keeps_its_other_marks_and_can_be_taken_back() {
     let pinned = mark(&mac, Some(true), None);
     assert!(done["completedAt"].is_string());
     assert_eq!(pinned["completedAt"], done["completedAt"]);
-    let sync = |from: &WorkspaceService, to: &WorkspaceService| {
-        to.store
-            .merge_cloud_data(
-                &from.store.export_document().unwrap(),
-                store::WorkspaceChangeSource::CloudSync,
-            )
-            .unwrap();
+    let synced = |from: &WorkspaceService, to: &WorkspaceService| {
+        sync(&from.store, &to.store);
         to.read_back().unwrap().workspace["assignments"][0].clone()
     };
-    assert_eq!(sync(&mac, &phone)["completedAt"], done["completedAt"]);
+    assert_eq!(synced(&mac, &phone)["completedAt"], done["completedAt"]);
     assert!(mark(&phone, None, Some(false))["completedAt"].is_null());
-    let back = sync(&phone, &mac);
+    let back = synced(&phone, &mac);
     assert!(back["completedAt"].is_null());
     assert_eq!(back["pinned"], true);
 }
@@ -1691,9 +1715,7 @@ fn a_catalog_add_plans_every_quarter_and_undo_reverses_exactly_that_add() {
         &other_device,
         add_courses(&other_device, &[offering("202630010", "AAA.A100", &["3Q"])]),
     );
-    backup::BackupService::new(other_device.store.clone())
-        .apply(&with_plan, store::WorkspaceChangeSource::CloudSync)
-        .unwrap();
+    receive_old_copy(&other_device.store, &with_plan).unwrap();
     let backup = backup::BackupService::new(other_device.store.clone());
     backup
         .restore(&with_plan, store::WorkspaceChangeSource::CloudRestore)
@@ -1752,18 +1774,12 @@ fn old_catalog_drafts_keep_their_own_edits_across_reopen_sync_and_restore() {
     offline["tables"]["plan_items"][0]["id"] = json!(offline_id);
 
     let device = service("offline-catalog-draft");
-    BackupService::new(device.store.clone())
-        .apply(&offline, WorkspaceChangeSource::CloudSync)
-        .unwrap();
+    receive_old_copy(&device.store, &offline).unwrap();
     let directory = device.store.directory().to_path_buf();
     drop(device);
     let device = WorkspaceService::new(DataStore::initialize_dir(directory).unwrap().0);
     let backup = BackupService::new(device.store.clone());
-    let apply = |document| {
-        backup
-            .apply(document, WorkspaceChangeSource::CloudSync)
-            .unwrap()
-    };
+    let apply = |document| receive_old_copy(&device.store, document).unwrap();
     let live_ids = || {
         let view = device.read_back().unwrap();
         assert_eq!(occurrence::scheduled_courses(&view.workspace, term).len(), 1);
@@ -1781,8 +1797,7 @@ fn old_catalog_drafts_keep_their_own_edits_across_reopen_sync_and_restore() {
     let deleted = &mut cloud["tables"]["plan_items"][0];
     deleted["deletedAt"] = deleted["updatedAt"].clone();
     deleted["rev"] = json!(2);
-    let merged = cloud::merge(&backup.snapshot().unwrap(), &cloud);
-    apply(&merged);
+    apply(&cloud);
     apply(&old);
     assert_eq!(live_ids(), HashSet::from([offline_id]));
 
@@ -1791,7 +1806,7 @@ fn old_catalog_drafts_keep_their_own_edits_across_reopen_sync_and_restore() {
     backup
         .restore(&imported, WorkspaceChangeSource::CloudRestore)
         .unwrap();
-    apply(&merged);
+    apply(&cloud);
     assert_eq!(live_ids(), HashSet::from([old_id]));
 }
 
@@ -1921,7 +1936,6 @@ fn reminder_times_persist_and_invalid_settings_cannot_replace_them() {
 }
 
 use app_rules::{
-    merge::cloud,
     schedule::{class_room::RoomScope, lesson_plan, occurrence},
     school::styles,
     views::{course_content, course_detail, preferences},
@@ -2071,12 +2085,7 @@ fn a_class_takes_a_room_every_week_or_once_and_the_schools_comes_back() {
     let (pc, there) = planning("rooms-pc", &[offering]);
     let thursday = format!("{}-weekly-1045-1225-2026-10-22", there[0]);
     set_room(&pc, &thursday, "W9-324", RoomScope::Slot).unwrap();
-    mac.store
-        .merge_cloud_data(
-            &pc.store.export_document().unwrap(),
-            store::WorkspaceChangeSource::CloudSync,
-        )
-        .unwrap();
+    sync(&pc.store, &mac.store);
     assert_eq!(rooms_of(&mac.read_back().unwrap(), id), ["W9-321", "W9-324"]);
 
     let cleared = set_room(&mac, &first, "", RoomScope::Slot).unwrap();
@@ -2290,14 +2299,11 @@ fn a_session_change_that_waits_is_settled_by_the_persons_decision() {
     assert!(service.apply(decide).is_err());
 }
 
-/// A device of three that sync through the store's own cloud merge; a course
-/// of the person's own lets Core edit its timetable without a school fixture.
-fn replica_of(doc: &Value) -> WorkspaceService {
+/// A new device that synced what `device` holds; a course of the person's own
+/// lets Core edit its timetable without a school fixture.
+fn replica_of(device: &WorkspaceService) -> WorkspaceService {
     let replica = service("seminar");
-    replica
-        .store
-        .merge_cloud_data(doc, store::WorkspaceChangeSource::CloudSync)
-        .unwrap();
+    sync(&device.store, &replica.store);
     replica
 }
 
@@ -2422,37 +2428,19 @@ fn attach_waiting_change(device: &WorkspaceService, time: &str) {
 }
 
 fn merged_on_a_third_device(a: &WorkspaceService, b: &WorkspaceService) -> ReadBack {
-    let left = a.store.export_document().unwrap();
-    let right = b.store.export_document().unwrap();
-    import_pair(&left, &right)
+    let third = replica_of(a);
+    sync(&b.store, &third.store);
+    third.read_back().unwrap()
 }
 
-fn import_pair(left: &Value, right: &Value) -> ReadBack {
-    let merged = app_rules::merge::cloud::merge(left, right);
-    assert_eq!(
-        merged["tables"]["session_records"],
-        app_rules::merge::cloud::merge(right, left)["tables"]["session_records"]
-    );
-    replica_of(&merged).read_back().unwrap()
-}
-
-/// A fresh import of the merge and the two existing devices importing
-/// each other's original copy. Take both snapshots before either import.
+/// A new device merging both, and the two existing devices merging what
+/// the other held before either synced.
 fn sync_three(a: &WorkspaceService, b: &WorkspaceService) -> [ReadBack; 3] {
-    let left = a.store.export_document().unwrap();
-    let right = b.store.export_document().unwrap();
-    let import = |device: &WorkspaceService, remote: &Value| {
-        device
-            .store
-            .merge_cloud_data(remote, store::WorkspaceChangeSource::CloudSync)
-            .unwrap();
-        device.read_back().unwrap()
-    };
-    [
-        import_pair(&left, &right),
-        import(a, &right),
-        import(b, &left),
-    ]
+    let third = merged_on_a_third_device(a, b);
+    let before = replica_of(a);
+    sync(&b.store, &a.store);
+    sync(&before.store, &b.store);
+    [third, a.read_back().unwrap(), b.read_back().unwrap()]
 }
 
 fn day(view: &ReadBack, key: &str) -> Day {
@@ -2493,7 +2481,7 @@ fn quiz_offline_while_the_change_is_attached() {
         (None, 1, "08:50", "Studio", false),
     ] {
         let (a, id, key) = seeded_device();
-        let b = replica_of(&a.store.export_document().unwrap());
+        let b = replica_of(&a);
         let changed = mutate(&b, mark_intent(&key, SessionMark::Quiz));
         assert!(changed.workspace["sessionRecords"]
             .as_array()
@@ -2531,14 +2519,12 @@ fn clearing_the_last_field_follows_the_published_lesson() {
     };
     assert!(matches!(a.apply(invalid), Err(DataError::InvalidInput(_))));
     assert_eq!(a.read_back().unwrap().seq, quiz.seq);
-    let older = a.store.export_document().unwrap();
+    let older = replica_of(&a);
     let cleared = mutate(&a, mark_intent(&key, SessionMark::Class));
     assert!(occurrence::person_layer(&cleared.workspace, &id).is_empty());
     timetable(&a, Some(&id), &[("08:50", "10:30", "Studio 3")]);
-    let b = replica_of(&a.store.export_document().unwrap());
-    b.store
-        .merge_cloud_data(&older, store::WorkspaceChangeSource::CloudSync)
-        .unwrap();
+    let b = replica_of(&a);
+    sync(&older.store, &b.store);
     let current = b.read_back().unwrap();
     assert!(occurrence::person_layer(&current.workspace, &id).is_empty());
     let shown = shown_on(&current, &key);
@@ -2552,7 +2538,7 @@ fn clearing_the_last_field_follows_the_published_lesson() {
 #[test]
 fn a_newer_mark_brings_back_a_change_removed_on_another_device() {
     let (a, _, key) = seeded_device();
-    let b = replica_of(&a.store.export_document().unwrap());
+    let b = replica_of(&a);
     set_room(&a, &key, "", RoomScope::Once).unwrap();
     mutate(&b, mark_intent(&key, SessionMark::Quiz));
     let c = merged_on_a_third_device(&a, &b);
@@ -2565,7 +2551,7 @@ fn a_newer_mark_brings_back_a_change_removed_on_another_device() {
 #[test]
 fn a_newer_room_brings_back_a_change_removed_on_another_device() {
     let (a, _, key) = seeded_device();
-    let b = replica_of(&a.store.export_document().unwrap());
+    let b = replica_of(&a);
     set_room(&a, &key, "", RoomScope::Once).unwrap();
     set_room(&b, &key, "Studio 4", RoomScope::Once).unwrap();
     let c = merged_on_a_third_device(&a, &b);
@@ -2596,7 +2582,7 @@ fn the_later_choice_of_a_lesson_holds_whole() {
             mutate(&a, mark_intent(&key, SessionMark::Quiz));
         }
         move_class_and_set_room(&a, &id, room_at_1045);
-        let b = replica_of(&a.store.export_document().unwrap());
+        let b = replica_of(&a);
         if earlier_personal {
             keep_waiting_change(&a);
         } else {
@@ -2609,16 +2595,14 @@ fn the_later_choice_of_a_lesson_holds_whole() {
             .unwrap();
         assert_eq!(chosen.room, "Studio 2");
         assert_eq!(chosen.quiz == Some(true), quiz);
-        let left = a.store.export_document().unwrap();
-        let right = b.store.export_document().unwrap();
-        let merged = app_rules::merge::cloud::merge(&left, &right);
-        let row = &merged["tables"]["session_records"][0];
+        let later = b.store.user_rows("session_records").unwrap()[0]["target"].clone();
+        let [c, a_synced, b_synced] = sync_three(&a, &b);
+        let row = &c.workspace["sessionRecords"][0];
         assert!(
             app_rules::schedule::session_diff::check_record(row).is_ok(),
             "two accepted choices merged into a change no device can read"
         );
-        assert_eq!(row["target"], right["tables"]["session_records"][0]["target"]);
-        let [c, a_synced, b_synced] = sync_three(&a, &b);
+        assert_eq!(row["target"], later);
         for local in [a_synced, b_synced] {
             let stored = &local.workspace["sessionRecords"][0];
             for field in ["target", "presence", "room", "mark"] {
@@ -2641,7 +2625,7 @@ fn the_later_choice_of_a_lesson_holds_whole() {
 #[test]
 fn first_changes_of_one_lesson_on_two_devices_both_show() {
     let (a, _, key) = device_with_seminar();
-    let b = replica_of(&a.store.export_document().unwrap());
+    let b = replica_of(&a);
     set_room(&a, &key, "Studio 2", RoomScope::Once).unwrap();
     mutate(&b, mark_intent(&key, SessionMark::Quiz));
     let read = merged_on_a_third_device(&a, &b);
@@ -2691,7 +2675,7 @@ fn a_lesson_published_again_where_a_change_was_made_is_another_lesson() {
 #[test]
 fn a_change_attached_where_another_device_marked_a_quiz_keeps_both() {
     let (a, id, key) = device_with_seminar();
-    let b = replica_of(&a.store.export_document().unwrap());
+    let b = replica_of(&a);
     set_room(&a, &key, "Studio 2", RoomScope::Once).unwrap();
     move_class_and_set_room(&a, &id, "Studio");
     attach_waiting_change(&a, "10:45");
@@ -2714,7 +2698,7 @@ fn a_change_attached_where_another_device_marked_a_quiz_keeps_both() {
 #[test]
 fn a_quiz_on_a_lesson_published_again_leaves_a_change_attached_elsewhere() {
     let (a, id, key) = device_with_seminar();
-    let b = replica_of(&a.store.export_document().unwrap());
+    let b = replica_of(&a);
     set_room(&a, &key, "Studio 2", RoomScope::Once).unwrap();
     move_class_and_set_room(&a, &id, "Studio");
     attach_waiting_change(&a, "10:45");
@@ -2743,20 +2727,12 @@ fn a_change_in_two_records_attached_later_keeps_its_room() {
         (Some(SessionMark::Class), SessionMark::Class),
     ] {
         let (first, id, key) = device_with_seminar();
-        let second = replica_of(&first.store.export_document().unwrap());
+        let second = replica_of(&first);
         mutate(&first, mark_intent(&key, SessionMark::Quiz));
         set_room(&second, &key, "Studio 2", RoomScope::Once).unwrap();
-        let shared = app_rules::merge::cloud::merge(
-            &first.store.export_document().unwrap(),
-            &second.store.export_document().unwrap(),
-        );
-        assert_eq!(
-            shared["tables"]["session_records"]
-                .as_array()
-                .unwrap()
-                .len(),
-            2
-        );
+        sync(&first.store, &second.store);
+        let shared = second;
+        assert_eq!(shared.store.user_rows("session_records").unwrap().len(), 2);
         let a = replica_of(&shared);
         let b = replica_of(&shared);
         move_class_and_set_room(&a, &id, "Studio");
@@ -2770,18 +2746,14 @@ fn a_change_in_two_records_attached_later_keeps_its_room() {
         let chosen = later.iter().find(|v| v.start_time == "13:00").unwrap();
         assert_eq!(chosen.room, "Studio 2");
         assert_eq!(chosen.mark, Some(expected));
-        let merged = app_rules::merge::cloud::merge(
-            &a.store.export_document().unwrap(),
-            &b.store.export_document().unwrap(),
-        );
-        for row in merged["tables"]["session_records"].as_array().unwrap() {
-            assert!(
-                app_rules::schedule::session_diff::check_record(row).is_ok(),
-                "a merged record no device can read: {row}"
-            );
-        }
         let views = sync_three(&a, &b);
         for view in &views {
+            for row in rows(&view.workspace, "sessionRecords").unwrap() {
+                assert!(
+                    app_rules::schedule::session_diff::check_record(row).is_ok(),
+                    "a merged record no device can read: {row}"
+                );
+            }
             let shown = shown_on(view, &key);
             let at = shown.iter().find(|v| v.start_time == "13:00").unwrap();
             assert_eq!((&at.room, at.mark), (&chosen.room, chosen.mark));

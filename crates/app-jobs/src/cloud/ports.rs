@@ -2,11 +2,10 @@
 //! device's backup, and who hears of a change.
 use super::{
     error::CloudSyncError,
-    state::{CloudProvider, CloudVersion, SyncState},
+    state::{CloudProvider, SyncState},
 };
 use app_local::backup::BackupService;
-use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use automerge::AutoCommit;
 use std::{future::Future, pin::Pin, sync::Arc};
 
 #[derive(Clone)]
@@ -16,31 +15,25 @@ pub struct CloudServices {
     pub events: Arc<dyn Fn(SyncState) + Send + Sync>,
 }
 
-/// A restore must keep the copy it replaces so the person can undo it.
-#[derive(Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub enum UploadKind {
-    #[default]
-    Sync,
-    Restore,
+/// The copy of the person's document a cloud keeps.
+pub struct CloudCopy {
+    pub document: AutoCommit,
+    /// Whether the cloud keeps it as this version writes it; otherwise a push
+    /// brings it there.
+    pub current: bool,
 }
 
 pub trait CloudTransport: Send + Sync {
     fn disconnect(&self, provider: CloudProvider) -> Result<(), CloudSyncError>;
-    fn read_workspace<'a>(&'a self, provider: CloudProvider) -> CloudFuture<'a, Option<Value>>;
-    fn merge_and_push<'a>(
+    fn read(&self, provider: CloudProvider) -> CloudFuture<'_, Option<CloudCopy>>;
+    /// Merges `document`, whose last edits are of the device `device`, with
+    /// what the cloud keeps, and answers with what it keeps then.
+    fn push<'a>(
         &'a self,
         provider: CloudProvider,
-        document: &'a Value,
+        document: AutoCommit,
         device: &'a str,
-        kind: UploadKind,
-    ) -> CloudFuture<'a, Value>;
-    fn versions<'a>(&'a self, provider: CloudProvider) -> CloudFuture<'a, Vec<CloudVersion>>;
-    /// The selected version and current records from the same provider read.
-    fn restore_documents<'a>(
-        &'a self,
-        provider: CloudProvider,
-        revision: u64,
-    ) -> CloudFuture<'a, (Value, Value)>;
+    ) -> CloudFuture<'a, AutoCommit>;
 }
 
 /// Signs this device in to Drive through the desktop browser, iOS web

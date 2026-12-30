@@ -33,12 +33,14 @@ pub fn is_backup_setting(key: &str) -> bool {
 
 const BACKUP_KIND: &str = "IsctCompanion.local-backup";
 
-/// Schema 10 carries the person's class-session changes as
+/// Schema 11 is the format whose cloud copy is an Automerge document
+/// (`merge::document`); a backup file of it holds the same tables, without a
+/// write history. Schema 10 carries the person's class-session changes as
 /// `session_records` (slotledger `8g36vg`); the session rows of
 /// `schedule_overrides` in an older copy are converted after it is merged.
 /// Schema 9 records a published course by its formal id; schemas 6 through
 /// 8 used external keys, which are resolved while importing.
-pub const BACKUP_SCHEMA_VERSION: u64 = 10;
+pub const BACKUP_SCHEMA_VERSION: u64 = 11;
 /// The first schema with `session_records`.
 const SESSION_RECORDS_FROM: u64 = 10;
 

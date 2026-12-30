@@ -20,49 +20,31 @@ pub(super) fn map_synced(
     row: &mut Value,
     mut map: impl FnMut(&str) -> Result<String, DataError>,
 ) -> Result<(), DataError> {
-    if SYNCED_TABLES.contains(&table) {
-        map_row(table, row, |reference| map(reference).map(Some))?;
+    if !SYNCED_TABLES.contains(&table) {
+        return Ok(());
     }
-    Ok(())
-}
-
-fn map_row(
-    table: &str,
-    row: &mut Value,
-    mut map: impl FnMut(&str) -> Result<Option<String>, DataError>,
-) -> Result<bool, DataError> {
-    let mut changed = map_field(row, "courseId", &mut map)?;
+    map_field(row, "courseId", &mut map)?;
     if table == "schedule_overrides" {
         if let Some(base) = row.get_mut("base") {
-            changed |= map_field(base, "courseId", &mut map)?;
+            map_field(base, "courseId", &mut map)?;
         }
         if let Some((course, session)) = weekly_target(row) {
-            if let Some(mapped) = map(course)?.filter(|mapped| mapped != course) {
-                row["targetKey"] = format!("{mapped}-weekly-{session}").into();
-                changed = true;
-            }
+            row["targetKey"] = format!("{}-weekly-{session}", map(course)?).into();
         }
     }
-    Ok(changed)
+    Ok(())
 }
 
 fn map_field(
     row: &mut Value,
     key: &str,
-    map: &mut impl FnMut(&str) -> Result<Option<String>, DataError>,
-) -> Result<bool, DataError> {
-    let Some(reference) = row
-        .get(key)
-        .and_then(Value::as_str)
-        .filter(|id| !id.is_empty())
-    else {
-        return Ok(false);
-    };
-    let Some(mapped) = map(reference)?.filter(|mapped| mapped != reference) else {
-        return Ok(false);
-    };
-    row[key] = mapped.into();
-    Ok(true)
+    map: &mut impl FnMut(&str) -> Result<String, DataError>,
+) -> Result<(), DataError> {
+    let reference = row.get(key).and_then(Value::as_str);
+    if let Some(reference) = reference.filter(|id| !id.is_empty()) {
+        row[key] = map(reference)?.into();
+    }
+    Ok(())
 }
 
 fn weekly_target(row: &Value) -> Option<(&str, &str)> {
@@ -75,43 +57,22 @@ fn weekly_target(row: &Value) -> Option<(&str, &str)> {
         .then_some((course, session))
 }
 
-/// Rewrite local references in the same transaction that moves the course's keys.
-/// The records describe the same edits, so their revisions and clocks stay put.
-pub(super) fn move_local(
+/// Rewrites the references of cached school rows in the transaction that moves
+/// the course's keys. They are the same facts: revisions and clocks stay put.
+pub(super) fn move_cached(
     transaction: &Transaction<'_>,
     from: &str,
     into: &str,
 ) -> Result<(), DataError> {
-    for table in SYNCED_TABLES.iter().chain(CACHE_TABLES).copied() {
-        let rows = if table == "schedule_overrides" {
-            let prefix = format!("{from}-weekly-");
-            read_json_rows(
-                transaction,
-                table,
-                "SELECT value FROM schedule_overrides
-                 WHERE json_extract(value, '$.courseId')=?1
-                    OR json_extract(value, '$.base.courseId')=?1
-                    OR substr(json_extract(value, '$.targetKey'), 1, length(?2))=?2",
-                params![from, prefix],
-            )?
-        } else {
-            read_json_rows(
-                transaction,
-                table,
-                &format!("SELECT value FROM {table} WHERE json_extract(value, '$.courseId')=?1"),
-                [from],
-            )?
-        };
+    for table in CACHE_TABLES {
+        let rows = read_json_rows(
+            transaction,
+            table,
+            &format!("SELECT value FROM {table} WHERE json_extract(value, '$.courseId')=?1"),
+            [from],
+        )?;
         for mut row in rows {
-            if !map_row(table, &mut row, |reference| {
-                Ok((reference == from).then(|| into.to_owned()))
-            })? {
-                continue;
-            }
-            if table == "schedule_overrides" {
-                upsert_row(transaction, table, &row, true)?;
-                continue;
-            }
+            row["courseId"] = into.into();
             let hash = content_hash(&content_value(&row))?;
             transaction.execute(
                 &format!("UPDATE {table} SET value=?2, hash=?3 WHERE id=?1"),
@@ -122,12 +83,6 @@ pub(super) fn move_local(
                 ],
             )?;
         }
-    }
-    for table in ["plan_items", "course_overrides"] {
-        transaction.execute(
-            &format!("UPDATE {table} SET course_id=?2 WHERE course_id=?1"),
-            params![from, into],
-        )?;
     }
     Ok(())
 }

@@ -531,13 +531,6 @@ fn a_record_the_layer_cannot_read_is_refused() {
         assert!(check_record(&bad).is_err(), "{path}");
         assert!(layers([&bad]).is_empty(), "{path}");
     }
-    // A write history an older build left behind is not this revision's:
-    // the row reads as written whole.
-    let mut stale = row.clone();
-    stale["rev"] = json!(5);
-    stale["history"]["rev"] = json!(4);
-    let (_, _, record) = record_from_row(&stale).unwrap();
-    assert!(record.written.is_empty());
 }
 
 /// Real template order and period coverage, projected onto a reference week.

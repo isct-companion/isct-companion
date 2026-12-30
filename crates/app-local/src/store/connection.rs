@@ -57,6 +57,7 @@ pub(super) struct Connections {
     // connection last.
     readers: Vec<Mutex<Connection>>,
     writer: Mutex<Connection>,
+    pub(super) document: super::user_document::Cache,
 }
 
 impl Connections {
@@ -74,6 +75,7 @@ impl Connections {
         let mut connections = Self {
             path,
             writer: Mutex::new(writer),
+            document: Default::default(),
             readers: Vec::with_capacity(READERS),
         };
         for _ in 0..READERS {
@@ -214,6 +216,7 @@ pub(crate) fn commit_then<T, U, E: From<DataError>>(
             .map_err(DataError::from)?;
         let inputs = super::course_merge::Inputs::read(&transaction)?;
         let value = operation(&transaction)?;
+        super::user_document::refresh(&transaction)?;
         // Courses the write fed are merged again before it commits.
         let written = touched
             .lock()

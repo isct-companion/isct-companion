@@ -287,7 +287,7 @@ an unverified area becomes an assumed-good one.
 | `DESKTOP-CALENDAR-MARK-LATENCY` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src/stores/workspace.ts<br>apps/desktop/src-tauri/src/commands/workspace.rs<br>crates/app-local/src/store/views.rs<br>crates/app-local/src/store/migrations.rs<br>crates/app-local/src/ingest/lms.rs<br>crates/app-rules/src/school/lms.rs |
 | `IOS-TIMETABLE-WEEK-AND-MARKS` | native | 理工学系 1年生・初学期 | —<br>not run | apps/ios/IsctCompanion/Features/Timetable/TimetableScreen.swift<br>apps/ios/IsctCompanion/Features/Timetable/TimetableHeader.swift<br>apps/ios/IsctCompanion/Design/PageDrag.swift<br>apps/ios/IsctCompanion/App/IsctCompanionApp.swift<br>apps/ios/IsctCompanion/Features/Timetable/TimetableBlock.swift<br>apps/ios/IsctCompanion/Features/Timetable/TimetableExport.swift<br>apps/ios/IsctCompanion/Shared/ShareSheet.swift<br>apps/ios/IsctCompanion/Features/Timetable/TimetableAxisLayout.swift<br>apps/ios/IsctCompanion/Core/AppModel.swift |
 | `TIMETABLE-BLOCK-STATES` | native | 理工学系 1年生・初学期 | —<br>not run | apps/ios/IsctCompanion/Features/Timetable/TimetableScreen.swift<br>apps/ios/IsctCompanion/Features/Timetable/TimetableBlock.swift<br>apps/ios/IsctCompanion/Design/Theme.swift<br>apps/android/app/src/main/java/app/isctcompanion/features/timetable/TimetableScreen.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/timetable/TimetableBlock.kt<br>apps/android/app/src/main/java/app/isctcompanion/design/Theme.kt<br>apps/desktop/src/features/timetable/timetable.tsx<br>apps/desktop/src/features/timetable/timetable.module.scss<br>design/tokens/course.json |
-| `BACKGROUND-THEMES` | native | 理工学系 1年生・初学期 | —<br>not run | design/tokens/theme.json<br>apps/ios/IsctCompanion/Design/Theme.swift<br>apps/ios/IsctCompanion/Features/Settings/SettingsScreen.swift<br>apps/ios/IsctCompanion/Features/Settings/AppearanceSettings.swift<br>apps/android/app/src/main/java/app/isctcompanion/design/Theme.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/settings/SettingsScreen.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/settings/AppearanceSettings.kt<br>apps/desktop/src/pages/settings/AppearanceSettings.tsx<br>crates/app-local/src/store/settings.rs<br>crates/app-rules/src/workspace/settings.rs |
+| `BACKGROUND-THEMES` | native | 理工学系 1年生・初学期 | —<br>not run | design/tokens/theme.json<br>apps/ios/IsctCompanion/Design/Theme.swift<br>apps/ios/IsctCompanion/Features/Settings/SettingsScreen.swift<br>apps/ios/IsctCompanion/Features/Settings/AppearanceSettings.swift<br>apps/android/app/src/main/java/app/isctcompanion/design/Theme.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/settings/SettingsScreen.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/settings/AppearanceSettings.kt<br>apps/desktop/src/pages/settings/AppearanceSettings.tsx<br>crates/app-local/src/store/user_document.rs<br>crates/app-rules/src/workspace/settings.rs |
 | `MOTION-AND-LOADING` | native | 理工学系 1年生・初学期 | —<br>not run | apps/ios/IsctCompanion/Features/Timetable/TimetableScreen.swift<br>apps/ios/IsctCompanion/Design/Polish.swift<br>apps/android/app/src/main/java/app/isctcompanion/design/Motion.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/timetable/TimetableScreen.kt<br>apps/desktop/src/styles.scss<br>apps/desktop/src/app/shell.module.scss<br>apps/android/app/src/main/java/app/isctcompanion/design/Components.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/today/TodayScreen.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/lectures/LecturesScreen.kt<br>apps/desktop/src/pages/lectures/LectureWorkspacePage.tsx<br>apps/desktop/src/pages/lectures/LecturePane.tsx<br>apps/desktop/src/pages/lectures/use-lecture-list.ts<br>apps/desktop/src/pages/lectures/use-folding-list.ts<br>apps/desktop/src/pages/lectures/lectures.module.scss<br>apps/desktop/src/app/App.tsx<br>apps/desktop/src/pages/exams/CourseDetails.tsx<br>apps/desktop/src/pages/today/CalendarView.tsx<br>apps/desktop/src/pages/today/TodayAgenda.tsx<br>apps/desktop/src/pages/today/TodayAssignments.tsx |
 | `IOS-NATIVE-CHROME` | native | 理工学系 1年生・初学期 | —<br>not run | apps/ios/IsctCompanion/Features/Today/TodayScreen.swift<br>apps/ios/IsctCompanion/Features/Assignments/AssignmentLists.swift<br>apps/ios/IsctCompanion/Features/Web/WebScreens.swift<br>apps/ios/IsctCompanion/Features/Settings/SettingsScreen.swift<br>apps/ios/IsctCompanion/Design/Theme.swift |
 | `IOS-ASSIGNMENT-ROWS` | native | Two devices, interrupted work | —<br>not run | apps/ios/IsctCompanion/Features/Assignments/AssignmentLists.swift |
@@ -324,7 +324,7 @@ an unverified area becomes an assumed-good one.
 | `COURSE-LESSON-SERIES-LABELS` | native | 理工学系 1年生・初学期 | —<br>not run | crates/app-rules/src/views/course_content.rs<br>crates/app-rules/src/views/lms_html.rs<br>apps/desktop/src/features/lms/LmsWorkspace.tsx<br>apps/desktop/src/features/lms/LmsReader.tsx<br>apps/desktop/src/features/lms/OutlineContent.tsx<br>apps/desktop/src/features/lms/RichContent.tsx<br>apps/desktop/src/features/lms/CoursePicture.tsx<br>apps/desktop/src/features/lms/content.ts<br>apps/desktop/src/features/lms/_lms-section.scss<br>apps/desktop/src/features/lms/_outline-nav.scss<br>apps/desktop/src/features/lms/use-outline-reading.ts<br>apps/ios/IsctCompanion/Features/Course/CourseDetailScreen.swift<br>apps/ios/IsctCompanion/Design/HTMLText.swift<br>apps/ios/IsctCompanion/Design/LMSPicture.swift<br>apps/android/app/src/main/java/app/isctcompanion/design/LmsPicture.kt<br>apps/ios/IsctCompanion/Design/PageDrag.swift |
 | `IOS-ICLOUD-BACKUP` | cloud | Two devices, interrupted work | —<br>not run | apps/ios/IsctCompanion/Core/CloudKitStore.swift<br>apps/ios/IsctCompanion/Features/Settings/BackupScreen.swift<br>apps/desktop/src-tauri/src/icloud.rs<br>apps/desktop/src-tauri/Entitlements.plist<br>apps/desktop/src/pages/settings/BackupSettings.tsx<br>apps/desktop/src/pages/settings/DriveCredentialSync.tsx<br>apps/desktop/src/pages/settings/use-credential-backup.ts |
 | `DESKTOP-DEBUG-ICLOUD` | cloud | Two devices, interrupted work | —<br>not run | scripts/desktop/macos-dev-signing.mjs<br>scripts/desktop/macos-signing.mjs<br>scripts/desktop/macos-widgets.mjs<br>scripts/desktop/tauri.mjs<br>apps/desktop/src-tauri/build.rs<br>apps/desktop/src-tauri/src/secrets.rs<br>crates/app-core/src/os_vault.rs |
-| `CLOUD-PROVIDER-COMBINATIONS` | cloud | Two devices, interrupted work | —<br>not run | crates/app-jobs/src/cloud/mod.rs<br>crates/app-jobs/src/cloud/apply.rs<br>crates/app-jobs/src/cloud/capture.rs<br>crates/app-jobs/src/cloud/delivery.rs<br>crates/app-jobs/src/cloud/duty.rs<br>crates/app-jobs/src/cloud/journal.rs<br>crates/app-local/src/store/record_file.rs<br>crates/app-jobs/src/cloud/queue.rs<br>crates/app-jobs/src/cloud/restore.rs<br>crates/app-rules/src/merge/cloud.rs<br>crates/app-local/src/store/backup_store.rs |
+| `CLOUD-PROVIDER-COMBINATIONS` | cloud | Two devices, interrupted work | —<br>not run | crates/app-jobs/src/cloud/mod.rs<br>crates/app-jobs/src/cloud/capture.rs<br>crates/app-jobs/src/cloud/delivery.rs<br>crates/app-jobs/src/cloud/duty.rs<br>crates/app-jobs/src/cloud/journal.rs<br>crates/app-local/src/store/record_file.rs<br>crates/app-jobs/src/cloud/queue.rs<br>crates/app-jobs/src/cloud/restore.rs<br>crates/app-rules/src/merge/document.rs<br>crates/app-local/src/store/backup_store.rs |
 | `IOS-EXAM-ACCOUNT-ISOLATION` | identity | Two devices, interrupted work | —<br>not run | apps/ios/IsctCompanion/Core/BrowserAuthentication.swift<br>apps/ios/IsctCompanion/Core/KeychainVault.swift<br>apps/ios/IsctCompanion/Features/PastExams/PastExamsScreen.swift<br>crates/app-core/src/exam_share/account.rs<br>crates/app-core/src/exam_share/library.rs |
 | `EXAM-SHARE-CONSENT-AND-DELETION` | identity | 理工学系 1年生・初学期 | —<br>not run | crates/app-core/src/exam_share/account.rs<br>apps/desktop/src/pages/exams/ExamsPage.tsx<br>apps/desktop/src/pages/exams/ExamsFoot.tsx<br>apps/desktop/src/pages/exams/AccountGate.tsx<br>apps/desktop/src/pages/exams/use-exam-account.ts<br>apps/desktop/src/pages/exams/PaperMenu.tsx<br>apps/ios/IsctCompanion/Features/PastExams/PastExamsScreen.swift<br>apps/android/app/src/main/java/app/isctcompanion/features/pastexams/PastExamsScreen.kt |
 | `IOS-DRIVE-SIGNIN` | cloud | Two devices, interrupted work | —<br>not run | apps/ios/IsctCompanion/Core/BrowserAuthentication.swift<br>apps/ios/IsctCompanion/Features/Settings/BackupScreen.swift<br>apps/ios/IsctCompanion/Core/AppModelCloud.swift<br>apps/ios/project.yml |
@@ -1431,7 +1431,7 @@ second device's Drive row after this one turns Drive off.
 
 **Expected**
 
-The consent screen returns to the app, IsctCompanion.json appears in the
+The consent screen returns to the app, IsctCompanion.automerge appears in the
 private app folder, an upload over an existing copy completes and
 updates it, pull and restore change only what they claim, the
 interrupted upload retries without duplicating the document, and the
@@ -6554,7 +6554,7 @@ the value is stored, validated and kept in the synced preferences.
 - `apps/android/app/src/main/java/app/isctcompanion/features/settings/SettingsScreen.kt`
 - `apps/android/app/src/main/java/app/isctcompanion/features/settings/AppearanceSettings.kt`
 - `apps/desktop/src/pages/settings/AppearanceSettings.tsx`
-- `crates/app-local/src/store/settings.rs`
+- `crates/app-local/src/store/user_document.rs`
 - `crates/app-rules/src/workspace/settings.rs`
 
 **Last recorded** never run
@@ -8894,7 +8894,6 @@ and `a_device_with_both_providers_relays_on_its_remote_checks_without_a_local_ed
 **Covers**
 
 - `crates/app-jobs/src/cloud/mod.rs`
-- `crates/app-jobs/src/cloud/apply.rs`
 - `crates/app-jobs/src/cloud/capture.rs`
 - `crates/app-jobs/src/cloud/delivery.rs`
 - `crates/app-jobs/src/cloud/duty.rs`
@@ -8902,7 +8901,7 @@ and `a_device_with_both_providers_relays_on_its_remote_checks_without_a_local_ed
 - `crates/app-local/src/store/record_file.rs`
 - `crates/app-jobs/src/cloud/queue.rs`
 - `crates/app-jobs/src/cloud/restore.rs`
-- `crates/app-rules/src/merge/cloud.rs`
+- `crates/app-rules/src/merge/document.rs`
 - `crates/app-local/src/store/backup_store.rs`
 
 **Last recorded** never run

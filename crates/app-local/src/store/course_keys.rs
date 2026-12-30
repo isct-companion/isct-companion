@@ -18,7 +18,8 @@
 //! When a record links keys that so far named two internal ids, or a
 //! temporary course turns out to have a formal id ([`settle`]), the formal (or
 //! offering) course absorbs the other in the same transaction: every key and
-//! every local record that named the other id moves to it, and the other id
+//! every local record that named the other id moves to it (the person's when
+//! their tables are generated again, `user_document`), and the other id
 //! stays reachable as the key `internal:<id>`. Two formal courses never merge,
 //! and a course the person made keeps its own id.
 mod references;
@@ -30,9 +31,7 @@ use super::*;
 use app_rules::workspace::course_ids::internal_key;
 use app_rules::workspace::course_ids::is_formal;
 use registry::formal_of_keys;
-use settlement::move_edited_course;
 pub(crate) use settlement::settle;
-pub(super) use synced::external_of;
 pub(crate) use synced::{from_synced, to_synced};
 
 use std::collections::HashMap;
@@ -235,10 +234,8 @@ fn absorb(transaction: &Transaction<'_>, from: &str, into: &str) -> Result<(), D
             params![internal_key(from), into, now()],
         )
         .map_err(DataError::from)?;
-    references::move_local(transaction, from, into)?;
-    move_edited_course(transaction, from, into)?;
-    // References moved by their JSON; the columns overlays are found by follow.
-    index_overlay_columns(transaction, None)?;
+    references::move_cached(transaction, from, into)?;
+    user_document::mark_stale(transaction)?;
     log::info!(target: "app_local::store", "Merged two ids of one course");
     Ok(())
 }

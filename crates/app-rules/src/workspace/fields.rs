@@ -1,10 +1,10 @@
 //! What the fields of a person's records are, for each reader that has to
-//! know which belong together: the merge (`edit_history`) and the restore
+//! know which belong together: the merge (`merge::units`) and the restore
 //! preview.
 
 /// Fields that only mean something together: merged as one, and shown as one
-/// part of a restore preview. The names are the merge history's, kept in
-/// stored records: renaming one forgets when its fields were written.
+/// part of a restore preview. The names are the user document's keys:
+/// renaming one loses what is stored under it.
 pub(crate) const GROUPS: &[(&str, &str, &[&str])] = &[
     ("schedule_overrides", "when", &["date", "periods", "startTime", "endTime"]),
     ("calendar_exceptions", "day", &["type", "replacementDay"]),
@@ -38,12 +38,18 @@ pub fn group(kind: &str, field: &str) -> Option<&'static str> {
         .map(|(_, unit, _)| *unit)
 }
 
-/// The record field the edit history is kept in (`merge::edit_history`). Views
-/// never carry it.
+/// Where a class-session record says when each of its fields was written, and
+/// where backup formats before 11 said it of every record
+/// (`merge::old_copy`). Views of other records never carry it.
 pub const HISTORY: &str = "history";
 
-/// The stored hybrid clock, ordered by milliseconds, revision (for old
-/// writers) and device. Its tuple representation is the sync format.
+/// The id an old row had, on a row that now goes by what it is about: the
+/// conversion of old class-session changes names its records by it
+/// (`schedule::occurrence::lessons::converted`).
+pub const LEGACY_ID: &str = "legacyId";
+
+/// When and on which device a field was written, ordered by milliseconds, then
+/// device. The number between is a revision old backups hold; it is 0 now.
 #[derive(
     Clone, Debug, Default, serde::Serialize, serde::Deserialize, PartialEq, Eq, PartialOrd, Ord,
 )]

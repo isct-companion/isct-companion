@@ -1,20 +1,11 @@
 use super::*;
-use app_rules::merge::overlays::target_key;
+use app_rules::workspace::backup::is_backup_setting;
 use app_rules::workspace::course_ids;
-use app_rules::workspace::fields::HISTORY;
 use app_rules::workspace::records::string_field;
-use app_rules::workspace::settings::validate_setting;
 use app_rules::workspace::versions::{row_version, setting_version};
 
-/// Rows as stored, with the edit history a merge reads.
 pub(super) fn read_rows(connection: &Connection, table: &str) -> Result<Vec<Value>, DataError> {
     let sql = format!("SELECT value FROM {table} ORDER BY id");
-    read_json_rows(connection, table, &sql, [])
-}
-
-/// Rows as views show them: the edit history is for merging only.
-fn shown_rows(connection: &Connection, table: &str) -> Result<Vec<Value>, DataError> {
-    let sql = format!("SELECT json_remove(value, '$.history') FROM {table} ORDER BY id");
     read_json_rows(connection, table, &sql, [])
 }
 
@@ -28,7 +19,7 @@ pub(super) fn editable_rows(
 ) -> Result<Vec<Value>, DataError> {
     // Concatenation makes the JSON array an opaque text token inside the row.
     let sql = format!(
-        "SELECT json_set(json_remove(value, '$.history'), '$.editVersion',
+        "SELECT json_set(value, '$.editVersion',
              json_array(id, rev, updated_at, updated_by, deleted_at, hash) || '')
          FROM {table} {filter} ORDER BY id"
     );
@@ -39,19 +30,14 @@ pub(super) fn read_visible_rows(
     connection: &Connection,
     table: &str,
 ) -> Result<Vec<Value>, DataError> {
-    if table == "schedule_overrides" {
-        return schedule_overrides::read_effective(connection);
-    }
-    // A session record's fields are merged by when each was written, a
-    // clear included: the rules read its history (slotledger `ftq4h5`).
-    if table == "session_records" {
-        return read_rows(connection, table);
-    }
-    if matches!(table, "calendar_exceptions" | "personal_events" | "intensive_schedules") {
+    if matches!(
+        table,
+        "calendar_exceptions" | "personal_events" | "intensive_schedules" | "schedule_overrides"
+    ) {
         return editable_rows(connection, table, "", []);
     }
     if !SCHOOL_CACHE_TABLES.contains(&table) {
-        return shown_rows(connection, table);
+        return read_rows(connection, table);
     }
     let sql = format!("SELECT value FROM {table} WHERE missing_since IS NULL ORDER BY id");
     read_json_rows(connection, table, &sql, [])
@@ -165,17 +151,6 @@ pub(crate) fn upsert_row(
             return Ok(false);
         }
     }
-    let previous_target = if table == "schedule_overrides" {
-        transaction
-            .query_row(
-                "SELECT json_extract(value, '$.targetKey') FROM schedule_overrides WHERE id=?1",
-                [id],
-                |row| row.get::<_, String>(0),
-            )
-            .optional()?
-    } else {
-        None
-    };
     let raw = serde_json::to_string(value).map_err(DataError::from)?;
     let sql = format!(
         "INSERT INTO {table}
@@ -201,62 +176,7 @@ pub(crate) fn upsert_row(
             ],
         )
         .map_err(DataError::from)?;
-    index_overlay_columns(transaction, Some((table, id)))?;
-    if table == "schedule_overrides" {
-        let target = target_key(value)?;
-        if let Some(previous) = previous_target
-            .as_deref()
-            .filter(|previous| *previous != target)
-        {
-            schedule_overrides::update_lookup(transaction, previous)?;
-        }
-        schedule_overrides::update_lookup(transaction, target)?;
-    }
     Ok(true)
-}
-
-/// Keeps the columns an overlay is found by (its source key, and the rest the
-/// table indexes) in step with its JSON (a schedule override's target key has
-/// its own winner rule, `schedule_overrides::update_lookup`), for one row or, with
-/// `None`, every row. Whatever wrote the row (an edit, a cloud merge, a
-/// restore, a course merge), the next edit then finds it. A row whose key
-/// another row already holds keeps its columns.
-pub(super) fn index_overlay_columns(
-    transaction: &Transaction<'_>,
-    row: Option<(&str, &str)>,
-) -> Result<(), DataError> {
-    const COLUMNS: &[(&str, &str)] = &[
-        (
-            "course_overrides",
-            "source_key=json_extract(value,'$.sourceKey'),
-             course_id=json_extract(value,'$.courseId'),
-             title=json_extract(value,'$.title'),
-             instructor=json_extract(value,'$.instructor'),
-             color=json_extract(value,'$.color')",
-        ),
-        (
-            "assignment_marks",
-            "source_key=json_extract(value,'$.sourceKey'),
-             assignment_id=json_extract(value,'$.assignmentId'),
-             hidden=COALESCE(json_extract(value,'$.hidden'),0),
-             completed_at=json_extract(value,'$.completedAt')",
-        ),
-    ];
-    for (table, columns) in COLUMNS {
-        match row {
-            Some((written, id)) if written == *table => {
-                transaction.execute(
-                    &format!("UPDATE OR IGNORE {table} SET {columns} WHERE id=?1"),
-                    [id],
-                )?;
-            }
-            Some(_) => {}
-            None => {
-                transaction.execute(&format!("UPDATE OR IGNORE {table} SET {columns}"), [])?;
-            }
-        }
-    }
-    Ok(())
 }
 
 pub(super) fn read_setting(connection: &Connection, key: &str) -> Result<Option<Value>, DataError> {
@@ -273,27 +193,14 @@ pub(super) fn read_setting(connection: &Connection, key: &str) -> Result<Option<
 }
 
 pub(super) fn read_settings_export(connection: &Connection) -> Result<Vec<Value>, DataError> {
-    setting_rows(connection, None)
-}
-
-fn setting_rows(connection: &Connection, key: Option<&str>) -> Result<Vec<Value>, DataError> {
-    let which = if key.is_some() {
-        "key=?1"
-    } else {
-        "key NOT LIKE 'history:%'"
-    };
-    let mut statement = connection
-        .prepare(&format!(
-            "SELECT key, value, hash, updated_at, updated_by, rev, source, deleted_at,
-                    (SELECT kept.value FROM settings kept
-                     WHERE kept.key='history:' || settings.key)
-             FROM settings WHERE {which} ORDER BY key"
-        ))
-        .map_err(DataError::from)?;
+    let mut statement = connection.prepare(
+        "SELECT key, value, hash, updated_at, updated_by, rev, source, deleted_at
+         FROM settings WHERE key NOT LIKE 'history:%' ORDER BY key",
+    )?;
     let rows = statement
-        .query_map(rusqlite::params_from_iter(key), |row| {
+        .query_map([], |row| {
             let raw: String = row.get(1)?;
-            let mut setting = json!({
+            Ok(json!({
                 "key": row.get::<_, String>(0)?,
                 "value": serde_json::from_str::<Value>(&raw).unwrap_or(Value::Null),
                 "hash": row.get::<_, String>(2)?,
@@ -302,121 +209,74 @@ fn setting_rows(connection: &Connection, key: Option<&str>) -> Result<Vec<Value>
                 "rev": row.get::<_, i64>(5)?,
                 "source": row.get::<_, Option<String>>(6)?,
                 "deletedAt": row.get::<_, Option<String>>(7)?
-            });
-            if let Some(history) = row
-                .get::<_, Option<String>>(8)?
-                .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
-            {
-                setting[HISTORY] = history;
-            }
-            Ok(setting)
-        })
-        .map_err(DataError::from)?
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(DataError::from)?;
+            }))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
     Ok(rows)
 }
 
-pub(super) fn import_setting(transaction: &Transaction<'_>, row: &Value) -> Result<(), DataError> {
-    if row.get("deletedAt").is_none_or(Value::is_null) {
-        validate_setting(string_field(row, "key")?, &setting_version(row)?.value)?;
-    }
-    write_setting(transaction, row)
-}
-
-fn write_setting(transaction: &Transaction<'_>, row: &Value) -> Result<(), DataError> {
-    let key = string_field(row, "key")?;
+pub(super) fn write_setting(transaction: &Transaction<'_>, row: &Value) -> Result<(), DataError> {
     let incoming = setting_version(row)?;
-    transaction
-        .execute(
-            "INSERT INTO settings
-             (key, value, hash, updated_at, updated_by, rev, source, deleted_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
-             ON CONFLICT(key) DO UPDATE SET value=excluded.value, hash=excluded.hash,
-             updated_at=excluded.updated_at, updated_by=excluded.updated_by,
-             rev=excluded.rev, source=excluded.source, deleted_at=excluded.deleted_at",
-            params![
-                key,
-                serde_json::to_string(&incoming.value).map_err(DataError::from)?,
-                incoming.hash,
-                incoming.updated_at,
-                incoming.updated_by,
-                incoming.rev as i64,
-                incoming.source,
-                incoming.deleted_at
-            ],
-        )
-        .map_err(DataError::from)?;
-    keep_setting_history(transaction, key, row)
-}
-
-/// A setting's value has a row to itself, so its history has another, which
-/// only this device reads (`is_backup_setting`). One an earlier version left
-/// behind is told by its revision.
-fn keep_setting_history(
-    transaction: &Transaction<'_>,
-    key: &str,
-    row: &Value,
-) -> Result<(), DataError> {
-    let name = format!("history:{key}");
-    let Some(history) = row.get(HISTORY) else {
-        transaction.execute("DELETE FROM settings WHERE key=?1", [name])?;
-        return Ok(());
-    };
     transaction.execute(
-        "INSERT OR REPLACE INTO settings
+        "INSERT INTO settings
          (key, value, hash, updated_at, updated_by, rev, source, deleted_at)
-         VALUES (?1, ?2, '', ?3, ?4, ?5, NULL, NULL)",
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+         ON CONFLICT(key) DO UPDATE SET value=excluded.value, hash=excluded.hash,
+         updated_at=excluded.updated_at, updated_by=excluded.updated_by,
+         rev=excluded.rev, source=excluded.source, deleted_at=excluded.deleted_at",
         params![
-            name,
-            serde_json::to_string(history)?,
-            string_field(row, "updatedAt")?,
-            string_field(row, "updatedBy")?,
-            row["rev"].as_i64().unwrap_or(0),
+            string_field(row, "key")?,
+            serde_json::to_string(&incoming.value)?,
+            incoming.hash,
+            incoming.updated_at,
+            incoming.updated_by,
+            incoming.rev as i64,
+            incoming.source,
+            incoming.deleted_at
         ],
     )?;
     Ok(())
 }
 
-/// A default every device starts with, which is no one's edit.
-pub(super) fn seed_setting(
-    transaction: &Transaction<'_>,
-    key: &str,
-    value: &Value,
-    device_id: &str,
-) -> Result<(), DataError> {
-    write_setting(
-        transaction,
-        &json!({
-            "key": key,
-            "value": value,
-            "updatedAt": now(),
-            "updatedBy": device_id,
-            "rev": 1,
-            "source": "user"
-        }),
-    )
-}
-
+/// Saves a setting, in the person's document when it syncs.
 pub(super) fn save_setting(
     transaction: &Transaction<'_>,
     key: &str,
     value: &Value,
     device_id: &str,
-) -> Result<bool, DataError> {
-    let previous = setting_rows(transaction, Some(key))?.pop();
-    let mut row = json!({"key": key, "value": value, "source": "user"});
-    let rev = previous
-        .as_ref()
-        .map_or(0, |row| row["rev"].as_u64().unwrap_or(0))
-        + 1;
-    let changed = local_edit::edit(key, previous.as_ref(), &mut row, rev, &now(), device_id)?;
-    let live = previous
-        .as_ref()
-        .is_some_and(|row| row["deletedAt"].is_null());
-    if !changed && live {
-        return Ok(false);
+) -> Result<(), DataError> {
+    save_with_cache(transaction, key, value, device_id, &user_document::Cache::default())
+}
+
+pub(super) fn save_with_cache(
+    transaction: &Transaction<'_>,
+    key: &str,
+    value: &Value,
+    device_id: &str,
+    cache: &user_document::Cache,
+) -> Result<(), DataError> {
+    let previous = read_settings_export(transaction)?
+        .into_iter()
+        .find(|row| row["key"] == key);
+    if is_backup_setting(key) {
+        let mut next = user_document::setting_units(key, value);
+        if let Some(previous) = &previous {
+            local_edit::keep_unread(key, previous, &mut next);
+        }
+        let edits = user_document::setting_edits(key, previous.as_ref(), next);
+        if edits.is_empty() {
+            return Ok(());
+        }
+        return cache.write(transaction, cache.take(transaction)?, edits, device_id);
     }
-    write_setting(transaction, &row)?;
-    Ok(true)
+    let live = |row: &Value| row["deletedAt"].is_null() && row["value"] == *value;
+    if previous.as_ref().is_some_and(live) {
+        return Ok(());
+    }
+    let rev = previous.map_or(0, |row| row["rev"].as_u64().unwrap_or(0)) + 1;
+    write_setting(
+        transaction,
+        &json!({"key": key, "value": value, "source": "user", "rev": rev,
+            "updatedAt": now(), "updatedBy": device_id}),
+    )
 }

@@ -1,9 +1,10 @@
 //! Reusable migration checks against real stores. The scenario owns the old
 //! writer, current intents and observable state. This module owns device
 //! lifetimes, supported interleavings and convergence.
-use super::{replica_of, DataStore, ReadBack, Value, WorkspaceService};
-use app_local::store::WorkspaceChangeSource::CloudSync;
-use app_rules::merge::cloud;
+use super::{
+    migration_order::upgraded, old_version, receive_old_copy, replica_of, sync, DataStore,
+    ReadBack, Value, WorkspaceService,
+};
 use proptest::prelude::*;
 use std::fmt::Debug;
 
@@ -104,13 +105,6 @@ impl Replica {
         };
         service
     }
-
-    fn export(&self) -> Value {
-        match self {
-            Self::Old(doc) => doc.clone(),
-            Self::New(service) => service.store.export_document().unwrap(),
-        }
-    }
 }
 
 struct Replicas<View> {
@@ -128,10 +122,9 @@ impl<View: Debug + PartialEq> Replicas<View> {
         }
     }
 
-    fn import(&mut self, doc: &Value) -> WorkspaceService {
-        let service = replica_of(doc);
-        self.folders.push(service.store.directory().to_owned());
-        service
+    fn keep(&mut self, device: WorkspaceService) -> WorkspaceService {
+        self.folders.push(device.store.directory().to_owned());
+        device
     }
 
     fn fork(&self) -> Self {
@@ -139,7 +132,7 @@ impl<View: Debug + PartialEq> Replicas<View> {
         for copy in &self.copies {
             let replica = match copy {
                 Replica::Old(doc) => Replica::Old(doc.clone()),
-                Replica::New(_) => Replica::New(other.import(&copy.export())),
+                Replica::New(device) => Replica::New(other.keep(replica_of(device))),
             };
             other.copies.push(replica);
         }
@@ -148,7 +141,8 @@ impl<View: Debug + PartialEq> Replicas<View> {
 
     fn upgrade(&mut self, i: usize) {
         if let Replica::Old(doc) = &self.copies[i] {
-            self.copies[i] = Replica::New(self.import(&doc.clone()));
+            let device = upgraded(doc);
+            self.copies[i] = Replica::New(self.keep(device));
         }
     }
 
@@ -156,14 +150,14 @@ impl<View: Debug + PartialEq> Replicas<View> {
         if from == to {
             return;
         }
-        let doc = self.copies[from].export();
-        let upgraded = matches!(self.copies[from], Replica::New(_));
-        match &mut self.copies[to] {
-            Replica::Old(_) if upgraded => {} // Old apps cannot read a newer schema.
-            Replica::Old(held) => *held = cloud::merge(held, &doc),
-            Replica::New(service) => {
-                service.store.merge_cloud_data(&doc, CloudSync).unwrap();
+        let [from, to] = self.copies.get_disjoint_mut([from, to]).unwrap();
+        match (from, to) {
+            (Replica::New(_), Replica::Old(_)) => {} // Old apps cannot read a newer schema.
+            (Replica::Old(sent), Replica::Old(held)) => *held = old_version::merge(held, sent),
+            (Replica::Old(sent), Replica::New(device)) => {
+                receive_old_copy(&device.store, sent).unwrap();
             }
+            (Replica::New(from), Replica::New(to)) => sync(&from.store, &to.store),
         }
     }
 
@@ -205,8 +199,8 @@ impl<View: Debug + PartialEq> Replicas<View> {
         for (i, copy) in self.copies.iter().enumerate().skip(1) {
             assert_eq!(expected, read(copy.service()), "device {i} differs from device 0");
         }
-        let doc = self.copies[0].export();
-        let fresh = self.import(&doc);
+        let fresh = replica_of(self.copies[0].service());
+        let fresh = self.keep(fresh);
         assert_eq!(expected, (self.read)(&fresh.read_back().unwrap()), "fresh import");
         expected
     }

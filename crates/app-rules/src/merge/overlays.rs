@@ -1,10 +1,8 @@
 //! The person's edits over the school's records: which of several rows for one
 //! target stands, and what a course or an assignment shows with it.
 use crate::error::RuleError;
-use crate::merge::order::compare;
 use crate::workspace::course_ids::subject_of;
 use crate::workspace::records::{string_field, updated_at};
-use chrono::{DateTime, Utc};
 use serde_json::{json, Value};
 
 /// The winning personal row for a course or assignment, including a deletion.
@@ -69,46 +67,6 @@ fn compare_rows(a: &Value, b: &Value) -> std::cmp::Ordering {
         .then_with(|| a["id"].as_str().cmp(&b["id"].as_str()))
 }
 
-/// A local edit to the chosen alias must stay visible if its writer's clock
-/// was ahead of this device, including during a restore.
-pub fn edited_after(previous: &Value, now: DateTime<Utc>) -> Result<String, RuleError> {
-    let prior = updated_at(previous)?;
-    let next = now.max(prior.to_utc() + chrono::Duration::milliseconds(1));
-    Ok(next.to_rfc3339_opts(chrono::SecondsFormat::Millis, true))
-}
-
-/// Groups the physical rows of a backup or a rebuilt lookup by logical target.
-pub fn winners_by_target(
-    table: &str,
-    rows: Vec<Value>,
-) -> Result<std::collections::BTreeMap<String, Value>, RuleError> {
-    let mut winners = std::collections::BTreeMap::new();
-    for row in rows {
-        let key = match table {
-            "schedule_overrides" => target_key(&row)?,
-            "course_overrides" if row["courseId"].is_string() => string_field(&row, "courseId")?,
-            _ => string_field(&row, "sourceKey")?,
-        };
-        let wins = |old: &Value| {
-            if table == "schedule_overrides" {
-                compare(&row, old).is_gt()
-            } else {
-                compare_rows(&row, old).is_gt()
-            }
-        };
-        if winners.get(key).is_none_or(wins) {
-            winners.insert(key.to_owned(), row);
-        }
-    }
-    Ok(winners)
-}
-
-pub fn target_key(row: &Value) -> Result<&str, RuleError> {
-    row["targetKey"]
-        .as_str()
-        .ok_or_else(|| RuleError::corrupt("schedule override target is missing"))
-}
-
 pub fn mark_assignments(workspace: &mut Value, marks: &[Value]) {
     if let Some(assignments) = workspace
         .get_mut("assignments")
@@ -118,7 +76,6 @@ pub fn mark_assignments(workspace: &mut Value, marks: &[Value]) {
             let Some(mark) = effective_overlay(marks, assignment, "assignmentId") else {
                 continue;
             };
-            assignment["overlayId"] = mark["id"].clone();
             if !mark["deletedAt"].is_null() {
                 continue;
             }
@@ -170,9 +127,6 @@ pub fn edit_courses(workspace: &mut Value, overrides: &[Value]) -> Result<(), Ru
                     }
                     course["overrides"]["color"] = color.clone();
                 }
-            }
-            if let Some(row) = overlay {
-                course["overlayId"] = row["id"].clone();
             }
             // The course editor writes a catalog or LMS course's
             // effective overlay, including its deletion or absence.
