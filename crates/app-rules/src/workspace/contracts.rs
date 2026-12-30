@@ -505,7 +505,9 @@ contract!(ScheduledTask {
 
 contract!(AssignmentMark {
     #[serde(flatten)] #[cfg_attr(feature = "ts", ts(flatten))] pub meta: SyncMeta,
-    pub(crate) source_key: String, pub hidden: bool,
+    pub source_key: String,
+    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub assignment_id: Option<String>,
+    pub hidden: bool,
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub pinned: Option<bool>,
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub completed_at: Option<String>,
 });

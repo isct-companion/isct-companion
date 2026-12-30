@@ -160,12 +160,6 @@ CREATE TABLE manual_memberships (
   updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, rev INTEGER NOT NULL,
   source TEXT, deleted_at TEXT
 );
-CREATE TABLE assignment_marks (
-  id TEXT PRIMARY KEY, source_key TEXT UNIQUE, assignment_id TEXT, hidden INTEGER NOT NULL DEFAULT 0,
-  completed_at TEXT, value TEXT NOT NULL, hash TEXT NOT NULL,
-  updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, rev INTEGER NOT NULL,
-  source TEXT, deleted_at TEXT
-);
 CREATE TABLE settings (
   key TEXT PRIMARY KEY, value TEXT NOT NULL, hash TEXT NOT NULL,
   updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, rev INTEGER NOT NULL,
@@ -216,6 +210,12 @@ CREATE TABLE IF NOT EXISTS calendar_exceptions (
   updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, deleted_at TEXT,
   date TEXT NOT NULL, exception_type TEXT NOT NULL, replacement_day INTEGER,
   label TEXT NOT NULL
+) STRICT;
+CREATE TABLE IF NOT EXISTS assignment_marks (
+  id TEXT PRIMARY KEY NOT NULL, rev INTEGER NOT NULL,
+  updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, deleted_at TEXT,
+  source_key TEXT NOT NULL, assignment_id TEXT, hidden INTEGER NOT NULL,
+  pinned INTEGER, completed_at TEXT
 ) STRICT;
 CREATE TABLE IF NOT EXISTS course_overrides (
   id TEXT PRIMARY KEY NOT NULL, rev INTEGER NOT NULL,

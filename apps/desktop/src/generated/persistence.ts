@@ -221,7 +221,7 @@ export type ScheduledTask = { name: string, action: "school-refresh" | "lms-refr
  */
 editVersion?: string, id: string, rev: number, updatedAt: string, updatedBy: string, deletedAt?: string, };
 
-export type AssignmentMark = { sourceKey: string, hidden: boolean, pinned?: boolean, completedAt?: string, 
+export type AssignmentMark = { sourceKey: string, assignmentId?: string, hidden: boolean, pinned?: boolean, completedAt?: string, 
 /**
  * Core's opaque form baseline, present on editable views only.
  */

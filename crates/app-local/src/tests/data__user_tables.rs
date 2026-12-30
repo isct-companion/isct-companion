@@ -26,6 +26,11 @@ fn samples() -> Vec<(&'static str, Value)> {
         (EVENTS, event("Kept")),
         (OVERRIDES, course_edits()),
         (
+            "assignment_marks",
+            json!({"sourceKey":"lms:default:assignment:42","assignmentId":"lms-assignment:42",
+                "hidden":true,"pinned":false,"completedAt":"2026-10-20T00:00:00.000Z"}),
+        ),
+        (
             "calendar_exceptions",
             json!({"date":"2026-10-12","type":"replacement","replacementDay":4,
                 "label":"Thursday classes"}),

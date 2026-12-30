@@ -4,7 +4,7 @@
 use super::record::{record, select, upsert, Record};
 use super::*;
 use app_rules::workspace::contracts::{
-    CalendarException, CourseOverride, PersonalEvent, PlanItem, SyncMeta,
+    AssignmentMark, CalendarException, CourseOverride, PersonalEvent, PlanItem, SyncMeta,
 };
 use serde::{de::DeserializeOwned, Serialize};
 
@@ -46,6 +46,15 @@ record!(CalendarException in "calendar_exceptions" {
     label,
 });
 
+record!(AssignmentMark in "assignment_marks" {
+    meta: flatten,
+    source_key,
+    assignment_id,
+    hidden,
+    pinned,
+    completed_at,
+});
+
 record!(CourseOverride in "course_overrides" {
     meta: flatten,
     source_key,
@@ -75,6 +84,7 @@ pub(super) const USER_TABLES: &[UserTable] = &[
     user_table::<PlanItem>(),
     user_table::<PersonalEvent>(),
     user_table::<CalendarException>(),
+    user_table::<AssignmentMark>(),
     user_table::<CourseOverride>(),
 ];
 
