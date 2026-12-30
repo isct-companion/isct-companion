@@ -285,10 +285,20 @@ Ordinary Rust such as an iterator chain or `?` is no finding.
   what a later version stored survives an older one.
 - **A new column raises the schema version,** and the user tables are generated
   from the document again; otherwise what the document already holds would not
-  show. A new field inside a value that merges whole gets a unit of its own, or
-  raises the document's format.
-- **A row its type cannot hold is skipped and reported by a view, and an error
-  to a write.** It is never taken for an absent row.
+  show. A new field inside a value that merges whole (`GROUPS` and the items of
+  `LISTS` in `workspace/fields.rs`) gets a unit of its own, or raises the
+  document's format.
+- **A synced record this version cannot read stays in the document only.** Its
+  table has no row for it, the log names the table, and an edit of it is an
+  error, not a new record.
+- **An enum lists every value ever stored.** Read them from the code that writes
+  the field, older releases included; a type comment can miss one. A record with
+  an unlisted value cannot be read.
+- **Tables are `STRICT`, and constraints only say what every merge keeps true**
+  (`NOT NULL`, a key). A user table has no foreign key and no `CHECK` on an enum:
+  two devices can merge into a record whose course is gone, or whose value is
+  newer than this version. A child table is for items that are queried on their
+  own or have their own id.
 
 ### Flow
 
