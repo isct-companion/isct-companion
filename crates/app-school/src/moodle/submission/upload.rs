@@ -5,7 +5,11 @@ use super::{
 };
 use crate::{
     hosts::{Host, NetRequest},
-    moodle::{client::lms_url, MoodleClient},
+    moodle::{
+        client::lms_url,
+        fields::{id, text},
+        MoodleClient,
+    },
     session::Attempt,
 };
 use app_infra::http::{Body, Limits};
@@ -13,29 +17,46 @@ use reqwest::Method;
 use serde_json::Value;
 use std::time::Duration;
 
-/// Uploads `file` into the draft area `draft`, or a new one for 0, and
-/// answers the LMS's record of it, which may be a refusal.
+/// What the LMS says of one uploaded file.
+pub(super) enum Uploaded {
+    /// It took the file into draft area `draft`, as far as its record says.
+    Stored {
+        /// The name it keeps it under, which the submission service checks.
+        #[cfg(feature = "agent")]
+        name: Option<String>,
+        draft: Option<u64>,
+    },
+    /// It refused the file: its code, and its reason in words if it gave one.
+    Refused {
+        code: String,
+        reason: Option<String>,
+    },
+}
+
+impl Uploaded {
+    fn parse(record: &Value) -> Self {
+        let string = |key: &str| text(record, key).map(str::to_owned);
+        match string("errortype") {
+            Some(code) => Self::Refused { code, reason: string("error") },
+            None => Self::Stored {
+                #[cfg(feature = "agent")]
+                name: string("filename"),
+                draft: id(record, "itemid"),
+            },
+        }
+    }
+}
+
+/// Uploads `file` into the draft area `draft`, or a new one for 0.
 pub(super) async fn upload_file(
     client: &MoodleClient,
     attempt: &Attempt,
     draft: u64,
     file: &UploadFile,
-) -> Result<Value, TransportError> {
+) -> Result<Uploaded, TransportError> {
     let token = client.token(attempt).await.map_err(read_error)?;
-    // The path was checked when the file was chosen; a link put there
-    // since is not followed.
-    let kind = tokio::fs::symlink_metadata(&file.path)
-        .await
-        .map_err(|error| TransportError::NotSent(error.to_string()))?;
-    if !kind.is_file() {
-        return Err(TransportError::NotSent("not a file".into()));
-    }
-    let contents = tokio::fs::read(&file.path)
-        .await
-        .map_err(|error| TransportError::NotSent(error.to_string()))?;
-    if contents.len() as u64 != file.bytes {
-        return Err(TransportError::NotSent("the snapshot changed".into()));
-    }
+    let contents = read_unchanged(file).await?;
+
     let boundary = format!("IsctCompanion{}", uuid::Uuid::new_v4().simple());
     let body = multipart(
         &boundary,
@@ -62,10 +83,29 @@ pub(super) async fn upload_file(
         })
         .await
         .map_err(sent_error)?;
+
     answer(attempt, &response)?
-        .get_mut(0)
-        .map(Value::take)
+        .get(0)
+        .map(Uploaded::parse)
         .ok_or_else(|| TransportError::Uncertain("upload answer".into()))
+}
+
+/// The file's content, while it is the file that was chosen.
+async fn read_unchanged(file: &UploadFile) -> Result<Vec<u8>, TransportError> {
+    let not_sent = |error: std::io::Error| TransportError::NotSent(error.to_string());
+    // The path was checked when the file was chosen; a link put there
+    // since is not followed.
+    let kind = tokio::fs::symlink_metadata(&file.path)
+        .await
+        .map_err(not_sent)?;
+    if !kind.is_file() {
+        return Err(TransportError::NotSent("not a file".into()));
+    }
+    let contents = tokio::fs::read(&file.path).await.map_err(not_sent)?;
+    if contents.len() as u64 != file.bytes {
+        return Err(TransportError::NotSent("the snapshot changed".into()));
+    }
+    Ok(contents)
 }
 
 /// Time for a file to go up on a slow connection, plus Moodle's answer.

@@ -10,14 +10,16 @@ use super::{remote::submitted_files, RemoteContent};
 use crate::hosts::{Host, NetRequest};
 use crate::{
     moodle::{
-        envelope::has_warnings, rest::TokenTransport, MoodleClient, MoodleError, MoodleFunction,
+        envelope::has_warnings,
+        fields::{id, list},
+        rest::TokenTransport,
+        MoodleClient, MoodleError, MoodleFunction,
     },
     session::{Attempt, Operation, Permit, SchoolSessions, Site},
 };
 use app_infra::http::BoxFuture;
 #[cfg(feature = "agent")]
 use app_infra::http::{Body, Limits};
-use app_rules::school::lms::id_of;
 #[cfg(feature = "agent")]
 use reqwest::Method;
 use serde_json::{json, Value};
@@ -27,29 +29,9 @@ use std::sync::Arc;
 #[cfg(feature = "agent")]
 use std::time::Duration;
 
-/// The submission read, as an operation of the LMS site session.
-struct ReadSubmission<'a> {
-    client: &'a Arc<MoodleClient>,
-    module: LmsModule,
-    content: bool,
-}
-
-impl Operation for ReadSubmission<'_> {
-    type Output = RemoteSubmission;
-    type Error = MoodleError;
-
-    fn attempt(
-        &mut self,
-        attempt: Attempt,
-    ) -> BoxFuture<'_, Result<RemoteSubmission, MoodleError>> {
-        Box::pin(
-            async move { read_submission(self.client, &attempt, self.module, self.content).await },
-        )
-    }
-}
-
-/// One assignment's submission over `permit`, as the LMS holds it now.
-pub(super) async fn read(
+/// One assignment's submission over `permit`, as the LMS holds it now, with
+/// the content of its files when `content` asks for it.
+pub(super) async fn read_submission(
     client: &Arc<MoodleClient>,
     sessions: &SchoolSessions,
     permit: &Permit,
@@ -67,71 +49,95 @@ pub(super) async fn read(
         .map_err(run_error)
 }
 
-/// The site, the assignment's settings and its current submission.
-async fn read_submission(
-    client: &Arc<MoodleClient>,
-    attempt: &Attempt,
+/// The submission read, as an operation of the LMS site session.
+struct ReadSubmission<'a> {
+    client: &'a Arc<MoodleClient>,
     module: LmsModule,
     content: bool,
-) -> Result<RemoteSubmission, MoodleError> {
-    let course = module
-        .course
-        .ok_or(MoodleError::Malformed("assignment course"))?;
-    let transport = TokenTransport::new(client.clone());
-    let info = transport.site_info(attempt).await?;
-    let user_id = info.user_id()?;
-    let listed = transport
-        .call_bulk(attempt, MoodleFunction::AssignGetAssignments, &json!({"courseids": [course]}))
-        .await?;
-    if has_warnings(&listed) {
-        return Err(MoodleError::Partial);
+}
+
+impl Operation for ReadSubmission<'_> {
+    type Output = RemoteSubmission;
+    type Error = MoodleError;
+
+    fn attempt(
+        &mut self,
+        attempt: Attempt,
+    ) -> BoxFuture<'_, Result<RemoteSubmission, MoodleError>> {
+        Box::pin(async move { self.read(&attempt).await })
     }
-    let assignment = listed
-        .get("courses")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(|course| course.get("assignments").and_then(Value::as_array))
-        .flatten()
-        .find(|assignment| id_of(assignment.get("cmid")) == Some(module.cmid))
-        .ok_or(MoodleError::Malformed("assignment not listed"))?;
-    let assign_id = id_of(assignment.get("id")).ok_or(MoodleError::Malformed("assignment id"))?;
-    let status = transport
-        .call(
-            attempt,
-            MoodleFunction::AssignGetSubmissionStatus,
-            &json!({"assignid": assign_id}),
-        )
-        .await?;
-    // A partial status could hide the submission a write would replace.
-    if status
-        .get("warnings")
-        .and_then(Value::as_array)
-        .is_some_and(|warnings| !warnings.is_empty())
-    {
-        return Err(MoodleError::Partial);
+}
+
+impl ReadSubmission<'_> {
+    /// The site, the assignment's settings and its current submission.
+    async fn read(&self, attempt: &Attempt) -> Result<RemoteSubmission, MoodleError> {
+        let course = self
+            .module
+            .course
+            .ok_or(MoodleError::Malformed("assignment course"))?;
+        let transport = TokenTransport::new(self.client.clone());
+        let info = transport.site_info(attempt).await?;
+        let user_id = info.user_id()?;
+        let assignment = self.assignment(&transport, attempt, course).await?;
+        let assign_id = id(&assignment, "id").ok_or(MoodleError::Malformed("assignment id"))?;
+
+        let status = transport
+            .call(
+                attempt,
+                MoodleFunction::AssignGetSubmissionStatus,
+                &json!({"assignid": assign_id}),
+            )
+            .await?;
+        // A partial status could hide the submission a write would replace.
+        if !list(&status, "warnings").is_empty() {
+            return Err(MoodleError::Partial);
+        }
+        let state = remote_state(&status)?;
+        // Only the submission service compares what it wrote.
+        #[cfg(feature = "agent")]
+        let content = if self.content {
+            submitted_content(self.client, attempt, &status, &info.site).await
+        } else {
+            None
+        };
+        #[cfg(not(feature = "agent"))]
+        let content = {
+            let _ = self.content;
+            None
+        };
+
+        Ok(RemoteSubmission {
+            rules: rules(&assignment, &status, info.max_upload_bytes),
+            identity: LmsIdentity { site: info.site, user_id },
+            assign_id,
+            cmid: self.module.cmid,
+            state,
+            content,
+        })
     }
-    let state = remote_state(&status)?;
-    // Only the submission service compares what it wrote.
-    #[cfg(feature = "agent")]
-    let content = if content {
-        submitted_content(client, attempt, &status, &info.site).await
-    } else {
-        None
-    };
-    #[cfg(not(feature = "agent"))]
-    let content = {
-        let _ = content;
-        None
-    };
-    Ok(RemoteSubmission {
-        rules: rules(assignment, &status, info.max_upload_bytes),
-        identity: LmsIdentity { site: info.site, user_id },
-        assign_id,
-        cmid: module.cmid,
-        state,
-        content,
-    })
+
+    /// The assignment's record among those of `course`.
+    async fn assignment(
+        &self,
+        transport: &TokenTransport,
+        attempt: &Attempt,
+        course: u64,
+    ) -> Result<Value, MoodleError> {
+        let function = MoodleFunction::AssignGetAssignments;
+        let listed = transport
+            .call_bulk(attempt, function, &json!({"courseids": [course]}))
+            .await?;
+        if has_warnings(&listed) {
+            return Err(MoodleError::Partial);
+        }
+        let mut assignments = list(&listed, "courses")
+            .iter()
+            .flat_map(|course| list(course, "assignments"));
+        assignments
+            .find(|assignment| id(assignment, "cmid") == Some(self.module.cmid))
+            .cloned()
+            .ok_or(MoodleError::Malformed("assignment not listed"))
+    }
 }
 
 /// Each submitted file's sha256, downloaded over the token from the
@@ -145,9 +151,14 @@ async fn submitted_content(
     site: &str,
 ) -> Option<Vec<RemoteContent>> {
     let token = client.token(attempt).await.ok()?;
+    let files = submitted_files(status).ok()?;
+    if files.iter().any(|file| file.url.is_none()) {
+        return None;
+    }
+
     let mut content = Vec::new();
-    for (name, bytes, url) in submitted_files(status)? {
-        let url = url::Url::parse(&url).ok()?;
+    for file in files {
+        let url = url::Url::parse(&file.url?).ok()?;
         let own = url::Url::parse(site).ok()?;
         if url.scheme() != "https" || url.host_str() != own.host_str() {
             return None;
@@ -159,17 +170,17 @@ async fn submitted_content(
                 url,
                 headers: Vec::new(),
                 body: Body::Form(vec![("token".into(), token.expose().to_string())]),
-                limits: download_limits(bytes),
+                limits: download_limits(file.bytes),
             })
             .await
             .ok()?;
-        if response.status != 200 || response.body.len() as u64 != bytes {
+        if response.status != 200 || response.body.len() as u64 != file.bytes {
             return None;
         }
         let mut hasher = Sha256::new();
         hasher.update(&response.body);
         content.push(RemoteContent {
-            name,
+            name: file.name,
             sha256: data_encoding::HEXLOWER.encode(&hasher.finalize()),
         });
     }

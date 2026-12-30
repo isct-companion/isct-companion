@@ -1,6 +1,8 @@
 //! What a failed request says of a write or a read: whether anything reached
 //! the LMS, and what it answered.
 use super::TransportError;
+#[cfg(feature = "agent")]
+use crate::moodle::fields::text;
 use crate::{
     hosts::{NetError, Response},
     moodle::{envelope::rest_result, MoodleClient, MoodleError},
@@ -72,7 +74,7 @@ pub(super) fn sent_error(error: NetError) -> TransportError {
 pub(super) fn warning_codes(warnings: &[Value]) -> String {
     warnings
         .iter()
-        .filter_map(|warning| warning.get("warningcode").and_then(Value::as_str))
+        .filter_map(|warning| text(warning, "warningcode"))
         .map(|code| code.chars().take(64).collect::<String>())
         .collect::<Vec<_>>()
         .join(",")

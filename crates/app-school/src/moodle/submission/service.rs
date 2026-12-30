@@ -1,20 +1,20 @@
 //! The writes of the submission service (desktop): upload, save, remove.
 use super::{
     errors::{answer, read_error, run_error, sent_error, warning_codes},
-    read::read,
-    upload::upload_file,
+    read::read_submission,
+    upload::{upload_file, Uploaded},
     write_attempt, LmsModule, MoodleWrite, RemoteSubmission, SubmissionTransport, TransportError,
     UploadFile, WriteGrant, WritePermit, READ_DEADLINE,
 };
 use crate::{
     hosts::{Host, NetRequest},
     moodle::{
-        client::lms_url, envelope::form_fields, rest::TokenTransport, MoodleClient, MoodleError,
+        client::lms_url, envelope::form_fields, fields::list, rest::TokenTransport, MoodleClient,
+        MoodleError,
     },
     session::{auth::SchoolAuthProfile, Attempt, Operation, SchoolSessions, Site},
 };
 use app_infra::http::{Body, BoxFuture, Limits};
-use app_rules::school::lms::id_of;
 use reqwest::Method;
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -106,9 +106,9 @@ impl SubmissionTransport for LmsSubmissions {
         module: LmsModule,
         content: bool,
     ) -> BoxFuture<'static, Result<RemoteSubmission, TransportError>> {
-        Box::pin(
-            async move { read(&self.client, &self.sessions, &permit.0, module, content).await },
-        )
+        Box::pin(async move {
+            read_submission(&self.client, &self.sessions, &permit.0, module, content).await
+        })
     }
 
     fn upload<'a>(
@@ -123,16 +123,17 @@ impl SubmissionTransport for LmsSubmissions {
             // The first file creates the draft area the rest go into.
             let mut draft = 0;
             for file in files {
-                let record = upload_file(&self.client, &attempt, draft, file).await?;
-                if let Some(kind) = record.get("errortype").and_then(Value::as_str) {
-                    return Err(TransportError::Rejected(kind.chars().take(64).collect()));
-                }
-                if record.get("filename").and_then(Value::as_str) != Some(file.name.as_str()) {
-                    return Err(TransportError::Rejected("stored under another name".into()));
-                }
-                draft = id_of(record.get("itemid"))
-                    .filter(|item| draft == 0 || *item == draft)
-                    .ok_or_else(|| TransportError::Uncertain("draft area".into()))?;
+                draft = match upload_file(&self.client, &attempt, draft, file).await? {
+                    Uploaded::Refused { code, .. } => {
+                        return Err(TransportError::Rejected(code.chars().take(64).collect()));
+                    }
+                    Uploaded::Stored { name, .. } if name.as_ref() != Some(&file.name) => {
+                        return Err(TransportError::Rejected("stored under another name".into()));
+                    }
+                    Uploaded::Stored { draft: into, .. } => into
+                        .filter(|into| draft == 0 || *into == draft)
+                        .ok_or_else(|| TransportError::Uncertain("draft area".into()))?,
+                };
             }
             if draft == 0 {
                 return Err(TransportError::NotSent("no files".into()));
@@ -162,10 +163,10 @@ impl SubmissionTransport for LmsSubmissions {
                 .await?;
             // A list of warnings; empty is the only success, and the
             // service still reads the submission back.
-            match value
+            let warnings = value
                 .as_array()
-                .or_else(|| value.get("warnings").and_then(Value::as_array))
-            {
+                .or_else(|| value.get("warnings")?.as_array());
+            match warnings {
                 Some(warnings) if warnings.is_empty() => Ok(()),
                 Some(warnings) => Err(TransportError::Rejected(warning_codes(warnings))),
                 None => Err(TransportError::Uncertain("save answer".into())),
@@ -189,17 +190,17 @@ impl SubmissionTransport for LmsSubmissions {
                     &json!({"userid": user_id, "assignid": assign_id}),
                 )
                 .await?;
-            let warnings = value
-                .get("warnings")
-                .and_then(Value::as_array)
-                .map(|warnings| warning_codes(warnings.as_slice()))
-                .filter(|codes| !codes.is_empty());
-            match (value.get("status").and_then(Value::as_bool), warnings) {
-                (Some(true), None) => Ok(()),
-                (Some(_), Some(codes)) => Err(TransportError::Rejected(codes)),
-                (Some(false), None) => Err(TransportError::Rejected("not removed".into())),
-                (None, _) => Err(TransportError::Uncertain("remove answer".into())),
+            let Some(removed) = value.get("status").and_then(Value::as_bool) else {
+                return Err(TransportError::Uncertain("remove answer".into()));
+            };
+            let codes = warning_codes(list(&value, "warnings"));
+            if !codes.is_empty() {
+                return Err(TransportError::Rejected(codes));
             }
+            if !removed {
+                return Err(TransportError::Rejected("not removed".into()));
+            }
+            Ok(())
         })
     }
 }
