@@ -1,4 +1,5 @@
 use super::*;
+use crate::store::course_merge::{MergedCourse, MergedMembership, MergedTerm};
 use crate::store::record::columns;
 use app_rules::schedule::course_rooms::RoomChange;
 use app_rules::workspace::backup::USER_BACKUP_TABLES;
@@ -18,7 +19,12 @@ fn a_table_declares_exactly_its_structs_fields() {
         .map(|known| &known.table);
     let listed = user_tables::USER_TABLES.iter().chain(school);
     let mut tables: Vec<_> = listed.map(|t| (t.name, (t.columns)())).collect();
-    tables.push((RoomChange::TABLE, columns::<RoomChange>()));
+    tables.extend([
+        (RoomChange::TABLE, columns::<RoomChange>()),
+        (MergedCourse::TABLE, columns::<MergedCourse>()),
+        (MergedMembership::TABLE, columns::<MergedMembership>()),
+        (MergedTerm::TABLE, columns::<MergedTerm>()),
+    ]);
     for (table, columns) in tables {
         let strict: bool = connection
             .query_row("SELECT strict FROM pragma_table_list(?1)", [table], |row| row.get(0))

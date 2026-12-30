@@ -3,22 +3,110 @@
 //! A course merges its LMS rows, its catalog offering and the person's own
 //! course record. Its rooms are the catalog's, as the syllabus prints them.
 //! The merge runs inside the transaction that writes one of those sources, for
-//! the courses that write touched only, and its rows land in `merged_rows`;
-//! reads take them as they are. A course's rows are its merged record and the
-//! memberships and terms its LMS quarters imply. The school timetable is built
+//! the courses that write touched only, and its rows land in `merged_courses`,
+//! `merged_memberships` and `merged_terms`; reads take them as they are. A
+//! course's rows are its merged record and the memberships and terms its LMS
+//! quarters imply. The school timetable is built
 //! first. Draft descriptions then supply courses or quarters that have only a
 //! personal plan.
 use super::catalog_store::offerings;
+use super::record::{record, select, upsert, Record};
+use super::tables::to_row;
 use super::*;
-use app_rules::merge::courses::{merged_rows, Sources};
+use app_rules::merge::courses::{merged as merge_sources, CourseTerm, Placed, Sources};
+use app_rules::workspace::contracts::{Course, Membership};
 use app_rules::workspace::course_ids;
 use app_rules::workspace::records::{array, text_or_empty as text};
 use rusqlite::hooks::Action;
+use serde::Serialize;
 use std::collections::{BTreeMap, HashMap};
 
 /// A row a transaction inserted, updated or deleted, as the update hook
 /// reported it.
 pub(super) type Touched = (Action, String, i64);
+
+/// A merged course at its place, with the baseline a form edits it from.
+#[derive(Serialize)]
+pub(super) struct MergedCourse {
+    place: String,
+    edit_version: Option<String>,
+    course: Course,
+}
+
+record!(MergedCourse in "merged_courses" by "place" { place, edit_version, course: flatten });
+
+#[derive(Serialize)]
+pub(super) struct MergedMembership {
+    place: String,
+    membership: Membership,
+}
+
+record!(MergedMembership in "merged_memberships" by "place" { place, membership: flatten });
+
+#[derive(Serialize)]
+pub(super) struct MergedTerm {
+    place: String,
+    course_id: String,
+    term: String,
+}
+
+record!(MergedTerm in "merged_terms" by "place" { place, course_id, term });
+
+/// A row a merge writes.
+trait Merged: Record + Serialize {
+    /// The column that names the course it is of.
+    const COURSE: &'static str;
+    fn place(&self) -> &str;
+}
+
+impl Merged for MergedCourse {
+    const COURSE: &'static str = "id";
+    fn place(&self) -> &str {
+        &self.place
+    }
+}
+
+impl Merged for MergedMembership {
+    const COURSE: &'static str = "course_id";
+    fn place(&self) -> &str {
+        &self.place
+    }
+}
+
+impl Merged for MergedTerm {
+    const COURSE: &'static str = "course_id";
+    fn place(&self) -> &str {
+        &self.place
+    }
+}
+
+impl From<Placed<Course>> for MergedCourse {
+    fn from(Placed { order, row: mut course }: Placed<Course>) -> Self {
+        Self {
+            place: order,
+            edit_version: course.meta.edit_version.take(),
+            course,
+        }
+    }
+}
+
+impl From<Placed<Membership>> for MergedMembership {
+    fn from(Placed { order, row }: Placed<Membership>) -> Self {
+        Self { place: order, membership: row }
+    }
+}
+
+impl From<Placed<CourseTerm>> for MergedTerm {
+    fn from(Placed { order, row }: Placed<CourseTerm>) -> Self {
+        Self {
+            place: order,
+            course_id: row.course_id,
+            term: row.term,
+        }
+    }
+}
+
+const IN_ORDER: &str = "ORDER BY t.place";
 
 /// Tables a course merges.
 const SOURCES: &[&str] = &[
@@ -264,7 +352,7 @@ fn merge(transaction: &Transaction<'_>, ids: Option<&BTreeSet<String>>) -> Resul
     offering_ids.extend(plans.iter().map(|plan| text(plan, "offeringId")));
     offering_ids.remove("");
     let catalog = offerings_by_id(transaction, offering_ids)?;
-    let rows = merged_rows(Sources {
+    let merged = merge_sources(Sources {
         workspace,
         descriptions: &saved,
         plans: &plans,
@@ -272,63 +360,70 @@ fn merge(transaction: &Transaction<'_>, ids: Option<&BTreeSet<String>>) -> Resul
         lms_links,
         catalog: &catalog,
     })?;
-    // Only rows that changed are written, so a merge that finds the same
-    // courses commits nothing and announces nothing.
-    let mut stored: HashMap<(String, String), (String, String)> = HashMap::new();
-    {
-        let mut statement = transaction.prepare_cached(match ids {
-            None => "SELECT kind, ord, course_id, value FROM merged_rows WHERE ?1 IS NULL",
-            Some(_) => "SELECT kind, ord, course_id, value FROM merged_rows WHERE course_id=?1",
-        })?;
-        let mut keep = |course: Option<&str>| -> Result<(), DataError> {
-            let found = statement
-                .query_map([course], |row| {
-                    Ok(((row.get(0)?, row.get(1)?), (row.get(2)?, row.get(3)?)))
-                })?
-                .collect::<Result<Vec<_>, _>>()?;
-            stored.extend(found);
-            Ok(())
-        };
-        match ids {
-            None => keep(None)?,
-            Some(ids) => {
-                for id in ids {
-                    keep(Some(id))?;
-                }
+    let courses = merged.courses.into_iter().map(MergedCourse::from);
+    replace(transaction, ids, courses)?;
+    let memberships = merged.memberships.into_iter().map(MergedMembership::from);
+    replace(transaction, ids, memberships)?;
+    replace(transaction, ids, merged.terms.into_iter().map(MergedTerm::from))
+}
+
+/// Replaces the merged rows of the courses `ids`, or of every course. Only rows
+/// that changed are written, so a merge that finds the same courses commits
+/// nothing and announces nothing.
+fn replace<R: Merged>(
+    transaction: &Transaction<'_>,
+    ids: Option<&BTreeSet<String>>,
+    merged: impl Iterator<Item = R>,
+) -> Result<(), DataError> {
+    let mut stored: Vec<R> = Vec::new();
+    match ids {
+        None => stored = select(transaction, "", [])?,
+        Some(ids) => {
+            let of_course = format!("WHERE t.{}=?1", R::COURSE);
+            for id in ids {
+                stored.extend(select::<R>(transaction, &of_course, [id])?);
             }
         }
     }
-    let mut insert = transaction.prepare_cached(
-        "INSERT OR REPLACE INTO merged_rows(kind, ord, course_id, value) VALUES (?1, ?2, ?3, ?4)",
-    )?;
-    for row in rows {
-        let key = (row.kind.to_owned(), row.order);
-        let merged = (row.course_id, row.value);
-        if stored.remove(&key).is_some_and(|old| old == merged) {
-            continue;
+    let mut stored: HashMap<String, Value> = stored
+        .into_iter()
+        .map(|row| Ok((row.place().to_owned(), serde_json::to_value(&row)?)))
+        .collect::<Result<_, DataError>>()?;
+    for row in merged {
+        if stored.remove(row.place()) != Some(serde_json::to_value(&row)?) {
+            upsert(transaction, &row)?;
         }
-        insert.execute(params![row.kind, key.1, merged.0, merged.1])?;
     }
     let mut delete =
-        transaction.prepare_cached("DELETE FROM merged_rows WHERE kind=?1 AND ord=?2")?;
-    for ((kind, order), _) in stored {
-        delete.execute(params![kind, order])?;
+        transaction.prepare_cached(&format!("DELETE FROM {} WHERE place=?1", R::TABLE))?;
+    for place in stored.keys() {
+        delete.execute([place])?;
     }
     Ok(())
 }
 
-/// The merged rows of one kind, in merge order.
-pub(super) fn read(connection: &Connection, kind: &str) -> Result<Vec<Value>, DataError> {
-    let mut statement =
-        connection.prepare_cached("SELECT value FROM merged_rows WHERE kind=?1 ORDER BY ord")?;
-    let rows = statement
-        .query_map([kind], |row| row.get::<_, String>(0))?
-        .map(|raw| {
-            serde_json::from_str(&raw?)
-                .map_err(|_| DataError::storage("merged_rows contains invalid JSON"))
-        })
-        .collect();
-    rows
+/// The merged courses, in merge order.
+pub(super) fn courses(connection: &Connection) -> Result<Vec<Value>, DataError> {
+    let courses = select::<MergedCourse>(connection, IN_ORDER, [])?;
+    let mut rows = Vec::with_capacity(courses.len());
+    for mut merged in courses {
+        merged.course.meta.edit_version = merged.edit_version;
+        rows.push(to_row::<_, false>(&merged.course)?);
+    }
+    Ok(rows)
+}
+
+/// The memberships the LMS quarters of the merged courses imply, in merge order.
+pub(super) fn memberships(connection: &Connection) -> Result<Vec<Value>, DataError> {
+    let merged = select::<MergedMembership>(connection, IN_ORDER, [])?;
+    let rows = merged.iter().map(|row| to_row::<_, false>(&row.membership));
+    rows.collect()
+}
+
+/// The terms the LMS quarters of the merged courses add, in merge order.
+pub(super) fn terms(connection: &Connection) -> Result<Vec<Value>, DataError> {
+    let merged = select::<MergedTerm>(connection, IN_ORDER, [])?;
+    Ok(merged.into_iter().map(|row| row.term.into()).collect())
 }
 
 /// The visible catalog offerings `ids` name, by id.

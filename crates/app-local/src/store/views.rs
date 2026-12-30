@@ -483,7 +483,7 @@ impl DataStore {
         }
         // Courses as their sources' writes merged them (`course_merge`).
         if wants("courses") {
-            workspace["courses"] = Value::Array(course_merge::read(connection, "course")?);
+            workspace["courses"] = Value::Array(course_merge::courses(connection)?);
         }
         if wants("memberships") {
             if let Some(memberships) = workspace
@@ -494,7 +494,7 @@ impl DataStore {
                 memberships.extend(
                     app_rules::schedule::lms_placements::visible_choices(&choices).cloned(),
                 );
-                memberships.extend(course_merge::read(connection, "membership")?);
+                memberships.extend(course_merge::memberships(connection)?);
             }
         }
         let marks = if wants("assignments") {
@@ -505,7 +505,7 @@ impl DataStore {
         mark_assignments(&mut workspace, &marks);
         Self::settings_into(connection, &mut workspace)?;
         if let Some(terms) = workspace.get_mut("terms").and_then(Value::as_array_mut) {
-            for term in course_merge::read(connection, "term")? {
+            for term in course_merge::terms(connection)? {
                 if !terms.contains(&term) {
                     terms.push(term);
                 }

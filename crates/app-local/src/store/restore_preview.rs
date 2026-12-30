@@ -185,17 +185,11 @@ impl<'a> Names<'a> {
             defaults: BTreeMap::new(),
             offerings: BTreeMap::new(),
         };
-        let mut statement =
-            connection.prepare("SELECT value FROM merged_rows WHERE kind='course'")?;
-        let merged = statement
-            .query_map([], |row| row.get::<_, String>(0))?
-            .collect::<Result<Vec<_>, _>>()?;
-        let merged = merged
-            .iter()
-            .filter_map(|raw| serde_json::from_str::<Value>(raw).ok());
+        let merged = course_merge::courses(connection)?;
         // The person's own course over the merged one it is part of, which
         // is not merged again before a preview rolls back.
-        for course in merged.chain(read_rows(connection, "manual_courses")?) {
+        let own = read_rows(connection, "manual_courses")?;
+        for course in merged.into_iter().chain(own) {
             let Some(id) = course["id"].as_str() else {
                 continue;
             };

@@ -10,12 +10,13 @@ fn a_course_two_lms_courses_name_merges_to_one_row_every_time() {
             "title":{"ja":"力学"},"rev":1,"updatedAt":"2026-10-01T00:00:00Z"})
     };
     let lms_courses = [lms(41), lms(42), lms(43)];
-    let merged = || {
-        let rows = merged_rows(Sources {
-            // The person's own course, which names no LMS course itself.
-            workspace: json!({"settings":{},"memberships":[],"terms":[],"courses":[
-                {"id":"own","termId":"2026-3Q","title":"力学","meetings":[],"source":{"provider":"manual"}}
-            ]}),
+    // The person's own course, which names no LMS course itself.
+    let own = crate::test_support::course(
+        json!({"id":"own","termId":"2026-3Q","title":"力学","source":{"provider":"manual"}}),
+    );
+    let course = || {
+        let merged = merged(Sources {
+            workspace: json!({"settings":{},"memberships":[],"terms":[],"courses":[own]}),
             descriptions: &[],
             plans: &[],
             lms_courses: &lms_courses,
@@ -23,13 +24,12 @@ fn a_course_two_lms_courses_name_merges_to_one_row_every_time() {
             catalog: &HashMap::new(),
         })
         .unwrap();
-        let course = rows.iter().find(|row| row.kind == "course").unwrap();
-        serde_json::from_str::<Value>(&course.value).unwrap()
+        serde_json::to_value(&merged.courses[0].row).unwrap()
     };
-    let first = merged();
+    let first = course();
     assert_eq!(first["sourceKey"], "lms:default:course:41");
     assert_eq!(first["lmsCourseId"], 43);
     for _ in 0..20 {
-        assert_eq!(merged(), first);
+        assert_eq!(course(), first);
     }
 }

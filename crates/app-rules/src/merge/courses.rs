@@ -8,8 +8,10 @@ use crate::merge::drafts::project_courses;
 use crate::schedule::lms_placements;
 use crate::school::syllabus::lms_course_code;
 use crate::text::locale::{pick, ContentLanguage};
+use crate::workspace::contracts::{Course, Membership};
 use crate::workspace::periods::{teaching_periods, TeachingPeriod};
-use crate::workspace::records::{array, text_or_empty as text};
+use crate::workspace::records::{array, normalize_optional_nulls, text_or_empty as text};
+use crate::workspace::rows::{self, Row};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -27,20 +29,30 @@ pub struct Sources<'a> {
     pub catalog: &'a HashMap<String, Value>,
 }
 
-/// One row of the merged courses: a course, or a membership or a term its LMS
-/// quarters imply.
-pub struct MergedRow {
-    pub kind: &'static str,
-    /// Its place among the rows of its kind.
+/// The merged courses, and the memberships and terms their LMS quarters imply.
+#[derive(Default)]
+pub struct Merged {
+    pub courses: Vec<Placed<Course>>,
+    pub memberships: Vec<Placed<Membership>>,
+    pub terms: Vec<Placed<CourseTerm>>,
+}
+
+/// A row and its place among the rows of its kind.
+pub struct Placed<T> {
     pub order: String,
+    pub row: T,
+}
+
+/// A quarter the LMS puts a course on.
+pub struct CourseTerm {
     pub course_id: String,
-    pub value: String,
+    pub term: String,
 }
 
 /// Merges the courses. The school timetable is built first; draft
 /// descriptions then supply courses or quarters that have only a personal
 /// plan.
-pub fn merged_rows(sources: Sources<'_>) -> Result<Vec<MergedRow>, RuleError> {
+pub fn merged(sources: Sources<'_>) -> Result<Merged, RuleError> {
     let Sources {
         mut workspace,
         descriptions,
@@ -158,7 +170,7 @@ pub fn merged_rows(sources: Sources<'_>) -> Result<Vec<MergedRow>, RuleError> {
             _ => None,
         })
         .collect();
-    let mut rows = Vec::new();
+    let mut merged = Merged::default();
     for course in array(&workspace, "courses") {
         let id = text(course, "id");
         let order = if user_courses.contains(id) {
@@ -166,31 +178,33 @@ pub fn merged_rows(sources: Sources<'_>) -> Result<Vec<MergedRow>, RuleError> {
         } else {
             format!("2:{}", origin.get(id).copied().unwrap_or(id))
         };
-        rows.push(MergedRow {
-            kind: "course",
-            order,
-            course_id: id.to_owned(),
-            value: serde_json::to_string(course)?,
-        });
+        let row = typed(course)?;
+        merged.courses.push(Placed { order, row });
     }
     for (index, pushed) in pushed.iter().enumerate() {
+        let place = |lms: &str| format!("{lms}\u{0}{index:08}");
         match pushed {
-            Pushed::Membership(lms, membership) => rows.push(MergedRow {
-                kind: "membership",
-                order: format!("{lms}\u{0}{index:08}"),
-                course_id: text(membership, "courseId").to_owned(),
-                value: serde_json::to_string(membership)?,
+            Pushed::Membership(lms, membership) => merged.memberships.push(Placed {
+                order: place(lms),
+                row: typed(membership)?,
             }),
-            Pushed::Term(lms, term, id) => rows.push(MergedRow {
-                kind: "term",
-                order: format!("{lms}\u{0}{index:08}"),
-                course_id: id.clone(),
-                value: serde_json::to_string(term)?,
+            Pushed::Term(lms, term, id) => merged.terms.push(Placed {
+                order: place(lms),
+                row: CourseTerm {
+                    course_id: id.clone(),
+                    term: term.clone(),
+                },
             }),
             Pushed::Course(..) => {}
         }
     }
-    Ok(rows)
+    Ok(merged)
+}
+
+fn typed<T: Row>(row: &Value) -> Result<T, RuleError> {
+    let mut row = row.clone();
+    normalize_optional_nulls(&mut row);
+    rows::read(&row)
 }
 
 /// One output of the merge, with the LMS row it came from.

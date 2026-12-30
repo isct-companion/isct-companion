@@ -550,7 +550,7 @@ fn courses_merge_when_any_of_their_sources_is_written() {
             .lock()
             .unwrap()
             .iter()
-            .all(|tables| !tables.contains("merged_rows")),
+            .all(|tables| !tables.iter().any(|table| table.starts_with("merged_"))),
         "{:?}",
         heard.0.lock().unwrap()
     );

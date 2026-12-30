@@ -44,7 +44,7 @@ const OLDEST_USER_SCHEMA: i64 = 3;
 /// subject registry (`subjects`, `subject_codes`).
 /// Versions 9/10 store forum posts separately from the module introduction.
 /// Versions 11/12 drop `timetable_courses` and `memberships`, which nothing
-/// wrote (a course and its memberships are `merged_rows`), and add
+/// wrote (a course and its memberships are merged ones), and add
 /// `room_changes`.
 /// Versions 13/14 add `room_table`.
 /// Versions 15/16 add `syllabus_files`.
@@ -123,7 +123,9 @@ pub(crate) const CACHE_TABLES: &[&str] = &[
     "room_changes",
     "room_table",
     "syllabus_files",
-    "merged_rows",
+    "merged_courses",
+    "merged_memberships",
+    "merged_terms",
     "merge_state",
     #[cfg(feature = "campus-map")]
     "campus_map",
@@ -132,7 +134,12 @@ pub(crate) const CACHE_TABLES: &[&str] = &[
 
 /// Cache tables derived from the others (`store::course_merge`): a reset
 /// does not count them as removed records.
-pub(crate) const DERIVED_TABLES: &[&str] = &["merged_rows", "merge_state"];
+pub(crate) const DERIVED_TABLES: &[&str] = &[
+    "merged_courses",
+    "merged_memberships",
+    "merged_terms",
+    "merge_state",
+];
 
 /// The sync tables: freshness per key and one row per read.
 pub(crate) const SYNC_TABLES: &[&str] = &["dataset_state", "sync_runs"];
@@ -461,11 +468,28 @@ CREATE TABLE IF NOT EXISTS campus_map (
 /// Courses merged when their sources are written (`store::course_merge`),
 /// and whether every course has been merged once.
 const MERGED_SCHEMA: &str = r#"
-CREATE TABLE IF NOT EXISTS merged_rows (
-  kind TEXT NOT NULL, ord TEXT NOT NULL, course_id TEXT NOT NULL, value TEXT NOT NULL,
-  PRIMARY KEY (kind, ord)
-);
-CREATE INDEX IF NOT EXISTS merged_rows_by_course ON merged_rows(course_id);
+CREATE TABLE IF NOT EXISTS merged_courses (
+  place TEXT PRIMARY KEY NOT NULL, edit_version TEXT, id TEXT NOT NULL, rev INTEGER NOT NULL,
+  updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, deleted_at TEXT,
+  kind TEXT NOT NULL, term_id TEXT NOT NULL, source_key TEXT, offering_id TEXT,
+  names TEXT, lms_course_id INTEGER, code TEXT NOT NULL, title TEXT NOT NULL,
+  instructor TEXT NOT NULL, credits REAL NOT NULL, credit_split TEXT NOT NULL,
+  instruction_language TEXT NOT NULL, color TEXT NOT NULL, meetings TEXT NOT NULL,
+  source TEXT NOT NULL, url TEXT, last_seen_at TEXT, missing_since TEXT
+) STRICT;
+CREATE INDEX IF NOT EXISTS merged_courses_by_id ON merged_courses(id);
+CREATE TABLE IF NOT EXISTS merged_memberships (
+  place TEXT PRIMARY KEY NOT NULL, id TEXT NOT NULL, rev INTEGER NOT NULL,
+  updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, deleted_at TEXT,
+  kind TEXT NOT NULL, term_id TEXT NOT NULL, course_id TEXT NOT NULL,
+  status TEXT NOT NULL, evidence TEXT NOT NULL, source_key TEXT,
+  last_seen_at TEXT, missing_since TEXT
+) STRICT;
+CREATE INDEX IF NOT EXISTS merged_memberships_by_course ON merged_memberships(course_id);
+CREATE TABLE IF NOT EXISTS merged_terms (
+  place TEXT PRIMARY KEY NOT NULL, course_id TEXT NOT NULL, term TEXT NOT NULL
+) STRICT;
+CREATE INDEX IF NOT EXISTS merged_terms_by_course ON merged_terms(course_id);
 CREATE TABLE IF NOT EXISTS merge_state (built INTEGER NOT NULL);
 "#;
 
@@ -543,8 +567,8 @@ fn create_school(connection: &Connection) -> Result<(), DataError> {
 /// The offerings 教務 stored stay: they name the courses on the timetable
 /// until Isct-Data's course file of their year replaces them (`apply_courses`
 /// marks the ones it does not list missing), and a past year has no other
-/// catalog. The merged courses stay too; the next course-id settling or write
-/// merges again what it touches.
+/// catalog. The courses merged from them are merged again by the first write
+/// after the store opens, which its defaults are.
 pub(super) fn upgrade_school(transaction: &Transaction<'_>, from: i64) -> Result<bool, DataError> {
     if !(1..SCHOOL_SCHEMA_VERSION).contains(&from) || from % 2 != SCHOOL_SCHEMA_VERSION % 2 {
         return Ok(false);
@@ -574,6 +598,9 @@ pub(super) fn upgrade_school(transaction: &Transaction<'_>, from: i64) -> Result
          DELETE FROM settings WHERE key LIKE 'kyomuSearchOptions:%';",
     )?;
     convert_json_rows(transaction)?;
+    transaction.execute_batch("DROP TABLE IF EXISTS merged_rows;")?;
+    transaction.execute_batch(MERGED_SCHEMA)?;
+    transaction.execute("DELETE FROM merge_state", [])?;
     if from < SAME_ROWS_FROM {
         let keys: Vec<(String, String)> = {
             let mut statement = transaction.prepare("SELECT dataset, key FROM dataset_state")?;

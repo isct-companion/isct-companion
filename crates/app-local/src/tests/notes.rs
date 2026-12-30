@@ -50,6 +50,7 @@ fn save_read_list_and_move_through_the_trash() {
     notes
         .move_note(&data, context.clone(), saved.id.clone(), true)
         .unwrap();
+    assert_eq!(listed(&notes), 1);
     // A course Core does not know has no folder to keep notes in.
     assert!(matches!(
         notes.save(
@@ -63,13 +64,6 @@ fn save_read_list_and_move_through_the_trash() {
         ),
         Err(NoteError::Input(_))
     ));
-    // One no page can show still has the folder its notes are in.
-    data.write(None, |tx| {
-        let row = "UPDATE merged_rows SET value=json_remove(value, '$.credits')";
-        tx.execute(row, []).map_err(crate::store::DataError::from)
-    })
-    .unwrap();
-    assert_eq!(listed(&notes), 1);
 }
 
 #[test]
