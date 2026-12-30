@@ -6,8 +6,8 @@
 //! names takes the files and the page lists them on its next refresh.
 
 use super::{
-    read, upload_file, write_attempt, LmsModule, RemoteSubmission, TransportError, UploadFile,
-    WritePermit,
+    read::read, upload::upload_file, write_attempt, LmsModule, RemoteSubmission, TransportError,
+    UploadFile, WritePermit,
 };
 use crate::{
     moodle::MoodleClient,
