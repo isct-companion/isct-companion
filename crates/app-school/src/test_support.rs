@@ -3,7 +3,7 @@
 //! reads them.
 
 use crate::{
-    moodle,
+    moodle::{self, MoodleFunction},
     pages::{
         kyomu::{extract_page, parse_payload, Menu},
         lms::{Slot, TimetableGrid},
@@ -66,8 +66,11 @@ pub fn validate_enrolment(raw: Value) -> Result<LmsEnrolment, Box<dyn Error>> {
     Ok(moodle::validate_enrolment(raw.language, raw.courses, grids)?)
 }
 
-pub fn validate_course(course_id: u64, state: Value) -> Result<LmsCourseContent, impl Error> {
-    moodle::validate_course(course_id, state)
+/// A course's outline as the course format states it, `{section, cm}`.
+pub fn validate_course(course_id: u64, state: Value) -> Result<LmsCourseContent, Box<dyn Error>> {
+    let outline = moodle::CourseOutline::parse_state(&state, MoodleFunction::CourseformatState);
+    let outline = outline.map_err(|error| error.to_string())?;
+    Ok(moodle::validate_course(course_id, outline)?)
 }
 
 /// The deadlines among calendar events, as a read keeps them.

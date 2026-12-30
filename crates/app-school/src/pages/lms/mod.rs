@@ -12,14 +12,16 @@ mod forum;
 mod markup;
 mod resource;
 mod timetable;
+mod work;
 
-pub(crate) use activity::{module_body, module_page_matches, page_assign_state};
-pub(crate) use course_page::course_page_bodies;
+pub(crate) use activity::{module_body, module_page_matches};
+pub(crate) use course_page::{course_page_bodies, Place};
 pub(crate) use forum::{forum_discussion_links, forum_posts};
 pub(crate) use resource::parse_resource_page;
 pub(crate) use timetable::{
     read_timetable, timetable_filters, timetable_shape, Slot, TimetableFilters, TimetableGrid,
 };
+pub(crate) use work::{page_work_state, Progress, WorkKind};
 
 fn selector(raw: &str) -> Option<Selector> {
     Selector::parse(raw).ok()

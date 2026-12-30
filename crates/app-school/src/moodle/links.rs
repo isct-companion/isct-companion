@@ -1,4 +1,5 @@
 //! The LMS's links and files in the form the app stores, and HTML made of them.
+use super::fields::{list, text};
 use app_rules::school::lms::{is_lms_origin, LMS_PATH, LMS_WWWROOT};
 use serde_json::Value;
 use url::Url;
@@ -64,21 +65,17 @@ pub(crate) fn escape_html(raw: &str, out: &mut String) {
     }
 }
 
-/// Links to an intro's attachments (`introattachments`, `introfiles`).
-pub(crate) fn attachment_links(files: Option<&Value>) -> String {
+/// Links to the files `record` lists under `key`.
+pub(super) fn attachment_links(record: &Value, key: &str) -> String {
     let mut out = String::new();
-    for file in files.and_then(Value::as_array).into_iter().flatten() {
-        let Some(url) = file
-            .get("fileurl")
-            .and_then(Value::as_str)
-            .and_then(plain_file_url)
-        else {
+    for file in list(record, key) {
+        let Some(url) = text(file, "fileurl").and_then(plain_file_url) else {
             continue;
         };
         out.push_str("<a href=\"");
         escape_html(&url, &mut out);
         out.push_str("\">");
-        escape_html(file.get("filename").and_then(Value::as_str).unwrap_or(""), &mut out);
+        escape_html(text(file, "filename").unwrap_or_default(), &mut out);
         out.push_str("</a>");
     }
     out

@@ -27,13 +27,15 @@
 //! `MOODLE_ENVELOPE_CAPTURES=/path/to/dir cargo test -p app-school --lib captured_maintenance_html`
 use super::*;
 use crate::hosts::Http;
+use crate::moodle::{links::plain_html, reader::WORKERS};
 use crate::session::auth::SchoolAuthService;
 use crate::session::{Attempt, SchoolSessions, Site};
 use app_infra::vault::test_support::NoVault;
 use app_infra::vault::vault_item;
+use futures_util::stream::{self, StreamExt};
 use serde_json::Map;
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
 /// The desktop's stored token, from the item `OsSecretVault` writes in the

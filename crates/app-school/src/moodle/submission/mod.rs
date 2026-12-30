@@ -49,7 +49,7 @@ use crate::{
     session::{AccountWait, Attempt, Blocked, Operation, Permit, RunError, SchoolSessions, Site},
 };
 use app_infra::http::{Body, BoxFuture, Limits};
-use app_rules::school::lms::{id_of, LMS_WWWROOT};
+use app_rules::school::lms::id_of;
 use reqwest::Method;
 use serde_json::{json, Value};
 #[cfg(feature = "agent")]
@@ -154,10 +154,8 @@ impl Operation for ReadUser<'_> {
 
     fn attempt(&mut self, attempt: Attempt) -> BoxFuture<'_, Result<u64, MoodleError>> {
         Box::pin(async move {
-            let info = TokenTransport::new(self.0.client.clone())
-                .call(&attempt, MoodleFunction::SiteInfo, &json!({}))
-                .await?;
-            id_of(info.get("userid")).ok_or(MoodleError::Malformed("site user"))
+            let transport = TokenTransport::new(self.0.client.clone());
+            transport.site_info(&attempt).await?.user_id()
         })
     }
 }
@@ -189,16 +187,8 @@ async fn read_submission(
         .course
         .ok_or(MoodleError::Malformed("assignment course"))?;
     let transport = TokenTransport::new(client.clone());
-    let info = transport
-        .call(attempt, MoodleFunction::SiteInfo, &json!({}))
-        .await?;
-    let user_id = id_of(info.get("userid")).ok_or(MoodleError::Malformed("site user"))?;
-    let site = info
-        .get("siteurl")
-        .and_then(Value::as_str)
-        .unwrap_or(LMS_WWWROOT)
-        .trim_end_matches('/')
-        .to_string();
+    let info = transport.site_info(attempt).await?;
+    let user_id = info.user_id()?;
     let listed = transport
         .call_bulk(attempt, MoodleFunction::AssignGetAssignments, &json!({"courseids": [course]}))
         .await?;
@@ -234,7 +224,7 @@ async fn read_submission(
     // Only the submission service compares what it wrote.
     #[cfg(feature = "agent")]
     let content = if content {
-        submitted_content(client, attempt, &status, &site).await
+        submitted_content(client, attempt, &status, &info.site).await
     } else {
         None
     };
@@ -244,11 +234,11 @@ async fn read_submission(
         None
     };
     Ok(RemoteSubmission {
-        identity: LmsIdentity { site, user_id },
+        rules: rules(assignment, &status, info.max_upload_bytes),
+        identity: LmsIdentity { site: info.site, user_id },
         assign_id,
         cmid: module.cmid,
         state,
-        rules: rules(assignment, &status, &info),
         content,
     })
 }
@@ -548,7 +538,7 @@ fn remote_state(status: &Value) -> Result<RemoteState, MoodleError> {
 
 /// The settings a write depends on, from the assignment record, the
 /// submission status and the site's upload limit.
-fn rules(assignment: &Value, status: &Value, info: &Value) -> SubmissionRules {
+fn rules(assignment: &Value, status: &Value, site_limit: u64) -> SubmissionRules {
     let config =
         |plugin: &str, name: &str| submission_setting(assignment, plugin, name).unwrap_or("");
     let flag = |key: &str| number(assignment.get(key)) == 1;
@@ -581,7 +571,7 @@ fn rules(assignment: &Value, status: &Value, info: &Value) -> SubmissionRules {
         max_file_bytes: if assignment_limit > 0 {
             assignment_limit
         } else {
-            number(info.get("usermaxuploadfilesize")).max(0) as u64
+            site_limit
         },
         file_types: config("file", "filetypeslist")
             .split(',')

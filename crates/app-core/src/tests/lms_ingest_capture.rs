@@ -1,8 +1,8 @@
 //! The captured Moodle answers (app-school's mapping tests) through to the store.
 use app_local::store::migrations;
 use app_rules::school::lms::{id_of, LmsCourseContent};
-use app_school::moodle::capture::{course_rows, course_state};
-use app_school::test_support::{validate_course, validate_enrolment};
+use app_school::moodle::capture::{course_content, course_rows};
+use app_school::test_support::validate_enrolment;
 use serde_json::{json, Value};
 
 fn missing(connection: &rusqlite::Connection, table: &str, id: &str) -> bool {
@@ -51,8 +51,7 @@ fn a_captured_course_commits_once_and_marks_what_its_outline_dropped() {
     let enrolment = |courses: Vec<Value>| {
         validate_enrolment(json!({"language": "ja", "courses": courses})).unwrap()
     };
-    let state = course_state();
-    let content = validate_course(course_id, state).unwrap();
+    let content = course_content(course_id);
     assert!(content.modules.len() >= 2, "the captured course lists modules");
 
     let mut connection = migrations::open_in_memory().unwrap();

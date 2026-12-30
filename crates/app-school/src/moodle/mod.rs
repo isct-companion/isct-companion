@@ -42,13 +42,16 @@ mod links;
 mod outline;
 mod reader;
 mod rest;
+mod site_info;
 pub mod submission;
 mod timetable;
 mod token;
 
 #[cfg(feature = "test-support")]
 pub(crate) use self::{
-    calendar::DeadlineEvent, enrolment::validate_enrolment, outline::validate_course,
+    calendar::DeadlineEvent,
+    enrolment::validate_enrolment,
+    outline::{validate_course, CourseOutline},
 };
 pub use calendar::months_to_read;
 pub use client::MoodleClient;

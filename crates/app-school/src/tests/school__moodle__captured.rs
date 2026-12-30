@@ -25,8 +25,12 @@
 //!
 //! `MOODLE_WS_CAPTURES=/path/to/dir cargo test -p app-school --lib moodle::captured`
 use super::{
-    calendar::history_of_month, coursework::assign_state, forum::forum_post, links::plain_file_url,
-    outline::structure_from_contents, timetable::dashboard_timetable,
+    calendar::history_of_month,
+    coursework::assignment_state,
+    forum::forum_post,
+    links::plain_file_url,
+    outline::{validate_course, CourseContents},
+    timetable::dashboard_timetable,
 };
 use crate::moodle::envelope::has_warnings;
 use app_rules::school::lms::id_of;
@@ -59,17 +63,17 @@ fn captured_rest_answers_map_to_what_the_trust_boundaries_take() {
         .all(|id| enrolled.contains(id)));
 
     let contents = capture("core_course_get_contents");
-    let (state, modules) = structure_from_contents(&contents).unwrap();
+    let CourseContents { outline, files } = CourseContents::parse(&contents).unwrap();
     let mut cmids = HashSet::new();
-    assert!(modules.iter().all(|(cmid, _)| cmids.insert(*cmid)));
-    let stored = state.to_string();
-    assert!(!stored.contains("/webservice/pluginfile.php/") && !stored.contains("token="));
-    for (_, module) in &modules {
-        for file in &module.files {
-            assert_eq!(plain_file_url(&file.url).as_deref(), Some(file.url.as_str()));
-        }
+    assert!(outline
+        .modules
+        .iter()
+        .all(|module| cmids.insert(module.id.unwrap())));
+    for file in files.values().flatten() {
+        assert_eq!(plain_file_url(&file.url).as_deref(), Some(file.url.as_str()));
     }
-    crate::moodle::outline::validate_course(1, state).unwrap();
+    let stored = serde_json::to_string(&validate_course(1, outline).unwrap()).unwrap();
+    assert!(!stored.contains("/webservice/pluginfile.php/") && !stored.contains("token="));
 
     let view = capture("core_calendar_get_calendar_monthly_view");
     let month = history_of_month("2026-01".into(), &view).unwrap();
@@ -87,9 +91,9 @@ fn captured_rest_answers_map_to_what_the_trust_boundaries_take() {
         .filter(|event| matches!(event["eventtype"].as_str(), Some("due" | "close")));
     assert_eq!(month.events.len(), listed.count());
 
-    let assign = assign_state(7, &capture("mod_assign_get_submission_status"))
+    let assign = assignment_state(&capture("mod_assign_get_submission_status"), None)
         .expect("the status names the student's attempt");
-    assert!(matches!(assign["submission"].as_str(), Some("open" | "submitted" | "graded")));
+    assert!(matches!(assign.submission.as_str(), "open" | "submitted" | "graded"));
 
     let discussions = capture("mod_forum_get_forum_discussions");
     assert!(!has_warnings(&discussions));

@@ -583,7 +583,7 @@ checks:
       - crates/app-school/src/moodle/coursework.rs
       - crates/app-school/src/pages/lms/**
       - crates/app-school/src/moodle/reader.rs
-      - crates/app-school/src/moodle/ajax.rs
+      - crates/app-school/src/moodle/ajax/**
       - crates/app-core/src/read_models/finder.rs
       - crates/app-rules/src/school/syllabus.rs
       - crates/app-local/src/store/school_projection.rs
@@ -715,8 +715,8 @@ checks:
       - crates/app-school/src/moodle/forum.rs
       - crates/app-school/src/moodle/links.rs
       - crates/app-school/src/moodle/launch.rs
-      - crates/app-school/src/moodle/rest.rs
-      - crates/app-school/src/moodle/ajax.rs
+      - crates/app-school/src/moodle/rest/**
+      - crates/app-school/src/moodle/ajax/**
       - crates/app-school/src/session/auth/mod.rs
       - crates/app-school/src/session/auth/device_items.rs
       - crates/app-school/src/session/auth/matrix.rs
@@ -815,7 +815,7 @@ checks:
       - crates/app-school/src/moodle/token.rs
       - crates/app-school/src/moodle/error.rs
       - crates/app-school/src/moodle/reader.rs
-      - crates/app-school/src/moodle/rest.rs
+      - crates/app-school/src/moodle/rest/**
     verified: null
 
   - id: IDENTITY-FIRST-YEAR-GATE
@@ -4429,7 +4429,7 @@ checks:
       window is in the background. The typed missing-folder path itself is
       covered by the workspace Core tests and the lms-workspace e2e suite.
     covers:
-      - crates/app-school/src/pages/lms/activity.rs
+      - crates/app-school/src/pages/lms/work.rs
       - crates/app-school/src/moodle/enrolment.rs
       - crates/app-school/src/moodle/timetable.rs
       - crates/app-school/src/moodle/calendar.rs
@@ -9417,8 +9417,8 @@ checks:
       - crates/app-school/src/moodle/client.rs
       - crates/app-school/src/moodle/token.rs
       - crates/app-school/src/moodle/error.rs
-      - crates/app-school/src/moodle/ajax.rs
-      - crates/app-school/src/moodle/rest.rs
+      - crates/app-school/src/moodle/ajax/**
+      - crates/app-school/src/moodle/rest/**
       - crates/app-school/src/moodle/submission/**
       - crates/app-school/src/kyomu.rs
     verified: null

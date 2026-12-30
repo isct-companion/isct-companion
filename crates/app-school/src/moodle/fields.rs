@@ -1,7 +1,7 @@
 //! One field of a record Moodle answered with, read as leniently as Moodle
 //! sends it: a field that is missing or of another type reads as nothing.
-use app_rules::school::lms::{decode_entities, id_of};
-use serde_json::{Map, Value};
+use app_rules::school::lms::id_of;
+use serde_json::Value;
 
 pub(super) fn text<'v>(record: &'v Value, key: &str) -> Option<&'v str> {
     record.get(key).and_then(Value::as_str)
@@ -19,29 +19,20 @@ pub(super) fn id(record: &Value, key: &str) -> Option<u64> {
     id_of(record.get(key))
 }
 
-/// A copy of `value` with only `keys`, as the extractor kept its records.
-pub(crate) fn pick(value: &Value, keys: &[&str]) -> Value {
-    let mut out = Map::new();
-    for key in keys {
-        if let Some(field) = value.get(*key) {
-            out.insert((*key).to_string(), field.clone());
-        }
+/// An integer, which some fields send as a string; 0 when it is missing.
+pub(super) fn integer(record: &Value, key: &str) -> i64 {
+    match record.get(key) {
+        Some(Value::Number(number)) => number.as_i64().unwrap_or(0),
+        Some(Value::String(text)) => text.trim().parse().unwrap_or(0),
+        _ => 0,
     }
-    Value::Object(out)
 }
 
-pub(super) fn flag(value: Option<&Value>, default: bool) -> bool {
-    match value {
+/// A yes or no, which some fields send as 1 or 0.
+pub(super) fn flag(record: &Value, key: &str, default: bool) -> bool {
+    match record.get(key) {
         Some(Value::Bool(flag)) => *flag,
         Some(Value::Number(number)) => number.as_i64().is_some_and(|n| n != 0),
         _ => default,
-    }
-}
-
-pub(super) fn decode_fields(value: &mut Value, keys: &[&str]) {
-    for key in keys {
-        if let Some(Value::String(text)) = value.get_mut(*key) {
-            *text = decode_entities(text);
-        }
     }
 }

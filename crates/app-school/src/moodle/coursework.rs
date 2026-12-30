@@ -1,40 +1,76 @@
 //! `lms.assign`: one's own state of the assignments and quizzes of a course.
-use super::fields::flag;
-use crate::pages::SchoolParseError;
-use app_rules::school::lms::{id_of, AssignState, LmsAssignStates};
-use serde_json::{json, Value};
-use std::collections::HashMap;
+use super::fields::{flag, id, list, text};
+use crate::pages::lms::Progress;
+use app_rules::school::lms::{AssignState, LmsAssignStates};
+use serde_json::Value;
 
-const MAX_STATES: usize = 500;
+/// One assignment or quiz whose own state is still to be read.
+pub(super) struct Work {
+    pub(super) cmid: u64,
+    /// Moodle's id of the assignment or quiz itself, which its state is asked
+    /// with.
+    pub(super) id: u64,
+    pub(super) settings: WorkSettings,
+}
+
+pub(super) enum WorkSettings {
+    Assignment {
+        takes_files: Option<bool>,
+    },
+    Quiz {
+        /// The best grade there is.
+        max: Option<f64>,
+        /// The digits its grades are shown with.
+        decimals: usize,
+    },
+}
+
+impl Work {
+    pub(super) fn of_assignment(assignment: &Value) -> Option<Self> {
+        Some(Self {
+            cmid: id(assignment, "cmid")?,
+            id: id(assignment, "id")?,
+            settings: WorkSettings::Assignment {
+                takes_files: takes_files(assignment),
+            },
+        })
+    }
+
+    pub(super) fn of_quiz(quiz: &Value) -> Option<Self> {
+        let decimals = quiz.get("decimalpoints").and_then(Value::as_u64);
+        Some(Self {
+            cmid: id(quiz, "coursemodule")?,
+            id: id(quiz, "id")?,
+            settings: WorkSettings::Quiz {
+                max: decimal(quiz, "grade"),
+                decimals: decimals.unwrap_or(2).min(5) as usize,
+            },
+        })
+    }
+}
 
 /// One submission plugin's setting on an assignment record.
-pub(crate) fn submission_setting<'a>(
+pub(super) fn submission_setting<'a>(
     assignment: &'a Value,
     plugin: &str,
     name: &str,
 ) -> Option<&'a str> {
-    submission_settings(assignment)
-        .find(|config| {
-            config.get("plugin").and_then(Value::as_str) == Some(plugin)
-                && config.get("name").and_then(Value::as_str) == Some(name)
-        })?
-        .get("value")?
-        .as_str()
+    let setting = submission_settings(assignment).find(|config| {
+        text(config, "plugin") == Some(plugin) && text(config, "name") == Some(name)
+    })?;
+    text(setting, "value")
 }
 
 fn submission_settings(assignment: &Value) -> impl Iterator<Item = &Value> {
-    assignment
-        .get("configs")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter(|config| config.get("subtype").and_then(Value::as_str) == Some("assignsubmission"))
+    list(assignment, "configs")
+        .iter()
+        .filter(|config| text(config, "subtype") == Some("assignsubmission"))
 }
 
 /// Whether an assignment is handed in as files, rather than as online text or
 /// outside the LMS; `None` when its record lists no way to hand in.
-pub(crate) fn takes_files(assignment: &Value) -> Option<bool> {
-    if flag(assignment.get("nosubmissions"), false) {
+pub(super) fn takes_files(assignment: &Value) -> Option<bool> {
+    if flag(assignment, "nosubmissions", false) {
         return Some(false);
     }
     submission_settings(assignment).next()?;
@@ -44,69 +80,67 @@ pub(crate) fn takes_files(assignment: &Value) -> Option<bool> {
 /// `mod_assign_get_submission_status` as the assignment page showed it.
 /// The page's graded cell is Moodle's `graded`/`released` grading status;
 /// only the exact `submitted` status counts as submitted (a draft does not).
-pub(crate) fn assign_state(cmid: u64, status: &Value) -> Option<Value> {
+pub(super) fn assignment_state(status: &Value, takes_files: Option<bool>) -> Option<AssignState> {
     let attempt = status.get("lastattempt")?;
     let submission = attempt
         .get("submission")
-        .or_else(|| attempt.get("teamsubmission"))
-        .and_then(|submission| submission.get("status"))
-        .and_then(Value::as_str);
-    let grading = attempt.get("gradingstatus").and_then(Value::as_str);
-    let state = if matches!(grading, Some("graded" | "released")) {
-        "graded"
-    } else if submission == Some("submitted") {
-        "submitted"
+        .or_else(|| attempt.get("teamsubmission"));
+    let progress = if matches!(text(attempt, "gradingstatus"), Some("graded" | "released")) {
+        Progress::Graded
+    } else if submission.and_then(|submission| text(submission, "status")) == Some("submitted") {
+        Progress::Submitted
     } else {
-        "open"
+        Progress::Open
     };
     let grade = status
         .get("feedback")
-        .and_then(|feedback| feedback.get("gradefordisplay"))
-        .and_then(Value::as_str)
+        .and_then(|feedback| text(feedback, "gradefordisplay"))
         .map(text_of_html)
         .filter(|grade| !grade.is_empty() && grade != "-");
-    Some(json!({
-        "cmid": cmid,
-        "submission": state,
-        "grade": grade,
-        "acceptsSubmission": flag(attempt.get("canedit"), false),
-    }))
+
+    Some(AssignState {
+        accepts_submission: Some(flag(attempt, "canedit", false)),
+        takes_files,
+        ..progress.with_grade(grade)
+    })
 }
 
 /// A quiz as its view page showed it: graded once a grade is shown,
-/// submitted once an attempt is finished, open otherwise.
-pub(crate) fn quiz_state(cmid: u64, attempts: &Value, best: &Value, quiz: Option<&Value>) -> Value {
-    let finished = attempts
-        .get("attempts")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .any(|attempt| attempt.get("state").and_then(Value::as_str) == Some("finished"));
-    let number = |value: Option<&Value>| match value? {
+/// submitted once an attempt is finished, open otherwise. `best` is the answer
+/// for the best grade, out of `max`.
+pub(super) fn quiz_state(
+    attempts: &Value,
+    best: &Value,
+    max: Option<f64>,
+    decimals: usize,
+) -> AssignState {
+    let finished = list(attempts, "attempts")
+        .iter()
+        .any(|attempt| text(attempt, "state") == Some("finished"));
+    if !finished {
+        return Progress::Open.with_grade(None);
+    }
+
+    let grade = Some(best)
+        .filter(|best| flag(best, "hasgrade", false))
+        .and_then(|best| decimal(best, "grade"))
+        .zip(max)
+        .map(|(got, max)| format!("{got:.decimals$} / {max:.decimals$}"));
+    let progress = if grade.is_some() {
+        Progress::Graded
+    } else {
+        Progress::Submitted
+    };
+    progress.with_grade(grade)
+}
+
+/// A number, which some fields send as a string.
+fn decimal(record: &Value, key: &str) -> Option<f64> {
+    match record.get(key)? {
         Value::Number(number) => number.as_f64(),
         Value::String(text) => text.trim().parse().ok(),
         _ => None,
-    };
-    let decimals = quiz
-        .and_then(|quiz| quiz.get("decimalpoints"))
-        .and_then(Value::as_u64)
-        .unwrap_or(2)
-        .min(5) as usize;
-    let grade = (finished && flag(best.get("hasgrade"), false))
-        .then(|| {
-            let got = number(best.get("grade"))?;
-            let max = number(quiz?.get("grade"))?;
-            Some(format!("{} / {}", format_grade(got, decimals), format_grade(max, decimals)))
-        })
-        .flatten();
-    let submission = if grade.is_some() {
-        "graded"
-    } else if finished {
-        "submitted"
-    } else {
-        "open"
-    };
-    json!({"cmid": cmid, "submission": submission, "grade": grade})
+    }
 }
 
 fn text_of_html(html: &str) -> String {
@@ -119,42 +153,15 @@ fn text_of_html(html: &str) -> String {
         .join(" ")
 }
 
-fn format_grade(value: f64, decimals: usize) -> String {
-    format!("{value:.decimals$}")
-}
-
-/// The trust boundary of `lms.assign`: one state per assignment or quiz, as
-/// the transport mapped it.
-pub(crate) fn validate_assign(
+/// The states read, by cmid; an activity without one says nothing of one's
+/// work.
+pub(super) fn assign_states(
     course_id: u64,
-    rows: Vec<Value>,
-) -> Result<LmsAssignStates, SchoolParseError> {
-    if rows.len() > MAX_STATES {
-        return Err("LMS assignment states exceed the limit".into());
-    }
-    let mut states = HashMap::with_capacity(rows.len());
-    for row in &rows {
-        let cmid = id_of(row.get("cmid")).ok_or("LMS assignment state has no activity")?;
-        let submission = row
-            .get("submission")
-            .and_then(Value::as_str)
-            .filter(|state| matches!(*state, "open" | "submitted" | "graded"))
-            .ok_or("LMS assignment state is unknown")?;
-        let grade = row
-            .get("grade")
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .filter(|grade| !grade.is_empty() && grade.chars().count() <= 80)
-            .map(str::to_string);
-        states.insert(
-            cmid,
-            AssignState {
-                submission: submission.to_string(),
-                grade,
-                accepts_submission: row.get("acceptsSubmission").and_then(Value::as_bool),
-                takes_files: row.get("takesFiles").and_then(Value::as_bool),
-            },
-        );
-    }
-    Ok(LmsAssignStates { course_id, states })
+    states: Vec<(u64, Option<AssignState>)>,
+) -> LmsAssignStates {
+    let states = states
+        .into_iter()
+        .filter_map(|(cmid, state)| Some((cmid, state?)))
+        .collect();
+    LmsAssignStates { course_id, states }
 }

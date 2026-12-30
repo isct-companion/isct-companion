@@ -7,18 +7,19 @@ use super::{
     body_budget::BodyBudget,
     calendar::{history_of_month, ActionEventPage, DeadlineEvent, MAX_EVENTS},
     client::Dashboard,
-    coursework::validate_assign,
+    coursework::assign_states,
     enrolment::{course_year, validate_enrolment},
     envelope::has_warnings,
     error::required_list,
-    outline::validate_course,
+    outline::{validate_course, CourseOutline},
     rest::{self, TokenTransport},
     timetable::{dashboard_timetable, read_timetables},
     KeyError, MoodleClient, MoodleError, MoodleFunction,
 };
 use crate::{pages::lms::TimetableGrid, session::Attempt};
 use app_rules::school::lms::{
-    LmsAssignStates, LmsCourseContent, LmsDeadlines, LmsEnrolment, LmsHistoryMonth, StoredModule,
+    AssignState, LmsAssignStates, LmsCourseContent, LmsDeadlines, LmsEnrolment, LmsHistoryMonth,
+    StoredModule,
 };
 use serde_json::{json, Value};
 use std::{
@@ -272,9 +273,9 @@ impl LmsReader {
         id: u64,
         stored: &HashMap<u64, StoredModule>,
     ) -> Result<LmsCourseContent, KeyError> {
-        let state =
+        let outline =
             over!(self, attempt, via, |transport| read_course(transport, attempt, id, stored));
-        validate_course(id, state?).map_err(KeyError::parse)
+        validate_course(id, outline?).map_err(KeyError::parse)
     }
 
     /// `lms.assign/{id}`: one's own state of each assignment and quiz.
@@ -284,8 +285,8 @@ impl LmsReader {
         via: Via,
         id: u64,
     ) -> Result<LmsAssignStates, KeyError> {
-        let rows = over!(self, attempt, via, |transport| read_assign(transport, attempt, id));
-        validate_assign(id, rows?).map_err(KeyError::parse)
+        let states = over!(self, attempt, via, |transport| read_work(transport, attempt, id));
+        Ok(assign_states(id, states?))
     }
 
     /// `lms.history/{YYYY-MM}`: the deadlines in one month's calendar. The
@@ -414,27 +415,25 @@ async fn read_course(
     attempt: &Attempt,
     id: u64,
     stored: &HashMap<u64, StoredModule>,
-) -> Result<Value, KeyError> {
+) -> Result<CourseOutline, KeyError> {
     // Teacher text kept per course read.
     let budget = BodyBudget::new();
     match transport {
         Transport::Token(transport) => {
             rest::read_course(transport, attempt, id, stored, &budget).await
         }
-        Transport::Cookie(transport) => {
-            ajax::read_course(transport, attempt, id, stored, &budget).await
-        }
+        Transport::Cookie(transport) => ajax::read_course(transport, attempt, id, &budget).await,
     }
 }
 
-async fn read_assign(
+async fn read_work(
     transport: &Transport,
     attempt: &Attempt,
     id: u64,
-) -> Result<Vec<Value>, KeyError> {
+) -> Result<Vec<(u64, Option<AssignState>)>, KeyError> {
     match transport {
-        Transport::Token(transport) => rest::read_assign(transport, attempt, id).await,
-        Transport::Cookie(transport) => ajax::read_assign(transport, attempt, id).await,
+        Transport::Token(transport) => rest::read_work(transport, attempt, id).await,
+        Transport::Cookie(transport) => ajax::read_work(transport, attempt, id).await,
     }
 }
 
