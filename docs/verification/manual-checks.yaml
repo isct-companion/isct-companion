@@ -575,7 +575,7 @@ checks:
     covers:
       - crates/app-local/src/ingest/lms.rs
       - crates/app-rules/src/school/lms.rs
-      - crates/app-school/src/session/site.rs
+      - crates/app-school/src/session/site/**
       - crates/app-school/src/moodle/enrolment.rs
       - crates/app-school/src/moodle/timetable.rs
       - crates/app-school/src/moodle/calendar.rs
@@ -4768,7 +4768,7 @@ checks:
     why_manual: Needs a real school account, a Windows PC with WebView2 and the
       Windows certificate verifier, which no headless suite has.
     covers:
-      - crates/app-school/src/session/site.rs
+      - crates/app-school/src/session/site/**
       - crates/app-infra/src/http/tls.rs
       - crates/app-school/src/moodle/mod.rs
       - crates/app-school/src/moodle/client.rs
@@ -4818,7 +4818,7 @@ checks:
       store. The one-recovery rule is Core's, but no headless suite holds a
       real school session.
     covers:
-      - crates/app-school/src/session/site.rs
+      - crates/app-school/src/session/site/**
       - crates/app-school/src/files/downloads/mod.rs
       - crates/app-school/src/files/downloads/error.rs
       - crates/app-school/src/files/downloads/operations.rs
@@ -8345,7 +8345,7 @@ checks:
     covers:
       - crates/app-infra/src/http/tls.rs
       - crates/app-school/src/hosts.rs
-      - crates/app-school/src/session/site.rs
+      - crates/app-school/src/session/site/**
       - apps/desktop/src-tauri/src/school_cookies.rs
       - apps/ios/IsctCompanion/Core/WebCookieSeed.swift
       - apps/android/app/src/main/java/app/isctcompanion/core/WebCookieSeed.kt
@@ -9364,7 +9364,7 @@ checks:
       Needs the live Extic second factor; Core has no scripted school
       (approach/ios-device-verification).
     covers:
-      - crates/app-school/src/session/login.rs
+      - crates/app-school/src/session/login/**
     verified: null
 
   - id: SCHOOL-SIGN-IN-MAINTENANCE
@@ -9410,8 +9410,8 @@ checks:
     covers:
       - crates/app-school/src/pages/mod.rs
       - crates/app-school/src/pages/lms/mod.rs
-      - crates/app-school/src/session/login.rs
-      - crates/app-school/src/session/site.rs
+      - crates/app-school/src/session/login/**
+      - crates/app-school/src/session/site/**
       - crates/app-school/src/session/walk.rs
       - crates/app-school/src/moodle/mod.rs
       - crates/app-school/src/moodle/client.rs

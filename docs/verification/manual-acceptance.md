@@ -205,7 +205,7 @@ an unverified area becomes an assumed-good one.
 | `SCHOOL-SESSION-WINDOWS-VAULT` | school | Windows user snapping the desktop app | —<br>not run | apps/desktop/src-tauri/src/secrets.rs<br>crates/app-core/src/os_vault.rs<br>crates/app-infra/src/vault/secret_parts.rs<br>crates/app-school/src/session/store.rs |
 | `SCHOOL-WEB-SESSION-RELAUNCH` | school | Mobile commuter checking class and assignment widgets | —<br>not run | crates/app-school/src/session/exchange.rs<br>crates/app-school/src/session/cookies.rs<br>crates/app-infra/src/web_view/stores.rs<br>apps/desktop/src-tauri/src/school_cookies.rs<br>apps/desktop/src-tauri/src/school_browser_native.rs<br>apps/ios/IsctCompanion/Core/WebCookieSeed.swift<br>apps/android/app/src/main/java/app/isctcompanion/core/SchoolBrowserHost.kt |
 | `SCHOOL-LMS-TOKEN-HTTP` | school | 理工学系 3年生・履修計画期 | pass ⚠<br>2026-10-20 · codex · `07bc592` | crates/app-school/src/files/downloads/transport.rs<br>crates/app-infra/src/http/response.rs |
-| `SCHOOL-LMS-PULL` | school | 理工学系 3年生・履修計画期 | pass ⚠<br>2026-10-14 · human · `7fdf1b6` | crates/app-local/src/ingest/lms.rs<br>crates/app-rules/src/school/lms.rs<br>crates/app-school/src/session/site.rs<br>crates/app-school/src/moodle/enrolment.rs<br>crates/app-school/src/moodle/timetable.rs<br>crates/app-school/src/moodle/calendar.rs<br>crates/app-school/src/moodle/outline.rs<br>crates/app-school/src/moodle/coursework.rs<br>crates/app-school/src/pages/lms/**<br>crates/app-school/src/moodle/reader.rs<br>crates/app-school/src/moodle/ajax/**<br>crates/app-core/src/read_models/finder.rs<br>crates/app-rules/src/school/syllabus.rs<br>crates/app-local/src/store/school_projection.rs<br>crates/app-rules/src/views/search.rs<br>apps/desktop/src/pages/lectures/LecturePane.tsx<br>apps/desktop/src/pages/lectures/use-lecture-list.ts<br>apps/desktop/src/pages/lectures/use-folding-list.ts<br>apps/desktop/src/pages/lectures/LectureWorkspacePage.tsx |
+| `SCHOOL-LMS-PULL` | school | 理工学系 3年生・履修計画期 | pass ⚠<br>2026-10-14 · human · `7fdf1b6` | crates/app-local/src/ingest/lms.rs<br>crates/app-rules/src/school/lms.rs<br>crates/app-school/src/session/site/**<br>crates/app-school/src/moodle/enrolment.rs<br>crates/app-school/src/moodle/timetable.rs<br>crates/app-school/src/moodle/calendar.rs<br>crates/app-school/src/moodle/outline.rs<br>crates/app-school/src/moodle/coursework.rs<br>crates/app-school/src/pages/lms/**<br>crates/app-school/src/moodle/reader.rs<br>crates/app-school/src/moodle/ajax/**<br>crates/app-core/src/read_models/finder.rs<br>crates/app-rules/src/school/syllabus.rs<br>crates/app-local/src/store/school_projection.rs<br>crates/app-rules/src/views/search.rs<br>apps/desktop/src/pages/lectures/LecturePane.tsx<br>apps/desktop/src/pages/lectures/use-lecture-list.ts<br>apps/desktop/src/pages/lectures/use-folding-list.ts<br>apps/desktop/src/pages/lectures/LectureWorkspacePage.tsx |
 | `SCHOOL-LMS-TOKEN-PULL` | school | 理工学系 3年生・履修計画期 | —<br>not run | crates/app-school/src/moodle/mod.rs<br>crates/app-school/src/moodle/client.rs<br>crates/app-school/src/moodle/token.rs<br>crates/app-school/src/moodle/error.rs<br>crates/app-school/src/moodle/reader.rs<br>crates/app-school/src/moodle/enrolment.rs<br>crates/app-school/src/moodle/timetable.rs<br>crates/app-school/src/moodle/calendar.rs<br>crates/app-school/src/moodle/outline.rs<br>crates/app-school/src/moodle/coursework.rs<br>crates/app-school/src/moodle/forum.rs<br>crates/app-school/src/moodle/links.rs<br>crates/app-school/src/moodle/launch.rs<br>crates/app-school/src/moodle/rest/**<br>crates/app-school/src/moodle/ajax/**<br>crates/app-school/src/session/auth/mod.rs<br>crates/app-school/src/session/auth/device_items.rs<br>crates/app-school/src/session/auth/matrix.rs<br>crates/app-school/src/session/auth/otp_setup.rs<br>crates/app-jobs/src/school/lms.rs<br>crates/app-jobs/src/school/sessions.rs<br>crates/app-jobs/src/school/planner.rs<br>crates/app-jobs/src/school/holds.rs<br>docs/lms-api/README.md |
 | `SCHOOL-SYNC-REFUSED-PASSWORD-TOKEN` | school | 理工学系 3年生・履修計画期 | —<br>not run | crates/app-jobs/src/school/planner.rs<br>crates/app-jobs/src/school/holds.rs<br>crates/app-jobs/src/engine/**<br>crates/app-jobs/src/sync/**<br>crates/app-jobs/src/school/lms.rs<br>crates/app-jobs/src/school/kyomu.rs<br>crates/app-jobs/src/school/sessions.rs<br>crates/app-jobs/src/status/snapshot.rs<br>crates/app-school/src/session/**<br>crates/app-school/src/moodle/mod.rs<br>crates/app-school/src/moodle/client.rs<br>crates/app-school/src/moodle/token.rs<br>crates/app-school/src/moodle/error.rs<br>crates/app-school/src/moodle/reader.rs<br>crates/app-school/src/moodle/rest/** |
 | `IDENTITY-FIRST-YEAR-GATE` | identity | 理工学系 1年生・初学期 | —<br>not run | crates/app-rules/src/workspace/study_profile.rs<br>crates/app-core/src/read_models/finder.rs<br>crates/app-rules/src/finder/mod.rs<br>crates/app-rules/src/finder/catalog.rs<br>crates/app-rules/src/finder/clash.rs<br>crates/app-rules/src/finder/conditions.rs<br>crates/app-rules/src/finder/matching.rs<br>crates/app-rules/src/finder/personal.rs<br>apps/desktop/src/pages/courses/** |
@@ -270,8 +270,8 @@ an unverified area becomes an assumed-good one.
 | `DESKTOP-SIGNED-UPDATES` | desktop | 理工学系 3年生・履修計画期 | pass ⚠<br>2026-10-16 · agent · `af4f026` | apps/desktop/src-tauri/src/desktop_updates.rs<br>apps/desktop/src-tauri/src/lib.rs<br>apps/desktop/src-tauri/tauri.conf.json |
 | `DESKTOP-WINDOWS-UPDATES` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src-tauri/src/desktop_updates.rs<br>apps/desktop/src-tauri/src/lib.rs<br>apps/desktop/src/app/use-desktop-updates.ts<br>apps/desktop/src/stores/app-update.ts<br>apps/desktop/src/pages/about/AboutPage.tsx<br>crates/app-jobs/src/public/updates/** |
 | `DESKTOP-DEV-BUILD-UPDATES` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src-tauri/src/desktop_updates.rs |
-| `DESKTOP-WINDOWS-SCHOOL-PULL` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | crates/app-school/src/session/site.rs<br>crates/app-infra/src/http/tls.rs<br>crates/app-school/src/moodle/mod.rs<br>crates/app-school/src/moodle/client.rs<br>crates/app-school/src/moodle/token.rs<br>crates/app-school/src/moodle/error.rs<br>crates/app-school/src/kyomu.rs |
-| `DESKTOP-LMS-SESSION-RECOVERY` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | crates/app-school/src/session/site.rs<br>crates/app-school/src/files/downloads/mod.rs<br>crates/app-school/src/files/downloads/error.rs<br>crates/app-school/src/files/downloads/operations.rs<br>crates/app-school/src/files/downloads/transport.rs<br>crates/app-jobs/src/school/lms.rs<br>crates/app-jobs/src/school/sessions.rs<br>apps/desktop/src-tauri/src/school_cookies.rs |
+| `DESKTOP-WINDOWS-SCHOOL-PULL` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | crates/app-school/src/session/site/**<br>crates/app-infra/src/http/tls.rs<br>crates/app-school/src/moodle/mod.rs<br>crates/app-school/src/moodle/client.rs<br>crates/app-school/src/moodle/token.rs<br>crates/app-school/src/moodle/error.rs<br>crates/app-school/src/kyomu.rs |
+| `DESKTOP-LMS-SESSION-RECOVERY` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | crates/app-school/src/session/site/**<br>crates/app-school/src/files/downloads/mod.rs<br>crates/app-school/src/files/downloads/error.rs<br>crates/app-school/src/files/downloads/operations.rs<br>crates/app-school/src/files/downloads/transport.rs<br>crates/app-jobs/src/school/lms.rs<br>crates/app-jobs/src/school/sessions.rs<br>apps/desktop/src-tauri/src/school_cookies.rs |
 | `SCHOOL-OTP-QR` | school | 理工学系 1年生・初学期 | —<br>not run | apps/desktop/src/features/school-account/OtpSetupInput.tsx<br>apps/desktop/src/features/school-account/use-otp-import.ts<br>crates/app-school/src/session/auth/otp_import.rs<br>apps/desktop/src-tauri/src/commands/school_auth.rs<br>apps/desktop/src/features/school-account/QrCamera.tsx<br>apps/desktop/src/features/school-account/CameraPreview.tsx |
 | `SCHOOL-SIGNIN-TOKYO` | school | 理工学系 1年生・初学期 | —<br>not run | crates/app-school/src/session/**<br>crates/app-school/src/pages/login.rs<br>apps/desktop/src-tauri/src/school_cookies.rs<br>apps/ios/IsctCompanion/Core/WebCookieSeed.swift |
 | `SCHOOL-SESSION-RESTART` | school | Two devices, interrupted work | —<br>not run | crates/app-school/src/session/store.rs<br>crates/app-school/src/session/mod.rs<br>crates/app-school/src/session/cookies.rs<br>crates/app-school/src/session/web.rs<br>crates/app-school/src/session/presentation.rs<br>crates/app-school/src/session/auth/mod.rs<br>crates/app-school/src/session/auth/device_items.rs<br>crates/app-school/src/session/auth/status.rs<br>crates/app-school/src/session/auth/matrix.rs<br>crates/app-school/src/session/auth/otp_setup.rs |
@@ -333,7 +333,7 @@ an unverified area becomes an assumed-good one.
 | `IOS-LOG-EXPORT` | native | 理工学系 3年生・履修計画期 | —<br>not run | apps/ios/IsctCompanion/Features/Settings/SettingsScreen.swift |
 | `ANDROID-LOG-EXPORT` | native | 理工学系 3年生・履修計画期 | —<br>not run | apps/android/app/src/main/java/app/isctcompanion/features/settings/SettingsScreen.kt |
 | `ANDROID-TLS-VERIFIER` | native | 理工学系 3年生・履修計画期 | —<br>not run | crates/app-ffi/src/android_tls.rs<br>bindings/kotlin/src/main/kotlin/app/isctcompanion/core/TlsVerifier.kt<br>bindings/kotlin/consumer-rules.pro<br>apps/android/app/build.gradle.kts<br>apps/android/app/proguard-rules.pro |
-| `SCHOOL-KYOMU-RUST-TLS` | school | 理工学系 3年生・履修計画期 | —<br>not run | crates/app-infra/src/http/tls.rs<br>crates/app-school/src/hosts.rs<br>crates/app-school/src/session/site.rs<br>apps/desktop/src-tauri/src/school_cookies.rs<br>apps/ios/IsctCompanion/Core/WebCookieSeed.swift<br>apps/android/app/src/main/java/app/isctcompanion/core/WebCookieSeed.kt |
+| `SCHOOL-KYOMU-RUST-TLS` | school | 理工学系 3年生・履修計画期 | —<br>not run | crates/app-infra/src/http/tls.rs<br>crates/app-school/src/hosts.rs<br>crates/app-school/src/session/site/**<br>apps/desktop/src-tauri/src/school_cookies.rs<br>apps/ios/IsctCompanion/Core/WebCookieSeed.swift<br>apps/android/app/src/main/java/app/isctcompanion/core/WebCookieSeed.kt |
 | `SETTINGS-RESET` | desktop | Two devices, interrupted work | —<br>not run | apps/desktop/src/pages/settings/ResetSettings.tsx<br>apps/desktop/src/pages/settings/ResetPanel.tsx<br>apps/desktop/src-tauri/src/commands/reset.rs |
 | `MOBILE-SETTINGS-RESET` | native | Two devices, interrupted work | —<br>not run | apps/ios/IsctCompanion/Features/Settings/ResetScreen.swift<br>apps/ios/IsctCompanion/Core/WebCookieSeed.swift<br>apps/android/app/src/main/java/app/isctcompanion/features/settings/ResetPage.kt<br>apps/android/app/src/main/java/app/isctcompanion/core/WebCookieSeed.kt |
 | `MOBILE-BACKGROUND-SYNC` | native | 理工学系 3年生・履修計画期 | —<br>not run | apps/ios/IsctCompanion/App/IsctCompanionApp.swift<br>apps/android/app/src/main/java/app/isctcompanion/BackgroundWake.kt |
@@ -353,8 +353,8 @@ an unverified area becomes an assumed-good one.
 | `IOS-SCHOOL-HTTP-EXTERNAL` | native | 理工学系 3年生・履修計画期 | —<br>not run | apps/ios/IsctCompanion/Core/SchoolBrowserHost.swift |
 | `SCHOOL-CREDENTIALS-VERIFIED-SYNC` | school | Two devices, interrupted work | —<br>not run | crates/app-school/src/session/auth/mod.rs<br>crates/app-school/src/session/auth/matrix.rs<br>crates/app-school/src/session/auth/otp_setup.rs<br>crates/app-infra/src/vault/mod.rs<br>apps/ios/IsctCompanion/Core/KeychainVault.swift<br>apps/desktop/src-tauri/src/secrets.rs<br>crates/app-core/src/os_vault.rs |
 | `SCHOOL-CREDENTIALS-KEYCHAIN-REFRESH` | school | Two devices, interrupted work | —<br>not run | crates/app-school/src/session/auth/mod.rs<br>crates/app-school/src/session/auth/refusals.rs<br>crates/app-school/src/session/auth/matrix.rs<br>crates/app-school/src/session/auth/otp_setup.rs<br>crates/app-school/src/session/connect.rs<br>crates/app-school/src/session/presentation.rs<br>crates/app-school/src/session/store.rs |
-| `SCHOOL-OTP-SUBMITTED-ONCE` | school | Two devices, interrupted work | —<br>not run | crates/app-school/src/session/login.rs |
-| `SCHOOL-SIGN-IN-MAINTENANCE` | school | 理工学系 3年生・履修計画期 | —<br>not run | crates/app-school/src/pages/mod.rs<br>crates/app-school/src/pages/lms/mod.rs<br>crates/app-school/src/session/login.rs<br>crates/app-school/src/session/site.rs<br>crates/app-school/src/session/walk.rs<br>crates/app-school/src/moodle/mod.rs<br>crates/app-school/src/moodle/client.rs<br>crates/app-school/src/moodle/token.rs<br>crates/app-school/src/moodle/error.rs<br>crates/app-school/src/moodle/ajax/**<br>crates/app-school/src/moodle/rest/**<br>crates/app-school/src/moodle/submission/**<br>crates/app-school/src/kyomu.rs |
+| `SCHOOL-OTP-SUBMITTED-ONCE` | school | Two devices, interrupted work | —<br>not run | crates/app-school/src/session/login/** |
+| `SCHOOL-SIGN-IN-MAINTENANCE` | school | 理工学系 3年生・履修計画期 | —<br>not run | crates/app-school/src/pages/mod.rs<br>crates/app-school/src/pages/lms/mod.rs<br>crates/app-school/src/session/login/**<br>crates/app-school/src/session/site/**<br>crates/app-school/src/session/walk.rs<br>crates/app-school/src/moodle/mod.rs<br>crates/app-school/src/moodle/client.rs<br>crates/app-school/src/moodle/token.rs<br>crates/app-school/src/moodle/error.rs<br>crates/app-school/src/moodle/ajax/**<br>crates/app-school/src/moodle/rest/**<br>crates/app-school/src/moodle/submission/**<br>crates/app-school/src/kyomu.rs |
 | `SCHOOL-RETRY-KEYCHAIN-DENIED` | school | Two devices, interrupted work | —<br>not run | apps/desktop/src/features/sync/sync-text.ts<br>apps/desktop/src-tauri/src/secrets.rs<br>crates/app-core/src/os_vault.rs<br>crates/app-school/src/session/identity/** |
 | `SCHOOL-WEB-GO-SAME-PAGE` | school | 理工学系 3年生・履修計画期 | —<br>not run | crates/app-school/src/browser/engine/presentation.rs<br>crates/app-school/src/browser/engine/operation.rs<br>apps/desktop/src-tauri/src/school_browser_native.rs |
 | `SCHOOL-CONNECT-OUTCOMES` | school | Two devices, interrupted work | —<br>not run | apps/desktop/src/pages/settings/SchoolAccounts.tsx<br>apps/desktop/src/pages/settings/SchoolAccount.tsx<br>apps/desktop/src/pages/settings/use-school-account.ts<br>apps/desktop/src/pages/settings/MatrixEditor.tsx<br>apps/ios/IsctCompanion/Features/Settings/SettingsScreen.swift<br>apps/ios/IsctCompanion/Features/Settings/SchoolAccountScreen.swift<br>apps/ios/IsctCompanion/Core/AppModelSchoolAccount.swift<br>apps/android/app/src/main/java/app/isctcompanion/features/settings/SettingsScreen.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/settings/SchoolAccountScreen.kt<br>apps/android/app/src/main/java/app/isctcompanion/core/AppModelSchoolAccount.kt |
@@ -944,7 +944,7 @@ enrolment.
 
 - `crates/app-local/src/ingest/lms.rs`
 - `crates/app-rules/src/school/lms.rs`
-- `crates/app-school/src/session/site.rs`
+- `crates/app-school/src/session/site/**`
 - `crates/app-school/src/moodle/enrolment.rs`
 - `crates/app-school/src/moodle/timetable.rs`
 - `crates/app-school/src/moodle/calendar.rs`
@@ -5448,7 +5448,7 @@ Needs a real school account, a Windows PC with WebView2 and the Windows certific
 
 **Covers**
 
-- `crates/app-school/src/session/site.rs`
+- `crates/app-school/src/session/site/**`
 - `crates/app-infra/src/http/tls.rs`
 - `crates/app-school/src/moodle/mod.rs`
 - `crates/app-school/src/moodle/client.rs`
@@ -5506,7 +5506,7 @@ real school session.
 
 **Covers**
 
-- `crates/app-school/src/session/site.rs`
+- `crates/app-school/src/session/site/**`
 - `crates/app-school/src/files/downloads/mod.rs`
 - `crates/app-school/src/files/downloads/error.rs`
 - `crates/app-school/src/files/downloads/operations.rs`
@@ -9410,7 +9410,7 @@ each OS verifier; no test can reach the school server.
 
 - `crates/app-infra/src/http/tls.rs`
 - `crates/app-school/src/hosts.rs`
-- `crates/app-school/src/session/site.rs`
+- `crates/app-school/src/session/site/**`
 - `apps/desktop/src-tauri/src/school_cookies.rs`
 - `apps/ios/IsctCompanion/Core/WebCookieSeed.swift`
 - `apps/android/app/src/main/java/app/isctcompanion/core/WebCookieSeed.kt`
@@ -10590,7 +10590,7 @@ Needs the live Extic second factor; Core has no scripted school
 
 **Covers**
 
-- `crates/app-school/src/session/login.rs`
+- `crates/app-school/src/session/login/**`
 
 **Last recorded** never run
 
@@ -10644,8 +10644,8 @@ matches; nothing in the suites fakes the school.
 
 - `crates/app-school/src/pages/mod.rs`
 - `crates/app-school/src/pages/lms/mod.rs`
-- `crates/app-school/src/session/login.rs`
-- `crates/app-school/src/session/site.rs`
+- `crates/app-school/src/session/login/**`
+- `crates/app-school/src/session/site/**`
 - `crates/app-school/src/session/walk.rs`
 - `crates/app-school/src/moodle/mod.rs`
 - `crates/app-school/src/moodle/client.rs`
