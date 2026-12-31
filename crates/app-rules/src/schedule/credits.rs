@@ -10,7 +10,9 @@ pub(crate) fn declared_term_credits(
 ) -> Result<Option<f64>, RuleError> {
     let term = Term::parse(term)?;
     let year = term.year.to_string();
-    let quarters = |row: &Registration| row.quarters.clone().unwrap_or_default();
+    fn quarters(row: &Registration) -> &[u8] {
+        row.quarters.as_deref().unwrap_or_default()
+    }
     let declared: Vec<_> = rows::visible(rows)
         .filter(|row| row.kind.as_deref() == Some("declared") && row.offering_id.starts_with(&year))
         .filter(|row| quarters(row).contains(&term.quarter))

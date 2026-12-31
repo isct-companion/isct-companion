@@ -254,11 +254,17 @@ impl DataStore {
         }) {
             let view = reader.views.remove(index);
             let mut workspace = Workspace::clone(&view.workspace);
-            let settings = StoredSettings::read(&reader.connection)?.workspace()?;
             for key in &keys {
+                let stored = read_setting(&reader.connection, key)?;
                 match key.as_str() {
-                    "recentSeen" => workspace.recent_seen.clone_from(&settings.recent_seen),
-                    _ => workspace.import_status = settings.import_status.clone(),
+                    "recentSeen" => workspace.recent_seen = stored.as_ref().map(seen_versions),
+                    _ => {
+                        let status = stored.and_then(|status| serde_json::from_value(status).ok());
+                        workspace.import_status = match status {
+                            Some(status) => status,
+                            None => checked(&empty_document())?.import_status,
+                        };
+                    }
                 }
             }
             let workspace = Arc::new(workspace);
@@ -555,6 +561,13 @@ impl Fields<'_> {
     }
 }
 
+/// What the person has seen of the recent items, by item.
+fn seen_versions(stored: &Value) -> BTreeMap<String, String> {
+    let seen = stored.as_object().into_iter().flatten();
+    seen.filter_map(|(item, version)| Some((item.clone(), version.as_str()?.to_owned())))
+        .collect()
+}
+
 /// The settings, the profile and the terms in the JSON they are stored in, over
 /// those a first launch starts with. A write that edits them edits this, which
 /// has the fields of a newer version too.
@@ -613,11 +626,7 @@ impl StoredSettings {
         }
 
         let recent_seen = read_setting(connection, "recentSeen")?;
-        let recent_seen = recent_seen.map(|seen| {
-            let seen = seen.as_object().into_iter().flatten();
-            seen.filter_map(|(item, version)| Some((item.clone(), version.as_str()?.to_owned())))
-                .collect()
-        });
+        let recent_seen = recent_seen.as_ref().map(seen_versions);
         Ok(Self { document, recent_seen })
     }
 

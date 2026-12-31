@@ -15,8 +15,9 @@ pub(crate) fn timetable_terms(lms: &LmsCourseRecord) -> Vec<String> {
     let Some(year) = lms.year.filter(|year| (2000..2100).contains(year)) else {
         return Vec::new();
     };
+    let of_year = format!("{year}-");
     let mut terms = lms_terms(lms);
-    terms.retain(|term| term.starts_with(&format!("{year}-")));
+    terms.retain(|term| term.starts_with(&of_year));
     terms
 }
 

@@ -93,6 +93,9 @@ fn slot_key(meeting: &Meeting) -> Option<String> {
 /// and keeps the school's beside it as `school_room`.
 pub(crate) fn apply(course: &mut Course) {
     let entries = course.room_overrides().to_vec();
+    if entries.is_empty() {
+        return;
+    }
     for meeting in &mut course.meetings {
         let Some(slot) = slot_key(meeting) else {
             continue;
