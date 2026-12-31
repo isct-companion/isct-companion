@@ -194,7 +194,9 @@ impl Base {
             let near = overlaps(span, other)
                 || overlaps(dest, other)
                 || (inside && (bounded || other.0 == span.0));
-            let Some(lesson) = self.get(slot).filter(|_| near) else {
+            // Looked up only when near: a lesson folded from two meetings can
+            // take a search of the whole term.
+            let Some(lesson) = near.then(|| self.get(slot)).flatten() else {
                 continue;
             };
             lessons.push(lesson.clone());

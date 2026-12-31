@@ -528,7 +528,7 @@ pub(crate) fn vocabulary(ctx: &FinderContext) -> Vec<Entry> {
 
 /// The typed text that narrows the rows as it is typed, also while the
 /// suggestions offer a condition it names (物理 narrows by text while 物理学系
-/// is offered). None where text matching means nothing: an empty input, an
+/// is offered). None where text matching means nothing: an empty input, a
 /// filter such as `level:`, an exclusion, or the syntax of a
 /// condition itself (`火3-4`).
 pub(crate) fn live_text(input: &str, ctx: &FinderContext) -> String {

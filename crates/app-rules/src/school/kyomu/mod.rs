@@ -187,16 +187,18 @@ pub fn registration_scope(payload: &KyomuPayload) -> Option<RegistrationScope> {
     (!quarters.is_empty()).then_some(RegistrationScope { year, quarters })
 }
 
+/// The array under `key`; empty where there is none.
+fn list<'a>(value: &'a Value, key: &str) -> &'a [Value] {
+    let items = value.get(key).and_then(Value::as_array);
+    items.map_or(&[], Vec::as_slice)
+}
+
 /// One requirement per cell, identified by its row label and category.
 pub fn requirements(data: &Value) -> Vec<(String, Value)> {
-    let list = |value: &Value, key: &str| {
-        let items = value.get(key).and_then(Value::as_array);
-        items.cloned().unwrap_or_default()
-    };
     let mut records = Vec::new();
     for (index, table) in list(data, "tables").iter().enumerate() {
         let headers = list(table, "headers");
-        for row in &list(table, "rows") {
+        for row in list(table, "rows") {
             let label = row.get("label").and_then(Value::as_str).unwrap_or("");
             for (column, value) in list(row, "values").iter().enumerate() {
                 let category = headers.get(column + 1).and_then(Value::as_str);
