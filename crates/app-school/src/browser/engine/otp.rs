@@ -16,6 +16,8 @@ const ORIGIN: &str = "https://isct.ex-tic.com";
 const SETTINGS: &str = "/idm/user/mfa_setting";
 const ADD: &str = "/idm/user/totp_setting/add";
 pub(super) const ENTRY: &str = "https://isct.ex-tic.com/idm/user/mfa_setting/";
+/// The page that shows a new setup.
+const ADD_ENTRY: &str = "https://isct.ex-tic.com/idm/user/totp_setting/add";
 /// Reads and fills the portal's one-time password pages; its configuration
 /// replaces the placeholder.
 const ENROLLMENT_SCRIPT: &str = include_str!("../../../assets/otp-enrollment.js");
@@ -110,6 +112,25 @@ fn otp_path(url: &Url) -> Option<&str> {
         SETTINGS => Some(SETTINGS),
         ADD => Some(ADD),
         _ => None,
+    }
+}
+
+/// The enrollment as a script's answer found it.
+struct Step {
+    id: u64,
+    page: PageId,
+    phase: Phase,
+    account: u64,
+    username: String,
+    owner: Option<String>,
+    base: Option<String>,
+    candidate: String,
+}
+
+impl Step {
+    /// Whether the page still belongs to the account the setup began with.
+    fn is_owner(&self, owner: &str) -> bool {
+        self.owner.as_deref() == Some(owner)
     }
 }
 
@@ -439,143 +460,145 @@ impl Inner {
         let response = raw
             .filter(|value| value.len() <= 8192)
             .and_then(|value| serde_json::from_str::<Reply>(&value).ok());
-        let current = self.state.with(|state| {
+        let step = self.state.with(|state| {
             if !state.otp_document(page) || !state.views.script_ended(page, action) {
                 return None;
             }
             let otp = state.otp.as_ref().filter(|otp| otp.active())?;
-            Some((
-                otp.view.id,
-                otp.phase,
-                otp.account,
-                otp.username.clone(),
-                otp.view.owner.clone(),
-                otp.base.clone(),
-                otp.candidate.clone(),
-            ))
+            Some(Step {
+                id: otp.view.id,
+                page,
+                phase: otp.phase,
+                account: otp.account,
+                username: otp.username.clone(),
+                owner: otp.view.owner.clone(),
+                base: otp.base.clone(),
+                candidate: otp.candidate.clone(),
+            })
         });
-        let Some((id, phase, generation, username, owner, base, candidate)) = current else {
+        let Some(step) = step else {
             return;
         };
-        match (phase, response) {
+        match (step.phase, response) {
             (Phase::Removing | Phase::Submitting, Some(Reply::Sent)) => {}
             (Phase::Removing | Phase::Submitting, Some(Reply::Error)) => {
-                self.state.with(|state| {
-                    if let Some(otp) = state
-                        .otp
-                        .as_mut()
-                        .filter(|otp| otp.view.id == id && otp.phase == phase)
-                    {
-                        otp.end(if phase == Phase::Removing || !otp.reset_removed {
-                            SchoolOtpStage::Incomplete
-                        } else {
-                            SchoolOtpStage::Unknown
-                        });
-                    }
-                });
-                self.publish_page(SITE);
+                self.otp_request_failed(&step);
             }
             (Phase::Inspect, Some(Reply::Settings { owner, registered })) => {
-                if !self.otp_phase(id, page, Phase::CheckOwner, |otp| {
-                    otp.view.owner = Some(owner.clone());
-                }) {
-                    return;
-                }
-                let inner = self.clone();
-                self.tasks.spawn_on(&self.runtime, async move {
-                    let account = owner.clone();
-                    let checked = inner
-                        .sessions
-                        .otp_vault(generation, move |auth| {
-                            auth.enrollment_account(&username, &account)
-                        })
-                        .await;
-                    let base = match checked {
-                        Ok(base) => base,
-                        Err(error) => return inner.fail_otp(id, error),
-                    };
-                    if registered {
-                        // The person agreed in Settings, before the page
-                        // opened, to replace whatever setup the school has.
-                        if inner.otp_phase(id, page, Phase::CheckOwner, |otp| otp.base = base) {
-                            inner.otp_eval(
-                                id,
-                                page,
-                                SETTINGS,
-                                "remove",
-                                json!({ "owner": owner }),
-                                Some(Phase::Removing),
-                            );
-                        }
-                    } else if inner.otp_phase(id, page, Phase::ReadSecret, |otp| {
-                        otp.base = base;
-                        otp.view.stage = SchoolOtpStage::SettingUp;
-                    }) {
-                        inner.otp_navigate(
-                            id,
-                            page,
-                            "https://isct.ex-tic.com/idm/user/totp_setting/add",
-                        );
-                    }
-                });
+                self.check_otp_owner(step, owner, registered);
             }
-            (Phase::Removing, Some(Reply::Settings { owner: actual, registered: false }))
-                if owner.as_deref() == Some(&actual) =>
+            (Phase::Removing, Some(Reply::Settings { owner, registered: false }))
+                if step.is_owner(&owner) =>
             {
-                if self.otp_phase(id, page, Phase::ReadSecret, |otp| otp.reset_removed = true) {
-                    self.otp_navigate(
-                        id,
-                        page,
-                        "https://isct.ex-tic.com/idm/user/totp_setting/add",
-                    );
+                let removed = |otp: &mut Enrollment| otp.reset_removed = true;
+                if self.otp_phase(step.id, page, Phase::ReadSecret, removed) {
+                    self.otp_navigate(step.id, page, ADD_ENTRY);
                 }
             }
-            (Phase::ReadSecret, Some(Reply::Secret { owner: actual, secret }))
-                if owner.as_deref() == Some(&actual) =>
-            {
-                if !self.otp_phase(id, page, Phase::StageSecret, |_| {}) {
-                    return;
-                }
-                let inner = self.clone();
-                self.tasks.spawn_on(&self.runtime, async move {
-                    let (prepared, setup, account) = (secret.clone(), secret, actual.clone());
-                    let staged = inner
-                        .sessions
-                        .otp_vault(generation, move |auth| {
-                            auth.stage_enrollment(&candidate, &account, base, &prepared)
-                        })
-                        .await;
-                    if let Err(error) = staged {
-                        inner.fail_otp(id, error);
-                        return;
-                    }
-                    let Ok((window, period)) = fresh_otp(&setup, None).await else {
-                        inner.fail_otp(id, EnrollmentError::Invalid);
-                        return;
-                    };
-                    inner.otp_eval(
-                        id,
-                        page,
-                        ADD,
-                        "submit",
-                        json!({
-                            "owner": actual,
-                            "secret": setup,
-                            "code": window.code,
-                            "validFrom": window.from,
-                            "validUntil": window.from + period,
-                        }),
-                        Some(Phase::Submitting),
-                    );
-                });
+            (Phase::ReadSecret, Some(Reply::Secret { owner, secret })) if step.is_owner(&owner) => {
+                self.submit_otp(step, owner, secret);
             }
-            (Phase::Submitting, Some(Reply::Settings { owner: actual, registered: true }))
-                if owner.as_deref() == Some(&actual) =>
+            (Phase::Submitting, Some(Reply::Settings { owner, registered: true }))
+                if step.is_owner(&owner) =>
             {
-                self.save_otp(id)
+                self.save_otp(step.id)
             }
-            _ => self.fail_otp(id, EnrollmentError::Invalid),
+            _ => self.fail_otp(step.id, EnrollmentError::Invalid),
         }
+    }
+
+    /// The portal answered a removal or a submission with an error.
+    fn otp_request_failed(&self, step: &Step) {
+        self.state.with(|state| {
+            if let Some(otp) = state
+                .otp
+                .as_mut()
+                .filter(|otp| otp.view.id == step.id && otp.phase == step.phase)
+            {
+                otp.end(if step.phase == Phase::Removing || !otp.reset_removed {
+                    SchoolOtpStage::Incomplete
+                } else {
+                    SchoolOtpStage::Unknown
+                });
+            }
+        });
+        self.publish_page(SITE);
+    }
+
+    /// The settings page names its `owner`: once that is the saved account's,
+    /// or the first one's, an old setup is removed or the new one is read.
+    fn check_otp_owner(self: &Arc<Self>, step: Step, owner: String, registered: bool) {
+        let Step { id, page, account, username, .. } = step;
+        let named = |otp: &mut Enrollment| otp.view.owner = Some(owner.clone());
+        if !self.otp_phase(id, page, Phase::CheckOwner, named) {
+            return;
+        }
+        let inner = self.clone();
+        self.tasks.spawn_on(&self.runtime, async move {
+            let asked = owner.clone();
+            let checked = inner
+                .sessions
+                .otp_vault(account, move |auth| auth.enrollment_account(&username, &asked))
+                .await;
+            let base = match checked {
+                Ok(base) => base,
+                Err(error) => return inner.fail_otp(id, error),
+            };
+            if registered {
+                // The person agreed in Settings, before the page
+                // opened, to replace whatever setup the school has.
+                if inner.otp_phase(id, page, Phase::CheckOwner, |otp| otp.base = base) {
+                    let config = json!({ "owner": owner });
+                    inner.otp_eval(id, page, SETTINGS, "remove", config, Some(Phase::Removing));
+                }
+            } else if inner.otp_phase(id, page, Phase::ReadSecret, |otp| {
+                otp.base = base;
+                otp.view.stage = SchoolOtpStage::SettingUp;
+            }) {
+                inner.otp_navigate(id, page, ADD_ENTRY);
+            }
+        });
+    }
+
+    /// Keeps the setup the page shows, then submits a code of it.
+    fn submit_otp(self: &Arc<Self>, step: Step, owner: String, secret: String) {
+        let Step {
+            id,
+            page,
+            account,
+            base,
+            candidate,
+            ..
+        } = step;
+        if !self.otp_phase(id, page, Phase::StageSecret, |_| {}) {
+            return;
+        }
+        let inner = self.clone();
+        self.tasks.spawn_on(&self.runtime, async move {
+            let (staged_secret, username) = (secret.clone(), owner.clone());
+            let staged = inner
+                .sessions
+                .otp_vault(account, move |auth| {
+                    auth.stage_enrollment(&candidate, &username, base, &staged_secret)
+                })
+                .await;
+            if let Err(error) = staged {
+                inner.fail_otp(id, error);
+                return;
+            }
+            let Ok((window, period)) = fresh_otp(&secret, None).await else {
+                inner.fail_otp(id, EnrollmentError::Invalid);
+                return;
+            };
+            let config = json!({
+                "owner": owner,
+                "secret": secret,
+                "code": window.code,
+                "validFrom": window.from,
+                "validUntil": window.from + period,
+            });
+            inner.otp_eval(id, page, ADD, "submit", config, Some(Phase::Submitting));
+        });
     }
 
     /// Update only while this document belongs to the live operation.

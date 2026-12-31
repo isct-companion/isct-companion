@@ -219,25 +219,25 @@ impl Inner {
         mut landed: mpsc::UnboundedReceiver<Landing>,
         cancel: CancellationToken,
     ) {
-        let ended = tokio::select! {
+        let problem = tokio::select! {
             biased;
-            _ = cancel.cancelled() => Some(None),
-            _ = self.tasks.closed() => Some(None),
-            ended = tokio::time::timeout(WEB_OPERATION_DEADLINE, self.operate(&plan, &mut landed)) => ended.ok(),
-        };
-        let problem = match ended {
-            Some(problem) => problem,
-            // Out of time: a view still covered never got its sign-in.
-            None => self
-                .state
-                .with(|state| {
-                    state
-                        .op(plan.site)
-                        .is_some_and(|op| op.id == plan.id && op.covering)
-                })
-                .then_some(SchoolWebProblem::Unreachable),
+            _ = cancel.cancelled() => None,
+            _ = self.tasks.closed() => None,
+            ended = tokio::time::timeout(WEB_OPERATION_DEADLINE, self.operate(&plan, &mut landed)) => {
+                ended.unwrap_or_else(|_| self.out_of_time(&plan))
+            }
         };
         self.finish(plan.site, plan.id, problem);
+    }
+
+    /// A view still covered never got its sign-in.
+    fn out_of_time(&self, plan: &Plan) -> Option<SchoolWebProblem> {
+        let covering = self.state.with(|state| {
+            state
+                .op(plan.site)
+                .is_some_and(|op| op.id == plan.id && op.covering)
+        });
+        covering.then_some(SchoolWebProblem::Unreachable)
     }
 
     async fn operate(
@@ -535,10 +535,8 @@ impl Inner {
             log::info!(target: "app_school::browser", "web operation {id} ended site={site:?} problem={problem:?}");
             self.sync_cover(site);
             self.publish_page(site);
-            {
-                self.page_moves.moved();
-                self.hand_over(site);
-            }
+            self.page_moves.moved();
+            self.hand_over(site);
         }
     }
 

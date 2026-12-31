@@ -75,7 +75,31 @@ fn is_portal_page(url: &Url) -> bool {
         .any(|entry| entry.origin() == url.origin() && entry.path() == url.path())
 }
 
+/// What a page that arrived means for its view or popup.
+pub(super) enum Arrival {
+    /// It ended a sign-in on another page than the view's own, which opens
+    /// instead.
+    Elsewhere { own: Url },
+    Here {
+        /// It ended a sign-in the school accepted.
+        signed_in: bool,
+        /// The LMS activity whose hand-in page the view left.
+        left_hand_in: Option<u64>,
+    },
+}
+
 impl Visit {
+    /// The page `url` arrived in a view of `site`.
+    pub(super) fn arrive(&mut self, site: SchoolSite, url: &Url) -> Arrival {
+        if let Some(own) = self.landed(site, url) {
+            return Arrival::Elsewhere { own };
+        }
+        Arrival::Here {
+            signed_in: self.signs_in(site, url),
+            left_hand_in: self.arrived(url),
+        }
+    }
+
     /// The view or popup asks to navigate; a rule table allowed it.
     pub(super) fn requested(&mut self, request: &NavigationRequest) {
         if !request.main_frame {
@@ -124,7 +148,7 @@ impl Visit {
     /// school accepted: the first page after the trip through the identity
     /// provider, on a school site. One the person left the trip for (an
     /// outside link on the sign-in page) says nothing of the session.
-    pub(super) fn signs_in(&self, site: SchoolSite, url: &Url) -> bool {
+    fn signs_in(&self, site: SchoolSite, url: &Url) -> bool {
         self.hopped && signed_in_page(site, url)
     }
 
@@ -134,7 +158,7 @@ impl Visit {
     /// also holds where a sign-in returns to, so a view that loads meanwhile
     /// takes that over (`p4jdj5`). Core's own navigation is never sent back,
     /// so nothing loops.
-    pub(super) fn landed(&mut self, site: SchoolSite, url: &Url) -> Option<Url> {
+    fn landed(&mut self, site: SchoolSite, url: &Url) -> Option<Url> {
         if !self.signing_in || self.through || !self.signs_in(site, url) {
             return None;
         }
@@ -206,7 +230,7 @@ impl Visit {
     /// A main-frame page arrived. The identity provider's pages and sign-in
     /// routes leave the visit as it was. Answers the LMS activity whose
     /// hand-in page it left: what the person did there may have changed it.
-    pub(super) fn arrived(&mut self, url: &Url) -> Option<u64> {
+    fn arrived(&mut self, url: &Url) -> Option<u64> {
         self.offer = false;
         self.hopped = is_hop(url);
         self.signing_in |= is_sign_in_page(url);

@@ -2,6 +2,7 @@
 //! windows.
 use super::*;
 use crate::browser::policy::restore_record;
+use visit::Arrival;
 
 /// Takes the host's reports for as long as the engine lives.
 pub(super) struct Listener(pub(super) Weak<Inner>);
@@ -84,6 +85,16 @@ impl BrowserListener<SchoolSite> for Listener {
     }
 }
 
+/// What a view's new page found the engine in, read as it arrived.
+struct Moved {
+    arrival: Arrival,
+    /// Its site is on screen.
+    foreground: bool,
+    guide: Option<String>,
+    /// Where the restore record goes, and the epoch it is written in.
+    restore: Option<(std::path::PathBuf, u64)>,
+}
+
 impl Inner {
     fn page_loaded(self: &Arc<Self>, event: PageLoaded) {
         if self.state.with(|state| state.is_hand(event.page.browser)) {
@@ -112,36 +123,44 @@ impl Inner {
         let Some(url) = browsing_url(event.url.as_str()) else {
             return;
         };
-        let moved = self.state.with(|state| {
+        let arrival = self.state.with(|state| {
             if !state.views.arrived(event.page, event.cause, url) {
                 return None;
             }
-            let visit = state.visit_mut(browser)?;
-            if let Some(own) = visit.landed(browser.site, &event.url) {
-                return Some((None, false, Some(own)));
-            }
-            let signed_in = visit.signs_in(browser.site, &event.url);
-            Some((visit.arrived(&event.url), signed_in, None))
+            Some(state.visit_mut(browser)?.arrive(browser.site, &event.url))
         });
-        if let Some((left, signed_in, own)) = moved {
-            self.page_moves.moved();
-            if let Some(own) = own {
+        let Some(arrival) = arrival else {
+            return;
+        };
+
+        self.page_moves.moved();
+        let (signed_in, left) = match arrival {
+            Arrival::Elsewhere { own } => {
                 self.publish_page(browser.site);
                 self.return_to(browser, own);
                 return;
             }
-            self.left_hand_in(left);
-            if signed_in {
-                self.signed_in(browser);
-            }
-            self.publish_page(browser.site);
-            self.arrived(browser, &event.url);
-            if let Some(landing) = Landing::of(browser.site, &event.url) {
-                self.landed(browser, event.cause, landing);
-                if matches!(landing, Landing::SignIn | Landing::SignedOut) {
-                    self.sign_in_page(browser);
-                }
-            }
+            Arrival::Here { signed_in, left_hand_in } => (signed_in, left_hand_in),
+        };
+        self.left_hand_in(left);
+        if signed_in {
+            self.signed_in(browser);
+        }
+        self.publish_page(browser.site);
+        self.arrived(browser, &event.url);
+        self.page_landed(&event);
+    }
+
+    /// The operation waiting for the page of `event` hears where it is, and a
+    /// sign-in page is recovered or left to the person.
+    fn page_landed(self: &Arc<Self>, event: &PageLoaded) {
+        let browser = event.page.browser;
+        let Some(landing) = Landing::of(browser.site, &event.url) else {
+            return;
+        };
+        self.landed(browser, event.cause, landing);
+        if matches!(landing, Landing::SignIn | Landing::SignedOut) {
+            self.sign_in_page(browser);
         }
     }
 
@@ -160,36 +179,47 @@ impl Inner {
                 return None;
             }
             let foreground = state.views.screen.site() == Some(site);
-            // A finished sign-in opens the view's own page, and that page is
-            // the landing.
-            let visit = state.visit_mut(browser)?;
-            if let Some(own) = visit.landed(site, &event.url) {
-                return Some((None, None, foreground, None, false, Some(own)));
-            }
-            let signed_in = visit.signs_in(site, &event.url);
-            let left = visit.arrived(&event.url);
+            let arrival = state.visit_mut(browser)?.arrive(site, &event.url);
             // Another page: what an operation left to say is over.
-            let signing = &mut state.views.get_mut(site)?.own;
-            if signing.op.is_none() {
-                signing.problem = None;
+            if matches!(arrival, Arrival::Here { .. }) {
+                let signing = &mut state.views.get_mut(site)?.own;
+                if signing.op.is_none() {
+                    signing.problem = None;
+                }
             }
             let guide = (SchoolSite::for_url(&safe_loaded) == Some(SchoolSite::Kyomu))
                 .then(|| crate::browser::kyomu_guide::script(&state.guide))
                 .flatten();
             let restore = foreground.then(|| state.restore.clone()).flatten();
-            Some((guide, restore, foreground, left, signed_in, None))
+            Some(Moved {
+                arrival,
+                foreground,
+                guide,
+                restore,
+            })
         });
-        let Some((guide, restore, foreground, left, signed_in, own)) = moved else {
+        let Some(Moved {
+            arrival,
+            foreground,
+            guide,
+            restore,
+        }) = moved
+        else {
             return;
         };
-        if let Some(own) = own {
-            self.page_moves.moved();
-            if foreground {
-                self.publish_page(site);
+
+        let (signed_in, left) = match arrival {
+            // That page is the landing.
+            Arrival::Elsewhere { own } => {
+                self.page_moves.moved();
+                if foreground {
+                    self.publish_page(site);
+                }
+                self.return_to(browser, own);
+                return;
             }
-            self.return_to(browser, own);
-            return;
-        }
+            Arrival::Here { signed_in, left_hand_in } => (signed_in, left_hand_in),
+        };
         self.left_hand_in(left);
         self.page_moves.moved();
         if signed_in {
@@ -213,12 +243,7 @@ impl Inner {
         if let (Some((path, epoch)), Some(official)) = (restore, official_loaded.as_ref()) {
             self.write_restore(path, epoch, site, official.clone());
         }
-        if let Some(landing) = Landing::of(site, &event.url) {
-            self.landed(browser, event.cause, landing);
-            if matches!(landing, Landing::SignIn | Landing::SignedOut) {
-                self.sign_in_page(browser);
-            }
-        }
+        self.page_landed(&event);
         // External browsing gets history/address updates, never school
         // scripts, customizations or a pending submission.
         if official_loaded.is_none() {
