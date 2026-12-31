@@ -131,6 +131,10 @@ fn unsaved(table: &str, why: impl std::fmt::Display) -> RuleError {
 /// evaluate.
 impl contracts::Course {
     pub fn check(&self) -> Result<(), RuleError> {
+        // The catalog's own times, kept as it names them.
+        if self.is_description() {
+            return Ok(());
+        }
         match course_check(&self.meetings).problem {
             None => Ok(()),
             Some(MeetingProblem::Times) => {

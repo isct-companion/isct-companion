@@ -252,8 +252,7 @@ fn planned(id: &str, term: &str) -> Value {
         term,
         ContentLanguage::En,
         &app_rules::workspace::periods::default_teaching_periods(),
-    )
-    .unwrap();
+    );
     let mut course = json!(course);
     course["rev"] = 1.into();
     course["updatedAt"] = "2026-04-01T00:00:00Z".into();

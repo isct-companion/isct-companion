@@ -1,7 +1,6 @@
 //! Personal catalog plans and their offline descriptions. The descriptions
 //! are input to draft projection only, even when a school course shares
 //! their offering key.
-use crate::error::RuleError;
 use crate::merge::catalog::{catalog_meetings, planned_catalog_course};
 use crate::merge::courses::CourseMerge;
 use crate::workspace::contracts::{Course, Meeting, PlanItem, SourceProvider};
@@ -59,7 +58,7 @@ impl CourseMerge<'_> {
     /// Adds the courses or quarters that have an active personal plan. School
     /// placements retain their own time and rooms, including quarters where
     /// LMS listed the course without a fixed schedule or the user hid it.
-    pub(super) fn add_plans(&mut self) -> Result<(), RuleError> {
+    pub(super) fn add_plans(&mut self) {
         let enrolled = self.memberships.iter();
         let enrolled = enrolled.filter(|row| !row.is_deleted() && row.enrolled());
         let mut school = self.lms_terms.clone();
@@ -76,7 +75,7 @@ impl CourseMerge<'_> {
             if id.is_empty() || offering.is_empty() || !used.insert((id, term)) {
                 continue;
             }
-            let Some(draft) = self.drafted(plan, id, offering)? else {
+            let Some(draft) = self.drafted(plan, id, offering) else {
                 continue;
             };
             let known = self.courses.iter_mut().find(|course| course.meta.id == *id);
@@ -98,35 +97,29 @@ impl CourseMerge<'_> {
                 }
             }
         }
-        Ok(())
     }
 
     /// The course a plan puts on its quarter: the description saved with it, at
     /// the catalog's times where it is there, or the catalog's offering. None
     /// for an offering neither has.
-    fn drafted(
-        &self,
-        plan: &PlanItem,
-        id: &str,
-        offering_id: &str,
-    ) -> Result<Option<Course>, RuleError> {
+    fn drafted(&self, plan: &PlanItem, id: &str, offering_id: &str) -> Option<Course> {
         let offering = self.catalog.get(offering_id);
         let mut draft = match (description(self.descriptions, offering_id), offering) {
             (Some(saved), offering) => {
                 let mut course = saved.clone();
                 if let Some(offering) = offering {
-                    course.meetings = catalog_meetings(offering, &self.teaching)?;
+                    course.meetings = catalog_meetings(offering, &self.teaching);
                 }
                 course
             }
             (None, Some(offering)) => {
                 let (language, teaching) = (self.language, &self.teaching);
                 let mut course =
-                    planned_catalog_course(offering, id, &plan.term_id, language, teaching)?;
+                    planned_catalog_course(offering, id, &plan.term_id, language, teaching);
                 course.meta.clone_from(&plan.meta);
                 course
             }
-            (None, None) => return Ok(None),
+            (None, None) => return None,
         };
         draft.meta.id = id.to_owned();
         // Older versions deleted the description with one of its plans.
@@ -135,6 +128,6 @@ impl CourseMerge<'_> {
         for meeting in &mut draft.meetings {
             meeting.term_ids = Some(vec![plan.term_id.clone()]);
         }
-        Ok(Some(draft))
+        Some(draft)
     }
 }

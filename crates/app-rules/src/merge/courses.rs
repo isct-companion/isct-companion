@@ -58,7 +58,7 @@ pub struct CourseTerm {
 pub fn merged(sources: Sources<'_>) -> Result<Merged, RuleError> {
     let mut merge = CourseMerge::new(sources);
     merge.add_lms_courses()?;
-    merge.add_plans()?;
+    merge.add_plans();
     merge.link_lms_courses();
     merge.name_school_courses();
     Ok(merge.placed())
@@ -131,7 +131,7 @@ impl<'a> CourseMerge<'a> {
         let known = self.courses.iter().position(|course| course.meta.id == id);
         let mut course = match known {
             Some(index) => self.courses[index].clone(),
-            None => self.new_lms_course(lms, &id, first_term)?,
+            None => self.new_lms_course(lms, &id, first_term),
         };
 
         // A course of the person's retains its own clocks and code.
@@ -179,15 +179,10 @@ impl<'a> CourseMerge<'a> {
 
     /// A course only the LMS has, described by the catalog where it can be. Its
     /// meetings come from the LMS's grids.
-    fn new_lms_course(
-        &self,
-        lms: &LmsCourseRecord,
-        id: &str,
-        term: &str,
-    ) -> Result<Course, RuleError> {
+    fn new_lms_course(&self, lms: &LmsCourseRecord, id: &str, term: &str) -> Course {
         let mut course = match self.offering_of(lms) {
             Some(offering) => {
-                planned_catalog_course(offering, id, term, self.language, &self.teaching)?
+                planned_catalog_course(offering, id, term, self.language, &self.teaching)
             }
             None => described_by_lms(lms, term),
         };
@@ -203,7 +198,7 @@ impl<'a> CourseMerge<'a> {
         let offering = lms.offering_id.clone().filter(|id| !id.is_empty());
         course.offering_id = offering.or(course.offering_id);
         course.meetings.clear();
-        Ok(course)
+        course
     }
 
     /// The catalog code is often only the base code; the linked LMS shortname
@@ -231,7 +226,7 @@ impl<'a> CourseMerge<'a> {
             return Ok(());
         };
         let syllabus = match self.offering_of(lms) {
-            Some(offering) => catalog_meetings(offering, &self.teaching)?,
+            Some(offering) => catalog_meetings(offering, &self.teaching),
             None => course.meetings.clone(),
         };
         let mut meetings = meetings_from_grid(grid, &syllabus, &self.teaching)?;

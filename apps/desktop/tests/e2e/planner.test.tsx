@@ -720,14 +720,12 @@ describe('the course planner', () => {
       queries: {
         ...plannerQueries(),
         courseDetail: {
-          meetings: [2, 5].map((day) => ({
-            days: [day],
-            periods: [7, 8],
-            startTime: '15:25',
-            endTime: '17:05',
-            room: 'W9-323',
-            roomLabel: 'W9-323',
-          })),
+          meetings: [
+            { days: [2], periods: [7, 8], startTime: '15:25', endTime: '17:05' },
+            { days: [5], periods: [7, 8], startTime: '15:25', endTime: '17:05' },
+            // After the last teaching period, so Core has no clock for it.
+            { days: [1], periods: [13, 14], startTime: '', endTime: '' },
+          ].map((meeting) => ({ ...meeting, room: 'W9-323', roomLabel: 'W9-323' })),
           rooms: [
             {
               room: 'W9-323',
@@ -757,10 +755,11 @@ describe('the course planner', () => {
     // A course with no enrolment is marked, not passed off as taken.
     await settled(() => expect(row()?.textContent).toMatch(/Graph Algorithms.*Planned/))
     await click(row())
-    // Two days at one time in one room are said once.
+    // Two days at one time in one room are said once, and periods stand in for
+    // a clock Core does not have.
     await settled(() =>
       expect(details()?.querySelector('dd')?.textContent).toBe(
-        'Tue / Fri 15:25–17:05W9-323 · Ookayama West 9'
+        'Tue / Fri 15:25–17:05Mon Periods 13–14W9-323 · Ookayama West 9'
       )
     )
     // The published syllabus is laid out here instead of the school's page.

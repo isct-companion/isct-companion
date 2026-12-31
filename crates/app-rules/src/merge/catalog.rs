@@ -42,21 +42,23 @@ pub(crate) fn meetings_from_grid(
                     .any(|period| (from..=to).contains(period))
         });
         let room = twin.map_or_else(String::new, |twin| twin.room.clone());
-        meetings.push(weekly_meeting(slot.day, [from, to], room, teaching_periods)?);
+        meetings.push(weekly_meeting(slot.day, [from, to], room, teaching_periods));
     }
     Ok(meetings)
 }
 
-/// A meeting every week on `day`, at the clock of its periods.
+/// A meeting every week on `day`, at the clock of its periods. Those outside
+/// the teaching periods, which the catalog may name, have none: the course page
+/// tells such a meeting by its periods, and the timetable leaves it out.
 fn weekly_meeting(
     day: u8,
     periods: [u8; 2],
     room: String,
     teaching_periods: &[TeachingPeriod],
-) -> Result<Meeting, RuleError> {
-    let (start_time, end_time) = clock_for_periods(teaching_periods, periods)
-        .map_err(|error| RuleError::from(error.to_string()))?;
-    Ok(Meeting {
+) -> Meeting {
+    let clock = clock_for_periods(teaching_periods, periods);
+    let (start_time, end_time) = clock.unwrap_or_default();
+    Meeting {
         days: vec![day],
         periods: (periods[0]..=periods[1]).collect(),
         start_time: start_time.to_owned(),
@@ -66,7 +68,7 @@ fn weekly_meeting(
         school_room: None,
         valid_from: None,
         valid_to: None,
-    })
+    }
 }
 
 /// Localized instructor names shared by the catalog description and school course projection.
@@ -93,12 +95,12 @@ pub fn planned_catalog_course(
     term_id: &str,
     language: ContentLanguage,
     teaching_periods: &[TeachingPeriod],
-) -> Result<Course, RuleError> {
+) -> Course {
     let offering_id = &offering.meta.id;
     let instructors = offering.instructors.iter();
     let instructors: Vec<_> = instructors.filter_map(|name| name.pick(language)).collect();
     let title = offering.title.pick(language).unwrap_or_default();
-    Ok(Course {
+    Course {
         meta: SyncMeta {
             id: course_id.to_owned(),
             ..SyncMeta::default()
@@ -119,7 +121,7 @@ pub fn planned_catalog_course(
         credit_split: offering.credits.clone(),
         instruction_language: offering.instruction_language.clone(),
         color: "#556b8d".into(),
-        meetings: catalog_meetings(offering, teaching_periods)?,
+        meetings: catalog_meetings(offering, teaching_periods),
         source: SourceRef {
             external_id: Some(offering_id.clone()),
             ..SourceRef::of(SourceProvider::Kyomu)
@@ -128,20 +130,17 @@ pub fn planned_catalog_course(
         url: Some(offering.syllabus_url.clone()),
         last_seen_at: None,
         missing_since: None,
-    })
+    }
 }
 
 /// The offering's weekly slots, each with its rooms as the syllabus prints
 /// them.
-pub fn catalog_meetings(
-    offering: &Offering,
-    teaching_periods: &[TeachingPeriod],
-) -> Result<Vec<Meeting>, RuleError> {
+pub fn catalog_meetings(offering: &Offering, teaching_periods: &[TeachingPeriod]) -> Vec<Meeting> {
     let mut meetings = Vec::new();
     for (entry, room) in slots(offering) {
         if let ScheduleEntry::Weekly { day, periods: (from, to), .. } = entry {
-            meetings.push(weekly_meeting(*day, [*from, *to], room, teaching_periods)?);
+            meetings.push(weekly_meeting(*day, [*from, *to], room, teaching_periods));
         }
     }
-    Ok(meetings)
+    meetings
 }

@@ -569,7 +569,7 @@ fn actual_2026_meetings_keep_their_edit_when_reordered() {
                 })
                 .collect();
             let course = crate::test_support::offering(json!({"schedule": weekly}));
-            let raw = catalog_meetings(&course, &clock).unwrap();
+            let raw = catalog_meetings(&course, &clock);
             let mut slots = vec![];
             for m in covering_meetings(raw, &clock) {
                 let slot = Slot {

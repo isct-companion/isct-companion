@@ -1308,6 +1308,41 @@ fn catalog_course_preserves_localized_fields_credits_rooms_and_long_period_range
     assert_eq!(monday["room"], "W8E-307");
 }
 
+/// Isct-Data lets a class run to period 14, for which the teaching periods have
+/// no clock. The catalog that moves a planned course there still commits, the
+/// other courses stay, and the course can be planned; only the class itself
+/// has no clock.
+#[test]
+fn a_class_after_the_last_teaching_period_stops_neither_the_catalog_nor_a_plan() {
+    let algebra = test_support::science("202602377");
+    let mut late = algebra.clone();
+    late["schedule"][0]["periods"] = json!([13, 14]);
+    let moved = service("late-class-moved");
+    let courses = [algebra, test_support::science("202602375")];
+    mutate(&moved, add_courses(&moved, &courses));
+    moved
+        .store
+        .catalog_upsert_offerings(std::slice::from_ref(&late))
+        .unwrap();
+    let added = service("late-class-added");
+    mutate(&added, add_courses(&added, &[late]));
+
+    for (service, courses) in [(moved, 2), (added, 1)] {
+        let workspace = service.read_back().unwrap().typed;
+        assert_eq!(workspace.courses.len(), courses);
+        let late = workspace
+            .courses
+            .iter()
+            .find(|course| course.offering_id.as_deref() == Some("202602377"))
+            .unwrap();
+        assert_eq!(late.meetings[0].periods, [13, 14]);
+        assert_eq!(late.meetings[0].start_time, "");
+        assert!(late.meetings[1..]
+            .iter()
+            .all(|meeting| !meeting.start_time.is_empty()));
+    }
+}
+
 #[test]
 fn subscription_toggle_is_one_checked_intent() {
     use app_rules::freshness::reference::{followed, PUBLIC_INDEX, REFERENCE_KINDS};

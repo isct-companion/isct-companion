@@ -83,13 +83,13 @@ impl WorkspaceEdit<'_> {
             let own_id = format!("catalog-description:{year}:{id}");
             let language = self.before.settings.language();
             let course =
-                planned_catalog_course(offering, &own_id, first_term, language, teaching_periods)?;
+                planned_catalog_course(offering, &own_id, first_term, language, teaching_periods);
             self.write.save_read(&course, Some(0))?;
             return Ok(());
         };
         let mut course = stored.clone();
         course.term_id = first_term.to_owned();
-        course.meetings = catalog_meetings(offering, teaching_periods)?;
+        course.meetings = catalog_meetings(offering, teaching_periods);
         if course != *stored {
             self.write.save_read(&course, Some(stored.meta.rev))?;
         }
