@@ -2,6 +2,8 @@
 use super::remote::{RemoteSubject, SubjectRecords};
 use super::*;
 use app_rules::text::locale::ContentLanguage;
+use app_rules::views::search::subject_codes;
+use app_rules::workspace::rows;
 use serde::Serialize;
 
 fn present_subject(
@@ -237,6 +239,21 @@ impl ExamShare {
             ),
         })
     }
+}
+
+/// The subject codes and class a local course is looked up by.
+pub(super) fn course_subject(
+    store: &DataStore,
+    course_id: &str,
+) -> Result<(Vec<String>, Option<u32>), ExamError> {
+    let (workspace, school, _) = store
+        .view(&["courses", "lmsCourses"].into())
+        .map_err(|_| ExamError::Storage)?;
+    let course = rows::by_id(&workspace.courses, course_id).ok_or(ExamError::NotFound)?;
+    let codes = subject_codes(&workspace, &school, course);
+    let offering = course.offering_id.as_ref();
+    let class_id = offering.and_then(|id| id.parse().ok());
+    Ok((codes, class_id))
 }
 
 #[cfg(test)]

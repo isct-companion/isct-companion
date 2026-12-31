@@ -376,7 +376,7 @@ impl ExamShare {
             let journal = self.upload_journal(&saved.uid);
             let old = self
                 .account_folder(&saved.uid)
-                .with_extension(upload::OLD_JOURNAL);
+                .with_extension(upload_journal::OLD_JOURNAL);
             [journal, old]
         });
         self.clear(session).await?;

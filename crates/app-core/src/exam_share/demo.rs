@@ -6,7 +6,8 @@
 use super::cache::document_export_name;
 use super::model::*;
 use super::remote::{content_language, RemoteDocument, RemoteSubject, SubjectRecords};
-use super::{course_subject, ExamError};
+use super::subjects::course_subject;
+use super::ExamError;
 use app_local::store::DataStore;
 
 const WEB_URL: &str = "https://example.invalid/past-exams";

@@ -1,151 +1,16 @@
+use super::upload_journal::{
+    journal, pending_upload, read_pending, write_pending, Pending, Phase, Registration,
+};
+use super::upload_status::{mode, progress};
 use super::*;
 use app_infra::clock;
 use bytes::Bytes;
 use reqwest::{header, Body};
 use serde::Serialize;
-use std::{path::Path, sync::Mutex};
+use std::path::Path;
 
 const REGISTER_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
 const RECOVERY_DELAY: i64 = 60;
-
-/// The upload in progress. Every change reaches the shells through the
-/// account it belongs to (`Publisher::upload`).
-pub(super) struct UploadTracker {
-    progress: Mutex<Progress>,
-    publisher: Arc<Publisher>,
-}
-
-struct Progress {
-    status: ExamUploadStatus,
-    cancel: Option<CancellationToken>,
-}
-
-struct UploadRun<'a> {
-    tracker: &'a UploadTracker,
-    journal: &'a Path,
-}
-
-impl UploadTracker {
-    pub(super) fn new(publisher: Arc<Publisher>, status: ExamUploadStatus) -> Self {
-        Self {
-            progress: Mutex::new(Progress { status, cancel: None }),
-            publisher,
-        }
-    }
-
-    pub(super) fn cancel(&self) -> Result<(), ExamError> {
-        let progress = self.progress.lock().map_err(|_| ExamError::Storage)?;
-        if progress.status.cancellable {
-            if let Some(cancel) = &progress.cancel {
-                cancel.cancel();
-            }
-        }
-        Ok(())
-    }
-
-    pub(super) fn settled(&self, pending: bool) {
-        self.set(settled_status(pending), None);
-    }
-
-    fn begin<'a>(
-        &'a self,
-        journal: &'a Path,
-        phase: ExamUploadPhase,
-        cancel: &CancellationToken,
-    ) -> UploadRun<'a> {
-        self.set(mode(phase), Some(cancel.clone()));
-        UploadRun { tracker: self, journal }
-    }
-
-    fn update(&self, status: ExamUploadStatus) {
-        if let Ok(mut progress) = self.progress.lock() {
-            progress.status = status;
-        }
-        self.publisher.upload(status);
-    }
-
-    fn set(&self, status: ExamUploadStatus, cancel: Option<CancellationToken>) {
-        if let Ok(mut progress) = self.progress.lock() {
-            progress.status = status;
-            progress.cancel = cancel;
-        }
-        self.publisher.upload(status);
-    }
-}
-
-impl Drop for UploadRun<'_> {
-    fn drop(&mut self) {
-        self.tracker.settled(self.journal.is_file());
-    }
-}
-
-/// The upload to recover, beside the account's folder. It took this name
-/// when the draft changed after 1.4.0, so 1.4.0's is never read; deleting
-/// the account removes it (`OLD_JOURNAL`).
-fn journal(folder: &Path, uid: &str) -> PathBuf {
-    super::cache::account_folder(folder, uid).with_extension("pending-upload.json")
-}
-
-/// The name 1.4.0 kept its upload journal under.
-pub(super) const OLD_JOURNAL: &str = "upload.json";
-
-/// Whether the session's account left an upload to recover.
-pub(super) fn pending_upload(folder: &Path, session: &Session) -> bool {
-    session
-        .saved
-        .as_ref()
-        .filter(|saved| saved.registered)
-        .is_some_and(|saved| journal(folder, &saved.uid).is_file())
-}
-
-/// The status a run ends in: a journal left behind needs recovery.
-pub(super) fn settled_status(pending: bool) -> ExamUploadStatus {
-    mode(if pending {
-        ExamUploadPhase::Pending
-    } else {
-        ExamUploadPhase::Idle
-    })
-}
-
-pub(super) fn mode(phase: ExamUploadPhase) -> ExamUploadStatus {
-    progress(phase, 0, 0)
-}
-
-fn progress(phase: ExamUploadPhase, sent: u32, total: u32) -> ExamUploadStatus {
-    ExamUploadStatus {
-        phase,
-        sent,
-        total,
-        // Once registration starts, stopping could publish it unseen.
-        cancellable: matches!(phase, ExamUploadPhase::Preparing | ExamUploadPhase::Transferring),
-    }
-}
-
-#[derive(Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Registration {
-    #[serde(flatten)]
-    fields: ExamUploadDraft,
-    storage_path: String,
-    file_name: String,
-    file_size: u32,
-    file_type: String,
-    file_hash: String,
-}
-
-#[derive(Serialize, Deserialize)]
-enum Phase {
-    Transfer,
-    Register,
-    Cleanup,
-}
-
-#[derive(Serialize, Deserialize)]
-struct Pending {
-    registration: Registration,
-    phase: Phase,
-    retry_after: i64,
-}
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -482,20 +347,4 @@ pub(super) fn service_body(value: &impl Serialize) -> Result<Value, ExamError> {
         }
     }
     Ok(body)
-}
-
-/// The upload to recover, if one is left.
-async fn read_pending(path: &Path) -> Result<Option<Pending>, ExamError> {
-    match tokio::fs::read(path).await {
-        Ok(data) => serde_json::from_slice(&data)
-            .map(Some)
-            .map_err(|_| ExamError::Storage),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(_) => Err(ExamError::Storage),
-    }
-}
-
-async fn write_pending(path: &Path, pending: &Pending) -> Result<(), ExamError> {
-    let data = serde_json::to_vec(pending).map_err(|_| ExamError::Storage)?;
-    super::cache::write_atomically(path, &data).await
 }
