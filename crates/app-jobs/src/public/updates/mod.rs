@@ -75,6 +75,56 @@ struct Checks {
 }
 
 impl Checks {
+    /// Where a development build reads its listing instead.
+    #[cfg(all(debug_assertions, not(any(target_os = "ios", target_os = "android"))))]
+    fn fixture(&self) -> Option<String> {
+        self.fixture.clone()
+    }
+
+    #[cfg(not(all(debug_assertions, not(any(target_os = "ios", target_os = "android")))))]
+    fn fixture(&self) -> Option<String> {
+        None
+    }
+
+    /// Takes in what a check found; a failure is handed back.
+    fn settle(
+        &mut self,
+        found: Result<Option<AppRelease>, AppUpdateError>,
+        now: DateTime<Utc>,
+    ) -> Result<(), AppUpdateError> {
+        let asked = std::mem::take(&mut self.asked);
+        match found {
+            Ok(release) => {
+                self.release = release;
+                self.up_to_date = false;
+                self.check_failed = false;
+                self.checked_at = Some(now);
+                self.failures = 0;
+                self.retry_at = None;
+                self.answered += 1;
+                if asked {
+                    self.show_where_asked();
+                }
+                Ok(())
+            }
+            Err(error) => {
+                self.back_off(now);
+                // The person hears their check failed; an automatic
+                // failure leaves the last answer as it was.
+                if asked {
+                    self.up_to_date = false;
+                    self.check_failed = true;
+                }
+                Err(error)
+            }
+        }
+    }
+
+    fn back_off(&mut self, now: DateTime<Utc>) {
+        self.failures += 1;
+        self.retry_at = Some(now + app_rules::freshness::backoff(self.failures));
+    }
+
     fn view(&self, settings: &Settings) -> AppUpdate {
         let release = self.release.clone();
         AppUpdate {
@@ -178,53 +228,21 @@ impl UpdateChecks {
             let mut state = self.state();
             let running = state.running.clone().ok_or(AppUpdateError::NotStarted)?;
             state.asked |= manual;
-            #[cfg(all(debug_assertions, not(any(target_os = "ios", target_os = "android"))))]
-            let source = state.fixture.clone();
-            #[cfg(not(all(debug_assertions, not(any(target_os = "ios", target_os = "android")))))]
-            let source = None;
-            (running, source, state.answered)
+            (running, state.fixture(), state.answered)
         };
+
         let _flight = self.flight.lock().await;
         if self.state().answered != seen {
             return Ok(());
         }
+
         let found = fetch(&running, source).await;
-        let now = app_infra::clock::now();
-        let failure = {
-            let mut state = self.state();
-            let asked = std::mem::take(&mut state.asked);
-            match found {
-                Ok(release) => {
-                    state.release = release;
-                    state.up_to_date = false;
-                    state.check_failed = false;
-                    state.checked_at = Some(now);
-                    state.failures = 0;
-                    state.retry_at = None;
-                    state.answered += 1;
-                    if asked {
-                        state.show_where_asked();
-                    }
-                    None
-                }
-                Err(error) => {
-                    state.failures += 1;
-                    state.retry_at = Some(now + app_rules::freshness::backoff(state.failures));
-                    // The person hears their check failed; an automatic
-                    // failure leaves the last answer as it was.
-                    if asked {
-                        state.up_to_date = false;
-                        state.check_failed = true;
-                    }
-                    Some(error)
-                }
-            }
-        };
+        let settled = self.state().settle(found, app_infra::clock::now());
         // A failed automatic read changes nothing the shells show.
-        if failure.is_none() || self.current()? != self.state().published {
+        if settled.is_ok() || self.current()? != self.state().published {
             self.publish()?;
         }
-        failure.map_or(Ok(()), Err)
+        settled
     }
 }
 
@@ -260,11 +278,7 @@ impl Duty for UpdateChecks {
                 Ok(_) => {}
                 Err(error) => {
                     app_infra::diagnostics::report("app-update", &error);
-                    let mut state = self.state();
-                    state.failures += 1;
-                    state.retry_at = Some(
-                        app_infra::clock::now() + app_rules::freshness::backoff(state.failures),
-                    );
+                    self.state().back_off(app_infra::clock::now());
                     return;
                 }
             }

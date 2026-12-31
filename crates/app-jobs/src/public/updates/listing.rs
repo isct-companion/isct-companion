@@ -7,7 +7,8 @@ use serde_json::Value;
 /// Where each platform's newest installable version is listed. Each listing
 /// has one writer and is complete when it appears (decision `approach/mobile-updates-and-sideload`).
 #[cfg(any(test, all(not(feature = "demo"), target_os = "android")))]
-pub(super) const DOWNLOADS: &str = "https://github.com/isct-companion/isct-companion/releases/download/";
+pub(super) const DOWNLOADS: &str =
+    "https://github.com/isct-companion/isct-companion/releases/download/";
 
 /// The API Worker serves the signed manifest the desktop release workflow
 /// writes once its bundles are attached; the native updater reads the same
@@ -60,17 +61,15 @@ pub(super) async fn fetch(
     _source: Option<String>,
 ) -> Result<Option<AppRelease>, AppUpdateError> {
     #[cfg(target_os = "ios")]
-    let (url, select) = (IOS_LISTING, |listing: &Value, running: &str| {
-        mobile_release(listing, running, APP_STORE)
-    });
+    let release = mobile_release(&read_json(IOS_LISTING).await?, running, APP_STORE)?;
     #[cfg(target_os = "android")]
-    let (url, select) = (ANDROID_LISTING, |listing: &Value, running: &str| {
-        mobile_release(listing, running, DOWNLOADS)
-    });
+    let release = mobile_release(&read_json(ANDROID_LISTING).await?, running, DOWNLOADS)?;
     #[cfg(not(any(target_os = "ios", target_os = "android")))]
-    let (url, select) = (_source.as_deref().unwrap_or(DESKTOP_LISTING), desktop_release);
-    let listing = read_json(url).await?;
-    let Some(mut release) = select(&listing, running)? else {
+    let release = {
+        let url = _source.as_deref().unwrap_or(DESKTOP_LISTING);
+        desktop_release(&read_json(url).await?, running)?
+    };
+    let Some(mut release) = release else {
         return Ok(None);
     };
     release.notes = fetch_release_notes(&release.version).await;
