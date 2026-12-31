@@ -143,8 +143,13 @@ struct Attachment {
     /// goes. Not `download.webView()`: for a popup that has not committed a
     /// page yet, WebKit names the opener there.
     target: Weak<WKWebView>,
-    /// The file and, for one shown in place, the response it holds.
-    file: Option<(PathBuf, Option<Retained<NSURLResponse>>)>,
+    file: Option<AttachedFile>,
+}
+
+struct AttachedFile {
+    path: PathBuf,
+    /// For one shown in place, the response it holds.
+    response: Option<Retained<NSURLResponse>>,
 }
 
 fn responds(object: &AnyObject, selector: Sel) -> bool {
@@ -636,7 +641,7 @@ define_class!(
             match (file, destination) {
                 (Some(file), Some(url)) => {
                     let shown = attachment.shown.then(|| response.retain());
-                    attachment.file = Some((file, shown));
+                    attachment.file = Some(AttachedFile { path: file, response: shown });
                     handler.call((Retained::as_ptr(&url).cast_mut(),));
                 }
                 _ => handler.call((null_mut(),)),
@@ -645,15 +650,15 @@ define_class!(
 
         #[unsafe(method(downloadDidFinish:))]
         fn download_did_finish(&self, download: &WKDownload) {
-            let Some((file, response, target)) = self.take(download) else {
+            let Some((AttachedFile { path, response }, target)) = self.take(download) else {
                 return;
             };
             let Some(response) = response else {
-                self.ivars().host.download_finished(file, true);
+                self.ivars().host.download_finished(path, true);
                 return;
             };
-            let bytes = std::fs::read(&file);
-            let _ = std::fs::remove_file(&file);
+            let bytes = std::fs::read(&path);
+            let _ = std::fs::remove_file(&path);
             let (Ok(bytes), Some(web_view), Some(url)) = (bytes, target.load(), response.URL())
             else {
                 log::error!("[school-download] attachment could not be shown");
@@ -687,12 +692,13 @@ define_class!(
                 "[school-download] download failed: {}",
                 error.localizedDescription()
             );
-            match self.take(download) {
-                Some((file, Some(_), _)) => {
-                    let _ = std::fs::remove_file(file);
-                }
-                Some((file, None, _)) => self.ivars().host.download_finished(file, false),
-                None => {}
+            let Some((file, _)) = self.take(download) else {
+                return;
+            };
+            if file.response.is_some() {
+                let _ = std::fs::remove_file(file.path);
+            } else {
+                self.ivars().host.download_finished(file.path, false);
             }
         }
     }
@@ -1123,14 +1129,10 @@ impl SchoolNavigationDelegate {
         ivars.host.history(ivars.view, back, forward);
     }
 
-    /// Forgets a finished or failed download, returning its file, the
-    /// response of one shown in place, and the view it belongs to. A closed
-    /// popup's shim is released once its last download is done.
-    #[allow(clippy::type_complexity)]
-    fn take(
-        &self,
-        download: &WKDownload,
-    ) -> Option<(PathBuf, Option<Retained<NSURLResponse>>, Weak<WKWebView>)> {
+    /// Forgets a finished or failed download, returning its file and the view
+    /// it belongs to. A closed popup's shim is released once its last download
+    /// is done.
+    fn take(&self, download: &WKDownload) -> Option<(AttachedFile, Weak<WKWebView>)> {
         let (attachment, drained) = {
             let mut attachments = self.ivars().attachments.borrow_mut();
             let index = attachments
@@ -1143,8 +1145,7 @@ impl SchoolNavigationDelegate {
                 draining.retain(|shim| !std::ptr::eq(&**shim, self));
             });
         }
-        let (file, response) = attachment.file?;
-        Some((file, response, attachment.target))
+        Some((attachment.file?, attachment.target))
     }
 }
 
