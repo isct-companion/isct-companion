@@ -64,12 +64,23 @@ pub(crate) fn init() -> tauri::plugin::TauriPlugin<tauri::Wry> {
         .build()
 }
 
+#[derive(Clone, Copy, Debug, Serialize)]
+#[serde(rename_all = "lowercase")]
+enum VpnPhase {
+    Disconnected,
+    Connecting,
+    Connected,
+    Error,
+    /// This build brings no helper, and none is installed.
+    Unavailable,
+}
+
 /// What the webview renders: a stable state name plus, for failures, the
 /// error code the UI keys its guidance on.
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct VpnStatus {
-    state: &'static str,
+    state: VpnPhase,
     address: Option<String>,
     /// When the APM session ends (RFC 3339), for the countdown.
     expires_at: Option<String>,
@@ -102,16 +113,16 @@ impl From<VpnState> for VpnStatus {
             error: None,
         };
         match state {
-            VpnState::Disconnected => blank("disconnected"),
-            VpnState::Connecting => blank("connecting"),
+            VpnState::Disconnected => blank(VpnPhase::Disconnected),
+            VpnState::Connecting => blank(VpnPhase::Connecting),
             VpnState::Connected { address, expires_at } => Self {
                 address,
                 expires_at: expires_at.map(|at| at.to_rfc3339()),
-                ..blank("connected")
+                ..blank(VpnPhase::Connected)
             },
             VpnState::Error(error) => Self {
                 error: Some(error.code()),
-                ..blank("error")
+                ..blank(VpnPhase::Error)
             },
         }
     }
@@ -174,9 +185,9 @@ async fn status(webview: tauri::Webview, app: tauri::AppHandle) -> Result<VpnSta
     require_local_main(&webview)?;
     let status = settled(service(&app), VpnService::refresh).await?;
     // A development build without a staged payload can still use an installed helper.
-    if status.error == Some("helper_not_installed") && !payload(&app)?.exists() {
+    if status.error == Some(VpnError::HelperNotInstalled.code()) && !payload(&app)?.exists() {
         return Ok(VpnStatus {
-            state: "unavailable",
+            state: VpnPhase::Unavailable,
             error: None,
             ..status
         });
