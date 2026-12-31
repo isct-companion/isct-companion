@@ -137,13 +137,12 @@ impl Journal {
             .jobs
             .iter()
             .filter(|job| job.is_waiting_upload())
-            .cloned()
             .collect::<Vec<_>>();
         let [first, _, ..] = waiting.as_slice() else {
             return;
         };
 
-        let mut combined = first.clone();
+        let mut combined = Job::clone(first);
         combined.task.deliveries.clear();
         for job in &waiting {
             combined.absorb(job);

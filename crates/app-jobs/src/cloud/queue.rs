@@ -73,8 +73,8 @@ impl CloudSync {
             if self.0.tasks.is_closed() {
                 return Err(CloudSyncError::Stopped);
             }
-            // Turned off since the task was read.
-            if !self.state()?.is_enabled(provider) {
+            // Failed or turned off since the task was read.
+            if cooling.contains(&provider) || !self.state()?.is_enabled(provider) {
                 continue;
             }
 
