@@ -482,6 +482,41 @@ async fn an_opened_file_is_kept_until_the_service_has_a_newer_one() {
     assert!(!scene.service.document_folder("u1", "e1").exists());
 }
 
+/// A 404 of what the service asks around the file says nothing of the file:
+/// the copy kept here stands in, as for any other failure of the service.
+#[tokio::test]
+async fn a_missing_endpoint_around_the_file_keeps_the_copy() {
+    let mut scene = scene("endpoint").await;
+    scene.script.on(EXAM, 200, exam(1));
+    scene.script.on(READ_URL, 200, json!({"url": FILE_URL}));
+    scene.script.on(SAVED, 200, json!({"examIds": []}));
+    scene.script.reply(GET_FILE, Some((200, b"file".to_vec())));
+    let open = |download| ExamAction::Open { id: "e1".into(), download };
+    let kept = document(scene.act(open(true)).await);
+
+    // The limit is read again for a newer file, and the account is resumed.
+    scene.script.on(EXAM, 200, exam(2));
+    for missing in ["GET /api/client-config", "GET /api/me"] {
+        let answer = scene.script.replies.lock().unwrap()[missing].clone();
+        scene.script.on(missing, 404, json!({}));
+        for download in [false, true] {
+            scene.service.config = config::ConfigCache::default();
+            scene.service.session.get_mut().token = None;
+            scene.script.asked();
+            let opened = scene.act(open(download)).await;
+            assert!(scene.script.asked().iter().any(|asked| asked == missing));
+            if download {
+                assert!(matches!(opened, Err(ExamError::Unavailable)), "{missing}");
+            } else {
+                let opened = document(opened);
+                assert_eq!((opened.offline, &opened.path), (true, &kept.path), "{missing}");
+            }
+            assert!(Path::new(&kept.path).exists(), "{missing}");
+        }
+        scene.script.reply(missing, answer);
+    }
+}
+
 /// Every step that finds the file gone erases the copy kept here.
 #[tokio::test]
 async fn a_file_gone_from_the_service_is_erased() {

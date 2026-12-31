@@ -38,7 +38,8 @@ impl ExamShare {
         let config: Value = self
             .api
             .service(self.api.site(Method::GET, &["client-config"])?)
-            .await?;
+            .await
+            .map_err(ExamError::of_endpoint_without_item)?;
         let config = Arc::new(config);
         *cached = Some((Instant::now(), config.clone()));
         Ok(config)

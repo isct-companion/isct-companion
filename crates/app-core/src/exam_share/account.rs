@@ -168,7 +168,8 @@ impl Turn<'_> {
     /// (while the service grants before consent) leads to the consent page.
     async fn connect_profile(&mut self, mut token: SessionToken) -> Result<(), ExamError> {
         let request = self.get(&["me"])?.bearer_auth(&token.id_token);
-        let me: Me = self.share.api.service(request).await?;
+        let me: Result<Me, _> = self.share.api.service(request).await;
+        let me = me.map_err(ExamError::of_endpoint_without_item)?;
         match me.profile {
             Some(profile) if profile.role == "admin" => return Err(ExamError::Administrator),
             Some(_) => {}
@@ -205,7 +206,8 @@ impl Turn<'_> {
     async fn recheck(&mut self, token: SessionToken) -> Result<(), ExamError> {
         let request = self.post(&["auth", "claims", "refresh"])?;
         let request = request.bearer_auth(&token.id_token).json(&json!({}));
-        let claim: Claim = self.share.api.service(request).await?;
+        let claim: Result<Claim, _> = self.share.api.service(request).await;
+        let claim = claim.map_err(ExamError::of_endpoint_without_item)?;
         if claim.allowed {
             let updated = self.refresh(&token.saved).await?;
             return self.connect_granted(updated).await;

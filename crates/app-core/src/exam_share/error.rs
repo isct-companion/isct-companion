@@ -134,6 +134,16 @@ impl ExamError {
         matches!(self, Self::Unavailable | Self::Network | Self::Timeout)
     }
 
+    /// The failure of an endpoint that names no item. It is always there while
+    /// the service works, so a 404 of it is the service failing and never the
+    /// missing item whose kept copy `Turn::open` erases.
+    pub(super) fn of_endpoint_without_item(self) -> Self {
+        match self {
+            Self::NotFound => Self::Unavailable,
+            error => error,
+        }
+    }
+
     /// The service refused what was sent, so sending it again is refused
     /// too: an upload it refused leaves an orphaned file to roll back. Every
     /// other failure either may have reached the service unseen, ended the
