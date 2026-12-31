@@ -23,12 +23,8 @@ pub struct LmsCourse {
     pub shortname: String,
     #[serde(default)]
     pub idnumber: String,
-    #[serde(default, deserialize_with = "category_number")]
+    #[serde(default)]
     pub coursecategory: u64,
-    #[serde(default)]
-    pub startdate: i64,
-    #[serde(default)]
-    pub enddate: i64,
     #[serde(default)]
     pub viewurl: String,
     #[serde(default)]
@@ -179,14 +175,6 @@ pub fn id_of(value: Option<&Value>) -> Option<u64> {
         Value::String(text) => text.trim().parse().ok(),
         _ => None,
     }
-}
-
-fn category_number<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<u64, D::Error> {
-    Ok(match Value::deserialize(deserializer)? {
-        Value::Number(number) => number.as_u64().unwrap_or(0),
-        Value::String(text) => text.trim().parse().unwrap_or(0),
-        _ => 0,
-    })
 }
 
 pub fn is_lms_origin(url: &Url) -> bool {

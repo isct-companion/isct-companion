@@ -1,6 +1,6 @@
 //! `lms.enrolment`: the enrolled courses and the timetable grids that place
 //! them.
-use super::fields::text;
+use super::fields::{flag, id, text};
 use crate::pages::{
     lms::{Slot, TimetableGrid},
     SchoolParseError,
@@ -42,7 +42,7 @@ pub(crate) fn validate_enrolment(
     let mut ids = HashSet::new();
     let mut courses = Vec::with_capacity(listed.len());
     for value in listed {
-        let course = parse_course(value).ok_or("LMS enrolment lists a course without an id")?;
+        let course = parse_course(&value).ok_or("LMS enrolment lists a course without an id")?;
         if ids.insert(course.id) {
             courses.push(course);
         }
@@ -57,22 +57,23 @@ pub(crate) fn validate_enrolment(
 
 /// Only a record without an id is no course: one odd name or link must not
 /// keep the whole course list from ever committing.
-fn parse_course(value: Value) -> Option<LmsCourse> {
-    let mut course = serde_json::from_value::<LmsCourse>(value)
-        .ok()
-        .filter(|course| course.id != 0)?;
-    if course.fullname.trim().is_empty() {
-        course.fullname = course.shortname.clone();
-    }
-    course.fullname = decode_entities(&course.fullname)
-        .chars()
-        .take(1_000)
-        .collect();
-    course.shortname = course.shortname.chars().take(255).collect();
-    if !lms_url(&course.viewurl) {
-        course.viewurl = format!("{LMS_WWWROOT}/course/view.php?id={}", course.id);
-    }
-    Some(course)
+fn parse_course(record: &Value) -> Option<LmsCourse> {
+    let course_id = id(record, "id").filter(|id| *id != 0)?;
+    let named = |key| text(record, key).unwrap_or_default();
+    let shortname = named("shortname");
+    let fullname = Some(named("fullname")).filter(|name| !name.trim().is_empty());
+    let fullname = decode_entities(fullname.unwrap_or(shortname));
+    let viewurl = Some(named("viewurl")).filter(|url| lms_url(url));
+    Some(LmsCourse {
+        id: course_id,
+        fullname: fullname.chars().take(1_000).collect(),
+        shortname: shortname.chars().take(255).collect(),
+        idnumber: named("idnumber").to_owned(),
+        coursecategory: id(record, "coursecategory").unwrap_or(0),
+        viewurl: viewurl
+            .map_or_else(|| format!("{LMS_WWWROOT}/course/view.php?id={course_id}"), str::to_owned),
+        hidden: flag(record, "hidden", false),
+    })
 }
 
 /// The grid's meetings and unscheduled courses, of the enrolled `courses`
