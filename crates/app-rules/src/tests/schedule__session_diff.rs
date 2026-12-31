@@ -451,7 +451,9 @@ fn inverse_drafts_collapse_and_synced_clears_keep_old_edits_out() {
     let (put, deleted) = writes(&partial, &new);
     assert_eq!(deleted.len(), 1);
     assert_eq!(put.len(), 1);
-    assert!(put[0].0.is_none() && put[0].1.change.room.is_none());
+    // Without the key: a null would clear the room another device sets.
+    let written = serde_json::to_value(&put[0].1).unwrap();
+    assert!(put[0].0.is_none() && written.get("room").is_none());
 }
 
 #[test]
