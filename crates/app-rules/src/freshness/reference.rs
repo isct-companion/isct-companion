@@ -92,18 +92,14 @@ pub fn year_scope(kind: &str, year: i32) -> FileScope {
 /// A reference key's kind and scope; `None` for a key no reader knows.
 pub fn parse_key(key: &str) -> Option<(String, FileScope)> {
     let (kind, segment) = key.rsplit_once('/')?;
-    #[cfg(feature = "campus-map")]
-    if kind == CAMPUS_MAP_KIND {
-        return (segment == FileScope::Campus.segment())
-            .then(|| (kind.to_string(), FileScope::Campus));
-    }
-    if kind == ROOMS_KIND {
-        return (segment == FileScope::Rooms.segment())
-            .then(|| (kind.to_string(), FileScope::Rooms));
-    }
-    if kind == SUBJECTS_KIND {
-        return (segment == FileScope::Subjects.segment())
-            .then(|| (kind.to_string(), FileScope::Subjects));
+    let shared = [
+        #[cfg(feature = "campus-map")]
+        (CAMPUS_MAP_KIND, FileScope::Campus),
+        (ROOMS_KIND, FileScope::Rooms),
+        (SUBJECTS_KIND, FileScope::Subjects),
+    ];
+    if let Some((_, scope)) = shared.into_iter().find(|(name, _)| *name == kind) {
+        return (segment == scope.segment()).then(|| (kind.to_string(), scope));
     }
     let year = segment.parse::<i32>().ok()?;
     (REFERENCE_KINDS.contains(&kind) || kind == COURSES_KIND)

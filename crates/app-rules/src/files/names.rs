@@ -96,10 +96,6 @@ pub(crate) fn folder_name(value: &str) -> String {
     }
 }
 
-#[cfg(test)]
-#[path = "../tests/files__names.rs"]
-mod tests;
-
 /// The process that wrote a partial download temp file named
 /// `<target>.part-<pid>-<sequence>`. Partials of another
 /// process were orphaned by a crash or OS kill; cleanup reclaims them.
@@ -109,3 +105,7 @@ pub fn partial_download_owner(name: &str) -> Option<u32> {
     sequence.parse::<u64>().ok()?;
     pid.parse().ok()
 }
+
+#[cfg(test)]
+#[path = "../tests/files__names.rs"]
+mod tests;

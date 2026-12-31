@@ -5,6 +5,7 @@
 
 use crate::school::site::SchoolSite;
 use crate::text::merge::{lf, merge_text, MergedText};
+use serde::{Deserialize, Serialize};
 
 /// A site's look as the person can read and change it.
 pub struct Preset {
@@ -91,7 +92,6 @@ pub fn updated(text: &str, base: &str, preset: &str) -> MergedText {
     merged
 }
 
-use serde::{Deserialize, Serialize};
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SchoolPageCustomization {
