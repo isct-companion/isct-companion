@@ -116,12 +116,25 @@ fn public_key(app: &AppHandle) -> Option<String> {
         .map(str::to_owned)
 }
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+enum UpdatePhase {
+    #[default]
+    Idle,
+    /// A check the person started found the running version current.
+    Current,
+    Available,
+    Downloading,
+    Ready,
+    Error,
+}
+
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct UpdateStatus {
-    phase: &'static str,
+    phase: UpdatePhase,
     version: Option<String>,
-    /// Why `phase` is `error`.
+    /// Why `phase` is `Error`.
     failure: Option<CoreFailure>,
     release_url: &'static str,
     signed_updates: bool,
@@ -143,7 +156,7 @@ pub(crate) struct DownloadProgress {
 impl Default for UpdateStatus {
     fn default() -> Self {
         Self {
-            phase: "idle",
+            phase: UpdatePhase::default(),
             version: None,
             failure: None,
             release_url: RELEASES,
@@ -179,9 +192,14 @@ pub(crate) fn snapshot(app: &AppHandle) -> Result<UpdateStatus, CommandError> {
         .map_err(failed(ErrorCode::Internal))
 }
 impl UpdateStatus {
+    /// A download runs or waits to install, which a check does not replace.
+    fn holds_download(&self) -> bool {
+        matches!(self.phase, UpdatePhase::Downloading | UpdatePhase::Ready)
+    }
+
     fn set_phase(
         &mut self,
-        phase: &'static str,
+        phase: UpdatePhase,
         version: Option<String>,
         failure: Option<CoreFailure>,
     ) {
@@ -192,7 +210,7 @@ impl UpdateStatus {
         self.version = version;
         self.failure = failure;
         self.progress = None;
-        if phase == "error" {
+        if phase == UpdatePhase::Error {
             self.prompt = false;
         }
     }
@@ -262,20 +280,20 @@ async fn download_verified(app: &AppHandle, update: &mut Update) -> Result<Vec<u
 pub(crate) fn found(app: &AppHandle, update: AppUpdate) {
     let release = update.release;
     let changed = change(app, |status| {
-        if matches!(status.phase, "downloading" | "ready") {
+        if status.holds_download() {
             return false;
         }
         if let Some(release) = &release {
-            status.set_phase("available", Some(release.version.clone()), None);
+            status.set_phase(UpdatePhase::Available, Some(release.version.clone()), None);
             status.notes = release.notes.clone();
         } else {
             // A failed check the person started keeps the reason `check` gave.
             let (phase, failure) = if update.check_failed {
-                ("error", status.failure.clone())
+                (UpdatePhase::Error, status.failure.clone())
             } else if update.up_to_date {
-                ("current", None)
+                (UpdatePhase::Current, None)
             } else {
-                ("idle", None)
+                (UpdatePhase::Idle, None)
             };
             status.set_phase(phase, None, failure);
         }
@@ -316,10 +334,10 @@ pub(crate) async fn check(app: AppHandle) -> Result<(), CommandError> {
     if let Err(error) = core_ports::core(&app).check_app_update().await {
         let failure = CoreFailure::report(&error);
         change(&app, |status| {
-            if matches!(status.phase, "downloading" | "ready") {
+            if status.holds_download() {
                 return false;
             }
-            status.set_phase("error", None, Some(failure));
+            status.set_phase(UpdatePhase::Error, None, Some(failure));
             true
         })?;
     }
@@ -338,44 +356,16 @@ pub(crate) async fn download(app: AppHandle, version: String) -> Result<bool, Co
     let updates = app.state::<DesktopUpdates>();
     let claim = updates.download.try_lock();
     let current = snapshot(&app)?;
-    if current.phase == "ready" {
+    if current.phase == UpdatePhase::Ready {
         return Ok(current.version.as_ref() == Some(&version));
     }
     let Ok(_download) = claim else {
         return Ok(false);
     };
     let result = async {
-        let source = UpdateSource::current(&app)?;
-        let public_key =
-            public_key(&app).ok_or_else(|| refused("this build installs no signed updates"))?;
-        let mut update = app
-            .updater_builder()
-            .pubkey(public_key)
-            .endpoints(vec![source
-                .manifest
-                .parse()
-                .map_err(failed(ErrorCode::UpdateFailed))?])
-            .map_err(updater)?
-            .timeout(Duration::from_secs(30))
-            .configure_client(|client| {
-                client
-                    .connect_timeout(DOWNLOAD_STALL)
-                    .read_timeout(DOWNLOAD_STALL)
-            })
-            .build()
-            .map_err(updater)?
-            .check()
-            .await
-            .map_err(updater)?
-            .ok_or_else(|| refused("the signed manifest offers no update"))?;
-        if update.version != version.trim_start_matches('v') {
-            return Err(refused("the signed manifest is for a different version"));
-        }
-        if !source.approves(&update.download_url) {
-            return Err(refused("the update download source is not approved"));
-        }
+        let mut update = signed_update(&app, &version).await?;
         change(&app, |status| {
-            status.set_phase("downloading", Some(version.clone()), None);
+            status.set_phase(UpdatePhase::Downloading, Some(version.clone()), None);
             true
         })?;
         let bytes = download_verified(&app, &mut update).await?;
@@ -385,7 +375,7 @@ pub(crate) async fn download(app: AppHandle, version: String) -> Result<bool, Co
             .map_err(failed(ErrorCode::Internal))?
             .pending = Some((update, bytes));
         change(&app, |status| {
-            status.set_phase("ready", Some(version.clone()), None);
+            status.set_phase(UpdatePhase::Ready, Some(version.clone()), None);
             true
         })
     }
@@ -394,12 +384,49 @@ pub(crate) async fn download(app: AppHandle, version: String) -> Result<bool, Co
         Ok(status) => Ok(status),
         Err(error) => {
             change(&app, |status| {
-                status.set_phase("error", Some(version), Some(error.failure().clone()));
+                status.set_phase(UpdatePhase::Error, Some(version), Some(error.failure().clone()));
                 true
             })?;
             Err(error)
         }
     }
+}
+
+/// The update the signed manifest offers, when it is `version` from the
+/// project's own downloads.
+#[cfg(not(feature = "demo"))]
+async fn signed_update(app: &AppHandle, version: &str) -> Result<Update, CommandError> {
+    let source = UpdateSource::current(app)?;
+    let public_key =
+        public_key(app).ok_or_else(|| refused("this build installs no signed updates"))?;
+    let manifest = source
+        .manifest
+        .parse()
+        .map_err(failed(ErrorCode::UpdateFailed))?;
+    let update = app
+        .updater_builder()
+        .pubkey(public_key)
+        .endpoints(vec![manifest])
+        .map_err(updater)?
+        .timeout(Duration::from_secs(30))
+        .configure_client(|client| {
+            client
+                .connect_timeout(DOWNLOAD_STALL)
+                .read_timeout(DOWNLOAD_STALL)
+        })
+        .build()
+        .map_err(updater)?
+        .check()
+        .await
+        .map_err(updater)?
+        .ok_or_else(|| refused("the signed manifest offers no update"))?;
+    if update.version != version.trim_start_matches('v') {
+        return Err(refused("the signed manifest is for a different version"));
+    }
+    if !source.approves(&update.download_url) {
+        return Err(refused("the update download source is not approved"));
+    }
+    Ok(update)
 }
 
 pub(crate) fn request_install(app: &AppHandle, version: Option<&str>) -> Result<(), CommandError> {
