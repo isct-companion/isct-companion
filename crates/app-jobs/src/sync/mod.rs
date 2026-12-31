@@ -11,6 +11,7 @@ mod lanes;
 #[cfg(feature = "agent")]
 mod one_off;
 mod plan_engine;
+mod planning;
 mod presses;
 mod record;
 mod runs;
@@ -24,14 +25,7 @@ pub use presses::ReadRefused;
 use super::{
     engine::{Lease, WakeDirective},
     public::{announcements, references},
-    school::{
-        self,
-        holds::{Credentials, Facts, Held, Holds, Waited},
-        inputs::Inputs,
-        keys::{self, Lane},
-        planner::{Candidate, Planner},
-        KeyEnd, SchoolReaders, View,
-    },
+    school::{self, holds::Credentials, KeyEnd, SchoolReaders},
     status::{
         snapshot::{self, Shown},
         SyncSnapshot,
@@ -45,14 +39,10 @@ use app_school::moodle::LmsReader;
 use app_school::session::auth::{SchoolAuthProfile, SchoolAuthService};
 use app_school::session::AccountWait;
 use app_school::session::SchoolSessionSnapshot;
-use chrono::{DateTime, Utc};
-use hints::Target;
-use presses::{Asked, INTENT_LIFETIME};
-use record::Written;
+use planning::Planning;
 use std::{
-    collections::{HashMap, HashSet},
+    collections::HashMap,
     sync::{Arc, Mutex, OnceLock},
-    time::Instant,
 };
 
 /// The accounts as their session snapshots last said, for the status line
@@ -76,38 +66,6 @@ struct SyncJob {
     /// Keys a page showed since the last evaluation; touched for gc.
     shown: Mutex<Vec<Key>>,
     published: Mutex<Option<SyncSnapshot>>,
-}
-
-/// What the planner decides from, under the engine's lock.
-#[derive(Default)]
-pub(crate) struct Planning {
-    facts: Facts,
-    inputs: Inputs,
-    opens: HashMap<View, Instant>,
-    requests: Vec<(Target, Instant)>,
-    /// An LMS refresh waits for its course list before naming its courses.
-    follow_lms: Option<Instant>,
-}
-
-/// What `SyncJob::plan` found.
-struct Plan {
-    /// Every due key that is not leased, in lease order.
-    candidates: Vec<Candidate>,
-    /// When the plan next changes by time alone.
-    next: Option<DateTime<Utc>>,
-    /// The same with the app out of front: when an OS background
-    /// opportunity would next find a key due.
-    background: Option<DateTime<Utc>>,
-}
-
-/// One finished read, to fold into what the planner decides from.
-struct Ended<'a> {
-    lease: &'a Lease,
-    end: &'a KeyEnd,
-    written: &'a Written,
-    plan: &'a [Candidate],
-    /// The facts now; the read may have ended under older ones.
-    credentials: &'a Credentials,
 }
 
 impl SyncJob {
@@ -136,82 +94,6 @@ impl SyncJob {
             Some(readers) => school::credentials(&readers),
             None => Credentials::default(),
         }
-    }
-
-    /// Takes `inputs` in and names the keys asked for by hand since the last
-    /// evaluation.
-    fn asked(state: &mut Planning, inputs: Inputs, at: Instant, now: DateTime<Utc>) -> Vec<Asked> {
-        state.inputs = inputs;
-        state
-            .opens
-            .retain(|_, opened| at.saturating_duration_since(*opened) < INTENT_LIFETIME);
-        let mut asked = Vec::new();
-        for (target, at) in std::mem::take(&mut state.requests) {
-            asked.extend(target.keys(&state.inputs, at, now));
-            if target.reads_lms_list() {
-                state.follow_lms = Some(at);
-            }
-        }
-        asked
-    }
-
-    /// What is due besides the `leased` keys. `manual` holds the keys wanted
-    /// by hand, each with its scope.
-    fn plan(
-        state: &mut Planning,
-        credentials: &Credentials,
-        manual: &HashMap<Key, Option<String>>,
-        leased: &HashSet<Key>,
-        now: DateTime<Utc>,
-    ) -> Plan {
-        state.facts.paused.retain(|_, until| *until > now);
-        // A wait seen under facts that moved since holds nothing. One a read
-        // settled after these facts were read is newer, and stays.
-        state
-            .facts
-            .waited
-            .retain(|_, waited| waited.version >= credentials.version);
-        let opens: Vec<View> = state.opens.keys().cloned().collect();
-        let planner = Planner {
-            inputs: &state.inputs,
-            opens: &opens,
-            manual,
-            now,
-        };
-        let candidates = planner.plan(&state.facts, credentials, leased);
-        let foreground = state.facts.presence.foreground;
-        let next = planner.next_due(foreground, &candidates);
-        // The shell hands the OS the directive it holds when it leaves the
-        // front, before Core hears of it.
-        let background = if foreground {
-            planner.next_due(false, &candidates)
-        } else {
-            next
-        };
-        Plan { candidates, next, background }
-    }
-
-    /// Why a planned key may not be leased after all, asked again at that
-    /// moment.
-    fn hold(
-        candidate: &Candidate,
-        state: &Planning,
-        credentials: &Credentials,
-        now: DateTime<Utc>,
-    ) -> Option<Held> {
-        let holds = Holds {
-            inputs: &state.inputs,
-            facts: &state.facts,
-            credentials,
-            now,
-        };
-        holds.hold(&candidate.key, candidate.priority, candidate.depth)
-    }
-
-    /// Why a one-off read queued for `lane` may not run after all.
-    #[cfg(feature = "agent")]
-    fn lane_hold(lane: Lane, state: &Planning, now: DateTime<Utc>) -> Option<Held> {
-        school::holds::request_hold(lane, None, &state.facts, None, now)
     }
 
     /// Reads and commits one leased key. `reader` is the LMS transport, shared
@@ -254,85 +136,6 @@ impl SyncJob {
             Dataset::Reference => references::read_reference(lease, &self.probes).await,
             Dataset::Announcements => announcements::read(lease).await,
         }
-    }
-
-    /// Folds a finished read in; whether the plan must be made again now.
-    fn settled(state: &mut Planning, ended: Ended<'_>) -> bool {
-        let Ended {
-            lease,
-            end,
-            written,
-            plan,
-            credentials,
-        } = ended;
-        let key = &lease.key;
-        match &written.after {
-            Some(after) => {
-                state.inputs.states.insert(key.clone(), after.clone());
-            }
-            None => {
-                if !matches!(end, KeyEnd::Stale) {
-                    state.inputs.states.remove(key);
-                }
-            }
-        }
-        if let Some((beside, after)) = &written.beside {
-            state.inputs.states.insert(beside.clone(), after.clone());
-        }
-        let mut replan = false;
-        match end {
-            KeyEnd::Done { .. } => {
-                state
-                    .facts
-                    .paused
-                    .remove(Lane::of(key.dataset).host().name());
-                // Keys held for this one (`keys::prerequisite`) are due now.
-                replan = plan
-                    .iter()
-                    .any(|candidate| keys::prerequisite(&candidate.key).as_ref() == Some(key));
-            }
-            // Decided under the facts in force now: this key at this depth is
-            // not leased again until they move. Other keys wait only by the
-            // facts themselves.
-            KeyEnd::Blocked { profile, wait, version, .. } if *version == credentials.version => {
-                log::info!(target: "app_jobs::sync", "{key} ended waiting for {profile:?} ({wait:?}) at credential version {version}");
-                state.facts.waited.insert(
-                    (key.clone(), lease.depth),
-                    Waited {
-                        version: *version,
-                        held: Held::Account {
-                            profile: *profile,
-                            wait: wait.clone(),
-                        },
-                    },
-                );
-                replan = true;
-            }
-            // The facts moved since the sessions decided (a Connect or Retry
-            // landed meanwhile): the verdict is stale, only its run is kept.
-            KeyEnd::Blocked { profile, version, .. } => {
-                log::info!(target: "app_jobs::sync", "{key} ended waiting for {profile:?} at credential version {version}, now {}; not held", credentials.version);
-                replan = true;
-            }
-            KeyEnd::Offline { .. } => replan = true,
-            // The stored course list changed under the read: plan from it again.
-            KeyEnd::NotEnrolled { .. } => replan = true,
-            KeyEnd::HostPaused { host, until, .. } => {
-                state.facts.paused.insert(host, *until);
-                replan = true;
-            }
-            KeyEnd::Failed { .. } | KeyEnd::Cancelled { .. } | KeyEnd::Stale => {}
-        }
-        if key.dataset == Dataset::LmsEnrolment
-            && !matches!(end, KeyEnd::Cancelled { .. } | KeyEnd::Stale)
-        {
-            if let Some(at) = state.follow_lms.take() {
-                state.requests.push((Target::LmsCurrentCourses, at));
-            }
-            // New courses bring new keys.
-            replan = true;
-        }
-        replan
     }
 
     /// After every engine turn: the progress may have changed, and so did the
