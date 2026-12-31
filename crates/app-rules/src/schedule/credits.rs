@@ -3,6 +3,7 @@ use crate::error::RuleError;
 use crate::workspace::dates::Term;
 use crate::workspace::rows;
 use crate::workspace::school_records::{Grade, Registration};
+use std::collections::{BTreeMap, BTreeSet};
 
 pub(crate) fn declared_term_credits(
     rows: &[Registration],
@@ -13,8 +14,9 @@ pub(crate) fn declared_term_credits(
     fn quarters(row: &Registration) -> &[u8] {
         row.quarters.as_deref().unwrap_or_default()
     }
-    let declared: Vec<_> = rows::visible(rows)
-        .filter(|row| row.kind.as_deref() == Some("declared") && row.offering_id.starts_with(&year))
+    let declared = rows::visible(rows).filter(|row| row.kind.as_deref() == Some("declared"));
+    let declared: Vec<_> = declared
+        .filter(|row| row.offering_id.starts_with(&year))
         .filter(|row| quarters(row).contains(&term.quarter))
         .collect();
     if declared.is_empty() {
@@ -28,62 +30,73 @@ pub(crate) fn declared_term_credits(
 
 /// Published results are the historical credit ledger. Quarter spans share
 /// the effective total, as they do on the current declaration page.
-pub(crate) fn earned_credits_by_term(rows: &[Grade]) -> std::collections::BTreeMap<String, f64> {
-    let mut totals = std::collections::BTreeMap::new();
+pub(crate) fn earned_credits_by_term(rows: &[Grade]) -> BTreeMap<String, f64> {
+    let mut totals = BTreeMap::new();
     for row in rows::visible(rows) {
-        let completed = row.completed.as_deref().unwrap_or_default();
-        let Some(year) = completed
-            .get(..4)
-            .filter(|s| s.bytes().all(|b| b.is_ascii_digit()))
+        let quarters = row.quarters();
+        let (Some(year), Some(passed), Some(credits)) =
+            (row.year_completed(), row.passed(), row.credit_total())
         else {
             continue;
         };
-        let quarter_text = row.quarter.as_deref().unwrap_or_default();
-        let mut quarters: std::collections::BTreeSet<_> = quarter_text
-            .chars()
-            .filter_map(|c| c.to_digit(10))
-            .filter(|q| (1..=4).contains(q))
-            .collect();
-        if quarter_text.contains(['-', '〜', '～', '–']) && quarters.len() == 2 {
-            if let (Some(&first), Some(&last)) = (quarters.first(), quarters.last()) {
-                quarters.extend(first..=last);
-            }
-        }
-        if quarters.is_empty() {
-            continue;
-        }
-        let result = row.result.as_deref().unwrap_or_default().trim();
-        let numeric = result.parse::<f64>().ok().filter(|v| v.is_finite());
-        let passed = numeric.is_some_and(|v| v >= 60.0)
-            || matches!(result, "合格" | "認定" | "P" | "Pass" | "認" | "A" | "B" | "C" | "S");
-        // Pending/unknown results do not establish an earned-credit ledger.
-        if !passed && numeric.is_none() && !matches!(result, "不合格" | "不可" | "F" | "Fail")
-        {
-            continue;
-        }
-        let credits = row.effective_credits.or_else(|| {
-            let raw = row.credits.as_deref()?;
-            raw.trim()
-                .trim_matches(['[', ']'])
-                .split('-')
-                .map(|part| part.trim().parse::<f64>())
-                .collect::<Result<Vec<_>, _>>()
-                .ok()
-                .map(|parts| parts.iter().sum())
-        });
-        let Some(credits) = credits.filter(|v| v.is_finite() && *v >= 0.0) else {
-            continue;
+        let earned = if passed {
+            credits / quarters.len() as f64
+        } else {
+            0.0
         };
-        for quarter in &quarters {
-            *totals.entry(format!("{year}-{quarter}Q")).or_insert(0.0) += if passed {
-                credits / quarters.len() as f64
-            } else {
-                0.0
-            };
+        for quarter in quarters {
+            *totals.entry(format!("{year}-{quarter}Q")).or_insert(0.0) += earned;
         }
     }
     for total in totals.values_mut() {
         *total = (*total * 100.0).round() / 100.0;
     }
     totals
+}
+
+impl Grade {
+    fn year_completed(&self) -> Option<&str> {
+        let year = self.completed.as_deref()?.get(..4)?;
+        year.bytes().all(|b| b.is_ascii_digit()).then_some(year)
+    }
+
+    /// The quarters it names (`1-2Q`, `3〜4Q`), a span with those between.
+    fn quarters(&self) -> BTreeSet<u32> {
+        let text = self.quarter.as_deref().unwrap_or_default();
+        let digits = text.chars().filter_map(|c| c.to_digit(10));
+        let mut quarters: BTreeSet<_> = digits.filter(|q| (1..=4).contains(q)).collect();
+        if text.contains(['-', '〜', '～', '–']) && quarters.len() == 2 {
+            if let (Some(&first), Some(&last)) = (quarters.first(), quarters.last()) {
+                quarters.extend(first..=last);
+            }
+        }
+        quarters
+    }
+
+    /// Whether the result earns its credits. None while it is pending or
+    /// unknown: that establishes no earned-credit ledger.
+    fn passed(&self) -> Option<bool> {
+        let result = self.result.as_deref().unwrap_or_default().trim();
+        if let Some(mark) = result.parse::<f64>().ok().filter(|v| v.is_finite()) {
+            return Some(mark >= 60.0);
+        }
+        match result {
+            "合格" | "認定" | "P" | "Pass" | "認" | "A" | "B" | "C" | "S" => Some(true),
+            "不合格" | "不可" | "F" | "Fail" => Some(false),
+            _ => None,
+        }
+    }
+
+    /// The credits the school counts, else the sum of the printed ones
+    /// (`[1-0-0]`).
+    fn credit_total(&self) -> Option<f64> {
+        let printed = || {
+            let parts = self.credits.as_deref()?.trim();
+            let parts = parts.trim_matches(['[', ']']).split('-');
+            let parts = parts.map(|part| part.trim().parse::<f64>());
+            parts.sum::<Result<f64, _>>().ok()
+        };
+        let total = self.effective_credits.or_else(printed);
+        total.filter(|v| v.is_finite() && *v >= 0.0)
+    }
 }

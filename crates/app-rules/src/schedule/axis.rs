@@ -87,73 +87,96 @@ pub(crate) fn timetable_axis(
     latest: Option<&str>,
 ) -> Result<TimetableAxis, RuleError> {
     validate_teaching_periods(periods)?;
-    let mut stops = Vec::new();
-    let mut rows = Vec::new();
-    let mut offset = 0.0;
-    let mut previous: Option<(u32, &str)> = None;
-    for block in periods {
-        let start = clock_minutes(&block.start_time)?;
-        let end = clock_minutes(&block.end_time)?;
-        if let Some((previous_end, previous_clock)) = previous {
-            if start - previous_end >= BREAK_BAND_MINUTES {
-                rows.push(AxisRow {
-                    periods: None,
-                    start_time: previous_clock.into(),
-                    end_time: block.start_time.clone(),
-                    top: offset,
-                    bottom: offset + BREAK_BAND_ROWS,
-                });
-                offset += BREAK_BAND_ROWS;
-            }
-        }
-        let height = f64::from(block.periods[1].saturating_sub(block.periods[0]) + 1);
-        stops.push(AxisStop { minutes: start, offset });
-        stops.push(AxisStop {
-            minutes: end,
-            offset: offset + height,
-        });
-        rows.push(AxisRow {
-            periods: Some(block.periods),
-            start_time: block.start_time.clone(),
-            end_time: block.end_time.clone(),
-            top: offset,
-            bottom: offset + height,
-        });
-        offset += height;
-        previous = Some((end, &block.end_time));
+    let mut axis = teaching_axis(periods)?;
+    if let (Some(earliest), Some(first)) = (earliest, periods.first()) {
+        axis.start_at(clock_minutes(earliest)?, first)?;
     }
-    let pace = |block: Option<&TeachingPeriod>| -> Result<f64, RuleError> {
-        let Some(block) = block else { return Ok(1.0) };
-        let minutes = clock_minutes(&block.end_time)? - clock_minutes(&block.start_time)?;
-        let rows = f64::from(block.periods[1].saturating_sub(block.periods[0]) + 1);
-        Ok(f64::from(minutes.max(1)) / rows)
+    if let (Some(latest), Some(last)) = (latest, periods.last()) {
+        axis.end_at(clock_minutes(latest)?, last)?;
+    }
+    Ok(axis)
+}
+
+/// The axis of the teaching day alone.
+fn teaching_axis(periods: &[TeachingPeriod]) -> Result<TimetableAxis, RuleError> {
+    let mut axis = TimetableAxis {
+        length: 0.0,
+        stops: Vec::new(),
+        rows: Vec::new(),
     };
-    if let (Some(raw), Some(first)) = (earliest, stops.first().map(|stop| stop.minutes)) {
-        let earliest = clock_minutes(raw)?;
-        if earliest < first {
-            let lead = f64::from(first - earliest) / pace(periods.first())?;
-            for stop in &mut stops {
-                stop.offset += lead;
+    let mut previous: Option<&TeachingPeriod> = None;
+    for block in periods {
+        let (start, end) = (clock_minutes(&block.start_time)?, clock_minutes(&block.end_time)?);
+        if let Some(previous) = previous {
+            if start - clock_minutes(&previous.end_time)? >= BREAK_BAND_MINUTES {
+                axis.add_row(None, &previous.end_time, &block.start_time, BREAK_BAND_ROWS);
             }
-            for row in &mut rows {
-                row.top += lead;
-                row.bottom += lead;
-            }
-            stops.insert(0, AxisStop { minutes: earliest, offset: 0.0 });
-            offset += lead;
         }
+        let top = axis.length;
+        axis.add_row(Some(block.periods), &block.start_time, &block.end_time, height(block));
+        axis.stops.push(AxisStop { minutes: start, offset: top });
+        axis.stops.push(AxisStop {
+            minutes: end,
+            offset: axis.length,
+        });
+        previous = Some(block);
     }
-    if let (Some(raw), Some(last)) = (latest, stops.last().map(|stop| stop.minutes)) {
-        let latest = clock_minutes(raw)?;
-        if latest > last {
-            offset += f64::from(latest - last) / pace(periods.last())?;
-            stops.push(AxisStop { minutes: latest, offset });
-        }
-    }
-    Ok(TimetableAxis { length: offset, stops, rows })
+    Ok(axis)
+}
+
+/// The rows a teaching block takes.
+fn height(block: &TeachingPeriod) -> f64 {
+    f64::from(block.periods[1].saturating_sub(block.periods[0]) + 1)
+}
+
+/// How many minutes a row of `block` stands for.
+fn pace(block: &TeachingPeriod) -> Result<f64, RuleError> {
+    let minutes = clock_minutes(&block.end_time)? - clock_minutes(&block.start_time)?;
+    Ok(f64::from(minutes.max(1)) / height(block))
 }
 
 impl TimetableAxis {
+    fn add_row(&mut self, periods: Option<[u8; 2]>, start: &str, end: &str, height: f64) {
+        let top = self.length;
+        self.length += height;
+        self.rows.push(AxisRow {
+            periods,
+            start_time: start.into(),
+            end_time: end.into(),
+            top,
+            bottom: self.length,
+        });
+    }
+
+    /// Moves everything down for a class that starts before the `first` block.
+    fn start_at(&mut self, minutes: u32, first: &TeachingPeriod) -> Result<(), RuleError> {
+        let start = clock_minutes(&first.start_time)?;
+        if minutes >= start {
+            return Ok(());
+        }
+        let lead = f64::from(start - minutes) / pace(first)?;
+        for stop in &mut self.stops {
+            stop.offset += lead;
+        }
+        for row in &mut self.rows {
+            row.top += lead;
+            row.bottom += lead;
+        }
+        self.stops.insert(0, AxisStop { minutes, offset: 0.0 });
+        self.length += lead;
+        Ok(())
+    }
+
+    /// Adds room below for a class that ends after the `last` block.
+    fn end_at(&mut self, minutes: u32, last: &TeachingPeriod) -> Result<(), RuleError> {
+        let end = clock_minutes(&last.end_time)?;
+        if minutes > end {
+            self.length += f64::from(minutes - end) / pace(last)?;
+            self.stops.push(AxisStop { minutes, offset: self.length });
+        }
+        Ok(())
+    }
+
     /// The offset of a clock time (minutes since midnight).
     pub fn offset(&self, minutes: u32) -> f64 {
         let (Some(first), Some(last)) = (self.stops.first(), self.stops.last()) else {

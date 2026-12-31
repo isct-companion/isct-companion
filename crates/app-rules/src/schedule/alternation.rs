@@ -182,14 +182,7 @@ pub(crate) fn resolve(
     };
     let group = chosen_group(workspace, &semester);
     let Some(schedule) = published_schedule(workspace, course.offering_id.as_deref()) else {
-        return Resolution::Weekly(Some(Alternation {
-            turn: None,
-            scheduled: false,
-            group,
-            session: None,
-            number: None,
-            pair: None,
-        }));
+        return Resolution::Weekly(Some(Alternation { group, ..Alternation::default() }));
     };
     let Some(session) = schedule.sessions.iter().find(|row| row.date == date) else {
         return Resolution::Hide;
@@ -222,12 +215,9 @@ pub(crate) fn template(workspace: &Workspace, course: &Course, term: &str) -> Op
     }
     let semester = semester_of(term)?;
     Some(Alternation {
-        turn: None,
         scheduled: published_schedule(workspace, course.offering_id.as_deref()).is_some(),
         group: chosen_group(workspace, &semester),
-        session: None,
-        number: None,
-        pair: None,
+        ..Alternation::default()
     })
 }
 
@@ -286,51 +276,52 @@ pub(crate) fn pair_blocks(blocks: &mut Vec<Occurrence>) -> Result<(), RuleError>
         }
         if let Some(j) = partner {
             let other = blocks.remove(j);
-            let block = &mut blocks[i];
-            let (exercise, lab) = if exercise_first(block, &other) == Some(true) {
-                (block.clone(), other)
+            let block = blocks[i].clone();
+            blocks[i] = if exercise_first(&block, &other) == Some(true) {
+                shared_block(block, other)
             } else {
-                (other, block.clone())
-            };
-            let join = |a: &str, b: &str| match (a, b) {
-                ("", b) => b.to_owned(),
-                (a, "") => a.to_owned(),
-                (a, b) if a == b => a.to_owned(),
-                (a, b) => format!("{a} / {b}"),
-            };
-            let (own, theirs) = (
-                exercise.alternation.clone().unwrap_or_default(),
-                lab.alternation.clone().unwrap_or_default(),
-            );
-            let same_turn = own.turn == theirs.turn;
-            *block = Occurrence {
-                title: join(&exercise.title, &lab.title),
-                subtitle: Some(join(
-                    exercise.subtitle.as_deref().unwrap_or_default(),
-                    lab.subtitle.as_deref().unwrap_or_default(),
-                )),
-                room: join(&exercise.room, &lab.room),
-                room_label: join(&exercise.room_label, &lab.room_label),
-                room_place: None,
-                start_time: exercise.start_time.clone().min(lab.start_time.clone()),
-                end_time: exercise.end_time.clone().max(lab.end_time.clone()),
-                alternation: Some(Alternation {
-                    scheduled: own.scheduled && theirs.scheduled,
-                    turn: own.turn.filter(|_| same_turn),
-                    number: own.number.clone().filter(|_| same_turn),
-                    session: own
-                        .session
-                        .clone()
-                        .filter(|_| own.session == theirs.session),
-                    pair: Some(vec![paired_course(&exercise), paired_course(&lab)]),
-                    ..own
-                }),
-                ..exercise
+                shared_block(other, block)
             };
         }
         i += 1;
     }
     Ok(())
+}
+
+/// The one block an exercise and the lab in its slot show as.
+fn shared_block(exercise: Occurrence, lab: Occurrence) -> Occurrence {
+    let join = |a: &str, b: &str| match (a, b) {
+        ("", b) => b.to_owned(),
+        (a, "") => a.to_owned(),
+        (a, b) if a == b => a.to_owned(),
+        (a, b) => format!("{a} / {b}"),
+    };
+    let pair = vec![paired_course(&exercise), paired_course(&lab)];
+    let own = exercise.alternation.clone().unwrap_or_default();
+    let theirs = lab.alternation.unwrap_or_default();
+    let same_turn = own.turn == theirs.turn;
+    let same_session = own.session == theirs.session;
+    Occurrence {
+        title: join(&exercise.title, &lab.title),
+        subtitle: Some(join(
+            exercise.subtitle.as_deref().unwrap_or_default(),
+            lab.subtitle.as_deref().unwrap_or_default(),
+        )),
+        room: join(&exercise.room, &lab.room),
+        room_label: join(&exercise.room_label, &lab.room_label),
+        room_place: None,
+        start_time: exercise.start_time.clone().min(lab.start_time),
+        end_time: exercise.end_time.clone().max(lab.end_time),
+        alternation: Some(Alternation {
+            scheduled: own.scheduled && theirs.scheduled,
+            turn: own.turn.filter(|_| same_turn),
+            number: own.number.filter(|_| same_turn),
+            session: own.session.filter(|_| same_session),
+            pair: Some(pair),
+            group: own.group,
+        }),
+        ..exercise
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
