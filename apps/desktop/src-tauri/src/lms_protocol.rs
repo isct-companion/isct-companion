@@ -1,3 +1,5 @@
+//! The `lmsfile` protocol: a course file for the app's own page, from this
+//! device or downloaded (`approach/lms-file-scheme`).
 use crate::lms_files::{self, Material};
 use app_core::files::{MaterialError, MaterialFailure};
 use serde_json::json;
@@ -8,7 +10,7 @@ use std::{
     path::Path,
     time::UNIX_EPOCH,
 };
-use tauri::{http, AppHandle};
+use tauri::{http, AppHandle, UriSchemeContext, UriSchemeResponder, Wry};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Reason {
@@ -233,10 +235,31 @@ fn request_input(request: &http::Request<Vec<u8>>) -> Result<(String, String, bo
 
 /// Serves a course file to the page (`<img>`, media): only a file Core has
 /// on disk is an answer; anything else is the reason it is not.
-pub(crate) async fn handle(
-    app: AppHandle,
+/// Answers an `lmsfile` request, which only the app's own page makes.
+pub(crate) fn respond(
+    context: UriSchemeContext<'_, Wry>,
     request: http::Request<Vec<u8>>,
-) -> http::Response<Vec<u8>> {
+    responder: UriSchemeResponder,
+) {
+    log::info!("[lms-file] protocol {} from {}", request.method(), context.webview_label());
+    if context.webview_label() != "main" {
+        responder.respond(
+            http::Response::builder()
+                .status(http::StatusCode::BAD_REQUEST)
+                .header(http::header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
+                .header("X-Isct-Reason", "invalid")
+                .body(br#"{"reason":"invalid"}"#.to_vec())
+                .unwrap_or_else(|_| http::Response::new(Vec::new())),
+        );
+        return;
+    }
+    let app = context.app_handle().clone();
+    tauri::async_runtime::spawn(async move {
+        responder.respond(handle(app, request).await);
+    });
+}
+
+async fn handle(app: AppHandle, request: http::Request<Vec<u8>>) -> http::Response<Vec<u8>> {
     if let Some(response) = preflight(&request) {
         return response;
     }

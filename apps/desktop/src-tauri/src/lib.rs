@@ -14,11 +14,8 @@ const _: () = assert!(
     "app-core's `demo` feature must match the desktop app's"
 );
 
-use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
-
-use app_core::{error::ErrorCode, school::SchoolAuthService, store::DataStore};
-use cloud::DesktopCloudService;
-use school_web::SchoolWebController;
+use main_window::require_local_main;
+use tauri::Manager;
 
 mod agent_clients;
 mod agent_server;
@@ -33,6 +30,7 @@ mod hand_in;
 pub(crate) use command_error::{failed, CommandError};
 mod commands;
 mod desktop_updates;
+mod exit;
 mod file_share;
 #[cfg(target_os = "macos")]
 mod file_share_macos;
@@ -42,6 +40,7 @@ mod file_share_windows;
 mod icloud;
 mod lms_files;
 mod lms_protocol;
+mod main_window;
 mod native_dialog;
 mod native_text;
 #[cfg(target_os = "macos")]
@@ -68,6 +67,7 @@ mod secret_clipboard_macos;
 #[cfg(target_os = "windows")]
 mod secret_clipboard_windows;
 mod secrets;
+mod startup;
 mod system_events;
 #[cfg(target_os = "macos")]
 mod traffic_lights_macos;
@@ -79,94 +79,6 @@ mod window_close_macos;
 #[cfg(target_os = "windows")]
 mod window_close_windows;
 mod workspaces;
-
-/// The operating system and tools this binary was compiled for, so the UI
-/// never sniffs user agents.
-/// The window material is decided here too, once, before the page loads.
-fn native_bootstrap() -> String {
-    format!(
-        "Object.defineProperty(window,'__ISCT_COMPANION_NATIVE_OS__',{{value:'{}',writable:false,configurable:false}});\
-         Object.defineProperty(window,'__ISCT_COMPANION_WINDOW_MATERIAL__',{{value:'{}',writable:false,configurable:false}});         Object.defineProperty(window,'__ISCT_COMPANION_TOOLS__',{{value:Object.freeze({}),writable:false,configurable:false}});{}",
-        std::env::consts::OS,
-        window_material().unwrap_or(""),
-        plugins::tools_json(),
-        demo_clock()
-    )
-}
-
-/// The demo scene's clock offset for the page (`wallNow`); a normal build's
-/// page reads the system clock.
-#[cfg(feature = "demo")]
-fn demo_clock() -> String {
-    format!(
-        "Object.defineProperty(window,'__ISCT_COMPANION_CLOCK_OFFSET_MS__',{{value:{},writable:false,configurable:false}});",
-        app_core::process::clock::offset().num_milliseconds()
-    )
-}
-
-#[cfg(not(feature = "demo"))]
-fn demo_clock() -> &'static str {
-    ""
-}
-
-/// The system material drawn behind the transparent page, which then keeps
-/// only its content opaque (styles.scss `[data-window-material]`).
-#[cfg(target_os = "windows")]
-fn window_material() -> Option<&'static str> {
-    // Windows 11 is build 22000; earlier builds have no Mica, and a
-    // transparent window there would show the desktop through.
-    (windows_version::OsVersion::current().build >= 22000).then_some("mica")
-}
-
-#[cfg(not(target_os = "windows"))]
-fn window_material() -> Option<&'static str> {
-    None
-}
-
-fn require_local_main(webview: &tauri::Webview) -> Result<(), CommandError> {
-    if webview.label() != "main" {
-        return Err(CommandError::new(
-            ErrorCode::WriteDenied,
-            "native commands are restricted to the local main webview",
-        ));
-    }
-    require_bundled_origin(webview)
-}
-
-/// The caller shows the bundled application, not a school page or any
-/// other origin.
-fn require_bundled_origin(webview: &tauri::Webview) -> Result<(), CommandError> {
-    let url = webview.url().map_err(failed(ErrorCode::WriteDenied))?;
-    let packaged = (url.scheme() == "tauri" && url.host_str() == Some("localhost"))
-        || (url.scheme() == "http" && url.host_str() == Some("tauri.localhost"));
-    #[cfg(debug_assertions)]
-    let trusted = packaged
-        || (url.scheme() == "http"
-            && url.host_str() == Some("localhost")
-            && url.port() == Some(4173));
-    #[cfg(not(debug_assertions))]
-    let trusted = packaged;
-    if !trusted {
-        return Err(CommandError::new(
-            ErrorCode::WriteDenied,
-            "native command caller is not the bundled application origin",
-        ));
-    }
-    Ok(())
-}
-
-/// Where a window of the bundled application loads it from.
-#[cfg(dev)]
-fn app_url() -> WebviewUrl {
-    WebviewUrl::External(
-        tauri::Url::parse("http://localhost:4173").expect("the local Vite URL is valid"),
-    )
-}
-
-#[cfg(not(dev))]
-fn app_url() -> WebviewUrl {
-    WebviewUrl::App("index.html".into())
-}
 
 /// SQLite-backed commands run on a blocking thread so a slow query never stalls
 /// WebView frames on the main thread. They stay serialized with each other, as
@@ -223,31 +135,6 @@ where
     .map_err(CommandError::join)?
 }
 
-#[cfg(target_os = "macos")]
-fn owned_macos_menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
-    use tauri::menu::{Menu, MenuItem};
-    let menu = Menu::default(app)?;
-    let entries = menu.items()?;
-    let app_menu = entries
-        .first()
-        .and_then(|item| item.as_submenu())
-        .ok_or_else(|| std::io::Error::other("The application menu is unavailable."))?;
-    let items = app_menu.items()?;
-    let position = items
-        .len()
-        .checked_sub(1)
-        .ok_or_else(|| std::io::Error::other("The application Quit item is unavailable."))?;
-    let label = items[position]
-        .as_predefined_menuitem()
-        .ok_or_else(|| std::io::Error::other("The application Quit item is not predefined."))?
-        .text()?;
-    // Cocoa's predefined Quit calls terminate: directly, bypassing ExitRequested.
-    // Keep the native menu, but route Quit / Cmd-Q through our owned shutdown.
-    app_menu.remove_at(position)?;
-    app_menu.append(&MenuItem::with_id(app, "owned-quit", label, true, Some("CmdOrCtrl+Q"))?)?;
-    Ok(menu)
-}
-
 pub fn run() {
     // A debug binary built outside `scripts/desktop/tauri.mjs` (say `cargo
     // run`) has neither the development identifier nor the release
@@ -275,24 +162,7 @@ pub fn run() {
         }))
         .manage(widgets_macos::WidgetLinks::default());
     let builder = builder
-        .register_asynchronous_uri_scheme_protocol("lmsfile", |context, request, responder| {
-            log::info!("[lms-file] protocol {} from {}", request.method(), context.webview_label());
-            if context.webview_label() != "main" {
-                responder.respond(
-                    tauri::http::Response::builder()
-                        .status(tauri::http::StatusCode::BAD_REQUEST)
-                        .header(tauri::http::header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
-                        .header("X-Isct-Reason", "invalid")
-                        .body(br#"{"reason":"invalid"}"#.to_vec())
-                        .unwrap_or_else(|_| tauri::http::Response::new(Vec::new())),
-                );
-                return;
-            }
-            let app = context.app_handle().clone();
-            tauri::async_runtime::spawn(async move {
-                responder.respond(lms_protocol::handle(app, request).await);
-            });
-        })
+        .register_asynchronous_uri_scheme_protocol("lmsfile", lms_protocol::respond)
         // Tauri runs every plugin's page script in every webview, school
         // pages included, and school pages must run none: a plugin added here
         // must not inject one. This one's link script is turned off (it sent
@@ -314,34 +184,15 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build());
     let builder = plugins::register(builder);
     #[cfg(target_os = "macos")]
-    let builder = builder.menu(owned_macos_menu).on_menu_event(|app, event| {
-        if event.id() == "owned-quit" {
-            app.exit(0);
-        }
-    });
-    let builder = builder.on_window_event(|window, event| {
-        if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-            window_close::close_requested(window, api);
-        }
-        if matches!(event, tauri::WindowEvent::Resized(_))
-            && window.label() == "main"
-            && window.is_minimized().unwrap_or(false)
-        {
-            commands::saved_secrets::hide(window.app_handle());
-        }
-        // AppKit lays the title bar out again on these.
-        #[cfg(target_os = "macos")]
-        if matches!(
-            event,
-            tauri::WindowEvent::Resized(_)
-                | tauri::WindowEvent::Focused(_)
-                | tauri::WindowEvent::ScaleFactorChanged { .. }
-        ) && window.label() == "main"
-        {
-            traffic_lights_macos::place(window);
-        }
-    });
+    let builder = builder
+        .menu(main_window::owned_macos_menu)
+        .on_menu_event(|app, event| {
+            if event.id() == "owned-quit" {
+                app.exit(0);
+            }
+        });
     builder
+        .on_window_event(main_window::on_event)
         .invoke_handler(tauri::generate_handler![
             #[cfg(target_os = "macos")]
             widgets_macos::widget_frontend_ready,
@@ -454,225 +305,36 @@ pub fn run() {
             commands::agent::install_agent_client,
             commands::agent::remove_agent_client,
         ])
-        .setup(|app| {
-            #[cfg(target_os = "macos")]
-            if let Some(main) = objc2::MainThreadMarker::new() {
-                notifications_macos::install(main);
-            }
-            let app_data_dir = app.path().app_data_dir()?;
-            // Takes the data folder's lock first: a second copy of the app,
-            // a dev build included, stops here and says why.
-            let (data_store, _) = match DataStore::initialize_dir(app_data_dir.clone()) {
-                Ok(store) => store,
-                Err(error) => {
-                    log::error!("[data] {error}");
-                    native_dialog::fatal(&error.to_string());
-                    std::process::exit(1);
-                }
-            };
-            app.manage(data_store);
-            let vault = secrets::vault(app.handle()).map_err(std::io::Error::other)?;
-            app.manage(DesktopCloudService::new(vault.clone()).map_err(std::io::Error::other)?);
-            // The demo scene's school accounts live in memory only.
-            #[cfg(feature = "demo")]
-            let school_auth = SchoolAuthService::demo().map_err(std::io::Error::other)?;
-            #[cfg(not(feature = "demo"))]
-            let school_auth = SchoolAuthService::with_status_cache(
-                vault.clone(),
-                app.path()
-                    .app_data_dir()?
-                    .join(app_core::school::STATUS_FILE),
-            );
-            app.manage(std::sync::Arc::new(school_auth));
-            app_core::updates::set_app_version(&app.package_info().version.to_string());
-            app.manage(std::sync::Arc::new(app_core::Core::with_events(
-                app.state::<DataStore>().inner().clone(),
-                app.state::<std::sync::Arc<SchoolAuthService>>()
-                    .inner()
-                    .clone(),
-                std::sync::Arc::new(core_ports::DesktopEvents(app.handle().clone())),
-            )));
-            core_ports::core(app.handle()).attach_owner_check(std::sync::Arc::new(
-                owner_check::DeviceOwner(app.handle().clone()),
-            ));
-            #[cfg(not(feature = "demo"))]
-            exam_share::open(app.handle(), vault);
-            let school_controller = tauri::async_runtime::block_on(async {
-                let native = school_browser_native::NativeBrowser::new(app.handle().clone())?;
-                // Windows reaches the cookie store through the school views.
-                core_ports::core(app.handle()).attach_web_cookies(std::sync::Arc::new(
-                    school_cookies::DesktopWebCookies::new(
-                        app.handle().clone(),
-                        #[cfg(windows)]
-                        native.clone(),
-                    ),
-                ));
-                let engine =
-                    core_ports::core(app.handle()).attach_school_browser(native.clone())?;
-                Ok::<_, app_core::school::SchoolBrowserError>(SchoolWebController::new(
-                    native, engine,
-                ))
-            })?;
-            app.manage(school_controller);
-            core_ports::core(app.handle())
-                .course_files
-                .start(lms_files::default_root(app.handle())?)?;
-            // Before the runtime starts syncing: the scene is in place by the
-            // first read.
-            #[cfg(feature = "demo")]
-            if let Err(error) = app_core::demo::seed(&core_ports::core(app.handle())) {
-                log::error!("[demo] {error}");
-                native_dialog::fatal(&format!("The demo scene could not be written: {error}"));
-                std::process::exit(1);
-            }
-            let authorized = app
-                .state::<DesktopCloudService>()
-                .authorized_providers()
-                .unwrap_or_default();
-            app.manage(
-                cloud_sync::CloudSync::new(app_data_dir.join("cloud-sync.sqlite"), &authorized)
-                    .map_err(std::io::Error::other)?,
-            );
-            core_ports::runtime(app.handle())
-                .attach_cloud(app.state::<cloud_sync::CloudSync>().0.clone())
-                .map_err(std::io::Error::other)?;
-            // The MCP listener exists only while Allow local agents is on;
-            // Core starts, stops and retries it (`DesktopRuntime::start`).
-            app.manage(
-                agent_server::AgentAccess::new(app.handle().clone())
-                    .map_err(std::io::Error::other)?,
-            );
-            #[cfg(all(windows, tool = "campus-printer"))]
-            plugins::campus_printer::queue::start(app.handle());
-            {
-                let main_url = app_url();
-                let window = WebviewWindowBuilder::new(app, "main", main_url);
-                #[cfg(target_os = "windows")]
-                let window = if window_material().is_some() {
-                    window.transparent(true).effects(
-                        tauri::window::EffectsBuilder::new()
-                            .effect(tauri::window::Effect::Mica)
-                            .build(),
-                    )
-                } else {
-                    window
-                };
-                // The page runs up under a transparent title bar, as in a
-                // Mac app with a unified toolbar: each column's header row
-                // shares the traffic lights' line (`--titlebar` in the
-                // shell's CSS; traffic_lights_macos centres them in it).
-                #[cfg(target_os = "macos")]
-                let window = window
-                    .title_bar_style(tauri::TitleBarStyle::Overlay)
-                    .hidden_title(true);
-                // Windows has no overlay title bar in Tauri, so the window
-                // drops its frame and the page draws the same top row with
-                // its own caption buttons (app/WindowControls.tsx). The
-                // frameless window keeps its resize edges and shadow.
-                #[cfg(target_os = "windows")]
-                let window = window.decorations(false).shadow(true);
-                window
-                    .title("IsctCompanion")
-                    .inner_size(1280.0, 820.0)
-                    .min_inner_size(860.0, 620.0)
-                    .initialization_script(native_bootstrap())
-                    .on_permission_request(|webview, kind| {
-                        use tauri::webview::{PermissionKind, PermissionResponse};
-                        match kind {
-                            PermissionKind::Camera => {
-                                if require_local_main(&webview).is_err() {
-                                    return PermissionResponse::Deny;
-                                }
-                                PermissionResponse::Default
-                            }
-                            PermissionKind::Microphone => PermissionResponse::Deny,
-                            _ => PermissionResponse::Default,
-                        }
-                    })
-                    .build()?;
-                #[cfg(target_os = "macos")]
-                if let Some(main) = app.get_window("main") {
-                    traffic_lights_macos::place(&main);
-                }
-            }
-            // After the main window exists: the initial focus fact and event
-            // delivery both refer to it.
-            core_ports::DesktopRuntime::start(app.handle());
-            desktop_updates::load_last_install(app.handle());
-            Ok(())
-        })
+        .setup(startup::open)
         .build(tauri::generate_context!())
         .expect("failed to build IsctCompanion")
-        .run(|app, event| {
-            if let tauri::RunEvent::ExitRequested { api, code, .. } = &event {
-                let runtime = app.state::<core_ports::DesktopRuntime>();
-                if !runtime.stopped() {
-                    api.prevent_exit();
-                    if runtime.begin_exit() {
-                        app.state::<DesktopCloudService>().shutdown();
-                        #[cfg(all(windows, tool = "campus-printer"))]
-                        plugins::campus_printer::queue::stop(app);
-                        // Draining owned work can take up to EXIT_TIMEOUT. A
-                        // window left on screen meanwhile reads as a frozen
-                        // app, most visibly after "Install and quit".
-                        // `windows()`: the main window holds child school
-                        // views, so it is not a "webview window" to tauri.
-                        for window in app.windows().into_values() {
-                            let _ = window.hide();
-                        }
-                        let app = app.clone();
-                        let code = code.unwrap_or(0);
-                        tauri::async_runtime::spawn(async move {
-                            let drained = tokio::time::timeout(core_ports::EXIT_TIMEOUT, async {
-                                cloud_sync::CloudSync::changed(&app).await;
-                                if let Some(access) = app.try_state::<agent_server::AgentAccess>() {
-                                    access.shutdown().await;
-                                }
-                                app.state::<core_ports::DesktopRuntime>()
-                                    .shutdown(&core_ports::core(&app))
-                                    .await;
-                            })
-                            .await;
-                            if drained.is_err() {
-                                log::error!(
-                                    "[shutdown] owned work did not finish within {:?}; exiting",
-                                    core_ports::EXIT_TIMEOUT
-                                );
-                            }
-                            let runtime = app.state::<core_ports::DesktopRuntime>();
-                            runtime.mark_stopped();
-                            desktop_updates::install_on_exit(&app);
-                            app.exit(code);
-                        });
-                    }
-                }
+        .run(on_run_event);
+}
+
+fn on_run_event(app: &tauri::AppHandle, event: tauri::RunEvent) {
+    match event {
+        tauri::RunEvent::ExitRequested { api, code, .. } => exit::requested(app, &api, code),
+        #[cfg(target_os = "macos")]
+        tauri::RunEvent::Opened { urls } => {
+            for url in &urls {
+                widgets_macos::opened(app, url);
             }
-            #[cfg(target_os = "macos")]
-            if let tauri::RunEvent::Opened { urls } = &event {
-                for url in urls {
-                    widgets_macos::opened(app, url);
-                }
-            }
-            // The Dock icon brings back a window closed to the background.
-            #[cfg(target_os = "macos")]
-            if let tauri::RunEvent::Reopen { .. } = &event {
-                window_close::show_main(app);
-            }
-            if let tauri::RunEvent::WindowEvent {
-                label,
-                event: tauri::WindowEvent::Focused(foreground),
-                ..
-            } = &event
-            {
-                if label != "main" {
-                    return;
-                }
-                core_ports::core(app).sync_hint(core_ports::lifecycle_hint(*foreground));
-                let app = app.clone();
-                tauri::async_runtime::spawn(async move {
-                    cloud_sync::CloudSync::changed(&app).await;
-                    let _ = app.state::<cloud_sync::CloudSync>().resume(&app).await;
-                });
-            }
-        });
+        }
+        // The Dock icon brings back a window closed to the background.
+        #[cfg(target_os = "macos")]
+        tauri::RunEvent::Reopen { .. } => window_close::show_main(app),
+        tauri::RunEvent::WindowEvent {
+            label,
+            event: tauri::WindowEvent::Focused(foreground),
+            ..
+        } if label == "main" => {
+            core_ports::core(app).sync_hint(core_ports::lifecycle_hint(foreground));
+            let app = app.clone();
+            tauri::async_runtime::spawn(async move {
+                cloud_sync::CloudSync::changed(&app).await;
+                let _ = app.state::<cloud_sync::CloudSync>().resume(&app).await;
+            });
+        }
+        _ => {}
+    }
 }
