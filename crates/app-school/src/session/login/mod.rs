@@ -175,6 +175,15 @@ fn maintenance(page: &Page) -> Result<(), Fail> {
     }
 }
 
+fn invalid_credentials() -> Fail {
+    Fail::Rejected(Kind::InvalidCredentials, "the school did not accept the credentials")
+}
+
+/// A page only the person can go on from.
+fn unknown_page(what: &'static str) -> Fail {
+    Fail::NeedsWeb(Kind::UnknownPage, what)
+}
+
 /// Posts a SAML hand-off, only to the LMS's assertion consumer.
 pub(super) async fn saml(walk: &Walk<'_>, form: &Form, page: &Page) -> Result<Page, WalkError> {
     let action = Url::parse(&form.action)
