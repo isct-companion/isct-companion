@@ -255,12 +255,15 @@ pub fn split_title(fullname: &str, language: &str) -> Value {
     }
 }
 
+/// The year a course's short name ends in, as `[2026]`. Records hold a year as
+/// an `i32`; a larger number is none.
 pub fn year_of(shortname: &str) -> Option<u32> {
     let open = shortname.rfind('[')?;
-    shortname
+    let year: i32 = shortname
         .get(open + 1..shortname.len().checked_sub(1)?)?
         .parse()
-        .ok()
+        .ok()?;
+    year.try_into().ok()
 }
 
 /// The LMS category name is the quarter the course starts in (verified

@@ -17,6 +17,16 @@ fn the_lms_origin_is_matched_exactly() {
     }
 }
 
+/// The enrolment list is stored whole or not at all, so a number no year can
+/// be must not come through as one.
+#[test]
+fn a_course_name_gives_a_year_only_when_it_is_one() {
+    assert_eq!(year_of("CSC.T243-01[2026]"), Some(2026));
+    for name in ["CSC.T243", "Sandbox[A]", "Sandbox[]", "Sandbox[3000000000]"] {
+        assert_eq!(year_of(name), None, "{name}");
+    }
+}
+
 // Course and assignment names reach every shell through this.
 #[test]
 fn school_text_loses_one_level_of_escaping_and_nothing_else() {
