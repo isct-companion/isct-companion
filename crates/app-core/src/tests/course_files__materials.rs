@@ -101,6 +101,40 @@ async fn cached_hit_missing_and_pages_do_not_reach_the_school() {
         );
         assert_eq!(open(&source).await, expected);
     }
+    // So does a folder read before, unless one of its files is no LMS file:
+    // then the LMS is asked, which nobody is signed in to here.
+    let slides = "https://lms.s.isct.ac.jp/2025/pluginfile.php/5/slides.pdf";
+    for (cmid, file) in [(140020, slides), (140021, forms)] {
+        let source = format!("https://lms.s.isct.ac.jp/2025/mod/folder/view.php?id={cmid}");
+        app_local::test_support::seed(
+            &store,
+            "lms_items",
+            &json!({
+                "id":format!("m{cmid}"),"cmid":cmid,"module":"folder","url":source,
+                "folderFiles":[{"name":"slides.pdf","url":file}],
+                "source":{"provider":"lms"},"updatedBy":"lms"
+            }),
+        );
+        let page = SchoolWebTarget {
+            site: SchoolSite::ScienceLms,
+            url: source.clone(),
+        };
+        let expected = if file == slides {
+            Material::Folder {
+                files: vec![ResolvedFile {
+                    name: "slides.pdf".into(),
+                    url: file.into(),
+                }],
+                page,
+            }
+        } else {
+            Material::Failed {
+                reason: MaterialFailure::Login,
+                page: Some(page),
+            }
+        };
+        assert_eq!(open(&source).await, expected);
+    }
     // A course that is gone has no folder for the file, and the item still
     // opens on its LMS page.
     let file = "https://lms.s.isct.ac.jp/2026/pluginfile.php/3/handout.pdf";
@@ -252,16 +286,15 @@ async fn a_zip_opens_as_its_files_and_each_file_as_a_course_file() {
 
 #[test]
 fn stored_folders_validate_every_file_and_fetch_errors_keep_wire_reasons() {
-    let valid = json!({"folderFiles":[
-        {"name":"one","url":"https://lms.s.isct.ac.jp/2026/pluginfile.php/1/one.pdf"},
-        {"name":"two","url":"https://lms.s.isct.ac.jp/2026/pluginfile.php/2/two.pdf"}
-    ]});
-    assert_eq!(stored_folder_files(Some(&valid)).unwrap().len(), 2);
-    let invalid = json!({"folderFiles":[
-        {"name":"one","url":"https://lms.s.isct.ac.jp/2026/pluginfile.php/1/one.pdf"},
-        {"name":"bad","url":"https://example.test/two.pdf"}
-    ]});
-    assert!(stored_folder_files(Some(&invalid)).is_none());
+    let file = |name: &str, url: &str| FolderFile {
+        name: name.into(),
+        url: url.into(),
+    };
+    let one = file("one", "https://lms.s.isct.ac.jp/2026/pluginfile.php/1/one.pdf");
+    let two = file("two", "https://lms.s.isct.ac.jp/2026/pluginfile.php/2/two.pdf");
+    assert_eq!(stored_folder_files(&[one.clone(), two]).unwrap().len(), 2);
+    let bad = file("bad", "https://example.test/two.pdf");
+    assert!(stored_folder_files(&[one, bad]).is_none());
     // The desktop file card reads these wire names.
     assert_eq!(serde_json::to_value(failure_of(FetchError::Login)).unwrap(), "login");
     assert_eq!(serde_json::to_value(failure_of(FetchError::WriteDenied)).unwrap(), "denied");

@@ -3,13 +3,19 @@
 use app_infra::web_view::browsing_url;
 use app_local::{
     files::{
+        file_preview::archive::{self, Extracted},
         materials::{cache_name, course_folder, material_path, MaterialError},
         storage::{describe, regular_file, LocalFile},
     },
-    store::DataStore,
+    store::{DataError, DataStore},
 };
-use app_rules::school::lms::{ResolvedFile, ResolvedResource};
-use app_rules::{school::site::SchoolSite, workspace::contracts::FolderFile};
+use app_rules::{
+    school::{
+        lms::{is_lms_origin, ResolvedFile, ResolvedResource},
+        site::SchoolSite,
+    },
+    workspace::contracts::{FolderFile, Material as LmsItem},
+};
 use app_school::{
     browser::SchoolWebTarget,
     files::downloads::{Downloader, FetchError, Fetched},
@@ -146,6 +152,21 @@ pub struct CourseMaterials {
     downloads: Downloader,
 }
 
+/// How an item is to be opened.
+#[derive(Clone)]
+struct Opening {
+    /// The course whose folder keeps the file.
+    course: String,
+    /// Whether to fetch a file that is not on this device.
+    download: bool,
+    /// Whether the answer carries the text of a text file.
+    read_text: bool,
+    /// The most bytes to download.
+    limit: Option<u64>,
+    /// Someone waits for it, so it takes the foreground download lane.
+    foreground: bool,
+}
+
 impl CourseMaterials {
     pub(crate) fn new(store: DataStore, root: PathBuf, downloads: Downloader) -> Self {
         Self { store, root, downloads }
@@ -161,93 +182,20 @@ impl CourseMaterials {
         read_text: bool,
         limit: Option<u64>,
     ) -> Result<Material, MaterialError> {
+        let opening = Opening {
+            course,
+            download,
+            read_text,
+            limit,
+            foreground: true,
+        };
         if let Some((archive, name)) = archive_entry(&source) {
-            return self
-                .open_entry(course, archive, name, source, download, read_text, limit)
-                .await;
+            return self.open_entry(opening, archive, name, source).await;
         }
-        let material = self
-            .open_with_priority(course, source.clone(), download, read_text, limit, true)
-            .await?;
-        Ok(match material {
-            Material::Ready { file, page } if is_zip(&file) => {
-                let path = PathBuf::from(&file.path);
-                match blocking(move || Ok(app_local::files::file_preview::archive::list(&path)))
-                    .await?
-                {
-                    Some(entries) => Material::Archive {
-                        files: entries
-                            .into_iter()
-                            .map(|entry| ArchiveFile {
-                                url: archive_entry_source(&source, &entry.name),
-                                name: entry.name,
-                                bytes: entry.bytes,
-                            })
-                            .collect(),
-                        file,
-                        page,
-                    },
-                    None => Material::Ready { file, page },
-                }
-            }
-            material => material,
-        })
-    }
-
-    /// The file `name` of the archive `archive`, extracted next to it in the
-    /// course folder the first time and kept as a downloaded file of its own
-    /// (named after `source`), so cleanup and the file actions treat it like
-    /// any other. `limit` bounds the archive's download and the file alike.
-    #[allow(clippy::too_many_arguments)]
-    async fn open_entry(
-        &self,
-        course: String,
-        archive: String,
-        name: String,
-        source: String,
-        download: bool,
-        read_text: bool,
-        limit: Option<u64>,
-    ) -> Result<Material, MaterialError> {
-        let material = self
-            .open_with_priority(course, archive, download, false, limit, true)
-            .await?;
-        let Material::Ready { file, page } = material else {
-            return Ok(material);
-        };
-        let zip = PathBuf::from(&file.path);
-        let base = name.rsplit('/').next().unwrap_or_default().to_owned();
-        let Some(directory) = zip.parent().map(Path::to_path_buf) else {
-            return Ok(failed(MaterialFailure::Invalid, Some(page)));
-        };
-        let path = directory.join(cache_name(&base, &source));
-        blocking(move || {
-            use app_local::files::file_preview::archive::{extract, Extracted};
-            // Extracted once, again only when the archive was downloaded anew.
-            let current = regular_file(&path)?
-                && fs::metadata(&path)
-                    .and_then(|entry| Ok(entry.modified()? >= fs::metadata(&zip)?.modified()?))
-                    .unwrap_or(false);
-            let entry = if current {
-                Extracted::Saved
-            } else {
-                extract(&zip, &name, &path, limit)?
-            };
-            Ok(match entry {
-                Extracted::Saved => {
-                    let _ = fs::File::options()
-                        .write(true)
-                        .open(&path)
-                        .and_then(|file| file.set_modified(SystemTime::now()));
-                    let file = describe(path, source, String::new(), true, read_text)?;
-                    Material::Ready { file, page }
-                }
-                Extracted::TooLarge(bytes) => Material::TooLarge { bytes, page },
-                // The archive changed and no longer has the file.
-                Extracted::Missing => failed(MaterialFailure::Unresolved, Some(page)),
-            })
-        })
-        .await
+        match self.open_source(&opening, &source).await? {
+            Material::Ready { file, page } if is_zip(&file) => open_zip(file, page, &source).await,
+            material => Ok(material),
+        }
     }
 
     /// Prepare a material for the custom preview protocol. Explicit requests
@@ -265,24 +213,68 @@ impl CourseMaterials {
             let materials = self.clone();
             Some(blocking(move || Ok(materials.automatic_download_limit())).await?)
         };
-        self.open_with_priority(course, source, true, false, limit, foreground || explicit)
-            .await
+        let opening = Opening {
+            course,
+            download: true,
+            read_text: false,
+            limit,
+            foreground: foreground || explicit,
+        };
+        self.open_source(&opening, &source).await
     }
 
-    async fn open_with_priority(
+    /// The file `name` of the archive `archive`, extracted next to it in the
+    /// course folder the first time and kept as a downloaded file of its own
+    /// (named after `source`), so cleanup and the file actions treat it like
+    /// any other. The opening's limit bounds the archive's download and the
+    /// file alike.
+    async fn open_entry(
         &self,
-        course: String,
+        opening: Opening,
+        archive: String,
+        name: String,
         source: String,
-        download: bool,
-        read_text: bool,
-        limit: Option<u64>,
-        foreground: bool,
     ) -> Result<Material, MaterialError> {
-        let material = self
-            .classify_and_open(course, &source, download, read_text, limit, foreground)
-            .await?;
+        let Opening { read_text, limit, .. } = opening;
+        let whole = Opening { read_text: false, ..opening };
+        let material = self.open_source(&whole, &archive).await?;
+        let Material::Ready { file, page } = material else {
+            return Ok(material);
+        };
+
+        let zip = PathBuf::from(&file.path);
+        let base = name.rsplit('/').next().unwrap_or_default();
+        let Some(path) = zip.parent().map(|dir| dir.join(cache_name(base, &source))) else {
+            return Ok(failed(MaterialFailure::Invalid, Some(page)));
+        };
+        blocking(move || {
+            // Extracted once, again only when the archive was downloaded anew.
+            let extracted = if regular_file(&path)? && is_newer(&path, &zip) {
+                Extracted::Saved
+            } else {
+                archive::extract(&zip, &name, &path, limit)?
+            };
+            Ok(match extracted {
+                Extracted::Saved => {
+                    let file = opened_file(path, source, read_text)?;
+                    Material::Ready { file, page }
+                }
+                Extracted::TooLarge(bytes) => Material::TooLarge { bytes, page },
+                // The archive changed and no longer has the file.
+                Extracted::Missing => failed(MaterialFailure::Unresolved, Some(page)),
+            })
+        })
+        .await
+    }
+
+    async fn open_source(
+        &self,
+        opening: &Opening,
+        source: &str,
+    ) -> Result<Material, MaterialError> {
+        let material = self.classify_and_open(opening, source).await?;
         if let Material::Failed { reason, .. } = &material {
-            let parsed = Url::parse(&source).ok();
+            let parsed = Url::parse(source).ok();
             let module = parsed.as_ref().map_or("-", module_of);
             log::info!(
                 target: "app_core::course_materials",
@@ -298,14 +290,10 @@ impl CourseMaterials {
     /// school page or the system browser (`link`).
     async fn classify_and_open(
         &self,
-        course: String,
+        opening: &Opening,
         source: &str,
-        download: bool,
-        read_text: bool,
-        limit: Option<u64>,
-        foreground: bool,
     ) -> Result<Material, MaterialError> {
-        let Some(source_url) = browsing_url(source).and_then(|raw| Url::parse(&raw).ok()) else {
+        let Some(address) = browsing_url(source).and_then(|raw| Url::parse(&raw).ok()) else {
             log::error!(
                 target: "app_core::course_materials",
                 "material source is not a web address ({} bytes)",
@@ -313,124 +301,139 @@ impl CourseMaterials {
             );
             return Ok(failed(MaterialFailure::Invalid, None));
         };
-        if !app_rules::school::lms::is_lms_origin(&source_url) {
+        if !is_lms_origin(&address) {
             return Ok(link(source));
         }
         // An LMS address that is not a download (forum, feedback, page, an LTI
         // tool, a module Core does not know, an address without an id) is
         // that LMS page, without a request.
-        let Some((source_url, kind)) = lms_resource_url(source) else {
+        let Some((address, kind)) = lms_resource_url(source) else {
             return Ok(Material::Page {
                 site: SchoolSite::ScienceLms,
-                url: source_url.into(),
+                url: address.into(),
             });
         };
+
         // Whatever happens to the file, the item still opens on its LMS page.
         let page = SchoolWebTarget {
             site: SchoolSite::ScienceLms,
             url: source.to_owned(),
         };
-        let lms_failed = |reason| failed(reason, Some(page.clone()));
-        let source = source.to_owned();
-        let url = match kind {
-            LmsResourceKind::File => source_url,
+        let file = match kind {
+            LmsResourceKind::File => address,
             LmsResourceKind::View { module, cmid } => {
-                let stored = {
-                    let store = self.store.clone();
-                    let source = source.clone();
-                    blocking(move || Ok(store.lms_material_for_url(&source).ok().flatten())).await?
-                };
-                if module == "folder" {
-                    if let Some(files) = stored_folder_files(stored.as_ref()) {
-                        return Ok(Material::Folder { files, page });
-                    }
-                }
-                let known = stored
-                    .as_ref()
-                    .and_then(|row| row.get("resourceUrl"))
-                    .and_then(serde_json::Value::as_str)
-                    .map(str::to_string);
-                if let Some(known) = known {
-                    match lms_resource_url(&known) {
-                        Some((url, LmsResourceKind::File)) => url,
-                        _ => return Ok(link(&known)),
-                    }
-                } else {
-                    match self.downloads.resolve(&source_url, cmid, &module).await {
-                        Ok(ResolvedResource::File { url }) => {
-                            let Some((url_value, LmsResourceKind::File)) = lms_resource_url(&url)
-                            else {
-                                return Ok(lms_failed(MaterialFailure::Invalid));
-                            };
-                            self.remember_resource(cmid, &source, &url).await;
-                            url_value
-                        }
-                        Ok(ResolvedResource::External { url }) => {
-                            let material = link(&url);
-                            if !matches!(material, Material::Failed { .. }) {
-                                self.remember_resource(cmid, &source, &url).await;
-                            }
-                            return Ok(material);
-                        }
-                        Ok(ResolvedResource::Folder { files }) => {
-                            if !valid_folder_files(&files) {
-                                return Ok(lms_failed(MaterialFailure::Invalid));
-                            }
-                            let store = self.store.clone();
-                            let (source, contract) = (source.clone(), folder_contract(&files));
-                            // A cached folder listing is an optimization; failure is not fatal.
-                            let _ = blocking(move || {
-                                let _ = store.update_lms_folder_files(cmid, &source, &contract);
-                                Ok(())
-                            })
-                            .await;
-                            return Ok(Material::Folder { files, page });
-                        }
-                        Ok(ResolvedResource::Login) => {
-                            return Ok(lms_failed(MaterialFailure::Login));
-                        }
-                        Ok(ResolvedResource::Unresolved) => {
-                            return Ok(lms_failed(MaterialFailure::Unresolved));
-                        }
-                        Err(error) => return Ok(lms_failed(failure_of(error))),
-                    }
+                match self.look_behind(source, &address, &module, cmid).await? {
+                    Behind::File(url) => url,
+                    Behind::Folder(files) => return Ok(Material::Folder { files, page }),
+                    Behind::Link(material) => return Ok(material),
+                    Behind::Nothing(reason) => return Ok(failed(reason, Some(page))),
                 }
             }
         };
+        self.open_file(opening, file, page).await
+    }
 
+    /// What stands behind the view page of a resource, link or folder: as the
+    /// store keeps it from an earlier read, else as the LMS says, which is
+    /// kept for the next time.
+    async fn look_behind(
+        &self,
+        source: &str,
+        address: &Url,
+        module: &str,
+        cmid: u64,
+    ) -> Result<Behind, MaterialError> {
+        let known = self.known_item(source).await?;
+        if module == "folder" {
+            let files = known.as_ref().and_then(|item| item.folder_files.as_deref());
+            if let Some(files) = files.and_then(stored_folder_files) {
+                return Ok(Behind::Folder(files));
+            }
+        }
+        if let Some(known) = known.and_then(|item| item.resource_url) {
+            return Ok(match lms_resource_url(&known) {
+                Some((url, LmsResourceKind::File)) => Behind::File(url),
+                _ => Behind::Link(link(&known)),
+            });
+        }
+
+        let resolved = match self.downloads.resolve(address, cmid, module).await {
+            Ok(resolved) => resolved,
+            Err(error) => return Ok(Behind::Nothing(failure_of(error))),
+        };
+        Ok(match resolved {
+            ResolvedResource::File { url } => match lms_resource_url(&url) {
+                Some((file, LmsResourceKind::File)) => {
+                    self.remember_resource(cmid, source, &url).await;
+                    Behind::File(file)
+                }
+                _ => Behind::Nothing(MaterialFailure::Invalid),
+            },
+            ResolvedResource::External { url } => {
+                let material = link(&url);
+                if !matches!(material, Material::Failed { .. }) {
+                    self.remember_resource(cmid, source, &url).await;
+                }
+                Behind::Link(material)
+            }
+            ResolvedResource::Folder { files } if valid_folder_files(&files) => {
+                self.remember_folder(cmid, source, &files).await;
+                Behind::Folder(files)
+            }
+            ResolvedResource::Folder { .. } => Behind::Nothing(MaterialFailure::Invalid),
+            ResolvedResource::Login => Behind::Nothing(MaterialFailure::Login),
+            ResolvedResource::Unresolved => Behind::Nothing(MaterialFailure::Unresolved),
+        })
+    }
+
+    /// The item the store keeps under the address `source`.
+    async fn known_item(&self, source: &str) -> Result<Option<LmsItem>, MaterialError> {
+        let (store, source) = (self.store.clone(), source.to_owned());
+        blocking(move || {
+            let row = store.lms_material_for_url(&source).ok().flatten();
+            Ok(row.and_then(|row| serde_json::from_value(row).ok()))
+        })
+        .await
+    }
+
+    /// Opens the file at `url` from the course's folder, fetched first when it
+    /// is not there.
+    async fn open_file(
+        &self,
+        opening: &Opening,
+        url: Url,
+        page: SchoolWebTarget,
+    ) -> Result<Material, MaterialError> {
         // The course's folder, as the course page names it; a course that is
         // gone has no folder to keep the file in.
-        let context = {
-            let store = self.store.clone();
-            blocking(move || Ok(course_folder(&store, &course))).await?
-        };
-        let Some(context) = context else {
-            return Ok(lms_failed(MaterialFailure::Unresolved));
+        let (store, course) = (self.store.clone(), opening.course.clone());
+        let folder = blocking(move || Ok(course_folder(&store, &course))).await?;
+        let Some(folder) = folder else {
+            return Ok(failed(MaterialFailure::Unresolved, Some(page)));
         };
         // Path checks canonicalize and stat under a user-chosen root (possibly a
         // network or cloud folder); keep them on a blocking worker.
-        let (path, present) = {
-            let (root, url) = (self.root.clone(), url.clone());
-            blocking(move || {
-                let path = material_path(&root, &context, &url)?;
-                let present = regular_file(&path)?;
-                Ok((path, present))
-            })
-            .await?
-        };
+        let (root, wanted) = (self.root.clone(), url.clone());
+        let (path, present) = blocking(move || {
+            let path = material_path(&root, &folder, &wanted)?;
+            let present = regular_file(&path)?;
+            Ok((path, present))
+        })
+        .await?;
+
         if !present {
-            if !download {
+            if !opening.download {
                 return Ok(Material::Missing { page });
             }
-            let limit = bounded_download_limit(limit);
-            match self
+            let limit = bounded_download_limit(opening.limit);
+            let fetched = self
                 .downloads
-                .fetch(&url, path.clone(), limit, foreground)
-                .await
-            {
+                .fetch(&url, path.clone(), limit, opening.foreground)
+                .await;
+            match fetched {
                 Ok(Fetched::Saved) => {}
                 Ok(Fetched::TooLarge(bytes)) => return Ok(Material::TooLarge { bytes, page }),
-                Err(error) => return Ok(lms_failed(failure_of(error))),
+                Err(error) => return Ok(failed(failure_of(error), Some(page))),
             }
             let downloaded = path.clone();
             if !blocking(move || regular_file(&downloaded)).await? {
@@ -439,27 +442,32 @@ impl CourseMaterials {
                 ));
             }
         }
-        let url = url.to_string();
-        let file = blocking(move || {
-            let _ = fs::File::options()
-                .write(true)
-                .open(&path)
-                .and_then(|file| file.set_modified(SystemTime::now()));
-            describe(path, url, String::new(), true, read_text)
-        })
-        .await?;
+
+        let read_text = opening.read_text;
+        let file = blocking(move || opened_file(path, url.into(), read_text)).await?;
         Ok(Material::Ready { file, page })
     }
 
     async fn remember_resource(&self, cmid: u64, source: &str, url: &str) {
-        let store = self.store.clone();
         let (source, url) = (source.to_owned(), url.to_owned());
-        // A remembered resolution is an optimization; failure is not fatal.
-        let _ = blocking(move || {
-            let _ = store.update_lms_resource_url(cmid, &source, &url);
-            Ok(())
-        })
-        .await;
+        self.remember(move |store| store.update_lms_resource_url(cmid, &source, &url))
+            .await;
+    }
+
+    async fn remember_folder(&self, cmid: u64, source: &str, files: &[ResolvedFile]) {
+        let (source, files) = (source.to_owned(), folder_contract(files));
+        self.remember(move |store| store.update_lms_folder_files(cmid, &source, &files))
+            .await;
+    }
+
+    /// Keeps what an item resolved to. It only spares the next request, so
+    /// failing to is not fatal.
+    async fn remember(
+        &self,
+        keep: impl FnOnce(&DataStore) -> Result<bool, DataError> + Send + 'static,
+    ) {
+        let store = self.store.clone();
+        let _ = blocking(move || Ok(keep(&store).is_ok())).await;
     }
 
     pub(crate) fn automatic_download_limit(&self) -> u64 {
@@ -470,6 +478,57 @@ impl CourseMaterials {
             .map(|mb| u64::from(mb).clamp(1, 1024) * 1024 * 1024)
             .unwrap_or(DEFAULT_AUTO_DOWNLOAD_BYTES)
     }
+}
+
+/// What the view page of an LMS item leads to.
+enum Behind {
+    File(Url),
+    Folder(Vec<ResolvedFile>),
+    /// Out of the LMS, or to another of its pages.
+    Link(Material),
+    Nothing(MaterialFailure),
+}
+
+/// A downloaded ZIP as its files, or as the file it is when it is too big to
+/// show as a folder.
+async fn open_zip(
+    file: LocalFile,
+    page: SchoolWebTarget,
+    source: &str,
+) -> Result<Material, MaterialError> {
+    let path = PathBuf::from(&file.path);
+    let Some(entries) = blocking(move || Ok(archive::list(&path))).await? else {
+        return Ok(Material::Ready { file, page });
+    };
+    let files = entries.into_iter().map(|entry| ArchiveFile {
+        url: archive_entry_source(source, &entry.name),
+        name: entry.name,
+        bytes: entry.bytes,
+    });
+    Ok(Material::Archive {
+        files: files.collect(),
+        file,
+        page,
+    })
+}
+
+/// Whether `path` was written after `other`. One that cannot be read was not.
+fn is_newer(path: &Path, other: &Path) -> bool {
+    let modified = |path: &Path| fs::metadata(path).and_then(|entry| entry.modified());
+    match (modified(path), modified(other)) {
+        (Ok(path), Ok(other)) => path >= other,
+        _ => false,
+    }
+}
+
+/// The file at `path` as it is shown. Opening it counts as its last use,
+/// which cleanup goes by.
+fn opened_file(path: PathBuf, source: String, read_text: bool) -> Result<LocalFile, MaterialError> {
+    let _ = fs::File::options()
+        .write(true)
+        .open(&path)
+        .and_then(|file| file.set_modified(SystemTime::now()));
+    describe(path, source, String::new(), true, read_text)
 }
 
 /// Filesystem and SQLite work runs on a blocking worker, never on an async
@@ -535,7 +594,7 @@ fn bounded_download_limit(limit: Option<u64>) -> Option<u64> {
 /// download (`lms_page`, `link`).
 fn lms_resource_url(raw: &str) -> Option<(Url, LmsResourceKind)> {
     let url = Url::parse(raw).ok()?;
-    if !app_rules::school::lms::is_lms_origin(&url) {
+    if !is_lms_origin(&url) {
         return None;
     }
     let segments = url
@@ -558,7 +617,7 @@ fn lms_resource_url(raw: &str) -> Option<(Url, LmsResourceKind)> {
     Some((url, LmsResourceKind::View { module, cmid }))
 }
 
-pub(crate) fn folder_contract(files: &[ResolvedFile]) -> Vec<FolderFile> {
+fn folder_contract(files: &[ResolvedFile]) -> Vec<FolderFile> {
     files
         .iter()
         .map(|file| FolderFile {
@@ -568,8 +627,13 @@ pub(crate) fn folder_contract(files: &[ResolvedFile]) -> Vec<FolderFile> {
         .collect()
 }
 
-pub(crate) fn stored_folder_files(row: Option<&serde_json::Value>) -> Option<Vec<ResolvedFile>> {
-    let files: Vec<ResolvedFile> = serde_json::from_value(row?.get("folderFiles")?.clone()).ok()?;
+/// A folder's files as the store keeps them, unless one is no LMS file.
+fn stored_folder_files(files: &[FolderFile]) -> Option<Vec<ResolvedFile>> {
+    let files = files.iter().map(|file| ResolvedFile {
+        name: file.name.clone(),
+        url: file.url.clone(),
+    });
+    let files: Vec<_> = files.collect();
     (!files.is_empty() && valid_folder_files(&files)).then_some(files)
 }
 
