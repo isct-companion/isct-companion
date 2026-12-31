@@ -358,15 +358,7 @@ fn attach(
         core.add_ContentLoading(
             &ContentLoadingEventHandler::create(Box::new(move |_, args| {
                 if let (Some(args), Some(ctx)) = (args, view.upgrade()) {
-                    let mut navigation = 0u64;
-                    args.NavigationId(&mut navigation)?;
-                    if ctx.state.borrow().cancelled.contains(&navigation) {
-                        log::error!(
-                            "[school-web] cancelled navigation ran site={:?} popup={}",
-                            ctx.id.site,
-                            ctx.popup()
-                        );
-                    }
+                    ctx.loading(&args)?;
                 }
                 Ok(())
             })),
@@ -415,17 +407,8 @@ fn attach(
         let view = weak.clone();
         core.add_ScriptDialogOpening(
             &ScriptDialogOpeningEventHandler::create(Box::new(move |_, args| {
-                let (Some(args), Some(ctx)) = (args, view.upgrade()) else {
-                    return Ok(());
-                };
-                let deferral = args.GetDeferral()?;
-                let key = keep(Pending::Dialog {
-                    args,
-                    deferral,
-                    ctx: view.clone(),
-                });
-                if let Some(app) = ctx.host.app() {
-                    post(&app, move || show_dialog(key));
+                if let (Some(args), Some(ctx)) = (args, view.upgrade()) {
+                    ctx.dialog_opening(args, view.clone())?;
                 }
                 Ok(())
             })),
@@ -451,6 +434,37 @@ fn attach(
 impl Ctx {
     fn popup(&self) -> bool {
         self.role == Role::Popup
+    }
+
+    /// Says so when a navigation the host cancelled loads anyway.
+    fn loading(&self, args: &ICoreWebView2ContentLoadingEventArgs) -> windows::core::Result<()> {
+        let mut navigation = 0u64;
+        // SAFETY: WebView2 calls on the main thread with live arguments.
+        unsafe { args.NavigationId(&mut navigation)? };
+        if self.state.borrow().cancelled.contains(&navigation) {
+            log::error!(
+                "[school-web] cancelled navigation ran site={:?} popup={}",
+                self.id.site,
+                self.popup()
+            );
+        }
+        Ok(())
+    }
+
+    /// Holds a page's dialog until the native one, shown on the next turn of
+    /// the main loop, is answered.
+    fn dialog_opening(
+        &self,
+        args: ICoreWebView2ScriptDialogOpeningEventArgs,
+        ctx: Weak<Ctx>,
+    ) -> windows::core::Result<()> {
+        // SAFETY: WebView2 calls on the main thread with live arguments.
+        let deferral = unsafe { args.GetDeferral()? };
+        let key = keep(Pending::Dialog { args, deferral, ctx });
+        if let Some(app) = self.host.app() {
+            post(&app, move || show_dialog(key));
+        }
+        Ok(())
     }
 
     fn starting(
