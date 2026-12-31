@@ -103,29 +103,25 @@ pub struct OldEdit {
 pub fn edits(kind: &str, table: &str, id: &str, row: &Value) -> Vec<OldEdit> {
     let history = history(kind, row);
     let mut units = split(kind, row);
-    let mut found: Vec<(String, Value, Stamp)> = history
-        .fields
-        .into_iter()
-        .map(|(unit, at)| {
-            let value = units.remove(&unit).unwrap_or(Value::Null);
-            (unit, value, at)
-        })
-        .collect();
+    let edit = |unit: String, value: Value, at: Stamp| OldEdit {
+        table: table.to_owned(),
+        id: id.to_owned(),
+        unit,
+        value,
+        at,
+    };
+    let mut found = Vec::new();
+    for (unit, at) in history.fields {
+        let value = units.remove(&unit).unwrap_or(Value::Null);
+        found.push(edit(unit, value, at));
+    }
     // A field no history names is older than any edit.
-    let unwritten = units.into_iter();
-    found.extend(unwritten.map(|(unit, value)| (unit, value, Stamp::default())));
+    for (unit, value) in units {
+        found.push(edit(unit, value, Stamp::default()));
+    }
     let deletion = history.deletion;
-    found.extend(deletion.map(|of| (DELETED.to_owned(), json!(of.deleted), of.at)));
+    found.extend(deletion.map(|of| edit(DELETED.to_owned(), json!(of.deleted), of.at)));
     found
-        .into_iter()
-        .map(|(unit, value, at)| OldEdit {
-            table: table.to_owned(),
-            id: id.to_owned(),
-            unit,
-            value,
-            at,
-        })
-        .collect()
 }
 
 /// `edits` as changes, one for what was written to a record at one time.

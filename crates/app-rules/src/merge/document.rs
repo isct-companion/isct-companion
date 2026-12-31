@@ -292,14 +292,13 @@ impl Record {
             if unit == DELETED || edit.hash == deletion.hash {
                 continue;
             }
-            let seen = |key: &str, at: ChangeHash, target: ChangeHash| -> Result<bool, RuleError> {
+            // Whether the change `by` had seen what `target` wrote to the field.
+            let seen = |key: &str, by: ChangeHash, target: ChangeHash| {
                 for id in ids {
-                    if doc
-                        .get_all_at(ROOT, field_key(table, id, key), [at])?
-                        .iter()
-                        .any(|(_, op)| doc.hash_for_opid(op) == Some(target))
-                    {
-                        return Ok(true);
+                    let held = doc.get_all_at(ROOT, field_key(table, id, key), [by])?;
+                    let mut held = held.iter();
+                    if held.any(|(_, op)| doc.hash_for_opid(op) == Some(target)) {
+                        return Ok::<_, RuleError>(true);
                     }
                 }
                 Ok(false)

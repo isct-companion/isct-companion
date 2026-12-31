@@ -1,5 +1,5 @@
 //! A person's record or setting as the fields that merge apart, and back.
-use crate::workspace::fields::{Stamp, GROUPS, HISTORY, LISTS, SWITCHES};
+use crate::workspace::fields::{group, is_group, item_lists, Stamp, HISTORY, SWITCHES};
 use crate::workspace::records::text;
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
@@ -47,15 +47,12 @@ pub fn split(kind: &str, row: &Value) -> Units {
         if is_note(row, field) || is_empty(kind, field, value) {
             continue;
         }
-        if let Some(unit) = crate::workspace::fields::group(kind, field) {
+        if let Some(unit) = group(kind, field) {
             let group = units.entry(unit.into()).or_insert_with(|| json!({}));
             group[field.as_str()] = value.clone();
-        } else if let Some((_, _, key)) = LISTS
-            .iter()
-            .find(|(table, name, _)| *table == kind && name == field)
-        {
+        } else if let Some(list) = item_lists(kind).find(|list| list.field == field) {
             for item in value.as_array().into_iter().flatten() {
-                let name = if key.is_empty() { item } else { &item[*key] };
+                let name = list.key.map_or(item, |key| &item[key]);
                 if let Some(name) = name.as_str() {
                     units.insert(format!("{field}/{name}"), item.clone());
                 }
@@ -88,7 +85,7 @@ pub(super) fn written_empty(kind: &str, row: &Value) -> Vec<String> {
     let mut units = Vec::new();
     for (field, value) in row.as_object().into_iter().flatten() {
         if is_empty(kind, field, value) && !is_note(row, field) {
-            let unit = crate::workspace::fields::group(kind, field).unwrap_or(field);
+            let unit = group(kind, field).unwrap_or(field);
             units.push(unit.to_owned());
         }
     }
@@ -114,19 +111,12 @@ pub fn unite(kind: &str, units: &Units, at: impl Fn(&str) -> Stamp) -> Map<Strin
     if OBJECTS.contains(&kind) {
         row.insert("value".into(), json!({}));
     }
-    let mut lists: BTreeMap<&str, Vec<&String>> = BTreeMap::new();
-    for (table, field, _) in LISTS {
-        if *table == kind {
-            lists.insert(field, Vec::new());
-        }
-    }
+    let mut lists: BTreeMap<&str, Vec<&String>> = item_lists(kind)
+        .map(|list| (list.field, Vec::new()))
+        .collect();
     for (unit, value) in units {
-        if GROUPS
-            .iter()
-            .any(|(table, name, _)| *table == kind && name == unit)
-            && value.is_object()
-        {
-            row.extend(value.as_object().cloned().unwrap_or_default());
+        if let Some(fields) = value.as_object().filter(|_| is_group(kind, unit)) {
+            row.extend(fields.clone());
         } else if let Some((field, name)) = unit.split_once('/') {
             if let Some(items) = lists.get_mut(field) {
                 items.push(unit);
@@ -137,12 +127,11 @@ pub fn unite(kind: &str, units: &Units, at: impl Fn(&str) -> Stamp) -> Map<Strin
             row.insert(unit.clone(), value.clone());
         }
     }
-    for (field, mut names) in lists {
+    for list in item_lists(kind) {
+        let field = list.field;
+        let mut names = lists.remove(field).unwrap_or_default();
         // Without names of their own, items are in their own order already.
-        if LISTS
-            .iter()
-            .any(|(table, name, key)| *table == kind && *name == field && !key.is_empty())
-        {
+        if list.key.is_some() {
             names.sort_by(|a, b| at(a).cmp(&at(b)).then_with(|| a.cmp(b)));
         }
         // A record without the list keeps having none; a setting is its value.
