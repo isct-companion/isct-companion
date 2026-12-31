@@ -92,16 +92,36 @@ pub fn seed(core: &Core) -> Result<(), String> {
     if marker.exists() {
         return Ok(());
     }
+    check_untouched(store)?;
+
+    seed_school(store, scene)?;
+    seed_edits(core, scene)?;
+    // Read again after everything above was seen.
+    school_pull(store, |tx| {
+        for content in &scene.fresh {
+            apply_lms_course(tx, content, clock::now())?;
+        }
+        Ok(())
+    })?;
+    seed_files(core, scene)?;
+    std::fs::write(&marker, b"").map_err(text)
+}
+
+fn check_untouched(store: &DataStore) -> Result<(), String> {
     let started = store
         .write(None, |tx| sync_state::get(tx, &Key::lms_enrolment()))
-        .map_err(text)?
-        .is_some();
-    if started {
-        return Err(format!(
-            "an earlier launch stopped before the scene was complete; delete {} to start over",
-            store.paths().root().display()
-        ));
+        .map_err(text)?;
+    if started.is_none() {
+        return Ok(());
     }
+    Err(format!(
+        "an earlier launch stopped before the scene was complete; delete {} to start over",
+        store.paths().root().display()
+    ))
+}
+
+/// What the school and its catalog say.
+fn seed_school(store: &DataStore, scene: &Scene) -> Result<(), String> {
     store
         .catalog_upsert_offerings(&scene.offerings)
         .map_err(text)?;
@@ -116,38 +136,37 @@ pub fn seed(core: &Core) -> Result<(), String> {
             apply_lms_assign(tx, states, now)?;
         }
         Ok(())
-    })?;
+    })
+}
+
+/// What the person changed, and that they have seen everything so far.
+fn seed_edits(core: &Core, scene: &Scene) -> Result<(), String> {
     for intent in &scene.intents {
         mutate(core, intent.clone())?;
     }
     for (lms_course, color) in &scene.colors {
-        mutate(
-            core,
-            WorkspaceIntent::SaveCourse {
-                draft: json!({"color": color, "onTimetable": true}),
-                term_id: "2026-2Q".into(),
-                // A new demo store holds no course overlay yet.
-                editing: Some(EditedRow {
-                    id: course_id(store, *lms_course)?,
-                    version: "missing".into(),
-                }),
-            },
-        )?;
+        let intent = WorkspaceIntent::SaveCourse {
+            draft: json!({"color": color, "onTimetable": true}),
+            term_id: "2026-2Q".into(),
+            // A new demo store holds no course overlay yet.
+            editing: Some(EditedRow {
+                id: course_id(&core.store, *lms_course)?,
+                version: "missing".into(),
+            }),
+        };
+        mutate(core, intent)?;
     }
-    mutate(
-        core,
-        WorkspaceIntent::UpdateSettings {
-            shown: None,
-            edited: json!({ "departmentId": scene.department_id }),
-        },
-    )?;
-    mutate(core, WorkspaceIntent::MarkAllRecentSeen)?;
-    school_pull(store, |tx| {
-        for content in &scene.fresh {
-            apply_lms_course(tx, content, clock::now())?;
-        }
-        Ok(())
-    })?;
+    let settings = WorkspaceIntent::UpdateSettings {
+        shown: None,
+        edited: json!({ "departmentId": scene.department_id }),
+    };
+    mutate(core, settings)?;
+    mutate(core, WorkspaceIntent::MarkAllRecentSeen)
+}
+
+/// The downloaded course files and the notes beside them.
+fn seed_files(core: &Core, scene: &Scene) -> Result<(), String> {
+    let store = &core.store;
     let course_root = core.course_files.root().map_err(text)?;
     for material in &scene.materials {
         let course = course_id(store, material.lms_course)?;
@@ -165,7 +184,6 @@ pub fn seed(core: &Core) -> Result<(), String> {
             .save(store, folder, String::new(), note.text.clone())
             .map_err(text)?;
     }
-    std::fs::write(&marker, b"").map_err(text)?;
     Ok(())
 }
 
