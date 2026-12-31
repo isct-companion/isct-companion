@@ -3,18 +3,18 @@
 //!
 //! A field a page may leave out is optional and left out again; one its reader
 //! always gives, as `null` when there is nothing, is written as `null`.
-use crate::school::lms::id_of;
 use crate::text::locale::Localized;
 use crate::workspace::contracts::{CreditSplit, SourceRef, SyncMeta};
-use serde::{Deserialize, Serialize};
+use serde::{de::DeserializeOwned, Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
+use std::str::FromStr;
 
 macro_rules! record {
     ($(#[$extra:meta])* $name:ident { $($body:tt)* }) => {
+        $(#[$extra])*
         #[derive(Clone, Debug, Serialize, Deserialize)]
         #[serde(rename_all = "camelCase")]
-        $(#[$extra])*
         pub struct $name { $($body)* }
     };
 }
@@ -212,37 +212,32 @@ record!(
 
 record!(
     /// One section of an LMS course page. The page gives a number as a number
-    /// or as text, and may leave a field out.
-    #[serde(from = "Value")]
+    /// or as text; a field it leaves out, or gives as something else, is none.
     LmsSection {
-        #[serde(skip_serializing_if = "Option::is_none")]
+        #[serde(default, deserialize_with = "whole", skip_serializing_if = "Option::is_none")]
         pub id: Option<u64>,
-        #[serde(skip_serializing_if = "Option::is_none")]
+        #[serde(default, deserialize_with = "whole", skip_serializing_if = "Option::is_none")]
         pub number: Option<i64>,
-        #[serde(skip_serializing_if = "Option::is_none")]
+        #[serde(default, deserialize_with = "known", skip_serializing_if = "Option::is_none")]
         pub title: Option<String>,
-        #[serde(skip_serializing_if = "Option::is_none")]
+        #[serde(default, deserialize_with = "known", skip_serializing_if = "Option::is_none")]
         pub visible: Option<bool>,
-        #[serde(skip_serializing_if = "Option::is_none")]
+        #[serde(default, deserialize_with = "known", skip_serializing_if = "Option::is_none")]
         pub anchor: Option<String>,
-        #[serde(skip_serializing_if = "Option::is_none")]
+        #[serde(default, deserialize_with = "known", skip_serializing_if = "Option::is_none")]
         pub body_html: Option<String>,
     }
 );
 
-impl From<Value> for LmsSection {
-    fn from(section: Value) -> Self {
-        let text = |key: &str| section[key].as_str().map(str::to_owned);
-        let number = &section["number"];
-        Self {
-            id: id_of(section.get("id")),
-            number: number
-                .as_i64()
-                .or_else(|| number.as_str()?.trim().parse().ok()),
-            title: text("title"),
-            visible: section["visible"].as_bool(),
-            anchor: text("anchor"),
-            body_html: text("bodyHtml"),
-        }
-    }
+fn known<'de, D: Deserializer<'de>, T: DeserializeOwned>(given: D) -> Result<Option<T>, D::Error> {
+    Ok(serde_json::from_value(Value::deserialize(given)?).ok())
+}
+
+fn whole<'de, D: Deserializer<'de>, T: DeserializeOwned + FromStr>(
+    given: D,
+) -> Result<Option<T>, D::Error> {
+    Ok(match Value::deserialize(given)? {
+        Value::String(text) => text.trim().parse().ok(),
+        number => serde_json::from_value(number).ok(),
+    })
 }

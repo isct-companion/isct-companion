@@ -457,6 +457,17 @@ fn an_older_store_keeps_its_school_rows_when_their_tables_get_columns() {
     assert_eq!(hashes, 2);
 }
 
+/// The LMS gives a section's numbers as numbers or as text, and old rows hold
+/// both.
+#[test]
+fn a_section_is_read_however_the_page_writes_it() {
+    let given = json!([{"id":"7","number":" 2","title":"第2回","visible":1,"anchor":null},{}]);
+    let sections: Vec<app_rules::workspace::school_records::LmsSection> =
+        serde_json::from_value(given).unwrap();
+    let read = json!([{"id":7,"number":2,"title":"第2回"},{}]);
+    assert_eq!(serde_json::to_value(sections).unwrap(), read);
+}
+
 /// A read writes a row when its content changed or it had gone, and nothing
 /// when the row says what it said before, however the store has it.
 #[test]

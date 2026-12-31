@@ -1,4 +1,5 @@
 use super::room_table_store::ROOM_TABLE;
+use super::versioned::records;
 use super::*;
 use app_rules::announcements::DISMISSED;
 use app_rules::freshness::records::freshness_records;
@@ -59,9 +60,8 @@ impl SharedExams {
         if let Some(cached) = cached.filter(|cached| versions.latest([EXAMS]) <= cached.as_of) {
             return Ok(cached.clone());
         }
-        let rows = Value::Array(read_visible_rows(connection, EXAMS)?);
-        let rows = Vec::<Exam>::deserialize(&rows)
-            .map_err(|error| format!("workspace validation failed: {error}"))?;
+        let rows: Vec<Exam> =
+            records(connection, "WHERE t.missing_since IS NULL ORDER BY t.id", [])?;
         Ok(Arc::new(Self {
             as_of,
             timetable: Arc::new(ExamTimetable::new(rows)),

@@ -314,12 +314,8 @@ pub fn apply_lms_course(
 
     // Sections: the new outline; a section read without a body keeps its
     // stored one.
-    let mut sections: Vec<LmsSection> = content
-        .sections
-        .iter()
-        .cloned()
-        .map(LmsSection::from)
-        .collect();
+    let mut sections: Vec<LmsSection> =
+        serde_json::from_value(Value::Array(content.sections.clone()))?;
     for section in sections.iter_mut().filter(|s| s.body_html.is_none()) {
         let prior = course.sections.iter().find(|old| old.id == section.id);
         section.body_html = prior.and_then(|old| old.body_html.clone());
@@ -651,11 +647,25 @@ pub fn stored_modules(
 
 /// Every enrolled (not missing) LMS course.
 pub fn stored_courses(connection: &Connection) -> Result<Vec<StoredLmsCourse>, IngestError> {
-    let enrolled: Vec<LmsCourseRecord> =
-        records(connection, "WHERE t.missing_since IS NULL ORDER BY t.id", [])?;
+    // Without the sections, whose texts are most of a course.
+    let mut statement = connection.prepare_cached(
+        "SELECT lms_id, title, shortname, year, quarters, timetables FROM lms_courses
+         WHERE missing_since IS NULL ORDER BY id",
+    )?;
+    let mut rows = statement.query([])?;
     let mut courses = Vec::new();
-    for course in enrolled {
-        courses.extend(stored_course(&serde_json::to_value(course)?));
+    while let Some(row) = rows.next()? {
+        let json = |column: usize| -> Result<Value, IngestError> {
+            Ok(serde_json::from_str(&row.get::<_, String>(column)?)?)
+        };
+        courses.extend(stored_course(&json!({
+            "lmsId": row.get::<_, u64>(0)?,
+            "title": json(1)?,
+            "shortname": row.get::<_, String>(2)?,
+            "year": row.get::<_, Option<i32>>(3)?,
+            "quarters": json(4)?,
+            "timetables": json(5)?,
+        })));
     }
     Ok(courses)
 }

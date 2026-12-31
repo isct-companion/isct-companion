@@ -802,6 +802,27 @@ fn a_view_read_as_a_commit_lands_is_read_again_once_the_versions_move() {
     assert_eq!(after["grades"].as_array().map(Vec::len), Some(1));
 }
 
+/// The finder keeps this order for courses of one code.
+#[test]
+fn the_catalog_lists_a_files_classes_first_and_a_course_of_no_file_last() {
+    let store = store("catalog-order");
+    let listed = [
+        ("4", json!({"catalogFile":"undergraduate-1","class":"1 再履修"})),
+        ("3", json!({"catalogFile":"undergraduate-1","class":"1","code":"CSC.T101"})),
+        ("2", json!({"catalogFile":"undergraduate-1","class":"1","code":"CSC.T102"})),
+        ("1", json!({"catalogFile":"undergraduate-1","code":"CSC.T100"})),
+        ("5", json!({"catalogFile":"undergraduate-2","class":"1"})),
+        ("0", json!({"class":"1"})),
+    ];
+    for (id, mut offering) in listed.clone() {
+        offering["id"] = json!(id);
+        crate::test_support::seed(&store, "offerings", &offering);
+    }
+    let year = store.catalog_year(2026).unwrap();
+    let ids: Vec<_> = year.iter().map(|row| row["id"].as_str().unwrap()).collect();
+    assert_eq!(ids, listed.map(|(id, _)| id));
+}
+
 /// Isct-Data's 2026 catalog (`ISCT_DATA_DIR`), every file of it.
 fn published_catalog() -> crate::ingest::subscriptions::CourseManifest {
     use crate::ingest::subscriptions::{CourseManifest, CourseManifestFile};

@@ -72,7 +72,8 @@ const READ_FIELDS: [&str; 8] = [
 ];
 
 /// The hash of what a row says of the school, whoever read it when.
-pub(super) fn read_hash(mut row: Value, source_key: Option<&str>) -> Result<String, DataError> {
+fn read_hash(row: &Value, source_key: Option<&str>) -> Result<String, DataError> {
+    let mut row = row.clone();
     if let Some(object) = row.as_object_mut() {
         for field in READ_FIELDS {
             object.remove(field);
@@ -106,12 +107,17 @@ pub(crate) fn put_read_row<R: ReadRecord>(
         .optional()?;
     let source_key = origin.source_key(table, &id);
     let now = app_infra::clock::now().to_rfc3339();
+    let unchanged = |hash: &str| stored.as_ref().filter(|(stored, ..)| stored == hash);
+    // Most reads find what they found before, which the row as given shows.
+    if let Some((_, _, gone)) = unchanged(&read_hash(&row, source_key.as_deref())?) {
+        return revive(tx, table, &id, *gone, &now);
+    }
     let object = row
         .as_object_mut()
         .ok_or_else(|| format!("a row of {table} must be an object"))?;
     object.remove("missingSince");
     object.remove("deletedAt");
-    object.insert("rev".into(), (stored.as_ref().map_or(0, |stored| stored.1) + 1).into());
+    object.insert("rev".into(), (stored.as_ref().map_or(0, |(_, rev, _)| *rev) + 1).into());
     object.insert("updatedAt".into(), now.as_str().into());
     object.insert("updatedBy".into(), origin.provider().into());
     object.insert("source".into(), origin.source());
@@ -125,19 +131,12 @@ pub(crate) fn put_read_row<R: ReadRecord>(
     let kept = tables::to_row::<_, true>(&read)?;
     #[cfg(debug_assertions)]
     assert_keeps_every_field(table, &row, &kept);
-    read.hash = read_hash(kept, source_key.as_deref())?;
-    match stored {
-        Some((hash, _, gone)) if hash == read.hash => {
-            if gone {
-                revive(tx, table, &id, &now)?;
-            }
-            Ok(gone)
-        }
-        _ => {
-            upsert(tx, &read)?;
-            Ok(true)
-        }
+    read.hash = read_hash(&kept, source_key.as_deref())?;
+    if let Some((_, _, gone)) = unchanged(&read.hash) {
+        return revive(tx, table, &id, *gone, &now);
     }
+    upsert(tx, &read)?;
+    Ok(true)
 }
 
 /// Stores a record changed here, under the hash of what it says now: the next
@@ -147,7 +146,7 @@ pub(super) fn put_changed<R: ReadRecord>(
     connection: &Connection,
     record: R,
 ) -> Result<(), DataError> {
-    let hash = read_hash(tables::to_row::<_, true>(&record)?, None)?;
+    let hash = read_hash(&tables::to_row::<_, true>(&record)?, None)?;
     Ok(upsert(connection, &ReadRow { record, hash })?)
 }
 
@@ -163,19 +162,25 @@ pub(super) fn assert_keeps_every_field(table: &str, given: &Value, kept: &Value)
     debug_assert_eq!(shown(given), shown(kept), "{table} does not keep a row as it was read");
 }
 
-/// Brings back a row that had gone missing or been deleted.
+/// Brings an unchanged row back when it had gone missing or been deleted;
+/// returns whether it had. Otherwise nothing is written.
 fn revive(
     connection: &Connection,
     table: &str,
     id: &str,
+    gone: bool,
     timestamp: &str,
-) -> rusqlite::Result<usize> {
-    connection.execute(
-        &format!(
-            "UPDATE {table} SET last_seen_at=?2, missing_since=NULL, deleted_at=NULL WHERE id=?1"
-        ),
-        params![id, timestamp],
-    )
+) -> Result<bool, DataError> {
+    if gone {
+        connection.execute(
+            &format!(
+                "UPDATE {table} SET last_seen_at=?2, missing_since=NULL, deleted_at=NULL
+                 WHERE id=?1"
+            ),
+            params![id, timestamp],
+        )?;
+    }
+    Ok(gone)
 }
 
 /// Marks absent rows within the caller's authoritative inventory scope.
