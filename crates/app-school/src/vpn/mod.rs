@@ -4,7 +4,6 @@
 //! The helper socket and the desktop shell live behind
 //! `VpnPort` and `VpnListener`; nothing here does IO.
 
-use crate::session::CampusVpnError;
 use app_infra::lock::Guarded;
 use chrono::Duration;
 use chrono::{DateTime, Utc};
@@ -14,82 +13,15 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc, Mutex,
 };
-use thiserror::Error;
 use tool_vpn::{HelperState, SessionCookie, HELPER_REVISION};
 
-/// Failures the person can act on. `code` is the stable name the UI keys its
-/// guidance on, e.g. "helper_not_installed" leads to the install step.
-#[derive(Clone, Debug, Error, PartialEq, Eq)]
-pub enum VpnError {
-    #[error("the campus VPN helper is not installed")]
-    HelperNotInstalled,
-    /// The helper is registered but waits for the person to allow it in the
-    /// system's own settings (macOS Login Items).
-    #[error("the campus VPN helper waits to be allowed in System Settings")]
-    HelperNeedsApproval,
-    /// The installed helper is older than the one this app bundles.
-    #[error("the campus VPN helper needs an update")]
-    HelperOutdated,
-    /// The helper is registered and allowed, yet the system does not run it.
-    /// On macOS this is a daemon bound to a copy of the app that has since
-    /// been moved or deleted: launchd cannot find the program and gives up
-    /// (EX_CONFIG). Registering it again from this app fixes it.
-    #[error("the campus VPN helper is registered but the system does not start it")]
-    HelperNotStarting,
-    /// The helper that answers runs from another copy of the app, which
-    /// this app's updates do not reach and which may be deleted under it.
-    #[error("the campus VPN helper runs from another copy of the app: {0}")]
-    HelperElsewhere(String),
-    /// The system keeps an old registration of the helper that this app can
-    /// neither take away nor replace (macOS: a Background Task Management
-    /// record whose app copy is gone). Installing again cannot fix it; the
-    /// person resets the system's record and restarts.
-    #[error("the system keeps an old registration of the campus VPN helper")]
-    HelperRegistrationStuck,
-    #[error("the campus VPN helper is unreachable: {0}")]
-    HelperUnreachable(String),
-    #[error("the campus VPN helper did not answer in time")]
-    Timeout,
-    #[error("the campus VPN helper sent an unexpected reply: {0}")]
-    Protocol(String),
-    #[error("the campus VPN tunnel failed: {0}")]
-    Tunnel(String),
-    /// Signing in to the APM failed; the helper was not asked.
-    #[error("{0}")]
-    Login(CampusVpnError),
-}
+mod attempts;
+mod error;
+mod publishers;
 
-impl VpnError {
-    pub fn code(&self) -> &'static str {
-        match self {
-            Self::HelperNotInstalled => "helper_not_installed",
-            Self::HelperNeedsApproval => "helper_needs_approval",
-            Self::HelperOutdated => "helper_outdated",
-            Self::HelperNotStarting => "helper_not_starting",
-            Self::HelperElsewhere(_) => "helper_elsewhere",
-            Self::HelperRegistrationStuck => "helper_registration_stuck",
-            Self::HelperUnreachable(_) => "helper_unreachable",
-            Self::Timeout => "helper_timeout",
-            Self::Protocol(_) => "helper_protocol",
-            Self::Tunnel(_) => "tunnel_failed",
-            Self::Login(error) => error.code(),
-        }
-    }
-
-    /// Whether installing the helper again is the fix: none yet, an older
-    /// one, one the system does not start or from another copy of the app,
-    /// or one that does not answer. An install registers it afresh.
-    pub fn install_fixes(&self) -> bool {
-        matches!(
-            self,
-            Self::HelperNotInstalled
-                | Self::HelperOutdated
-                | Self::HelperNotStarting
-                | Self::HelperElsewhere(_)
-                | Self::HelperUnreachable(_)
-        )
-    }
-}
+use attempts::Attempts;
+pub use error::VpnError;
+pub(crate) use publishers::{normalize_publisher, DEFAULT_PUBLISHERS};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum VpnState {
@@ -140,119 +72,6 @@ pub struct VpnCheck {
     pub notice: Option<VpnNotice>,
 }
 
-/// A tunnel up this long proves the sign-in works; the counts restart. It
-/// must stay shorter than the helper's idle disconnect (15 minutes), or every
-/// tunnel ended for being idle would count as one that did not last.
-const STABLE_MINUTES: i64 = 3;
-/// Logins the school accepted whose tunnel did not last, in a row, before
-/// on-demand connecting gives up rather than keep posting the password.
-const MAX_SPENT: u32 = 6;
-/// Sign-ins on-demand connecting starts by itself within an hour, at most.
-/// Something that touches the campus network every few minutes would
-/// otherwise sign in each time the idle tunnel ends, which the school would
-/// see as a login storm. A press is never held back.
-const HOURLY_LOGINS: usize = 6;
-
-/// The sign-ins on-demand connecting made on its own,
-/// which must not keep posting a password that cannot work.
-#[derive(Clone, Debug, Default)]
-struct Attempts {
-    /// Failed or short-lived reconnects in a row, for the wait between them.
-    failures: u32,
-    /// Of those, the ones that posted the password and got a session.
-    spent: u32,
-    retry_at: Option<DateTime<Utc>>,
-    up_since: Option<DateTime<Utc>>,
-    /// When the sign-ins of the last hour started.
-    logins: Vec<DateTime<Utc>>,
-}
-
-impl Attempts {
-    /// The next attempt waits longer the more have failed: 1, 2, then 5 min.
-    fn back_off(&mut self, now: DateTime<Utc>) {
-        self.failures += 1;
-        let minutes = match self.failures {
-            1 => 1,
-            2 => 2,
-            _ => 5,
-        };
-        self.retry_at = Some(now + Duration::minutes(minutes));
-    }
-
-    fn due(&self, now: DateTime<Utc>) -> bool {
-        self.retry_at.is_none_or(|at| now >= at) && self.paused_until(now).is_none()
-    }
-
-    /// While the hour's sign-ins are spent, when the next one may start.
-    fn paused_until(&self, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
-        let hour = Duration::hours(1);
-        let recent: Vec<_> = self.logins.iter().filter(|at| now - **at < hour).collect();
-        (recent.len() >= HOURLY_LOGINS).then(|| *recent[recent.len() - HOURLY_LOGINS] + hour)
-    }
-
-    fn login(&mut self, now: DateTime<Utc>) {
-        self.logins.retain(|at| now - *at < Duration::hours(1));
-        self.logins.push(now);
-    }
-
-    /// A tunnel seen up at `now`: one up this long proves the sign-in works.
-    fn up(&mut self, now: DateTime<Utc>) {
-        let since = *self.up_since.get_or_insert(now);
-        if now - since >= Duration::minutes(STABLE_MINUTES) {
-            *self = Self {
-                up_since: Some(since),
-                logins: std::mem::take(&mut self.logins),
-                ..Self::default()
-            };
-        }
-    }
-
-    /// A sign-in of its own finished as `state`. A tunnel that came up still
-    /// counts until it lasts: one that dies at once must not loop on the
-    /// password. `Err` is the code to stop with.
-    fn finished(&mut self, state: &VpnState, now: DateTime<Utc>) -> Result<(), &'static str> {
-        match state {
-            VpnState::Error(error) if hopeless(error) => return Err(error.code()),
-            VpnState::Connected { .. } | VpnState::Error(VpnError::Tunnel(_)) => {
-                self.spent += 1;
-                if self.spent >= MAX_SPENT {
-                    return Err(VpnError::Tunnel(String::new()).code());
-                }
-            }
-            // Offline or the school not answering: no password was accepted,
-            // so this only waits.
-            _ => {}
-        }
-        if matches!(state, VpnState::Connected { .. }) {
-            self.up_since = Some(now);
-        }
-        self.back_off(now);
-        Ok(())
-    }
-}
-
-/// Reconnecting cannot fix these: a refused password must not be sent again,
-/// and the rest need the person.
-fn hopeless(error: &VpnError) -> bool {
-    matches!(
-        error,
-        VpnError::HelperNotInstalled
-            | VpnError::HelperNeedsApproval
-            | VpnError::HelperOutdated
-            | VpnError::HelperNotStarting
-            | VpnError::HelperElsewhere(_)
-            | VpnError::HelperRegistrationStuck
-            | VpnError::Login(
-                CampusVpnError::NeedsAccount
-                    | CampusVpnError::Rejected
-                    | CampusVpnError::NeedsWeb
-                    | CampusVpnError::Denied
-                    | CampusVpnError::Changed(_)
-                    | CampusVpnError::SignIn
-            )
-    )
-}
-
 /// Held while one sign-in to the APM runs: the sessions are one-time, so a
 /// press and a reconnect must not each spend one.
 pub struct LoginGuard(Arc<AtomicBool>);
@@ -261,58 +80,6 @@ impl Drop for LoginGuard {
     fn drop(&mut self) {
         self.0.store(false, Ordering::SeqCst);
     }
-}
-
-/// Publisher sites that serve the library's subscribed papers, sent through
-/// the tunnel as well: they grant access by the campus address a request
-/// comes from. Each is the host that serves full text; a person can change
-/// the list on the card.
-pub(crate) const DEFAULT_PUBLISHERS: &[&str] = &[
-    "www.sciencedirect.com",
-    "link.springer.com",
-    "www.nature.com",
-    "onlinelibrary.wiley.com",
-    "ieeexplore.ieee.org",
-    "pubs.acs.org",
-    "journals.aps.org",
-    "pubs.aip.org",
-    "iopscience.iop.org",
-    "www.tandfonline.com",
-    "academic.oup.com",
-    "www.science.org",
-    "www.cambridge.org",
-    "dl.acm.org",
-    "pubs.rsc.org",
-    "www.jstor.org",
-];
-
-/// A publisher as the person typed it, as the host name to route: a pasted
-/// address loses its scheme, path and port, and case. `None` for what cannot
-/// be a host name.
-pub(crate) fn normalize_publisher(input: &str) -> Option<String> {
-    let text = input.trim();
-    let host = text
-        .split_once("://")
-        .map_or(text, |(_, rest)| rest)
-        .split(['/', '?', '#'])
-        .next()?
-        .rsplit('@')
-        .next()?;
-    let host = host
-        .split(':')
-        .next()?
-        .trim_end_matches('.')
-        .to_ascii_lowercase();
-    let valid = host.contains('.')
-        && host.len() <= 253
-        && host.split('.').all(|label| {
-            !label.is_empty()
-                && label.len() <= 63
-                && !label.starts_with('-')
-                && !label.ends_with('-')
-                && label.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
-        });
-    valid.then_some(host)
 }
 
 /// How long before the session's end the reminder comes.
@@ -710,5 +477,5 @@ pub trait VpnListener: Send + Sync {
 }
 
 #[cfg(test)]
-#[path = "tests/school__vpn.rs"]
+#[path = "../tests/school__vpn.rs"]
 mod tests;

@@ -2679,7 +2679,10 @@ checks:
       - crates/tool-vpn/src/tests/protocol.rs
       - crates/app-school/src/tests/school__vpn.rs
       - crates/app-school/src/tests/school__session__f5.rs
-      - crates/app-school/src/vpn.rs
+      - crates/app-school/src/vpn/mod.rs
+      - crates/app-school/src/vpn/error.rs
+      - crates/app-school/src/vpn/attempts.rs
+      - crates/app-school/src/vpn/publishers.rs
       - crates/app-school/src/session/f5.rs
       - crates/app-school/src/session/vpn.rs
       - crates/app-school/src/tests/school__session__vpn.rs
