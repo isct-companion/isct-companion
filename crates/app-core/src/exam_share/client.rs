@@ -52,6 +52,10 @@ pub(super) struct Client {
     pub http: reqwest::Client,
     version: String,
     last_start: Mutex<Option<Instant>>,
+    /// Answers for every host in the tests, which must not write to the
+    /// service or its file storage.
+    #[cfg(test)]
+    pub(super) stand_in: Option<std::net::SocketAddr>,
 }
 
 impl Client {
@@ -64,7 +68,27 @@ impl Client {
                 .map_err(|_| ExamError::Unavailable)?,
             version,
             last_start: Mutex::new(None),
+            #[cfg(test)]
+            stand_in: None,
         })
+    }
+
+    /// Where a request for `url` goes: there, or to the tests' stand-in under
+    /// the host's name.
+    fn address(&self, url: Url) -> Url {
+        #[cfg(test)]
+        if let Some(stand_in) = self.stand_in {
+            let mut address = Url::parse(&format!("http://{stand_in}/")).unwrap();
+            address.set_path(&format!("{}{}", url.host_str().unwrap(), url.path()));
+            address.set_query(url.query());
+            return address;
+        }
+        url
+    }
+
+    /// A request that puts a file at the signed `url`.
+    pub(super) fn put_file(&self, url: Url) -> RequestBuilder {
+        self.http.put(self.address(url))
     }
 
     fn base(&self, endpoint: Endpoint) -> Result<Url, ExamError> {
@@ -84,7 +108,7 @@ impl Client {
             .extend(path.iter().copied());
         Ok(self
             .http
-            .request(method, url)
+            .request(method, self.address(url))
             .header("X-Client", format!("isct-companion/{}", self.version)))
     }
 
@@ -226,7 +250,12 @@ impl Client {
         if !is_file_url(&url) {
             return Err(ExamError::Response);
         }
-        let mut response = self.http.get(url).send().await.map_err(network)?;
+        let mut response = self
+            .http
+            .get(self.address(url))
+            .send()
+            .await
+            .map_err(network)?;
         if response.status() == StatusCode::NOT_FOUND {
             return Err(ExamError::NotFound);
         }

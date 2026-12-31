@@ -750,6 +750,10 @@ fn course_subject(
 #[path = "../tests/exam_share.rs"]
 mod tests;
 
+#[cfg(test)]
+#[path = "../tests/exam_share__service.rs"]
+mod service_tests;
+
 #[cfg(feature = "ts")]
 pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
     use ts_rs::TS;

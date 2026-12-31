@@ -360,8 +360,7 @@ impl ExamShare {
         );
         let request = self
             .api
-            .http
-            .put(url)
+            .put_file(url)
             .header(header::CONTENT_TYPE, content_type)
             .header(header::CONTENT_LENGTH, total)
             .header(header::IF_NONE_MATCH, "*")
