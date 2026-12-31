@@ -53,10 +53,7 @@ pub fn copied_secret_seconds() -> u32 {
 #[uniffi::export]
 impl Session {
     pub fn attach_owner_check(&self, port: Arc<dyn NativeOwnerCheck>) -> Result<(), SdkError> {
-        let closed = self.inner.gate.lock().map_err(|_| SdkError::closed())?;
-        if *closed {
-            return Err(SdkError::closed());
-        }
+        let _open = self.inner.hold_open()?;
         self.inner.core.attach_owner_check(Arc::new(Port(port)));
         Ok(())
     }

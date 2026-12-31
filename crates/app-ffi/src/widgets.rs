@@ -81,10 +81,7 @@ impl From<CoreRoute> for WidgetRoute {
 #[uniffi::export]
 impl Session {
     pub fn attach_widgets(&self, port: Arc<dyn NativeWidgets>) -> Result<(), SdkError> {
-        let closed = self.inner.gate.lock().map_err(|_| SdkError::closed())?;
-        if *closed {
-            return Err(SdkError::closed());
-        }
+        let _open = self.inner.hold_open()?;
         self.inner
             .core
             .attach_widgets(Arc::new(Widgets(port)), cfg!(target_os = "android"));
@@ -92,10 +89,7 @@ impl Session {
     }
 
     pub fn refresh_widgets(&self) -> Result<(), SdkError> {
-        let closed = self.inner.gate.lock().map_err(|_| SdkError::closed())?;
-        if *closed {
-            return Err(SdkError::closed());
-        }
+        let _open = self.inner.hold_open()?;
         self.inner.core.refresh_widgets();
         Ok(())
     }

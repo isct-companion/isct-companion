@@ -1,3 +1,5 @@
+//! The phones' session: opening Core with the shell's ports, the operations it
+//! runs, and closing it.
 use crate::{
     events::{Events, Subscription},
     json::{project, project_input},
@@ -18,10 +20,10 @@ use futures_util::FutureExt;
 use std::{
     collections::HashMap,
     future::Future,
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{
         atomic::{AtomicU64, Ordering},
-        Arc, Mutex, Weak,
+        Arc, Mutex, MutexGuard, Weak,
     },
 };
 use tokio::runtime::{Handle, Runtime};
@@ -63,7 +65,7 @@ pub(crate) struct Inner {
     pub events: Arc<Events>,
     pub tasks: RuntimeTasks,
     pub handle: Handle,
-    pub(crate) gate: Mutex<bool>,
+    gate: Mutex<bool>,
     next_operation: AtomicU64,
     operations: Mutex<HashMap<u64, Weak<Operation>>>,
     shutdown: tokio::sync::Mutex<bool>,
@@ -84,6 +86,19 @@ pub(crate) struct Inner {
     pub matrix: Arc<tool_matrix::MatrixCameraDriver>,
 }
 impl Inner {
+    /// Fails once the session is closed.
+    pub(crate) fn check_open(&self) -> Result<(), SdkError> {
+        self.hold_open().map(drop)
+    }
+    /// [`Self::check_open`], and the session does not close while the answer
+    /// is held.
+    pub(crate) fn hold_open(&self) -> Result<MutexGuard<'_, bool>, SdkError> {
+        let closed = self.gate.lock().map_err(|_| SdkError::closed())?;
+        if *closed {
+            return Err(SdkError::closed());
+        }
+        Ok(closed)
+    }
     /// The journal and its providers, when the shell installed a cloud store.
     pub(crate) fn cloud(&self) -> Result<(&CloudSync, &CloudServices), SdkError> {
         if self.capabilities.cloud {
@@ -207,10 +222,7 @@ impl Session {
         F: FnOnce(Arc<Inner>, u64, CancellationToken) -> Fut + Send + 'static,
         Fut: Future<Output = Result<OperationResult, SdkError>> + Send + 'static,
     {
-        let closed = self.inner.gate.lock().map_err(|_| SdkError::closed())?;
-        if *closed {
-            return Err(SdkError::closed());
-        }
+        let _open = self.inner.hold_open()?;
         let id = self.inner.next_operation.fetch_add(1, Ordering::Relaxed);
         let (operation, sender) = Operation::new(id, cancellable);
         let operation = Arc::new(operation);
@@ -317,18 +329,12 @@ impl Session {
         }))
     }
     pub fn capabilities(&self) -> Result<Capabilities, SdkError> {
-        if *self.inner.gate.lock().map_err(|_| SdkError::closed())? {
-            Err(SdkError::closed())
-        } else {
-            Ok(self.inner.capabilities.clone())
-        }
+        self.inner.check_open()?;
+        Ok(self.inner.capabilities.clone())
     }
     /// Subscribe first, then query; consume queued hints afterward.
     pub fn subscribe(&self) -> Result<Arc<Subscription>, SdkError> {
-        let gate = self.inner.gate.lock().map_err(|_| SdkError::closed())?;
-        if *gate {
-            return Err(SdkError::closed());
-        }
+        let _open = self.inner.hold_open()?;
         self.inner.events.subscribe()
     }
     /// Applies one intent and answers what it changed and the commit
@@ -342,10 +348,7 @@ impl Session {
     /// Current version of an answer's declared dependencies, including commits
     /// whose notifications are still queued. Reads only in-memory counters.
     pub fn read_version(&self, reads: Vec<WorkspaceChange>) -> Result<u64, SdkError> {
-        let gate = self.inner.gate.lock().map_err(|_| SdkError::closed())?;
-        if *gate {
-            return Err(SdkError::closed());
-        }
+        let _open = self.inner.hold_open()?;
         let reads: Vec<app_core::store::WorkspaceChange> = project_input(reads)?;
         Ok(self.inner.core.store.read_version(&reads))
     }
@@ -374,9 +377,7 @@ impl Session {
     /// A lifecycle fact, network change, opened view or refresh button. Core
     /// decides what is due; this never waits for a read.
     pub fn sync_hint(&self, hint: Hint) -> Result<(), SdkError> {
-        if *self.inner.gate.lock().map_err(|_| SdkError::closed())? {
-            return Err(SdkError::closed());
-        }
+        self.inner.check_open()?;
         self.inner.core.sync_hint(project_input(hint)?);
         Ok(())
     }
@@ -461,9 +462,7 @@ impl Session {
         surface: String,
         entry: SchoolWebEntry,
     ) -> Result<SchoolWebResult, SdkError> {
-        if *self.inner.gate.lock().map_err(|_| SdkError::closed())? {
-            return Err(SdkError::closed());
-        }
+        self.inner.check_open()?;
         let browser = self.inner.core.school_browser()?;
         // A view passes through other sites' pages, so every site's styles
         // reach the browser before any opens.
@@ -472,9 +471,7 @@ impl Session {
     }
 
     pub fn leave_school(&self, surface: String) -> Result<(), SdkError> {
-        if *self.inner.gate.lock().map_err(|_| SdkError::closed())? {
-            return Err(SdkError::closed());
-        }
+        self.inner.check_open()?;
         self.inner.core.school_browser()?.leave(&surface)?;
         Ok(())
     }
@@ -539,16 +536,12 @@ impl Session {
     /// `StreamUpdate::SnapshotRequired`, and keep the higher revision of it
     /// and the `wake-directive` events.
     pub fn wake_directive(&self) -> Result<WakeDirective, SdkError> {
-        if *self.inner.gate.lock().map_err(|_| SdkError::closed())? {
-            return Err(SdkError::closed());
-        }
+        self.inner.check_open()?;
         project(self.inner.core.wake_directive())
     }
     /// The shell's timer for directive `revision` fired. Never waits.
     pub fn deadline_reached(&self, revision: u64) -> Result<(), SdkError> {
-        if *self.inner.gate.lock().map_err(|_| SdkError::closed())? {
-            return Err(SdkError::closed());
-        }
+        self.inner.check_open()?;
         self.inner.core.deadline_reached(revision);
         Ok(())
     }
@@ -738,54 +731,20 @@ async fn initialize(
         ocr: ocr_available(),
     };
     let initial_network: app_core::sync::Network = project_input(config.initial_network)?;
-    let start_suspended = config.start_suspended;
-    let native_cloud = cloud.clone();
-    let store_drive = drive.clone();
     #[cfg(not(feature = "demo"))]
     let exam_vault = Arc::new(crate::ports::Vault(vault.clone()));
     let credential_vault = crate::ports::Vault(vault.clone());
-    let (store, auth, sync) = tokio::task::spawn_blocking(move || {
-        let (store, _) = DataStore::initialize_dir(data.clone())?;
-        // The demo scene's school accounts live in memory only.
-        #[cfg(feature = "demo")]
-        let auth = Arc::new(SchoolAuthService::demo()?);
-        #[cfg(not(feature = "demo"))]
-        let auth = Arc::new(SchoolAuthService::with_status_cache(
-            Vault(vault),
-            data.join(app_core::school::STATUS_FILE),
-        ));
-        // A provider runs only with its store: iCloud needs `NativeCloud`,
-        // Drive a Drive port. Core reads Drive's saved authorization itself.
-        let available = |provider: &CloudProvider| match provider {
-            CloudProvider::Icloud => cloud.is_some(),
-            CloudProvider::GoogleDrive => store_drive.is_some(),
-        };
-        let supported = config
-            .cloud_providers
-            .into_iter()
-            .filter(available)
-            .collect::<Vec<_>>();
-        let mut authorized = config
-            .authorized_cloud_providers
-            .into_iter()
-            .filter(|provider| {
-                !matches!(provider, CloudProvider::GoogleDrive) && available(provider)
-            })
-            .collect::<Vec<_>>();
-        if let Some(drive) = &store_drive {
-            if drive.authorized()? {
-                authorized.push(CloudProvider::GoogleDrive);
-            }
-        }
-        let sync = CloudSync::new(
-            data.join("cloud-sync-state.sqlite"),
-            &project_input::<_, Vec<app_core::cloud::CloudProvider>>(supported)?,
-            &project_input::<_, Vec<app_core::cloud::CloudProvider>>(authorized)?,
-        )?;
-        Ok::<_, SdkError>((store, auth, sync))
-    })
-    .await
-    .map_err(app_core::process::RuntimeTaskError::from)??;
+    let clouds = Clouds {
+        offered: config.cloud_providers,
+        authorized: config.authorized_cloud_providers,
+        has_icloud: cloud.is_some(),
+        drive: drive.clone(),
+    };
+    let (store, auth, sync) =
+        tokio::task::spawn_blocking(move || open_storage(&data, vault, clouds))
+            .await
+            .map_err(app_core::process::RuntimeTaskError::from)??;
+
     let events = Events::new();
     app_core::updates::set_app_version(&config.app_version);
     let core = Arc::new(Core::with_events(store, auth, events.clone()));
@@ -805,12 +764,12 @@ async fn initialize(
     core.course_files.start(files)?;
     let backup = BackupService::new(core.store.clone());
     core.runtime.attach_cloud(sync.clone())?;
-    let transport: Arc<dyn app_core::ports::CloudTransport> =
-        if native_cloud.is_some() || drive.is_some() {
-            Arc::new(cloud_stores(native_cloud, drive.clone(), config.device_name.clone())?)
-        } else {
-            Arc::new(NoCloud)
-        };
+    let transport: Arc<dyn app_core::ports::CloudTransport> = if cloud.is_some() || drive.is_some()
+    {
+        Arc::new(cloud_stores(cloud, drive.clone(), config.device_name.clone())?)
+    } else {
+        Arc::new(NoCloud)
+    };
     let sync_services = CloudServices {
         backup: backup.clone(),
         transport,
@@ -844,15 +803,7 @@ async fn initialize(
     // Before the runtime starts syncing: the scene is in place by the first
     // read.
     #[cfg(feature = "demo")]
-    {
-        let core = inner.core.clone();
-        tokio::task::spawn_blocking(move || app_core::demo::seed(&core))
-            .await
-            .map_err(app_core::process::RuntimeTaskError::from)?
-            .map_err(|detail| {
-                SdkError::new(ErrorCode::Internal, format!("demo scene: {detail}"))
-            })?;
-    }
+    seed_demo_scene(inner.core.clone()).await?;
     // Core's deadline duties use these ports from now on.
     inner.core.attach_ports(app_core::ports::PlatformPorts {
         notifications: None,
@@ -862,7 +813,7 @@ async fn initialize(
             .then(|| inner.sync_services.clone()),
     });
     // Set all startup facts before entering the runtime's planner driver.
-    if start_suspended {
+    if config.start_suspended {
         inner.core.prepare_background_start();
     }
     inner
@@ -870,4 +821,67 @@ async fn initialize(
         .sync_hint(app_core::sync::Hint::Network { network: initial_network });
     inner.core.start(&Handle::current())?;
     Ok(inner)
+}
+
+/// The clouds a shell's build offers, and which of their stores it brought.
+struct Clouds {
+    offered: Vec<CloudProvider>,
+    authorized: Vec<CloudProvider>,
+    has_icloud: bool,
+    drive: Option<DriveAuth>,
+}
+
+impl Clouds {
+    /// Opens the sync journal with the providers that can run here.
+    fn open_journal(self, path: PathBuf) -> Result<CloudSync, SdkError> {
+        use app_core::cloud::CloudProvider::{self, GoogleDrive, Icloud};
+        // A provider runs only with its store: iCloud needs `NativeCloud`,
+        // Drive a Drive port.
+        let has_store = |provider: &CloudProvider| match provider {
+            Icloud => self.has_icloud,
+            GoogleDrive => self.drive.is_some(),
+        };
+        let mut supported: Vec<CloudProvider> = project_input(self.offered)?;
+        supported.retain(has_store);
+        // Core reads Drive's saved authorization itself.
+        let mut authorized: Vec<CloudProvider> = project_input(self.authorized)?;
+        authorized.retain(|provider| *provider != GoogleDrive && has_store(provider));
+        if let Some(drive) = &self.drive {
+            if drive.authorized()? {
+                authorized.push(GoogleDrive);
+            }
+        }
+        Ok(CloudSync::new(path, &supported, &authorized)?)
+    }
+}
+
+/// Opens what this device keeps: the store, the school accounts and the sync
+/// journal. Blocking.
+fn open_storage(
+    data: &Path,
+    vault: Arc<dyn NativeVault>,
+    clouds: Clouds,
+) -> Result<(DataStore, Arc<SchoolAuthService>, CloudSync), SdkError> {
+    let (store, _) = DataStore::initialize_dir(data.to_path_buf())?;
+    // The demo scene's school accounts live in memory only.
+    #[cfg(feature = "demo")]
+    let auth = {
+        let _ = vault;
+        SchoolAuthService::demo()?
+    };
+    #[cfg(not(feature = "demo"))]
+    let auth = SchoolAuthService::with_status_cache(
+        Vault(vault),
+        data.join(app_core::school::STATUS_FILE),
+    );
+    let sync = clouds.open_journal(data.join("cloud-sync-state.sqlite"))?;
+    Ok((store, Arc::new(auth), sync))
+}
+
+#[cfg(feature = "demo")]
+async fn seed_demo_scene(core: Arc<Core>) -> Result<(), SdkError> {
+    tokio::task::spawn_blocking(move || app_core::demo::seed(&core))
+        .await
+        .map_err(app_core::process::RuntimeTaskError::from)?
+        .map_err(|detail| SdkError::new(ErrorCode::Internal, format!("demo scene: {detail}")))
 }
