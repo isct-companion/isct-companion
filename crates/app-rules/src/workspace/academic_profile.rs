@@ -107,56 +107,61 @@ fn validate_quarter_starts(index: usize, config: &AcademicYearConfig) -> Result<
 /// identity; choices the person made win.
 pub fn apply_school_identity(document: &mut Value, identity: &Value) {
     if text_or_empty(&document["settings"], "departmentId").is_empty() {
-        if let Some(department) = SyllabusDepartment::all()
-            .iter()
-            .find(|d| d.name.ja.as_deref() == identity["department"].as_str())
-        {
+        let name = identity["department"].as_str();
+        let mut departments = SyllabusDepartment::all().iter();
+        if let Some(department) = departments.find(|row| row.name.ja.as_deref() == name) {
             document["settings"]["departmentId"] = department.id.clone().into();
         }
     }
-    if let Ok(date) = NaiveDate::parse_from_str(text_or_empty(identity, "admittedOn"), "%Y-%m-%d") {
-        let programme = text_or_empty(identity, "programme");
-        let stage = if programme.contains("学士") {
-            "undergraduate"
-        } else if programme.contains("修士") {
-            "master"
-        } else if programme.contains("博士") {
-            "doctoral"
-        } else if programme.contains("専門職") {
-            "professional"
-        } else {
-            "unknown"
-        };
-        // Existing user choices win; a fresh profile uses the official entry date.
-        if document["academicProfile"]["admissionYear"].is_null() {
-            document["academicProfile"]["admissionYear"] = date.year().into();
-        }
-        if array(&document["academicProfile"], "studyEnrollments").is_empty() && stage != "unknown"
-        {
-            let quarter = match date.month() {
-                4..=6 => 1,
-                7..=9 => 2,
-                10..=12 => 3,
-                _ => 4,
-            };
-            let year = date.year() - i32::from(date.month() < 4);
-            let category = text_or_empty(identity, "entryCategory");
-            let kind = if category.contains("編入") {
-                "transfer"
-            } else if ["前期日程", "後期日程", "一般", "推薦", "総合型"]
-                .iter()
-                .any(|v| category.contains(v))
-            {
-                "regular"
-            } else {
-                "unknown"
-            };
-            let mut enrollment =
-                json!({"stage":stage,"entryKind":kind,"admittedTerm":format!("{year}-{quarter}Q")});
-            if kind == "regular" {
-                enrollment["entryGrade"] = json!(1);
-            }
-            document["academicProfile"]["studyEnrollments"] = json!([enrollment]);
+
+    let admitted = text_or_empty(identity, "admittedOn");
+    let Ok(admitted) = NaiveDate::parse_from_str(admitted, "%Y-%m-%d") else {
+        return;
+    };
+    let profile = &mut document["academicProfile"];
+    if profile["admissionYear"].is_null() {
+        profile["admissionYear"] = admitted.year().into();
+    }
+    if array(profile, "studyEnrollments").is_empty() {
+        if let Some(enrollment) = school_enrollment(identity, admitted) {
+            profile["studyEnrollments"] = json!([enrollment]);
         }
     }
+}
+
+/// The enrollment 教務 states; none for a programme of no known stage.
+fn school_enrollment(identity: &Value, admitted: NaiveDate) -> Option<Value> {
+    let programme = text_or_empty(identity, "programme");
+    let stages = [
+        ("学士", "undergraduate"),
+        ("修士", "master"),
+        ("博士", "doctoral"),
+        ("専門職", "professional"),
+    ];
+    let (_, stage) = stages
+        .into_iter()
+        .find(|(name, _)| programme.contains(name))?;
+
+    let quarter = match admitted.month() {
+        4..=6 => 1,
+        7..=9 => 2,
+        10..=12 => 3,
+        _ => 4,
+    };
+    let year = admitted.year() - i32::from(admitted.month() < 4);
+    let category = text_or_empty(identity, "entryCategory");
+    let regular = ["前期日程", "後期日程", "一般", "推薦", "総合型"];
+    let kind = if category.contains("編入") {
+        "transfer"
+    } else if regular.iter().any(|name| category.contains(name)) {
+        "regular"
+    } else {
+        "unknown"
+    };
+    let mut enrollment =
+        json!({"stage": stage, "entryKind": kind, "admittedTerm": format!("{year}-{quarter}Q")});
+    if kind == "regular" {
+        enrollment["entryGrade"] = json!(1);
+    }
+    Some(enrollment)
 }
