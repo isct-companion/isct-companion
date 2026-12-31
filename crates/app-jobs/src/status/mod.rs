@@ -1,5 +1,6 @@
 //! The one read model of sync progress the shells show, built from what the
 //! engine counts and the school sync plans from; it decides nothing.
+mod attention;
 mod row;
 pub(crate) mod snapshot;
 
