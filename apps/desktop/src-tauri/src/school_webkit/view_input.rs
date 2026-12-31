@@ -1,3 +1,4 @@
+//! Which school view takes command keys, the keyboard focus and dropped files.
 use objc2::runtime::{AnyObject, Bool, Sel};
 use objc2::{msg_send, sel, MainThreadOnly};
 use objc2_app_kit::{NSApplication, NSEvent, NSResponder, NSView};

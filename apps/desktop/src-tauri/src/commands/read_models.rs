@@ -1,3 +1,4 @@
+//! Core's read models for the page; they run beside a commit in progress.
 use crate::CommandError;
 use crate::{core_ports, require_local_main, run_read_command};
 

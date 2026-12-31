@@ -1,3 +1,4 @@
+//! Settings → AI assistants: the MCP server and who uses it.
 use crate::require_local_main;
 use crate::{
     agent_clients::{AgentClient, AgentClientStatus, AgentClients},

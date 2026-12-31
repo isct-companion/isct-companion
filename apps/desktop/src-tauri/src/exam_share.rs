@@ -1,3 +1,5 @@
+//! ScienceTokyoExam: Core's client with this shell's browser, and the files the
+//! person picks to upload.
 #[cfg(not(feature = "demo"))]
 use crate::commands::cloud::SystemBrowser;
 use crate::{require_local_main, CommandError};

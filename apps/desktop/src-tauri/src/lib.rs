@@ -1,3 +1,5 @@
+//! The desktop app: its modules, the commands its page may call, and `run`.
+
 #![recursion_limit = "256"]
 
 #[cfg(not(any(

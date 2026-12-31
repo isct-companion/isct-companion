@@ -1,3 +1,4 @@
+//! The Swift bridge's reports (`SystemEvents.swift`).
 use app_core::sync::Network;
 
 unsafe extern "C" {

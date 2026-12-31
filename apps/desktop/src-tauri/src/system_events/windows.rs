@@ -1,3 +1,5 @@
+//! Suspend and resume, connectivity, interface and clock changes from Win32 and
+//! WinRT.
 use app_core::sync::Network;
 use std::ffi::c_void;
 use windows::core::{w, PCWSTR};

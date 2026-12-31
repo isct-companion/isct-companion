@@ -1,3 +1,4 @@
+//! Cloud sync, its Drive sign-in and the encrypted copy of the school logins.
 use crate::CommandError;
 use crate::{
     cloud::{CloudProvider, DesktopCloudService},

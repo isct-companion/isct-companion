@@ -1,3 +1,4 @@
+//! What the system reports to Core: sleep, the network and the clock.
 use crate::core_ports;
 use app_core::sync::{Hint, Network};
 use std::sync::{Mutex, OnceLock};

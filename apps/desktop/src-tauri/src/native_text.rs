@@ -1,3 +1,5 @@
+//! The words native controls show, in the app's language; `build.rs` writes them
+//! from the shared catalogs.
 use crate::core_ports;
 use serde_json::Value;
 use tauri::AppHandle;

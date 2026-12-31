@@ -1,3 +1,4 @@
+//! What this build can do, still Matrix photos and app updates.
 use crate::matrix_ocr;
 use crate::require_local_main;
 use crate::{failed, CommandError};
