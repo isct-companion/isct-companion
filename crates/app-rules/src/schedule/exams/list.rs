@@ -1,19 +1,18 @@
 //! The lists of exams: a quarter's, by date, and the ones still to come.
 use super::adoption::{stored_changes, Orphans};
-use super::correction::{apply_override, removed_view};
 use super::marked_class::session_exam_views;
-use super::published::{source_view_with, TermCourses};
+use super::published::TermExams;
 use super::view::ExamView;
 use crate::error::RuleError;
+use crate::schedule::calendar::academic_year_of;
 use crate::schedule::course_scope::placement_terms;
-use crate::schedule::occurrence::key_date;
+use crate::schedule::occurrence::{key_date, recorded_lessons};
 use crate::schedule::school_reads::SchoolReads;
-use crate::workspace::contracts::{Exam, ScheduleOverride, Workspace};
+use crate::workspace::contracts::{Exam, Workspace};
 use crate::workspace::dates::{add_days, Term};
-use crate::workspace::periods::teaching_periods;
 use crate::workspace::rows;
 use chrono::{DateTime, FixedOffset};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 /// Every exam of the quarter: the exam timetable with the user's corrections,
 /// and the class sessions the user marked as an exam or a quiz.
@@ -67,23 +66,21 @@ fn wanted_exam_views(
     if exams.is_empty() && !orphaned {
         return Vec::new();
     }
-    let teaching = teaching_periods(workspace).unwrap_or_default();
-    let courses = TermCourses::new(workspace, term);
+
+    let term_exams = TermExams::new(workspace, &school.rooms, term);
     let mut result = Vec::new();
     for exam in exams {
-        let mut view = source_view_with(&school.rooms, exam, term, &teaching, &courses);
-        let change = changes.get(exam.key()).copied().or_else(|| {
-            let adopted = orphans.adopted_by(workspace, school, exam, term);
-            adopted.map(|row| &row.change)
-        });
-        if let Some(change) = change {
-            apply_override(&mut view, change, &school.rooms, &courses, &teaching);
+        let mut view = term_exams.published(exam);
+        let own = changes.get(exam.key()).copied();
+        let adopted = || Some(&orphans.adopted_by(exam, term)?.change);
+        if let Some(change) = own.or_else(adopted) {
+            term_exams.correct(&mut view, change);
         }
         result.push(view);
     }
-    for change in orphans.removed(workspace, school, term) {
-        if let Some(mut view) = removed_view(change, &school.rooms, term, &courses) {
-            apply_override(&mut view, change, &school.rooms, &courses, &teaching);
+    for change in orphans.removed(term) {
+        if let Some(mut view) = term_exams.removed(change) {
+            term_exams.correct(&mut view, change);
             result.push(view);
         }
     }
@@ -108,10 +105,7 @@ pub(crate) fn published_sessions_by_date(
 
 /// Source quarters, including marked classes and corrections whose published
 /// exam left the feed. Each consumer applies its own date and kind filters.
-pub fn exam_terms(
-    workspace: &Workspace,
-    school: &SchoolReads,
-) -> std::collections::BTreeSet<String> {
+pub fn exam_terms(workspace: &Workspace, school: &SchoolReads) -> BTreeSet<String> {
     let corrected = rows::visible(&workspace.schedule_overrides)
         .filter(|row| row.change.names_exam())
         .filter_map(|row| Some(row.change.base.as_ref()?.term.clone()));
@@ -127,36 +121,27 @@ pub(crate) fn years_reaching(
     workspace: &Workspace,
     from: &str,
     to: &str,
-) -> Result<std::collections::BTreeSet<i32>, RuleError> {
-    let mut years: std::collections::BTreeSet<i32> =
-        (crate::schedule::calendar::academic_year_of(from)?
-            ..=crate::schedule::calendar::academic_year_of(to)?)
-            .collect();
-    for ScheduleOverride { change, .. } in rows::visible(&workspace.schedule_overrides) {
-        let session = change.names_session();
-        let date = if session {
-            change.session_date()
-        } else {
-            change.date.as_deref()
-        };
-        if !date.is_some_and(|date| date >= from && date <= to) {
-            continue;
-        }
-        let origin = if session {
-            key_date(&change.target_key)
-                .and_then(|date| crate::schedule::calendar::academic_year_of(date).ok())
+) -> Result<BTreeSet<i32>, RuleError> {
+    let reaches = |date: &str| (from..=to).contains(&date);
+    let mut years: BTreeSet<_> = (academic_year_of(from)?..=academic_year_of(to)?).collect();
+    for row in rows::visible(&workspace.schedule_overrides) {
+        let change = &row.change;
+        let (date, origin) = if change.names_session() {
+            let own_date = key_date(&change.target_key);
+            let origin = own_date.and_then(|date| academic_year_of(date).ok());
+            (change.session_date(), origin)
         } else {
             let base = change.base.as_ref();
-            base.and_then(|base| Term::parse(&base.term).ok())
-                .map(|term| term.year)
+            let term = base.and_then(|base| Term::parse(&base.term).ok());
+            (change.date.as_deref(), term.map(|term| term.year))
         };
-        years.extend(origin);
+        if date.is_some_and(reaches) {
+            years.extend(origin);
+        }
     }
-    for lesson in crate::schedule::occurrence::recorded_lessons(workspace) {
-        let shown = lesson.shown.to_string();
-        if shown.as_str() >= from && shown.as_str() <= to {
-            years
-                .extend(crate::schedule::calendar::academic_year_of(&lesson.from.to_string()).ok());
+    for lesson in recorded_lessons(workspace) {
+        if reaches(&lesson.shown.to_string()) {
+            years.extend(academic_year_of(&lesson.from.to_string()).ok());
         }
     }
     Ok(years)
@@ -168,7 +153,7 @@ pub(crate) fn exam_terms_reaching(
     school: &SchoolReads,
     from: &str,
     to: &str,
-) -> Result<std::collections::BTreeSet<String>, RuleError> {
+) -> Result<BTreeSet<String>, RuleError> {
     let years = years_reaching(workspace, from, to)?;
     let mut terms = exam_terms(workspace, school);
     terms.retain(|term| Term::parse(term).is_ok_and(|term| years.contains(&term.year)));

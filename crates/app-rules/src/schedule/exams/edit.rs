@@ -1,6 +1,5 @@
 //! Corrections of published exams. The workspace routes marks and
 //! corrections of individual class sessions through session_write.
-use super::correction::base_record;
 use super::link::linked_source_override;
 use super::list::exam_views;
 use super::stored_row::{override_base, published_source};
@@ -34,7 +33,7 @@ pub fn corrected_exam_override(
     let source = &view.source;
     let mut change = override_base(workspace, school, &view);
     change.clear_schedule();
-    change.base = Some(base_record(&view, source));
+    change.base = Some(view.base_record(source.clone()));
     correct(&mut change, source, correction)?;
     Ok(change.if_personal())
 }

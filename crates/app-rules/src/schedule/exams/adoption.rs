@@ -17,7 +17,7 @@ pub fn effective_change<'a>(
 ) -> Option<&'a ScheduleOverride> {
     own_row(workspace, key).or_else(|| {
         let (exam, term) = published_row(school, key)?;
-        Orphans::read(workspace, school).adopted_by(workspace, school, exam, &term)
+        Orphans::read(workspace, school).adopted_by(exam, &term)
     })
 }
 
@@ -41,7 +41,9 @@ pub(crate) fn own_row<'a>(workspace: &'a Workspace, key: &str) -> Option<&'a Sch
 /// a row after its date, so an exam that moves comes back under a new key;
 /// its correction follows it when exactly one uncorrected row of the same
 /// quarter, course code and kind remains, and otherwise reads as removed.
-pub(super) struct Orphans<'a> {
+pub(super) struct Orphans<'a, 's> {
+    workspace: &'a Workspace,
+    school: &'s SchoolReads,
     rows: Vec<(&'a ScheduleOverride, Identity)>,
 }
 
@@ -52,8 +54,8 @@ struct Identity {
     kind: String,
 }
 
-impl<'a> Orphans<'a> {
-    pub(super) fn read(workspace: &'a Workspace, school: &SchoolReads) -> Self {
+impl<'a, 's> Orphans<'a, 's> {
+    pub(super) fn read(workspace: &'a Workspace, school: &'s SchoolReads) -> Self {
         let rows = rows::visible(&workspace.schedule_overrides)
             .filter(|ScheduleOverride { change, .. }| {
                 change.names_exam() && published_row(school, &change.target_key).is_none()
@@ -68,7 +70,7 @@ impl<'a> Orphans<'a> {
                 Some((row, identity))
             })
             .collect();
-        Self { rows }
+        Self { workspace, school, rows }
     }
 
     /// Whether one of them may belong to an exam of `term`.
@@ -76,13 +78,8 @@ impl<'a> Orphans<'a> {
         self.rows.iter().any(|(_, id)| id.term == term)
     }
 
-    pub(super) fn adopted_by(
-        &self,
-        workspace: &Workspace,
-        school: &SchoolReads,
-        exam: &Exam,
-        term: &str,
-    ) -> Option<&'a ScheduleOverride> {
+    /// The one that belongs to `exam` now.
+    pub(super) fn adopted_by(&self, exam: &Exam, term: &str) -> Option<&'a ScheduleOverride> {
         if self.rows.is_empty() {
             return None;
         }
@@ -91,24 +88,27 @@ impl<'a> Orphans<'a> {
         let [(orphan, _)] = candidates.as_slice() else {
             return None;
         };
-        (uncorrected_rows(workspace, school, &identity) == 1).then_some(*orphan)
+        (self.uncorrected_rows(&identity) == 1).then_some(*orphan)
     }
 
-    pub(super) fn removed(
-        &self,
-        workspace: &Workspace,
-        school: &SchoolReads,
-        term: &str,
-    ) -> Vec<&'a ScheduleChange> {
-        self.rows
-            .iter()
-            .filter(|(_, id)| id.term == term)
-            .filter(|(_, id)| {
-                self.rows.iter().filter(|(_, other)| other == id).count() != 1
-                    || uncorrected_rows(workspace, school, id) != 1
-            })
-            .map(|(row, _)| &row.change)
-            .collect()
+    /// Those of `term` that belong to no exam, or to more than one.
+    pub(super) fn removed<'o>(
+        &'o self,
+        term: &'o str,
+    ) -> impl Iterator<Item = &'a ScheduleChange> + 'o {
+        let of_term = self.rows.iter().filter(move |(_, id)| id.term == term);
+        let removed = of_term.filter(|(_, id)| {
+            self.rows.iter().filter(|(_, other)| other == id).count() != 1
+                || self.uncorrected_rows(id) != 1
+        });
+        removed.map(|(row, _)| &row.change)
+    }
+
+    fn uncorrected_rows(&self, identity: &Identity) -> usize {
+        let exams = self.school.exams.of(&identity.term);
+        let same = exams.filter(|exam| row_identity(exam, &identity.term) == *identity);
+        same.filter(|exam| own_row(self.workspace, exam.key()).is_none())
+            .count()
     }
 }
 
@@ -118,15 +118,4 @@ fn row_identity(exam: &Exam, term: &str) -> Identity {
         code: course_code_key(&exam.course_code),
         kind: exam.row_kind().into(),
     }
-}
-
-fn uncorrected_rows(workspace: &Workspace, school: &SchoolReads, identity: &Identity) -> usize {
-    school
-        .exams
-        .of(&identity.term)
-        .filter(|exam| {
-            row_identity(exam, &identity.term) == *identity
-                && own_row(workspace, exam.key()).is_none()
-        })
-        .count()
 }
