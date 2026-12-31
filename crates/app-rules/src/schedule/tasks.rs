@@ -3,15 +3,13 @@
 use crate::error::RuleError;
 use crate::schedule::course_scope::course_ids_by_term;
 use crate::school::lms::is_assignment_page;
-use crate::workspace::contracts::Assignment;
+use crate::workspace::contracts::{Assignment, Workspace};
 use crate::workspace::dates::{jst, parse_timestamp};
-use crate::workspace::records::text;
 use crate::workspace::rows;
 use std::collections::BTreeMap;
 
 use chrono::{DateTime, Datelike, Duration, FixedOffset, NaiveDate, NaiveTime};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 #[cfg(feature = "ts")]
 use ts_rs::TS;
 use url::Url;
@@ -299,11 +297,11 @@ pub fn missed_lately(due: DateTime<FixedOffset>, now: DateTime<FixedOffset>) -> 
 
 /// Instants at which Today can move or remove an open assignment.
 pub(crate) fn assignment_boundaries(
-    workspace: &Value,
+    workspace: &Workspace,
 ) -> impl Iterator<Item = DateTime<FixedOffset>> + '_ {
-    rows::all::<Assignment>(workspace)
+    rows::visible(&workspace.assignments)
         .filter_map(|row| {
-            let due = due_at(&row)?;
+            let due = due_at(row)?;
             let zone = jst().ok()?;
             let day = due_day(due, zone);
             let monday = monday_of(day);
@@ -327,7 +325,7 @@ pub(crate) fn assignment_boundaries(
 }
 
 pub(crate) fn next_assignment_boundary(
-    workspace: &Value,
+    workspace: &Workspace,
     now: DateTime<FixedOffset>,
 ) -> Option<DateTime<FixedOffset>> {
     assignment_boundaries(workspace)
@@ -348,7 +346,7 @@ pub(crate) fn shows_when_pinned(
 }
 
 pub(crate) fn task_view(
-    workspace: &Value,
+    workspace: &Workspace,
     now: DateTime<FixedOffset>,
 ) -> Result<TaskView, RuleError> {
     let mut parsed = BTreeMap::new();
@@ -356,7 +354,7 @@ pub(crate) fn task_view(
     let mut states = BTreeMap::new();
     let mut availability = BTreeMap::new();
     let mut course_of = BTreeMap::new();
-    let assignments: Vec<Assignment> = rows::all(workspace).collect();
+    let assignments: Vec<_> = rows::visible(&workspace.assignments).collect();
     for row in &assignments {
         let id = row.meta.id.as_str();
         course_of.insert(id, row.course_id.as_str());
@@ -463,7 +461,7 @@ pub(crate) fn task_view(
                     .get(id)
                     .is_some_and(|course| courses.contains(*course))
             });
-            if Some(term.as_str()) != text(workspace, "currentTerm") {
+            if term != workspace.current_term {
                 groups.past_recent_ids.append(&mut groups.past_earlier_ids);
             }
             (term, groups)

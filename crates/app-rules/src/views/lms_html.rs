@@ -7,6 +7,7 @@
 //! that HTML for a lesson: its one-line summary and where the course is in a
 //! lesson schedule table.
 use crate::text::locale::ContentLanguage;
+use crate::workspace::contracts::Workspace;
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 
@@ -107,12 +108,9 @@ pub enum LmsBlock {
     },
 }
 
-pub(crate) fn preferred_language(workspace: &serde_json::Value) -> Option<ContentLanguage> {
-    (workspace
-        .pointer("/settings/lmsBilingualFilter")
-        .and_then(serde_json::Value::as_bool)
-        == Some(true))
-    .then(|| ContentLanguage::of(workspace))
+pub(crate) fn preferred_language(workspace: &Workspace) -> Option<ContentLanguage> {
+    let settings = &workspace.settings;
+    (settings.lms_bilingual_filter == Some(true)).then(|| settings.language())
 }
 
 pub(crate) fn project_html(

@@ -12,11 +12,14 @@
 //! the old input's own (`Stamp::conversion_time`), marked as no one's edit.
 use super::legacy::{names_course, Converted, Origin};
 use crate::error::RuleError;
+use crate::schedule::exams::own_row;
 use crate::schedule::session_diff::{record_from_row, record_row, Delta, Record, Stamp};
-use crate::workspace::contracts::ScheduleChange;
+use crate::workspace::contracts::{ScheduleChange, SessionRecord, Workspace};
 use crate::workspace::fields::{Written, LEGACY_ID};
 use crate::workspace::records::{array, not_deleted, text};
+use crate::workspace::rows::Stored as _;
 use serde_json::{json, Value};
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The stored rows of the old format, deleted ones included, with their
@@ -30,35 +33,29 @@ pub struct LegacyRows {
 
 /// The old rows a conversion reads its records' ids and write times from.
 pub(super) struct Stored<'a> {
-    workspace: &'a Value,
+    workspace: &'a Workspace,
     stored: &'a LegacyRows,
     // Only a removal needs to inspect the newer edits of its exact record.
-    known: BTreeMap<&'a str, &'a Value>,
+    known: BTreeMap<&'a str, &'a SessionRecord>,
 }
 
 impl<'a> Stored<'a> {
-    pub(super) fn new(workspace: &'a Value, stored: &'a LegacyRows) -> Self {
-        let known = array(workspace, "sessionRecords")
-            .iter()
-            .filter_map(|row| Some((row["id"].as_str()?, row)))
-            .collect();
+    pub(super) fn new(workspace: &'a Workspace, stored: &'a LegacyRows) -> Self {
+        let known = workspace.session_records.iter();
+        let known = known.map(|row| (row.meta.id.as_str(), row)).collect();
         Self { workspace, stored, known }
     }
 
     /// The live old row of the session change `key`, and its write history.
-    fn change(&self, key: &str) -> Option<(&Value, Option<&Written>)> {
+    fn change(&self, key: &str) -> Option<(Cow<'_, Value>, Option<&Written>)> {
         let live = |row: &Value| row["targetKey"].as_str() == Some(key) && not_deleted(row);
-        self.stored
-            .schedule_overrides
-            .iter()
-            .find(|(row, _)| live(row))
-            .map(|(row, history)| (row, Some(history)))
-            .or_else(|| {
-                array(self.workspace, "scheduleOverrides")
-                    .iter()
-                    .find(|row| live(row))
-                    .map(|row| (row, None))
-            })
+        let stored = self.stored.schedule_overrides.iter();
+        let stored = stored.map(|(row, history)| (row, Some(history)));
+        if let Some((row, history)) = stored.into_iter().find(|(row, _)| live(row)) {
+            return Some((Cow::Borrowed(row), history));
+        }
+        let shown = own_row(self.workspace, key)?;
+        Some((Cow::Owned(serde_json::to_value(shown).ok()?), None))
     }
 
     /// The course's own overlay row, which lists its added dates.
@@ -76,15 +73,15 @@ impl<'a> Stored<'a> {
             Origin::Change { key } => self.change(key),
             Origin::Added { .. } => self
                 .overlay(course)
-                .map(|(row, history)| (row, Some(history))),
+                .map(|(row, history)| (Cow::Borrowed(row), Some(history))),
         };
-        let old = found.map(|(row, _)| row);
+        let old = found.as_ref().map(|(row, _)| &**row);
         let id = old.and_then(old_id);
         let source = match &one.origin {
             Origin::Change { key } => changed(id.unwrap_or(key)),
             Origin::Added { date } => added(id.unwrap_or(course), date),
         };
-        let history = found.and_then(|(_, history)| history);
+        let history = found.as_ref().and_then(|(_, history)| *history);
         let written = one.write_times(history.unwrap_or(&Written::default()))?;
         let record = Record {
             target: one.target,
@@ -93,7 +90,7 @@ impl<'a> Stored<'a> {
             written,
             placed: BTreeSet::from([one.target]),
         };
-        let mut row = record_row(course, &record_id(&source)?, &record)?;
+        let mut row = serde_json::to_value(record_row(course, &record_id(&source)?, &record)?)?;
         let (updated_at, updated_by) = old
             .filter(|row| row["updatedAt"].is_string())
             .map(|row| (row["updatedAt"].clone(), row["updatedBy"].clone()))
@@ -203,7 +200,7 @@ impl<'a> Stored<'a> {
     ) -> Result<Option<Value>, RuleError> {
         let id = record_id(source)?;
         if let Some(row) = self.known.get(id.as_str()) {
-            if !not_deleted(row) {
+            if row.is_deleted() {
                 return Ok(None);
             }
             let Ok((_, _, record)) = record_from_row(row) else {
@@ -240,9 +237,9 @@ impl<'a> Stored<'a> {
 
     /// The course whose sessions an old change's key names.
     fn course_of(&self, key: &str) -> Option<String> {
-        array(self.workspace, "courses")
-            .iter()
-            .filter_map(|course| course["id"].as_str())
+        let courses = self.workspace.courses.iter();
+        courses
+            .map(|course| course.meta.id.as_str())
             .filter(|id| names_course(key, id))
             .max_by_key(|id| id.len())
             .map(str::to_owned)

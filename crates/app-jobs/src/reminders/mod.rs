@@ -18,7 +18,6 @@ use std::{
 
 use chrono::{DateTime, Duration, FixedOffset, Utc};
 use serde::Serialize;
-use serde_json::Value;
 
 #[cfg(any(test, feature = "mobile-reminders"))]
 mod mobile;
@@ -172,11 +171,7 @@ impl ReminderService {
                     // Only what the notification plan reads.
                     let fields = loaded_fields(REMINDER_FIELDS.iter().copied());
                     let (workspace, school, _) = store.view(&fields)?;
-                    let permission = workspace
-                        .pointer("/settings/notifications/localPermission")
-                        .and_then(Value::as_str)
-                        == Some("granted");
-                    if !permission {
+                    if workspace.settings.notifications.local_permission != "granted" {
                         return Ok::<_, ReminderError>(None);
                     }
                     Ok(Some(notification_plan(

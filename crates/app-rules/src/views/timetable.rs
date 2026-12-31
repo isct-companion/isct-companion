@@ -4,23 +4,21 @@
 use crate::error::RuleError;
 use crate::schedule::agenda_layout::finalize_agenda;
 use crate::schedule::axis::{axis_for_occurrences, TimetableAxis};
-use crate::schedule::calendar::{calendar_state, current_term_for, shown_label};
+use crate::schedule::calendar::{calendar_state, current_term_for, shown_date, CalendarState};
 use crate::schedule::exams::{exam_terms, years_reaching};
 use crate::schedule::occurrence::{personal_occurrences, week_length, CourseSessions, Occurrence};
 use crate::schedule::school_reads::SchoolReads;
 use crate::text::locale::ContentLanguage;
-use crate::workspace::contracts::PersonalEvent;
+use crate::workspace::contracts::{ImportantDate, Workspace};
 use crate::workspace::dates::{add_days, parse_civil_date, Term};
 use crate::workspace::periods::teaching_periods;
-use crate::workspace::records::{array, text, visible};
-use crate::workspace::rows;
+use crate::workspace::rows::{self, Shown};
 use chrono::Datelike;
-use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde::Serialize;
 #[cfg(feature = "ts")]
 use ts_rs::TS;
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
 #[serde(rename_all = "camelCase")]
 pub struct TimetablePage {
@@ -30,7 +28,7 @@ pub struct TimetablePage {
 }
 
 pub(crate) fn timetable_weeks(
-    workspace: &Value,
+    workspace: &Workspace,
     school: &SchoolReads,
     monday: &str,
     reach: u8,
@@ -67,7 +65,7 @@ pub(crate) fn timetable_weeks(
 /// in meets then every week (`week_length`), or when something takes place
 /// that day this week. `weekend` holds the week's Saturday and Sunday.
 pub(crate) fn class_week_length(
-    workspace: &Value,
+    workspace: &Workspace,
     monday: &str,
     weekend: &[DatedAgenda],
 ) -> Result<usize, RuleError> {
@@ -78,11 +76,10 @@ pub(crate) fn class_week_length(
     let mut terms = Vec::new();
     for offset in 0..7 {
         let date = parse_civil_date(&add_days(monday, offset)?)?;
-        if let Some(term) = current_term_for(workspace, date) {
-            if !terms.contains(&term) {
-                length = length.max(usize::from(week_length(workspace, &term)));
-                terms.push(term);
-            }
+        let term = current_term_for(workspace, date);
+        if !terms.contains(&term) {
+            length = length.max(usize::from(week_length(workspace, &term)));
+            terms.push(term);
         }
     }
     Ok(length)
@@ -91,7 +88,7 @@ pub(crate) fn class_week_length(
 /// The Monday the class timetable opens on for `date`: the week of `date`,
 /// or the coming one on a weekend day that week does not show.
 pub(crate) fn class_week_monday(
-    workspace: &Value,
+    workspace: &Workspace,
     school: &SchoolReads,
     date: &str,
 ) -> Result<String, RuleError> {
@@ -111,7 +108,7 @@ pub(crate) fn class_week_monday(
 
 /// Inclusive civil-date range with the timetable's cancellation context.
 pub fn calendar_between(
-    workspace: &Value,
+    workspace: &Workspace,
     school: &SchoolReads,
     from: &str,
     to: &str,
@@ -120,7 +117,7 @@ pub fn calendar_between(
 }
 
 pub(crate) fn calendar_between_with_personal(
-    workspace: &Value,
+    workspace: &Workspace,
     school: &SchoolReads,
     from: &str,
     to: &str,
@@ -130,7 +127,7 @@ pub(crate) fn calendar_between_with_personal(
 }
 
 pub(crate) fn calendar_between_with_options(
-    workspace: &Value,
+    workspace: &Workspace,
     school: &SchoolReads,
     from: &str,
     to: &str,
@@ -149,7 +146,7 @@ pub(crate) fn calendar_between_with_options(
     // A quarter's class can be moved across a quarter or year boundary.
     let years = years_reaching(workspace, from, to)?;
     let mut terms = exam_terms(workspace, school);
-    let events: Vec<_> = rows::all::<PersonalEvent>(workspace).collect();
+    let events: Vec<_> = rows::visible(&workspace.events).collect();
     terms.extend(events.iter().map(|event| event.term_id.clone()));
     for year in &years {
         for quarter in 1..=4 {
@@ -161,12 +158,12 @@ pub(crate) fn calendar_between_with_options(
         .filter(|term| Term::parse(term).is_ok_and(|term| years.contains(&term.year)))
         .map(|term| CourseSessions::for_term(workspace, school, term))
         .collect::<Result<Vec<_>, RuleError>>()?;
-    let language = ContentLanguage::of(workspace);
+    let language = workspace.settings.language();
     let mut agendas = Vec::with_capacity((days + 1) as usize);
     for offset in 0..=days {
         let date = (start + chrono::Duration::days(offset)).to_string();
         let state = calendar_state(workspace, &date);
-        let state_kind = state.as_ref().and_then(|row| text(row, "type"));
+        let state_kind = state.as_ref().map(CalendarState::day_type);
         let active_ranges: Vec<_> = sources
             .iter()
             .filter_map(|sessions| sessions.range.as_ref())
@@ -191,7 +188,7 @@ pub(crate) fn calendar_between_with_options(
             blocks.extend(sessions.blocks_on(&date, include_cancelled)?);
         }
         if include_personal {
-            let events = events.iter().filter(|event| {
+            let events = events.iter().copied().filter(|event| {
                 sources.iter().any(|sessions| {
                     let range = sessions.range.as_ref();
                     event.term_id == sessions.term
@@ -200,22 +197,14 @@ pub(crate) fn calendar_between_with_options(
             });
             blocks.extend(personal_occurrences(&date, events)?);
         }
-        let important_dates: Vec<_> = array(workspace, "importantDates")
-            .iter()
-            .filter(|row| {
-                visible(row)
-                    && text(row, "startDate").is_some_and(|from| date.as_str() >= from)
-                    && text(row, "endDate").is_some_and(|to| date.as_str() <= to)
-            })
-            .map(|row| shown_label(row, language))
+        let important_dates: Vec<_> = rows::visible(&workspace.important_dates)
+            .filter(|row| date >= row.start_date && date <= row.end_date)
+            .map(|row| shown_date(row, language))
             .collect();
-        let state_label = state
-            .as_ref()
-            .and_then(|row| text(row, "label"))
-            .filter(|label| !label.is_empty());
+        let state_label = state.as_ref().map(CalendarState::label);
         let mut notices: Vec<_> = state_label
             .into_iter()
-            .chain(important_dates.iter().filter_map(|row| text(row, "label")))
+            .chain(important_dates.iter().map(|row| row.label.as_str()))
             .filter(|label| !label.is_empty())
             .collect();
         let occurrences = finalize_agenda(blocks, &periods)?;
@@ -245,16 +234,16 @@ pub(crate) fn calendar_between_with_options(
     Ok(agendas)
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
 #[serde(rename_all = "camelCase")]
 pub struct DatedAgenda {
     pub date: String,
     pub occurrences: Vec<Occurrence>,
     #[cfg_attr(feature = "ts", ts(type = "unknown | null"))]
-    pub calendar_state: Option<Value>,
+    pub calendar_state: Option<CalendarState>,
     #[cfg_attr(feature = "ts", ts(type = "unknown[]"))]
-    pub important_dates: Vec<Value>,
+    pub important_dates: Vec<Shown<ImportantDate>>,
     pub no_classes: bool,
     pub calendar_notice: Option<String>,
     #[serde(skip)]

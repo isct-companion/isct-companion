@@ -35,7 +35,7 @@ fn seeing_a_recent_item_records_its_version_and_drops_entries_past_the_window() 
     let second = mark("assignment-2").unwrap();
     assert_eq!(seen(&second.workspace), ["grade:assignment-2"]);
     assert!(
-        app_rules::views::today::unseen_recent(&second.workspace, clock::now().fixed_offset())
+        app_rules::views::today::unseen_recent(&second.typed, clock::now().fixed_offset())
             .is_empty()
     );
     assert!(mark("missing").is_err());
@@ -73,14 +73,14 @@ fn a_freshness_commit_refreshes_only_the_views_that_read_it() {
     let (refreshed, _, refreshed_revision) = store.view(&records).unwrap();
     assert!(Arc::ptr_eq(&workspace, &refreshed));
     assert_eq!(refreshed_revision, revision);
-    let (synced, _, _) = store.view(&freshness).unwrap();
-    assert!(synced["freshness"].get("kyomu.page/grades").is_some());
-    assert_eq!(synced["pageAvailability"]["kyomu:grades"]["state"], "available");
+    let (_, synced, _) = store.view(&freshness).unwrap();
+    assert!(synced.freshness.freshness.contains_key("kyomu.page/grades"));
+    assert_eq!(json!(synced.freshness.page_availability)["kyomu:grades"]["state"], "available");
 
     seed(&store, "grades", &json!({"id":"grade:1"}));
     let (rebuilt, _, _) = store.view(&records).unwrap();
     assert!(!Arc::ptr_eq(&refreshed, &rebuilt));
-    assert_eq!(rebuilt["grades"].as_array().map(Vec::len), Some(1));
+    assert_eq!(rebuilt.grades.len(), 1);
 
     seed(&store, "gpa_by_term", &json!({"id":"gpa:1"}));
     let (kept, _, _) = store.view(&records).unwrap();
@@ -101,10 +101,10 @@ fn a_freshness_commit_refreshes_only_the_views_that_read_it() {
     crate::workspace::WorkspaceService::new(store.clone())
         .commit(crate::workspace::WorkspaceIntent::SelectTerm { term_id: "2099-3Q".into() })
         .unwrap();
-    assert_eq!(store.view(&records).unwrap().0["currentTerm"], "2099-3Q");
+    assert_eq!(store.view(&records).unwrap().0.current_term, "2099-3Q");
 
     // A reset drops every table, which no update hook reports.
     store.rebuild_cache().unwrap();
     let (reset, _, _) = store.view(&records).unwrap();
-    assert_eq!(reset["grades"].as_array().map(Vec::len), Some(0));
+    assert_eq!(reset.grades.len(), 0);
 }

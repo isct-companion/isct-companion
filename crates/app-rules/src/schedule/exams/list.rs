@@ -8,24 +8,22 @@ use crate::error::RuleError;
 use crate::schedule::course_scope::placement_terms;
 use crate::schedule::occurrence::key_date;
 use crate::schedule::school_reads::SchoolReads;
-use crate::workspace::contracts::{Exam, ScheduleChange};
+use crate::workspace::contracts::{Exam, ScheduleOverride, Workspace};
 use crate::workspace::dates::{add_days, Term};
-use crate::workspace::notifications::notification_preferences;
 use crate::workspace::periods::teaching_periods;
 use crate::workspace::rows;
 use chrono::{DateTime, FixedOffset};
-use serde_json::Value;
 use std::collections::HashMap;
 
 /// Every exam of the quarter: the exam timetable with the user's corrections,
 /// and the class sessions the user marked as an exam or a quiz.
-pub fn exam_views(workspace: &Value, school: &SchoolReads, term: &str) -> Vec<ExamView> {
+pub fn exam_views(workspace: &Workspace, school: &SchoolReads, term: &str) -> Vec<ExamView> {
     exam_views_with(workspace, school, term, |_| true)
 }
 
 /// `exam_views` with the timetable's rows `wanted_exam_views` gives.
 fn exam_views_with(
-    workspace: &Value,
+    workspace: &Workspace,
     school: &SchoolReads,
     term: &str,
     wanted: impl Fn(&Exam) -> bool,
@@ -41,7 +39,7 @@ fn exam_views_with(
 /// corrections whose exam left the timetable. Agendas draw these; a marked
 /// class session is drawn from the class itself.
 pub(crate) fn published_exam_views(
-    workspace: &Value,
+    workspace: &Workspace,
     school: &SchoolReads,
     term: &str,
 ) -> Vec<ExamView> {
@@ -52,7 +50,7 @@ pub(crate) fn published_exam_views(
 /// school publishes them. One the person changed is always there: the change
 /// can put it on any day.
 fn wanted_exam_views(
-    workspace: &Value,
+    workspace: &Workspace,
     school: &SchoolReads,
     term: &str,
     wanted: impl Fn(&Exam) -> bool,
@@ -74,9 +72,7 @@ fn wanted_exam_views(
     let mut result = Vec::new();
     for exam in exams {
         let mut view = source_view_with(&school.rooms, exam, term, &teaching, &courses);
-        let own = changes.get(exam.key());
-        let own = own.and_then(|row| rows::read::<ScheduleChange>(row).ok());
-        let change = own.as_ref().or_else(|| {
+        let change = changes.get(exam.key()).copied().or_else(|| {
             let adopted = orphans.adopted_by(workspace, school, exam, term);
             adopted.map(|row| &row.change)
         });
@@ -98,7 +94,7 @@ fn wanted_exam_views(
 /// The term's exams by the day they are on, for a range or a notification
 /// plan that asks for the `wanted` ones (`wanted_exam_views`).
 pub(crate) fn published_sessions_by_date(
-    workspace: &Value,
+    workspace: &Workspace,
     school: &SchoolReads,
     term: &str,
     wanted: impl Fn(&Exam) -> bool,
@@ -112,10 +108,13 @@ pub(crate) fn published_sessions_by_date(
 
 /// Source quarters, including marked classes and corrections whose published
 /// exam left the feed. Each consumer applies its own date and kind filters.
-pub fn exam_terms(workspace: &Value, school: &SchoolReads) -> std::collections::BTreeSet<String> {
-    let corrected = rows::all::<ScheduleChange>(workspace)
-        .filter(ScheduleChange::names_exam)
-        .filter_map(|change| Some(change.base?.term));
+pub fn exam_terms(
+    workspace: &Workspace,
+    school: &SchoolReads,
+) -> std::collections::BTreeSet<String> {
+    let corrected = rows::visible(&workspace.schedule_overrides)
+        .filter(|row| row.change.names_exam())
+        .filter_map(|row| Some(row.change.base.as_ref()?.term.clone()));
     let mut terms = placement_terms(workspace);
     terms.extend(school.exams.terms().map(str::to_owned).chain(corrected));
     terms
@@ -125,7 +124,7 @@ pub fn exam_terms(workspace: &Value, school: &SchoolReads) -> std::collections::
 /// in, and those of the classes and exams the person moved into the window
 /// from another year. Older years stay stored and are never walked.
 pub(crate) fn years_reaching(
-    workspace: &Value,
+    workspace: &Workspace,
     from: &str,
     to: &str,
 ) -> Result<std::collections::BTreeSet<i32>, RuleError> {
@@ -133,7 +132,7 @@ pub(crate) fn years_reaching(
         (crate::schedule::calendar::academic_year_of(from)?
             ..=crate::schedule::calendar::academic_year_of(to)?)
             .collect();
-    for change in rows::all::<ScheduleChange>(workspace) {
+    for ScheduleOverride { change, .. } in rows::visible(&workspace.schedule_overrides) {
         let session = change.names_session();
         let date = if session {
             change.session_date()
@@ -165,7 +164,7 @@ pub(crate) fn years_reaching(
 
 /// `exam_terms` a read of `from..=to` draws from (`years_reaching`).
 pub(crate) fn exam_terms_reaching(
-    workspace: &Value,
+    workspace: &Workspace,
     school: &SchoolReads,
     from: &str,
     to: &str,
@@ -177,7 +176,7 @@ pub(crate) fn exam_terms_reaching(
 }
 
 pub(crate) fn today_exams(
-    workspace: &Value,
+    workspace: &Workspace,
     school: &SchoolReads,
     now: DateTime<FixedOffset>,
     from: &str,
@@ -187,7 +186,7 @@ pub(crate) fn today_exams(
 }
 
 pub(crate) fn upcoming_exams(
-    workspace: &Value,
+    workspace: &Workspace,
     school: &SchoolReads,
     now: DateTime<FixedOffset>,
     from: &str,
@@ -220,13 +219,8 @@ pub(crate) fn upcoming_exams(
 }
 
 /// Whether quizzes count as exams for Today and reminders.
-pub(crate) fn quizzes_count(workspace: &Value) -> bool {
-    notification_preferences(
-        workspace
-            .pointer("/settings/notifications")
-            .unwrap_or(&Value::Null),
-    )
-    .quizzes
+pub(crate) fn quizzes_count(workspace: &Workspace) -> bool {
+    workspace.settings.notifications.quizzes
 }
 
 fn sort_views(views: &mut [ExamView]) {

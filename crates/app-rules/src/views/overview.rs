@@ -7,12 +7,10 @@ use crate::schedule::occurrence::scheduled_courses;
 use crate::schedule::school_reads::SchoolReads;
 use crate::schedule::{calendar, course_scope, credits, exams};
 use crate::school::departments::department_key;
-use crate::workspace::contracts::Course;
+use crate::workspace::contracts::Workspace;
 use crate::workspace::dates::Term;
-use crate::workspace::records::{array, text};
 use crate::workspace::rows;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 #[cfg(feature = "ts")]
 use ts_rs::TS;
 
@@ -55,26 +53,19 @@ pub(crate) struct WorkspaceTerms {
 }
 
 pub(crate) fn workspace_terms(
-    workspace: &Value,
+    workspace: &Workspace,
     school: &SchoolReads,
     requested: &str,
     graded_terms: impl IntoIterator<Item = String>,
 ) -> Result<WorkspaceTerms, RuleError> {
-    let current = text(workspace, "currentTerm")
-        .or_else(|| (!requested.is_empty()).then_some(requested))
-        .ok_or_else(|| RuleError::InvalidInput("Current term is unavailable.".into()))?;
+    let current = workspace.current_term.as_str();
     let current_term = Term::parse(current)?;
-    let selected = text(workspace, "selectedTerm")
+    let selected = Some(workspace.selected_term.as_str())
         .filter(|term| Term::parse(term).is_ok())
         .unwrap_or(current);
     let mut available = exams::exam_terms(workspace, school);
     available.extend(graded_terms);
-    available.extend(
-        array(workspace, "terms")
-            .iter()
-            .filter_map(Value::as_str)
-            .map(str::to_owned),
-    );
+    available.extend(workspace.terms.iter().flatten().cloned());
     available.retain(|term| Term::parse(term).is_ok());
     available.insert(current.to_owned());
     let planning = if available.contains(selected) {
@@ -97,26 +88,26 @@ pub(crate) fn workspace_terms(
 }
 
 pub(crate) fn workspace_overview(
-    workspace: &Value,
+    workspace: &Workspace,
     school: &SchoolReads,
     term: &str,
 ) -> Result<WorkspaceOverview, RuleError> {
-    let earned = credits::earned_credits_by_term(array(workspace, "grades"));
+    let earned = credits::earned_credits_by_term(&workspace.grades);
     let terms = workspace_terms(workspace, school, term, earned.keys().cloned())?;
     let term = terms.shown.to_string();
-    let colors = rows::all::<Course>(workspace)
-        .map(|course| (course.meta.id, course.color))
+    let colors = rows::visible(&workspace.courses)
+        .map(|course| (course.meta.id.clone(), course.color.clone()))
         .collect();
     let courses = scheduled_courses(workspace, &term);
     let term_course_ids = course_scope::lecture_courses(workspace, Some(&term))
         .into_iter()
-        .map(|course| course.meta.id)
+        .map(|course| course.meta.id.clone())
         .collect();
     let enrolled_course_ids: Vec<String> = course_scope::enrolments(workspace)
         .filter(|row| row.term_id == term)
-        .map(|row| row.course_id)
+        .map(|row| row.course_id.clone())
         .collect();
-    let declared_credits = declared_term_credits(array(workspace, "registrations"), &term)?;
+    let declared_credits = declared_term_credits(&workspace.registrations, &term)?;
     let current = terms.current;
     let current_term = current.to_string();
     let selected = terms.shown;
@@ -134,12 +125,8 @@ pub(crate) fn workspace_overview(
             // Not `sum`: of no course it is -0.
             .fold(0.0, |total, credits| total + credits)
     });
-    let default_finder_keys = workspace
-        .pointer("/settings/departmentId")
-        .and_then(Value::as_str)
-        .and_then(department_key)
-        .into_iter()
-        .collect();
+    let department = workspace.settings.department_id.as_deref();
+    let default_finder_keys = department.and_then(department_key).into_iter().collect();
     Ok(WorkspaceOverview {
         term: term.clone(),
         today_term: current_term.clone(),

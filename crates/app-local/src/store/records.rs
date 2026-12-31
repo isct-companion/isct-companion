@@ -4,38 +4,6 @@ use app_rules::workspace::course_ids;
 use app_rules::workspace::records::string_field;
 use app_rules::workspace::versions::setting_version;
 
-pub(super) fn read_rows(connection: &Connection, table: &str) -> Result<Vec<Value>, DataError> {
-    (tables::find(table)?.rows)(connection, "ORDER BY t.id", &[])
-}
-
-/// Form baselines come from persisted columns in the same read as the
-/// displayed row. They never enter a stored record or a backup.
-pub(super) fn editable_rows(connection: &Connection, table: &str) -> Result<Vec<Value>, DataError> {
-    let mut rows = read_rows(connection, table)?;
-    for row in &mut rows {
-        let read = ["id", "rev", "updatedAt", "updatedBy", "deletedAt"].map(|key| &row[key]);
-        row["editVersion"] = json!(read).to_string().into();
-    }
-    Ok(rows)
-}
-
-pub(super) fn read_visible_rows(
-    connection: &Connection,
-    table: &str,
-) -> Result<Vec<Value>, DataError> {
-    if matches!(
-        table,
-        "calendar_exceptions" | "personal_events" | "intensive_schedules" | "schedule_overrides"
-    ) {
-        return editable_rows(connection, table);
-    }
-    if !SCHOOL_CACHE_TABLES.contains(&table) {
-        return read_rows(connection, table);
-    }
-    let listed = "WHERE t.missing_since IS NULL ORDER BY t.id";
-    (tables::find(table)?.rows)(connection, listed, &[])
-}
-
 /// The internal course id of a school-facing source (`course_keys`): the
 /// formal course of its offering when the registry names the subject of the
 /// code it prints (`printed`) or the catalog lists, else the course its keys
@@ -75,14 +43,6 @@ pub(crate) fn offering_course_id(
 ) -> Result<String, DataError> {
     let key = course_ids::catalog_key(academic_year, offering_id);
     course_keys::resolve(transaction, &[key])
-}
-
-pub(crate) fn upsert_row(
-    transaction: &Transaction<'_>,
-    table: &str,
-    row: &Value,
-) -> Result<(), DataError> {
-    (tables::find(table)?.save)(transaction, row)
 }
 
 pub(super) fn read_setting(connection: &Connection, key: &str) -> Result<Option<Value>, DataError> {

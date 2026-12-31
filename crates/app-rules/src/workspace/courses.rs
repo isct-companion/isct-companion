@@ -1,13 +1,107 @@
 //! What a course, one of its meetings and a membership say of themselves.
 use crate::error::RuleError;
 use crate::rooms::{RoomText, Rooms};
+use crate::text::locale::Localized;
 use crate::workspace::contracts::{
-    Course, Meeting, MeetingRoomOverride, Membership, SourceProvider,
+    Course, CreditSplit, InstructionLanguage, Meeting, MeetingRoomOverride, Membership,
+    ScheduleEntry, SourceProvider, SourceRef, UntimedEntry,
 };
+
+impl SourceRef {
+    pub fn of(provider: SourceProvider) -> Self {
+        Self {
+            provider,
+            external_id: None,
+            import_run_id: None,
+            fetched_at: None,
+            hash: None,
+        }
+    }
+}
+
+impl CreditSplit {
+    pub fn total(&self) -> f64 {
+        [self.lecture, self.exercise, self.lab].iter().sum()
+    }
+}
+
+impl ScheduleEntry {
+    /// The name its kind is stored by.
+    pub(crate) fn kind(&self) -> &'static str {
+        match self {
+            Self::Weekly { .. } => "weekly",
+            Self::Intensive(_) => "intensive",
+            Self::Seminar(_) => "seminar",
+            Self::Internship(_) => "internship",
+            Self::OnDemand(_) => "on-demand",
+            Self::Tba(_) => "tba",
+            Self::RegistrationOnly(_) => "registration-only",
+        }
+    }
+
+    /// What the entry says when it is not weekly.
+    fn untimed(&self) -> Option<&UntimedEntry> {
+        match self {
+            Self::Weekly { .. } => None,
+            Self::Intensive(entry)
+            | Self::Seminar(entry)
+            | Self::Internship(entry)
+            | Self::OnDemand(entry)
+            | Self::Tba(entry)
+            | Self::RegistrationOnly(entry) => Some(entry),
+        }
+    }
+
+    pub(crate) fn room(&self) -> Option<&Localized> {
+        match self {
+            Self::Weekly { room, .. } => room.as_ref(),
+            untimed => untimed.untimed()?.room.as_ref(),
+        }
+    }
+
+    pub(crate) fn without_room(&self) -> Self {
+        let mut entry = self.clone();
+        match &mut entry {
+            Self::Weekly { room, .. }
+            | Self::Intensive(UntimedEntry { room, .. })
+            | Self::Seminar(UntimedEntry { room, .. })
+            | Self::Internship(UntimedEntry { room, .. })
+            | Self::OnDemand(UntimedEntry { room, .. })
+            | Self::Tba(UntimedEntry { room, .. })
+            | Self::RegistrationOnly(UntimedEntry { room, .. }) => *room = None,
+        }
+        entry
+    }
+
+    /// Whether two entries are one slot, which the syllabus lists once for each
+    /// room.
+    pub(crate) fn same_slot(&self, other: &Self) -> bool {
+        let slot = |entry: &Self| match entry {
+            Self::Weekly { day, periods, .. } => (Some(*day), Some(*periods), None),
+            untimed => {
+                let entry = untimed.untimed();
+                let periods = entry.and_then(|entry| entry.periods);
+                (None, periods, entry.and_then(|entry| entry.label.clone()))
+            }
+        };
+        self.kind() == other.kind() && slot(self) == slot(other)
+    }
+}
+
+impl InstructionLanguage {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Ja => "ja",
+            Self::En => "en",
+            Self::JaEn => "ja-en",
+            Self::Other => "other",
+        }
+    }
+}
 
 impl Course {
     /// The person's own course, which no school publishes.
-    pub(crate) fn is_own(&self) -> bool {
+    pub fn is_own(&self) -> bool {
         self.source.provider == SourceProvider::Manual
     }
 

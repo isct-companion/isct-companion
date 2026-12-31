@@ -12,27 +12,23 @@ use super::times::meeting_clock;
 use crate::error::RuleError;
 use crate::rooms::{RoomText, Rooms};
 use crate::schedule::alternation::{self, Alternation, Resolution};
-use crate::schedule::calendar::{calendar_state, quarter_range, QuarterRange};
+use crate::schedule::calendar::{calendar_state, quarter_range, CalendarState, QuarterRange};
 use crate::schedule::class_room;
 use crate::schedule::course_scope::{enrolments, placement_terms};
 use crate::schedule::exams::ExamView;
 use crate::schedule::school_reads::SchoolReads;
 use crate::schedule::session_diff::{self, UserEdits};
-use crate::workspace::contracts::{
-    Course, IntensiveSchedule, Meeting, ScheduleChange, ScheduleOverride,
-};
+use crate::workspace::contracts::{Course, IntensiveSchedule, Meeting, ScheduleChange, Workspace};
 use crate::workspace::dates::{parse_civil_date, weekday};
 use crate::workspace::periods::{clock_for_periods, teaching_periods, TeachingPeriod};
-use crate::workspace::records::text;
 use crate::workspace::rows;
-use serde_json::Value;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
 
 /// The course sources and single-session changes used by every dated read of a term.
 pub(crate) struct CourseSessions<'a> {
-    pub(super) workspace: &'a Value,
+    pub(super) workspace: &'a Workspace,
     pub(super) rooms: &'a Rooms,
     pub(crate) term: String,
     pub(super) courses: Vec<Course>,
@@ -41,13 +37,13 @@ pub(crate) struct CourseSessions<'a> {
     /// By session key, in order: sessions moved to one day keep that order.
     pub(super) changes: BTreeMap<String, ScheduleChange>,
     /// When each stored change was last saved, by its target key.
-    pub(super) changed_at: HashMap<String, String>,
+    pub(super) changed_at: HashMap<&'a str, &'a str>,
     /// The person's layer of each course: their session records
     /// (slotledger `ftq4h5`). The changes above are the old format's, read
     /// only to convert them.
     pub(super) layers: BTreeMap<String, UserEdits>,
-    intensive: Vec<IntensiveSchedule>,
-    pub(super) enrolled: HashSet<String>,
+    intensive: Vec<&'a IntensiveSchedule>,
+    pub(super) enrolled: HashSet<&'a str>,
     /// The term's rows of the exam timetable, with the person's corrections
     /// (`published_exam_views`): a lesson moved to another day meets that
     /// day's exams too.
@@ -71,15 +67,16 @@ struct Day<'a> {
 
 impl<'a> CourseSessions<'a> {
     pub(crate) fn new(
-        workspace: &'a Value,
+        workspace: &'a Workspace,
         rooms: &'a Rooms,
         term: &str,
     ) -> Result<Self, RuleError> {
-        let changes: BTreeMap<_, _> = rows::all::<ScheduleChange>(workspace)
-            .filter(ScheduleChange::names_session)
-            .map(|change| (change.target_key.clone(), change))
+        let stored = || rows::visible(&workspace.schedule_overrides);
+        let changes: BTreeMap<_, _> = stored()
+            .filter(|row| row.change.names_session())
+            .map(|row| (row.change.target_key.clone(), row.change.clone()))
             .collect();
-        let layers = session_diff::layers(records(workspace));
+        let layers = session_diff::layers(rows::visible(&workspace.session_records));
         Ok(Self {
             workspace,
             rooms,
@@ -88,14 +85,14 @@ impl<'a> CourseSessions<'a> {
             range: quarter_range(workspace, term)?,
             periods: teaching_periods(workspace)?,
             changes,
-            changed_at: rows::all::<ScheduleOverride>(workspace)
-                .map(|row| (row.change.target_key, row.meta.updated_at))
+            changed_at: stored()
+                .map(|row| (row.change.target_key.as_str(), row.meta.updated_at.as_str()))
                 .collect(),
             layers,
-            intensive: rows::all(workspace).collect(),
+            intensive: rows::visible(&workspace.intensive_schedules).collect(),
             enrolled: enrolments(workspace)
                 .filter(|row| row.term_id == term)
-                .map(|row| row.course_id)
+                .map(|row| row.course_id.as_str())
                 .collect(),
             published: Vec::new(),
             days: RefCell::default(),
@@ -106,7 +103,7 @@ impl<'a> CourseSessions<'a> {
     /// The term's sessions with its rows of the exam timetable, as every
     /// agenda reads them.
     pub(crate) fn for_term(
-        workspace: &'a Value,
+        workspace: &'a Workspace,
         school: &'a SchoolReads,
         term: &str,
     ) -> Result<Self, RuleError> {
@@ -163,7 +160,7 @@ impl<'a> CourseSessions<'a> {
             return Ok(None);
         };
         let state = calendar_state(self.workspace, date);
-        let kind = state.as_ref().and_then(|row| text(row, "type"));
+        let kind = state.as_ref().map(CalendarState::day_type);
         let replacement = kind == Some("replacement");
         let closed = matches!(kind, Some("holiday" | "no-class" | "break"));
         Ok(Some(Day {
@@ -172,7 +169,7 @@ impl<'a> CourseSessions<'a> {
             teaching_weekday: state
                 .as_ref()
                 .filter(|_| replacement)
-                .and_then(replacement_weekday)
+                .and_then(CalendarState::replacement_day)
                 .unwrap_or(weekday),
             weekly_classes_stop: closed || !replacement && range.outside_teaching(date),
         }))
@@ -352,6 +349,7 @@ impl<'a> CourseSessions<'a> {
     ) -> impl Iterator<Item = &'s IntensiveSchedule> + 's {
         self.intensive
             .iter()
+            .copied()
             .filter(move |row| row.course_id == course_id)
     }
 
@@ -417,15 +415,11 @@ fn asked_for(only: Option<&str>, key: &str) -> bool {
     only.is_none_or(|only| only == key)
 }
 
-fn replacement_weekday(row: &Value) -> Option<u8> {
-    u8::try_from(row.get("replacementDay")?.as_u64()?).ok()
-}
-
 /// The class session a stored key names: as the published sources and the
 /// course have it, or with the person's `change` to it applied. None when no
 /// class has that key, or the change hides it.
 pub fn session_with(
-    workspace: &Value,
+    workspace: &Workspace,
     rooms: &Rooms,
     key: &str,
     change: Option<&ScheduleChange>,
@@ -441,7 +435,7 @@ pub fn session_with(
 /// The course and the meeting behind the weekly class session `key` names, the
 /// course as its quarter's timetable has it.
 pub(crate) fn weekly_meeting(
-    workspace: &Value,
+    workspace: &Workspace,
     rooms: &Rooms,
     key: &str,
 ) -> Result<Option<(Course, Meeting)>, RuleError> {
@@ -454,7 +448,7 @@ pub(crate) fn weekly_meeting(
 /// The quarter whose timetable has the class session `key` names, and that
 /// session as published.
 fn session_source<'a>(
-    workspace: &'a Value,
+    workspace: &'a Workspace,
     rooms: &'a Rooms,
     key: &str,
 ) -> Result<Option<(CourseSessions<'a>, Occurrence)>, RuleError> {
@@ -477,13 +471,4 @@ pub fn key_date(key: &str) -> Option<&str> {
 /// class and an intensive day are dated on their own.
 pub(super) fn weekly_session(key: &str) -> bool {
     key.contains("-weekly-")
-}
-
-/// The person's session records the workspace holds, deleted ones left out.
-pub(super) fn records(workspace: &Value) -> impl Iterator<Item = &Value> {
-    workspace["sessionRecords"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter(|row| row.get("deletedAt").is_none_or(Value::is_null))
 }

@@ -11,11 +11,16 @@
 //! syllabus lacks. Release builds do not compile the check, and nothing it
 //! finds leaves the device.
 use super::record::{record, select, upsert};
+#[cfg(debug_assertions)]
+use super::versioned::listed;
+use super::views::StoredSettings;
 use super::*;
 use app_rules::schedule::course_rooms::{changed_rooms, taken_courses, RoomChange};
 #[cfg(debug_assertions)]
 use app_rules::schedule::course_rooms::{printed_room, same_slot};
-use app_rules::workspace::records::{array, text_or_empty as text};
+use app_rules::workspace::contracts::Offering;
+#[cfg(debug_assertions)]
+use app_rules::workspace::school_records::Registration;
 
 record!(RoomChange in "room_changes" by "offering_id" {
     offering_id,
@@ -27,23 +32,24 @@ record!(RoomChange in "room_changes" by "offering_id" {
 /// catalog write.
 pub(crate) fn own_offerings(
     transaction: &Transaction<'_>,
-) -> Result<HashMap<String, Value>, DataError> {
+) -> Result<HashMap<String, Offering>, DataError> {
     let fields = BTreeSet::from(["courses", "memberships"]);
-    let (workspace, _) = DataStore::view_from(transaction, Some(&fields))?;
-    let ids: BTreeSet<_> = taken_courses(&workspace)?
-        .into_iter()
-        .filter_map(|course| course.offering_id)
+    let settings = StoredSettings::read(transaction)?;
+    let (workspace, _) = DataStore::view_from(transaction, &fields, &settings)?;
+    let taken = taken_courses(&workspace)?.into_iter();
+    let ids: BTreeSet<_> = taken
+        .filter_map(|course| course.offering_id.as_deref())
         .collect();
-    let mut offerings = course_merge::offerings_by_id(transaction, ids.iter().map(String::as_str))?;
+    let mut offerings = course_merge::offerings_by_id(transaction, ids)?;
     // Older versions stored 教務's catalog, which spells rooms its own way.
-    offerings.retain(|_, offering| offering["catalogFile"].is_string());
+    offerings.retain(|_, offering| offering.catalog_file.is_some());
     Ok(offerings)
 }
 
 /// Keeps what the write changed in the rooms of `before`.
 pub(crate) fn record_changes(
     transaction: &Transaction<'_>,
-    before: &HashMap<String, Value>,
+    before: &HashMap<String, Offering>,
 ) -> Result<(), DataError> {
     if before.is_empty() {
         return Ok(());
@@ -104,23 +110,24 @@ pub(super) fn check(
     {
         return Ok(());
     }
-    let registrations = read_visible_rows(transaction, "registrations")?;
+    let registrations: Vec<Registration> = listed(transaction)?;
     if registrations.is_empty() {
         return Ok(());
     }
     let table = room_table_store::read_room_table(transaction)?;
     let catalog = course_merge::offerings_by_id(
         transaction,
-        registrations.iter().map(|row| text(row, "offeringId")),
+        registrations.iter().map(|row| row.offering_id.as_str()),
     )?;
     for registration in &registrations {
-        let id = text(registration, "offeringId");
+        let id = &registration.offering_id;
         let Some(offering) = catalog.get(id) else {
             continue;
         };
-        for slot in array(registration, "schedule") {
-            let room = text(slot, "room");
-            let mut printed = array(offering, "schedule")
+        for slot in registration.schedule.iter().flatten() {
+            let room = slot.room.as_deref().unwrap_or_default();
+            let mut printed = offering
+                .schedule
                 .iter()
                 .filter(|entry| same_slot(entry, slot))
                 .map(printed_room)

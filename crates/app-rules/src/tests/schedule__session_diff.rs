@@ -2,6 +2,7 @@
 //! offerings through the same adapter the timetable uses.
 use super::*;
 use crate::error::Coded;
+use crate::workspace::contracts::SessionRecord;
 use crate::workspace::periods::default_teaching_periods;
 use serde_json::{json, Value};
 
@@ -54,7 +55,7 @@ fn room(s: &str) -> Draft {
 }
 /// The rows a device stores for the person's layer `u`: each new record
 /// under an id of that device's, as the store gives every record its own.
-fn stored(u: &UserEdits, device: &str) -> Vec<Value> {
+fn stored(u: &UserEdits, device: &str) -> Vec<SessionRecord> {
     u.records()
         .iter()
         .map(|(id, record)| {
@@ -67,7 +68,7 @@ fn stored(u: &UserEdits, device: &str) -> Vec<Value> {
 }
 /// The layer the rows of every device make once synced: records of distinct
 /// ids sit side by side, and each unit is the one written last.
-fn synced(devices: &[Vec<Value>]) -> UserEdits {
+fn synced(devices: &[Vec<SessionRecord>]) -> UserEdits {
     layers(devices.iter().flatten())
         .remove(COURSE)
         .unwrap_or_else(empty)
@@ -439,9 +440,9 @@ fn inverse_drafts_collapse_and_synced_clears_keep_old_edits_out() {
     let mut rows = stored(&added, "other");
     let extra = rows
         .iter_mut()
-        .find(|row| row["target"]["added"] == true)
+        .find(|row| row.target["added"] == true)
         .unwrap();
-    extra.as_object_mut().unwrap().remove("presence");
+    extra.change.presence = None;
     let partial = synced(&[rows]);
     assert_eq!(partial, u);
     let new = partial
@@ -450,7 +451,7 @@ fn inverse_drafts_collapse_and_synced_clears_keep_old_edits_out() {
     let (put, deleted) = writes(&partial, &new);
     assert_eq!(deleted.len(), 1);
     assert_eq!(put.len(), 1);
-    assert!(put[0].0.is_none() && put[0].1.get("room").is_none());
+    assert!(put[0].0.is_none() && put[0].1.change.room.is_none());
 }
 
 #[test]
@@ -471,7 +472,7 @@ fn three_devices_keep_independent_changes_and_one_atomic_time_in_every_order() {
             ..Draft::default()
         },
     ];
-    let [a, b, c]: [Vec<Value>; 3] = drafts
+    let [a, b, c]: [Vec<SessionRecord>; 3] = drafts
         .into_iter()
         .zip(["a", "b", "c"])
         .map(|(d, device)| stored(&change(&b, &empty(), at(1), d), device))
@@ -523,11 +524,12 @@ fn a_record_the_layer_cannot_read_is_refused() {
             json!({"base":null,"mine":{"date":null,"time":{"clock":{"start":"14:00:00","end":"13:00:00"}},"room":null}}),
         ),
     ] {
-        let mut bad = row.clone();
+        let mut bad = serde_json::to_value(&row).unwrap();
         match bad.pointer_mut(path) {
             Some(slot) => *slot = value,
             None => bad[&path[1..]] = value,
         }
+        let bad: SessionRecord = serde_json::from_value(bad).unwrap();
         assert!(check_record(&bad).is_err(), "{path}");
         assert!(layers([&bad]).is_empty(), "{path}");
     }
@@ -551,9 +553,23 @@ fn actual_2026_meetings_keep_their_edit_when_reordered() {
         let data: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
         for course in data["offerings"].as_array().unwrap() {
             let owner = course["id"].as_str().unwrap();
-            let raw = catalog_meetings(course, &clock).unwrap();
+            // The weekly lines, their room under its language as the import
+            // stores it.
+            let lines = course["schedule"].as_array().unwrap().iter();
+            let weekly: Vec<_> = lines
+                .filter(|line| line["kind"] == "weekly")
+                .map(|line| {
+                    let mut line = line.clone();
+                    if line["room"].is_string() {
+                        line["room"] = json!({"ja": line["room"]});
+                    }
+                    line
+                })
+                .collect();
+            let course = crate::test_support::offering(json!({"schedule": weekly}));
+            let raw = catalog_meetings(&course, &clock).unwrap();
             let mut slots = vec![];
-            for m in covering_meetings(serde_json::from_value(raw).unwrap(), &clock) {
+            for m in covering_meetings(raw, &clock) {
                 let slot = Slot {
                     date: at(13).date + chrono::Days::new(u64::from(m.days[0]) - 1),
                     time: Time::Periods([m.periods[0], *m.periods.last().unwrap()]),

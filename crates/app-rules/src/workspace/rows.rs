@@ -1,73 +1,97 @@
-//! Rows of the workspace document as their types (`workspace::contracts`), for
-//! every rule that reads one. A type leaves out the fields a later version
-//! added. The store puts them back on every write
-//! (`merge::local_edit`), except in a changed item of a list nothing names, such
-//! as a course's meetings, so a write changes the stored row and never writes a
-//! type back.
+//! The records of the workspace: what every one has, and which of them show.
 use crate::error::RuleError;
 use crate::workspace::contracts::{
-    Assignment, Course, IntensiveSchedule, Membership, PersonalEvent, PlanItem, ScheduleChange,
-    ScheduleOverride, SessionRecord,
+    AcademicCalendarDay, Assignment, AssignmentMark, CalendarException, ClassSchedule, Course,
+    CourseOverride, Department, Exam, GpaSummary, ImportantDate, IntensiveSchedule, Material,
+    Membership, Offering, PersonalEvent, PlanItem, RecommendedCourse, ScheduleOverride,
+    ScheduledTask, SessionRecord, Subscription, SyncMeta,
 };
-use crate::workspace::records::{array, visible, visible_by_id};
-use serde::de::DeserializeOwned;
+use crate::workspace::records::normalize_optional_nulls;
+use crate::workspace::school_records::{
+    GpaByTerm, Grade, LmsCourseRecord, Registration, RegistrationState, RequirementProgress,
+};
+use crate::workspace::versions::canonical_numbers;
+use serde::ser::Error as _;
+use serde::{Serialize, Serializer};
 use serde_json::Value;
 
-/// A type of row, and the field of the document that lists it.
-pub trait Row: DeserializeOwned + 'static {
-    const FIELD: &'static str;
+/// A record as every table keeps it: under an id, with a revision and who wrote
+/// it when, and deleted rather than gone.
+pub trait Stored {
+    fn meta(&self) -> &SyncMeta;
+    fn meta_mut(&mut self) -> &mut SyncMeta;
+    /// Since when the school no longer lists it.
+    fn missing_since(&self) -> Option<&str>;
+
+    fn is_deleted(&self) -> bool {
+        self.meta().deleted_at.is_some()
+    }
+
+    /// Neither deleted nor missing. Course details keep what the school no
+    /// longer lists until it is deleted.
+    fn is_visible(&self) -> bool {
+        !self.is_deleted() && self.missing_since().is_none()
+    }
 }
 
-impl Row for Course {
-    const FIELD: &'static str = "courses";
+/// Lists the records whose table says in the same place that the school no longer
+/// lists one.
+macro_rules! stored {
+    (|$record:ident| $missing_since:expr; $($name:ident),+ $(,)?) => {
+        $(impl Stored for $name {
+            fn meta(&self) -> &SyncMeta {
+                &self.meta
+            }
+            fn meta_mut(&mut self) -> &mut SyncMeta {
+                &mut self.meta
+            }
+            fn missing_since(&self) -> Option<&str> {
+                let $record = self;
+                $missing_since
+            }
+        })+
+    };
 }
-impl Row for Membership {
-    const FIELD: &'static str = "memberships";
-}
-impl Row for PlanItem {
-    const FIELD: &'static str = "planItems";
-}
-impl Row for PersonalEvent {
-    const FIELD: &'static str = "events";
-}
-impl Row for IntensiveSchedule {
-    const FIELD: &'static str = "intensiveSchedules";
-}
-impl Row for ScheduleOverride {
-    const FIELD: &'static str = "scheduleOverrides";
-}
-impl Row for SessionRecord {
-    const FIELD: &'static str = "sessionRecords";
-}
-/// A row of the same list, read without what the store keeps beside it.
-impl Row for ScheduleChange {
-    const FIELD: &'static str = ScheduleOverride::FIELD;
-}
-impl Row for Assignment {
-    const FIELD: &'static str = "assignments";
+stored!(|record| record.missing_since.as_deref();
+    Course, Membership, Assignment, Material, AcademicCalendarDay, GpaSummary, Department,
+    RecommendedCourse, ImportantDate, ClassSchedule, Exam, Offering);
+stored!(|record| record.origin.missing_since.as_deref();
+    RegistrationState, Grade, RequirementProgress, GpaByTerm, Registration, LmsCourseRecord);
+// The person's own, which no school lists.
+stored!(|_record| None;
+    PlanItem, PersonalEvent, CalendarException, IntensiveSchedule, ScheduleOverride, SessionRecord,
+    Subscription, ScheduledTask, AssignmentMark, CourseOverride);
+
+/// The rows a screen shows, in their order.
+pub fn visible<T: Stored>(rows: &[T]) -> impl Iterator<Item = &T> {
+    rows.iter().filter(|row| row.is_visible())
 }
 
-/// The row as its type. One its type cannot hold is an error, never an absent
-/// row: a write that took it for one would replace what is stored.
-pub fn read<T: Row>(row: &Value) -> Result<T, RuleError> {
-    T::deserialize(row).map_err(|error| RuleError::corrupt(format!("{}: {error}", T::FIELD)))
+/// The row `id` of [`visible`].
+pub fn by_id<'a, T: Stored>(rows: &'a [T], id: &str) -> Option<&'a T> {
+    visible(rows).find(|row| row.meta().id == id)
 }
 
-/// The visible row `id`, for a write or a form that edits it.
-pub fn by_id<T: Row>(workspace: &Value, id: &str) -> Result<Option<T>, RuleError> {
-    visible_by_id(workspace, T::FIELD, id).map(read).transpose()
+/// A row whose label is shown in the content language, whatever languages it has.
+#[derive(Clone, Debug)]
+pub struct Shown<T> {
+    pub row: T,
+    pub label: String,
 }
 
-/// The visible rows a screen shows, in the document's order. A row its type
-/// cannot hold is left out, and `schedule_problems` reports it.
-pub fn all<T: Row>(workspace: &Value) -> impl Iterator<Item = T> + '_ {
-    array(workspace, T::FIELD)
-        .iter()
-        .filter(|row| visible(row))
-        .filter_map(|row| read(row).ok())
+impl<T: Serialize> Serialize for Shown<T> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut row = shell_json(&self.row).map_err(S::Error::custom)?;
+        row["label"] = self.label.as_str().into();
+        row.serialize(serializer)
+    }
 }
 
-/// The row `id` of [`all`].
-pub fn shown<T: Row>(workspace: &Value, id: &str) -> Option<T> {
-    by_id(workspace, id).ok().flatten()
+/// A row as the shells receive it: a field without a value is left out, or kept
+/// as `null` where its absence has meaning, and a whole number has no fraction.
+pub fn shell_json<T: Serialize>(row: &T) -> Result<Value, RuleError> {
+    let mut row = serde_json::to_value(row)?;
+    normalize_optional_nulls(&mut row);
+    canonical_numbers(&mut row);
+    Ok(row)
 }

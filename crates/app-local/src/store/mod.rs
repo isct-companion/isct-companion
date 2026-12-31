@@ -1,6 +1,8 @@
 //! Owns the database, its views and commit notifications, leaving import policy to callers.
 pub mod announcements;
 mod backup_store;
+#[cfg(any(test, feature = "test-support"))]
+mod by_name;
 #[cfg(feature = "campus-map")]
 mod campus_map_store;
 mod catalog_drafts;
@@ -19,6 +21,7 @@ mod lms_store;
 pub mod migrations;
 mod record;
 pub mod record_file;
+mod record_json;
 mod records;
 mod reset_store;
 mod restore_preview;
@@ -30,16 +33,13 @@ mod session_records;
 mod syllabus_store;
 pub mod sync_state;
 mod table_changes;
-mod tables;
 pub(crate) mod user_document;
 mod user_tables;
 pub mod versioned;
 mod views;
 pub mod workspace_changes;
 mod workspace_write;
-#[cfg(any(test, feature = "test-support"))]
-use workspace_write::delete_user_record_in_transaction;
-use workspace_write::put_user_record_in_transaction;
+pub use user_tables::UserRecord;
 #[cfg(feature = "agent")]
 pub use workspace_write::AgentWriteError;
 pub use workspace_write::WorkspaceWrite;
@@ -49,19 +49,22 @@ use app_rules::merge::local_edit;
 use app_rules::school::site::SchoolSite;
 use app_rules::school::styles::{of_site, settings_key, updated};
 use app_rules::workspace::changes::WorkspaceChange;
-use app_rules::workspace::checks::{validate_local_record, validate_user_record};
-use app_rules::workspace::records::{normalize_optional_nulls, string_field};
+use app_rules::workspace::contracts::Workspace;
+use app_rules::workspace::records::string_field;
+use app_rules::workspace::rows::Stored;
 use app_rules::workspace::settings::{
     retire_providers, settings_parts, synced_preference, validate_setting, validate_settings,
 };
+#[cfg(any(test, feature = "test-support"))]
+pub(crate) use by_name::upsert_row;
+#[cfg(test)]
+pub(crate) use by_name::{read_rows, read_visible_rows};
 #[cfg(feature = "campus-map")]
 pub use campus_map_store::{campus_map_units, put_campus_map};
 pub use catalog_store::{known_course_files, KnownCourseFiles};
 pub(crate) use course_keys::settle as settle_courses;
 use defaults::*;
 pub use lms_store::{lms_course, strip_lms_course};
-#[cfg(any(test, feature = "test-support"))]
-pub(crate) use records::upsert_row;
 use records::*;
 pub(crate) use records::{offering_course_id, resolve_course_id};
 pub use room_table_store::{put_room_table, room_table_rooms};
@@ -93,46 +96,6 @@ use std::sync::{
     Arc, Mutex, PoisonError, RwLock,
 };
 use uuid::Uuid;
-
-const COLLECTIONS: &[(&str, &str)] = &[
-    ("assignments", "assignments"),
-    ("materials", "lms_items"),
-    ("events", "personal_events"),
-    ("planItems", "plan_items"),
-    ("exceptions", "calendar_exceptions"),
-    ("intensiveSchedules", "intensive_schedules"),
-    ("academicCalendar", "academic_calendar"),
-    ("gpaSummary", "gpa_summary"),
-    ("departments", "departments"),
-    ("recommendedCourses", "recommended_courses"),
-    ("importantDates", "important_dates"),
-    ("classSchedules", "class_schedules"),
-    ("scheduleOverrides", "schedule_overrides"),
-    ("sessionRecords", "session_records"),
-    ("subscriptions", "subscriptions"),
-    ("scheduledTasks", "scheduled_tasks"),
-];
-
-/// School record tables: rows a sync no longer finds keep
-/// `missing_since` and are hidden from reads.
-const SCHOOL_CACHE_TABLES: &[&str] = &[
-    "assignments",
-    "offerings",
-    "lms_courses",
-    "lms_items",
-    "registrations",
-    "registration_states",
-    "grades",
-    "requirement_progress",
-    "gpa_summary",
-    "gpa_by_term",
-    "academic_calendar",
-    "departments",
-    "recommended_courses",
-    "important_dates",
-    "exams",
-    "class_schedules",
-];
 
 /// "Allow AI agents to write to LMS": off unless agent access itself is on.
 #[cfg(feature = "agent")]
@@ -419,84 +382,20 @@ impl DataStore {
         }
     }
 
-    fn user_table(table: &str) -> bool {
-        matches!(
-            table,
-            "plan_items"
-                | "manual_courses"
-                | "manual_memberships"
-                | "personal_events"
-                | "calendar_exceptions"
-                | "assignment_marks"
-                | "course_overrides"
-                | "intensive_schedules"
-                | "schedule_overrides"
-                | "session_records"
-                | "subscriptions"
-                | "scheduled_tasks"
-        )
-    }
-
-    /// Test shorthand for an unchecked user write; production writers pass
-    /// the revision they read to `put_user_record_checked`.
-    #[cfg(any(test, feature = "test-support"))]
-    pub fn put_user_record(&self, table: &str, value: Value) -> Result<Value, DataError> {
-        self.put_user_record_checked(table, value, WorkspaceChangeSource::UserIntent, None)
-    }
-
-    /// User-owned records are changed one row at a time. The database owns
-    /// IDs and revisions; callers cannot accidentally roll them backwards.
-    pub fn put_user_record_checked(
+    /// One write of the person's records and settings, without what they are
+    /// worked out from (`workspace_write`).
+    pub fn user_write<T>(
         &self,
-        table: &str,
-        value: Value,
         source: WorkspaceChangeSource,
-        expected_rev: Option<u64>,
-    ) -> Result<Value, DataError> {
+        operation: impl FnOnce(&WorkspaceWrite<'_, '_>) -> Result<T, DataError>,
+    ) -> Result<T, DataError> {
         self.write(Some(source), |transaction| {
-            put_user_record_in_transaction(
+            operation(&WorkspaceWrite {
+                cache: &self.connections.document,
                 transaction,
-                &self.connections.document,
-                table,
-                value,
-                source.actor(),
-                expected_rev,
-            )
+                actor: source.actor(),
+            })
         })
-    }
-
-    #[cfg(any(test, feature = "test-support"))]
-    pub fn delete_user_record(&self, table: &str, id: &str) -> Result<bool, DataError> {
-        self.delete_user_record_checked(table, id, None)
-    }
-
-    /// A user delete, as a test stands in for one racing background work.
-    #[cfg(any(test, feature = "test-support"))]
-    pub fn delete_user_record_checked(
-        &self,
-        table: &str,
-        id: &str,
-        expected_rev: Option<u64>,
-    ) -> Result<bool, DataError> {
-        let source = WorkspaceChangeSource::UserIntent;
-        self.write(Some(source), |transaction| {
-            delete_user_record_in_transaction(
-                transaction,
-                &self.connections.document,
-                table,
-                id,
-                source.actor(),
-                expected_rev,
-            )
-            .map(|deleted| deleted.is_some())
-        })
-    }
-
-    pub fn user_rows(&self, table: &str) -> Result<Vec<Value>, DataError> {
-        if !Self::user_table(table) {
-            return Err("table is not user-owned".into());
-        }
-        read_rows(&*self.open()?, table)
     }
 
     /// One field of this device's preferences, for a shell that acts on it
@@ -529,7 +428,10 @@ impl DataStore {
             }
             let row = format!("preference.siteStyle.{key}.{field}");
             Ok(read_setting(&connection, &row)?
-                .map(|own| updated(&own, preset).text)
+                .map(|own| {
+                    let part = |name: &str| own[name].as_str().unwrap_or_default();
+                    updated(part("text"), part("base"), preset).text
+                })
                 .unwrap_or_default())
         };
         Ok(app_rules::school::styles::SchoolPageCustomization {
@@ -569,21 +471,23 @@ impl DataStore {
     pub fn agent_write<T>(
         &self,
         reads: &[WorkspaceChange],
-        action: impl FnOnce(&WorkspaceWrite<'_, '_>, &Value) -> Result<T, DataError>,
+        action: impl FnOnce(
+            &WorkspaceWrite<'_, '_>,
+            &Workspace,
+            &app_rules::schedule::school_reads::SchoolReads,
+        ) -> Result<T, DataError>,
     ) -> Result<T, AgentWriteError> {
-        self.agent_commit(reads, |write, current, _| action(write, current))
-            .map(|(written, _)| written)
+        self.agent_commit(reads, action).map(|(written, _)| written)
     }
 
-    /// `agent_write` with the school data an intent decides with; also answers
-    /// whether the commit changed anything.
+    /// `agent_write`, which also answers whether the commit changed anything.
     #[cfg(feature = "agent")]
     pub fn agent_commit<T>(
         &self,
         reads: &[WorkspaceChange],
         action: impl FnOnce(
             &WorkspaceWrite<'_, '_>,
-            &Value,
+            &Workspace,
             &app_rules::schedule::school_reads::SchoolReads,
         ) -> Result<T, DataError>,
     ) -> Result<(T, bool), AgentWriteError> {
@@ -608,36 +512,13 @@ impl DataStore {
     /// Saves one workspace setting as a user write, under the same key
     /// allowlist and validation as a workspace intent.
     pub fn put_workspace_setting(&self, key: &str, value: Value) -> Result<(), DataError> {
-        let source = WorkspaceChangeSource::UserIntent;
-        self.write(Some(source), |transaction| {
-            WorkspaceWrite {
-                cache: &self.connections.document,
-                transaction,
-                actor: source.actor(),
-            }
-            .save_setting(key, &value)
-        })
+        self.user_write(WorkspaceChangeSource::UserIntent, |write| write.save_setting(key, &value))
     }
 
-    #[cfg(any(test, feature = "test-support", feature = "agent"))]
-    pub fn table_rows(&self, table: &str) -> Result<Vec<Value>, DataError> {
-        const READABLE: &[&str] = &[
-            "registrations",
-            "registration_states",
-            "grades",
-            "requirement_progress",
-            "lms_courses",
-            "lms_items",
-            "assignments",
-            "gpa_summary",
-            "gpa_by_term",
-            "recommended_courses",
-        ];
-        if !READABLE.contains(&table) {
-            return Err("table is not available to agent access".into());
-        }
-        let connection = self.open()?;
-        read_visible_rows(&connection, table)
+    /// The records of `R` the school still lists.
+    #[cfg(feature = "agent")]
+    pub fn listed<R: versioned::ReadRecord>(&self) -> Result<Vec<R>, DataError> {
+        versioned::listed(&*self.open()?)
     }
 
     #[cfg(any(test, feature = "test-support"))]

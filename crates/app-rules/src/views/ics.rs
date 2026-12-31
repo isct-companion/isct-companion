@@ -3,10 +3,10 @@ use crate::schedule::calendar::quarter_range;
 use crate::schedule::occurrence::OccurrenceKind;
 use crate::schedule::school_reads::SchoolReads;
 use crate::views::timetable::calendar_between;
+use crate::workspace::contracts::Workspace;
 use crate::workspace::dates::Term;
 use chrono::{DateTime, FixedOffset, Utc};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 #[cfg(feature = "ts")]
 use ts_rs::TS;
 
@@ -22,7 +22,7 @@ pub enum CalendarExportScope {
 }
 
 pub(crate) fn export_quarter_ics(
-    workspace: &Value,
+    workspace: &Workspace,
     school: &SchoolReads,
     term: &str,
     scope: CalendarExportScope,
@@ -36,7 +36,7 @@ pub(crate) fn export_quarter_ics(
 }
 
 pub(crate) fn export_calendar_ics(
-    workspace: &Value,
+    workspace: &Workspace,
     school: &SchoolReads,
     from: &str,
     to: &str,

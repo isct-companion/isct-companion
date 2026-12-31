@@ -3,6 +3,8 @@ use app_core::workspace::{WorkspaceIntent, WorkspaceService};
 use app_infra::vault::test_support::NoVault;
 use app_local::store::DataStore;
 use app_rules::views::query::WorkspaceQuery;
+use app_rules::workspace::contracts::SyncMeta;
+use app_rules::workspace::rows::Stored;
 use std::time::Instant;
 
 /// The desktop calendar's read: the week shown with four weeks on either
@@ -154,20 +156,10 @@ fn replay_desktop(
     Ok(format!("total_ms={} {}", all.elapsed().as_millis(), parts.join(" ")))
 }
 
-/// The id and edit version of the row of `field` titled `title`.
-fn edited_row(
-    store: &DataStore,
-    field: &'static str,
-    title: &str,
-) -> Result<serde_json::Value, Box<dyn std::error::Error>> {
-    let records = store.load_fields(&[field])?;
-    let row = records[field]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .find(|row| row["title"] == title && row["deletedAt"].is_null())
-        .ok_or("The probe's row was not saved")?;
-    Ok(serde_json::json!({ "id": row["id"], "version": row["editVersion"] }))
+/// The id and edit version of a row as an edit names it.
+fn edited(row: Option<&SyncMeta>) -> Result<serde_json::Value, Box<dyn std::error::Error>> {
+    let row = row.ok_or("The probe's row was not saved")?;
+    Ok(serde_json::json!({ "id": row.id, "version": row.edit_version }))
 }
 
 /// The desktop's add/remove course and event and its language switch: the
@@ -227,7 +219,11 @@ fn desktop_mutations(
             "draft": { "title": "probe event", "room": "", "days": [2], "startTime": "18:00", "endTime": "19:00" }
         }))?,
     )?;
-    let event = edited_row(store, "events", "probe event")?;
+    let events = &store.load_fields(&["events"])?.events;
+    let event = events
+        .iter()
+        .find(|event| event.title == "probe event" && !event.is_deleted());
+    let event = edited(event.map(|event| &event.meta))?;
     run("remove event", intent(json!({ "kind": "deleteEvent", "event": event }))?)?;
     run(
         "add course",
@@ -240,7 +236,11 @@ fn desktop_mutations(
             }
         }))?,
     )?;
-    let course = edited_row(store, "courses", "probe course")?;
+    let courses = &store.load_fields(&["courses"])?.courses;
+    let course = courses
+        .iter()
+        .find(|course| course.title == "probe course" && !course.is_deleted());
+    let course = edited(course.map(|course| &course.meta))?;
     run(
         "remove course",
         intent(json!({ "kind": "deleteCourseBatch", "courses": [course] }))?,
@@ -311,16 +311,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         start.elapsed().as_millis(),
         serde_json::to_vec(&*whole)?.len()
     );
-    let course = whole["courses"]
-        .as_array()
-        .and_then(|courses| {
-            courses
-                .iter()
-                .find(|course| course["lmsCourseId"].is_number())
-        })
-        .and_then(|course| course["id"].as_str())
-        .unwrap_or_default()
-        .to_owned();
+    let mut courses = whole.courses.iter();
+    let course = courses.find(|course| course.lms_course_id.is_some());
+    let course = course
+        .map(|course| course.meta.id.clone())
+        .unwrap_or_default();
     for (kind, request) in page_queries(&course) {
         let old = serde_json::to_vec(&app_rules::views::query::query(
             &whole,

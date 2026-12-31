@@ -2,106 +2,105 @@ use crate::finder::conditions::{
     condition, factors_of, level_filter, lower, normalized, vocabulary, Condition, Factor,
 };
 use crate::finder::contracts::{FinderRowView, Suggestion};
-use crate::finder::personal::{mark_strength, overlap, recommendation, weekly};
+use crate::finder::personal::{mark_strength, recommendation, weekly};
 use crate::finder::FinderContext;
 use crate::rooms::Rooms;
 use crate::schedule::course_rooms::{printed_room, slots};
-use crate::schedule::credits::total_credits;
-use crate::text::locale::pick;
-use crate::workspace::records::{array, text_or_empty as text};
+use crate::text::locale::Localized;
+use crate::workspace::contracts::{Offering, ScheduleEntry};
+use crate::workspace::versions::canonical_numbers;
+use serde::Serialize;
 use serde_json::Value;
 use std::{collections::HashSet, sync::Arc};
 
-/// A catalog row as the finder lists it, its names in the content language,
-/// with the lowercase text of both languages a typed word is looked up in,
-/// built once per catalog rather than per search.
+/// An offering of the catalog, with the lowercase text of both languages a typed
+/// word is looked up in, built once per catalog rather than per search.
 pub(crate) struct IndexedCourse {
-    pub course: Arc<Value>,
+    pub offering: Offering,
+    /// The row a page lists, as the shells receive it (`ShownOffering`): the same
+    /// for every search, so it is made once.
+    pub shown: Arc<Value>,
     haystack: String,
     teachers: Vec<String>,
     /// Every way to write its rooms (`Rooms::spellings`).
     rooms: Vec<String>,
 }
-impl IndexedCourse {
-    pub(crate) fn new(mut course: Value, rooms: &Rooms) -> Self {
+
+/// An offering with its names and rooms in the content language, the rooms of
+/// one slot together.
+#[derive(Serialize)]
+struct ShownOffering<'a> {
+    #[serde(flatten)]
+    offering: &'a Offering,
+    title: &'a str,
+    instructors: Vec<&'a str>,
+    schedule: Vec<ShownSlot>,
+}
+
+#[derive(Serialize)]
+struct ShownSlot {
+    #[serde(flatten)]
+    slot: ScheduleEntry,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    room: Option<String>,
+}
+
+impl<'a> ShownOffering<'a> {
+    fn new(offering: &'a Offering, rooms: &Rooms) -> Self {
         let language = rooms.language();
-        let haystack = searchable(&course);
-        let teachers = array(&course, "instructors")
-            .iter()
-            .flat_map(|name| ["ja", "en"].map(|lang| lower(text(name, lang))))
-            .filter(|name| !name.is_empty())
-            .collect();
-        let spellings = array(&course, "schedule")
-            .iter()
-            .filter_map(printed_room)
-            .flat_map(|room| rooms.spellings(room))
-            .collect();
-        let title = pick(course.get("title"), language)
-            .unwrap_or_default()
-            .to_owned();
-        course["title"] = title.into();
-        let instructors: Vec<Value> = array(&course, "instructors")
-            .iter()
-            .filter_map(|name| pick(Some(name), language))
-            .map(Value::from)
-            .collect();
-        course["instructors"] = instructors.into();
-        course["schedule"] = Value::Array(
-            slots(&course)
-                .map(|(slot, raw)| {
-                    let mut slot = slot.clone();
-                    if !raw.is_empty() {
-                        slot["room"] = rooms.label(&raw).into();
-                    } else if let Some(row) = slot.as_object_mut() {
-                        row.remove("room");
-                    }
-                    slot
-                })
-                .collect(),
-        );
+        let instructors = offering.instructors.iter();
+        let schedule = slots(offering).map(|(slot, printed)| ShownSlot {
+            slot: slot.without_room(),
+            room: (!printed.is_empty()).then(|| rooms.label(&printed)),
+        });
         Self {
-            course: Arc::new(course),
-            haystack,
-            teachers,
-            rooms: spellings,
+            offering,
+            title: offering.title.pick(language).unwrap_or_default(),
+            instructors: instructors.filter_map(|name| name.pick(language)).collect(),
+            schedule: schedule.collect(),
         }
     }
 }
-fn searchable(course: &Value) -> String {
-    let mut terms = vec![
-        text(course, "code"),
-        course
-            .pointer("/title/ja")
-            .and_then(Value::as_str)
-            .unwrap_or(""),
-        course
-            .pointer("/title/en")
-            .and_then(Value::as_str)
-            .unwrap_or(""),
-    ];
-    for i in array(course, "instructors") {
-        for lang in ["ja", "en"] {
-            if let Some(v) = i.get(lang).and_then(Value::as_str) {
-                terms.push(v);
-            }
+
+impl IndexedCourse {
+    pub(crate) fn new(offering: Offering, rooms: &Rooms) -> Self {
+        let mut shown =
+            serde_json::to_value(ShownOffering::new(&offering, rooms)).unwrap_or_default();
+        canonical_numbers(&mut shown);
+
+        let teachers = offering.instructors.iter().flat_map(both);
+        let printed = offering.schedule.iter().filter_map(printed_room);
+        Self {
+            shown: Arc::new(shown),
+            haystack: searchable(&offering),
+            teachers: teachers.map(lower).collect(),
+            rooms: printed.flat_map(|room| rooms.spellings(room)).collect(),
+            offering,
         }
     }
-    lower(
-        &terms
-            .into_iter()
-            .filter(|s| !s.is_empty())
-            .collect::<Vec<_>>()
-            .join(" "),
-    )
 }
-fn course_level(course: &Value) -> Option<u64> {
-    let (_, code) = text(course, "code").split_once('.')?;
+
+/// A name in the languages it has.
+fn both(name: &Localized) -> impl Iterator<Item = &str> {
+    let names = [name.ja.as_deref(), name.en.as_deref()];
+    names.into_iter().flatten().filter(|name| !name.is_empty())
+}
+
+fn searchable(offering: &Offering) -> String {
+    let code = Some(offering.code.as_str()).filter(|code| !code.is_empty());
+    let names = both(&offering.title).chain(offering.instructors.iter().flat_map(both));
+    lower(&code.into_iter().chain(names).collect::<Vec<_>>().join(" "))
+}
+
+fn course_level(code: &str) -> Option<u64> {
+    let (_, code) = code.split_once('.')?;
     let digit = code.chars().nth(1)?.to_digit(10)?;
     (digit != 0).then_some(u64::from(digit) * 100)
 }
 
 fn hit(indexed: &IndexedCourse, c: &Condition, ctx: &FinderContext) -> bool {
-    let course = &indexed.course;
+    let offering = &indexed.offering;
+    let code = offering.code.as_str();
     c.values.iter().any(|v| match c.r#type.as_str() {
         "teacher" => v
             .as_str()
@@ -110,42 +109,40 @@ fn hit(indexed: &IndexedCourse, c: &Condition, ctx: &FinderContext) -> bool {
             .as_str()
             .map(crate::rooms::key)
             .is_some_and(|needle| indexed.rooms.iter().any(|room| room.contains(&needle))),
-        "time" => weekly(course).any(|s| {
-            (v.get("day").is_none() || v.get("day") == s.get("day"))
-                && v.get("from").and_then(Value::as_u64).is_none_or(|from| {
-                    overlap(s, from, v.get("to").and_then(Value::as_u64).unwrap_or(from))
+        "time" => weekly(offering).any(|(day, (first, last))| {
+            let number = |key: &str| v.get(key).and_then(Value::as_u64);
+            (v.get("day").is_none() || number("day") == Some(u64::from(day)))
+                && number("from").is_none_or(|from| {
+                    let to = number("to").unwrap_or(from);
+                    u64::from(first) <= to && from <= u64::from(last)
                 })
         }),
         "code" => v.as_str().is_some_and(|v| {
             if c.prefix {
-                text(course, "code").starts_with(v)
+                code.starts_with(v)
             } else {
-                text(course, "code") == v
+                code == v
             }
         }),
-        "level" => course_level(course).is_some_and(|level| Some(level) == v.as_u64()),
-        "mark" => recommendation(&ctx.recommended, text(course, "code")).is_some_and(|r| {
+        "level" => course_level(code).is_some_and(|level| Some(level) == v.as_u64()),
+        "mark" => recommendation(&ctx.recommended, code).is_some_and(|r| {
             if v == "required" {
                 r.mark.as_deref() == Some("required")
             } else {
                 r.mark.as_ref().is_some_and(|s| !s.is_empty())
             }
         }),
-        "group" => recommendation(&ctx.recommended, text(course, "code"))
+        "group" => recommendation(&ctx.recommended, code)
             .is_some_and(|r| Some(r.group.as_str()) == v.as_str()),
-        "dept" => course.get("unitCode") == Some(v),
+        "dept" => offering.unit_code.as_ref().is_some_and(|unit| v == unit),
         "lang" => {
-            course.get("instructionLanguage") == Some(v)
-                || text(course, "instructionLanguage") == "ja-en"
+            let language = offering.instruction_language.as_str();
+            v == language || language == "ja-en"
         }
-        "format" => course
-            .get("format")
-            .is_some_and(|format| array(format, "kinds").contains(v)),
-        "kind" => array(course, "schedule")
-            .iter()
-            .any(|s| s.get("kind") == Some(v)),
-        "credits" => v.as_f64() == Some(total_credits(course)),
-        "free" => !ctx.taken.contains(text(course, "id")),
+        "format" => offering.format.kinds.iter().any(|kind| v == kind),
+        "kind" => offering.schedule.iter().any(|slot| v == slot.kind()),
+        "credits" => v.as_f64() == Some(offering.credits.total()),
+        "free" => !ctx.taken.contains(&offering.meta.id),
         "text" => v.as_str().is_some_and(|s| indexed.haystack.contains(s)),
         _ => false,
     })
@@ -165,7 +162,7 @@ fn count_rows(courses: &[&IndexedCourse], factors: &[Factor], ctx: &FinderContex
     let mut seen = HashSet::new();
     courses
         .iter()
-        .filter(|c| matches(c, factors, ctx, "") && seen.insert(text(&c.course, "id")))
+        .filter(|c| matches(c, factors, ctx, "") && seen.insert(&c.offering.meta.id))
         .count()
 }
 /// A row that met every condition, with the either-or labels it met.
@@ -184,7 +181,7 @@ pub(crate) fn run<'a>(
     let mut seen = HashSet::new();
     let mut rows: Vec<FinderMatch<'a>> = courses
         .iter()
-        .filter(|c| matches(c, factors, ctx, &live) && seen.insert(text(&c.course, "id")))
+        .filter(|c| matches(c, factors, ctx, &live) && seen.insert(&c.offering.meta.id))
         .map(|c| FinderMatch {
             course: c,
             matched: factors
@@ -199,11 +196,11 @@ pub(crate) fn run<'a>(
                 .collect::<Vec<_>>(),
         })
         .collect();
-    let weight = |c: &Value| mark_strength(recommendation(&ctx.recommended, text(c, "code")));
+    let code = |found: &FinderMatch<'a>| found.course.offering.code.as_str();
+    let weight = |code: &str| mark_strength(recommendation(&ctx.recommended, code));
     rows.sort_by(|a, b| {
-        weight(&b.course.course)
-            .cmp(&weight(&a.course.course))
-            .then_with(|| text(&a.course.course, "code").cmp(text(&b.course.course, "code")))
+        let (a, b) = (code(a), code(b));
+        weight(b).cmp(&weight(a)).then_with(|| a.cmp(b))
     });
     rows
 }
@@ -260,7 +257,7 @@ pub(crate) fn suggest(
     if let Some(prefix) = level_filter(typed) {
         let levels = courses
             .iter()
-            .filter_map(|course| course_level(&course.course))
+            .filter_map(|course| course_level(&course.offering.code))
             .collect::<std::collections::BTreeSet<_>>();
         for level in levels
             .into_iter()
@@ -333,14 +330,13 @@ pub(crate) fn suggest(
         let mut matching: Vec<_> = courses
             .iter()
             .filter(|c| {
-                (text(&c.course, "code").starts_with(&upper) || c.haystack.contains(&lt))
-                    && seen.insert(text(&c.course, "code"))
+                (c.offering.code.starts_with(&upper) || c.haystack.contains(&lt))
+                    && seen.insert(&c.offering.code)
             })
             .map(|c| (c, !matches(c, &chosen, ctx, "")))
             .collect();
         // Courses that fit the chosen conditions first, then code matches.
-        matching
-            .sort_by_key(|(c, outside)| (*outside, !text(&c.course, "code").starts_with(&upper)));
+        matching.sort_by_key(|(c, outside)| (*outside, !c.offering.code.starts_with(&upper)));
         for (c, outside) in matching.into_iter().take(6) {
             out.push(Suggestion::Course { row: row(c), outside });
         }

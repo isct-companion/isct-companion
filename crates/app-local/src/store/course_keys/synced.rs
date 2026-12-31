@@ -1,13 +1,15 @@
 use super::*;
 use app_rules::merge::drafts::offering_key as offering_key_of;
+use app_rules::workspace::contracts::Course;
 use app_rules::workspace::course_ids::{is_formal, lms_key, manual_key, offering_key};
 use app_rules::workspace::records::string_field;
 
 /// A personal record may refer to a saved catalog description by its own
 /// record ID. Its offering still identifies the course after a device change.
 fn described_offering(connection: &Connection, id: &str) -> Result<Option<String>, DataError> {
-    let course = workspace_write::read_row(connection, "manual_courses", id)?;
-    Ok(course.as_ref().and_then(offering_of_description))
+    let course: Option<Course> = user_tables::find(connection, id)?;
+    let described = course.filter(Course::is_description);
+    Ok(described.and_then(|course| course.offering_key()))
 }
 
 fn offering_of_description(course: &Value) -> Option<String> {

@@ -1,67 +1,42 @@
 //! Credits: an offering's, a term's declared ones and a term's earned ones.
 use crate::error::RuleError;
 use crate::workspace::dates::Term;
-use crate::workspace::records::text;
-use serde_json::Value;
+use crate::workspace::rows;
+use crate::workspace::school_records::{Grade, Registration};
 
-pub(crate) fn declared_term_credits(rows: &[Value], term: &str) -> Result<Option<f64>, RuleError> {
+pub(crate) fn declared_term_credits(
+    rows: &[Registration],
+    term: &str,
+) -> Result<Option<f64>, RuleError> {
     let term = Term::parse(term)?;
     let year = term.year.to_string();
-    let declared: Vec<_> = rows
-        .iter()
-        .filter(|row| {
-            row.get("deletedAt").is_none_or(Value::is_null)
-                && row.get("missingSince").is_none_or(Value::is_null)
-                && row["quarters"].as_array().is_some_and(|q| {
-                    q.iter()
-                        .any(|v| v.as_u64() == Some(u64::from(term.quarter)))
-                })
-                && text(row, "kind") == Some("declared")
-                && text(row, "offeringId").is_some_and(|id| id.starts_with(&year))
-        })
+    let quarters = |row: &Registration| row.quarters.clone().unwrap_or_default();
+    let declared: Vec<_> = rows::visible(rows)
+        .filter(|row| row.kind.as_deref() == Some("declared") && row.offering_id.starts_with(&year))
+        .filter(|row| quarters(row).contains(&term.quarter))
         .collect();
     if declared.is_empty() {
         return Ok(None);
     }
     let total = declared.iter().fold(0.0, |sum, row| {
-        let quarters = row
-            .get("quarters")
-            .and_then(Value::as_array)
-            .map(Vec::as_slice)
-            .unwrap_or(&[]);
-        if quarters
-            .iter()
-            .any(|value| value.as_u64() == Some(u64::from(term.quarter)))
-            && !quarters.is_empty()
-        {
-            sum + row
-                .get("effectiveCredits")
-                .and_then(Value::as_f64)
-                .unwrap_or(0.0)
-                / quarters.len() as f64
-        } else {
-            sum
-        }
+        sum + row.effective_credits.unwrap_or(0.0) / quarters(row).len() as f64
     });
     Ok(Some((total * 100.0).round() / 100.0))
 }
 
 /// Published results are the historical credit ledger. Quarter spans share
 /// the effective total, as they do on the current declaration page.
-pub(crate) fn earned_credits_by_term(rows: &[Value]) -> std::collections::BTreeMap<String, f64> {
+pub(crate) fn earned_credits_by_term(rows: &[Grade]) -> std::collections::BTreeMap<String, f64> {
     let mut totals = std::collections::BTreeMap::new();
-    for row in rows.iter().filter(|r| {
-        r.get("deletedAt").is_none_or(Value::is_null)
-            && r.get("missingSince").is_none_or(Value::is_null)
-    }) {
-        let completed = text(row, "completed").unwrap_or("");
+    for row in rows::visible(rows) {
+        let completed = row.completed.as_deref().unwrap_or_default();
         let Some(year) = completed
             .get(..4)
             .filter(|s| s.bytes().all(|b| b.is_ascii_digit()))
         else {
             continue;
         };
-        let quarter_text = text(row, "quarter").unwrap_or("");
+        let quarter_text = row.quarter.as_deref().unwrap_or_default();
         let mut quarters: std::collections::BTreeSet<_> = quarter_text
             .chars()
             .filter_map(|c| c.to_digit(10))
@@ -75,7 +50,7 @@ pub(crate) fn earned_credits_by_term(rows: &[Value]) -> std::collections::BTreeM
         if quarters.is_empty() {
             continue;
         }
-        let result = text(row, "result").unwrap_or("").trim();
+        let result = row.result.as_deref().unwrap_or_default().trim();
         let numeric = result.parse::<f64>().ok().filter(|v| v.is_finite());
         let passed = numeric.is_some_and(|v| v >= 60.0)
             || matches!(result, "合格" | "認定" | "P" | "Pass" | "認" | "A" | "B" | "C" | "S");
@@ -84,8 +59,8 @@ pub(crate) fn earned_credits_by_term(rows: &[Value]) -> std::collections::BTreeM
         {
             continue;
         }
-        let credits = row["effectiveCredits"].as_f64().or_else(|| {
-            let raw = text(row, "credits")?;
+        let credits = row.effective_credits.or_else(|| {
+            let raw = row.credits.as_deref()?;
             raw.trim()
                 .trim_matches(['[', ']'])
                 .split('-')
@@ -109,16 +84,4 @@ pub(crate) fn earned_credits_by_term(rows: &[Value]) -> std::collections::BTreeM
         *total = (*total * 100.0).round() / 100.0;
     }
     totals
-}
-
-pub(crate) fn total_credits(course: &Value) -> f64 {
-    ["lecture", "exercise", "lab"]
-        .iter()
-        .map(|key| {
-            course
-                .pointer(&format!("/credits/{key}"))
-                .and_then(Value::as_f64)
-                .unwrap_or(0.)
-        })
-        .sum()
 }

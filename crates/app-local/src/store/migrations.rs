@@ -12,7 +12,7 @@
 //! (`approach/store-generation-publication`).
 use super::record::upsert;
 use super::school_tables::{SchoolTable, SCHOOL_TABLES};
-use super::{course_rooms, tables, user_document, DataError};
+use super::{course_rooms, record_json, user_document, DataError};
 use app_rules::freshness::{Dataset, Key};
 use app_rules::workspace::backup::USER_BACKUP_TABLES;
 use app_rules::workspace::contracts::ScheduledTask;
@@ -658,12 +658,12 @@ fn read_again(
 fn convert_json_rows(transaction: &Transaction<'_>) -> Result<(), DataError> {
     let mut json = Vec::new();
     for school in SCHOOL_TABLES {
-        if has_json_rows(transaction, school.table.name)? {
+        if has_json_rows(transaction, school.name)? {
             json.push(school);
         }
     }
     for school in &json {
-        set_aside(transaction, school.table.name)?;
+        set_aside(transaction, school.name)?;
     }
     let room_changes = has_json_rows(transaction, "room_changes")?;
     if room_changes {
@@ -678,10 +678,10 @@ fn convert_json_rows(transaction: &Transaction<'_>) -> Result<(), DataError> {
     for school in json {
         let left_out = convert_table(transaction, school)?;
         if left_out > 0 {
-            log::warn!(target: "app_local::store", "{left_out} rows of {} could not be read and are fetched again", school.table.name);
+            log::warn!(target: "app_local::store", "{left_out} rows of {} could not be read and are fetched again", school.name);
             unread.extend(school.read_by);
         }
-        transaction.execute_batch(&format!("DROP TABLE {}_json;", school.table.name))?;
+        transaction.execute_batch(&format!("DROP TABLE {}_json;", school.name))?;
     }
     for (dataset, prefix) in &unread {
         read_again(transaction, *dataset, prefix)?;
@@ -731,7 +731,7 @@ fn set_aside(transaction: &Transaction<'_>, table: &str) -> Result<(), DataError
 /// many could not be read. Queries went by the columns beside the JSON, so
 /// these say whether a row is missing or deleted.
 fn convert_table(transaction: &Transaction<'_>, school: &SchoolTable) -> Result<usize, DataError> {
-    let table = school.table.name;
+    let table = school.name;
     let mut left_out = 0;
     let mut statement = transaction.prepare(&format!(
         "SELECT value, hash, missing_since, deleted_at, last_seen_at FROM {table}_json"
@@ -815,7 +815,7 @@ fn convert_tasks(transaction: &Transaction<'_>) -> Result<(), DataError> {
         if let Some(object) = task.as_object_mut() {
             object.insert("deletedAt".into(), row.get::<_, Option<String>>(2)?.into());
         }
-        match tables::from_row::<ScheduledTask>(&task) {
+        match record_json::from_row::<ScheduledTask>(&task) {
             Ok(task) => upsert(transaction, &task)?,
             Err(error) => {
                 log::warn!(target: "app_local::store", "A row was set aside: {error}");

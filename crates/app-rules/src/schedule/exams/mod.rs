@@ -25,7 +25,8 @@ mod link;
 
 mod edit;
 
-pub use adoption::{effective_change, StoredChange};
+pub use adoption::effective_change;
+pub(crate) use adoption::own_row;
 pub use correction::recorded_exam;
 pub use edit::{
     corrected_exam_override, correction_changes_exam, marked_session_override,

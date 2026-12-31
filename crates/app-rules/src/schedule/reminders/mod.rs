@@ -8,14 +8,11 @@ use crate::schedule::school_reads::SchoolReads;
 use crate::schedule::tasks::{assignment_finished, due_at};
 use crate::text::locale::ContentLanguage;
 use crate::workspace::changes::WorkspaceChange;
-use crate::workspace::contracts::{Assignment, Course, ScheduleChange};
+use crate::workspace::contracts::{Assignment, Workspace};
 use crate::workspace::dates::{parse_civil_date, tokyo_date};
-use crate::workspace::notifications::{assignment_lead_minutes, notification_preferences};
-use crate::workspace::records::{array, text};
 use crate::workspace::rows;
 use chrono::{DateTime, Duration, FixedOffset};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 use std::collections::BTreeSet;
 #[cfg(feature = "ts")]
 use ts_rs::TS;
@@ -60,7 +57,7 @@ pub struct NotificationPlan {
 }
 
 pub fn notification_plan(
-    workspace: &Value,
+    workspace: &Workspace,
     school: &SchoolReads,
     now: DateTime<FixedOffset>,
     horizon: DateTime<FixedOffset>,
@@ -72,7 +69,7 @@ pub fn notification_plan(
 /// the registration window. An OS request can still be pending past grace,
 /// and a delivered reminder can move beyond the current scheduling horizon.
 fn notification_plan_with_tracked(
-    workspace: &Value,
+    workspace: &Workspace,
     school: &SchoolReads,
     now: DateTime<FixedOffset>,
     horizon: DateTime<FixedOffset>,
@@ -87,16 +84,13 @@ fn notification_plan_with_tracked(
     if days > 366 {
         return Err(RuleError::InvalidInput("notification horizon is too long".into()));
     }
-    let language = ContentLanguage::of(workspace);
+    let language = workspace.settings.language();
     let japanese = language == ContentLanguage::Ja;
-    let settings = workspace
-        .pointer("/settings/notifications")
-        .unwrap_or(&Value::Null);
-    let assignment_leads = assignment_lead_minutes(settings)?;
+    let preferences = &workspace.settings.notifications;
     let mut items = Vec::new();
-    let preferences = notification_preferences(settings);
     let (classes, exams) = (preferences.classes, preferences.exams);
-    let (class_lead, exam_lead) = (preferences.class_lead_minutes, preferences.exam_lead_minutes);
+    let class_lead = i64::from(preferences.class_lead_minutes);
+    let exam_lead = i64::from(preferences.exam_lead_minutes);
     if !(1..=10080).contains(&exam_lead) {
         return Err(RuleError::InvalidInput(
             "Exam reminder time must be between 1 minute and 7 days.".into(),
@@ -119,7 +113,8 @@ fn notification_plan_with_tracked(
         );
         if !class_keys.is_empty() {
             dates.extend(
-                rows::all::<ScheduleChange>(workspace)
+                rows::visible(&workspace.schedule_overrides)
+                    .map(|row| &row.change)
                     .filter(|change| class_keys.contains(change.target_key.as_str()))
                     .filter_map(|change| change.session_date().map(str::to_owned)),
             );
@@ -227,17 +222,19 @@ fn notification_plan_with_tracked(
         items.extend(room_changes::notices(workspace, school, language, now, horizon));
     }
     if preferences.assignments {
-        for assignment in rows::all::<Assignment>(workspace).filter(open_assignment) {
-            let Some(due) = due_at(&assignment) else {
+        for assignment in rows::visible(&workspace.assignments).filter(|row| open_assignment(row)) {
+            let Some(due) = due_at(assignment) else {
                 continue;
             };
-            let course_title = array(workspace, "courses")
+            let mut courses = workspace.courses.iter();
+            let course = courses.find(|course| course.meta.id == assignment.course_id);
+            let course_title = course.map_or("", |course| &course.title);
+            for lead in preferences
+                .assignment_lead_minutes
                 .iter()
-                .find(|course| text(course, "id") == Some(&assignment.course_id))
-                .and_then(|row| rows::read::<Course>(row).ok())
-                .map(|course| course.title)
-                .unwrap_or_default();
-            for &lead in &assignment_leads {
+                .copied()
+                .map(i64::from)
+            {
                 let at = due - Duration::minutes(lead);
                 let id = &assignment.meta.id;
                 let key = format!("assignment:{id}:{lead}");
@@ -281,12 +278,12 @@ fn notification_plan_with_tracked(
 
 /// The term whose timetable Today shows: the current quarter once any course
 /// belongs to it (including a 3Q–4Q course added in 3Q), else the selected one.
-pub(crate) fn reminder_term(workspace: &Value) -> String {
-    let current = text(workspace, "currentTerm").unwrap_or_default();
+pub(crate) fn reminder_term(workspace: &Workspace) -> String {
+    let current = &workspace.current_term;
     if !term_courses(workspace, current).is_empty() {
-        current.into()
+        current.clone()
     } else {
-        text(workspace, "selectedTerm").unwrap_or(current).into()
+        workspace.selected_term.clone()
     }
 }
 

@@ -339,7 +339,7 @@ fn kyomu_samples() -> Vec<(&'static str, Value)> {
 /// opening it again upgrades it.
 fn with_json_school_rows(store: &DataStore) {
     let connection = store.test_connection();
-    for table in SCHOOL_TABLES.iter().map(|known| known.table.name) {
+    for table in SCHOOL_TABLES.iter().map(|known| known.name) {
         let rows = read_rows(&connection, table).unwrap();
         connection
             .execute_batch(&format!(
@@ -391,7 +391,7 @@ fn a_school_row_reads_back_as_its_reader_gave_it() {
         assert_eq!(row(&rows, sample["id"].as_str().unwrap()), &sample, "{table}");
     }
     let covered: BTreeSet<_> = samples().into_iter().map(|(table, _)| table).collect();
-    let known: BTreeSet<_> = SCHOOL_TABLES.iter().map(|known| known.table.name).collect();
+    let known: BTreeSet<_> = SCHOOL_TABLES.iter().map(|known| known.name).collect();
     assert_eq!(covered, known);
 }
 

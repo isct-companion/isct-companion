@@ -9,7 +9,7 @@ use serde::{de::DeserializeOwned, Serialize};
 
 /// A column as `CREATE TABLE` must declare it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) struct Column {
+pub struct Column {
     pub name: &'static str,
     pub sql_type: &'static str,
     pub nullable: bool,
@@ -38,7 +38,7 @@ impl<T: Plain> Plain for Option<T> {
 }
 
 /// A struct whose fields are columns.
-pub(crate) trait Columns: Sized {
+pub trait Columns: Sized {
     fn columns(out: &mut Vec<Column>);
     fn write<'a>(&'a self, out: &mut Vec<ToSqlOutput<'a>>) -> rusqlite::Result<()>;
     fn read(row: &mut Reader<'_, '_>) -> rusqlite::Result<Self>;
@@ -47,7 +47,7 @@ pub(crate) trait Columns: Sized {
 }
 
 /// Columns with a table of their own.
-pub(crate) trait Record: Columns {
+pub trait Record: Columns {
     const TABLE: &'static str;
     /// The column that names a row.
     const KEY: &'static str;
@@ -56,7 +56,7 @@ pub(crate) trait Record: Columns {
 
 /// SQL text is shared by every connection. Prepared statements still belong
 /// to the connection that runs them.
-pub(crate) struct Statements {
+pub struct Statements {
     /// Every column of the table, as `t`.
     select: String,
     upsert: String,
@@ -64,7 +64,7 @@ pub(crate) struct Statements {
 }
 
 /// Reads a row's columns in the order [`Columns::columns`] lists them.
-pub(crate) struct Reader<'r, 's> {
+pub struct Reader<'r, 's> {
     row: &'r Row<'s>,
     next: usize,
 }

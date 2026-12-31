@@ -294,7 +294,7 @@ lmsWrites?: boolean, };
 
 export type Notifications = { 
 /**
- * Resolved by Core (`schedule::notification_preferences`); every field is
+ * Resolved by Core (`workspace::notifications::resolve`); every field is
  * present in the workspace a shell reads.
  */
 classes: boolean, assignments: boolean, exams: boolean, 

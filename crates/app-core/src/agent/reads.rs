@@ -1,16 +1,23 @@
 //! Tools that answer from local data and change nothing.
-use super::dto::{self, pick, pick_all};
+use super::dto::{self, all};
 use super::registry::{Effect, Tool};
-use super::{fallback_term, non_empty, parse_term, text, visible_rows, AgentError, Context};
+use super::{non_empty, parse_term, AgentError, Context};
 use app_rules::{
+    finder::chosen_department,
     schedule::occurrence,
     schedule::tasks::{assignment_finished, deadline_passed, due_at, missed_lately},
-    views::timetable,
-    workspace::{changes::WorkspaceChange as W, contracts::Assignment, rows},
+    views::{course_detail::course_detail, timetable},
+    workspace::{
+        changes::WorkspaceChange as W,
+        contracts::{GpaSummary, Material, RecommendedCourse, Workspace},
+        rows::{self, Stored},
+        school_records::{
+            GpaByTerm, Grade, Registration as RegistrationRecord, RequirementProgress,
+        },
+    },
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -29,6 +36,15 @@ pub(super) enum Quarter {
 }
 
 impl Quarter {
+    fn number(self) -> u8 {
+        match self {
+            Self::Q1 => 1,
+            Self::Q2 => 2,
+            Self::Q3 => 3,
+            Self::Q4 => 4,
+        }
+    }
+
     fn as_str(self) -> &'static str {
         match self {
             Self::Q1 => "1Q",
@@ -94,16 +110,9 @@ impl Tool for Today {
         let now = cx.now;
         let date = now.date_naive();
         let iso = date.to_string();
-        let term = text(&workspace, "currentTerm")
-            .map(str::to_string)
-            .unwrap_or_else(|| fallback_term(date));
-        let mut open = visible_rows(&workspace, "assignments")
-            .into_iter()
-            .filter_map(|row| {
-                let assignment = rows::read::<Assignment>(&row).ok()?;
-                let open = assignment.hidden != Some(true) && !assignment_finished(&assignment);
-                open.then(|| (due_at(&assignment), row))
-            })
+        let mut open = rows::visible(&workspace.assignments)
+            .filter(|row| row.hidden != Some(true) && !assignment_finished(row))
+            .map(|row| (due_at(row), row))
             .collect::<Vec<_>>();
         open.sort_by_key(|(due, _)| *due);
         let (upcoming, mut overdue): (Vec<_>, Vec<_>) = open
@@ -127,23 +136,17 @@ impl Tool for Today {
                 .into_iter()
                 .filter(|row| row.kind == "event")
                 .collect(),
-            assignments: upcoming
-                .iter()
-                .map(|(_, row)| dto::Assignment::from_row(row))
-                .collect::<Result<_, _>>()?,
-            overdue: overdue
-                .iter()
-                .map(|(_, row)| dto::Assignment::from_row(row))
-                .collect::<Result<_, _>>()?,
-            academic_summary: pick_all(&visible_rows(&workspace, "gpaSummary"))?,
+            assignments: all(upcoming.into_iter().map(|(_, row)| row)),
+            overdue: all(overdue.into_iter().map(|(_, row)| row)),
+            academic_summary: all(rows::visible(&workspace.gpa_summary)),
             problems: problems(&workspace),
             date: iso,
-            term,
+            term: workspace.current_term.clone(),
         })
     }
 }
 
-fn problems(workspace: &Value) -> Vec<dto::ScheduleProblem> {
+fn problems(workspace: &Workspace) -> Vec<dto::ScheduleProblem> {
     app_rules::schedule::occurrence::problems::schedule_problems(workspace)
         .into_iter()
         .map(dto::ScheduleProblem::from)
@@ -250,13 +253,10 @@ impl Tool for Courses {
         let term = format!("{}-{}", args.year, args.quarter.as_str());
         parse_term(&term)?;
         let (workspace, _) = cx.view()?;
-        let events = visible_rows(&workspace, "events")
-            .into_iter()
-            .filter(|row| text(row, "termId") == Some(term.as_str()))
-            .collect::<Vec<_>>();
+        let events = rows::visible(&workspace.events).filter(|event| event.term_id == term);
         Ok(CoursesAnswer {
-            courses: pick(&json!(occurrence::scheduled_courses(&workspace, &term)))?,
-            events: pick_all(&events)?,
+            courses: all(&occurrence::scheduled_courses(&workspace, &term)),
+            events: all(events),
         })
     }
 }
@@ -372,34 +372,21 @@ impl Tool for Course {
     fn run(cx: &Context<'_>, IdArgs { id }: IdArgs) -> Result<CourseAnswer, AgentError> {
         let id = non_empty(&id, "id")?;
         let (workspace, school) = cx.view()?;
-        let course = visible_rows(&workspace, "courses")
-            .into_iter()
-            .find(|row| text(row, "id") == Some(id))
-            .ok_or("course was not found")?;
-        let of_course = |row: &&Value| text(row, "courseId") == Some(id);
+        let course = rows::by_id(&workspace.courses, id).ok_or("course was not found")?;
+        let detail = course_detail(&workspace, &school, id);
+
+        let items = cx.store.listed::<Material>()?;
+        let items = items.iter().filter(|item| item.course_id == id);
+        let assignments = rows::visible(&workspace.assignments).filter(|row| row.course_id == id);
+        let mut schedules = rows::visible(&workspace.intensive_schedules);
         Ok(CourseAnswer {
-            course: pick(&course)?,
-            lms_items: cx
-                .store
-                .table_rows("lms_items")?
-                .iter()
-                .filter(of_course)
-                .filter(|row| row.get("visible") != Some(&Value::Bool(false)))
-                .map(dto::LmsItem::from_row)
-                .collect::<Result<_, _>>()?,
-            assignments: visible_rows(&workspace, "assignments")
-                .iter()
-                .filter(of_course)
-                .filter(|row| row.get("hidden") != Some(&Value::Bool(true)))
-                .map(dto::Assignment::from_row)
-                .collect::<Result<_, _>>()?,
-            syllabus_url: app_rules::views::course_detail::course_detail(&workspace, &school, id)
-                .syllabus_url,
-            intensive: visible_rows(&workspace, "intensiveSchedules")
-                .iter()
-                .find(of_course)
-                .map(pick)
-                .transpose()?,
+            course: course.into(),
+            lms_items: all(items.filter(|item| item.visible != Some(false))),
+            assignments: all(assignments.filter(|row| row.hidden != Some(true))),
+            syllabus_url: detail.syllabus_url,
+            intensive: schedules
+                .find(|schedule| schedule.course_id == id)
+                .map(dto::Intensive::from),
         })
     }
 }
@@ -429,7 +416,7 @@ impl Tool for SearchCatalog {
 
     fn run(cx: &Context<'_>, QueryArgs { query }: QueryArgs) -> Result<CatalogAnswer, AgentError> {
         Ok(CatalogAnswer {
-            offerings: pick_all(&cx.store.catalog_search(&query)?)?,
+            offerings: all(&cx.store.catalog_search(&query)?),
         })
     }
 }
@@ -458,31 +445,15 @@ impl Tool for Registration {
     type Output = RegistrationAnswer;
 
     fn run(cx: &Context<'_>, args: RegistrationArgs) -> Result<RegistrationAnswer, AgentError> {
-        let term = args.term.map(Quarter::as_str);
-        let rows =
-            cx.store
-                .table_rows("registrations")?
-                .into_iter()
-                .filter(|row| {
-                    let offering = text(row, "offeringId").unwrap_or_default();
-                    let matches_year = args.year.is_none_or(|year| {
-                        offering.get(..4).and_then(|v| v.parse::<i64>().ok()) == Some(year)
-                    });
-                    let matches_term = term.is_none_or(|term| {
-                        let number = term.trim_end_matches('Q').parse::<u64>().ok();
-                        text(row, "termId").is_some_and(|value| value.ends_with(term))
-                            || row.get("quarters").and_then(Value::as_array).is_some_and(
-                                |quarters| {
-                                    quarters.iter().any(|quarter| {
-                                        quarter.as_u64() == number || quarter.as_str() == Some(term)
-                                    })
-                                },
-                            )
-                    });
-                    matches_year && matches_term
-                })
-                .collect::<Vec<_>>();
-        Ok(RegistrationAnswer { registrations: pick_all(&rows)? })
+        let quarter = args.term.map(Quarter::number);
+        let mut rows = cx.store.listed::<RegistrationRecord>()?;
+        rows.retain(|row| {
+            let year = row.offering_id.get(..4).and_then(|year| year.parse().ok());
+            let mut quarters = row.quarters.iter().flatten();
+            (args.year.is_none() || args.year == year)
+                && quarter.is_none_or(|quarter| quarters.any(|listed| *listed == quarter))
+        });
+        Ok(RegistrationAnswer { registrations: all(&rows) })
     }
 }
 
@@ -502,7 +473,7 @@ impl Tool for Grades {
 
     fn run(cx: &Context<'_>, _: NoArgs) -> Result<GradesAnswer, AgentError> {
         Ok(GradesAnswer {
-            grades: pick_all(&cx.store.table_rows("grades")?)?,
+            grades: all(&cx.store.listed::<Grade>()?),
         })
     }
 }
@@ -525,8 +496,8 @@ impl Tool for Gpa {
 
     fn run(cx: &Context<'_>, _: NoArgs) -> Result<GpaAnswer, AgentError> {
         Ok(GpaAnswer {
-            summary: pick_all(&cx.store.table_rows("gpa_summary")?)?,
-            by_term: pick_all(&cx.store.table_rows("gpa_by_term")?)?,
+            summary: all(&cx.store.listed::<GpaSummary>()?),
+            by_term: all(&cx.store.listed::<GpaByTerm>()?),
         })
     }
 }
@@ -547,7 +518,7 @@ impl Tool for Requirements {
 
     fn run(cx: &Context<'_>, _: NoArgs) -> Result<RequirementsAnswer, AgentError> {
         Ok(RequirementsAnswer {
-            requirements: pick_all(&cx.store.table_rows("requirement_progress")?)?,
+            requirements: all(&cx.store.listed::<RequirementProgress>()?),
         })
     }
 }
@@ -577,32 +548,18 @@ impl Tool for Recommended {
 
     fn run(cx: &Context<'_>, args: RecommendedArgs) -> Result<RecommendedAnswer, AgentError> {
         let (workspace, _) = cx.view()?;
-        let department = args
-            .department_id
-            .as_deref()
-            .or_else(|| {
-                workspace
-                    .pointer("/settings/departmentId")
-                    .and_then(Value::as_str)
-            })
-            .ok_or("departmentId is required: no department is chosen in Settings")?;
-        let admission = workspace
-            .pointer("/academicProfile/admissionYear")
-            .and_then(Value::as_i64);
+        let chosen = workspace.settings.department_id.as_ref();
+        let department = args.department_id.as_ref().or(chosen);
+        let department =
+            department.ok_or("departmentId is required: no department is chosen in Settings")?;
+        let admission = workspace.academic_profile.admission_year;
         // No read model loads the list (`Fields::listed` in `workspace_changes`).
-        let rows = cx
-            .store
-            .table_rows("recommended_courses")?
-            .into_iter()
-            .filter(|row| row.get("deletedAt").is_none())
-            .filter(|row| {
-                text(row, "departmentId")
-                    .is_some_and(|id| app_rules::finder::chosen_department(id, department))
-                    && admission.is_none_or(|year| {
-                        row.get("admissionYear").and_then(Value::as_i64) == Some(year)
-                    })
-            })
-            .collect::<Vec<_>>();
-        Ok(RecommendedAnswer { courses: pick_all(&rows)? })
+        let mut rows = cx.store.listed::<RecommendedCourse>()?;
+        rows.retain(|row| {
+            !row.is_deleted()
+                && chosen_department(&row.department_id, department)
+                && admission.is_none_or(|year| row.admission_year == year)
+        });
+        Ok(RecommendedAnswer { courses: all(&rows) })
     }
 }

@@ -1,6 +1,7 @@
 use super::*;
 use app_jobs::sync;
 use app_local::{files::materials, ingest::subscriptions, test_support};
+use app_rules::workspace::{checks::read_draft, contracts::PersonalEvent};
 use app_school::session;
 use serde_json::json;
 use std::path::PathBuf;
@@ -135,12 +136,12 @@ fn weekly_event_tools_meet_the_editor_rules_and_invalid_writes_do_not_commit() {
     // Writers that bypass the shared save meet the same contract.
     let error = fixture
         .store
-        .agent_write(&[], |write, _| {
-            write.put(
+        .agent_write(&[], |write, _, _| {
+            let event: PersonalEvent = read_draft(
                 "personal_events",
                 json!({"kind":"event","termId":"2026-3Q","title":"Raw","room":"","days":[],"startTime":"09:00","endTime":"10:00"}),
-                None,
-            )
+            )?;
+            write.save(&event)
         })
         .unwrap_err();
     assert!(matches!(error, AgentWriteError::Data(DataError::InvalidInput(_))));
@@ -322,7 +323,7 @@ fn transaction_rechecks_revoked_access_before_running_the_write() {
     let fixture = Fixture::new();
     agent_access(&fixture.store, false);
     let ran = std::cell::Cell::new(false);
-    let result = fixture.store.agent_write(&[], |_, _| {
+    let result = fixture.store.agent_write(&[], |_, _, _| {
         ran.set(true);
         Ok(())
     });

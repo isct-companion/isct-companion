@@ -8,6 +8,7 @@ use crate::workspace::class_groups::ClassGroup;
 use crate::workspace::dates::parse_civil_date;
 use crate::workspace::fields::FieldTimes;
 use crate::workspace::periods::{validate_period_range, TeachingPeriod};
+use crate::workspace::school_records::{Grade, LmsCourseRecord, Registration};
 use crate::workspace::study_profile::StudyEnrollment;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -17,14 +18,14 @@ use ts_rs::TS;
 macro_rules! contract {
     ($(#[$extra:meta])* $name:ident { $($body:tt)* }) => {
         $(#[$extra])*
-        #[derive(Clone, Debug, Serialize, Deserialize)]
+        #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
         #[cfg_attr(feature = "ts", derive(TS))]
         #[serde(rename_all = "camelCase")]
         pub struct $name { $($body)* }
     };
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
 pub enum Quarter {
     #[serde(rename = "1Q")]
@@ -42,7 +43,7 @@ pub enum Quarter {
 }
 
 impl Quarter {
-    pub(crate) fn as_str(&self) -> &'static str {
+    pub fn as_str(&self) -> &'static str {
         match self {
             Self::Q1 => "1Q",
             Self::Q2 => "2Q",
@@ -52,7 +53,7 @@ impl Quarter {
     }
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
 #[cfg_attr(feature = "operations", derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
@@ -63,7 +64,7 @@ pub enum InstructionLanguage {
     Other,
 }
 
-contract!(SyncMeta {
+contract!(#[derive(Default)] SyncMeta {
     /// Core's opaque form baseline, present on editable views only.
     #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional))] pub edit_version: Option<String>,
     pub id: String,
@@ -76,7 +77,7 @@ contract!(SyncMeta {
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
 #[serde(rename_all = "kebab-case")]
-pub(crate) enum SourceProvider {
+pub enum SourceProvider {
     Sample,
     School,
     Lms,
@@ -88,15 +89,15 @@ pub(crate) enum SourceProvider {
 }
 
 contract!(SourceRef {
-    pub(crate) provider: SourceProvider,
+    pub provider: SourceProvider,
     #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional))] pub external_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional))] pub import_run_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional))] pub fetched_at: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional))] pub hash: Option<String>,
 });
 
-contract!(CreditSplit { pub lecture: f64, pub exercise: f64, pub lab: f64, });
-contract!(#[derive(PartialEq)] Meeting {
+contract!(#[derive(Default)] CreditSplit { pub lecture: f64, pub exercise: f64, pub lab: f64, });
+contract!(Meeting {
     pub days: Vec<u8>, pub periods: Vec<u8>, pub start_time: String, pub end_time: String,
     #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional))] pub term_ids: Option<Vec<String>>,
     pub room: String,
@@ -105,7 +106,7 @@ contract!(#[derive(PartialEq)] Meeting {
     #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional))] pub valid_from: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional))] pub valid_to: Option<String>,
 });
-contract!(CourseNames { pub title: Localized, pub instructor: Localized, });
+contract!(#[derive(Default)] CourseNames { pub title: Localized, pub instructor: Localized, });
 // Which LMS section (lesson) one class meeting covered, as the person marked it.
 contract!(LessonMark { pub occurrence: String, #[cfg_attr(feature = "ts", ts(type = "number"))] pub section_id: u64 });
 // The person's room for one weekly slot of a school course (`schedule::class_room`).
@@ -116,7 +117,7 @@ contract!(MeetingRoomOverride {
     /// The school's room when the person set theirs.
     pub base: String,
 });
-contract!(CourseOverrides {
+contract!(#[derive(Default)] CourseOverrides {
     #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional))] pub title: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional))] pub instructor: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional))] pub color: Option<String>,
@@ -189,7 +190,7 @@ contract!(Assignment {
 // `null`; what it leaves out is left out.
 //
 // One file of an LMS folder, as its folder page lists it.
-contract!(#[derive(PartialEq)] FolderFile { pub name: String, pub url: String });
+contract!(FolderFile { pub name: String, pub url: String });
 
 contract!(Material {
     #[serde(flatten)] #[cfg_attr(feature = "ts", ts(flatten))] pub meta: SyncMeta,
@@ -249,7 +250,7 @@ contract!(CalendarException {
 });
 
 /// One line of an offering's schedule, as the syllabus prints it.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum ScheduleEntry {
     Weekly {
@@ -267,7 +268,7 @@ pub enum ScheduleEntry {
 }
 
 /// What the syllabus says of an arrangement that is not weekly.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct UntimedEntry {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub periods: Option<(u8, u8)>,
@@ -279,7 +280,7 @@ pub struct UntimedEntry {
 }
 
 /// The class kinds of an offering, and how it is given (`face-to-face`).
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct OfferingFormat {
     pub kinds: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -288,7 +289,7 @@ pub struct OfferingFormat {
 contract!(ClassFormat { pub kinds: Vec<String>, });
 /// An offering of the catalog. A field an earlier version did not store is
 /// optional.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Offering {
     #[serde(flatten)]
@@ -491,7 +492,7 @@ contract!(SessionRecord {
     #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(skip))] pub history: Option<FieldTimes>,
 });
 /// A session record's change by its fields, those of `session_diff::Delta`.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SessionChange {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub nearby: Option<Value>,
@@ -510,7 +511,7 @@ pub struct SessionChange {
 }
 // What the person changed about one class session or exam. Rules read this
 // alone, so a change still being drafted reads like a stored one.
-contract!(ScheduleChange {
+contract!(#[derive(Default)] ScheduleChange {
     pub target_key: String,
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional, type = "\"course\" | \"exam\""))] pub target_kind: Option<String>,
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub course_id: Option<String>,
@@ -645,15 +646,15 @@ contract!(AgentAccess {
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub lms_writes: Option<bool>,
 });
 contract!(Notifications {
-    /// Resolved by Core (`schedule::notification_preferences`); every field is
+    /// Resolved by Core (`workspace::notifications::resolve`); every field is
     /// present in the workspace a shell reads.
     pub classes: bool, pub assignments: bool,
-    pub(crate) exams: bool,
+    pub exams: bool,
     /// Quizzes count as exams on Today and in exam reminders.
-    pub(crate) quizzes: bool,
-    pub(crate) exam_lead_minutes: u32,
-    pub(crate) class_lead_minutes: u32,
-    pub(crate) assignment_lead_minutes: Vec<u32>,
+    pub quizzes: bool,
+    pub exam_lead_minutes: u32,
+    pub class_lead_minutes: u32,
+    pub assignment_lead_minutes: Vec<u32>,
     #[cfg_attr(feature = "ts", ts(type = "NotificationPermission"))] pub local_permission: String,
 });
 contract!(CloudSettings {
@@ -663,7 +664,7 @@ contract!(CloudSettings {
 });
 contract!(SubscriptionRefreshSettings {
     #[cfg_attr(feature = "ts", ts(type = "\"daily\""))] pub frequency: String,
-    pub(crate) allow_cellular: bool,
+    pub allow_cellular: bool,
 });
 contract!(SiteText {
     /// What the person saved in the place of the app's look for the site
@@ -725,7 +726,7 @@ contract!(Settings {
     /// reads as `flat`. Follows the user to every phone.
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional, type = "\"flat\" | \"overview\""))] pub campus_map_room_view: Option<String>,
     pub notifications: Notifications, pub cloud: CloudSettings,
-    pub(crate) subscription_refresh: SubscriptionRefreshSettings,
+    pub subscription_refresh: SubscriptionRefreshSettings,
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub customization: Option<Customization>,
     /// When the user acknowledged the one-time notice on data accuracy.
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub data_notice_acknowledged_at: Option<String>,
@@ -742,12 +743,13 @@ contract!(QuarterStarts {
 });
 contract!(AcademicYearConfig { pub academic_year: i32, pub quarter_starts: QuarterStarts, });
 contract!(AcademicProfile {
-    pub name: String, #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub admission_year: Option<i32>,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional))] pub admission_year: Option<i32>,
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional, type = "StudyEnrollment[]"))]
-    pub(crate) study_enrollments: Option<Vec<StudyEnrollment>>,
+    pub study_enrollments: Option<Vec<StudyEnrollment>>,
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional, type = "TeachingPeriod[] | null"))]
-    pub(crate) teaching_periods: Option<Vec<TeachingPeriod>>,
-    pub(crate) grade_path: Vec<GradePathEntry>, pub years: Vec<AcademicYearConfig>,
+    pub teaching_periods: Option<Vec<TeachingPeriod>>,
+    pub grade_path: Vec<GradePathEntry>, pub years: Vec<AcademicYearConfig>,
 });
 contract!(ImportStatus {
     #[cfg_attr(feature = "ts", ts(type = "\"not-configured\" | \"connected\" | \"reconnect-required\" | \"error\""))] pub school: String,
@@ -772,21 +774,28 @@ contract!(Workspace {
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional, type = "Array<`${number}-${Quarter}`>"))] pub terms: Option<Vec<String>>,
     pub courses: Vec<Course>, pub memberships: Vec<Membership>, pub assignments: Vec<Assignment>,
     pub materials: Vec<Material>, pub events: Vec<PersonalEvent>, pub plan_items: Vec<PlanItem>,
-    pub(crate) exceptions: Vec<CalendarException>,
-    pub(crate) intensive_schedules: Vec<IntensiveSchedule>,
-    pub(crate) academic_calendar: Vec<AcademicCalendarDay>, pub gpa_summary: Vec<GpaSummary>,
-    pub(crate) departments: Vec<Department>, pub recommended_courses: Vec<RecommendedCourse>,
-    pub(crate) important_dates: Vec<ImportantDate>,
-    pub(crate) class_schedules: Vec<ClassSchedule>,
+    pub exceptions: Vec<CalendarException>,
+    pub intensive_schedules: Vec<IntensiveSchedule>,
+    pub academic_calendar: Vec<AcademicCalendarDay>, pub gpa_summary: Vec<GpaSummary>,
+    pub departments: Vec<Department>, pub recommended_courses: Vec<RecommendedCourse>,
+    pub important_dates: Vec<ImportantDate>,
+    pub class_schedules: Vec<ClassSchedule>,
     /// The red/white group chosen for each semester ("2026-3Q4Q") of
     /// alternating 物理学演習・実験 classes.
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional, type = "Partial<Record<string, ClassGroup>>"))] pub class_groups: Option<std::collections::BTreeMap<String, ClassGroup>>,
-    pub(crate) schedule_overrides: Vec<ScheduleOverride>,
-    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub(crate) session_records: Option<Vec<SessionRecord>>,
-    pub(crate) subscriptions: Vec<Subscription>, pub scheduled_tasks: Vec<ScheduledTask>,
+    pub schedule_overrides: Vec<ScheduleOverride>,
+    #[serde(default)] #[cfg_attr(feature = "ts", ts(as = "Option<Vec<SessionRecord>>", optional))] pub session_records: Vec<SessionRecord>,
+    pub subscriptions: Vec<Subscription>, pub scheduled_tasks: Vec<ScheduledTask>,
     pub settings: Settings, pub academic_profile: AcademicProfile,
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub logs: Option<Vec<WorkspaceLog>>,
-    pub(crate) import_status: ImportStatus, pub sync_status: SyncStatus,
+    pub import_status: ImportStatus, pub sync_status: SyncStatus,
+    // What no shell's type names, though a `Records` answer can carry it. Only
+    // the views that ask for them have the school's records.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")] #[cfg_attr(feature = "ts", ts(skip))] pub registrations: Vec<Registration>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")] #[cfg_attr(feature = "ts", ts(skip))] pub grades: Vec<Grade>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")] #[cfg_attr(feature = "ts", ts(skip))] pub lms_courses: Vec<LmsCourseRecord>,
+    /// The news of Today's recent items the person has seen, by item.
+    #[serde(default)] #[cfg_attr(feature = "ts", ts(skip))] pub recent_seen: Option<std::collections::BTreeMap<String, String>>,
 });
 
 contract!(IntegerPolicy { pub default: u32, pub min: u32, pub max: u32, });
@@ -814,7 +823,7 @@ pub enum SchoolPageAvailabilityState {
 #[serde(rename_all = "camelCase")]
 pub struct SchoolPageAvailability {
     pub state: SchoolPageAvailabilityState,
-    pub(crate) checked_at: String,
+    pub checked_at: String,
     pub message: String,
 }
 

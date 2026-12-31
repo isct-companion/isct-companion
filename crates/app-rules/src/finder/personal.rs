@@ -5,70 +5,54 @@ use crate::finder::contracts::FinderRowView;
 use crate::finder::matching::IndexedCourse;
 use crate::finder::Recommendation;
 use crate::merge::catalog::catalog_plan_terms;
-use crate::schedule::credits::total_credits;
 use crate::school::subjects::{printed_codes, SubjectIndex};
-use crate::workspace::records::{array, text_or_empty as text};
+use crate::workspace::contracts::{Offering, ScheduleEntry, Workspace};
+use crate::workspace::rows;
 use crate::workspace::study_profile::{CourseEligibility, CourseEligibilityStatus, PlannedTerm};
-use serde_json::Value;
 use std::{
     collections::{BTreeMap, BTreeSet, HashSet},
     sync::Arc,
 };
 
-pub(crate) fn weekly(course: &Value) -> impl Iterator<Item = &Value> {
-    array(course, "schedule").iter().filter(|s| {
-        text(s, "kind") == "weekly"
-            && s.get("day").and_then(Value::as_u64).is_some_and(|v| v > 0)
-            && array(s, "periods").len() == 2
+/// The weekday and the periods of each weekly slot.
+pub(crate) fn weekly(offering: &Offering) -> impl Iterator<Item = (u8, (u8, u8))> + '_ {
+    offering.schedule.iter().filter_map(|entry| match entry {
+        ScheduleEntry::Weekly { day, periods, .. } if *day > 0 => Some((*day, *periods)),
+        _ => None,
     })
 }
-pub(crate) fn overlap(slot: &Value, from: u64, to: u64) -> bool {
-    let p = array(slot, "periods");
-    matches!((p.first().and_then(Value::as_u64),p.get(1).and_then(Value::as_u64)),(Some(a),Some(b)) if a<=to && from<=b)
-}
+
 /// The study guide's marks for the person's cohort and department
 /// (`academicProfile.admissionYear`, `settings.departmentId`), by every code
 /// they name: a row's printed `code`, its `codeAlias`, and every other code
 /// of the subjects those belong to (`d/ty6xqz`). Matching is exact; a code
 /// two rows name keeps the stronger mark.
 pub(crate) fn study_guide_marks(
-    workspace: &Value,
+    workspace: &Workspace,
     subjects: &SubjectIndex,
     eligible: impl Fn(&str) -> bool,
 ) -> BTreeMap<String, Recommendation> {
     let mut marks: BTreeMap<String, Recommendation> = BTreeMap::new();
-    let Some(department) = workspace
-        .pointer("/settings/departmentId")
-        .and_then(Value::as_str)
-        .filter(|id| !id.is_empty())
-    else {
+    let department = workspace.settings.department_id.as_deref();
+    let Some(department) = department.filter(|id| !id.is_empty()) else {
         return marks;
     };
-    let admission = workspace
-        .pointer("/academicProfile/admissionYear")
-        .and_then(Value::as_i64);
-    for row in array(workspace, "recommendedCourses") {
-        if row.get("deletedAt").is_some_and(|at| !at.is_null())
-            || row.get("missingSince").is_some_and(|at| !at.is_null())
-            || !chosen_department(text(row, "departmentId"), department)
-            || admission.is_some_and(|year| row["admissionYear"].as_i64() != Some(year))
-        {
-            continue;
-        }
-        let code = text(row, "code");
+    let admission = workspace.academic_profile.admission_year;
+    let listed = rows::visible(&workspace.recommended_courses)
+        .filter(|row| chosen_department(&row.department_id, department))
+        .filter(|row| admission.is_none_or(|year| row.admission_year == year))
+        .map(|row| &row.course);
+    for course in listed {
+        let code = course.code.as_str();
         if code.is_empty() || !eligible(code) {
             continue;
         }
         let mark = Recommendation {
-            group: text(row, "group").to_string(),
-            mark: row
-                .get("mark")
-                .and_then(Value::as_str)
-                .filter(|mark| !mark.is_empty())
-                .map(str::to_string),
+            group: course.group.clone(),
+            mark: course.mark.clone().filter(|mark| !mark.is_empty()),
         };
-        let printed =
-            std::iter::once(code).chain(array(row, "codeAlias").iter().filter_map(Value::as_str));
+        let aliases = course.code_alias.iter().flatten().map(String::as_str);
+        let printed = std::iter::once(code).chain(aliases);
         for named in printed.flat_map(|code| subjects.same_subject(code)) {
             let stronger = marks
                 .get(named)
@@ -127,21 +111,25 @@ pub struct FinderPersonal {
     pub(crate) placed_offerings: BTreeSet<String>,
 }
 impl FinderPersonal {
-    pub fn new(workspace: &Value, catalog: &FinderCatalog, term: &str) -> Result<Self, RuleError> {
+    pub fn new(
+        workspace: &Workspace,
+        catalog: &FinderCatalog,
+        term: &str,
+    ) -> Result<Self, RuleError> {
         let planned = PlannedTerm::new(workspace, term);
         let recommended = study_guide_marks(workspace, &catalog.subjects, |code| {
-            planned.eligibility_of_code(Some(code)).status != CourseEligibilityStatus::Ineligible
+            planned.eligibility_of_code(code).status != CourseEligibilityStatus::Ineligible
         });
         let timetable = Timetable::new(workspace, term)?;
         let taught: Vec<_> = catalog
             .courses
             .iter()
-            .filter(|c| catalog_plan_terms(&c.course).iter().any(|t| t == term))
+            .filter(|c| catalog_plan_terms(&c.offering).iter().any(|t| t == term))
             .cloned()
             .collect();
-        let courses = || taught.iter().map(|c| &c.course);
+        let courses = || taught.iter().map(|c| &c.offering);
         let eligibility = courses()
-            .map(|course| (text(course, "id").to_string(), planned.eligibility(course)))
+            .map(|course| (course.meta.id.clone(), planned.eligibility(course)))
             .collect::<BTreeMap<_, _>>();
         let ineligible = eligibility
             .iter()
@@ -149,16 +137,16 @@ impl FinderPersonal {
             .map(|(id, _)| id.as_str())
             .collect::<HashSet<_>>();
         let eligible = courses()
-            .map(|course| !ineligible.contains(text(course, "id")))
+            .map(|course| !ineligible.contains(course.meta.id.as_str()))
             .collect();
         let ineligible = ineligible.len();
         let clashes: BTreeMap<_, _> = courses()
-            .map(|course| (text(course, "id").to_owned(), timetable.clashes(course)))
+            .map(|course| (course.meta.id.clone(), timetable.clashes(course)))
             .filter(|(_, clashes)| !clashes.is_empty())
             .collect();
         let placed_offerings: BTreeSet<_> = courses()
             .filter(|course| timetable.has(course))
-            .map(|course| text(course, "id").to_owned())
+            .map(|course| course.meta.id.clone())
             .collect();
         let with_a_course = clashes
             .iter()
@@ -183,14 +171,14 @@ impl FinderPersonal {
     }
     /// One result as its row shows it.
     pub(crate) fn row(&self, c: &IndexedCourse, matched: Vec<String>) -> FinderRowView {
-        let id = text(&c.course, "id");
-        let code = text(&c.course, "code");
+        let Offering { meta, code, credits, .. } = &c.offering;
+        let id = &meta.id;
         FinderRowView {
-            course: c.course.clone(),
+            course: c.shown.clone(),
             matched,
             placed: self.placed_offerings.contains(id),
             clashes: self.clashes.get(id).cloned().unwrap_or_default(),
-            credits: total_credits(&c.course),
+            credits: credits.total(),
             eligibility: self
                 .eligibility
                 .get(id)

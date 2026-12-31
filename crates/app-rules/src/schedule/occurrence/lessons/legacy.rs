@@ -16,7 +16,7 @@ use crate::schedule::occurrence::sessions::key_date;
 use crate::schedule::session_diff::{
     Base, Delta, Draft, Edit, Exam, Slot, Target, Time, UserEdits,
 };
-use crate::workspace::contracts::ScheduleChange;
+use crate::workspace::contracts::{ScheduleChange, Workspace};
 use crate::workspace::dates::parse_civil_date;
 use chrono::NaiveDate;
 use serde_json::Value;
@@ -69,12 +69,11 @@ impl SessionConversion {
 /// The conversion of every old session change and added date the workspace
 /// still holds. `stored` gives the old rows' write history.
 pub fn convert_legacy_sessions(
-    workspace: &Value,
+    workspace: &Workspace,
     school: &crate::schedule::school_reads::SchoolReads,
     stored: &LegacyRows,
 ) -> Result<SessionConversion, RuleError> {
     use crate::schedule::course_scope::placement_terms;
-    use crate::workspace::contracts::ScheduleOverride;
     use crate::workspace::rows;
     let mut dates = BTreeMap::new();
     let old = Stored::new(workspace, stored);
@@ -98,9 +97,9 @@ pub fn convert_legacy_sessions(
     Ok(SessionConversion {
         converted_dates: dates,
         records: records.into_values().collect(),
-        retired: rows::all::<ScheduleOverride>(workspace)
+        retired: rows::visible(&workspace.schedule_overrides)
             .filter(|row| retire.contains(&row.change.target_key))
-            .map(|row| row.meta.id)
+            .map(|row| row.meta.id.clone())
             .collect(),
     })
 }
@@ -199,12 +198,7 @@ impl CourseSessions<'_> {
                 dates.contains(&date).then_some((key.as_str(), change))
             })
             .collect();
-        saved.sort_by_key(|(key, _)| {
-            self.changed_at
-                .get(*key)
-                .map(String::as_str)
-                .unwrap_or_default()
-        });
+        saved.sort_by_key(|(key, _)| self.changed_at.get(*key).copied().unwrap_or_default());
         saved
     }
 

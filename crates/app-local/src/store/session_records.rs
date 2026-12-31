@@ -10,6 +10,7 @@ use app_rules::merge::document::DELETED;
 use app_rules::merge::old_copy::{edits, OldEdit};
 use app_rules::schedule::occurrence::{convert_legacy_sessions, LegacyRows};
 use app_rules::workspace::changes::WorkspaceChange;
+use app_rules::workspace::contracts::{CourseOverride, ScheduleOverride};
 use app_rules::workspace::fields::Stamp;
 
 const RECORDS: &str = "session_records";
@@ -40,8 +41,8 @@ impl DataStore {
         ];
         self.workspace_write(source, &reads, |write, current, school| {
             let stored = LegacyRows {
-                schedule_overrides: write.written_rows("schedule_overrides")?,
-                course_overrides: write.written_rows("course_overrides")?,
+                schedule_overrides: write.written_rows::<ScheduleOverride>()?,
+                course_overrides: write.written_rows::<CourseOverride>()?,
             };
             let conversion = convert_legacy_sessions(current, school, &stored)?;
             if conversion.is_empty() {

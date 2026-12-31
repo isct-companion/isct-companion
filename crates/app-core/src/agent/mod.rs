@@ -32,11 +32,7 @@ use app_jobs::sync::PlanHints;
 use app_local::store::{AgentWriteError, DataError, DataStore};
 use app_rules::{
     error::{Coded, CoreFailure, ErrorCode, RuleError},
-    workspace::{
-        changes::WorkspaceChange,
-        dates::Term,
-        records::{self, text},
-    },
+    workspace::{changes::WorkspaceChange, contracts::Workspace, dates::Term},
 };
 use app_school::session;
 use serde_json::Value;
@@ -200,7 +196,7 @@ impl Core {
     }
 }
 
-type View = (Arc<Value>, Arc<app_rules::schedule::school_reads::SchoolReads>);
+type View = (Arc<Workspace>, Arc<app_rules::schedule::school_reads::SchoolReads>);
 
 /// What a tool runs against: the store, and the view its declared changes
 /// load (tests swap in a view over every field).
@@ -244,14 +240,6 @@ fn non_empty<'a>(value: &'a str, name: &str) -> Result<&'a str, AgentError> {
     Ok(value)
 }
 
-fn visible_rows(workspace: &Value, key: &str) -> Vec<Value> {
-    records::array(workspace, key)
-        .iter()
-        .filter(|row| records::visible(row))
-        .cloned()
-        .collect()
-}
-
 fn parse_term(term: &str) -> Result<Term, AgentError> {
     Term::parse(term).map_err(|_| format!("term must look like 2026-3Q, got {term}").into())
 }
@@ -262,10 +250,6 @@ fn jst(
     let offset = chrono::FixedOffset::east_opt(9 * 3600)
         .ok_or_else(|| AgentError::Compatibility("Japan time offset is unavailable".into()))?;
     Ok(now.with_timezone(&offset))
-}
-
-fn fallback_term(date: chrono::NaiveDate) -> String {
-    Term::by_month(date).to_string()
 }
 
 #[cfg(test)]

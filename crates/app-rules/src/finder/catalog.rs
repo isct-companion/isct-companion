@@ -7,10 +7,8 @@ use crate::school::subjects::SubjectIndex;
 #[cfg(not(feature = "demo"))]
 use crate::school::syllabus::syllabus_url;
 use crate::text::locale::{ContentLanguage, Localized};
-#[cfg(not(feature = "demo"))]
-use crate::workspace::records::text_or_empty as text;
+use crate::workspace::contracts::Offering;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 use std::sync::Arc;
 #[cfg(feature = "ts")]
 use ts_rs::TS;
@@ -58,20 +56,18 @@ pub struct FinderCatalog {
     pub(crate) language: ContentLanguage,
 }
 impl FinderCatalog {
-    pub fn new(offerings: Vec<Value>, subjects: SubjectIndex, rooms: &Rooms) -> Self {
+    pub fn new(offerings: Vec<Offering>, subjects: SubjectIndex, rooms: &Rooms) -> Self {
         let language = rooms.language();
         let courses = offerings
             .into_iter()
-            .map(|course| {
+            .map(|offering| {
                 // The demo scene's offerings have no syllabus page.
                 #[cfg(not(feature = "demo"))]
-                let course = {
-                    let mut course = course;
-                    let url = syllabus_url(text(&course, "id"), language.code());
-                    course["syllabusUrl"] = url.into();
-                    course
+                let offering = Offering {
+                    syllabus_url: syllabus_url(&offering.meta.id, language.code()),
+                    ..offering
                 };
-                Arc::new(IndexedCourse::new(course, rooms))
+                Arc::new(IndexedCourse::new(offering, rooms))
             })
             .collect();
         Self { courses, subjects, language }

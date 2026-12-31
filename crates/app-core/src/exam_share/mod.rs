@@ -30,7 +30,8 @@ use app_infra::{
 use app_local::store::DataStore;
 use app_rules::error::{Coded, ErrorCode};
 use app_rules::text::locale::ContentLanguage;
-use app_rules::workspace::contracts::Course;
+use app_rules::views::search::subject_codes;
+use app_rules::workspace::rows;
 use client::Client;
 use identity::{SavedSession, SessionToken};
 use reqwest::Method;
@@ -738,11 +739,10 @@ fn course_subject(
     let (workspace, school, _) = store
         .view(&["courses", "lmsCourses"].into())
         .map_err(|_| ExamError::Storage)?;
-    let course: Course = app_rules::workspace::rows::by_id(&workspace, course_id)
-        .map_err(|_| ExamError::Storage)?
-        .ok_or(ExamError::NotFound)?;
-    let codes = app_rules::views::search::subject_codes(&workspace, &school, &course);
-    let class_id = course.offering_id.and_then(|id| id.parse().ok());
+    let course = rows::by_id(&workspace.courses, course_id).ok_or(ExamError::NotFound)?;
+    let codes = subject_codes(&workspace, &school, course);
+    let offering = course.offering_id.as_ref();
+    let class_id = offering.and_then(|id| id.parse().ok());
     Ok((codes, class_id))
 }
 

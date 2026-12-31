@@ -1,6 +1,7 @@
 use super::*;
 use crate::store::WorkspaceChangeSource;
 use crate::test_support::{backup::Fixture, sync};
+use app_rules::workspace::{checks::read_draft, contracts::PersonalEvent};
 use automerge::AutoCommit;
 use serde_json::json;
 
@@ -49,7 +50,7 @@ fn subscription_restore_previews_only_the_switch() {
         .store
         .restore(selected, None, WorkspaceChangeSource::CloudRestore)
         .unwrap();
-    let workspace = fixture.store.load_workspace().unwrap();
+    let (workspace, _) = fixture.store.load_reads().unwrap();
     assert!(!followed(&workspace)
         .iter()
         .any(|(kind, _)| kind == "calendar"));
@@ -157,7 +158,8 @@ fn a_rolled_back_edit_cannot_leak_from_the_writer_into_the_next_commit() {
     fixture.add_event("original");
     let before = fixture.store.document_info().unwrap();
     let result=fixture.store.workspace_write(WorkspaceChangeSource::UserIntent,&[],|write,_,_|{
-        write.put("personal_events",json!({"title":"cancelled","kind":"event","termId":"2026-3Q","room":"","days":[1],"startTime":"10:00","endTime":"11:00"}),None)?;
+        let event: PersonalEvent = read_draft("personal_events", json!({"title":"cancelled","kind":"event","termId":"2026-3Q","room":"","days":[1],"startTime":"10:00","endTime":"11:00"}))?;
+        write.save(&event)?;
         Err::<(),_>(crate::store::DataError::storage("cancelled"))
     });
     assert!(result.is_err());

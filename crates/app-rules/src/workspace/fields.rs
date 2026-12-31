@@ -70,7 +70,7 @@ impl Stamp {
 }
 
 /// When each field of a record was written, as its row says it (`HISTORY`).
-#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct FieldTimes {
     pub fields: std::collections::BTreeMap<String, Stamp>,
 }

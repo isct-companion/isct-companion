@@ -2,6 +2,7 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use crate::error::RuleError;
+use crate::schedule::calendar::CalendarState;
 use crate::schedule::exams::{today_exams, ExamView};
 use crate::schedule::occurrence::Occurrence;
 use crate::schedule::school_reads::SchoolReads;
@@ -9,16 +10,16 @@ use crate::schedule::tasks::{next_assignment_boundary, task_view, TaskView};
 use crate::views::today::{
     class_moment, recent_items, timed_classes, today_agenda_between, RecentItem, LOOKAHEAD_DAYS,
 };
+use crate::workspace::contracts::{ImportantDate, Workspace};
 use crate::workspace::dates::{add_days, at, jst, parse_civil_date, start_of_next_day, tokyo_date};
 use crate::workspace::periods::teaching_periods;
-use crate::workspace::records::text;
+use crate::workspace::rows::Shown;
 use chrono::{DateTime, Datelike, Duration, FixedOffset};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 #[cfg(feature = "ts")]
 use ts_rs::TS;
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
 #[serde(rename_all = "camelCase")]
 pub struct TodayAgenda {
@@ -27,7 +28,7 @@ pub struct TodayAgenda {
     pub week: Vec<AgendaDate>,
     pub rows: Vec<AgendaRow>,
     #[cfg_attr(feature = "ts", ts(type = "unknown[]"))]
-    pub important_dates: Vec<Value>,
+    pub important_dates: Vec<Shown<ImportantDate>>,
     pub calendar_notice: Option<String>,
     pub day_kind: AgendaDayKind,
     pub next_class: Option<Occurrence>,
@@ -79,7 +80,7 @@ pub enum AgendaDayKind {
 }
 
 pub fn read(
-    workspace: &Value,
+    workspace: &Workspace,
     school: &SchoolReads,
     date: Option<&str>,
     now: DateTime<FixedOffset>,
@@ -169,7 +170,7 @@ pub fn read(
         calendar_notice: day
             .calendar_state
             .as_ref()
-            .and_then(|state| text(state, "label"))
+            .map(CalendarState::label)
             .filter(|label| !label.is_empty())
             .map(str::to_owned),
         day_kind: if weekday >= 5 {

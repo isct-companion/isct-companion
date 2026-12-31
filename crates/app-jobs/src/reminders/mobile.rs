@@ -10,6 +10,7 @@ use app_rules::schedule::reminders::REMINDER_FIELDS;
 use app_rules::schedule::school_reads::SchoolReads;
 #[cfg(feature = "mobile-reminders")]
 use app_rules::workspace::changes::loaded_fields;
+use app_rules::workspace::contracts::Workspace;
 use std::collections::BTreeSet;
 
 const REGISTRATION_LOG: &str = "reminders-registered.json";
@@ -58,7 +59,7 @@ fn reconcile_workspace(
     history: DeliveryHistory<'_>,
     now: DateTime<FixedOffset>,
     facts: ReminderPortFacts,
-    workspace: &Value,
+    workspace: &Workspace,
     school: &SchoolReads,
 ) -> Result<Reconciliation, ReminderError> {
     history.keep(delivery::reconcile_workspace(&history.logs, now, facts, workspace, school)?)

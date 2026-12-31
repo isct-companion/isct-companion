@@ -2,7 +2,9 @@
 //! dates they read (the exam list, reminders, the years a range reaches).
 use super::CourseSessions;
 use crate::schedule::occurrence::contracts::SessionMark;
-use crate::schedule::occurrence::sessions::{key_date, records};
+use crate::schedule::occurrence::sessions::key_date;
+use crate::workspace::contracts::Workspace;
+use crate::workspace::rows;
 use std::collections::BTreeSet;
 
 impl CourseSessions<'_> {
@@ -49,8 +51,8 @@ pub(crate) struct RecordedLesson {
 }
 
 /// Every lesson the person's session records change.
-pub(crate) fn recorded_lessons(workspace: &serde_json::Value) -> Vec<RecordedLesson> {
-    let layers = crate::schedule::session_diff::layers(records(workspace));
+pub(crate) fn recorded_lessons(workspace: &Workspace) -> Vec<RecordedLesson> {
+    let layers = crate::schedule::session_diff::layers(rows::visible(&workspace.session_records));
     let mut lessons = Vec::new();
     for (course, user) in layers {
         for (target, d) in &user.changes {

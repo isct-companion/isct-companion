@@ -17,19 +17,16 @@ use crate::schedule::tasks::{
     assignment_state, deadline_view, hand_in_availability, next_assignment_boundary,
     shows_when_pinned, AssignmentState, DeadlineState, HandInAvailability, TaskDeadlineView,
 };
-use crate::school::lms::ForumPost;
 use crate::text::locale::ContentLanguage;
 use crate::views::assignment_board::open_assignments;
-use crate::views::course_content::{item_source, kind_of, LessonItemKind};
+use crate::views::course_content::{kind_of, LessonItemKind};
 use crate::views::timetable::{calendar_between_with_options, class_week_monday, DatedAgenda};
-use crate::workspace::contracts::{Assignment, Course};
+use crate::workspace::contracts::{Assignment, Course, Material, Workspace};
 use crate::workspace::dates::{at, jst, parse_civil_date, start_of_next_day, tokyo_date};
 use crate::workspace::periods::{teaching_periods, TeachingPeriod};
-use crate::workspace::records::{array, text, visible};
-use crate::workspace::rows::{self, Row};
+use crate::workspace::rows;
 use chrono::{DateTime, Duration, FixedOffset, Utc};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 #[cfg(feature = "ts")]
 use ts_rs::TS;
 
@@ -158,19 +155,14 @@ pub fn recent_key(kind: RecentKind, id: &str) -> String {
 /// a material's file and its forum posts itself; what it does not date, a
 /// module shown for the first time (`newAt`) or a grade found (`gradedAt`),
 /// LMS ingest stamps when a read sees it.
-fn material_news_at(row: &Value) -> Option<DateTime<Utc>> {
-    let modified = row
-        .get("modified")
-        .and_then(Value::as_i64)
-        .and_then(|at| DateTime::from_timestamp(at, 0));
-    let posted = row
-        .get("forumPosts")
-        .and_then(|posts| Vec::<ForumPost>::deserialize(posts).ok())
-        .into_iter()
-        .flatten()
-        .filter_map(|post| utc(&post.posted_at?))
+fn material_news_at(row: &Material) -> Option<DateTime<Utc>> {
+    let modified = row.modified;
+    let modified = modified.and_then(|at| DateTime::from_timestamp(at, 0));
+    let posts = row.forum_posts.iter().flatten();
+    let posted = posts
+        .filter_map(|post| utc(post.posted_at.as_deref()?))
         .max();
-    let shown = text(row, "newAt").and_then(utc);
+    let shown = row.new_at.as_deref().and_then(utc);
     shown.max(modified).max(posted)
 }
 
@@ -185,16 +177,18 @@ fn utc(raw: &str) -> Option<DateTime<Utc>> {
 
 /// The time of the news a recent item is shown for; seeing it records this
 /// value.
-pub fn recent_version(workspace: &Value, kind: RecentKind, id: &str) -> Option<String> {
-    let row = |field| {
-        let mut rows = array(workspace, field).iter();
-        rows.find(|row| text(row, "id") == Some(id))
+pub fn recent_version(workspace: &Workspace, kind: RecentKind, id: &str) -> Option<String> {
+    let at = match kind {
+        RecentKind::Grade => {
+            let mut rows = workspace.assignments.iter();
+            grade_news_at(rows.find(|row| row.meta.id == id)?)
+        }
+        RecentKind::Material => {
+            let mut rows = workspace.materials.iter();
+            material_news_at(rows.find(|row| row.meta.id == id)?)
+        }
     };
-    match kind {
-        RecentKind::Grade => grade_news_at(&rows::read(row(Assignment::FIELD)?).ok()?),
-        RecentKind::Material => material_news_at(row("materials")?),
-    }
-    .map(|at| at.to_rfc3339())
+    at.map(|at| at.to_rfc3339())
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -262,12 +256,12 @@ pub fn classes_on(agenda: &[Occurrence]) -> Vec<Occurrence> {
 }
 
 pub(crate) fn deadline_item(
-    workspace: &Value,
+    workspace: &Workspace,
     row: &Assignment,
     now: DateTime<FixedOffset>,
 ) -> DeadlineItem {
-    let course = rows::shown(workspace, &row.course_id);
-    deadline_item_with_course(row, course.as_ref(), now)
+    let course = rows::by_id(&workspace.courses, &row.course_id);
+    deadline_item_with_course(row, course, now)
 }
 
 pub(crate) fn deadline_item_with_course(
@@ -300,28 +294,22 @@ pub(crate) fn deadline_item_with_course(
     }
 }
 
-fn material_item(workspace: &Value, row: &Value, date: &str) -> Option<MaterialItem> {
-    let course_id = text(row, "courseId")?;
-    let course = rows::shown::<Course>(workspace, course_id);
+fn material_item(workspace: &Workspace, row: &Material, date: &str) -> Option<MaterialItem> {
+    let course = rows::by_id(&workspace.courses, &row.course_id);
     let updated_at = material_news_at(row);
+    let numbered = || match (workspace.settings.language(), row.section()) {
+        (ContentLanguage::Ja, number) => format!("第{number}回"),
+        (ContentLanguage::En, number) => format!("Lesson {number}"),
+    };
     Some(MaterialItem {
-        material_id: text(row, "id")?.into(),
-        course_id: course_id.into(),
-        course_title: course.as_ref().map(|course| course.title.clone()),
-        color: course.map(|course| course.color),
-        title: text(row, "title").unwrap_or_default().into(),
-        kind: kind_of(text(row, "module")),
-        section_label: text(row, "sectionTitle").map(str::to_owned).or_else(|| {
-            let number = row
-                .get("sectionNumber")
-                .and_then(Value::as_i64)
-                .or_else(|| row.get("session").and_then(Value::as_i64))?;
-            Some(match ContentLanguage::of(workspace) {
-                ContentLanguage::Ja => format!("第{number}回"),
-                ContentLanguage::En => format!("Lesson {number}"),
-            })
-        }),
-        url: item_source(row)?.into(),
+        material_id: row.meta.id.clone(),
+        course_id: row.course_id.clone(),
+        course_title: course.map(|course| course.title.clone()),
+        color: course.map(|course| course.color.clone()),
+        title: row.title.clone(),
+        kind: kind_of(row.module.as_deref()),
+        section_label: Some(row.section_title.clone().unwrap_or_else(numbered)),
+        url: row.source_url()?.into(),
         added_today: updated_at.is_some_and(|at| tokyo_date(at.fixed_offset()) == date),
         updated_at: updated_at.map(|at| at.to_rfc3339()),
     })
@@ -330,18 +318,15 @@ fn material_item(workspace: &Value, row: &Value, date: &str) -> Option<MaterialI
 /// Materials a student can open: visible LMS rows with an address, other
 /// than assignments and quizzes (pages of their own) and labels (text
 /// between items, read on the course page).
-fn materials(workspace: &Value) -> impl Iterator<Item = &Value> {
-    array(workspace, "materials").iter().filter(|row| {
-        visible(row)
-            && row.get("visible").and_then(Value::as_bool) != Some(false)
-            && !matches!(text(row, "module"), Some("assign" | "quiz" | "label"))
-            && item_source(row).is_some()
-    })
+fn materials(workspace: &Workspace) -> impl Iterator<Item = &Material> {
+    rows::visible(&workspace.materials)
+        .filter(|row| row.visible != Some(false) && row.source_url().is_some())
+        .filter(|row| !matches!(row.module.as_deref(), Some("assign" | "quiz" | "label")))
 }
 
 /// What is left to do across quarters, by deadline: the timeline's `today` groups.
 fn open_deadlines(
-    workspace: &Value,
+    workspace: &Workspace,
     now: DateTime<FixedOffset>,
 ) -> Result<Vec<DeadlineItem>, RuleError> {
     let mut rows = open_assignments(workspace, now)?;
@@ -430,7 +415,7 @@ pub(crate) fn class_moment(
 }
 
 pub(crate) fn today_agenda_between(
-    workspace: &Value,
+    workspace: &Workspace,
     school: &SchoolReads,
     from: &str,
     to: &str,
@@ -439,7 +424,7 @@ pub(crate) fn today_agenda_between(
 }
 
 pub(crate) fn today_view(
-    workspace: &Value,
+    workspace: &Workspace,
     school: &SchoolReads,
     now: DateTime<FixedOffset>,
 ) -> Result<TodayView, RuleError> {
@@ -488,7 +473,7 @@ pub(crate) fn today_view(
         date: date.clone(),
         term,
         has_academic_records: has_courses(workspace)
-            || rows::all::<Assignment>(workspace).next().is_some(),
+            || rows::visible(&workspace.assignments).next().is_some(),
         teaching_week,
         no_classes,
         calendar_notice,
@@ -510,16 +495,8 @@ pub(crate) fn today_view(
                 .ok_or_else(|| RuleError::Compatibility("in-class phase without a class".into()))?;
             let course_ids: Vec<String> = hero.occurrence.course_ids().map(str::to_owned).collect();
             let mut class_materials: Vec<_> = materials(workspace)
-                .filter(|row| {
-                    text(row, "courseId").is_some_and(|id| course_ids.iter().any(|own| own == id))
-                })
-                .filter_map(|row| {
-                    let section = row
-                        .get("sectionNumber")
-                        .and_then(Value::as_i64)
-                        .or_else(|| row.get("session").and_then(Value::as_i64));
-                    Some((section, material_item(workspace, row, &date)?))
-                })
+                .filter(|row| course_ids.contains(&row.course_id))
+                .filter_map(|row| Some((row.section(), material_item(workspace, row, &date)?)))
                 .collect();
             // Newest section first, then the most recently changed row.
             class_materials.sort_by(|(a_section, a), (b_section, b)| {
@@ -565,7 +542,7 @@ pub(crate) fn today_view(
 
 /// The first few of Today's new items, and the rest for the fold under them.
 pub(super) fn recent_items(
-    workspace: &Value,
+    workspace: &Workspace,
     now: DateTime<FixedOffset>,
     date: &str,
 ) -> (Vec<RecentItem>, Vec<RecentItem>) {
@@ -575,7 +552,7 @@ pub(super) fn recent_items(
 
 /// Every item that is new now, past the few Today shows: read all marks
 /// them, so the list does not refill from the ones it held back.
-pub fn unseen_recent(workspace: &Value, now: DateTime<FixedOffset>) -> Vec<(String, String)> {
+pub fn unseen_recent(workspace: &Workspace, now: DateTime<FixedOffset>) -> Vec<(String, String)> {
     unseen(workspace, now, &tokyo_date(now))
         .into_iter()
         .map(|unseen| (unseen.key, unseen.version))
@@ -589,21 +566,20 @@ struct Unseen {
     item: RecentItem,
 }
 
-fn unseen(workspace: &Value, now: DateTime<FixedOffset>, date: &str) -> Vec<Unseen> {
+fn unseen(workspace: &Workspace, now: DateTime<FixedOffset>, date: &str) -> Vec<Unseen> {
     let since = now - Duration::days(RECENT_DAYS);
-    let seen = workspace.get("recentSeen");
+    let seen = workspace.recent_seen.as_ref();
     let changed = |kind: RecentKind, id: &str, at: Option<DateTime<Utc>>| {
         let at = at.filter(|at| *at >= since && *at <= now)?;
         let key = recent_key(kind, id);
         let version = at.to_rfc3339();
-        (seen.and_then(|seen| seen.get(&key)?.as_str()) != Some(version.as_str()))
-            .then_some((at, key, version))
+        (seen.and_then(|seen| seen.get(&key)) != Some(&version)).then_some((at, key, version))
     };
-    let mut items: Vec<(DateTime<Utc>, Unseen)> = rows::all::<Assignment>(workspace)
+    let mut items: Vec<(DateTime<Utc>, Unseen)> = rows::visible(&workspace.assignments)
         .filter(|row| row.submission.as_deref() == Some("graded"))
         .filter_map(|row| {
-            let (at, key, version) = changed(RecentKind::Grade, &row.meta.id, grade_news_at(&row))?;
-            let item = deadline_item(workspace, &row, now);
+            let (at, key, version) = changed(RecentKind::Grade, &row.meta.id, grade_news_at(row))?;
+            let item = deadline_item(workspace, row, now);
             if item.hidden || item.grade.is_none() {
                 return None;
             }
@@ -612,8 +588,8 @@ fn unseen(workspace: &Value, now: DateTime<FixedOffset>, date: &str) -> Vec<Unse
         })
         .collect();
     items.extend(materials(workspace).filter_map(|row| {
-        let id = text(row, "id")?;
-        let (at, key, version) = changed(RecentKind::Material, id, material_news_at(row))?;
+        let news_at = material_news_at(row);
+        let (at, key, version) = changed(RecentKind::Material, &row.meta.id, news_at)?;
         let item = RecentItem::Material(material_item(workspace, row, date)?);
         Some((at, Unseen { key, version, item }))
     }));

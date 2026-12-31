@@ -2,13 +2,11 @@
 use crate::error::RuleError;
 use crate::schedule::tasks::{task_view, AssignmentGroups, HandInAvailability};
 use crate::views::today::{deadline_item_with_course, DeadlineItem};
-use crate::workspace::contracts::{Assignment, Course};
+use crate::workspace::contracts::Workspace;
 use crate::workspace::dates::jst;
-use crate::workspace::records::text;
 use crate::workspace::rows;
 use chrono::{DateTime, FixedOffset};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 use std::collections::HashMap;
 #[cfg(feature = "ts")]
 use ts_rs::TS;
@@ -42,18 +40,18 @@ pub struct AssignmentBoard {
 
 /// The same assignment can occur in Today, the archive and the draft picker.
 fn item_lookup(
-    workspace: &Value,
+    workspace: &Workspace,
     now: DateTime<FixedOffset>,
 ) -> impl Fn(&str) -> Option<DeadlineItem> + '_ {
-    let assignments: HashMap<_, _> = rows::all::<Assignment>(workspace)
-        .map(|row| (row.meta.id.clone(), row))
+    let assignments: HashMap<_, _> = rows::visible(&workspace.assignments)
+        .map(|row| (row.meta.id.as_str(), row))
         .collect();
-    let courses: HashMap<_, _> = rows::all::<Course>(workspace)
-        .map(|course| (course.meta.id.clone(), course))
+    let courses: HashMap<_, _> = rows::visible(&workspace.courses)
+        .map(|course| (course.meta.id.as_str(), course))
         .collect();
     move |id| {
         let row = assignments.get(id)?;
-        let course = courses.get(&row.course_id);
+        let course = courses.get(row.course_id.as_str()).copied();
         Some(deadline_item_with_course(row, course, now))
     }
 }
@@ -80,7 +78,7 @@ fn deadline_groups(
 
 /// Today's work as rows, in `TaskView::today_ids` order.
 pub(crate) fn open_assignments(
-    workspace: &Value,
+    workspace: &Workspace,
     now: DateTime<FixedOffset>,
 ) -> Result<Vec<DeadlineItem>, RuleError> {
     let ids = task_view(workspace, now)?.today_ids;
@@ -89,14 +87,14 @@ pub(crate) fn open_assignments(
 }
 
 pub(crate) fn assignment_board(
-    workspace: &Value,
+    workspace: &Workspace,
     now: DateTime<FixedOffset>,
     term: Option<String>,
 ) -> Result<AssignmentBoard, RuleError> {
     let now = now.with_timezone(&jst()?);
     let mut view = task_view(workspace, now)?;
-    let hand_in = text(workspace, "currentTerm")
-        .and_then(|term| view.by_term.get(term))
+    let current = view.by_term.get(&workspace.current_term);
+    let hand_in = current
         .map(|groups| {
             let mut available = groups.filtered(|id| {
                 view.hand_in_availability.get(id) == Some(&HandInAvailability::PrepareDraft)

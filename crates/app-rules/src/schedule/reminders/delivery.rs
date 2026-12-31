@@ -7,11 +7,10 @@ use crate::schedule::reminders::{
 };
 use crate::schedule::school_reads::SchoolReads;
 use crate::schedule::tasks::{assignment_state, AssignmentState};
-use crate::workspace::contracts::Assignment;
+use crate::workspace::contracts::Workspace;
 use crate::workspace::rows;
 use chrono::{DateTime, Duration, FixedOffset, Utc};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
 const REGISTRATION_DAYS: i64 = 7;
@@ -100,7 +99,7 @@ pub fn reconcile_workspace(
     logs: &DeliveryLogs,
     now: DateTime<FixedOffset>,
     facts: ReminderPortFacts,
-    workspace: &Value,
+    workspace: &Workspace,
     school: &SchoolReads,
 ) -> Result<Reconciliation, RuleError> {
     let tracked = logs
@@ -117,7 +116,7 @@ pub fn reconcile_workspace(
         now + Duration::days(REGISTRATION_DAYS),
         &tracked,
     )?;
-    let open: Vec<Assignment> = rows::all(workspace)
+    let open: Vec<_> = rows::visible(&workspace.assignments)
         .filter(|row| {
             open_assignment(row)
                 && matches!(

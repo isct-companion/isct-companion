@@ -11,7 +11,7 @@ use crate::store::{
 use app_rules::freshness::lms::StoredLmsCourse;
 use app_rules::{
     error::{Coded, ErrorCode as C},
-    freshness::{lms::stored_course, Dataset, Key, Outcome},
+    freshness::{Dataset, Key, Outcome},
     school::lms::{
         id_of, lms_url, quarter_of, split_title, year_of, LmsAssignStates, LmsCourseContent,
         LmsDeadlines, LmsEnrolment, LmsHistoryMonth, StoredModule,
@@ -20,7 +20,8 @@ use app_rules::{
     workspace::school_records::{LmsCourseRecord, LmsGridSlot, LmsSection},
 };
 use chrono::{DateTime, Datelike, Utc};
-use rusqlite::{Connection, Transaction};
+use rusqlite::{Connection, Row, Transaction};
+use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
 use std::collections::{BTreeSet, HashMap, HashSet};
 
@@ -655,17 +656,14 @@ pub fn stored_courses(connection: &Connection) -> Result<Vec<StoredLmsCourse>, I
     let mut rows = statement.query([])?;
     let mut courses = Vec::new();
     while let Some(row) = rows.next()? {
-        let json = |column: usize| -> Result<Value, IngestError> {
+        fn json<T: DeserializeOwned>(row: &Row<'_>, column: usize) -> Result<T, IngestError> {
             Ok(serde_json::from_str(&row.get::<_, String>(column)?)?)
-        };
-        courses.extend(stored_course(&json!({
-            "lmsId": row.get::<_, u64>(0)?,
-            "title": json(1)?,
-            "shortname": row.get::<_, String>(2)?,
-            "year": row.get::<_, Option<i32>>(3)?,
-            "quarters": json(4)?,
-            "timetables": json(5)?,
-        })));
+        }
+        let title = json(row, 1)?;
+        let shortname: String = row.get(2)?;
+        let names = (&title, shortname.as_str());
+        let (quarters, timetables): (Vec<String>, _) = (json(row, 4)?, json(row, 5)?);
+        courses.push(StoredLmsCourse::new(row.get(0)?, names, row.get(3)?, &quarters, &timetables));
     }
     Ok(courses)
 }

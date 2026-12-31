@@ -43,7 +43,7 @@ impl DataStore {
     pub fn syllabus_unwritten(&self, offering: &str) -> Result<bool, DataError> {
         Ok(self
             .catalog_offering(offering)?
-            .is_some_and(|row| row["syllabusWritten"] == Value::Bool(false)))
+            .is_some_and(|offering| offering.syllabus_written == Some(false)))
     }
 
     /// Stores the file published at `source`, replacing its earlier copy.

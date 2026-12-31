@@ -254,11 +254,8 @@ pub fn enrolled(store: &DataStore) -> (String, app_rules::views::course_detail::
         })
         .unwrap();
     let workspace = store.load_fields(&["courses"]).unwrap();
-    let row = &workspace["courses"][0];
-    (
-        row["id"].as_str().unwrap().to_owned(),
-        app_rules::views::course_detail::files_of(&app_rules::workspace::rows::read(row).unwrap()),
-    )
+    let course = &workspace.courses[0];
+    (course.meta.id.clone(), app_rules::views::course_detail::files_of(course))
 }
 
 #[cfg(feature = "desktop-workspaces")]

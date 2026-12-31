@@ -111,14 +111,11 @@ impl Announcement {
 /// even if an earlier file let the person close it.
 pub fn view(
     announcements: &[Announcement],
-    workspace: &serde_json::Value,
+    locale: &str,
     dismissed: &[String],
     now: DateTime<Utc>,
     app: RunningApp,
 ) -> AnnouncementsView {
-    let locale = workspace
-        .pointer("/settings/locale")
-        .and_then(serde_json::Value::as_str);
     let mut current: Vec<_> = announcements
         .iter()
         .filter(|item| item.active_at(now, app) && !(item.closable && dismissed.contains(&item.id)))
@@ -130,7 +127,10 @@ pub fn view(
             .then(a.id.cmp(&b.id))
     });
     AnnouncementsView {
-        items: current.into_iter().map(|item| item.view(locale)).collect(),
+        items: current
+            .into_iter()
+            .map(|item| item.view(Some(locale)))
+            .collect(),
     }
 }
 

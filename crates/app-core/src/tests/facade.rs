@@ -580,14 +580,13 @@ fn background_commits_reach_shells_merged_with_the_records_they_changed() {
     let _core = Core::with_events(store.clone(), auth(), events.clone());
     // Every workspace field with the sync records, as one view reads them.
     let whole = || {
-        let mut whole = serde_json::Value::clone(&store.load_reads().unwrap().0);
+        let mut whole = store.load_workspace().unwrap();
         let sync = store
             .view(&["freshness", "pageAvailability"].into_iter().collect())
             .unwrap()
-            .0;
-        for field in ["freshness", "pageAvailability"] {
-            whole[field] = sync[field].clone();
-        }
+            .1;
+        whole["freshness"] = json!(sync.freshness.freshness);
+        whole["pageAvailability"] = json!(sync.freshness.page_availability);
         whole
     };
     let before = whole();
@@ -907,12 +906,8 @@ fn every_query_answers_from_its_view_as_from_the_whole_workspace() {
     for raw in queries {
         let request: query::WorkspaceQuery = serde_json::from_value(raw).unwrap();
         let whole = serde_json::to_value(
-            crate::read_models::schedule::query(
-                &snapshot.workspace,
-                &snapshot.school,
-                request.clone(),
-            )
-            .unwrap(),
+            crate::read_models::schedule::query(&snapshot.typed, &snapshot.school, request.clone())
+                .unwrap(),
         )
         .unwrap();
         let viewed = core.schedule_query(vec![request.clone()]).unwrap();

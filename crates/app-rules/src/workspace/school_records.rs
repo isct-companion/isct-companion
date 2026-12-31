@@ -13,7 +13,7 @@ use std::str::FromStr;
 macro_rules! record {
     ($(#[$extra:meta])* $name:ident { $($body:tt)* }) => {
         $(#[$extra])*
-        #[derive(Clone, Debug, Serialize, Deserialize)]
+        #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
         #[serde(rename_all = "camelCase")]
         pub struct $name { $($body)* }
     };

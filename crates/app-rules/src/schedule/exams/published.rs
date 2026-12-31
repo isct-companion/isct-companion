@@ -5,9 +5,8 @@ use crate::rooms::Rooms;
 use crate::schedule::course_scope::{enrolments, term_courses};
 use crate::schedule::school_reads::SchoolReads;
 use crate::school::syllabus::course_code_key;
-use crate::workspace::contracts::{Course, Exam};
+use crate::workspace::contracts::{Course, Exam, Workspace};
 use crate::workspace::periods::{canonical_clock, clock_for_periods, TeachingPeriod};
-use serde_json::Value;
 use std::collections::HashSet;
 
 pub(super) fn published_row<'a>(school: &'a SchoolReads, key: &str) -> Option<(&'a Exam, String)> {
@@ -83,16 +82,16 @@ pub(super) fn course_color(course: Option<&Course>) -> String {
 }
 
 /// The courses an exam of one term can belong to.
-pub(super) struct TermCourses {
-    pub(super) courses: Vec<Course>,
+pub(super) struct TermCourses<'a> {
+    pub(super) courses: Vec<&'a Course>,
     /// Each course's code as exam matching compares it, in their order.
     codes: Vec<String>,
     /// The courses a school record, not the person, says they take this term.
-    enrolled: HashSet<String>,
+    enrolled: HashSet<&'a str>,
 }
 
-impl TermCourses {
-    pub(super) fn new(workspace: &Value, term: &str) -> Self {
+impl<'a> TermCourses<'a> {
+    pub(super) fn new(workspace: &'a Workspace, term: &str) -> Self {
         let courses = term_courses(workspace, term);
         Self {
             codes: courses
@@ -102,13 +101,16 @@ impl TermCourses {
             courses,
             enrolled: enrolments(workspace)
                 .filter(|row| row.term_id == term && !row.is_manual())
-                .map(|row| row.course_id)
+                .map(|row| row.course_id.as_str())
                 .collect(),
         }
     }
 
-    pub(super) fn find(&self, id: &str) -> Option<&Course> {
-        self.courses.iter().find(|course| course.meta.id == id)
+    pub(super) fn find(&self, id: &str) -> Option<&'a Course> {
+        self.courses
+            .iter()
+            .copied()
+            .find(|course| course.meta.id == id)
     }
 
     /// The course the timetable's row is for, when a school record says the
@@ -119,7 +121,7 @@ impl TermCourses {
     /// a different academic year's course from the base code.
     /// Code is a lookup key inside one term, and only the canonical full code
     /// counts: a historical LMS alias cannot silently bind an exam.
-    fn matched(&self, exam: &Exam) -> Option<&Course> {
+    fn matched(&self, exam: &Exam) -> Option<&'a Course> {
         let code = course_code_key(&exam.course_code);
         let offering = exam.syllabus_course_id.as_deref();
         let mut candidates = self
@@ -133,9 +135,9 @@ impl TermCourses {
                     course.offering_id.as_deref() == Some(offering)
                 } else {
                     !code.is_empty() && **course_code == code
-                }) && self.enrolled.contains(&course.meta.id)
+                }) && self.enrolled.contains(course.meta.id.as_str())
             })
-            .map(|(course, _)| course);
+            .map(|(course, _)| *course);
         candidates.next().filter(|_| candidates.next().is_none())
     }
 }

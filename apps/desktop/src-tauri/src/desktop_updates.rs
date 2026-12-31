@@ -294,7 +294,7 @@ pub(crate) fn found(app: &AppHandle, update: AppUpdate) {
     if core_ports::core(app)
         .store
         .load_fields(&[])
-        .is_ok_and(|workspace| app_core::updates::automatic_updates(&workspace))
+        .is_ok_and(|workspace| app_core::updates::automatic_updates(&workspace.settings))
     {
         let app = app.clone();
         tauri::async_runtime::spawn(async move {
@@ -421,7 +421,7 @@ pub(crate) fn install_on_exit(app: &AppHandle) {
     let automatic = core_ports::core(app)
         .store
         .load_fields(&[])
-        .map(|w| app_core::updates::automatic_updates(&w))
+        .map(|w| app_core::updates::automatic_updates(&w.settings))
         .unwrap_or(false);
     let updates = app.state::<DesktopUpdates>();
     let pending = updates.state.lock().ok().and_then(|mut s| {

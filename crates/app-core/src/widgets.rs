@@ -17,7 +17,7 @@ use app_rules::{
         timetable,
         widgets::{self, WidgetDestination, WidgetHashes, WidgetKind, WidgetPublication},
     },
-    workspace::{changes, contracts, rows},
+    workspace::{changes, rows},
 };
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -110,13 +110,13 @@ pub(crate) fn route(
         }
         Assignment { id } => {
             let (workspace, _, _) = view()?;
-            let row = rows::shown::<contracts::Assignment>(&workspace, &id)
-                .filter(|row| row.hidden != Some(true));
-            row.map_or(WidgetRoute::UnavailableAssignment, |row| {
-                let course_id = Some(row.course_id)
-                    .filter(|id| rows::shown::<contracts::Course>(&workspace, id).is_some());
-                WidgetRoute::Assignment { id, course_id }
-            })
+            let assignment = rows::by_id(&workspace.assignments, &id);
+            let Some(assignment) = assignment.filter(|row| row.hidden != Some(true)) else {
+                return Ok(WidgetRoute::UnavailableAssignment);
+            };
+            let course = rows::by_id(&workspace.courses, &assignment.course_id);
+            let course_id = course.map(|course| course.meta.id.clone());
+            WidgetRoute::Assignment { id, course_id }
         }
         Timetable => WidgetRoute::Timetable,
         Assignments => WidgetRoute::Assignments,

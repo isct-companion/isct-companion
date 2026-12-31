@@ -80,7 +80,7 @@ pub struct LmsDeadlines {
 }
 
 /// Forum metadata comes directly from the transport. Only the teacher's body is HTML.
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct ForumPost {

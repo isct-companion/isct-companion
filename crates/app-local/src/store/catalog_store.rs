@@ -1,11 +1,11 @@
 use super::record::{select, upsert};
-use super::tables::{from_row, to_row};
+use super::record_json::{from_row, to_row};
 use super::*;
 use app_rules::freshness::{Key, KeyState};
 use app_rules::school::subjects::SubjectIndex;
 use app_rules::text::locale::Localized;
 use app_rules::workspace::contracts::Offering;
-use rusqlite::types::ToSql;
+use rusqlite::Params;
 use std::cmp::Ordering;
 
 impl DataStore {
@@ -202,26 +202,16 @@ fn index_offering(
     Ok(())
 }
 
-/// The offerings, as `t`, that the rest of the statement picks and orders.
-pub(super) fn offerings(
-    connection: &Connection,
-    rest: &str,
-    params: &[&dyn ToSql],
-) -> Result<Vec<Value>, DataError> {
-    let found = select::<Offering>(connection, rest, params)?;
-    found.iter().map(to_row::<_, true>).collect()
-}
-
 /// The live offerings the condition picks, as the catalog is listed.
 fn listed(
     connection: &Connection,
     condition: &str,
-    params: &[&dyn ToSql],
-) -> Result<Vec<Value>, DataError> {
+    params: impl Params,
+) -> Result<Vec<Offering>, DataError> {
     let live = format!("WHERE t.deleted_at IS NULL AND t.missing_since IS NULL {condition}");
     let mut found = select::<Offering>(connection, &live, params)?;
     found.sort_by(in_list_order);
-    found.iter().map(to_row::<_, true>).collect()
+    Ok(found)
 }
 
 /// The order the catalog is listed in, which the finder keeps for courses of
@@ -253,10 +243,10 @@ fn in_list_order(a: &Offering, b: &Offering) -> Ordering {
 
 impl DataStore {
     #[cfg(feature = "agent")]
-    pub fn catalog_search(&self, query: &str) -> Result<Vec<Value>, DataError> {
+    pub fn catalog_search(&self, query: &str) -> Result<Vec<Offering>, DataError> {
         let connection = self.open()?;
         if query.trim().is_empty() {
-            return listed(&connection, "", &[]);
+            return listed(&connection, "", []);
         }
         let expression = query
             .split_whitespace()
@@ -264,21 +254,22 @@ impl DataStore {
             .map(|token| format!("{token}*"))
             .collect::<Vec<_>>()
             .join(" ");
-        offerings(
+        let found = select::<Offering>(
             &connection,
             "JOIN offerings_fts f ON f.offering_id=t.id
              WHERE t.deleted_at IS NULL AND t.missing_since IS NULL AND offerings_fts MATCH ?1
              ORDER BY f.rank LIMIT 100",
-            &[&expression],
-        )
+            [&expression],
+        )?;
+        Ok(found)
     }
 
     /// The live offerings of one academic year through `offerings_by_year`.
-    pub fn catalog_year(&self, year: u16) -> Result<Vec<Value>, DataError> {
-        listed(&*self.open()?, "AND t.year=?1", &[&year])
+    pub fn catalog_year(&self, year: u16) -> Result<Vec<Offering>, DataError> {
+        listed(&*self.open()?, "AND t.year=?1", [year])
     }
 
-    pub(crate) fn catalog_offering(&self, id: &str) -> Result<Option<Value>, DataError> {
+    pub(crate) fn catalog_offering(&self, id: &str) -> Result<Option<Offering>, DataError> {
         let connection = self.open()?;
         catalog_offering_in(&connection, id)
     }
@@ -287,7 +278,7 @@ impl DataStore {
 pub(super) fn catalog_offering_in(
     connection: &Connection,
     id: &str,
-) -> Result<Option<Value>, DataError> {
+) -> Result<Option<Offering>, DataError> {
     let live = "WHERE t.id=?1 AND t.deleted_at IS NULL AND t.missing_since IS NULL";
-    Ok(offerings(connection, live, &[&id])?.pop())
+    Ok(select::<Offering>(connection, live, [id])?.pop())
 }

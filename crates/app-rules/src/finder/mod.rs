@@ -7,7 +7,6 @@ use crate::finder::conditions::normalized;
 use crate::school::departments::SyllabusDepartment;
 use crate::workspace::changes::WorkspaceChange;
 use crate::workspace::dates::Term;
-use crate::workspace::records::text_or_empty as text;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -284,11 +283,11 @@ pub fn page(
             .collect::<Vec<_>>();
         paste_handled = codes.len() >= 2;
         for code in codes.into_iter().filter(|_| paste_handled) {
-            let named = |c: &&Arc<IndexedCourse>| text(&c.course, "code") == code;
+            let named = |c: &&Arc<IndexedCourse>| c.offering.code == code;
             if let Some(c) = personal.taught.iter().find(named) {
-                if personal.ineligible(text(&c.course, "id")) {
+                if personal.ineligible(&c.offering.meta.id) {
                     ineligible_codes.push(code);
-                } else if !personal.placed_offerings.contains(text(&c.course, "id")) {
+                } else if !personal.placed_offerings.contains(&c.offering.meta.id) {
                     pasted.push(personal.row(c, Vec::new()));
                 }
             } else if catalog.courses.iter().any(|c| named(&c)) {

@@ -12,9 +12,8 @@ use app_rules::{
     rooms::Rooms,
     text::locale::ContentLanguage,
     views::query::{WorkspaceQuery, WorkspaceQueryResult},
-    workspace::{changes::loaded_fields, dates::Term},
+    workspace::{changes::loaded_fields, contracts::Workspace, dates::Term},
 };
-use serde_json::Value;
 use std::sync::{Arc, Mutex};
 
 #[derive(Debug, thiserror::Error)]
@@ -117,7 +116,7 @@ impl FinderCache {
     fn page(
         &self,
         store: &DataStore,
-        workspace: &Value,
+        workspace: &Workspace,
         content_revision: &str,
         request: FinderRequest,
     ) -> Result<FinderPage, FinderError> {
@@ -130,7 +129,7 @@ impl FinderCache {
         &self,
         store: &DataStore,
         year: u16,
-        workspace: &Value,
+        workspace: &Workspace,
     ) -> Result<(u64, Arc<FinderCatalog>), FinderError> {
         let mut entry = self.catalog.guard();
         // Read under the lock, so a query that waited for a build sees that
@@ -141,14 +140,15 @@ impl FinderCache {
         let key = (
             year,
             [version, store.subject_version(), store.room_table_version()],
-            ContentLanguage::of(workspace),
+            workspace.settings.language(),
         );
         if let Some((_, catalog)) = entry.as_ref().filter(|(k, _)| *k == key) {
             return Ok((version, catalog.clone()));
         }
-        let offerings = offerings(store, year)?;
+        // Isct-Data's course catalog as stored (`d/8j3ytx`). A search never
+        // reads the network.
         let catalog = Arc::new(FinderCatalog::new(
-            offerings,
+            store.catalog_year(year)?,
             store.subject_index()?,
             &Rooms::new(store.room_table()?, key.2),
         ));
@@ -158,7 +158,7 @@ impl FinderCache {
     fn personal(
         &self,
         catalog: &Arc<FinderCatalog>,
-        workspace: &Value,
+        workspace: &Workspace,
         content_revision: &str,
         request: &FinderRequest,
     ) -> Result<Arc<FinderPersonal>, FinderError> {
@@ -176,19 +176,6 @@ impl FinderCache {
     }
 }
 
-/// Stored offerings for one year: Isct-Data's course catalog (`d/8j3ytx`). A
-/// search never reads the network.
-fn offerings(store: &DataStore, year: u16) -> Result<Vec<Value>, DataError> {
-    Ok(store
-        .catalog_year(year)?
-        .into_iter()
-        .filter(|row| {
-            row.get("year").and_then(Value::as_u64) == Some(u64::from(year))
-                && row.get("deletedAt").is_none_or(Value::is_null)
-        })
-        .collect())
-}
-
 #[cfg(test)]
 impl FinderCache {
     /// The catalog a search would reuse now, if one is built.
@@ -204,8 +191,8 @@ impl FinderCache {
 /// The finder over offerings prepared for this one call; Core keeps them
 /// in a [`FinderCache`] instead. The page names no stored data version.
 pub(crate) fn finder_page(
-    workspace: &Value,
-    offerings: Vec<Value>,
+    workspace: &Workspace,
+    offerings: Vec<app_rules::workspace::contracts::Offering>,
     subjects: app_rules::school::subjects::SubjectIndex,
     request: FinderRequest,
 ) -> Result<FinderPage, FinderError> {
@@ -213,7 +200,7 @@ pub(crate) fn finder_page(
     let catalog = FinderCatalog::new(
         offerings,
         subjects,
-        &Rooms::new(Arc::default(), ContentLanguage::of(workspace)),
+        &Rooms::new(Arc::default(), workspace.settings.language()),
     );
     let personal = FinderPersonal::new(workspace, &catalog, &request.term)?;
     Ok(page(&catalog, &personal, request, (0, ""))?)

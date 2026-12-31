@@ -6,10 +6,10 @@
 //! undergraduate profiles by accident.
 
 use crate::error::StudyProfileError;
+use crate::workspace::contracts::{Offering, Workspace};
 use crate::workspace::dates::Term;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 use std::collections::HashSet;
 use std::sync::LazyLock;
 #[cfg(feature = "ts")]
@@ -217,15 +217,11 @@ pub fn canonicalize_study_enrollments(
     Ok(())
 }
 
-fn history(workspace: &Value) -> Result<Vec<StudyEnrollment>, CourseEligibilityReason> {
-    let Some(value) = workspace.pointer("/academicProfile/studyEnrollments") else {
-        return Err(CourseEligibilityReason::AcademicIdentityMissing);
-    };
-    let mut enrollments: Vec<StudyEnrollment> = serde_json::from_value(value.clone())
-        .map_err(|_| CourseEligibilityReason::InvalidStudyHistory)?;
-    if enrollments.is_empty() {
-        return Err(CourseEligibilityReason::AcademicIdentityMissing);
-    }
+fn history(workspace: &Workspace) -> Result<Vec<StudyEnrollment>, CourseEligibilityReason> {
+    let enrollments = workspace.academic_profile.study_enrollments.clone();
+    let mut enrollments = enrollments
+        .filter(|enrollments| !enrollments.is_empty())
+        .ok_or(CourseEligibilityReason::AcademicIdentityMissing)?;
     canonicalize_study_enrollments(&mut enrollments)
         .map_err(|_| CourseEligibilityReason::InvalidStudyHistory)?;
     Ok(enrollments)
@@ -405,9 +401,9 @@ fn doctoral_eligibility(
 /// source. Missing facts and approvals return `Unknown` and do not hard-block
 /// planning.
 pub fn catalog_course_eligibility(
-    workspace: &Value,
+    workspace: &Workspace,
     term_id: &str,
-    offering: &Value,
+    offering: &Offering,
 ) -> CourseEligibility {
     PlannedTerm::new(workspace, term_id).eligibility(offering)
 }
@@ -427,13 +423,13 @@ struct Basis {
 }
 
 impl PlannedTerm {
-    pub(crate) fn new(workspace: &Value, term_id: &str) -> Self {
+    pub(crate) fn new(workspace: &Workspace, term_id: &str) -> Self {
         Self {
             basis: Self::basis(workspace, term_id),
         }
     }
 
-    fn basis(workspace: &Value, term_id: &str) -> Result<Basis, CourseEligibility> {
+    fn basis(workspace: &Workspace, term_id: &str) -> Result<Basis, CourseEligibility> {
         let Some(planned_term) = term_key(term_id) else {
             return Err(CourseEligibility::unknown(
                 CourseEligibilityReason::EnrollmentForTermMissing,
@@ -457,12 +453,12 @@ impl PlannedTerm {
         })
     }
 
-    pub(crate) fn eligibility(&self, offering: &Value) -> CourseEligibility {
-        self.eligibility_of_code(offering.get("code").and_then(Value::as_str))
+    pub(crate) fn eligibility(&self, offering: &Offering) -> CourseEligibility {
+        self.eligibility_of_code(&offering.code)
     }
 
     /// The same decision from the offering's `code` field alone.
-    pub(crate) fn eligibility_of_code(&self, code: Option<&str>) -> CourseEligibility {
+    pub(crate) fn eligibility_of_code(&self, code: &str) -> CourseEligibility {
         let Basis {
             enrollment,
             admitted_term,
@@ -472,7 +468,7 @@ impl PlannedTerm {
             Err(result) => return result.clone(),
         };
         let (admitted_term, planned_term) = (*admitted_term, *planned_term);
-        let Some(code) = code.and_then(course_code) else {
+        let Some(code) = course_code(code) else {
             return CourseEligibility::unknown(CourseEligibilityReason::CourseCodeUnrecognized);
         };
         match enrollment.stage {
@@ -489,14 +485,14 @@ impl PlannedTerm {
     }
 }
 
-pub fn ineligibility_message(offering: &Value, eligibility: CourseEligibility) -> Option<String> {
+pub fn ineligibility_message(
+    offering: &Offering,
+    eligibility: CourseEligibility,
+) -> Option<String> {
     if eligibility.status != CourseEligibilityStatus::Ineligible {
         return None;
     }
-    let code = offering
-        .get("code")
-        .and_then(Value::as_str)
-        .unwrap_or("This course");
+    let code = &offering.code;
     Some(match eligibility.reason {
         CourseEligibilityReason::UndergraduateFirstYearUpperLevel => {
             format!("{code} is not available to a regular first-year undergraduate student.")

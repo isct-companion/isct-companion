@@ -1,30 +1,27 @@
-use crate::workspace::records::text;
-use serde_json::Value;
+use crate::workspace::contracts::Course;
 
 // The palette is a design token shared with every shell (design/tokens/course.json).
 include!("course_palette.rs");
 
 const IMPORT_DEFAULTS: [&str; 2] = ["#526e91", "#556b8d"];
 
-pub(crate) fn display_color(course: &Value) -> String {
-    if let Some(color) = course.pointer("/overrides/color").and_then(Value::as_str) {
-        if !color.is_empty() {
+impl Course {
+    /// The colour the course shows in: the person's, its own, or one of the
+    /// palette by its code.
+    pub(crate) fn display_color(&self) -> String {
+        let chosen = self.overrides.as_ref();
+        let chosen = chosen.and_then(|overrides| overrides.color.as_deref());
+        if let Some(color) = chosen.filter(|color| !color.is_empty()) {
             return color.into();
         }
-    }
-    if let Some(color) = text(course, "color") {
-        if !color.is_empty() && !IMPORT_DEFAULTS.contains(&color.to_ascii_lowercase().as_str()) {
-            return color.into();
+        let own = self.color.as_str();
+        if !own.is_empty() && !IMPORT_DEFAULTS.contains(&own.to_ascii_lowercase().as_str()) {
+            return own.into();
         }
+        let code = self.code.split(['-', '[']).next().unwrap_or_default();
+        let key = if code.is_empty() { &self.meta.id } else { code };
+        palette_color(key).into()
     }
-    let code = text(course, "code").unwrap_or_default();
-    let key = code
-        .split(['-', '['])
-        .next()
-        .filter(|value| !value.is_empty())
-        .or_else(|| text(course, "id"))
-        .unwrap_or_default();
-    palette_color(key).into()
 }
 
 /// A weekly personal event's colour: the one the person chose, else a

@@ -1,9 +1,10 @@
 //! Which term an LMS course's keys age by.
 use crate::freshness::Term;
-use crate::school::lms::id_of;
+use crate::text::locale::Localized;
 use crate::workspace::dates::japan_today;
+use crate::workspace::school_records::{LmsCourseRecord, LmsGridSlot};
 use chrono::{DateTime, Utc};
-use serde_json::Value;
+use std::collections::BTreeMap;
 
 /// An enrolled LMS course as stored, for planning its keys.
 #[derive(Clone, Debug, PartialEq)]
@@ -18,41 +19,33 @@ pub struct StoredLmsCourse {
     pub shown_in: Vec<String>,
 }
 
-pub fn stored_course(course: &Value) -> Option<StoredLmsCourse> {
-    let title = ["ja", "en"]
-        .iter()
-        .find_map(|lang| {
-            course
-                .pointer(&format!("/title/{lang}"))
-                .and_then(Value::as_str)
-        })
-        .or_else(|| course.get("shortname").and_then(Value::as_str))
-        .unwrap_or("")
-        .to_string();
-    Some(StoredLmsCourse {
-        id: id_of(course.get("lmsId"))?,
-        title,
-        year: course
-            .get("year")
-            .and_then(Value::as_i64)
-            .map(|year| year as i32),
-        quarter: course
-            .pointer("/quarters/0")
-            .and_then(Value::as_str)
-            .and_then(|quarter| quarter.strip_suffix('Q'))
-            .and_then(|quarter| quarter.parse().ok()),
-        shown_in: course
-            .get("timetables")
-            .and_then(Value::as_object)
-            .map(|terms| {
-                terms
-                    .iter()
-                    .filter(|(_, meetings)| meetings.is_array())
-                    .map(|(term, _)| term.clone())
-                    .collect()
-            })
-            .unwrap_or_default(),
-    })
+impl StoredLmsCourse {
+    /// The course as the LMS lists it.
+    pub fn new(
+        id: u64,
+        (title, shortname): (&Localized, &str),
+        year: Option<i32>,
+        quarters: &[String],
+        timetables: &BTreeMap<String, Option<Vec<LmsGridSlot>>>,
+    ) -> Self {
+        let title = title.ja.as_deref().or(title.en.as_deref());
+        let quarter = quarters.first();
+        let shown_in = timetables.iter().filter(|(_, slots)| slots.is_some());
+        Self {
+            id,
+            title: title.unwrap_or(shortname).to_owned(),
+            year,
+            quarter: quarter.and_then(|quarter| quarter.strip_suffix('Q')?.parse().ok()),
+            shown_in: shown_in.map(|(term, _)| term.clone()).collect(),
+        }
+    }
+}
+
+impl From<&LmsCourseRecord> for StoredLmsCourse {
+    fn from(course: &LmsCourseRecord) -> Self {
+        let names = (&course.title, course.shortname.as_str());
+        Self::new(course.lms_id, names, course.year, &course.quarters, &course.timetables)
+    }
 }
 
 /// The LMS quarter now, as `(academic year, quarter)`, by the month in

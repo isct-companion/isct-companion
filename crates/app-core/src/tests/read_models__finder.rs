@@ -3,16 +3,35 @@ use app_local::{
     ingest::subscriptions,
     test_support::{isct_data, offering, science},
 };
+use app_rules::test_support::typed;
 use app_rules::{
     finder::{FinderAction, FinderClash, FinderRowView, Suggestion},
     school::{departments::SyllabusDepartment, subjects::SubjectIndex},
-    workspace::{records::text_or_empty as text, study_profile::CourseEligibilityStatus},
+    workspace::{
+        contracts::Offering, records::text_or_empty as text, study_profile::CourseEligibilityStatus,
+    },
 };
-use serde_json::json;
+use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
+fn stored(offerings: &[Value]) -> Vec<Offering> {
+    let stored = |row: &Value| {
+        let mut row = row.clone();
+        for (field, value) in [
+            ("rev", json!(1)),
+            ("updatedAt", json!("")),
+            ("updatedBy", json!("")),
+        ] {
+            row[field] = value;
+        }
+        serde_json::from_value(row).unwrap()
+    };
+    offerings.iter().map(stored).collect()
+}
+
 fn finder(workspace: &Value, offerings: &[Value], request: FinderRequest) -> FinderPage {
-    finder_page(workspace, offerings.to_vec(), SubjectIndex::default(), request).unwrap()
+    let workspace = typed(workspace);
+    finder_page(&workspace, stored(offerings), SubjectIndex::default(), request).unwrap()
 }
 
 fn ids(rows: &[FinderRowView]) -> Vec<&str> {
@@ -136,8 +155,8 @@ fn clashes(
 ) -> BTreeMap<String, Vec<String>> {
     let term = &workspace["currentTerm"];
     finder_page(
-        workspace,
-        offerings,
+        &typed(workspace),
+        stored(&offerings),
         SubjectIndex::default(),
         serde_json::from_value(json!({"year":2026,"term":term,"keys":keys})).unwrap(),
     )
@@ -227,14 +246,15 @@ fn clashes_follow_the_clock_the_timetable_draws() {
 
 /// A planned course as the store holds it, with the fields a write adds.
 fn planned(id: &str, term: &str) -> Value {
-    let mut course = app_rules::merge::catalog::planned_catalog_course(
-        &science(id),
+    let course = app_rules::merge::catalog::planned_catalog_course(
+        &stored(&[science(id)])[0],
         id,
         term,
         ContentLanguage::En,
         &app_rules::workspace::periods::default_teaching_periods(),
     )
     .unwrap();
+    let mut course = json!(course);
     course["rev"] = 1.into();
     course["updatedAt"] = "2026-04-01T00:00:00Z".into();
     course["updatedBy"] = "test".into();
@@ -258,8 +278,8 @@ fn teacher_room_and_overlap_filters_run_on_the_stored_catalog() {
         )
         .unwrap();
         finder_page(
-            &json!({"currentTerm":"2026-3Q"}),
-            courses.clone(),
+            &typed(&json!({"currentTerm":"2026-3Q"})),
+            stored(&courses),
             SubjectIndex::default(),
             request,
         )
@@ -415,7 +435,7 @@ fn isct_data_study_guide_marks_reach_offerings_through_code_aliases_and_subjects
             "keys":[], "input":"PHY.M204", "limit":1000
         }))
         .unwrap();
-        finder_page(&workspace, offerings.clone(), subjects(), request).unwrap()
+        finder_page(&typed(&workspace), stored(&offerings), subjects(), request).unwrap()
     };
     let mark = |page: &FinderPage| {
         page.rows

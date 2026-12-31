@@ -7,12 +7,16 @@
 //! ids (`course_keys`), so what a course id means can change without an edit.
 //! That only marks the tables stale, and they are generated again before the
 //! transaction commits or next writes a record.
+use super::record::upsert;
+use super::record_json::from_row;
+use super::user_tables::{UserRecord, USER_TABLES};
 use super::*;
 use app_rules::merge::document::{self, field_key, Origin, Record, DELETED, SETTINGS};
 use app_rules::merge::drafts::{is_description, offering_key};
 use app_rules::merge::old_copy::{self, OldEdit};
 use app_rules::merge::units::{identity, split, Units};
-use app_rules::workspace::backup::{is_backup_setting, USER_BACKUP_TABLES};
+use app_rules::workspace::backup::is_backup_setting;
+use app_rules::workspace::contracts::SyncMeta;
 use app_rules::workspace::fields::HISTORY;
 use automerge::{AutoCommit, ChangeHash};
 use std::collections::BTreeMap;
@@ -200,10 +204,8 @@ pub(super) fn rows_of(
 }
 
 fn readable(table: &str, row: &Value) -> bool {
-    validate_user_record(table, row).is_ok()
-        && (table != "session_records"
-            || row["deletedAt"].is_string()
-            || app_rules::schedule::session_diff::check_record(row).is_ok())
+    let known = USER_TABLES.iter().find(|known| known.name == table);
+    known.is_some_and(|known| (known.reads)(row))
 }
 
 fn internal_row(
@@ -225,8 +227,8 @@ fn internal_row(
 fn generate(transaction: &Transaction<'_>, doc: &mut AutoCommit) -> Result<(), DataError> {
     loop {
         transaction.execute("UPDATE user_document SET stale=0 WHERE stale=1", [])?;
-        for table in USER_BACKUP_TABLES {
-            generate_table(transaction, doc, table)?;
+        for table in USER_TABLES {
+            (table.generate)(transaction, doc)?;
         }
         if !is_stale(transaction)? {
             break;
@@ -235,11 +237,11 @@ fn generate(transaction: &Transaction<'_>, doc: &mut AutoCommit) -> Result<(), D
     generate_settings(transaction, doc)
 }
 
-fn generate_table(
+pub(super) fn generate_table<R: UserRecord>(
     transaction: &Transaction<'_>,
     doc: &mut AutoCommit,
-    table: &str,
 ) -> Result<(), DataError> {
+    let table = R::TABLE;
     let held = rows_of(transaction, doc, table)?;
     let direct = held
         .iter()
@@ -251,48 +253,49 @@ fn generate_table(
         transaction.execute("DELETE FROM user_direct_tables WHERE name=?1", [table])?;
     }
     let mut stored = BTreeMap::new();
-    for row in read_rows(transaction, table)? {
-        let id = string_field(&row, "id")?.to_owned();
+    for record in user_tables::all::<R>(transaction)? {
+        let id = record.meta().id.clone();
         if held.get(&id).is_some_and(|held| held.readable) {
-            stored.insert(id, row);
+            stored.insert(id, record);
         } else {
             // Even the field that gives the row its id may be unreadable.
             transaction.execute(
                 "INSERT INTO user_hidden_revisions (table_name, id, rev) VALUES (?1, ?2, ?3)",
-                params![table, id, workspace_write::revision(&row)],
+                params![table, id, record.meta().rev],
             )?;
             transaction.execute(&format!("DELETE FROM {table} WHERE id=?1"), [id])?;
         }
     }
     for (id, held) in held.into_iter().filter(|(_, held)| held.readable) {
-        project(transaction, table, held.row, stored.get(&id))?;
+        project(transaction, held.row, stored.get(&id))?;
     }
     Ok(())
 }
 
-fn project(
+/// Stores the row of a record as the document has it, with a new revision when it
+/// says something else than `stored`.
+fn project<R: UserRecord>(
     tx: &Transaction<'_>,
-    table: &str,
-    mut row: Value,
-    stored: Option<&Value>,
+    row: Value,
+    stored: Option<&R>,
 ) -> Result<(), DataError> {
+    let mut record: R = from_row(&row)?;
     // A form may still hold the last visible revision when a row returns.
     // Consume it in the same transaction as the new projection.
     let rev = match stored {
-        Some(before) => workspace_write::revision(before),
+        Some(before) => before.meta().rev,
         None => tx
             .prepare_cached(
                 "DELETE FROM user_hidden_revisions WHERE table_name=?1 AND id=?2 RETURNING rev",
             )?
-            .query_row([table, string_field(&row, "id")?], |r| r.get::<_, u64>(0))
+            .query_row([R::TABLE, &record.meta().id], |r| r.get::<_, u64>(0))
             .optional()?
             .unwrap_or(0),
     };
-    row["rev"] = rev.into();
-    row = (tables::find(table)?.known)(&row)?;
-    if stored != Some(&row) {
-        row["rev"] = (rev + 1).into();
-        upsert_row(tx, table, &row)?;
+    record.meta_mut().rev = rev;
+    if stored != Some(&record) {
+        record.meta_mut().rev = rev + 1;
+        upsert(tx, &record)?;
     }
     Ok(())
 }
@@ -318,18 +321,19 @@ pub(super) fn held_for_edit(
     rows_of(tx, doc, table)
 }
 
-/// The projection omits fields from newer versions, even inside a room or
-/// lesson. Compare the complete row on both sides of a local edit so those
-/// fields keep their values and their original timestamps.
-pub(super) fn complete_row(
+/// The record of `meta` as the document has it. The projection omits fields from
+/// newer versions, even inside a room or lesson. Compare the complete row on both
+/// sides of a local edit so those fields keep their values and their original
+/// timestamps.
+pub(super) fn whole_row(
     tx: &Transaction<'_>,
     doc: &mut AutoCommit,
     table: &str,
     held: &BTreeMap<String, Held>,
-    row: &mut Value,
-) -> Result<(), DataError> {
-    let id = string_field(row, "id")?;
-    let mut full = match held.get(id) {
+    meta: &SyncMeta,
+) -> Result<Value, DataError> {
+    let id = meta.id.as_str();
+    let mut row = match held.get(id) {
         Some(before) => before.row.clone(),
         None => {
             let record = document::select(doc, table, Some(id), app_infra::clock::now())?
@@ -338,9 +342,8 @@ pub(super) fn complete_row(
             internal_row(tx, table, id, &record)?
         }
     };
-    full["rev"] = row["rev"].take();
-    *row = full;
-    Ok(())
+    row["rev"] = meta.rev.into();
+    Ok(row)
 }
 
 /// Fails when the document holds the record `id` though it has no row: this
@@ -365,21 +368,21 @@ pub(super) fn check_unread(
     Ok(())
 }
 
-fn generate_record(
+pub(super) fn generate_record<R: UserRecord>(
     tx: &Transaction<'_>,
     doc: &mut AutoCommit,
-    table: &str,
     id: &str,
 ) -> Result<(), DataError> {
-    let mut found = document::select(doc, table, Some(id), app_infra::clock::now())?;
+    let mut found = document::select(doc, R::TABLE, Some(id), app_infra::clock::now())?;
     if let Some(record) = found.remove(id) {
-        let row = internal_row(tx, table, id, &record)?;
-        if identity(table, &row).as_deref() == Some(id) && !is_stale(tx)? && readable(table, &row) {
-            let stored = workspace_write::read_row(tx, table, id)?;
-            return project(tx, table, row, stored.as_ref());
+        let row = internal_row(tx, R::TABLE, id, &record)?;
+        let named = identity(R::TABLE, &row).as_deref() == Some(id);
+        if named && !is_stale(tx)? && readable(R::TABLE, &row) {
+            let stored: Option<R> = user_tables::find(tx, id)?;
+            return project(tx, row, stored.as_ref());
         }
     }
-    generate_table(tx, doc, table)
+    generate_table::<R>(tx, doc)
 }
 
 fn generate_settings(transaction: &Transaction<'_>, doc: &mut AutoCommit) -> Result<(), DataError> {
@@ -518,15 +521,14 @@ pub(super) fn write(
     let target = edits.first().and_then(|(key, _)| document::parse_key(key));
     if let Some((table, id, _)) = target {
         let prefix = field_key(table, &id, "");
-        if USER_BACKUP_TABLES.contains(&table)
-            && table != "manual_courses"
-            && direct(transaction, table)?
-            && edits.iter().all(|(key, _)| key.starts_with(&prefix))
-        {
-            let table = table.to_owned();
-            document::write(doc, edits, app_infra::clock::now(), device, origin)?;
-            storage::persist(transaction, doc, &before)?;
-            return generate_record(transaction, doc, &table, &id);
+        let known = USER_TABLES.iter().find(|known| known.name == table);
+        if let Some(known) = known.filter(|_| table != "manual_courses") {
+            if direct(transaction, table)? && edits.iter().all(|(key, _)| key.starts_with(&prefix))
+            {
+                document::write(doc, edits, app_infra::clock::now(), device, origin)?;
+                storage::persist(transaction, doc, &before)?;
+                return (known.generate_record)(transaction, doc, &id);
+            }
         }
     }
     document::write(doc, edits, app_infra::clock::now(), device, origin)?;
@@ -548,9 +550,9 @@ fn save(
     if edited.contains("manual_courses") {
         return generate(transaction, doc);
     }
-    for table in USER_BACKUP_TABLES {
-        if edited.contains(*table) {
-            generate_table(transaction, doc, table)?;
+    for table in USER_TABLES {
+        if edited.contains(table.name) {
+            (table.generate)(transaction, doc)?;
         }
     }
     if edited.contains(SETTINGS) {

@@ -4,11 +4,10 @@ use crate::schedule::course_rooms::{taken_courses, RoomChange, ROOM_CHANGE_DAYS}
 use crate::schedule::reminders::{NotificationItem, NotificationPriority};
 use crate::schedule::school_reads::SchoolReads;
 use crate::text::locale::ContentLanguage;
-use crate::workspace::contracts::{Course, ScheduleChange};
+use crate::workspace::contracts::{Course, Workspace};
 use crate::workspace::dates::tokyo_date;
 use crate::workspace::rows;
 use chrono::{DateTime, Duration, FixedOffset};
-use serde_json::Value;
 
 /// A notice for each room the school changed for a course the person still
 /// takes, due from the change until it is told or [`ROOM_CHANGE_DAYS`] old. Two
@@ -16,7 +15,7 @@ use serde_json::Value;
 /// table nothing is told yet. Where the
 /// person set a room of their own, the notice says that room stays.
 pub(crate) fn notices(
-    workspace: &Value,
+    workspace: &Workspace,
     school: &SchoolReads,
     language: ContentLanguage,
     now: DateTime<FixedOffset>,
@@ -47,10 +46,7 @@ pub(crate) fn notices(
             }
             let own = own_room(workspace, school, course, change, &today);
             // The notice is the app's own text, so it follows a Chinese UI.
-            let chinese = workspace
-                .pointer("/settings/locale")
-                .and_then(Value::as_str)
-                == Some("zh");
+            let chinese = workspace.settings.locale == "zh";
             let (label, body) = match (chinese, language) {
                 (true, _) => ("教室变更", format!("学校公布：{rooms}。你设置的教室不变。")),
                 (_, ContentLanguage::Ja) => {
@@ -79,14 +75,15 @@ pub(crate) fn notices(
 /// Whether the person's own room stands where the school's changed: set on a
 /// class still to come, or kept by a course they saved as their own.
 fn own_room(
-    workspace: &Value,
+    workspace: &Workspace,
     school: &SchoolReads,
     course: &Course,
     change: &RoomChange,
     today: &str,
 ) -> bool {
     let table = school.rooms.table();
-    let dated = rows::all::<ScheduleChange>(workspace).any(|own| {
+    let mut changes = rows::visible(&workspace.schedule_overrides).map(|row| &row.change);
+    let dated = changes.any(|own| {
         own.course_id.as_ref() == Some(&course.meta.id)
             && own.room.as_ref().is_some_and(|room| !room.is_empty())
             && own.session_date().is_some_and(|date| date >= today)

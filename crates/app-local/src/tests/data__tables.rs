@@ -1,8 +1,10 @@
 use super::*;
 use crate::store::course_merge::{MergedCourse, MergedMembership, MergedTerm};
 use crate::store::record::columns;
+use crate::store::{migrations, school_tables, user_tables};
 use app_rules::schedule::course_rooms::RoomChange;
 use app_rules::workspace::backup::USER_BACKUP_TABLES;
+use app_rules::workspace::contracts::ScheduledTask;
 
 /// A field of a struct without its column, or of another type, would only
 /// show once such a row is read or written.
@@ -16,13 +18,12 @@ fn a_table_declares_exactly_its_structs_fields() {
     let connection = migrations::open_in_memory().unwrap();
     let school = school_tables::SCHOOL_TABLES
         .iter()
-        .map(|known| &known.table);
-    let user = user_tables::USER_TABLES
-        .iter()
-        .chain(user_tables::DEVICE_TABLES);
+        .map(|t| (t.name, t.columns));
+    let user = user_tables::USER_TABLES.iter().map(|t| (t.name, t.columns));
     let listed = user.chain(school);
-    let mut tables: Vec<_> = listed.map(|t| (t.name, (t.columns)())).collect();
+    let mut tables: Vec<_> = listed.map(|(name, columns)| (name, columns())).collect();
     tables.extend([
+        (ScheduledTask::TABLE, columns::<ScheduledTask>()),
         (RoomChange::TABLE, columns::<RoomChange>()),
         (MergedCourse::TABLE, columns::<MergedCourse>()),
         (MergedMembership::TABLE, columns::<MergedMembership>()),

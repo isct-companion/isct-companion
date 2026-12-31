@@ -3,7 +3,7 @@ use super::view::{ExamSchedule, ExamView};
 use crate::schedule::occurrence::{CourseSessions, Occurrence, OccurrenceKind};
 use crate::schedule::school_reads::SchoolReads;
 use crate::school::syllabus::course_code_key;
-use serde_json::Value;
+use crate::workspace::contracts::Workspace;
 
 /// The class sessions the person marked as exams or quizzes, as the agenda
 /// of their days draws them (slotledger `kgtded`, `ftq4h5`): one that gives
@@ -11,7 +11,7 @@ use serde_json::Value;
 /// decides, is not listed; the mark stays and returns when the slot is its
 /// again.
 pub(super) fn session_exam_views(
-    workspace: &Value,
+    workspace: &Workspace,
     school: &SchoolReads,
     term: &str,
 ) -> Vec<ExamView> {

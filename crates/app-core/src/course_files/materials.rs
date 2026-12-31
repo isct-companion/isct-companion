@@ -466,12 +466,8 @@ impl CourseMaterials {
         self.store
             .load_fields(&[])
             .ok()
-            .and_then(|workspace| {
-                workspace
-                    .pointer("/settings/autoDownloadLimitMb")
-                    .and_then(serde_json::Value::as_u64)
-            })
-            .map(|mb| mb.clamp(1, 1024) * 1024 * 1024)
+            .and_then(|workspace| workspace.settings.auto_download_limit_mb)
+            .map(|mb| u64::from(mb).clamp(1, 1024) * 1024 * 1024)
             .unwrap_or(DEFAULT_AUTO_DOWNLOAD_BYTES)
     }
 }

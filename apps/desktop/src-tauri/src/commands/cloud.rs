@@ -46,10 +46,8 @@ impl CloudSignIn for DesktopSignIn {
                 .state::<DataStore>()
                 .load_fields(&[])
                 .map_err(|error| CloudSyncError::Storage(error.to_string()))?;
-            let override_id = workspace
-                .pointer("/settings/cloud/clientId")
-                .and_then(serde_json::Value::as_str)
-                .filter(|s| !s.is_empty());
+            let override_id =
+                Some(workspace.settings.cloud.client_id.as_str()).filter(|s| !s.is_empty());
             app.state::<DesktopCloudService>()
                 .connect(override_id, &SystemBrowser(app.clone()))
                 .await

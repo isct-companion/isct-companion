@@ -1,7 +1,7 @@
 use super::record::{select, upsert};
-pub(crate) use super::school_tables::ReadRecord;
+pub use super::school_tables::ReadRecord;
 use super::school_tables::ReadRow;
-use super::{tables, DataError};
+use super::{record_json, DataError};
 use app_rules::workspace::records::string_field;
 use app_rules::workspace::versions;
 use rusqlite::{params, Connection, OptionalExtension, Params, Transaction};
@@ -55,6 +55,11 @@ pub(crate) fn records<R: ReadRecord>(
 ) -> Result<Vec<R>, DataError> {
     let rows = select::<ReadRow<R>>(connection, rest, params)?;
     Ok(rows.into_iter().map(|row| row.record).collect())
+}
+
+/// The records of `R` the school still lists.
+pub(crate) fn listed<R: ReadRecord>(connection: &Connection) -> Result<Vec<R>, DataError> {
+    records(connection, "WHERE t.missing_since IS NULL ORDER BY t.id", [])
 }
 
 /// The fields that say who wrote a row and when it was read, not what it
@@ -127,8 +132,8 @@ pub(crate) fn put_read_row<R: ReadRecord>(
             .entry("sourceKey")
             .or_insert_with(|| key.as_str().into());
     }
-    let mut read = tables::from_row::<ReadRow<R>>(&row)?;
-    let kept = tables::to_row::<_, true>(&read)?;
+    let mut read = record_json::from_row::<ReadRow<R>>(&row)?;
+    let kept = record_json::to_row::<_, true>(&read)?;
     #[cfg(debug_assertions)]
     assert_keeps_every_field(table, &row, &kept);
     read.hash = read_hash(&kept, source_key.as_deref())?;
@@ -146,7 +151,7 @@ pub(super) fn put_changed<R: ReadRecord>(
     connection: &Connection,
     record: R,
 ) -> Result<(), DataError> {
-    let hash = read_hash(&tables::to_row::<_, true>(&record)?, None)?;
+    let hash = read_hash(&record_json::to_row::<_, true>(&record)?, None)?;
     Ok(upsert(connection, &ReadRow { record, hash })?)
 }
 

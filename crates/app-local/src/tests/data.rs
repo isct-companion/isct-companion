@@ -9,6 +9,7 @@ use app_rules::{
     error::RuleError,
     workspace::{
         backup::{parse_import, BACKUP_SCHEMA_VERSION},
+        contracts::SessionRecord,
         course_ids,
     },
 };
@@ -792,14 +793,14 @@ fn a_view_read_as_a_commit_lands_is_read_again_once_the_versions_move() {
         .unwrap();
 
     let (in_gap, _, _) = store.view(&wider).unwrap();
-    assert_eq!(in_gap["grades"].as_array().map(Vec::len), Some(1));
+    assert_eq!(in_gap.grades.len(), 1);
     store.committed_tables(&tables);
 
     let (again, _, _) = store.view(&wider).unwrap();
     assert!(!Arc::ptr_eq(&in_gap, &again));
     let (after, _, _) = store.view(&grades).unwrap();
     assert!(!Arc::ptr_eq(&before, &after));
-    assert_eq!(after["grades"].as_array().map(Vec::len), Some(1));
+    assert_eq!(after.grades.len(), 1);
 }
 
 /// The finder keeps this order for courses of one code.
@@ -819,7 +820,7 @@ fn the_catalog_lists_a_files_classes_first_and_a_course_of_no_file_last() {
         crate::test_support::seed(&store, "offerings", &offering);
     }
     let year = store.catalog_year(2026).unwrap();
-    let ids: Vec<_> = year.iter().map(|row| row["id"].as_str().unwrap()).collect();
+    let ids: Vec<_> = year.iter().map(|row| row.meta.id.as_str()).collect();
     assert_eq!(ids, listed.map(|(id, _)| id));
 }
 
@@ -1183,6 +1184,7 @@ fn a_colour_carries_to_another_year_of_the_subject_but_offering_overrides_do_not
     assert_eq!(course(PHY_M204_2026)["overrides"]["color"], "#aa3355");
     assert_eq!(course(retake)["overrides"]["color"], "#aa3355");
     assert!(course(retake)["overrides"].get("lessonLog").is_none());
+    let (workspace, _) = store.load_reads().unwrap();
     assert!(app_rules::schedule::course_scope::planned_courses(&workspace, "2026-1Q")
         .contains(PHY_M204_2026));
     assert!(app_rules::schedule::course_scope::planned_courses(&workspace, "2027-1Q").is_empty());
@@ -1317,7 +1319,8 @@ fn a_clear_in_a_later_record_reaches_the_workspace() {
     )
     .unwrap();
     let show = |rows: &[Value]| {
-        let u = layers(rows.iter());
+        let rows: Vec<SessionRecord> = serde_json::from_value(json!(rows)).unwrap();
+        let u = layers(&rows);
         let a = b.resolve(&u["manual-course"]).unwrap();
         a.sessions[0].shown.room.clone()
     };
@@ -1338,8 +1341,9 @@ fn a_session_record_the_rules_cannot_read_is_refused() {
     let result=store.put_user_record("session_records",json!({"courseId":"manual-course","target":{"slot":{"date":"2026-04-13","time":{"periods":[12,1]}},"added":false},"room":{"base":"original","mine":"mine"}}));
     if result.is_ok() {
         let workspace = store.load_workspace().unwrap();
-        let visible = workspace["sessionRecords"].as_array().unwrap();
-        let parsed = app_rules::schedule::session_diff::layers(visible.iter());
+        let visible: Vec<SessionRecord> =
+            serde_json::from_value(workspace["sessionRecords"].clone()).unwrap();
+        let parsed = app_rules::schedule::session_diff::layers(&visible);
         panic!(
             "accepted invalid reversed periods, stored={} rendered={}",
             visible.len(),

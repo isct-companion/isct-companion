@@ -17,11 +17,7 @@ use app_rules::{
     schedule::tasks::HandInAvailability,
     text::html,
     views::course_detail::{AssignmentDetail, CourseKey},
-    workspace::{
-        contracts::{Assignment, Course},
-        records,
-        rows::{self, Row},
-    },
+    workspace::rows::Stored,
 };
 #[cfg(feature = "agent")]
 use app_school::moodle::submission;
@@ -91,16 +87,10 @@ impl AssignmentWorkspaces {
             .map_err(|error| WorkspaceError::Storage(error.to_string()))?;
         let detail =
             detail.ok_or_else(|| WorkspaceError::Input("The assignment was not found.".into()))?;
-        let course = workspace
-            .get("courses")
-            .and_then(serde_json::Value::as_array)
-            .into_iter()
-            .flatten()
-            .find(|row| {
-                row.get("id").and_then(serde_json::Value::as_str) == Some(&detail.course_id)
-            })
-            .and_then(|row| rows::read::<Course>(row).ok())
-            .map(|course| course.title)
+        let mut courses = workspace.courses.iter();
+        let course = courses.find(|course| course.meta.id == detail.course_id);
+        let course = course
+            .map(|course| course.title.clone())
             .unwrap_or_default();
         Ok((detail, course))
     }
@@ -117,8 +107,7 @@ impl AssignmentWorkspaces {
             .store()
             .load_fields(&["assignments"])
             .map_err(|error| WorkspaceError::Storage(error.to_string()))?;
-        let row = rows::by_id::<Assignment>(&workspace, assignment)
-            .map_err(|error| WorkspaceError::Storage(error.to_string()))?
+        let row = app_rules::workspace::rows::by_id(&workspace.assignments, assignment)
             .ok_or_else(|| WorkspaceError::Input("The assignment was not found.".into()))?;
         let cmid = row.lms_cmid.ok_or_else(|| {
             WorkspaceError::Input("This assignment is not an LMS assignment.".into())
@@ -135,12 +124,8 @@ impl AssignmentWorkspaces {
             .store()
             .load_fields(&["assignments"])
             .map_err(|error| WorkspaceError::Storage(error.to_string()))?;
-        let row = records::array(&workspace, Assignment::FIELD)
-            .iter()
-            .find(|row| records::not_deleted(row) && records::text(row, "id") == Some(assignment))
-            .map(rows::read::<Assignment>)
-            .transpose()
-            .map_err(|error| WorkspaceError::Storage(error.to_string()))?;
+        let mut assignments = workspace.assignments.iter();
+        let row = assignments.find(|row| !row.is_deleted() && row.meta.id == assignment);
         Ok(row.and_then(|row| course_folder(self.files.store(), &row.course_id)))
     }
 

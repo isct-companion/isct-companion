@@ -16,12 +16,11 @@ use crate::schedule::calendar::{calendar_state, quarter_range};
 use crate::schedule::course_scope::course_terms;
 use crate::schedule::occurrence::{AgendaOptions, CourseSessions, OccurrenceKind, SessionMark};
 use crate::schedule::school_reads::SchoolReads;
-use crate::workspace::contracts::Course;
-use crate::workspace::records::text;
+use crate::schedule::session_diff::record_row;
+use crate::workspace::contracts::{Course, Workspace};
 use crate::workspace::rows;
 use chrono::{DateTime, Datelike, FixedOffset, NaiveDate};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 #[cfg(feature = "ts")]
 use ts_rs::TS;
 
@@ -164,15 +163,15 @@ impl ClassTime {
 /// day cancelled outside the teaching weeks (the exam weeks) is not a class
 /// day at all, unless the person cancelled it.
 pub fn course_classes(
-    workspace: &Value,
+    workspace: &Workspace,
     school: &SchoolReads,
     course_id: &str,
 ) -> Result<Vec<ClassTime>, RuleError> {
-    let Some(course) = rows::shown::<Course>(workspace, course_id) else {
+    let Some(course) = rows::by_id(&workspace.courses, course_id) else {
         return Ok(Vec::new());
     };
     let mut classes: Vec<ClassTime> = Vec::new();
-    for term in course_terms(workspace, &course) {
+    for term in course_terms(workspace, course) {
         let sessions = CourseSessions::for_term(workspace, school, &term)?;
         let Some(range) = sessions.range.clone() else {
             continue;
@@ -207,9 +206,7 @@ pub fn course_classes(
                 let closed = (cancelled && !by_person)
                     .then(|| calendar_state(workspace, &date))
                     .flatten()
-                    .filter(|row| {
-                        matches!(text(row, "type"), Some("holiday" | "no-class" | "break"))
-                    });
+                    .filter(|row| matches!(row.day_type(), "holiday" | "no-class" | "break"));
                 let status = if closed.is_some() {
                     ClassStatus::Closed
                 } else if cancelled {
@@ -233,7 +230,7 @@ pub fn course_classes(
                     status,
                     keys: vec![block.key.clone()],
                     closed: closed
-                        .and_then(|row| text(&row, "label").map(str::to_owned))
+                        .map(|row| row.label().to_owned())
                         .filter(|label| !label.is_empty()),
                 });
             }
@@ -395,57 +392,56 @@ impl SessionMark {
     }
 }
 
-/// Workspace fields a class day never reads, left out of a preview's copy so
-/// previewing stays cheap.
-const UNREAD_BY_CLASS_DAYS: &[&str] = &[
-    "materials",
-    "lmsCourses",
-    "assignments",
-    "assignmentMarks",
-    "grades",
-    "recentSeen",
-];
-
 /// A copy of the workspace, without what class days never read, as it would
 /// be with `draft` saved: the course's session records as the draft leaves
 /// them (`occurrence::class_days_write`, the same write saving makes).
 pub fn with_class_draft(
-    workspace: &Value,
+    workspace: &Workspace,
     school: &SchoolReads,
     course_id: &str,
     draft: &ClassDayDraft,
-) -> Result<Value, RuleError> {
-    let mut preview: serde_json::Map<String, Value> = workspace
-        .as_object()
-        .into_iter()
-        .flatten()
-        .filter(|(field, _)| !UNREAD_BY_CLASS_DAYS.contains(&field.as_str()))
-        .map(|(field, value)| (field.clone(), value.clone()))
-        .collect();
+) -> Result<Workspace, RuleError> {
     let done = crate::schedule::occurrence::class_days_write(workspace, school, course_id, draft)?;
-    let mut records: Vec<Value> = workspace["sessionRecords"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter(|row| text(row, "courseId") != Some(course_id))
-        .cloned()
-        .collect();
-    for (id, record) in done.after.records() {
-        records.push(crate::schedule::session_diff::record_row(course_id, id, record)?);
+    let others = workspace.session_records.iter();
+    let others = others.filter(|row| row.course_id != course_id).cloned();
+    let drafted = done.after.records().iter();
+    let drafted = drafted.map(|(id, record)| record_row(course_id, id, record));
+    let session_records = others.map(Ok).chain(drafted).collect::<Result<_, _>>()?;
+    Ok(Workspace {
+        session_records,
+        ..without_unread(workspace)
+    })
+}
+
+/// A copy without the course contents, the school's records and the session
+/// changes, so previewing stays cheap.
+fn without_unread(workspace: &Workspace) -> Workspace {
+    Workspace {
+        courses: workspace.courses.clone(),
+        memberships: workspace.memberships.clone(),
+        events: workspace.events.clone(),
+        plan_items: workspace.plan_items.clone(),
+        exceptions: workspace.exceptions.clone(),
+        intensive_schedules: workspace.intensive_schedules.clone(),
+        academic_calendar: workspace.academic_calendar.clone(),
+        important_dates: workspace.important_dates.clone(),
+        class_schedules: workspace.class_schedules.clone(),
+        schedule_overrides: workspace.schedule_overrides.clone(),
+        registrations: workspace.registrations.clone(),
+        subscriptions: workspace.subscriptions.clone(),
+        ..workspace.without_records()
     }
-    preview.insert("sessionRecords".into(), Value::Array(records));
-    Ok(Value::Object(preview))
 }
 
 /// Quick add: the first day after the course's last class day on which the
 /// course meets in a usual week, inside its quarters and not on the list yet.
 pub(crate) fn next_class_date(
-    workspace: &Value,
+    workspace: &Workspace,
     course_id: &str,
     classes: &[ClassLesson],
     span: Option<&(String, String)>,
 ) -> Option<String> {
-    let course = rows::shown::<Course>(workspace, course_id)?;
+    let course = rows::by_id(&workspace.courses, course_id)?;
     let meets_on = |weekday: u32| {
         let mut days = course.meetings.iter().flat_map(|meeting| &meeting.days);
         days.any(|day| u32::from(*day) == weekday)
@@ -467,14 +463,14 @@ pub(crate) fn next_class_date(
 /// The first and last day of the course's quarters (`YYYY-MM-DD`): where a
 /// class date can be added.
 pub fn class_day_span(
-    workspace: &Value,
+    workspace: &Workspace,
     course_id: &str,
 ) -> Result<Option<(String, String)>, RuleError> {
-    let Some(course) = rows::shown::<Course>(workspace, course_id) else {
+    let Some(course) = rows::by_id(&workspace.courses, course_id) else {
         return Ok(None);
     };
     let mut span: Option<(String, String)> = None;
-    for term in course_terms(workspace, &course) {
+    for term in course_terms(workspace, course) {
         let Some(range) = quarter_range(workspace, &term)? else {
             continue;
         };

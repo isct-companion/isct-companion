@@ -4,13 +4,13 @@
 use super::{block_slot, clock_time, spans_meet, CourseSessions};
 use crate::error::RuleError;
 use crate::schedule::occurrence::contracts::{Occurrence, SessionMark};
-use crate::schedule::occurrence::sessions::records;
 use crate::schedule::school_reads::SchoolReads;
 use crate::schedule::session_diff::{
     Availability, Base, Draft, Edit, EditRef, Exam, Target, UserEdits,
 };
+use crate::workspace::contracts::{SessionRecord, Workspace};
 use crate::workspace::dates::parse_civil_date;
-use serde_json::Value;
+use crate::workspace::rows;
 
 /// One change of the person's to a class session, as the calendar, the exam
 /// form and the course page ask for it.
@@ -41,7 +41,7 @@ pub struct SessionWrite {
 
 /// The records a session write stores: each with its id, or none for a new
 /// one the store gives an id; and the ids of the records it deletes.
-pub type RecordWrites = (Vec<(Option<String>, Value)>, Vec<String>);
+pub type RecordWrites = (Vec<(Option<String>, SessionRecord)>, Vec<String>);
 
 impl SessionWrite {
     pub fn writes(&self) -> Result<RecordWrites, RuleError> {
@@ -91,15 +91,15 @@ impl SessionWrite {
 }
 
 /// The person's layer of `course` as the workspace stores it.
-pub fn person_layer(workspace: &Value, course: &str) -> UserEdits {
-    crate::schedule::session_diff::layers(records(workspace))
+pub fn person_layer(workspace: &Workspace, course: &str) -> UserEdits {
+    crate::schedule::session_diff::layers(rows::visible(&workspace.session_records))
         .remove(course)
         .unwrap_or_else(|| UserEdits::empty(course))
 }
 
 /// The person's `change` to the class session `key` names.
 pub fn session_write(
-    workspace: &Value,
+    workspace: &Workspace,
     school: &SchoolReads,
     key: &str,
     change: SessionChange,
@@ -116,7 +116,7 @@ pub fn session_write(
 /// it takes away go; then each session gets its mark, the ones just added
 /// included.
 pub fn class_days_write(
-    workspace: &Value,
+    workspace: &Workspace,
     school: &SchoolReads,
     course_id: &str,
     draft: &crate::schedule::lesson_plan::ClassDayDraft,
@@ -197,7 +197,7 @@ pub(crate) fn exam_room() -> RuleError {
 /// and the block of its usual class that weekday (or its first meeting),
 /// where an added date is drawn.
 fn added_day(
-    workspace: &Value,
+    workspace: &Workspace,
     school: &SchoolReads,
     course_id: &str,
     date: &str,
@@ -244,7 +244,7 @@ fn added_day(
 /// The course, its published lessons and the lesson `key` names, over the
 /// person's layer `layer` (theirs as stored when none).
 fn locate_in(
-    workspace: &Value,
+    workspace: &Workspace,
     school: &SchoolReads,
     key: &str,
     layer: Option<&UserEdits>,
@@ -367,7 +367,7 @@ pub(super) fn change_lesson(
 
 /// Puts back what a session write changed, refused when a later change
 /// touched the same lesson.
-pub fn session_undo(workspace: &Value, done: &SessionWrite) -> Result<SessionWrite, RuleError> {
+pub fn session_undo(workspace: &Workspace, done: &SessionWrite) -> Result<SessionWrite, RuleError> {
     let current = person_layer(workspace, &done.course);
     let after = current.undo(&done.before, &done.after)?;
     Ok(SessionWrite {
@@ -388,7 +388,7 @@ pub(crate) struct ResolvedSession {
 
 /// The class session `key` names, read as the agenda reads it.
 pub(crate) fn resolved_session(
-    workspace: &Value,
+    workspace: &Workspace,
     rooms: &crate::rooms::Rooms,
     key: &str,
 ) -> Result<Option<ResolvedSession>, RuleError> {
@@ -415,7 +415,7 @@ pub(crate) fn resolved_session(
 
 /// The room the person gave the class session `key` names for that day
 /// only, if they gave one.
-pub fn own_room(workspace: &Value, rooms: &crate::rooms::Rooms, key: &str) -> Option<String> {
+pub fn own_room(workspace: &Workspace, rooms: &crate::rooms::Rooms, key: &str) -> Option<String> {
     resolved_session(workspace, rooms, key)
         .ok()
         .flatten()

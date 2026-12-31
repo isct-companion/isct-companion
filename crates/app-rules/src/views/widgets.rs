@@ -2,25 +2,23 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use crate::error::RuleError;
-use crate::freshness::lms::{current_lms_term, lms_course_term, stored_course};
+use crate::freshness::lms::{current_lms_term, lms_course_term, StoredLmsCourse};
+use crate::freshness::records::FreshnessRecords;
 use crate::freshness::reference::{reference_key, FileScope};
 use crate::freshness::{expires_at, ttl, Key, Term};
 use crate::schedule::calendar::academic_year_of;
 use crate::schedule::school_reads::SchoolReads;
 use crate::schedule::tasks::assignment_boundaries;
-use crate::text::locale::ContentLanguage;
 use crate::views::assignment_board::open_assignments;
 use crate::views::timetable::calendar_between;
 use crate::views::today::{class_moment, timed_classes, TodayClass, TodayPhase, LOOKAHEAD_DAYS};
 use crate::workspace::changes::WorkspaceChange;
-use crate::workspace::contracts::Assignment;
+use crate::workspace::contracts::Workspace;
 use crate::workspace::dates::{at, parse_civil_date, parse_timestamp, tokyo_date};
 use crate::workspace::periods::teaching_periods;
-use crate::workspace::records::array;
 use crate::workspace::rows;
 use chrono::{DateTime, Duration, FixedOffset, Utc};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 
@@ -101,13 +99,12 @@ struct Source {
 }
 
 impl Source {
-    fn read(workspace: &Value, key: Key, term: Term) -> Self {
+    fn read(freshness: &FreshnessRecords, key: Key, term: Term) -> Self {
         let name = key.to_string();
-        let fetched_at = workspace["freshness"][&name]
-            .get("fetchedAt")
-            .and_then(Value::as_str)
-            .and_then(|raw| parse_timestamp(raw).ok())
-            .map(|value| value.to_utc());
+        let known = freshness.freshness.get(&name);
+        let fetched_at = known
+            .and_then(|known| parse_timestamp(known.fetched_at.as_deref()?).ok())
+            .map(|at| at.to_utc());
         Self {
             key: name,
             fetched_at,
@@ -341,7 +338,7 @@ fn course_content(
 }
 
 fn assignment_content(
-    workspace: &Value,
+    workspace: &Workspace,
     time: DateTime<FixedOffset>,
     sources: &[Source],
 ) -> Result<AssignmentContent, RuleError> {
@@ -378,7 +375,7 @@ fn assignment_content(
 }
 
 pub fn project(
-    workspace: &Value,
+    workspace: &Workspace,
     school: &SchoolReads,
     now: DateTime<Utc>,
 ) -> Result<WidgetPublication, RuleError> {
@@ -393,14 +390,15 @@ pub fn project(
         .map(|day| timed_classes(day, &periods))
         .collect::<Result<Vec<_>, _>>()?;
 
-    let enrolment = || Source::read(workspace, Key::lms_enrolment(), Term::Current);
+    let freshness = &school.freshness;
+    let enrolment = || Source::read(freshness, Key::lms_enrolment(), Term::Current);
     let mut course_freshness = vec![enrolment()];
     let start_year = academic_year_of(&date)?;
     let end_year = academic_year_of(&tokyo_date(end - Duration::seconds(1)))?;
     for year in start_year..=end_year {
         for kind in ["calendar", "class-schedules", "exams"] {
             course_freshness.push(Source::read(
-                workspace,
+                freshness,
                 reference_key(kind, FileScope::AcademicYear(year)),
                 Term::Current,
             ));
@@ -408,24 +406,21 @@ pub fn project(
     }
     let mut assignment_freshness = vec![
         enrolment(),
-        Source::read(workspace, Key::lms_deadlines(), Term::Current),
+        Source::read(freshness, Key::lms_deadlines(), Term::Current),
     ];
     // With a fixed workspace, an open assignment can change group or age
     // out after the window starts. Time alone cannot add a new one.
     let assignment_keys: BTreeSet<_> = open_assignments(workspace, start)?
         .into_iter()
-        .filter_map(|item| rows::shown::<Assignment>(workspace, &item.assignment_id))
+        .filter_map(|item| rows::by_id(&workspace.assignments, &item.assignment_id))
         .filter_map(|row| row.lms_course_id)
         .collect();
     let current = current_lms_term(start.to_utc());
-    for course in array(workspace, "lmsCourses")
-        .iter()
-        .filter_map(stored_course)
-    {
+    for course in workspace.lms_courses.iter().map(StoredLmsCourse::from) {
         if assignment_keys.contains(&course.id) {
             // Deadline reads can seed a task before its course detail has been read.
             let source = Source::read(
-                workspace,
+                freshness,
                 Key::lms_assignments(course.id),
                 lms_course_term(&course, current),
             );
@@ -468,12 +463,8 @@ pub fn project(
     }
     let contract = Contract {
         schema_version: SCHEMA_VERSION,
-        locale: workspace
-            .pointer("/settings/locale")
-            .and_then(Value::as_str)
-            .unwrap_or("en")
-            .into(),
-        content_language: ContentLanguage::of(workspace).code().into(),
+        locale: workspace.settings.locale.clone(),
+        content_language: workspace.settings.language().code().into(),
         school_time_zone: SCHOOL_TIME_ZONE,
         coverage_start: start.to_utc(),
         coverage_end: end.to_utc(),

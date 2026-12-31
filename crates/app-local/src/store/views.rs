@@ -1,22 +1,24 @@
 use super::room_table_store::ROOM_TABLE;
-use super::versioned::records;
+use super::user_tables::{all, editable};
+use super::versioned::{listed, ReadRecord};
 use super::*;
 use app_rules::announcements::DISMISSED;
-use app_rules::freshness::records::freshness_records;
+use app_rules::freshness::records::FreshnessRecords;
 use app_rules::merge::overlays::{edit_courses, mark_assignments};
 use app_rules::merge::shown::complete;
 use app_rules::rooms::{RoomTable, Rooms};
+use app_rules::schedule::lms_placements::visible_choices;
 use app_rules::schedule::school_reads::{CatalogEntry, ExamTimetable, SchoolReads};
-use app_rules::text::locale::ContentLanguage;
+use app_rules::workspace::academic_profile::apply_school_identity;
 use app_rules::workspace::changes::{loaded_fields, WorkspaceChange};
-use app_rules::workspace::contracts::{Exam, Workspace};
+use app_rules::workspace::contracts::Workspace;
 use app_rules::workspace::dates::japan_today;
+use app_rules::workspace::initial::{checked, readable};
 use app_rules::workspace::notifications::resolve;
 use app_rules::workspace::settings::{
     apply_preferences, fits_preference, retire_providers, set_at, SYNCED_PREFERENCES,
 };
 use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
-use serde::Deserialize;
 use std::{collections::BTreeMap, sync::PoisonError};
 
 /// The records dataset_state feeds: freshness and page availability.
@@ -60,31 +62,39 @@ impl SharedExams {
         if let Some(cached) = cached.filter(|cached| versions.latest([EXAMS]) <= cached.as_of) {
             return Ok(cached.clone());
         }
-        let rows: Vec<Exam> =
-            records(connection, "WHERE t.missing_since IS NULL ORDER BY t.id", [])?;
         Ok(Arc::new(Self {
             as_of,
-            timetable: Arc::new(ExamTimetable::new(rows)),
+            timetable: Arc::new(ExamTimetable::new(listed(connection)?)),
         }))
     }
 }
 
-/// Every workspace field, with the school records queries evaluate with it
-/// (`load_reads`).
-fn every_field() -> BTreeSet<&'static str> {
-    COLLECTIONS
-        .iter()
-        .map(|(field, _)| *field)
-        .chain([
-            "courses",
-            "memberships",
-            "registrations",
-            "grades",
-            "lmsCourses",
-            EXAMS,
-        ])
-        .collect()
-}
+/// The workspace fields that list records, and the exams queries evaluate with
+/// them (`load_reads`).
+const EVERY_FIELD: [&str; 22] = [
+    "courses",
+    "memberships",
+    "assignments",
+    "materials",
+    "events",
+    "planItems",
+    "exceptions",
+    "intensiveSchedules",
+    "academicCalendar",
+    "gpaSummary",
+    "departments",
+    "recommendedCourses",
+    "importantDates",
+    "classSchedules",
+    "scheduleOverrides",
+    "sessionRecords",
+    "subscriptions",
+    "scheduledTasks",
+    "registrations",
+    "grades",
+    "lmsCourses",
+    EXAMS,
+];
 
 pub(super) struct ViewReader {
     /// A read connection of its own, because its authorizer records what a
@@ -105,7 +115,7 @@ struct CachedView {
     tables: BTreeSet<String>,
     as_of: u64,
     day: chrono::NaiveDate,
-    workspace: Arc<Value>,
+    workspace: Arc<Workspace>,
     school: Arc<SchoolReads>,
 }
 
@@ -183,14 +193,14 @@ impl DataStore {
     /// The workspace fields `fields` names, with settings, terms, the
     /// current term and the calendar (`view`), for a reader that needs no
     /// more: `&[]` is the settings alone.
-    pub fn load_fields(&self, fields: &[&'static str]) -> Result<Arc<Value>, DataError> {
+    pub fn load_fields(&self, fields: &[&'static str]) -> Result<Arc<Workspace>, DataError> {
         Ok(self.view(&fields.iter().copied().collect())?.0)
     }
 
     #[cfg(any(test, feature = "test-support"))]
-    /// Every workspace field, owned (`load_reads`).
+    /// Every workspace field (`load_reads`), as shells receive it.
     pub fn load_workspace(&self) -> Result<Value, DataError> {
-        Ok(Value::clone(&self.load_reads()?.0))
+        Ok(app_rules::workspace::rows::shell_json(&*self.load_reads()?.0)?)
     }
 
     /// Every workspace field and the school records read models evaluate
@@ -198,8 +208,8 @@ impl DataStore {
     /// preview, which names anything, and for tests and the read-model probe
     /// (`examples/trace_read_models.rs`), which check each query's own fields
     /// against it.
-    pub fn load_reads(&self) -> Result<(Arc<Value>, Arc<SchoolReads>), DataError> {
-        self.view(&every_field())
+    pub fn load_reads(&self) -> Result<(Arc<Workspace>, Arc<SchoolReads>), DataError> {
+        self.view(&BTreeSet::from(EVERY_FIELD))
             .map(|(workspace, school, _)| (workspace, school))
     }
 
@@ -212,7 +222,7 @@ impl DataStore {
     pub fn view(
         &self,
         fields: &BTreeSet<&'static str>,
-    ) -> Result<(Arc<Value>, Arc<SchoolReads>, String), DataError> {
+    ) -> Result<(Arc<Workspace>, Arc<SchoolReads>, String), DataError> {
         let mut reader = self
             .view_reader
             .lock()
@@ -243,11 +253,13 @@ impl DataStore {
                 .map(|keys| (index, keys))
         }) {
             let view = reader.views.remove(index);
-            let mut workspace = Value::clone(&view.workspace);
-            let defaults = empty_workspace();
+            let mut workspace = Workspace::clone(&view.workspace);
+            let settings = StoredSettings::read(&reader.connection)?.workspace()?;
             for key in &keys {
-                workspace[key.as_str()] = read_setting(&reader.connection, key)?
-                    .unwrap_or_else(|| defaults[key.as_str()].clone());
+                match key.as_str() {
+                    "recentSeen" => workspace.recent_seen.clone_from(&settings.recent_seen),
+                    _ => workspace.import_status = settings.import_status.clone(),
+                }
             }
             let workspace = Arc::new(workspace);
             let found = (workspace.clone(), view.school.clone(), revision(&view.tables));
@@ -306,10 +318,10 @@ impl DataStore {
         fields: &BTreeSet<&'static str>,
         exams: &SharedExams,
         rooms: Arc<RoomTable>,
-    ) -> Result<(Value, SchoolReads), DataError> {
-        let (mut workspace, catalog) = Self::view_from(connection, Some(fields))?;
-        Self::school_fields_into(connection, fields, &mut workspace)?;
-        let rooms = Rooms::new(rooms, ContentLanguage::of(&workspace));
+    ) -> Result<(Workspace, SchoolReads), DataError> {
+        let settings = StoredSettings::read(connection)?;
+        let (workspace, catalog) = Self::view_from(connection, fields, &settings)?;
+        let rooms = Rooms::new(rooms, workspace.settings.language());
         Ok((
             workspace,
             SchoolReads {
@@ -334,42 +346,20 @@ impl DataStore {
                 } else {
                     Vec::new()
                 },
+                freshness: if SYNC_RECORDS.iter().any(|field| fields.contains(field)) {
+                    FreshnessRecords::new(&crate::store::sync_state::list(connection, None)?)
+                } else {
+                    FreshnessRecords::default()
+                },
             },
         ))
-    }
-
-    /// The school records among `fields` that queries read beside the
-    /// workspace fields.
-    fn school_fields_into(
-        connection: &Connection,
-        fields: &BTreeSet<&'static str>,
-        workspace: &mut Value,
-    ) -> Result<(), DataError> {
-        for (field, table) in [
-            ("registrations", "registrations"),
-            ("grades", "grades"),
-            ("lmsCourses", "lms_courses"),
-        ] {
-            if fields.contains(field) {
-                workspace[field] = Value::Array(read_visible_rows(connection, table)?);
-            }
-        }
-        if SYNC_RECORDS.iter().any(|field| fields.contains(field)) {
-            let sync_records = Self::sync_records_from(connection)?;
-            for field in SYNC_RECORDS {
-                if fields.contains(field) {
-                    workspace[field] = sync_records[field].clone();
-                }
-            }
-        }
-        Ok(())
     }
 
     /// Applies one user intent and returns its result with the sequence of
     /// its commit and the tables the commit changed. `operation` reads the
     /// fields `reads` feed (`workspace_changes::loaded_fields`), and the exam
     /// timetable when `reads` names exams, as of the write lock; a collection
-    /// it did not name is absent, so a workspace helper asked for it fails.
+    /// it did not name is empty.
     /// Before the commit, the fields the written tables feed are read back
     /// and validated, so an intent cannot commit rows no view can read.
     /// Queries do not wait for it: the view cache is held only to borrow and
@@ -378,7 +368,11 @@ impl DataStore {
         &self,
         source: WorkspaceChangeSource,
         reads: &[WorkspaceChange],
-        operation: impl FnOnce(&WorkspaceWrite<'_, '_>, &Value, &SchoolReads) -> Result<T, DataError>,
+        operation: impl FnOnce(
+            &WorkspaceWrite<'_, '_>,
+            &Workspace,
+            &SchoolReads,
+        ) -> Result<T, DataError>,
     ) -> Result<(T, u64, BTreeSet<String>), DataError> {
         let fields = loaded_fields(reads.iter().copied());
         let exams = fields.contains(EXAMS);
@@ -411,17 +405,12 @@ impl DataStore {
                 let rooms = names_rooms(&fields)
                     .then(|| self.shared_rooms(transaction, self.commit_seq.get()))
                     .transpose()?;
-                let (mut current, school) = Self::view_with(
+                let (current, school) = Self::view_with(
                     transaction,
                     &fields,
                     shared.as_deref().unwrap_or(&SharedExams::none()),
                     rooms.unwrap_or_default(),
                 )?;
-                if let Some(object) = current.as_object_mut() {
-                    object.retain(|field, _| {
-                        !Self::collection(field) || fields.contains(field.as_str())
-                    });
-                }
                 let write = WorkspaceWrite {
                     cache: &self.connections.document,
                     transaction,
@@ -432,9 +421,9 @@ impl DataStore {
             |transaction, value, tables| {
                 // Read after the courses the intent fed were merged again.
                 let fed = loaded_fields(table_changes::changes_for(tables));
-                let (written, _) = Self::view_from(transaction, Some(&fed))?;
-                Workspace::deserialize(&written)
-                    .map_err(|error| format!("workspace validation failed: {error}"))?;
+                let settings = StoredSettings::read(transaction)?;
+                checked(&settings.document)?;
+                Self::view_from(transaction, &fed, &settings)?;
                 Ok(value)
             },
         )?;
@@ -451,93 +440,143 @@ impl DataStore {
         Ok((result, seq, tables))
     }
 
-    /// A workspace field holding rows of a collection, which a write that
-    /// did not read it leaves out.
-    fn collection(field: &str) -> bool {
-        COLLECTIONS.iter().any(|(name, _)| *name == field)
-            || matches!(
-                field,
-                "courses" | "memberships" | "registrations" | "grades" | "lmsCourses"
-            )
-    }
-
-    /// The workspace fields `fields` names (every one when `None`), each read
-    /// exactly as the whole workspace reads it; settings, terms, the current
-    /// term and the academic calendar are always read. A field left out
-    /// keeps its empty default.
+    /// The workspace fields `fields` names, each read
+    /// exactly as the whole workspace reads it, over the settings; the terms,
+    /// the current term and the academic calendar are always read. A field left
+    /// out is empty.
     pub(super) fn view_from(
         connection: &Connection,
-        fields: Option<&BTreeSet<&str>>,
-    ) -> Result<(Value, BTreeMap<String, CatalogEntry>), DataError> {
-        let wants = |field: &str| {
-            field == "academicCalendar" || fields.is_none_or(|fields| fields.contains(field))
+        fields: &BTreeSet<&str>,
+        settings: &StoredSettings,
+    ) -> Result<(Workspace, BTreeMap<String, CatalogEntry>), DataError> {
+        let read = Fields { connection, wanted: fields };
+        let mut workspace = Workspace {
+            // The person's records.
+            events: read.editable("events")?,
+            plan_items: read.own("planItems")?,
+            exceptions: read.editable("exceptions")?,
+            intensive_schedules: read.editable("intensiveSchedules")?,
+            schedule_overrides: read.editable("scheduleOverrides")?,
+            session_records: read.own("sessionRecords")?,
+            subscriptions: read.own("subscriptions")?,
+            scheduled_tasks: read.own("scheduledTasks")?,
+
+            // What the school and Isct-Data list.
+            assignments: read.listed("assignments")?,
+            materials: read.listed("materials")?,
+            academic_calendar: listed(connection)?,
+            gpa_summary: read.listed("gpaSummary")?,
+            departments: read.listed("departments")?,
+            recommended_courses: read.listed("recommendedCourses")?,
+            important_dates: read.listed("importantDates")?,
+            class_schedules: read.listed("classSchedules")?,
+            registrations: read.listed("registrations")?,
+            grades: read.listed("grades")?,
+            lms_courses: read.listed("lmsCourses")?,
+            ..settings.workspace()?
         };
-        let mut workspace = empty_workspace();
-        for (field, table) in COLLECTIONS {
-            if wants(field) {
-                workspace[*field] = Value::Array(read_visible_rows(connection, table)?);
-            }
-        }
-        if let Some(plans) = workspace["planItems"].as_array_mut() {
-            catalog_drafts::project_plan_courses(connection, plans)?;
-        }
+
         // Courses as their sources' writes merged them (`course_merge`).
-        if wants("courses") {
-            workspace["courses"] = Value::Array(course_merge::courses(connection)?);
+        if read.wants("courses") {
+            workspace.courses = course_merge::courses(connection)?;
         }
-        if wants("memberships") {
-            if let Some(memberships) = workspace
-                .get_mut("memberships")
-                .and_then(Value::as_array_mut)
-            {
-                let choices = read_rows(connection, "manual_memberships")?;
-                memberships.extend(
-                    app_rules::schedule::lms_placements::visible_choices(&choices).cloned(),
-                );
-                memberships.extend(course_merge::memberships(connection)?);
+        if read.wants("memberships") {
+            let choices: Vec<_> = all(connection)?;
+            workspace.memberships = visible_choices(&choices).cloned().collect();
+            workspace
+                .memberships
+                .extend(course_merge::memberships(connection)?);
+        }
+        let terms = workspace.terms.get_or_insert_default();
+        for term in course_merge::terms(connection)? {
+            if !terms.contains(&term) {
+                terms.push(term);
             }
         }
-        let marks = if wants("assignments") {
-            read_rows(connection, "assignment_marks")?
-        } else {
-            Vec::new()
-        };
-        mark_assignments(&mut workspace, &marks);
-        Self::settings_into(connection, &mut workspace)?;
-        if let Some(terms) = workspace.get_mut("terms").and_then(Value::as_array_mut) {
-            for term in course_merge::terms(connection)? {
-                if !terms.contains(&term) {
-                    terms.push(term);
-                }
-            }
-        }
-        school_projection::apply_academic_identity(connection, &mut workspace)?;
+
         // Rows of an LMS course name the course its LMS key names.
         let links = course_keys::lms_links(connection)?;
-        for field in ["assignments", "materials", "memberships", "planItems"] {
-            for row in workspace[field].as_array_mut().into_iter().flatten() {
-                if let Some(id) = row["lmsCourseId"].as_u64().and_then(|id| links.get(&id)) {
-                    row["courseId"] = id.clone().into();
-                }
+        let course_of = |lms_course: Option<u64>| links.get(&lms_course?).cloned();
+        for assignment in &mut workspace.assignments {
+            if let Some(id) = course_of(assignment.lms_course_id) {
+                assignment.course_id = id;
             }
         }
-        let catalog = school_projection::catalog_entries(connection, &workspace)?;
-        let overrides = if wants("courses") {
-            editable_rows(connection, "course_overrides")?
-        } else {
-            Vec::new()
-        };
-        edit_courses(&mut workspace, &overrides)?;
+        for material in &mut workspace.materials {
+            if let Some(id) = course_of(material.lms_course_id) {
+                material.course_id = id;
+            }
+        }
+        catalog_drafts::project_plan_courses(connection, &mut workspace.plan_items)?;
+
+        // What the person says of them.
+        if read.wants("assignments") {
+            mark_assignments(&mut workspace.assignments, &all(connection)?);
+        }
+        let catalog = school_projection::catalog_entries(connection, &workspace.courses)?;
+        if read.wants("courses") {
+            edit_courses(&mut workspace.courses, &editable(connection)?);
+        }
         complete(&mut workspace, japan_today(app_infra::clock::now()))?;
         Ok((workspace, catalog))
     }
+}
 
-    /// The settings rows the workspace carries, with the preferences merged
-    /// into `settings`.
-    pub(super) fn settings_into(
-        connection: &Connection,
-        workspace: &mut Value,
-    ) -> Result<(), DataError> {
+/// Reads the lists a view asks for; the others are empty.
+struct Fields<'a> {
+    connection: &'a Connection,
+    wanted: &'a BTreeSet<&'a str>,
+}
+
+impl Fields<'_> {
+    fn wants(&self, field: &str) -> bool {
+        self.wanted.contains(field)
+    }
+
+    fn listed<R: ReadRecord>(&self, field: &str) -> Result<Vec<R>, DataError> {
+        match self.wants(field) {
+            true => listed(self.connection),
+            false => Ok(Vec::new()),
+        }
+    }
+
+    fn own<R: UserRecord>(&self, field: &str) -> Result<Vec<R>, DataError> {
+        match self.wants(field) {
+            true => all(self.connection),
+            false => Ok(Vec::new()),
+        }
+    }
+
+    fn editable<R: UserRecord>(&self, field: &str) -> Result<Vec<R>, DataError> {
+        match self.wants(field) {
+            true => editable(self.connection),
+            false => Ok(Vec::new()),
+        }
+    }
+}
+
+/// The settings, the profile and the terms in the JSON they are stored in, over
+/// those a first launch starts with. A write that edits them edits this, which
+/// has the fields of a newer version too.
+pub(super) struct StoredSettings {
+    pub(super) document: Value,
+    /// What the person has seen of the recent items, by item.
+    recent_seen: Option<BTreeMap<String, String>>,
+}
+
+impl StoredSettings {
+    /// As they are shown: with what 教務 says of a fresh profile.
+    pub(super) fn read(connection: &Connection) -> Result<Self, DataError> {
+        let mut settings = Self::read_own(connection)?;
+        if let Some(identity) = read_setting(connection, "kyomuAcademicIdentity")? {
+            apply_school_identity(&mut settings.document, &identity);
+        }
+        Ok(settings)
+    }
+
+    /// Without what 教務 says.
+    pub(super) fn read_own(connection: &Connection) -> Result<Self, DataError> {
+        let mut document = empty_document();
         for key in [
             "deviceId",
             "selectedTerm",
@@ -545,38 +584,48 @@ impl DataStore {
             "academicProfile",
             "classGroups",
             "importStatus",
-            "recentSeen",
             "syncStatus",
             "logs",
         ] {
             if let Some(value) = read_setting(connection, key)? {
-                workspace[key] = value;
+                document[key] = value;
             }
         }
+        let settings = &mut document["settings"];
         if let Some(value) = read_setting(connection, "devicePreferences")? {
-            apply_preferences(&mut workspace["settings"], value);
+            apply_preferences(settings, value);
         }
         // A preference without a record, or cleared, or of another shape keeps
         // its default.
         for (key, pointer) in SYNCED_PREFERENCES {
-            if let Some(value) = read_setting(connection, key)?
-                .filter(|value| !value.is_null() && fits_preference(key, value))
-            {
-                set_at(&mut workspace["settings"], pointer, value);
+            let stored = read_setting(connection, key)?;
+            let stored = stored.filter(|value| !value.is_null() && fits_preference(key, value));
+            if let Some(value) = stored {
+                set_at(settings, pointer, value);
             }
         }
         // Shells and reminders read one resolved value per preference.
-        if let Some(notifications) = workspace.pointer_mut("/settings/notifications") {
+        if let Some(notifications) = settings.get_mut("notifications") {
             resolve(notifications)?;
         }
         if let Some(value) = read_setting(connection, "cloud")? {
-            workspace["settings"]["cloud"] = retire_providers(&value);
+            settings["cloud"] = retire_providers(&value);
         }
-        Ok(())
+
+        let recent_seen = read_setting(connection, "recentSeen")?;
+        let recent_seen = recent_seen.map(|seen| {
+            let seen = seen.as_object().into_iter().flatten();
+            seen.filter_map(|(item, version)| Some((item.clone(), version.as_str()?.to_owned())))
+                .collect()
+        });
+        Ok(Self { document, recent_seen })
     }
 
-    /// The records dataset_state feeds, `SYNC_RECORDS`.
-    fn sync_records_from(connection: &Connection) -> Result<Value, DataError> {
-        Ok(freshness_records(&crate::store::sync_state::list(connection, None)?)?)
+    /// Them as the workspace has them, which lists no record yet.
+    pub(super) fn workspace(&self) -> Result<Workspace, DataError> {
+        Ok(Workspace {
+            recent_seen: self.recent_seen.clone(),
+            ..readable(&self.document, checked(&empty_document())?)
+        })
     }
 }

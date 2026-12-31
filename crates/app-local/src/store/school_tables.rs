@@ -1,7 +1,7 @@
 //! The tables of what the school lists, whose columns are their struct's
 //! fields, and which freshness keys write each.
 use super::record::{record, upsert, Column, Columns, Reader, Record, Statements};
-use super::tables::{from_row, table, Table};
+use super::record_json::from_row;
 use super::*;
 use app_rules::freshness::Dataset;
 use app_rules::workspace::contracts::{
@@ -27,7 +27,7 @@ pub(crate) struct ReadRow<R> {
 }
 
 /// A record a read writes to a table of its own, as a [`ReadRow`].
-pub(crate) trait ReadRecord: Columns + Serialize + DeserializeOwned {
+pub trait ReadRecord: Columns + Serialize + DeserializeOwned {
     const TABLE: &'static str;
     /// The statements of the table of its rows.
     fn row_sql() -> &'static Statements;
@@ -382,7 +382,9 @@ record!(Offering in "offerings" {
 
 /// A school table, and what an upgrade needs to know of it.
 pub(super) struct SchoolTable {
-    pub table: Table,
+    pub name: &'static str,
+    #[cfg(test)]
+    pub columns: fn() -> Vec<Column>,
     /// The keys whose reads write it: a dataset, and what its key starts with.
     pub read_by: &'static [(Dataset, &'static str)],
     /// Stores a row an older format kept as JSON, under the hash it had.
@@ -414,7 +416,9 @@ pub(super) const SCHOOL_TABLES: &[SchoolTable] = &[
     read_table::<ClassSchedule>(&[(Dataset::Reference, "class-schedules/")]),
     read_table::<Exam>(&[(Dataset::Reference, "exams/")]),
     SchoolTable {
-        table: table::<Offering, true>(),
+        name: <Offering as Record>::TABLE,
+        #[cfg(test)]
+        columns: super::record::columns::<Offering>,
         read_by: &[(Dataset::Reference, "courses/")],
         // A catalog import compares the rows themselves.
         convert: |transaction, row, _| Ok(upsert(transaction, &from_row::<Offering>(row)?)?),
@@ -423,7 +427,9 @@ pub(super) const SCHOOL_TABLES: &[SchoolTable] = &[
 
 const fn read_table<R: ReadRecord>(read_by: &'static [(Dataset, &'static str)]) -> SchoolTable {
     SchoolTable {
-        table: table::<ReadRow<R>, true>(),
+        name: <R as ReadRecord>::TABLE,
+        #[cfg(test)]
+        columns: super::record::columns::<ReadRow<R>>,
         read_by,
         convert: |transaction, row, hash| {
             let mut read = from_row::<ReadRow<R>>(row)?;

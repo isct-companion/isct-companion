@@ -13,15 +13,15 @@ use crate::schedule::school_reads::SchoolReads;
 use crate::schedule::session_diff::{
     Base, Conflict, Decision, Field, Issue, Lesson, Slot, Target, Time,
 };
+use crate::workspace::contracts::Workspace;
 use crate::workspace::dates::parse_civil_date;
 use crate::workspace::periods::TeachingPeriod;
 use chrono::NaiveDate;
-use serde_json::Value;
 use std::collections::BTreeSet;
 
 /// Every change of the person's that waits for them, course by course.
 pub fn session_reviews(
-    workspace: &Value,
+    workspace: &Workspace,
     school: &SchoolReads,
 ) -> Result<Vec<SessionReview>, RuleError> {
     let mut reviews = Vec::new();
@@ -45,7 +45,7 @@ pub fn session_reviews(
 /// What deciding the review `id`, read as `version`, stores. Refused when
 /// the review is gone or changed since it was read.
 pub fn review_write(
-    workspace: &Value,
+    workspace: &Workspace,
     school: &SchoolReads,
     id: &str,
     version: &str,
@@ -222,7 +222,7 @@ fn version_of(review: &SessionReview) -> Result<String, RuleError> {
 
 fn parse_id(id: &str) -> Result<(String, Target), RuleError> {
     let bad = || RuleError::InvalidInput("Not a review of this app's.".into());
-    let value: Value = serde_json::from_str(id).map_err(|_| bad())?;
+    let value: serde_json::Value = serde_json::from_str(id).map_err(|_| bad())?;
     let course = value["course"].as_str().ok_or_else(bad)?.to_owned();
     let target = serde_json::from_value(value["target"].clone()).map_err(|_| bad())?;
     Ok((course, target))

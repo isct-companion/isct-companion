@@ -3,7 +3,7 @@
 
 use crate::announcements::{view, AnnouncementsView, RunningApp};
 use crate::error::RuleError;
-use crate::freshness::reference::subscription_views;
+use crate::freshness::reference::{subscription_views, SubscriptionViews};
 use crate::schedule::alternation::{class_group_choices, ClassGroupChoice};
 use crate::schedule::calendar::{academic_year_calendar, AcademicYearCalendar, TimetableYear};
 use crate::schedule::class_room::ClassRoom;
@@ -41,10 +41,12 @@ use crate::workspace::academic_profile::validate_academic_profile;
 use crate::workspace::changes::WorkspaceChange::*;
 use crate::workspace::changes::{feeding, loadable, WorkspaceChange};
 use crate::workspace::checks::{course_check, event_problem, CourseCheck, EventCheck};
+use crate::workspace::contracts::{AcademicCalendarDay, AcademicProfile, Workspace};
 use crate::workspace::dates::{parse_civil_date, parse_timestamp, Term};
 use crate::workspace::notifications::reminder_lead_options;
 use crate::workspace::periods::{teaching_periods, TeachingPeriod};
-use crate::workspace::records::{array, text, visible};
+use crate::workspace::rows::{self, shell_json, Stored};
+use crate::workspace::versions::canonical_numbers;
 use chrono::{DateTime, FixedOffset, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -380,7 +382,7 @@ pub fn reads_of<'a>(queries: impl IntoIterator<Item = &'a WorkspaceQuery>) -> Ve
 pub enum WorkspaceQueryResult {
     TeachingPeriods(Vec<TeachingPeriod>),
     WorkspaceOverview(WorkspaceOverview),
-    SubscriptionViews(#[cfg_attr(feature = "ts", ts(type = "unknown"))] Value),
+    SubscriptionViews(#[cfg_attr(feature = "ts", ts(type = "unknown"))] SubscriptionViews),
     PlanningWeek(PlanningWeek),
     AcademicYears(AcademicYearIndex),
     TaskView(TaskView),
@@ -410,7 +412,7 @@ pub enum WorkspaceQueryResult {
     TimetableYear(TimetableYear),
     QuarterIcs(String),
     IntensiveDays(Vec<ScheduleIntensiveDay>),
-    AcademicProfile(#[cfg_attr(feature = "ts", ts(type = "unknown"))] Value),
+    AcademicProfile(#[cfg_attr(feature = "ts", ts(type = "unknown"))] AcademicProfile),
     ClassGroups(Vec<ClassGroupChoice>),
     Records(#[cfg_attr(feature = "ts", ts(type = "Record<string, unknown>"))] Value),
     Preferences(Preferences),
@@ -442,7 +444,7 @@ impl WorkspaceQueryResult {
 /// `request` evaluated over `workspace` and the school records read with it, at
 /// `now` in `app`. A request that names its own moment is answered for that.
 pub fn query(
-    workspace: &Value,
+    workspace: &Workspace,
     school: &SchoolReads,
     request: WorkspaceQuery,
     now: DateTime<Utc>,
@@ -474,46 +476,30 @@ pub fn query(
         WorkspaceQuery::WorkspaceOverview { term } => Ok(WorkspaceQueryResult::WorkspaceOverview(
             workspace_overview(workspace, school, &term)?,
         )),
-        WorkspaceQuery::SubscriptionViews => {
-            Ok(WorkspaceQueryResult::SubscriptionViews(subscription_views(workspace)))
-        }
+        WorkspaceQuery::SubscriptionViews => Ok(WorkspaceQueryResult::SubscriptionViews(
+            subscription_views(workspace, &school.freshness),
+        )),
         WorkspaceQuery::PlanningWeek { term } => Ok(WorkspaceQueryResult::PlanningWeek(
             planning_week(workspace, &school.rooms, &term)?,
         )),
         WorkspaceQuery::AcademicYears { date, selected_year } => {
             let current_year = calendar::academic_year_of(&date)?;
             let mut years = vec![current_year, selected_year];
-            years.extend(
-                array(workspace, "academicCalendar")
-                    .iter()
-                    .filter_map(|row| {
-                        row.get("academicYear")
-                            .and_then(Value::as_i64)
-                            .map(|year| year as i32)
-                            .or_else(|| {
-                                text(row, "date")
-                                    .and_then(|date| calendar::academic_year_of(date).ok())
-                            })
-                    }),
-            );
-            years.extend(array(workspace, "exceptions").iter().filter_map(|row| {
-                text(row, "date").and_then(|date| calendar::academic_year_of(date).ok())
-            }));
+            let published = workspace.academic_calendar.iter();
+            years.extend(published.filter_map(AcademicCalendarDay::year));
+            let own = workspace.exceptions.iter();
+            years.extend(own.filter_map(|day| calendar::academic_year_of(&day.date).ok()));
             // A year with the person's own quarter starts stays reachable
             // even when no official calendar covers it.
-            years.extend(
-                array(&workspace["academicProfile"], "years")
-                    .iter()
-                    .filter_map(|row| row.get("academicYear").and_then(Value::as_i64))
-                    .map(|year| year as i32),
-            );
+            let configured = workspace.academic_profile.years.iter();
+            years.extend(configured.map(|year| year.academic_year));
             years.sort_unstable();
             years.dedup();
             Ok(WorkspaceQueryResult::AcademicYears(AcademicYearIndex { current_year, years }))
         }
         WorkspaceQuery::Announcements => Ok(WorkspaceQueryResult::Announcements(view(
             &school.announcements,
-            workspace,
+            &workspace.settings.locale,
             &school.dismissed_announcements,
             now,
             app,
@@ -636,36 +622,26 @@ pub fn query(
             )?))
         }
         WorkspaceQuery::ValidateAcademicProfile { profile } => {
-            Ok(WorkspaceQueryResult::AcademicProfile(validate_academic_profile(
-                &request_value(profile)?,
-            )?))
+            Ok(WorkspaceQueryResult::AcademicProfile(validate_academic_profile(&profile)?))
         }
         WorkspaceQuery::Preferences => {
-            Ok(WorkspaceQueryResult::Preferences(preferences::preferences(workspace)?))
+            Ok(WorkspaceQueryResult::Preferences(preferences::preferences(workspace)))
         }
         WorkspaceQuery::SiteStyleSource { site } => Ok(WorkspaceQueryResult::SiteStyleSource(
             preferences::site_style_source(workspace, site)?,
         )),
         WorkspaceQuery::StudyProfile => {
-            Ok(WorkspaceQueryResult::StudyProfile(preferences::study_profile(workspace)?))
+            Ok(WorkspaceQueryResult::StudyProfile(preferences::study_profile(workspace)))
         }
         WorkspaceQuery::Records { fields } => {
             let mut records = serde_json::Map::new();
             for field in fields.iter().map(String::as_str).chain(ALWAYS_RECORDS) {
-                let Some(value) = workspace.get(field) else {
-                    continue;
-                };
-                // Core computes with deleted rows; no page shows one.
-                let shown = match value {
-                    Value::Array(rows) => rows.iter().filter(|row| visible(row)).cloned().collect(),
-                    value => value.clone(),
-                };
-                records.insert(field.to_owned(), shown);
+                if let Some(shown) = record_field(workspace, school, field)? {
+                    records.insert(field.to_owned(), shown);
+                }
             }
-            records.insert(
-                "reminderLeadOptions".into(),
-                serde_json::json!(reminder_lead_options(&workspace["settings"]["notifications"])?),
-            );
+            let leads = reminder_lead_options(&workspace.settings.notifications);
+            records.insert("reminderLeadOptions".into(), serde_json::to_value(leads)?);
             Ok(WorkspaceQueryResult::Records(Value::Object(records)))
         }
         WorkspaceQuery::ClassGroups { today } => {
@@ -685,6 +661,58 @@ const ALWAYS_RECORDS: [&str; 6] = [
     "terms",
 ];
 
-fn request_value(value: impl Serialize) -> Result<Value, RuleError> {
-    serde_json::to_value(value).map_err(|error| RuleError::InvalidInput(error.to_string()))
+/// The field `name` of a `Records` answer, none for one there is not. Core
+/// computes with deleted rows; no page shows one.
+fn record_field(
+    workspace: &Workspace,
+    school: &SchoolReads,
+    name: &str,
+) -> Result<Option<Value>, RuleError> {
+    fn shown<T: Stored + Serialize>(rows: &[T]) -> Result<Value, RuleError> {
+        rows::visible(rows).map(shell_json).collect()
+    }
+    /// The school's records, whose fields without a value are `null`.
+    fn listed<T: Stored + Serialize>(rows: &[T]) -> Result<Value, RuleError> {
+        let mut rows = serde_json::to_value(rows::visible(rows).collect::<Vec<_>>())?;
+        canonical_numbers(&mut rows);
+        Ok(rows)
+    }
+    Ok(Some(match name {
+        "schemaVersion" => workspace.schema_version.into(),
+        "deviceId" => workspace.device_id.as_str().into(),
+        "selectedTerm" => workspace.selected_term.as_str().into(),
+        "currentTerm" => workspace.current_term.as_str().into(),
+        "terms" => serde_json::to_value(workspace.terms.iter().flatten().collect::<Vec<_>>())?,
+        "settings" => shell_json(&workspace.settings)?,
+        "academicProfile" => shell_json(&workspace.academic_profile)?,
+        "importStatus" => shell_json(&workspace.import_status)?,
+        "syncStatus" => shell_json(&workspace.sync_status)?,
+        "classGroups" => return workspace.class_groups.as_ref().map(shell_json).transpose(),
+        "recentSeen" => return workspace.recent_seen.as_ref().map(shell_json).transpose(),
+        "logs" => return workspace.logs.as_ref().map(shell_json).transpose(),
+        "courses" => shown(&workspace.courses)?,
+        "memberships" => shown(&workspace.memberships)?,
+        "assignments" => shown(&workspace.assignments)?,
+        "materials" => shown(&workspace.materials)?,
+        "events" => shown(&workspace.events)?,
+        "planItems" => shown(&workspace.plan_items)?,
+        "exceptions" => shown(&workspace.exceptions)?,
+        "intensiveSchedules" => shown(&workspace.intensive_schedules)?,
+        "academicCalendar" => shown(&workspace.academic_calendar)?,
+        "gpaSummary" => shown(&workspace.gpa_summary)?,
+        "departments" => shown(&workspace.departments)?,
+        "recommendedCourses" => shown(&workspace.recommended_courses)?,
+        "importantDates" => shown(&workspace.important_dates)?,
+        "classSchedules" => shown(&workspace.class_schedules)?,
+        "scheduleOverrides" => shown(&workspace.schedule_overrides)?,
+        "sessionRecords" => shown(&workspace.session_records)?,
+        "subscriptions" => shown(&workspace.subscriptions)?,
+        "scheduledTasks" => shown(&workspace.scheduled_tasks)?,
+        "registrations" => listed(&workspace.registrations)?,
+        "grades" => listed(&workspace.grades)?,
+        "lmsCourses" => listed(&workspace.lms_courses)?,
+        "freshness" => serde_json::to_value(&school.freshness.freshness)?,
+        "pageAvailability" => serde_json::to_value(&school.freshness.page_availability)?,
+        _ => return Ok(None),
+    }))
 }

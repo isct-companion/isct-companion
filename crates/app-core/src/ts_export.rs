@@ -73,11 +73,11 @@ pub fn typescript() -> Result<String, TsExportError> {
     let empty_workspace = app_rules::workspace::initial::initial_workspace(
         chrono::NaiveDate::from_ymd_opt(2026, 4, 1).ok_or(TsExportError::Date)?,
         "preview-device",
-        "2026-04-01T00:00:00.000Z",
     )?;
     let reminder_leads = app_rules::workspace::notifications::reminder_lead_options(
-        &empty_workspace["settings"]["notifications"],
-    )?;
+        &empty_workspace.settings.notifications,
+    );
+    let empty_workspace = app_rules::workspace::rows::shell_json(&empty_workspace)?;
     constant(
         &mut out,
         "COURSE_FILE_POLICY: CourseFilePolicy",

@@ -5,14 +5,13 @@
 use crate::error::RuleError;
 use crate::schedule::calendar::current_term_for;
 use crate::workspace::colors::event_color;
-use crate::workspace::contracts::PersonalEvent;
+use crate::workspace::contracts::Workspace;
 use crate::workspace::dates::parse_civil_date;
 use crate::workspace::periods::teaching_periods;
-use crate::workspace::records::{text, EditedRow};
+use crate::workspace::records::EditedRow;
 use crate::workspace::rows;
 use chrono::Datelike;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 #[cfg(feature = "ts")]
 use ts_rs::TS;
 
@@ -53,7 +52,7 @@ const AFTERNOON: u8 = 5;
 /// A new event on `date` (a civil date), on `weekday` when a timetable
 /// column without dates names one, at `periods` when a cell chose them.
 pub(crate) fn new_event_draft(
-    workspace: &Value,
+    workspace: &Workspace,
     date: &str,
     weekday: Option<u8>,
     periods: Option<[u8; 2]>,
@@ -86,8 +85,7 @@ pub(crate) fn new_event_draft(
     };
     let (start_time, end_time) = (start.start_time.clone(), end.end_time.clone());
     Ok(NewEventDraft {
-        term_id: current_term_for(workspace, day)
-            .or_else(|| text(workspace, "currentTerm").map(str::to_owned)),
+        term_id: Some(current_term_for(workspace, day)),
         days: vec![weekday],
         start_time,
         end_time,
@@ -95,9 +93,10 @@ pub(crate) fn new_event_draft(
 }
 
 /// The weekly event `id` as its form opens on it.
-pub(crate) fn event_draft(workspace: &Value, id: &str) -> Result<EventDraft, RuleError> {
-    let event: PersonalEvent = rows::by_id(workspace, id)?
-        .ok_or_else(|| RuleError::InvalidInput(format!("Event {id} is no longer there.")))?;
+pub(crate) fn event_draft(workspace: &Workspace, id: &str) -> Result<EventDraft, RuleError> {
+    let event = rows::by_id(&workspace.events, id)
+        .ok_or_else(|| RuleError::InvalidInput(format!("Event {id} is no longer there.")))?
+        .clone();
     Ok(EventDraft {
         editing: EditedRow {
             id: id.into(),

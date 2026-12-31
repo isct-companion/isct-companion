@@ -2,6 +2,7 @@
 //! on this one, what each may be, and how a form's edit is applied to them.
 use crate::error::RuleError;
 use crate::school::departments::SyllabusDepartment;
+use crate::text::locale::ContentLanguage;
 use crate::text::merge::{three_way, Changed};
 use crate::workspace::checks::validate_contract;
 use crate::workspace::class_groups::validate_class_groups;
@@ -13,6 +14,13 @@ use crate::workspace::study_profile::{
 };
 use crate::workspace::versions::content_hash;
 use serde_json::{json, Map, Value};
+
+impl contracts::Settings {
+    /// The language school text shows in.
+    pub fn language(&self) -> ContentLanguage {
+        ContentLanguage::chosen(self.content_language.as_deref(), &self.locale)
+    }
+}
 
 pub const LEGACY_PREFERENCES: &str = "userPreferences";
 

@@ -38,6 +38,20 @@ fn serde_skip(attr: &Attribute) -> bool {
     skip
 }
 
+/// Stored records a read model carries as they are. The shells take them as
+/// JSON, as they do the contract types.
+const STORED: [&str; 6] = [
+    "AcademicProfile",
+    "CalendarState",
+    "OfficialDay",
+    "OwnDay",
+    "Shown",
+    "SubscriptionViews",
+];
+fn is_stored(ident: &syn::Ident) -> bool {
+    STORED.iter().any(|name| ident == name)
+}
+
 struct ForeignTypes;
 impl VisitMut for ForeignTypes {
     fn visit_attribute_mut(&mut self, _: &mut Attribute) {}
@@ -51,6 +65,15 @@ impl VisitMut for ForeignTypes {
             Type::Reference(_) => *ty = syn::parse_quote!(String),
             Type::Tuple(_) => *ty = syn::parse_quote!(JsonValue),
             Type::Path(path) if path.path.is_ident("Value") => *ty = syn::parse_quote!(JsonValue),
+            Type::Path(path)
+                if path
+                    .path
+                    .segments
+                    .last()
+                    .is_some_and(|part| is_stored(&part.ident)) =>
+            {
+                *ty = syn::parse_quote!(JsonValue)
+            }
             Type::Path(path)
                 if path.path.segments.len() == 2
                     && path.path.segments[0].ident == "serde_json"
@@ -313,6 +336,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             match item {
                 Item::Struct(mut item)
                     if matches!(item.fields, syn::Fields::Named(_))
+                        && !is_stored(&item.ident)
                         && matches!(item.vis, syn::Visibility::Public(_))
                         && item.attrs.iter().any(|a| {
                             a.path().is_ident("derive")
@@ -363,6 +387,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }
                 Item::Enum(mut item)
                     if matches!(item.vis, syn::Visibility::Public(_))
+                        && !is_stored(&item.ident)
                         && item.attrs.iter().any(|a| {
                             a.path().is_ident("derive")
                                 && a.to_token_stream().to_string().contains("Serialize")

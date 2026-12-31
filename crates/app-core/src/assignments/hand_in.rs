@@ -9,6 +9,7 @@ use app_rules::{
         course_detail::{self, AssignmentDetail},
         query::{self, WorkspaceQuery},
     },
+    workspace::contracts::Workspace,
 };
 use app_school::{
     browser::{
@@ -78,7 +79,7 @@ fn selection(
 pub(crate) fn assignment_detail_in(
     store: &DataStore,
     assignment: &str,
-) -> Result<(Arc<serde_json::Value>, Option<AssignmentDetail>), DataError> {
+) -> Result<(Arc<Workspace>, Option<AssignmentDetail>), DataError> {
     let fields = app_rules::workspace::changes::loaded_fields(query::reads_of(&[
         WorkspaceQuery::AssignmentDetail { assignment_id: assignment.into() },
     ]));

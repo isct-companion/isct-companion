@@ -3,7 +3,7 @@ use crate::test_support::{
     data, manual_course, receive_old_copy, row, save_at, sync, with_json_rows, without_document,
 };
 use app_rules::merge::document::{field_key, Origin};
-use app_rules::workspace::{course_ids, fields::HISTORY};
+use app_rules::workspace::{contracts::CourseOverride, course_ids, fields::HISTORY};
 use rusqlite::params;
 
 const EVENTS: &str = "personal_events";
@@ -476,6 +476,25 @@ fn renaming_cannot_overwrite_an_unreadable_destination() {
     assert!(matches!(refused, Err(DataError::Compatibility(_))));
 }
 
+/// A correction goes by its exam, so a new one, which names no record, cannot
+/// take the place of one whose published facts this version cannot read.
+#[test]
+fn a_new_correction_cannot_replace_one_this_version_cannot_read() {
+    let store = data("unread-correction");
+    let table = "schedule_overrides";
+    let correction = |date: &str| json!({"targetKey":"reference:final","targetKind":"exam","date":date,"hidden":false});
+    let stored = store
+        .put_user_record(table, correction("2026-04-14"))
+        .unwrap();
+    let id = stored["id"].as_str().unwrap();
+    write_field(&store, table, id, "base", json!({"date":"2026-04-10"}));
+    assert!(store.user_rows(table).unwrap().is_empty());
+
+    let refused = store.put_user_record(table, correction("2026-04-15"));
+    assert!(matches!(refused, Err(DataError::Compatibility(_))), "{refused:?}");
+    assert_eq!(held_field(&store, table, id, "base")["date"], "2026-04-10");
+}
+
 #[test]
 fn the_conversion_of_old_class_changes_reads_the_id_a_row_was_made_with() {
     let store = data("columns-legacy-id");
@@ -494,7 +513,7 @@ fn the_conversion_of_old_class_changes_reads_the_id_a_row_was_made_with() {
                 cache,
                 actor: "test",
             }
-            .written_rows(OVERRIDES)
+            .written_rows::<CourseOverride>()
         })
         .unwrap();
     assert_eq!(rows[0].0["legacyId"], "made-on-an-old-version");

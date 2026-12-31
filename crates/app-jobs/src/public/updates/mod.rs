@@ -3,7 +3,9 @@ use crate::engine::{BackgroundWork, Duty};
 use app_infra::http::BoxFuture;
 use app_local::store::DataStore;
 use app_rules::error::{Coded, ErrorCode};
+use app_rules::workspace::contracts::Settings;
 use chrono::{DateTime, Duration, Utc};
+#[cfg(any(test, not(feature = "demo")))]
 use serde_json::Value;
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -109,14 +111,14 @@ struct Checks {
 }
 
 impl Checks {
-    fn view(&self, workspace: &Value) -> AppUpdate {
+    fn view(&self, settings: &Settings) -> AppUpdate {
         let release = self.release.clone();
         AppUpdate {
             up_to_date: self.up_to_date && release.is_none(),
             check_failed: self.check_failed,
             prompt: release.as_ref().is_some_and(|release| {
                 self.set_aside.as_deref() != Some(&release.version)
-                    && prompts(workspace, &release.version)
+                    && prompts(settings, &release.version)
             }),
             release,
         }
@@ -163,7 +165,7 @@ impl UpdateChecks {
         let workspace = self.store.load_fields(&[])?;
         let update = {
             let mut state = self.state();
-            let update = state.view(&workspace);
+            let update = state.view(&workspace.settings);
             state.published = update.clone();
             update
         };
@@ -194,7 +196,7 @@ impl UpdateChecks {
 
     pub fn current(&self) -> Result<AppUpdate, app_local::store::DataError> {
         let workspace = self.store.load_fields(&[])?;
-        Ok(self.state().view(&workspace))
+        Ok(self.state().view(&workspace.settings))
     }
 
     /// "Later": `version` is not offered again until the next launch.
@@ -287,7 +289,7 @@ impl Duty for UpdateChecks {
     fn run(self: Arc<Self>) -> BoxFuture<'static, ()> {
         Box::pin(async move {
             match self.store.load_fields(&[]) {
-                Ok(workspace) if !update_checks(&workspace) => {
+                Ok(workspace) if !update_checks(&workspace.settings) => {
                     self.state().off = true;
                     return;
                 }
@@ -494,30 +496,22 @@ pub(crate) fn newer_release(current: &str, available: &str) -> Result<bool, AppU
 
 /// Whether this device looks for a newer version on its own; absent reads as
 /// on. Turned off, only a check the person starts runs.
-pub(crate) fn update_checks(workspace: &Value) -> bool {
-    workspace
-        .pointer("/settings/appUpdateChecks")
-        .and_then(Value::as_bool)
-        != Some(false)
+pub(crate) fn update_checks(settings: &Settings) -> bool {
+    settings.app_update_checks != Some(false)
 }
 
-pub(crate) fn skipped_version(workspace: &Value) -> Option<&str> {
-    workspace
-        .pointer("/settings/skippedAppVersion")
-        .and_then(Value::as_str)
-        .map(|version| version.trim_start_matches('v'))
+pub(crate) fn skipped_version(settings: &Settings) -> Option<&str> {
+    let version = settings.skipped_app_version.as_deref()?;
+    Some(version.trim_start_matches('v'))
 }
 
 /// Whether the person's preferences let this version open the prompt.
-pub(crate) fn prompts(workspace: &Value, version: &str) -> bool {
-    update_checks(workspace) && skipped_version(workspace) != Some(version.trim_start_matches('v'))
+pub(crate) fn prompts(settings: &Settings, version: &str) -> bool {
+    update_checks(settings) && skipped_version(settings) != Some(version.trim_start_matches('v'))
 }
 
-pub fn automatic_updates(workspace: &Value) -> bool {
-    workspace
-        .pointer("/settings/automaticAppUpdates")
-        .and_then(Value::as_bool)
-        == Some(true)
+pub fn automatic_updates(settings: &Settings) -> bool {
+    settings.automatic_app_updates == Some(true)
 }
 
 /// What the native installer port records just before the process exits. On

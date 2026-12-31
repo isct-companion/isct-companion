@@ -1,4 +1,3 @@
-use super::workspace_write::revision;
 use super::*;
 use app_rules::merge::document::{self, Origin, DELETED, SETTINGS};
 use app_rules::workspace::backup::{backup_document, is_backup_setting, USER_BACKUP_TABLES};
@@ -24,7 +23,7 @@ impl DataStore {
         settings.retain(|row| row["key"].as_str().is_some_and(is_backup_setting));
         for row in &mut settings {
             if let Some(record) = row["key"].as_str().and_then(|key| records.get(key)) {
-                row[HISTORY] = record.history(revision(row));
+                row[HISTORY] = record.history(row["rev"].as_u64().unwrap_or(0));
             }
         }
         tables.insert(SETTINGS.into(), settings.into());
@@ -180,7 +179,7 @@ fn restored_settings(
     // A synced preference the copy lacks was at its default then (it gets a
     // record only once changed), so it goes back to it. Any other setting the
     // copy lacks keeps its current value.
-    let defaults = empty_workspace();
+    let defaults = empty_document();
     for (key, pointer) in SYNCED_PREFERENCES {
         let current = local.iter().find(|row| row["key"] == *key);
         let Some(current) = current.filter(|_| !kept.contains_key(*key)) else {

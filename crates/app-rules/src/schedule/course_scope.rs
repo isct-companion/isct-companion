@@ -1,72 +1,66 @@
 //! Which quarters a course belongs to: its placements, its LMS quarters and
 //! the term it was saved in.
-use crate::schedule::lms_placements::{current_lms_placements, lms_terms};
-use crate::workspace::contracts::{Course, Membership, PlanItem, SourceProvider};
-use crate::workspace::records::{array, text, visible};
-use crate::workspace::rows::{self, Row};
+use crate::schedule::lms_placements::{current_lms_placements, listed_courses, lms_terms};
+use crate::workspace::contracts::{Course, Membership, SourceProvider, Workspace};
+use crate::workspace::rows::{self, Stored};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 #[cfg(feature = "ts")]
 use ts_rs::TS;
 
 /// The courses the person takes, by quarter: the live memberships they did not
 /// withdraw from. A plan item only tries a course out.
-pub fn enrolments(workspace: &Value) -> impl Iterator<Item = Membership> + '_ {
-    rows::all::<Membership>(workspace).filter(Membership::enrolled)
+pub fn enrolments(workspace: &Workspace) -> impl Iterator<Item = &Membership> {
+    rows::visible(&workspace.memberships).filter(|row| row.enrolled())
 }
 
 /// What places a course on the timetable of a quarter: an enrolment or a plan
 /// item.
-pub(crate) struct Placement {
-    pub(crate) term_id: String,
+pub(crate) struct Placement<'a> {
+    pub(crate) term_id: &'a str,
     /// A plan item may name an offering no course was made of yet.
-    pub(crate) course_id: Option<String>,
+    pub(crate) course_id: Option<&'a str>,
 }
 
-pub(crate) fn placements(workspace: &Value) -> impl Iterator<Item = Placement> + '_ {
+pub(crate) fn placements(workspace: &Workspace) -> impl Iterator<Item = Placement<'_>> {
     let enrolments = enrolments(workspace).map(|row| Placement {
-        term_id: row.term_id,
-        course_id: Some(row.course_id),
+        term_id: &row.term_id,
+        course_id: Some(&row.course_id),
     });
-    enrolments.chain(rows::all::<PlanItem>(workspace).map(|row| Placement {
-        term_id: row.term_id,
-        course_id: row.course_id,
+    enrolments.chain(rows::visible(&workspace.plan_items).map(|row| Placement {
+        term_id: &row.term_id,
+        course_id: row.course_id.as_deref(),
     }))
 }
 
-pub fn planned_courses(workspace: &Value, term: &str) -> HashSet<String> {
-    rows::all::<PlanItem>(workspace)
+pub fn planned_courses<'a>(workspace: &'a Workspace, term: &str) -> HashSet<&'a str> {
+    rows::visible(&workspace.plan_items)
         .filter(|row| row.term_id == term)
-        .filter_map(|row| row.course_id)
+        .filter_map(|row| row.course_id.as_deref())
         .collect()
 }
 
 /// Course actions shown by the timetable panel and course editor.
 pub(crate) fn placement_actions(
-    workspace: &Value,
+    workspace: &Workspace,
     term: &str,
 ) -> BTreeMap<String, CoursePlacementActions> {
     let planned = planned_courses(workspace, term);
     let manual: HashSet<_> = enrolments(workspace)
-        .filter(Membership::is_manual)
-        .map(|row| row.course_id)
+        .filter(|row| row.is_manual())
+        .map(|row| row.course_id.as_str())
         .collect();
     let mut lms = HashMap::new();
     let lms_placements = current_lms_placements(workspace);
     // A quarter the person took a course off is a deleted membership.
-    for row in array(workspace, Membership::FIELD) {
-        let Ok(membership) = rows::read::<Membership>(row) else {
-            continue;
-        };
-        if lms_placements.contains(&membership.meta.id) {
-            let is_visible = visible(row) && membership.enrolled();
-            let (shown, can_restore) = lms.entry(membership.course_id).or_insert((false, false));
-            *shown |= is_visible;
-            *can_restore |= !visible(row);
-        }
+    let listed = workspace.memberships.iter();
+    for row in listed.filter(|row| lms_placements.contains(&row.meta.id)) {
+        let entry = lms.entry(row.course_id.as_str());
+        let (shown, can_restore) = entry.or_insert((false, false));
+        *shown |= row.is_visible() && row.enrolled();
+        *can_restore |= !row.is_visible();
     }
-    rows::all::<Course>(workspace)
+    rows::visible(&workspace.courses)
         .map(|course| {
             let id = course.meta.id.as_str();
             let owned = course.is_own();
@@ -84,7 +78,7 @@ pub(crate) fn placement_actions(
                 owned,
                 timetable,
             };
-            (course.meta.id, actions)
+            (course.meta.id.clone(), actions)
         })
         .collect()
 }
@@ -105,23 +99,20 @@ struct ActiveTerms {
 }
 
 impl ActiveTerms {
-    fn new(workspace: &Value) -> Self {
+    fn new(workspace: &Workspace) -> Self {
         let mut terms = Self::default();
         for row in placements(workspace) {
             if let Some(id) = row.course_id {
-                terms.local.entry(id).or_default().push(row.term_id);
+                let known = terms.local.entry(id.to_owned()).or_default();
+                known.push(row.term_id.to_owned());
             }
         }
-        for row in array(workspace, "lmsCourses")
-            .iter()
-            .filter(|row| visible(row) && row["hidden"] != true)
-        {
+        for row in listed_courses(workspace) {
             let quarters = lms_terms(row);
-            if let Some(id) = row["lmsId"].as_u64() {
-                terms.lms.entry(id).or_default().extend(quarters.clone());
-            }
-            if let Some(id) = text(row, "offeringId").filter(|id| !id.is_empty()) {
-                let known = terms.offering.entry(id.into()).or_default();
+            let known = terms.lms.entry(row.lms_id).or_default();
+            known.extend(quarters.iter().cloned());
+            if let Some(id) = row.offering_id.as_ref().filter(|id| !id.is_empty()) {
+                let known = terms.offering.entry(id.clone()).or_default();
                 known.extend(quarters);
             }
         }
@@ -147,9 +138,9 @@ impl ActiveTerms {
     }
 }
 
-pub(crate) fn lecture_courses(workspace: &Value, term: Option<&str>) -> Vec<Course> {
+pub(crate) fn lecture_courses<'a>(workspace: &'a Workspace, term: Option<&str>) -> Vec<&'a Course> {
     let active = ActiveTerms::new(workspace);
-    rows::all::<Course>(workspace)
+    rows::visible(&workspace.courses)
         .filter(|course| {
             active
                 .of(course)
@@ -159,7 +150,7 @@ pub(crate) fn lecture_courses(workspace: &Value, term: Option<&str>) -> Vec<Cour
 }
 
 /// Every quarter a course belongs to, including its active placements and LMS quarters.
-pub(crate) fn course_terms(workspace: &Value, course: &Course) -> Vec<String> {
+pub(crate) fn course_terms(workspace: &Workspace, course: &Course) -> Vec<String> {
     let active = ActiveTerms::new(workspace);
     let mut terms: Vec<_> = active.including_saved(course).map(str::to_owned).collect();
     terms.sort_unstable();
@@ -168,11 +159,11 @@ pub(crate) fn course_terms(workspace: &Value, course: &Course) -> Vec<String> {
 }
 
 /// Index course affiliations once when building records for every quarter.
-pub(crate) fn course_ids_by_term(workspace: &Value) -> BTreeMap<String, HashSet<String>> {
+pub(crate) fn course_ids_by_term(workspace: &Workspace) -> BTreeMap<String, HashSet<String>> {
     let active = ActiveTerms::new(workspace);
     let mut by_term = BTreeMap::<String, HashSet<String>>::new();
-    for course in rows::all::<Course>(workspace) {
-        for term in active.including_saved(&course) {
+    for course in rows::visible(&workspace.courses) {
+        for term in active.including_saved(course) {
             let ids = by_term.entry(term.to_owned()).or_default();
             ids.insert(course.meta.id.clone());
         }
@@ -181,23 +172,24 @@ pub(crate) fn course_ids_by_term(workspace: &Value) -> BTreeMap<String, HashSet<
 }
 
 /// The quarter's courses, including independently saved courses off the timetable.
-pub(crate) fn term_courses(workspace: &Value, term: &str) -> Vec<Course> {
+pub(crate) fn term_courses<'a>(workspace: &'a Workspace, term: &str) -> Vec<&'a Course> {
     let active = ActiveTerms::new(workspace);
-    rows::all::<Course>(workspace)
+    rows::visible(&workspace.courses)
         .filter(|course| active.including_saved(course).any(|t| t == term))
         .collect()
 }
 
-pub(crate) fn has_courses(workspace: &Value) -> bool {
+pub(crate) fn has_courses(workspace: &Workspace) -> bool {
     let active = ActiveTerms::new(workspace);
-    rows::all::<Course>(workspace).any(|course| active.including_saved(&course).next().is_some())
+    rows::visible(&workspace.courses).any(|course| active.including_saved(course).next().is_some())
 }
 
 /// Quarters with placements or independently saved courses.
-pub(crate) fn placement_terms(workspace: &Value) -> BTreeSet<String> {
-    rows::all::<Course>(workspace)
-        .filter_map(|course| saved_term(&course).map(str::to_owned))
+pub(crate) fn placement_terms(workspace: &Workspace) -> BTreeSet<String> {
+    rows::visible(&workspace.courses)
+        .filter_map(saved_term)
         .chain(placements(workspace).map(|row| row.term_id))
+        .map(str::to_owned)
         .collect()
 }
 

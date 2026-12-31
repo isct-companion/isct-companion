@@ -4,10 +4,9 @@ use super::contracts::{Occurrence, OccurrenceKind};
 use super::times::meeting_clock;
 use crate::rooms::{RoomText, Rooms};
 use crate::schedule::course_scope::placements;
-use crate::workspace::contracts::{Course, Meeting};
+use crate::workspace::contracts::{Course, Meeting, Workspace};
 use crate::workspace::periods::{teaching_periods, TeachingPeriod};
 use crate::workspace::rows;
-use serde_json::Value;
 use std::collections::HashSet;
 
 /// A course's meetings without those another covers. Imported summaries can
@@ -42,14 +41,15 @@ pub(crate) fn covering_meetings(meetings: Vec<Meeting>, clock: &[TeachingPeriod]
 /// Courses on the timetable of `term`: those with a live membership or plan
 /// item there. A course running 3Q–4Q is one course (its `termId` is where it
 /// was added) with a row in each quarter.
-pub fn scheduled_courses(workspace: &Value, term: &str) -> Vec<Course> {
+pub fn scheduled_courses(workspace: &Workspace, term: &str) -> Vec<Course> {
     let clock = teaching_periods(workspace).unwrap_or_default();
-    let ids: HashSet<String> = placements(workspace)
+    let ids: HashSet<&str> = placements(workspace)
         .filter(|row| row.term_id == term)
         .filter_map(|row| row.course_id)
         .collect();
-    rows::all::<Course>(workspace)
-        .filter(|course| ids.contains(&course.meta.id))
+    rows::visible(&workspace.courses)
+        .filter(|course| ids.contains(course.meta.id.as_str()))
+        .cloned()
         .map(|mut course| {
             course.meetings.retain(|meeting| {
                 let terms = meeting.term_ids.as_ref();

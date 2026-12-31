@@ -3,26 +3,39 @@
 //! their offering key.
 
 use super::*;
-use app_rules::merge::drafts::offering_key;
+use app_rules::workspace::contracts::{Course, PlanItem};
 
-/// The device's course for a plan or a saved description. The row's own ID
-/// is independent of this mapping and remains the sync and undo identity.
-pub(super) fn course_id(connection: &Connection, row: &Value) -> Result<Option<String>, DataError> {
-    let id = match offering_key(row) {
-        Some(key) => course_keys::lookup(connection, &key)?,
-        None => None,
-    };
-    Ok(id.or_else(|| row["courseId"].as_str().map(str::to_owned)))
+/// The device's course for a plan. The row's own ID is independent of this
+/// mapping and remains the sync and undo identity.
+pub(super) fn course_of_plan(
+    connection: &Connection,
+    plan: &PlanItem,
+) -> Result<Option<String>, DataError> {
+    let id = course_named(connection, plan.offering_key())?;
+    Ok(id.or_else(|| plan.course_id.clone()))
+}
+
+/// The device's course for a saved description.
+pub(super) fn course_described(
+    connection: &Connection,
+    description: &Course,
+) -> Result<Option<String>, DataError> {
+    course_named(connection, description.offering_key())
+}
+
+fn course_named(
+    connection: &Connection,
+    offering: Option<String>,
+) -> Result<Option<String>, DataError> {
+    offering.map_or(Ok(None), |key| course_keys::lookup(connection, &key))
 }
 
 pub(super) fn project_plan_courses(
     connection: &Connection,
-    plans: &mut [Value],
+    plans: &mut [PlanItem],
 ) -> Result<(), DataError> {
     for plan in plans {
-        if let Some(id) = course_id(connection, plan)? {
-            plan["courseId"] = id.into();
-        }
+        plan.course_id = course_of_plan(connection, plan)?;
     }
     Ok(())
 }

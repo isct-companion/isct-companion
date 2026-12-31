@@ -14,13 +14,11 @@ use crate::views::lms_html::{
     lesson_summary, mark_schedule, pictures_only, preferred_language, project_html, schedule_dates,
     unfilled_template, LmsTextVariants,
 };
-use crate::workspace::contracts::Course;
+use crate::workspace::contracts::{Course, Material, Workspace};
 use crate::workspace::dates::tokyo_date;
-use crate::workspace::records::{array, not_deleted as visible, text};
-use crate::workspace::rows;
+use crate::workspace::rows::{self, Stored};
 use chrono::{DateTime, FixedOffset};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 use std::collections::BTreeMap;
 #[cfg(feature = "ts")]
 use ts_rs::TS;
@@ -289,37 +287,38 @@ fn rail_labels(titles: &[Option<LessonTitle>]) -> Vec<Option<String>> {
     labels
 }
 
-fn section_of(row: &Value) -> i32 {
-    row.get("sectionNumber")
-        .and_then(Value::as_i64)
-        .or_else(|| row.get("session").and_then(Value::as_i64))
-        .unwrap_or_default() as i32
-}
+impl Material {
+    /// The number of the section it is listed in.
+    pub(crate) fn section(&self) -> i32 {
+        self.section_number.unwrap_or(self.session)
+    }
 
-/// The address an LMS item opens from, the same on every page that lists it:
-/// its activity page (`url`), else the file or link it resolved to
-/// (`resourceUrl`). `open_material` decides what either does; an empty
-/// value (a label has no page) is no address.
-pub(crate) fn item_source(row: &Value) -> Option<&str> {
-    let address = |key| text(row, key).filter(|value| !value.trim().is_empty());
-    address("url").or_else(|| address("resourceUrl"))
-}
+    /// The address an LMS item opens from, the same on every page that lists
+    /// it: its activity page (`url`), else the file or link it resolved to
+    /// (`resource_url`). `open_material` decides what either does; an empty
+    /// value (a label has no page) is no address.
+    pub(crate) fn source_url(&self) -> Option<&str> {
+        let addresses = [self.url.as_deref(), self.resource_url.as_deref()];
+        let mut addresses = addresses.into_iter().flatten();
+        addresses.find(|address| !address.trim().is_empty())
+    }
 
-/// The course's syllabus link among its materials, which the course page
-/// offers on its own rather than as course content.
-fn syllabus(row: &Value) -> bool {
-    let title = text(row, "title").unwrap_or_default().trim().to_lowercase();
-    title == "シラバス"
-        || title == "syllabus"
-        || text(row, "resourceUrl")
-            .is_some_and(|url| url.starts_with("https://syllabus.s.isct.ac.jp/"))
+    /// The course's syllabus link among its materials, which the course page
+    /// offers on its own rather than as course content.
+    fn is_syllabus(&self) -> bool {
+        let title = self.title.trim().to_lowercase();
+        let links_there = |url: &String| url.starts_with("https://syllabus.s.isct.ac.jp/");
+        title == "シラバス"
+            || title == "syllabus"
+            || self.resource_url.as_ref().is_some_and(links_there)
+    }
 }
 
 /// The section a material row sits in: the one with its section id, else
 /// its section number; a section the LMS record lacks is added from the row.
-fn place(lessons: &mut Vec<(Option<u64>, LessonContent)>, row: &Value) -> usize {
-    let section = section_of(row);
-    let section_id = row.get("sectionId").and_then(Value::as_u64);
+fn place(lessons: &mut Vec<(Option<u64>, LessonContent)>, row: &Material) -> usize {
+    let section = row.section();
+    let section_id = row.section_id;
     if let Some(index) = lessons
         .iter()
         .position(|(id, lesson)| match (section_id, id) {
@@ -334,7 +333,7 @@ fn place(lessons: &mut Vec<(Option<u64>, LessonContent)>, row: &Value) -> usize 
         LessonContent {
             section,
             section_id,
-            title: text(row, "sectionTitle").map(str::to_owned),
+            title: row.section_title.clone(),
             number: None,
             label: String::new(),
             label_number: None,
@@ -378,41 +377,31 @@ pub(crate) struct CourseLayout {
 }
 
 pub(crate) fn course_layout(
-    workspace: &Value,
+    workspace: &Workspace,
     course_id: &str,
 ) -> Result<Option<CourseLayout>, RuleError> {
-    let Some(course) = rows::shown::<Course>(workspace, course_id) else {
+    let Some(course) = rows::by_id(&workspace.courses, course_id) else {
         return Ok(None);
     };
-    let rows: Vec<&Value> = array(workspace, "materials")
+    let rows: Vec<_> = workspace
+        .materials
         .iter()
-        .filter(|row| {
-            visible(row)
-                && text(row, "courseId") == Some(course_id)
-                && row.get("visible").and_then(Value::as_bool) != Some(false)
-                && !syllabus(row)
-        })
+        .filter(|row| !row.is_deleted() && row.course_id == course_id)
+        .filter(|row| row.visible != Some(false) && !row.is_syllabus())
         .collect();
     let language = preferred_language(workspace);
     let mut material_reader_html = BTreeMap::new();
     // Sections from the LMS record, which also carries each section's text;
     // a course without one keeps the sections its materials name.
     let mut lessons: Vec<(Option<u64>, LessonContent)> = Vec::new();
-    for section in lms_record(workspace, &course)
-        .and_then(|record| record.get("sections"))
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter(|section| section.get("visible").and_then(Value::as_bool) != Some(false))
-    {
-        let number = section
-            .get("number")
-            .and_then(|value| value.as_i64().or_else(|| value.as_str()?.parse().ok()))
-            .unwrap_or_default() as i32;
-        let id = section
-            .get("id")
-            .and_then(|value| value.as_u64().or_else(|| value.as_str()?.parse().ok()));
-        let html = text(section, "bodyHtml")
+    let listed = lms_record(workspace, course).map(|record| record.sections.iter());
+    let listed = listed.into_iter().flatten();
+    for section in listed.filter(|section| section.visible != Some(false)) {
+        let number = section.number.unwrap_or_default() as i32;
+        let id = section.id;
+        let html = section
+            .body_html
+            .as_deref()
             .filter(|html| !unfilled_template(html))
             .map(|html| project_html(html, false, language))
             .unwrap_or_default();
@@ -421,7 +410,7 @@ pub(crate) fn course_layout(
             LessonContent {
                 section: number,
                 section_id: id,
-                title: text(section, "title").map(str::to_owned),
+                title: section.title.clone(),
                 number: None,
                 label: String::new(),
                 label_number: None,
@@ -437,7 +426,7 @@ pub(crate) fn course_layout(
     for row in &rows {
         let index = place(&mut lessons, row);
         let lesson = &mut lessons[index].1;
-        let module = text(row, "module");
+        let module = row.module.as_deref();
         // Assignments and quizzes have pages of their own (AssignmentDetail).
         if matches!(module, Some("assign" | "quiz")) {
             continue;
@@ -446,8 +435,8 @@ pub(crate) fn course_layout(
         lesson.posted |= kind != LessonItemKind::Label;
         let inline =
             matches!(kind, LessonItemKind::Page | LessonItemKind::Label | LessonItemKind::Forum);
-        let body = text(row, "bodyHtml");
-        let id = text(row, "id").unwrap_or_default();
+        let id = &row.meta.id;
+        let body = row.body_html.as_deref();
         let html = body
             .map(|html| project_html(html, true, language))
             .filter(|html| !html.preferred.is_empty());
@@ -455,35 +444,31 @@ pub(crate) fn course_layout(
             html
         } else {
             if let Some(html) = html {
-                material_reader_html.insert(id.to_owned(), html);
+                material_reader_html.insert(id.clone(), html);
             }
             None
         };
         let (body_html, original_body_html) = inline_html
             .map(|html| (Some(html.preferred), html.original))
             .unwrap_or_default();
-        let mut posts = Vec::new();
-        if let Some(value) = row.get("forumPosts") {
-            let records = Vec::<crate::school::lms::ForumPost>::deserialize(value)
-                .map_err(|e| RuleError::InvalidInput(format!("forum posts in {id}: {e}")))?;
-            posts.extend(records.into_iter().map(|post| CoursePost {
-                id: post.id,
-                title: post.title,
-                source_url: post.source_url,
-                posted_at: post.posted_at,
-                body: project_html(&post.body_html, true, language),
-            }));
-        }
+        let posts = row.forum_posts.iter().flatten();
+        let posts = posts.map(|post| CoursePost {
+            id: post.id.clone(),
+            title: post.title.clone(),
+            source_url: post.source_url.clone(),
+            posted_at: post.posted_at.clone(),
+            body: project_html(&post.body_html, true, language),
+        });
         lesson.items.push(LessonItem {
-            posts,
-            material_id: id.into(),
+            posts: posts.collect(),
+            material_id: id.clone(),
             kind,
-            title: text(row, "title").unwrap_or_default().into(),
+            title: row.title.clone(),
             pictures_only: kind == LessonItemKind::Label
                 && body_html.as_deref().is_some_and(pictures_only),
             body_html,
             original_body_html,
-            source: item_source(row).map(str::to_owned),
+            source: row.source_url().map(str::to_owned),
         });
     }
     // Each assignment sits where its LMS activity does.
@@ -491,10 +476,10 @@ pub(crate) fn course_layout(
     #[cfg_attr(not(feature = "desktop-workspaces"), allow(unused_mut))]
     let mut search_text = BTreeMap::new();
     for assignment in course_assignments(workspace, course_id) {
-        let id = assignment.meta.id;
+        let id = assignment.meta.id.clone();
         let source = assignment.lms_cmid.and_then(|cmid| {
-            rows.iter()
-                .find(|row| row.get("cmid").and_then(Value::as_u64) == Some(cmid))
+            let mut listed = rows.iter();
+            listed.find(|row| row.cmid == Some(cmid))
         });
         match source {
             Some(row) => {
@@ -545,7 +530,7 @@ pub(crate) fn course_layout(
             || !lesson.assignment_ids.is_empty()
     });
     Ok(Some(CourseLayout {
-        course,
+        course: course.clone(),
         lessons,
         material_reader_html,
         other_assignment_ids,
@@ -585,7 +570,7 @@ pub struct ClassDaysView {
 /// The class days `draft` would leave, numbered, without writing anything:
 /// what the editor shows while the person changes days before saving.
 pub fn class_days(
-    workspace: &Value,
+    workspace: &Workspace,
     school: &SchoolReads,
     course_id: &str,
     draft: &ClassDayDraft,
@@ -689,7 +674,7 @@ fn rail_and_plan(
 }
 
 pub fn course_content(
-    workspace: &Value,
+    workspace: &Workspace,
     school: &SchoolReads,
     course_id: &str,
     now: DateTime<FixedOffset>,

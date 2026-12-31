@@ -1,8 +1,8 @@
 //! The clock of the teaching periods, the person's own where they set one.
 use crate::error::RuleError;
+use crate::workspace::contracts::Workspace;
 use chrono::NaiveTime;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 #[cfg(feature = "ts")]
 use ts_rs::TS;
 
@@ -74,18 +74,12 @@ pub(crate) fn validate_teaching_periods(periods: &[TeachingPeriod]) -> Result<()
 
 /// Missing legacy data selects the product's official table. Once a table is
 /// stored, the whole table must be valid; individual entries never fall back.
-pub fn teaching_periods(workspace: &Value) -> Result<Vec<TeachingPeriod>, RuleError> {
-    let Some(value) = workspace
-        .pointer("/academicProfile/teachingPeriods")
-        .filter(|value| !value.is_null())
-    else {
+pub fn teaching_periods(workspace: &Workspace) -> Result<Vec<TeachingPeriod>, RuleError> {
+    let Some(periods) = &workspace.academic_profile.teaching_periods else {
         return Ok(default_teaching_periods());
     };
-    let periods: Vec<TeachingPeriod> = serde_json::from_value(value.clone()).map_err(|error| {
-        RuleError::InvalidInput(format!("Teaching periods are invalid: {error}"))
-    })?;
-    validate_teaching_periods(&periods)?;
-    Ok(periods)
+    validate_teaching_periods(periods)?;
+    Ok(periods.clone())
 }
 
 pub(crate) fn canonical_clock(raw: &str) -> Option<String> {

@@ -1,17 +1,17 @@
 //! Tools that answer what the app's course page, search and calendar page
 //! show, from Core's own queries.
-use super::dto::{self, pick, pick_all, wire_name};
+use super::dto::{self, all, pick, wire_name};
 use super::registry::{Effect, Tool};
-use super::{non_empty, parse_term, text, visible_rows, AgentError, Context};
+use super::{non_empty, parse_term, AgentError, Context};
 use app_rules::{
     schedule::{calendar::academic_year_calendar, exams, lesson_plan},
     text::html::plain_text,
     views::{course_content::course_content, search::lecture_search},
-    workspace::changes::WorkspaceChange as W,
+    workspace::{changes::WorkspaceChange as W, contracts, rows},
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::json;
 
 pub(super) struct CourseContent;
 
@@ -220,6 +220,18 @@ struct FoundCourse {
     instructor: String,
 }
 
+impl From<&contracts::Course> for FoundCourse {
+    fn from(course: &contracts::Course) -> Self {
+        Self {
+            id: course.meta.id.clone(),
+            term_id: course.term_id.clone(),
+            code: course.code.clone(),
+            title: course.title.clone(),
+            instructor: course.instructor.clone(),
+        }
+    }
+}
+
 #[derive(Default, Deserialize, Serialize, JsonSchema)]
 #[serde(default, rename_all = "camelCase")]
 struct FoundAssignment {
@@ -229,6 +241,17 @@ struct FoundAssignment {
     /// RFC 3339 with offset.
     #[serde(skip_serializing_if = "Option::is_none")]
     due_at: Option<String>,
+}
+
+impl From<&contracts::Assignment> for FoundAssignment {
+    fn from(assignment: &contracts::Assignment) -> Self {
+        Self {
+            id: assignment.meta.id.clone(),
+            course_id: assignment.course_id.clone(),
+            title: assignment.title.clone(),
+            due_at: assignment.due_at.clone(),
+        }
+    }
 }
 
 impl Tool for LectureSearch {
@@ -261,15 +284,11 @@ impl Tool for LectureSearch {
             None => exams::exam_terms(&workspace, &school),
         };
         let found = lecture_search(&workspace, &school, args.term.as_deref(), &query);
-        let rows = |field: &str, ids: &[String]| -> Vec<Value> {
-            visible_rows(&workspace, field)
-                .into_iter()
-                .filter(|row| text(row, "id").is_some_and(|id| ids.iter().any(|found| found == id)))
-                .collect()
-        };
+        let courses = rows::visible(&workspace.courses);
+        let assignments = rows::visible(&workspace.assignments);
         Ok(SearchAnswer {
-            courses: pick_all(&rows("courses", &found.course_ids))?,
-            assignments: pick_all(&rows("assignments", &found.assignment_ids))?,
+            courses: all(courses.filter(|row| found.course_ids.contains(&row.meta.id))),
+            assignments: all(assignments.filter(|row| found.assignment_ids.contains(&row.meta.id))),
             exams: terms
                 .iter()
                 .flat_map(|term| exams::exam_views(&workspace, &school, term))

@@ -1,27 +1,31 @@
-//! What tools answer. Each type lists the fields an agent gets, read out of
-//! a stored row by name: sync bookkeeping, and any field the store adds
-//! later, never reaches a client unless it is named here. School HTML
+//! What tools answer. Each type lists the fields an agent gets of a stored
+//! record: sync bookkeeping, and any field the store adds later, never reaches
+//! a client unless it is named here. School HTML
 //! arrives as plain text.
 use super::AgentError;
 use app_rules::{
     schedule::{
-        alternation, exams,
+        alternation,
+        calendar::CalendarState,
+        exams,
         occurrence::{self, problems},
     },
-    text::html::plain_text,
+    text::{html::plain_text, locale::Localized},
     views::timetable,
+    workspace::{contracts, school_records},
 };
 use schemars::JsonSchema;
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{json, Value};
 
 /// The named fields of `row`.
 pub(super) fn pick<T: DeserializeOwned>(row: &Value) -> Result<T, AgentError> {
     T::deserialize(row).map_err(|error| AgentError::Compatibility(error.to_string()))
 }
 
-pub(super) fn pick_all<T: DeserializeOwned>(rows: &[Value]) -> Result<Vec<T>, AgentError> {
-    rows.iter().map(pick).collect()
+/// Each record as a tool answers it.
+pub(super) fn all<'a, R: 'a, T: From<&'a R>>(records: impl IntoIterator<Item = &'a R>) -> Vec<T> {
+    records.into_iter().map(T::from).collect()
 }
 
 /// Text in the school's languages.
@@ -34,12 +38,31 @@ pub(super) struct Text {
     pub(crate) en: Option<String>,
 }
 
+impl From<&Localized> for Text {
+    fn from(text: &Localized) -> Self {
+        Self {
+            ja: text.ja.clone(),
+            en: text.en.clone(),
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, Deserialize, Serialize, JsonSchema)]
 #[serde(default)]
 pub(super) struct Credits {
     pub(crate) lecture: f64,
     pub(crate) exercise: f64,
     pub(crate) lab: f64,
+}
+
+impl From<&contracts::CreditSplit> for Credits {
+    fn from(credits: &contracts::CreditSplit) -> Self {
+        Self {
+            lecture: credits.lecture,
+            exercise: credits.exercise,
+            lab: credits.lab,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize, JsonSchema)]
@@ -66,6 +89,21 @@ pub(super) struct Meeting {
     pub(crate) valid_to: Option<String>,
 }
 
+impl From<&contracts::Meeting> for Meeting {
+    fn from(meeting: &contracts::Meeting) -> Self {
+        Self {
+            days: meeting.days.clone(),
+            periods: meeting.periods.clone(),
+            start_time: meeting.start_time.clone(),
+            end_time: meeting.end_time.clone(),
+            room: meeting.room.clone(),
+            term_ids: meeting.term_ids.clone(),
+            valid_from: meeting.valid_from.clone(),
+            valid_to: meeting.valid_to.clone(),
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, Deserialize, Serialize, JsonSchema)]
 #[serde(default, rename_all = "camelCase")]
 pub(super) struct Course {
@@ -86,6 +124,24 @@ pub(super) struct Course {
     pub(crate) meetings: Vec<Meeting>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
+}
+
+impl From<&contracts::Course> for Course {
+    fn from(course: &contracts::Course) -> Self {
+        Self {
+            id: course.meta.id.clone(),
+            edit_version: course.meta.edit_version.clone(),
+            term_id: course.term_id.clone(),
+            offering_id: course.offering_id.clone(),
+            code: course.code.clone(),
+            title: course.title.clone(),
+            instructor: course.instructor.clone(),
+            credits: course.credits,
+            instruction_language: course.instruction_language.as_str().to_owned(),
+            meetings: all(&course.meetings),
+            url: course.url.clone(),
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize, JsonSchema)]
@@ -116,11 +172,21 @@ pub(super) struct Assignment {
     pub(crate) completed_at: Option<String>,
 }
 
-impl Assignment {
-    pub(crate) fn from_row(row: &Value) -> Result<Self, AgentError> {
-        let mut assignment: Self = pick(row)?;
-        assignment.details = plain_text(&assignment.details);
-        Ok(assignment)
+impl From<&contracts::Assignment> for Assignment {
+    fn from(assignment: &contracts::Assignment) -> Self {
+        Self {
+            id: assignment.meta.id.clone(),
+            course_id: assignment.course_id.clone(),
+            title: assignment.title.clone(),
+            details: plain_text(&assignment.details),
+            due_at: assignment.due_at.clone(),
+            source_url: assignment.source_url.clone(),
+            submission: assignment.submission.clone(),
+            submission_status: assignment.submission_status.clone(),
+            grade: assignment.grade.clone(),
+            pinned: assignment.pinned,
+            completed_at: assignment.completed_at.clone(),
+        }
     }
 }
 
@@ -129,6 +195,15 @@ impl Assignment {
 pub(super) struct FolderFile {
     pub name: String,
     pub url: String,
+}
+
+impl From<&contracts::FolderFile> for FolderFile {
+    fn from(file: &contracts::FolderFile) -> Self {
+        Self {
+            name: file.name.clone(),
+            url: file.url.clone(),
+        }
+    }
 }
 
 /// One LMS item of a course: a page, file, link, folder or video.
@@ -154,36 +229,34 @@ pub(super) struct LmsItem {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) folder_files: Option<Vec<FolderFile>>,
     /// The page body, as plain text.
-    #[serde(alias = "bodyHtml", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub body: Option<String>,
 }
 
-impl LmsItem {
-    pub(crate) fn from_row(row: &Value) -> Result<Self, AgentError> {
-        let mut item: Self = pick(row)?;
-        item.body = item
-            .body
-            .as_deref()
-            .map(plain_text)
-            .filter(|body| !body.is_empty());
-        if let Some(value) = row.get("forumPosts") {
-            let posts: Vec<app_rules::school::lms::ForumPost> = pick(value)?;
-            let mut parts: Vec<String> = item.body.take().into_iter().collect();
-            for post in posts {
-                parts.extend(
-                    [
-                        post.title,
-                        post.posted_at.unwrap_or_default(),
-                        plain_text(&post.body_html),
-                    ]
-                    .into_iter()
-                    .filter(|s| !s.is_empty()),
-                );
-            }
-            item.body = (!parts.is_empty()).then(|| parts.join("\n\n"));
+impl From<&contracts::Material> for LmsItem {
+    fn from(item: &contracts::Material) -> Self {
+        let text = item.body_html.as_deref().map(plain_text);
+        let mut parts = vec![text.unwrap_or_default()];
+        for post in item.forum_posts.iter().flatten() {
+            parts.push(post.title.clone());
+            parts.push(post.posted_at.clone().unwrap_or_default());
+            parts.push(plain_text(&post.body_html));
         }
-        item.folder_files = item.folder_files.filter(|files| !files.is_empty());
-        Ok(item)
+        parts.retain(|part| !part.is_empty());
+        let files = item.folder_files.as_ref().filter(|files| !files.is_empty());
+        Self {
+            id: item.meta.id.clone(),
+            session: item.session,
+            title: item.title.clone(),
+            item_type: item.material_type.clone(),
+            section_number: item.section_number,
+            section_title: item.section_title.clone(),
+            module: item.module.clone(),
+            url: item.url.clone(),
+            resource_url: item.resource_url.clone(),
+            folder_files: files.map(all),
+            body: (!parts.is_empty()).then(|| parts.join("\n\n")),
+        }
     }
 }
 
@@ -211,6 +284,25 @@ pub(super) struct IntensiveDay {
     pub periods: Option<[u8; 2]>,
 }
 
+impl From<&contracts::IntensiveSchedule> for Intensive {
+    fn from(schedule: &contracts::IntensiveSchedule) -> Self {
+        let days = schedule.days.iter().flatten();
+        let days = days.map(|day| IntensiveDay {
+            date: day.date.clone(),
+            periods: day.periods.map(<[u8; 2]>::from),
+        });
+        Self {
+            id: schedule.meta.id.clone(),
+            edit_version: schedule.meta.edit_version.clone().unwrap_or_default(),
+            from: schedule.from.clone(),
+            to: schedule.to.clone(),
+            periods: schedule.periods.into(),
+            days: days.collect(),
+            room: schedule.room.clone(),
+        }
+    }
+}
+
 /// A weekly personal event: a template, like a course meeting.
 #[derive(Clone, Debug, Default, Deserialize, Serialize, JsonSchema)]
 #[serde(default, rename_all = "camelCase")]
@@ -223,6 +315,20 @@ pub(super) struct Event {
     pub(crate) start_time: String,
     pub(crate) end_time: String,
     pub room: String,
+}
+
+impl From<&contracts::PersonalEvent> for Event {
+    fn from(event: &contracts::PersonalEvent) -> Self {
+        Self {
+            id: event.meta.id.clone(),
+            term_id: event.term_id.clone(),
+            title: event.title.clone(),
+            days: event.days.clone(),
+            start_time: event.start_time.clone(),
+            end_time: event.end_time.clone(),
+            room: event.room.clone(),
+        }
+    }
 }
 
 /// A date's school-calendar state: a personal exception, or a holiday,
@@ -238,6 +344,17 @@ pub(super) struct CalendarDay {
     /// The weekday whose timetable runs, 1 = Monday.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) replacement_day: Option<u8>,
+}
+
+impl From<&CalendarState> for CalendarDay {
+    fn from(state: &CalendarState) -> Self {
+        Self {
+            date: state.date().to_owned(),
+            day_type: state.day_type().to_owned(),
+            label: state.label().into(),
+            replacement_day: state.replacement_day(),
+        }
+    }
 }
 
 /// An entry of the school's important-dates list covering a date.
@@ -285,8 +402,8 @@ impl Day {
             date,
             no_classes,
             calendar_notice,
-            calendar: calendar_state.as_ref().map(pick).transpose()?,
-            important_dates: pick_all(&important_dates)?,
+            calendar: calendar_state.as_ref().map(CalendarDay::from),
+            important_dates: pick(&json!(important_dates))?,
             occurrences: occurrences.into_iter().map(Occurrence::from).collect(),
         })
     }
@@ -670,11 +787,28 @@ pub(super) struct GpaSummary {
     pub(crate) earned_credits: f64,
 }
 
+impl From<&contracts::GpaSummary> for GpaSummary {
+    fn from(summary: &contracts::GpaSummary) -> Self {
+        Self {
+            scope: summary.scope.clone(),
+            gpa: summary.gpa,
+            gpt: summary.gpt,
+            earned_credits: summary.earned_credits,
+        }
+    }
+}
+
 /// One row of the 教務 GPA-by-term table, cell by cell.
 #[derive(Clone, Debug, Default, Deserialize, Serialize, JsonSchema)]
 #[serde(default)]
 pub(super) struct GpaTerm {
     pub cells: Value,
+}
+
+impl From<&school_records::GpaByTerm> for GpaTerm {
+    fn from(row: &school_records::GpaByTerm) -> Self {
+        Self { cells: json!(row.cells) }
+    }
 }
 
 /// One cell of the 教務 graduation requirement tables.
@@ -685,6 +819,17 @@ pub(super) struct Requirement {
     pub(crate) category: String,
     pub label: String,
     pub value: Value,
+}
+
+impl From<&school_records::RequirementProgress> for Requirement {
+    fn from(cell: &school_records::RequirementProgress) -> Self {
+        Self {
+            table: cell.table,
+            category: cell.category.clone(),
+            label: cell.label.clone(),
+            value: cell.value.as_str().into(),
+        }
+    }
 }
 
 /// One 教務 grade row; undergraduate and graduate pages fill different
@@ -710,6 +855,23 @@ pub(super) struct Grade {
     pub quarter: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub completed: Option<String>,
+}
+
+impl From<&school_records::Grade> for Grade {
+    fn from(grade: &school_records::Grade) -> Self {
+        Self {
+            category: (&grade.category).into(),
+            title: grade.title.clone(),
+            code: grade.code.clone(),
+            instructor: grade.instructor.clone(),
+            recommended: grade.recommended.clone(),
+            credits: grade.credits.clone(),
+            effective_credits: grade.effective_credits,
+            result: grade.result.clone(),
+            quarter: grade.quarter.clone(),
+            completed: grade.completed.clone(),
+        }
+    }
 }
 
 /// One 教務 registration or declared-credit row.
@@ -744,6 +906,27 @@ pub(super) struct Registration {
     pub(crate) unit_total: Option<f64>,
 }
 
+impl From<&school_records::Registration> for Registration {
+    fn from(row: &school_records::Registration) -> Self {
+        Self {
+            offering_id: row.offering_id.clone(),
+            title: row.title.clone().unwrap_or_default(),
+            code: row.code.clone(),
+            instructor: row.instructor.clone(),
+            // Its page names the quarters alone.
+            term_id: None,
+            quarters: row.quarters.clone(),
+            schedule: json!(row.schedule),
+            requirement: json!(row.requirement),
+            course_state: row.course_state.clone(),
+            declared_only: row.declared_only,
+            credits: row.credits.as_ref().map(Credits::from),
+            unit: json!(row.unit),
+            unit_total: row.unit_total,
+        }
+    }
+}
+
 /// A course offering in the local catalog.
 #[derive(Clone, Debug, Default, Deserialize, Serialize, JsonSchema)]
 #[serde(default, rename_all = "camelCase")]
@@ -760,6 +943,27 @@ pub(super) struct Offering {
     pub schedule: Value,
     pub(crate) intensive: bool,
     pub(crate) syllabus_url: String,
+}
+
+impl From<&contracts::Offering> for Offering {
+    fn from(offering: &contracts::Offering) -> Self {
+        let quarters = offering.quarters.iter();
+        Self {
+            id: offering.meta.id.clone(),
+            year: offering.year,
+            quarters: quarters
+                .map(|quarter| quarter.as_str().to_owned())
+                .collect(),
+            code: offering.code.clone(),
+            title: (&offering.title).into(),
+            instructors: all(&offering.instructors),
+            instruction_language: offering.instruction_language.as_str().to_owned(),
+            credits: (&offering.credits).into(),
+            schedule: json!(offering.schedule),
+            intensive: offering.intensive,
+            syllabus_url: offering.syllabus_url.clone(),
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize, JsonSchema)]
@@ -779,4 +983,22 @@ pub(super) struct RecommendedCourse {
     pub(crate) credits: Option<Credits>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+}
+
+impl From<&contracts::RecommendedCourse> for RecommendedCourse {
+    fn from(row: &contracts::RecommendedCourse) -> Self {
+        let course = &row.course;
+        Self {
+            admission_year: row.admission_year,
+            department_id: row.department_id.clone(),
+            category: (&course.category).into(),
+            level: course.level,
+            code: course.code.clone(),
+            group: course.group.clone(),
+            mark: course.mark.clone(),
+            title: (&course.title).into(),
+            credits: course.credits.as_ref().map(Credits::from),
+            note: course.note.clone(),
+        }
+    }
 }

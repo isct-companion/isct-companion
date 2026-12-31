@@ -9,11 +9,10 @@ use crate::schedule::occurrence::OccurrenceKind;
 use crate::schedule::school_reads::SchoolReads;
 use crate::views::overview::workspace_terms;
 use crate::views::timetable::calendar_between_with_personal;
+use crate::workspace::contracts::Workspace;
 use crate::workspace::dates::{add_days, at, tokyo_date};
-use crate::workspace::records::array;
 use chrono::{DateTime, FixedOffset};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 use std::collections::BTreeMap;
 #[cfg(feature = "ts")]
 use ts_rs::TS;
@@ -87,12 +86,12 @@ impl LectureExamGroups {
 }
 
 pub(crate) fn lecture_list(
-    workspace: &Value,
+    workspace: &Workspace,
     school: &SchoolReads,
     term: &str,
     now: DateTime<FixedOffset>,
 ) -> Result<LectureList, RuleError> {
-    let graded_terms = earned_credits_by_term(array(workspace, "grades")).into_keys();
+    let graded_terms = earned_credits_by_term(&workspace.grades).into_keys();
     let terms = workspace_terms(workspace, school, term, graded_terms)?;
     let term = terms.shown.to_string();
     let date = tokyo_date(now);
@@ -130,11 +129,11 @@ pub(crate) fn lecture_list(
     let mut courses: Vec<_> = lecture_courses(workspace, Some(&term))
         .into_iter()
         .map(|course| LectureCourse {
-            id: course.meta.id,
-            title: course.title,
-            code: course.code,
-            instructor: course.instructor,
-            color: course.color,
+            id: course.meta.id.clone(),
+            title: course.title.clone(),
+            code: course.code.clone(),
+            instructor: course.instructor.clone(),
+            color: course.color.clone(),
         })
         .collect();
     courses.sort_by_cached_key(|course| {

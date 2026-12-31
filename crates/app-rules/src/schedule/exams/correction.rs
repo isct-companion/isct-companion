@@ -3,15 +3,14 @@
 use super::published::{clock, course_color, period_range, TermCourses};
 use super::view::{ExamConflict, ExamSchedule, ExamView};
 use crate::rooms::Rooms;
-use crate::workspace::contracts::{ExamBase, ScheduleChange};
+use crate::workspace::contracts::{ExamBase, ScheduleChange, Workspace};
 use crate::workspace::periods::{canonical_clock, teaching_periods, TeachingPeriod};
-use serde_json::{json, Value};
 
 /// A corrected exam as the published facts its correction recorded read, with
 /// the correction applied when `corrected`, as the timetable applies it: what
 /// a restore preview compares. None when the record names no published day.
 pub fn recorded_exam(
-    workspace: &Value,
+    workspace: &Workspace,
     rooms: &Rooms,
     change: &ScheduleChange,
     corrected: bool,
@@ -161,18 +160,23 @@ pub(super) fn apply_override(
 /// What a correction records about the exam it corrects: the published
 /// schedule it was made against, and who the exam is, to follow it when the
 /// timetable renames its row and to show it if the row is removed.
-pub(super) fn base_record(view: &ExamView, schedule: &ExamSchedule) -> Value {
-    json!({
-        "date": schedule.date,
-        "startTime": schedule.start_time,
-        "endTime": schedule.end_time,
-        "room": schedule.room,
-        "term": view.term,
-        "code": view.code,
-        "kind": if view.kind == "class" { "class" } else { "exam" },
-        "title": view.title,
-        "courseId": view.course_id,
-    })
+pub(super) fn base_record(view: &ExamView, schedule: &ExamSchedule) -> ExamBase {
+    let kind = if view.kind == "class" {
+        "class"
+    } else {
+        "exam"
+    };
+    ExamBase {
+        date: schedule.date.clone(),
+        start_time: schedule.start_time.clone(),
+        end_time: schedule.end_time.clone(),
+        room: schedule.room.clone(),
+        term: view.term.clone(),
+        code: view.code.clone(),
+        kind: kind.into(),
+        title: view.title.clone(),
+        course_id: view.course_id.clone(),
+    }
 }
 
 pub(super) fn base_schedule(base: &ExamBase) -> ExamSchedule {
