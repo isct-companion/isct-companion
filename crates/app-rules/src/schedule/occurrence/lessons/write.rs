@@ -1,17 +1,24 @@
 //! The person's changes to class sessions (slotledger `ftq4h5`): each finds
 //! its lesson through the agenda's own reading (`CourseSessions::locate`), so
 //! the lesson a form was opened on is the lesson the write changes.
-use super::{block_slot, clock_time, spans_meet, CourseSessions};
+use super::{block_slot, clock_time, spans_meet, CourseSessions, LocatedLesson};
 use crate::error::RuleError;
+use crate::rooms::Rooms;
+use crate::schedule::course_scope::placement_terms;
+use crate::schedule::exams::ExamCorrection;
+use crate::schedule::lesson_plan::ClassDayDraft;
 use crate::schedule::occurrence::contracts::Occurrence;
+use crate::schedule::occurrence::courses::meeting_occurrence;
 use crate::schedule::school_reads::SchoolReads;
 use crate::schedule::session_diff::{
-    Availability, Base, Draft, Edit, EditRef, Exam, Target, UserEdits,
+    layers, record_content, Availability, Base, Delta, Draft, Edit, Exam, Target, UserEdits,
 };
 use crate::workspace::contracts::{SessionRecord, Workspace};
-use crate::workspace::dates::parse_civil_date;
+use crate::workspace::dates::{parse_civil_date, weekday};
 use crate::workspace::rows;
 use crate::workspace::session_mark::SessionMark;
+use chrono::NaiveDate;
+use std::collections::BTreeSet;
 
 /// One change of the person's to a class session, as the calendar, the exam
 /// form and the course page ask for it.
@@ -28,7 +35,7 @@ pub enum SessionChange {
         room: String,
         seen: Option<String>,
     },
-    Exam(crate::schedule::exams::ExamCorrection),
+    Exam(ExamCorrection),
 }
 
 /// What a change to a course's sessions stores (slotledger `ftq4h5`): the
@@ -46,54 +53,41 @@ pub type RecordWrites = (Vec<(Option<String>, SessionRecord)>, Vec<String>);
 
 impl SessionWrite {
     pub fn writes(&self) -> Result<RecordWrites, RuleError> {
-        use crate::schedule::session_diff::record_content;
-        let content = |user: &UserEdits, id: &str| {
-            user.records()
-                .get(id)
-                .map(|record| (record.target, record.delta.clone()))
-        };
+        let (before, after) = (self.before.records(), self.after.records());
         let mut put = Vec::new();
-        for (id, record) in self.after.records() {
-            if content(&self.before, id) == Some((record.target, record.delta.clone()))
-                && self.rewritten(id).is_empty()
-            {
-                continue;
+        for (id, record) in after {
+            let was = before.get(id);
+            let same =
+                was.is_some_and(|was| was.target == record.target && was.delta == record.delta);
+            if !same || !self.rewritten(id).is_empty() {
+                let stored = was.map(|_| id.clone());
+                put.push((stored, record_content(&self.course, record)?));
             }
-            let stored = self.before.records().contains_key(id).then(|| id.clone());
-            put.push((stored, record_content(&self.course, record)?));
         }
-        let delete = self
-            .before
-            .records()
-            .keys()
-            .filter(|id| !self.after.records().contains_key(*id))
-            .cloned()
-            .collect();
-        Ok((put, delete))
+        let gone = before.keys().filter(|id| !after.contains_key(*id));
+        Ok((put, gone.cloned().collect()))
     }
-}
 
-impl SessionWrite {
     /// The units of the record `id` this write writes, a value it keeps
     /// included: what a choice of the record's lesson decides with it
     /// (`UserEdits::put`). The store stamps each as written now.
-    pub fn rewritten(&self, id: &str) -> std::collections::BTreeSet<String> {
+    pub fn rewritten(&self, id: &str) -> BTreeSet<String> {
         let Some(after) = self.after.records().get(id) else {
-            return Default::default();
+            return BTreeSet::new();
         };
         let before = self.before.records().get(id);
-        after
+        let was = |unit: &String| before.and_then(|record| record.written.get(unit));
+        let new = after
             .written
             .iter()
-            .filter(|(unit, at)| before.and_then(|record| record.written.get(*unit)) != Some(*at))
-            .map(|(unit, _)| unit.clone())
-            .collect()
+            .filter(|(unit, at)| was(unit) != Some(*at));
+        new.map(|(unit, _)| unit.clone()).collect()
     }
 }
 
 /// The person's layer of `course` as the workspace stores it.
 pub fn person_layer(workspace: &Workspace, course: &str) -> UserEdits {
-    crate::schedule::session_diff::layers(rows::visible(&workspace.session_records))
+    layers(rows::visible(&workspace.session_records))
         .remove(course)
         .unwrap_or_else(|| UserEdits::empty(course))
 }
@@ -105,10 +99,14 @@ pub fn session_write(
     key: &str,
     change: SessionChange,
 ) -> Result<SessionWrite, RuleError> {
-    let (course, base, at) = locate_in(workspace, school, key, None)?.ok_or_else(no_class)?;
-    let user = person_layer(workspace, &course);
-    let after = change_lesson(&base, &user, at, change)?;
-    Ok(SessionWrite { course, before: user, after })
+    let lesson = lesson_to_change(workspace, school, key, None)?;
+    let before = person_layer(workspace, &lesson.course);
+    let after = change_lesson(&lesson.base, &before, lesson.at, change)?;
+    Ok(SessionWrite {
+        course: lesson.course,
+        before,
+        after,
+    })
 }
 
 /// The class-days editor's draft for one course in one write (slotledger
@@ -120,20 +118,18 @@ pub fn class_days_write(
     workspace: &Workspace,
     school: &SchoolReads,
     course_id: &str,
-    draft: &crate::schedule::lesson_plan::ClassDayDraft,
+    draft: &ClassDayDraft,
 ) -> Result<SessionWrite, RuleError> {
     let before = person_layer(workspace, course_id);
     let mut user = before.clone();
     for date in &draft.remove {
         let day = parse_civil_date(date)?;
-        let gone: Vec<Target> = user
-            .changes
-            .keys()
+        let changed = user.changes.keys().copied();
+        let added: Vec<_> = changed
             .filter(|key| key.added && key.slot.date == day)
-            .copied()
             .collect();
-        for target in gone {
-            user = user.put(target, Default::default());
+        for target in added {
+            user = user.put(target, Delta::default());
         }
     }
     for date in &draft.add {
@@ -142,10 +138,7 @@ pub fn class_days_write(
             RuleError::InvalidInput("the course has no class time that weekday".into())
         })?;
         let slot = block_slot(&block).ok_or_else(no_class)?;
-        let at = Target {
-            slot: base.canonical(slot),
-            added: false,
-        };
+        let at = base.named(Target::published(slot));
         user = if cancelled_here(&base, &user, at) {
             change_lesson(&base, &user, at, SessionChange::Mark(SessionMark::Class))?
         } else {
@@ -158,9 +151,8 @@ pub fn class_days_write(
         };
     }
     for mark in &draft.marks {
-        let (_, base, at) =
-            locate_in(workspace, school, &mark.key, Some(&user))?.ok_or_else(no_class)?;
-        user = change_lesson(&base, &user, at, SessionChange::Mark(mark.mark))?;
+        let lesson = lesson_to_change(workspace, school, &mark.key, Some(&user))?;
+        user = change_lesson(&lesson.base, &user, lesson.at, SessionChange::Mark(mark.mark))?;
     }
     Ok(SessionWrite {
         course: course_id.to_owned(),
@@ -204,14 +196,10 @@ fn added_day(
     date: &str,
     user: &UserEdits,
 ) -> Result<(Base, Option<Occurrence>), RuleError> {
-    use crate::schedule::course_scope::placement_terms;
     for term in placement_terms(workspace) {
         let sessions = CourseSessions::for_term(workspace, school, &term)?;
-        if !sessions
-            .range
-            .as_ref()
-            .is_some_and(|range| range.contains(date))
-        {
+        let range = sessions.range.as_ref();
+        if !range.is_some_and(|range| range.contains(date)) {
             continue;
         }
         let Some(course) = sessions.courses.iter().find(|row| row.meta.id == course_id) else {
@@ -220,63 +208,53 @@ fn added_day(
         let dates = sessions.term_reach(course_id, Some(user));
         let feeds = sessions.course_day(course_id, &dates)?.feeds;
         let base = Base::fold(course_id, &sessions.periods, Availability::Complete, feeds)?;
-        let weekday = crate::workspace::dates::weekday(date)?;
-        let usual = course
-            .meetings
-            .iter()
-            .find(|meeting| meeting.days.contains(&weekday))
-            .or_else(|| course.meetings.first());
+        let weekday = weekday(date)?;
+        let mut meetings = course.meetings.iter();
+        let that_day = meetings.find(|meeting| meeting.days.contains(&weekday));
+        let usual = that_day.or_else(|| course.meetings.first());
         let key = format!("{course_id}-extra-{date}");
         let block = usual.and_then(|meeting| {
-            crate::schedule::occurrence::courses::meeting_occurrence(
-                course,
-                meeting,
-                key,
-                date,
-                sessions.rooms,
-                &sessions.periods,
-            )
+            meeting_occurrence(course, meeting, key, date, sessions.rooms, &sessions.periods)
         });
         return Ok((base, block));
     }
     Err(RuleError::InvalidInput("the date is outside the course's quarters".into()))
 }
 
-/// The course, its published lessons and the lesson `key` names, over the
-/// person's layer `layer` (theirs as stored when none).
-fn locate_in(
+/// The lesson a write changes, with its course's published lessons over the
+/// whole term.
+struct LessonToChange {
+    course: String,
+    base: Base,
+    at: Target,
+}
+
+/// The lesson `key` names over the person's layer `layer` (theirs as stored
+/// when none).
+fn lesson_to_change(
     workspace: &Workspace,
     school: &SchoolReads,
     key: &str,
     layer: Option<&UserEdits>,
-) -> Result<Option<(String, Base, Target)>, RuleError> {
-    use crate::schedule::course_scope::placement_terms;
+) -> Result<LessonToChange, RuleError> {
     for term in placement_terms(workspace) {
         let sessions = CourseSessions::for_term(workspace, school, &term)?;
-        if let Some((course, _, at)) = sessions.locate(key, layer)? {
+        if let Some(LocatedLesson { course, at, .. }) = sessions.locate(key, layer)? {
             // The write reads the course's whole term, so the lessons either
             // side of the one it changes are known (`Delta::nearby`).
             let dates = sessions.term_reach(&course, layer.filter(|u| u.course() == course));
             let feeds = sessions.course_day(&course, &dates)?.feeds;
             let base = Base::fold(&course, &sessions.periods, Availability::Complete, feeds)?;
-            return Ok(Some((course, base, at)));
+            return Ok(LessonToChange { course, base, at });
         }
     }
-    Ok(None)
+    Err(no_class())
 }
 
 /// Adding a date over a cancelled lesson restores that lesson.
 pub(super) fn cancelled_here(base: &Base, user: &UserEdits, at: Target) -> bool {
     base.standing(at.slot, user)
         .is_some_and(|(shown, held)| !held && spans_meet(shown.when, at.slot, base.clock()))
-}
-
-pub(super) fn reference(base: &Base, at: Target) -> EditRef {
-    EditRef {
-        course: base.course().into(),
-        original: at.slot,
-        added: at.added,
-    }
 }
 
 /// One change to the lesson `at` of the person's layer.
@@ -286,7 +264,7 @@ pub(super) fn change_lesson(
     at: Target,
     change: SessionChange,
 ) -> Result<UserEdits, RuleError> {
-    let mut form = base.open(user, &reference(base, at))?;
+    let mut form = base.open(user, &base.reference(at))?;
     if let SessionChange::Room { seen: Some(seen), .. } = &change {
         form = form.seeing_room(seen);
     }
@@ -318,52 +296,49 @@ pub(super) fn change_lesson(
         SessionChange::Exam(correction) => {
             // Only a lesson marked as an exam or a quiz has an exam's own
             // date, time and room.
-            if !matches!(shown_mark, SessionMark::Exam | SessionMark::Quiz) {
+            if !keeps_own_room(shown_mark) {
                 return Err(RuleError::ExamUnavailable);
             }
-            let filled = |value: Option<String>| {
-                value
-                    .map(|value| value.trim().to_owned())
-                    .filter(|value| !value.is_empty())
-            };
-            let date = filled(correction.date)
-                .map(|date| parse_civil_date(&date))
-                .transpose()?
-                .filter(|day| *day != at.slot.date);
-            let time = match (filled(correction.start_time), filled(correction.end_time)) {
-                (None, None) => None,
-                (Some(start), Some(end)) => {
-                    Some(clock_time(Some(&start), Some(&end)).ok_or_else(|| {
-                        RuleError::InvalidInput("Enter a valid start and end time.".into())
-                    })?)
-                }
-                _ => {
-                    return Err(RuleError::InvalidInput(
-                        "Enter both a start and an end time.".into(),
-                    ))
-                }
-            };
-            let exam = Exam {
-                date,
-                time,
-                room: filled(correction.room),
-            };
-            let empty = Exam {
-                date: None,
-                time: None,
-                room: None,
-            };
             Draft {
-                exam: if exam == empty {
-                    Edit::Follow
-                } else {
-                    Edit::Set(Some(exam))
-                },
+                exam: exam_edit(correction, at.slot.date)?,
                 ..Draft::default()
             }
         }
     };
     user.change(&form, draft)
+}
+
+/// What the exam's form makes of a marked lesson's own exam: one that says
+/// nothing apart from the lesson's `day` follows the published one.
+fn exam_edit(form: ExamCorrection, day: NaiveDate) -> Result<Edit<Option<Exam>>, RuleError> {
+    let filled = |value: Option<String>| {
+        let value = value.map(|value| value.trim().to_owned());
+        value.filter(|value| !value.is_empty())
+    };
+    let date = filled(form.date)
+        .map(|date| parse_civil_date(&date))
+        .transpose()?;
+    let time = match (filled(form.start_time), filled(form.end_time)) {
+        (None, None) => None,
+        (Some(start), Some(end)) => {
+            let time = clock_time(Some(&start), Some(&end));
+            Some(time.ok_or_else(|| {
+                RuleError::InvalidInput("Enter a valid start and end time.".into())
+            })?)
+        }
+        _ => return Err(RuleError::InvalidInput("Enter both a start and an end time.".into())),
+    };
+    let exam = Exam {
+        date: date.filter(|date| *date != day),
+        time,
+        room: filled(form.room),
+    };
+    let says_nothing = exam.date.is_none() && exam.time.is_none() && exam.room.is_none();
+    Ok(if says_nothing {
+        Edit::Follow
+    } else {
+        Edit::Set(Some(exam))
+    })
 }
 
 /// Puts back what a session write changed, refused when a later change
@@ -390,24 +365,19 @@ pub(crate) struct ResolvedSession {
 /// The class session `key` names, read as the agenda reads it.
 pub(crate) fn resolved_session(
     workspace: &Workspace,
-    rooms: &crate::rooms::Rooms,
+    rooms: &Rooms,
     key: &str,
 ) -> Result<Option<ResolvedSession>, RuleError> {
-    use crate::schedule::course_scope::placement_terms;
     for term in placement_terms(workspace) {
         let sessions = CourseSessions::new(workspace, rooms, &term)?;
-        let Some((_, lessons, at)) = sessions.locate(key, None)? else {
+        let Some(LocatedLesson { lessons, at, .. }) = sessions.locate(key, None)? else {
             continue;
         };
         let Some(template) = lessons.templates.get(key).cloned() else {
             continue;
         };
-        let own_room = lessons
-            .user
-            .changes
-            .get(&at)
-            .and_then(|d| d.room.as_ref())
-            .and_then(|room| room.mine.clone());
+        let change = lessons.user.changes.get(&at);
+        let own_room = change.and_then(|d| d.room.as_ref()?.mine.clone());
         let mark = shown_mark(&lessons.base, &lessons.user, at);
         return Ok(Some(ResolvedSession { template, own_room, mark }));
     }
@@ -416,7 +386,7 @@ pub(crate) fn resolved_session(
 
 /// The room the person gave the class session `key` names for that day
 /// only, if they gave one.
-pub fn own_room(workspace: &Workspace, rooms: &crate::rooms::Rooms, key: &str) -> Option<String> {
+pub fn own_room(workspace: &Workspace, rooms: &Rooms, key: &str) -> Option<String> {
     resolved_session(workspace, rooms, key)
         .ok()
         .flatten()

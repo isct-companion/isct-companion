@@ -11,7 +11,7 @@ use crate::schedule::occurrence::contracts::{
 };
 use crate::schedule::school_reads::SchoolReads;
 use crate::schedule::session_diff::{
-    Base, Conflict, Decision, Field, Issue, Lesson, Slot, Target, Time,
+    Base, Conflict, Decision, Difference, Exam, Field, Issue, Lesson, Slot, Target, Time,
 };
 use crate::workspace::contracts::Workspace;
 use crate::workspace::dates::parse_civil_date;
@@ -74,20 +74,14 @@ pub fn review_write(
             SessionDecision::Follow { field } => Decision::Follow(field.into()),
             SessionDecision::Keep { field } => Decision::Keep(field.into()),
             SessionDecision::Attach { date, start_time, end_time } => {
-                let chosen = observed
-                    .candidates
-                    .iter()
-                    .find(|lesson| {
-                        shown(lesson, base.clock()).is_some_and(|shown| {
-                            (
-                                shown.date.as_str(),
-                                shown.start_time.as_str(),
-                                shown.end_time.as_str(),
-                            ) == (date.as_str(), start_time.as_str(), end_time.as_str())
-                        })
+                let chosen = observed.candidates.iter().find(|lesson| {
+                    shown(lesson, base.clock()).is_some_and(|shown| {
+                        shown.date == date
+                            && shown.start_time == start_time
+                            && shown.end_time == end_time
                     })
-                    .ok_or_else(stale)?;
-                Decision::Attach(chosen.when)
+                });
+                Decision::Attach(chosen.ok_or_else(stale)?.when)
             }
             SessionDecision::Personal => Decision::Personal(observed.as_own()),
             SessionDecision::Discard => Decision::Discard,
@@ -172,20 +166,12 @@ fn review(
         slot.and_then(|slot| base.get(slot))
             .and_then(|lesson| shown(lesson, clock))
     };
-    let candidates: Vec<ReviewLesson> = conflict
-        .candidates
-        .iter()
-        .filter_map(|lesson| shown(lesson, clock))
-        .collect();
-    let suggested = conflict
-        .suggested
-        .and_then(|slot| {
-            conflict
-                .candidates
-                .iter()
-                .find(|lesson| lesson.when == slot)
-        })
-        .and_then(|lesson| shown(lesson, clock));
+    let candidates = conflict.candidates.iter();
+    let suggested = conflict.suggested.and_then(|slot| {
+        let lesson = candidates.clone().find(|lesson| lesson.when == slot)?;
+        shown(lesson, clock)
+    });
+    let current = conflict.current.as_ref();
     let mut review = SessionReview {
         id: serde_json::json!({"course": course, "target": conflict.reference.target()})
             .to_string(),
@@ -198,13 +184,12 @@ fn review(
             .map(|field| field_review(field, conflict, clock))
             .collect(),
         changed,
-        current: conflict
-            .current
-            .as_ref()
-            .and_then(|lesson| shown(lesson, clock)),
+        current: current.and_then(|lesson| shown(lesson, clock)),
         before: neighbour(conflict.before),
         after: neighbour(conflict.after),
-        candidates,
+        candidates: candidates
+            .filter_map(|lesson| shown(lesson, clock))
+            .collect(),
         suggested,
     };
     review.version = version_of(&review)?;
@@ -257,58 +242,15 @@ impl From<Field> for SessionField {
 fn field_review(field: Field, conflict: &Conflict, clock: &[TeachingPeriod]) -> FieldReview {
     let d = &conflict.prior;
     let now = conflict.current.as_ref();
-    let (base, mine, current) = match field {
-        Field::When => {
-            let text = |slot: &Slot| when(*slot, clock);
-            let pair = d.when.as_ref();
-            (
-                pair.and_then(|d| text(&d.base)),
-                pair.and_then(|d| text(&d.mine)),
-                now.and_then(|lesson| text(&lesson.when)),
-            )
-        }
-        Field::Room => {
-            let pair = d.room.as_ref();
-            (
-                pair.and_then(|d| d.base.clone()),
-                pair.and_then(|d| d.mine.clone()),
-                now.and_then(|lesson| lesson.room.clone()),
-            )
-        }
+    let [base, mine, current] = match field {
+        Field::When => values(&d.when, now.map(|lesson| &lesson.when), |slot| when(*slot, clock)),
+        Field::Room => values(&d.room, now.map(|lesson| &lesson.room), Option::clone),
         Field::Mark => {
-            let text = |mark| serde_json::to_value(mark).ok()?.as_str().map(str::to_owned);
-            let pair = d.mark.as_ref();
-            (
-                pair.and_then(|d| text(d.base)),
-                pair.and_then(|d| text(d.mine)),
-                now.and_then(|lesson| text(lesson.mark)),
-            )
+            values(&d.mark, now.map(|lesson| &lesson.mark), |mark| Some(mark.as_str().to_owned()))
         }
-        Field::Title => {
-            let pair = d.title.as_ref();
-            (
-                pair.and_then(|d| d.base.clone()),
-                pair.and_then(|d| d.mine.clone()),
-                now.and_then(|lesson| lesson.title.clone()),
-            )
-        }
+        Field::Title => values(&d.title, now.map(|lesson| &lesson.title), Option::clone),
         Field::Exam => {
-            let text = |exam: &Option<crate::schedule::session_diff::Exam>| {
-                let exam = exam.as_ref()?;
-                let date = exam.date.map(|date| date.to_string());
-                let time = exam.time.and_then(|time| clock_text(time, clock));
-                let parts: Vec<String> = [date, time, exam.room.clone()]
-                    .into_iter()
-                    .flatten()
-                    .collect();
-                (!parts.is_empty()).then(|| parts.join(" "))
-            };
-            let pair = d.exam.as_ref();
-            (
-                pair.and_then(|d| text(&d.base)),
-                pair.and_then(|d| text(&d.mine)),
-                now.and_then(|lesson| text(&lesson.exam)),
-            )
+            values(&d.exam, now.map(|lesson| &lesson.exam), |exam| exam_text(exam.as_ref()?, clock))
         }
     };
     FieldReview {
@@ -317,6 +259,26 @@ fn field_review(field: Field, conflict: &Conflict, clock: &[TeachingPeriod]) -> 
         mine,
         current,
     }
+}
+
+/// The values of a field the person changed, before, as they set it and `now`.
+fn values<T>(
+    change: &Option<Difference<T>>,
+    now: Option<&T>,
+    text: impl Fn(&T) -> Option<String>,
+) -> [Option<String>; 3] {
+    let change = change.as_ref();
+    let base = change.map(|change| &change.base);
+    let mine = change.map(|change| &change.mine);
+    [base, mine, now].map(|value| text(value?))
+}
+
+fn exam_text(exam: &Exam, clock: &[TeachingPeriod]) -> Option<String> {
+    let date = exam.date.map(|date| date.to_string());
+    let time = exam.time.and_then(|time| clock_text(time, clock));
+    let parts = [date, time, exam.room.clone()].into_iter().flatten();
+    let parts: Vec<String> = parts.collect();
+    (!parts.is_empty()).then(|| parts.join(" "))
 }
 
 /// A lesson as a review shows it: its date and times through the person's

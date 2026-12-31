@@ -26,8 +26,12 @@ pub use write::{
 pub(crate) use write::{exam_room, keeps_own_room, resolved_session};
 
 use super::contracts::{Occurrence, OccurrenceKind};
+use super::courses::course_occurrence;
+use super::day::published_block;
 use super::sessions::{key_date, weekly_session, CourseSessions};
 use crate::error::RuleError;
+use crate::rooms::RoomText;
+use crate::schedule::exams::ExamView;
 use crate::schedule::session_diff::{
     Availability, Base, Conflict, Delta, Exam, Feed, Input, Issue, Lesson, Published, Slot, Source,
     Target, Time, UserEdits,
@@ -94,15 +98,10 @@ impl CourseSessions<'_> {
                 if block.date != date {
                     continue;
                 }
-                let by_person = lessons.refs.get(&block.key).is_some_and(|at| {
-                    lessons
-                        .user
-                        .changes
-                        .get(at)
-                        .and_then(|d| d.mark.as_ref())
-                        .is_some_and(|mark| mark.mine == SessionMark::Cancelled)
-                });
-                if by_person {
+                let change = lessons.refs.get(&block.key);
+                let change = change.and_then(|at| lessons.user.changes.get(at));
+                let mark = change.and_then(|d| d.mark.as_ref());
+                if mark.is_some_and(|mark| mark.mine == SessionMark::Cancelled) {
                     resolved.cancelled_by_person.insert(block.key.clone());
                 }
                 resolved.blocks.push(block);
@@ -184,103 +183,60 @@ impl CourseSessions<'_> {
         if let Some(day) = self.days.borrow().get(date) {
             return Ok(day.clone());
         }
-        let mut courses = Courses::new();
-        self.published_on(date, &mut courses)?;
-        let day = Rc::new(courses);
+        let day = Rc::new(self.published_on(date)?);
         self.days.borrow_mut().insert(date.to_owned(), day.clone());
         Ok(day)
     }
 
     /// The published rows and blocks of every course on `date`: the course
     /// sources, and the exam timetable's rows of the term.
-    fn published_on(&self, date: &str, courses: &mut Courses) -> Result<(), RuleError> {
-        let exams: Vec<(Slot, Occurrence, &crate::schedule::exams::ExamView)> = self
-            .published
-            .iter()
-            .filter(|exam| exam.date == date)
-            .filter_map(|exam| {
-                let block = super::day::published_block(exam)?;
-                Some((block_slot(&block)?, block, exam))
-            })
-            .collect();
+    fn published_on(&self, date: &str) -> Result<Courses, RuleError> {
+        let on_date = self.published.iter().filter(|exam| exam.date == date);
+        let exams: Vec<_> = on_date.filter_map(PublishedExam::of).collect();
+        let mut courses = Courses::new();
+
         for block in self.sources(date, None)? {
-            let Some(course) = block.course_id.clone() else {
+            let (Some(course), Some(slot)) = (block.course_id.clone(), block_slot(&block)) else {
                 continue;
             };
-            let Some(slot) = block_slot(&block) else {
-                continue;
-            };
-            let day = courses.entry(course.clone()).or_default();
-            if block.key.contains("-extra-") {
-                day.added.push((slot, block));
-                continue;
-            }
-            let cancelled = block.cancelled == Some(true);
-            day.feeds.push(Feed {
-                source: Source::Derived,
-                slot,
-                facts: Some(Published {
-                    room: Input::Value(Some(block.room.clone())),
-                    mark: Input::Value(if cancelled {
-                        SessionMark::Cancelled
-                    } else {
-                        SessionMark::Class
-                    }),
-                    ..Published::default()
-                }),
-            });
             // `approach/calendar-actual-dates`: the exam timetable states what
             // the course does that day, so it cancels the course's weekly
             // sessions at other times. Like any published state, the person's
             // own mark on the session outranks it; their other changes (a
             // room, a time on the same day) keep it cancelled.
             let replaced = weekly_session(&block.key)
-                && exams.iter().any(|(exam_slot, _, exam)| {
-                    exam.replaced_course() == Some(course.as_str()) && !same_time(*exam_slot, slot)
+                && exams.iter().any(|exam| {
+                    exam.view.replaced_course() == Some(course.as_str())
+                        && !same_time(exam.slot, slot)
                 });
+            let day = courses.entry(course).or_default();
+            if block.key.contains("-extra-") {
+                day.added.push((slot, block));
+                continue;
+            }
+            day.feeds
+                .push(Feed::stating(Source::Derived, slot, class_facts(&block)));
             if replaced {
-                day.feeds.push(Feed {
-                    source: Source::Subscription,
-                    slot,
-                    facts: Some(Published {
-                        mark: Input::Value(SessionMark::Cancelled),
-                        ..Published::default()
-                    }),
-                });
+                let cancelled = Published {
+                    mark: Input::Value(SessionMark::Cancelled),
+                    ..Published::default()
+                };
+                day.feeds
+                    .push(Feed::stating(Source::Subscription, slot, cancelled));
             }
             day.drawn.push((slot, block));
         }
-        for (slot, block, exam) in exams {
-            let Some(course) = block.course_id.clone() else {
+
+        for exam in exams {
+            let Some(course) = exam.block.course_id.clone() else {
                 continue;
             };
             let day = courses.entry(course).or_default();
-            let mark = if block.cancelled == Some(true) {
-                SessionMark::Cancelled
-            } else {
-                match exam.kind.as_str() {
-                    "class" => SessionMark::Class,
-                    "quiz" => SessionMark::Quiz,
-                    _ => SessionMark::Exam,
-                }
-            };
-            day.feeds.push(Feed {
-                source: Source::Subscription,
-                slot,
-                facts: Some(Published {
-                    room: Input::Value(Some(block.room.clone())),
-                    mark: Input::Value(mark),
-                    exam: Input::Value(Some(Exam {
-                        date: None,
-                        time: Some(slot.time),
-                        room: Some(block.room.clone()),
-                    })),
-                    ..Published::default()
-                }),
-            });
-            day.drawn.push((slot, block));
+            day.feeds
+                .push(Feed::stating(Source::Subscription, exam.slot, exam.facts()));
+            day.drawn.push((exam.slot, exam.block));
         }
-        Ok(())
+        Ok(courses)
     }
 
     /// What `course` publishes over `dates`.
@@ -317,41 +273,17 @@ impl CourseSessions<'_> {
         let stored = layer.or_else(|| self.layers.get(course)).unwrap_or(&none);
         let user = stored.within(|target| dates.contains(&target.slot.date));
         let base = Base::fold(course, &self.periods, Availability::Complete, day.feeds)?;
-        let mut drawn = BTreeMap::<Target, (bool, Occurrence)>::new();
-        for (slot, block) in day.drawn {
-            let at = Target {
-                slot: base.canonical(slot),
-                added: false,
-            };
-            let rank = !block.key.contains("-weekly-");
-            if drawn.get(&at).is_none_or(|(held, _)| rank && !*held) {
-                drawn.insert(at, (rank, block));
-            }
-        }
+        let drawn = drawn_lessons(&base, day.drawn);
         let agenda = base.resolve(&user)?;
-        // The lesson a change names, as blocks and flags both find it: one
-        // the person added by its own slot, a published one by the lesson
-        // its slot names (a lesson they chose is the record's own target).
-        let canonical = |target: Target| {
-            if target.added {
-                target
-            } else {
-                Target {
-                    slot: base.canonical(target.slot),
-                    added: false,
-                }
-            }
-        };
         // A lesson whose published facts changed under the person's own, or
         // whose move waits for them, keeps their values until they choose.
-        let waiting: BTreeSet<Target> = agenda
-            .conflicts
-            .iter()
-            .filter(|conflict| {
-                matches!(conflict.issue, Issue::Fields(_) | Issue::Unsettled(_) | Issue::Occupied)
-            })
-            .map(|conflict| canonical(conflict.reference.target()))
+        let waiting = agenda.conflicts.iter().filter(|conflict| {
+            matches!(conflict.issue, Issue::Fields(_) | Issue::Unsettled(_) | Issue::Occupied)
+        });
+        let waiting: BTreeSet<Target> = waiting
+            .map(|conflict| base.named(conflict.reference.target()))
             .collect();
+
         let mut lessons = CourseLessons {
             base: base.clone(),
             user: user.clone(),
@@ -362,14 +294,11 @@ impl CourseSessions<'_> {
         };
         for session in &agenda.sessions {
             let named = session.reference.target();
-            let at = canonical(named);
-            let template = match drawn.get(&at) {
-                Some((_, block)) => block.clone(),
-                None if at.added => match self.added_block(course, at) {
-                    Some(block) => block,
-                    None => continue,
-                },
-                None => continue,
+            // The lesson as both the blocks and what waits name it.
+            let at = base.named(named);
+            let own = || at.added.then(|| self.added_block(course, at))?;
+            let Some(template) = drawn.get(&at).cloned().or_else(own) else {
+                continue;
             };
             let mut block = template.clone();
             draw(&mut block, &session.shown, &self.periods)?;
@@ -397,13 +326,8 @@ impl CourseSessions<'_> {
             start.format("%H%M"),
             end.format("%H%M")
         );
-        Some(super::courses::course_occurrence(
-            course,
-            key,
-            &date.to_string(),
-            crate::rooms::RoomText::typed(""),
-            (String::new(), String::new()),
-        ))
+        let no_clock = (String::new(), String::new());
+        Some(course_occurrence(course, key, &date.to_string(), RoomText::typed(""), no_clock))
     }
 
     /// The course, its lessons and the lesson the session `key` names, read
@@ -413,7 +337,7 @@ impl CourseSessions<'_> {
         &self,
         key: &str,
         layer: Option<&UserEdits>,
-    ) -> Result<Option<(String, CourseLessons, Target)>, RuleError> {
+    ) -> Result<Option<LocatedLesson>, RuleError> {
         let Some(date) = key_date(key) else {
             return Ok(None);
         };
@@ -425,11 +349,84 @@ impl CourseSessions<'_> {
             let dates = self.reach(&course, layer, day);
             let lessons = self.course_lessons(&course, &dates, layer)?;
             if let Some(&at) = lessons.refs.get(key) {
-                return Ok(Some((course, lessons, at)));
+                return Ok(Some(LocatedLesson { course, lessons, at }));
             }
         }
         Ok(None)
     }
+}
+
+/// The lesson a session's key names, among its course's.
+pub(super) struct LocatedLesson {
+    pub course: String,
+    pub lessons: CourseLessons,
+    pub at: Target,
+}
+
+/// An exam of the exam timetable that an agenda draws.
+struct PublishedExam<'a> {
+    slot: Slot,
+    block: Occurrence,
+    view: &'a ExamView,
+}
+
+impl<'a> PublishedExam<'a> {
+    fn of(view: &'a ExamView) -> Option<Self> {
+        let block = published_block(view)?;
+        Some(Self {
+            slot: block_slot(&block)?,
+            block,
+            view,
+        })
+    }
+
+    fn facts(&self) -> Published {
+        let room = Some(self.block.room.clone());
+        let mark = match self.view.kind.as_str() {
+            _ if self.block.cancelled == Some(true) => SessionMark::Cancelled,
+            "class" => SessionMark::Class,
+            "quiz" => SessionMark::Quiz,
+            _ => SessionMark::Exam,
+        };
+        Published {
+            room: Input::Value(room.clone()),
+            mark: Input::Value(mark),
+            exam: Input::Value(Some(Exam {
+                date: None,
+                time: Some(self.slot.time),
+                room,
+            })),
+            ..Published::default()
+        }
+    }
+}
+
+/// What the course's own sources say of a class.
+fn class_facts(block: &Occurrence) -> Published {
+    let mark = if block.cancelled == Some(true) {
+        SessionMark::Cancelled
+    } else {
+        SessionMark::Class
+    };
+    Published {
+        room: Input::Value(Some(block.room.clone())),
+        mark: Input::Value(mark),
+        ..Published::default()
+    }
+}
+
+/// The block each published lesson is drawn from: the first of its slot, the
+/// exam timetable's or an intensive day's over a weekly session.
+fn drawn_lessons(base: &Base, drawn: Vec<(Slot, Occurrence)>) -> BTreeMap<Target, Occurrence> {
+    let mut lessons = BTreeMap::<Target, Occurrence>::new();
+    for (slot, block) in drawn {
+        let at = base.named(Target::published(slot));
+        let replaces = |held: &Occurrence| weekly_session(&held.key) && !weekly_session(&block.key);
+        if lessons.get(&at).is_none_or(replaces) {
+            lessons.insert(at, block);
+        }
+    }
+    lessons
 }
 
 /// The dates a change to the lesson `target` touches: the lesson's own, and
@@ -437,12 +434,7 @@ impl CourseSessions<'_> {
 fn ends(target: &Target, d: &Delta) -> Vec<NaiveDate> {
     let mut dates = vec![target.slot.date];
     dates.extend(d.when.as_ref().map(|when| when.mine.date));
-    dates.extend(
-        d.exam
-            .as_ref()
-            .and_then(|exam| exam.mine.as_ref())
-            .and_then(|exam| exam.date),
-    );
+    dates.extend(d.exam_day());
     dates
 }
 

@@ -137,7 +137,6 @@ pub(super) fn published_block(exam: &ExamView) -> Option<Occurrence> {
         } else {
             OccurrenceKind::Exam
         },
-        term_id: None,
         course_id: Some(id.clone()),
         date: exam.date.clone(),
         title: exam.title.clone(),
@@ -146,23 +145,14 @@ pub(super) fn published_block(exam: &ExamView) -> Option<Occurrence> {
         room_label: exam.room_label.clone(),
         room_place: exam.room_place.clone(),
         periods: exam.periods,
-        start_time: start.clone(),
-        end_time: end.clone(),
-        end_date: None,
+        start_time: start,
+        end_time: end,
         color: exam.color.clone(),
-        conflict: None,
-        dim: None,
         cancelled: cancelled.then_some(true),
-        conflict_with: None,
         overridden: exam.edited.then_some(true),
-        alternation: None,
-        planned: None,
         quiz: (exam.kind == "quiz").then_some(true),
         source_changed: exam.conflict.is_some().then_some(true),
-        usual_room: None,
-        grid: None,
-        room_editable: None,
-        mark: None,
+        ..Occurrence::default()
     })
 }
 

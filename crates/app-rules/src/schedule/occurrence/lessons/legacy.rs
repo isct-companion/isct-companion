@@ -8,16 +8,21 @@
 //! and does not say when the session was published. It is placed where the
 //! old format shows it: the meeting at that position now.
 use super::converted::{LegacyRows, Stored};
-use super::write::{cancelled_here, change_lesson, reference, SessionChange};
+use super::write::{cancelled_here, change_lesson, SessionChange};
 use super::{block_slot, clock_time, joined, CourseDay, CourseSessions};
 use crate::error::RuleError;
-
+use crate::schedule::course_scope::placement_terms;
+use crate::schedule::occurrence::contracts::Occurrence;
 use crate::schedule::occurrence::sessions::key_date;
+use crate::schedule::occurrence::times::meeting_clock;
+use crate::schedule::school_reads::SchoolReads;
 use crate::schedule::session_diff::{
-    Base, Delta, Draft, Edit, Exam, Slot, Target, Time, UserEdits,
+    Availability, Base, Delta, Draft, Edit, Exam, Feed, Form, Published, Slot, Source, Target,
+    Time, UserEdits,
 };
-use crate::workspace::contracts::{ScheduleChange, Workspace};
+use crate::workspace::contracts::{ScheduleChange, SessionExam, Workspace};
 use crate::workspace::dates::parse_civil_date;
+use crate::workspace::rows;
 use crate::workspace::session_mark::SessionMark;
 use chrono::NaiveDate;
 use serde_json::Value;
@@ -71,11 +76,9 @@ impl SessionConversion {
 /// still holds. `stored` gives the old rows' write history.
 pub fn convert_legacy_sessions(
     workspace: &Workspace,
-    school: &crate::schedule::school_reads::SchoolReads,
+    school: &SchoolReads,
     stored: &LegacyRows,
 ) -> Result<SessionConversion, RuleError> {
-    use crate::schedule::course_scope::placement_terms;
-    use crate::workspace::rows;
     let mut dates = BTreeMap::new();
     let old = Stored::new(workspace, stored);
     let mut records = BTreeMap::new();
@@ -115,13 +118,8 @@ fn alone(under: &UserEdits, after: &UserEdits, at: Target) -> Delta {
         return now.clone();
     };
     let mut delta = Delta::default();
-    for unit in Delta::units() {
-        let (mut a, mut b) = (Delta::default(), Delta::default());
-        a.copy_unit(unit, was);
-        b.copy_unit(unit, now);
-        if a != b {
-            delta.copy_unit(unit, now);
-        }
+    for unit in Delta::units().filter(|unit| !now.agrees_on(unit, was)) {
+        delta.copy_unit(unit, now);
     }
     delta
 }
@@ -183,8 +181,8 @@ impl CourseSessions<'_> {
                     .or_default()
                     .insert(block.date.clone());
             }
-            let layer = self.legacy_user(&course, found, &dates, old)?;
-            layers.insert(course, layer);
+            let converted = self.convert_course(&course, found, &dates, old)?;
+            layers.insert(course, converted);
         }
         Ok(layers)
     }
@@ -206,23 +204,18 @@ impl CourseSessions<'_> {
     /// What the conversion makes of the stored changes and added dates of the
     /// old format for the course (slotledger `j3nsh5`): the record each makes
     /// on its own.
-    fn legacy_user(
+    fn convert_course(
         &self,
         course: &str,
         day: CourseDay,
         dates: &BTreeSet<NaiveDate>,
         old: &Stored<'_>,
     ) -> Result<Vec<Converted>, RuleError> {
-        use crate::schedule::session_diff::Availability;
         let base = Base::fold(course, &self.periods, Availability::Complete, day.feeds)?;
-        let published = |slot: Slot| Target {
-            slot: base.canonical(slot),
-            added: false,
-        };
         // An old change names a weekly session by its meeting's position.
         let mut targets = BTreeMap::<String, Target>::new();
         for (slot, block) in day.drawn {
-            let target = published(slot);
+            let target = base.named(Target::published(slot));
             if let Some(legacy) = self.legacy_key(&block.key) {
                 targets.insert(legacy, target);
             }
@@ -237,103 +230,29 @@ impl CourseSessions<'_> {
                 moved = apply_change(&base, &moved, at, change).unwrap_or(moved);
             }
         }
-        let none = UserEdits::empty(course);
-        // A lesson of the person's own where the published lessons and the
-        // person's moves leave the slot free; where only a move of theirs
-        // holds it, one too, and the two wait for them (an occupied slot).
-        let own = |slot: Slot| {
-            base.extra(&moved, slot)
-                .or_else(|_| base.extra(&none, slot))
-                .ok()
+
+        let mut conversion = CourseConversion {
+            sessions: self,
+            old,
+            course,
+            base,
+            none: UserEdits::empty(course),
+            targets,
+            moved,
+            so_far: UserEdits::empty(course),
+            running: BTreeSet::new(),
+            outcomes: Vec::new(),
         };
-        let room = |room: &str| Draft {
-            room: Edit::Set(Some(room.to_owned())),
-            ..Draft::default()
-        };
-        let mut outcomes = Vec::new();
-        // What the records made so far say of each lesson: what the next old
-        // change of it is read over, as it was saved over them.
-        let mut so_far = UserEdits::empty(course);
-        // A weekly session the old format drew only because a change marked
-        // it as running, on a day teaching another weekday's timetable: a
-        // lesson of the person's own, in that change's record.
-        let mut running = BTreeSet::new();
         for (key, _) in &saved {
-            if targets.contains_key(*key) {
-                continue;
-            }
-            let Some(block) = self.legacy_running(key) else {
-                continue;
-            };
-            let Some(slot) = block_slot(&block) else {
-                continue;
-            };
-            if block.course_id.as_deref() != Some(course) {
-                continue;
-            }
-            let Some(form) = own(slot) else {
-                continue;
-            };
-            let at = Target { slot, added: true };
-            let Ok(made) = none.change(&form, room(&block.room)) else {
-                continue;
-            };
-            so_far = so_far.put(at, made.changes.get(&at).cloned().unwrap_or_default());
-            targets.insert(block.key, at);
-            running.insert(*key);
+            conversion.place_running(key);
         }
         for (slot, block) in day.added {
-            let at = published(slot);
-            // An added date revives a cancelled class, creates a lesson in
-            // a free slot, or refers to the class already meeting there.
-            let (target, made) = if cancelled_here(&base, &moved, at) {
-                (at, change_lesson(&base, &none, at, SessionChange::Mark(SessionMark::Class)))
-            } else if let Some(form) = own(slot) {
-                (Target { slot, added: true }, none.change(&form, room(&block.room)))
-            } else {
-                targets.insert(block.key, at);
-                continue;
-            };
-            targets.insert(block.key, target);
-            if let Ok(made) = made {
-                let delta = made.changes.get(&target).cloned().unwrap_or_default();
-                so_far = so_far.put(target, delta.clone());
-                outcomes.push(Converted {
-                    origin: Origin::Added { date: block.date },
-                    target,
-                    delta,
-                });
-            }
+            conversion.convert_date(slot, block);
         }
         for (key, change) in saved {
-            // Its added date may already be a record on this device. Use
-            // that record's target, even if the meetings changed meanwhile.
-            if let Some(id) = old.converted_date(course, key)? {
-                if let Some(date) = self.layers.get(course).and_then(|u| u.records().get(&id)) {
-                    targets.insert(key.to_owned(), date.target);
-                    so_far = so_far.put(date.target, date.delta.clone());
-                }
-            }
-            // The change's own record: what it says over the records made so
-            // far of its lesson, the lesson the person added included. One
-            // that made its lesson holds that lesson too.
-            let placed = targets.get(key).and_then(|&at| {
-                let under = so_far.within(|target| *target == at);
-                Some((at, apply_change(&base, &under, at, change)?, under))
-            });
-            let Some((at, mine, under)) = placed else {
-                outcomes.extend(self.unplaced(&base, course, key, change));
-                continue;
-            };
-            let over = if running.contains(key) { &none } else { &under };
-            so_far = so_far.put(at, mine.changes.get(&at).cloned().unwrap_or_default());
-            outcomes.push(Converted {
-                origin: Origin::Change { key: key.to_owned() },
-                target: at,
-                delta: alone(over, &mine, at),
-            });
+            conversion.convert_change(key, change)?;
         }
-        Ok(outcomes)
+        Ok(conversion.outcomes)
     }
 
     /// A missing weekly lesson is still identifiable by its meeting.
@@ -345,13 +264,12 @@ impl CourseSessions<'_> {
         key: &str,
         change: &ScheduleChange,
     ) -> Option<Converted> {
-        use crate::schedule::session_diff::{Availability, Feed, Published, Source};
         let date = key_date(key)?;
         let (row, _, meeting) = self.weekly_meeting(key)?;
         if row.meta.id != course {
             return None;
         }
-        let (start, end) = super::super::times::meeting_clock(meeting, &self.periods).ok()?;
+        let (start, end) = meeting_clock(meeting, &self.periods).ok()?;
         let slot = Slot {
             date: parse_civil_date(date).ok()?,
             time: clock_time(Some(&start), Some(&end))?,
@@ -361,13 +279,9 @@ impl CourseSessions<'_> {
         }
         // What the lesson was published as is not known: the record keeps
         // only what the person said.
-        let feed = Feed {
-            source: Source::Derived,
-            slot,
-            facts: Some(Published::default()),
-        };
+        let feed = Feed::stating(Source::Derived, slot, Published::default());
         let gone = Base::fold(course, &self.periods, Availability::Complete, vec![feed]).ok()?;
-        let at = Target { slot, added: false };
+        let at = Target::published(slot);
         let none = UserEdits::empty(course);
         let made = apply_change(&gone, &none, at, change)?;
         let mut delta = alone(&none, &made, at);
@@ -380,6 +294,140 @@ impl CourseSessions<'_> {
     }
 }
 
+/// The conversion of one course's old changes and added dates.
+struct CourseConversion<'a> {
+    sessions: &'a CourseSessions<'a>,
+    old: &'a Stored<'a>,
+    course: &'a str,
+    base: Base,
+    none: UserEdits,
+    /// The lesson each old key names.
+    targets: BTreeMap<String, Target>,
+    /// The person's changes to the published lessons.
+    moved: UserEdits,
+    /// What the records made so far say of each lesson: what the next old
+    /// change of it is read over, as it was saved over them.
+    so_far: UserEdits,
+    /// The changes that made the lesson they mark as running.
+    running: BTreeSet<String>,
+    outcomes: Vec<Converted>,
+}
+
+impl CourseConversion<'_> {
+    /// A lesson of the person's own where the published lessons and the
+    /// person's moves leave the slot free; where only a move of theirs
+    /// holds it, one too, and the two wait for them (an occupied slot).
+    fn own_lesson(&self, slot: Slot) -> Option<Form> {
+        let free = self.base.extra(&self.moved, slot);
+        free.or_else(|_| self.base.extra(&self.none, slot)).ok()
+    }
+
+    /// The layer with nothing but the lesson `form` adds, in `room`.
+    fn added_in(&self, form: &Form, room: &str) -> Result<UserEdits, RuleError> {
+        let draft = Draft {
+            room: Edit::Set(Some(room.to_owned())),
+            ..Draft::default()
+        };
+        self.none.change(form, draft)
+    }
+
+    /// A weekly session the old format drew only because a change marked
+    /// it as running, on a day teaching another weekday's timetable: a
+    /// lesson of the person's own, in that change's record.
+    fn place_running(&mut self, key: &str) {
+        if self.targets.contains_key(key) {
+            return;
+        }
+        let Some(block) = self.sessions.legacy_running(key) else {
+            return;
+        };
+        if block.course_id.as_deref() != Some(self.course) {
+            return;
+        }
+        let Some(slot) = block_slot(&block) else {
+            return;
+        };
+        let Some(form) = self.own_lesson(slot) else {
+            return;
+        };
+        let Ok(made) = self.added_in(&form, &block.room) else {
+            return;
+        };
+        let at = Target::own(slot);
+        self.so_far = self.so_far.put(at, delta_of(&made, at));
+        self.targets.insert(block.key, at);
+        self.running.insert(key.to_owned());
+    }
+
+    /// An added date revives a cancelled class, creates a lesson in
+    /// a free slot, or refers to the class already meeting there.
+    fn convert_date(&mut self, slot: Slot, block: Occurrence) {
+        let at = self.base.named(Target::published(slot));
+        let (target, made) = if cancelled_here(&self.base, &self.moved, at) {
+            let running = SessionChange::Mark(SessionMark::Class);
+            (at, change_lesson(&self.base, &self.none, at, running))
+        } else if let Some(form) = self.own_lesson(slot) {
+            (Target::own(slot), self.added_in(&form, &block.room))
+        } else {
+            self.targets.insert(block.key, at);
+            return;
+        };
+        self.targets.insert(block.key, target);
+        if let Ok(made) = made {
+            let delta = delta_of(&made, target);
+            self.so_far = self.so_far.put(target, delta.clone());
+            self.outcomes.push(Converted {
+                origin: Origin::Added { date: block.date },
+                target,
+                delta,
+            });
+        }
+    }
+
+    /// The change's own record: what it says over the records made so
+    /// far of its lesson, the lesson the person added included. One
+    /// that made its lesson holds that lesson too.
+    fn convert_change(&mut self, key: &str, change: &ScheduleChange) -> Result<(), RuleError> {
+        // Its added date may already be a record on this device. Use
+        // that record's target, even if the meetings changed meanwhile.
+        if let Some(id) = self.old.converted_date(self.course, key)? {
+            let layer = self.sessions.layers.get(self.course);
+            if let Some(date) = layer.and_then(|user| user.records().get(&id)) {
+                self.targets.insert(key.to_owned(), date.target);
+                self.so_far = self.so_far.put(date.target, date.delta.clone());
+            }
+        }
+
+        let placed = self.targets.get(key).and_then(|&at| {
+            let under = self.so_far.within(|target| *target == at);
+            let mine = apply_change(&self.base, &under, at, change)?;
+            Some((at, under, mine))
+        });
+        let Some((at, under, mine)) = placed else {
+            let unplaced = self.sessions.unplaced(&self.base, self.course, key, change);
+            self.outcomes.extend(unplaced);
+            return Ok(());
+        };
+        let over = if self.running.contains(key) {
+            &self.none
+        } else {
+            &under
+        };
+        self.outcomes.push(Converted {
+            origin: Origin::Change { key: key.to_owned() },
+            target: at,
+            delta: alone(over, &mine, at),
+        });
+        self.so_far = self.so_far.put(at, delta_of(&mine, at));
+        Ok(())
+    }
+}
+
+/// What `user` says of the lesson `at`.
+fn delta_of(user: &UserEdits, at: Target) -> Delta {
+    user.changes.get(&at).cloned().unwrap_or_default()
+}
+
 /// The person's stored `change` to the session at `at`, in their layer. None
 /// when it cannot be read there; the agenda then shows the session as
 /// published, as it did a change it could not read.
@@ -389,7 +437,7 @@ fn apply_change(
     at: Target,
     change: &ScheduleChange,
 ) -> Option<UserEdits> {
-    let form = base.open(user, &reference(base, at)).ok()?;
+    let form = base.open(user, &base.reference(at)).ok()?;
     if change.hidden {
         return user.hide(&form).ok();
     }
@@ -420,7 +468,7 @@ fn apply_change(
     user.change(&form, draft).ok()
 }
 
-fn exam_of(exam: &crate::workspace::contracts::SessionExam) -> Option<Exam> {
+fn exam_of(exam: &SessionExam) -> Option<Exam> {
     let date = exam
         .date
         .as_deref()

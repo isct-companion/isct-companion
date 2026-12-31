@@ -15,20 +15,10 @@ impl CourseSessions<'_> {
         let mut days = BTreeSet::new();
         for user in self.layers.values() {
             for (target, d) in &user.changes {
-                let marked = d
-                    .mark
-                    .as_ref()
-                    .is_some_and(|mark| matches!(mark.mine, SessionMark::Exam | SessionMark::Quiz));
-                if !marked {
-                    continue;
+                let mark = d.mark.as_ref().map(|mark| mark.mine);
+                if matches!(mark, Some(SessionMark::Exam | SessionMark::Quiz)) {
+                    days.insert(d.shown_day(target).to_string());
                 }
-                let exam_day = d
-                    .exam
-                    .as_ref()
-                    .and_then(|e| e.mine.as_ref())
-                    .and_then(|e| e.date);
-                let moved = d.when.as_ref().map(|when| when.mine.date);
-                days.insert(exam_day.or(moved).unwrap_or(target.slot.date).to_string());
             }
         }
         // An old change not yet converted may mark a lesson or move one a
@@ -57,20 +47,12 @@ pub(crate) fn recorded_lessons(workspace: &Workspace) -> Vec<RecordedLesson> {
     let mut lessons = Vec::new();
     for (course, user) in layers {
         for (target, d) in &user.changes {
-            let exam_day = d
-                .exam
-                .as_ref()
-                .and_then(|e| e.mine.as_ref())
-                .and_then(|e| e.date);
-            let moved = d.when.as_ref().map(|when| when.mine.date);
+            let room = d.room.as_ref().and_then(|room| room.mine.as_ref());
             lessons.push(RecordedLesson {
                 course: course.clone(),
                 from: target.slot.date,
-                shown: exam_day.or(moved).unwrap_or(target.slot.date),
-                room: d
-                    .room
-                    .as_ref()
-                    .is_some_and(|room| room.mine.as_ref().is_some_and(|room| !room.is_empty())),
+                shown: d.shown_day(target),
+                room: room.is_some_and(|room| !room.is_empty()),
             });
         }
     }
