@@ -2,7 +2,7 @@
 //! its attachments, and what its files can be handed in as.
 use super::hand_in::{assignment_detail_in, draft_page};
 use crate::course_files::{
-    materials::{Material, MaterialFailure},
+    materials::{CourseMaterials, Material, MaterialFailure},
     CourseFiles,
 };
 use app_local::files::{
@@ -196,37 +196,13 @@ impl AssignmentWorkspaces {
         let mut saved = Vec::new();
         let mut missing = Vec::new();
         for attachment in &detail.attachments {
-            let reason = match materials
-                .open(detail.course_id.clone(), attachment.url.clone(), true, false, None)
-                .await
-            {
-                // A ZIP opens as `Archive` so readers can browse it; the
-                // workspace copies the downloaded archive itself.
-                Ok(Material::Ready { file, .. } | Material::Archive { file, .. }) => {
-                    saved.push(Attachment {
-                        path: file.path,
-                        name: attachment.name.clone(),
-                    });
-                    continue;
-                }
-                Ok(Material::Failed { reason, .. }) => match reason {
-                    MaterialFailure::Login => ErrorCode::SignInRequired,
-                    MaterialFailure::Invalid => ErrorCode::InvalidInput,
-                    MaterialFailure::Network => ErrorCode::Network,
-                    MaterialFailure::Timeout => ErrorCode::Timeout,
-                    MaterialFailure::Cancelled => ErrorCode::Cancelled,
-                    MaterialFailure::Unresolved => ErrorCode::Unavailable,
-                    MaterialFailure::Denied => ErrorCode::WriteDenied,
-                },
-                Ok(Material::TooLarge { .. }) => ErrorCode::TooLarge,
-                Ok(_) => ErrorCode::Unavailable,
-                Err(error) => error.code(),
-            };
-            missing.push(MissingAttachment {
-                name: attachment.name.clone(),
-                reason,
-            });
+            let name = attachment.name.clone();
+            match download(&materials, &detail.course_id, &attachment.url).await {
+                Ok(path) => saved.push(Attachment { path, name }),
+                Err(reason) => missing.push(MissingAttachment { name, reason }),
+            }
         }
+
         let text = brief(&detail, &course_title, &missing);
         let workspace = workspaces.create(&course, assignment.into(), detail.title, text, saved)?;
         Ok(CreatedWorkspace { workspace, missing })
@@ -273,6 +249,31 @@ impl AssignmentWorkspaces {
     }
 }
 
+/// Fetches an attachment into the course folder and answers where it is.
+async fn download(
+    materials: &CourseMaterials,
+    course: &str,
+    url: &str,
+) -> Result<String, ErrorCode> {
+    let opened = materials.open(course.into(), url.into(), true, false, None);
+    match opened.await.map_err(|error| error.code())? {
+        // A ZIP opens as `Archive` so readers can browse it; the workspace
+        // copies the downloaded archive itself.
+        Material::Ready { file, .. } | Material::Archive { file, .. } => Ok(file.path),
+        Material::TooLarge { .. } => Err(ErrorCode::TooLarge),
+        Material::Failed { reason, .. } => Err(match reason {
+            MaterialFailure::Login => ErrorCode::SignInRequired,
+            MaterialFailure::Invalid => ErrorCode::InvalidInput,
+            MaterialFailure::Network => ErrorCode::Network,
+            MaterialFailure::Timeout => ErrorCode::Timeout,
+            MaterialFailure::Cancelled => ErrorCode::Cancelled,
+            MaterialFailure::Unresolved => ErrorCode::Unavailable,
+            MaterialFailure::Denied => ErrorCode::WriteDenied,
+        }),
+        _ => Err(ErrorCode::Unavailable),
+    }
+}
+
 /// `ASSIGNMENT.md`: what an editor or AI agent opened on the folder needs to
 /// know. The description comes from the LMS page as plain text; the
 /// attachments are those copied in, plus any listed in `missing`.
@@ -281,62 +282,51 @@ pub(crate) fn brief(
     course: &str,
     missing: &[MissingAttachment],
 ) -> String {
-    let due = detail.due_at.as_deref().map(|due| {
-        chrono::DateTime::parse_from_rfc3339(due)
-            .ok()
-            .and_then(|due| {
-                chrono::FixedOffset::east_opt(9 * 3600).map(|jst| {
-                    due.with_timezone(&jst)
-                        .format("%Y-%m-%d %H:%M JST")
-                        .to_string()
-                })
-            })
-            .unwrap_or_else(|| due.to_string())
-    });
     let facts = [
         (!course.is_empty()).then(|| format!("- Course: {course}")),
-        due.map(|due| format!("- Due: {due}")),
+        detail
+            .due_at
+            .as_deref()
+            .map(|due| format!("- Due: {}", in_japan(due))),
         detail
             .source_url
             .as_ref()
             .map(|url| format!("- LMS: {url}")),
         Some("- Hand in: put the files to submit in `submit/`".into()),
     ];
+    let facts: Vec<_> = facts.into_iter().flatten().collect();
     let description = match html::plain_text(&detail.body_html) {
         text if text.is_empty() => html::plain_text(&detail.details),
         text => text,
     };
-    let attachments = detail
-        .attachments
-        .iter()
-        .map(|attachment| {
-            match missing
-                .iter()
-                .find(|missing| missing.name == attachment.name)
-            {
-                Some(missing) => {
-                    format!("- {} (not downloaded: {})", attachment.name, missing.reason.name())
-                }
-                None => format!("- {}", attachment.name),
-            }
-        })
-        .collect::<Vec<_>>();
-    let sections = [
-        format!("# {}", detail.title),
-        facts.into_iter().flatten().collect::<Vec<_>>().join("\n"),
-        description,
-        if attachments.is_empty() {
-            String::new()
-        } else {
-            format!("## Attachments\n\n{}", attachments.join("\n"))
-        },
-    ];
-    sections
-        .into_iter()
-        .filter(|section| !section.is_empty())
-        .collect::<Vec<_>>()
-        .join("\n\n")
-        + "\n"
+    let attachments = detail.attachments.iter().map(|attachment| {
+        let name = &attachment.name;
+        match missing.iter().find(|missing| &missing.name == name) {
+            Some(missing) => format!("- {name} (not downloaded: {})", missing.reason.name()),
+            None => format!("- {name}"),
+        }
+    });
+    let attachments: Vec<_> = attachments.collect();
+
+    let mut sections = vec![format!("# {}", detail.title), facts.join("\n"), description];
+    if !attachments.is_empty() {
+        sections.push(format!("## Attachments\n\n{}", attachments.join("\n")));
+    }
+    sections.retain(|section| !section.is_empty());
+    sections.join("\n\n") + "\n"
+}
+
+/// A stored time as a person in Japan reads it; one that is no time as it is.
+fn in_japan(at: &str) -> String {
+    let parsed = chrono::DateTime::parse_from_rfc3339(at).ok();
+    let japan = chrono::FixedOffset::east_opt(9 * 3600);
+    match parsed.zip(japan) {
+        Some((at, japan)) => at
+            .with_timezone(&japan)
+            .format("%Y-%m-%d %H:%M JST")
+            .to_string(),
+        None => at.to_owned(),
+    }
 }
 
 #[cfg(test)]
