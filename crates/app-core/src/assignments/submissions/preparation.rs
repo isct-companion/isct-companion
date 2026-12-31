@@ -1,5 +1,6 @@
 use super::{
-    refusal, snapshots, Purpose, SubmissionAction, SubmissionError, SubmissionService, Unsupported,
+    refusal, snapshots, writing::Purpose, SubmissionAction, SubmissionError, SubmissionService,
+    Unsupported,
 };
 use app_local::files::workspaces::{HandInError, SubmitFile};
 use app_school::moodle::submission::{

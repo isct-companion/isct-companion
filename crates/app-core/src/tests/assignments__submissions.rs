@@ -1,3 +1,4 @@
+use super::checks::{CHECK_FIRST, CHECK_MAX};
 use super::preparation::hex_digest;
 use super::*;
 use crate::{assignments::submissions::preparation::Reversibility, test_support::NoVault};
@@ -6,7 +7,10 @@ use app_jobs::{engine::Duty, sync::PlanEngine};
 use app_local::store::{root, DataError, DataStore};
 use app_school::{
     moodle::{
-        submission::{RemoteContent, RemoteFile, SubmissionRules, UploadFile},
+        submission::{
+            LmsIdentity, RemoteContent, RemoteFile, RemoteState, RemoteStatus, SubmissionRules,
+            UploadFile,
+        },
         LmsSubmissions, MoodleClient,
     },
     session::{auth::SchoolAuthService, Network, SchoolSessions},

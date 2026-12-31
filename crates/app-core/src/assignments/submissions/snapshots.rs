@@ -11,7 +11,7 @@
 //! commit. A crash in between leaves objects nobody names, never a name
 //! without its object. Collection runs in maintenance only, under the same
 //! lock, after the references it drops have committed.
-use super::{Preparation, SnapshotFile, SubmissionError};
+use super::{preparation::SnapshotFile, Preparation, SubmissionError};
 use app_infra::files;
 use app_local::{files::workspaces::HandInError, store::StoreRoot};
 use app_school::moodle::submission::UploadFile;
