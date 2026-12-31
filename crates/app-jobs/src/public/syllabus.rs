@@ -68,7 +68,7 @@ async fn file(
         if let Some(stored) = stored.as_ref().filter(|stored| stored.hash == hash) {
             return Ok(Some(stored.data.clone()));
         }
-        match client.fetch_syllabus_file(index_url, &source, &hash).await {
+        match client.syllabus_file(index_url, &source, &hash).await {
             Ok(data) => {
                 let file = SyllabusFile { hash, checked_at: now, data };
                 store.put_syllabus_file(&source, &file)?;
@@ -121,7 +121,11 @@ impl List {
             });
         }
         let known = stored.as_ref().map(|stored| stored.hash.as_str());
-        let (hash, data) = match client.fetch_syllabus_list(index_url, year, known).await {
+        let published = async {
+            let index = client.open_index(index_url, None).await?;
+            index.syllabus_list(year, known).await
+        };
+        let (hash, data) = match published.await {
             Ok(fetched) => (fetched.remote_hash, fetched.value),
             Err(SubscriptionError::NotPublished(_)) => {
                 ("unpublished".into(), Some(Value::Object(Default::default())))
