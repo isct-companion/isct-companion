@@ -241,7 +241,7 @@ pub(crate) fn respond(
     request: http::Request<Vec<u8>>,
     responder: UriSchemeResponder,
 ) {
-    log::info!("[lms-file] protocol {} from {}", request.method(), context.webview_label());
+    log::info!(target: "isct_companion_lib", "[lms-file] protocol {} from {}", request.method(), context.webview_label());
     if context.webview_label() != "main" {
         responder.respond(
             http::Response::builder()

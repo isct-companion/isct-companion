@@ -35,7 +35,7 @@ pub(crate) fn requested(app: &AppHandle, api: &ExitRequestApi, code: Option<i32>
     tauri::async_runtime::spawn(async move {
         let drained = tokio::time::timeout(EXIT_TIMEOUT, drain(&app)).await;
         if drained.is_err() {
-            log::error!("[shutdown] owned work did not finish within {EXIT_TIMEOUT:?}; exiting");
+            log::error!(target: "isct_companion_lib", "[shutdown] owned work did not finish within {EXIT_TIMEOUT:?}; exiting");
         }
         app.state::<DesktopRuntime>().mark_stopped();
         desktop_updates::install_on_exit(&app);

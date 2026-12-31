@@ -45,7 +45,7 @@ pub(crate) fn open(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
     // first read.
     #[cfg(feature = "demo")]
     if let Err(error) = app_core::demo::seed(&core) {
-        log::error!("[demo] {error}");
+        log::error!(target: "isct_companion_lib", "[demo] {error}");
         native_dialog::fatal(&format!("The demo scene could not be written: {error}"));
         std::process::exit(1);
     }
@@ -70,7 +70,7 @@ fn open_store(data: &Path) -> DataStore {
     match DataStore::initialize_dir(data.to_path_buf()) {
         Ok((store, _)) => store,
         Err(error) => {
-            log::error!("[data] {error}");
+            log::error!(target: "isct_companion_lib", "[data] {error}");
             native_dialog::fatal(&error.to_string());
             std::process::exit(1);
         }
