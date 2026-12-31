@@ -131,13 +131,17 @@ impl SchoolAuthService {
     /// Accounts whose markers stay in the vault: tests.
     #[cfg(any(test, feature = "test-support"))]
     pub fn new(vault: impl SecretVault + 'static) -> Self {
+        Self::over(Arc::new(vault), None)
+    }
+
+    fn over(vault: Arc<dyn SecretVault>, status_path: Option<std::path::PathBuf>) -> Self {
         Self {
-            vault: Arc::new(vault),
-            accounts: Mutex::new(Accounts::default()),
+            vault,
+            accounts: Mutex::default(),
             shown: Mutex::default(),
             session_items: Mutex::default(),
             missing: Mutex::default(),
-            status_path: None,
+            status_path,
         }
     }
 
@@ -147,15 +151,8 @@ impl SchoolAuthService {
     /// launch starts from the scene.
     #[cfg(feature = "demo")]
     pub fn demo() -> Result<Self, SchoolAuthError> {
-        let service = Self {
-            vault: Arc::new(app_infra::vault::MemoryVault::default()),
-            accounts: Mutex::new(Accounts::default()),
-            shown: Mutex::default(),
-            session_items: Mutex::default(),
-            missing: Mutex::default(),
-            // No file: the markers live in the vault, as long as it does.
-            status_path: None,
-        };
+        // No file: the markers live in the vault, as long as it does.
+        let service = Self::over(Arc::new(app_infra::vault::MemoryVault::default()), None);
         let mut accounts = HashMap::from([
             (
                 SchoolAuthProfile::Science,
@@ -184,14 +181,7 @@ impl SchoolAuthService {
     }
 
     pub fn with_status_cache(vault: impl SecretVault + 'static, path: std::path::PathBuf) -> Self {
-        Self {
-            vault: Arc::new(vault),
-            accounts: Mutex::new(Accounts::default()),
-            shown: Mutex::default(),
-            session_items: Mutex::default(),
-            missing: Mutex::default(),
-            status_path: Some(path),
-        }
+        Self::over(Arc::new(vault), Some(path))
     }
 
     /// The device's vault, for the secrets other parts of Core keep in it.
@@ -240,29 +230,9 @@ impl SchoolAuthService {
         payload: Option<String>,
     ) -> Result<(), SchoolAuthError> {
         if accounts.payload.as_ref() != Some(&payload) {
-            let parsed = match &payload {
-                Some(payload) => {
-                    let bundle: SchoolCredentialBundle =
-                        serde_json::from_str(payload).map_err(|_| {
-                            SchoolAuthError::compatibility("Stored school credentials are invalid.")
-                        })?;
-                    if bundle.version != 1 {
-                        return Err(SchoolAuthError::compatibility(
-                            "Stored school credentials version is unsupported.",
-                        ));
-                    }
-                    bundle.accounts
-                }
-                None => HashMap::new(),
-            };
-            let mut verified = HashMap::new();
-            for (profile, mut credentials) in parsed {
-                credentials
-                    .validate(profile)
-                    .map_err(|error| SchoolAuthError::compatibility(error.to_string()))?;
-                verified.insert(profile, credentials);
-            }
-            accounts.verified = verified;
+            accounts.verified = payload
+                .as_deref()
+                .map_or_else(|| Ok(HashMap::new()), parse_stored_accounts)?;
             accounts.payload = Some(payload);
         }
         self.read_refusals(accounts)?;
@@ -345,48 +315,27 @@ impl SchoolAuthService {
         profile: SchoolAuthProfile,
         mut credentials: SchoolCredentials,
     ) -> Result<SchoolCredentials, SchoolAuthError> {
-        let status_expected_saved = self
-            .cached_status()
-            .map(|status| match profile {
-                SchoolAuthProfile::Science => status.science.saved,
-                SchoolAuthProfile::TokyoTech => status.tokyo_tech.saved,
-            })
-            .unwrap_or(false);
+        let expected_saved = self.expects_saved(profile);
         if let Some(saved) = self.load(profile)? {
-            if credentials.username.trim().is_empty() {
-                credentials.username = saved.username;
-            }
-            if credentials.password.is_empty() {
-                credentials.password = saved.password;
-            }
-            if credentials.otp_secret.trim().is_empty() {
-                credentials.otp_secret = saved.otp_secret;
-            }
-            if credentials.matrix.trim().is_empty() {
-                credentials.matrix = saved.matrix;
-            }
-        } else if status_expected_saved
-            && (credentials.password.is_empty()
-                || match profile {
-                    SchoolAuthProfile::Science => credentials.otp_secret.trim().is_empty(),
-                    SchoolAuthProfile::TokyoTech => credentials.matrix.trim().is_empty(),
-                })
-        {
+            credentials.fill_blanks(saved);
+        } else if expected_saved && credentials.lacks_a_secret(profile) {
             return Err(SchoolAuthError::InvalidInput(
                 "Saved credentials were not found in the system credential vault. Enter them again."
                     .into(),
             ));
         }
+
         if profile == SchoolAuthProfile::Science && credentials.otp_secret.trim().is_empty() {
-            if let Some((owner, secret)) = self.enrolled_otp()? {
+            if let Some(enrolled) = self.enrolled_otp()? {
                 if credentials.username.trim().is_empty() {
-                    credentials.username.clone_from(&owner);
+                    credentials.username.clone_from(&enrolled.username);
                 }
-                if credentials.username.trim() == owner {
-                    credentials.otp_secret = secret;
+                if credentials.username.trim() == enrolled.username {
+                    credentials.otp_secret = enrolled.secret;
                 }
             }
         }
+
         credentials.validate_input(profile)?;
         Ok(credentials)
     }
@@ -395,13 +344,7 @@ impl SchoolAuthService {
         &self,
         profile: SchoolAuthProfile,
     ) -> Result<Option<SchoolCredentials>, SchoolAuthError> {
-        let expected_saved = self
-            .cached_status()
-            .map(|status| match profile {
-                SchoolAuthProfile::Science => status.science.saved,
-                SchoolAuthProfile::TokyoTech => status.tokyo_tech.saved,
-            })
-            .unwrap_or(false);
+        let expected_saved = self.expects_saved(profile);
         let mut accounts = self.lock()?;
         if let Err(error) = self.unlock_accounts(&mut accounts) {
             self.record_summary(profile, None, CredentialAvailability::AccessDenied);
@@ -450,6 +393,25 @@ impl SchoolAuthService {
         self.record_summary(profile, None, CredentialAvailability::NotConfigured);
         Ok(true)
     }
+}
+
+/// The credentials in the synchronized item's `payload`, each still valid.
+fn parse_stored_accounts(
+    payload: &str,
+) -> Result<HashMap<SchoolAuthProfile, SchoolCredentials>, SchoolAuthError> {
+    let mut bundle: SchoolCredentialBundle = serde_json::from_str(payload)
+        .map_err(|_| SchoolAuthError::compatibility("Stored school credentials are invalid."))?;
+    if bundle.version != 1 {
+        return Err(SchoolAuthError::compatibility(
+            "Stored school credentials version is unsupported.",
+        ));
+    }
+    for (profile, credentials) in &mut bundle.accounts {
+        credentials
+            .validate(*profile)
+            .map_err(|error| SchoolAuthError::compatibility(error.to_string()))?;
+    }
+    Ok(bundle.accounts)
 }
 
 #[cfg(feature = "ts")]

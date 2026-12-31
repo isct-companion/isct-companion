@@ -38,6 +38,31 @@ pub struct SchoolCredentials {
 }
 
 impl SchoolCredentials {
+    /// Takes the fields the person left blank from the saved credentials.
+    pub(super) fn fill_blanks(&mut self, saved: Self) {
+        if self.username.trim().is_empty() {
+            self.username = saved.username;
+        }
+        if self.password.is_empty() {
+            self.password = saved.password;
+        }
+        if self.otp_secret.trim().is_empty() {
+            self.otp_secret = saved.otp_secret;
+        }
+        if self.matrix.trim().is_empty() {
+            self.matrix = saved.matrix;
+        }
+    }
+
+    /// Whether the password or the account's second factor is blank.
+    pub(super) fn lacks_a_secret(&self, profile: SchoolAuthProfile) -> bool {
+        let factor = match profile {
+            SchoolAuthProfile::Science => &self.otp_secret,
+            SchoolAuthProfile::TokyoTech => &self.matrix,
+        };
+        self.password.is_empty() || factor.trim().is_empty()
+    }
+
     /// Credentials to keep: everything a sign-in on Core's own needs, the
     /// Science Tokyo App OTP setup included. Only a sign-in the school
     /// accepted saves them, and at Science Tokyo that one always sent it.

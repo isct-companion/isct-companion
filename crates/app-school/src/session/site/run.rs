@@ -132,16 +132,11 @@ impl Inner {
                         // Only the site refused a session it had just
                         // recovered: the identity is not found invalid.
                         log::warn!(target: "app_school::session", "{site:?} refused a recovered session");
-                        let identity = &self.account(profile).identity;
-                        identity.anomaly(
-                            instance.map_or_else(
-                                || identity.generation(),
-                                |instance| instance.identity,
-                            ),
+                        let generation = instance.map_or_else(
+                            || self.account(profile).identity.generation(),
+                            |instance| instance.identity,
                         );
-                        self.changed();
-                        self.publish();
-                        return Err(self.stop(self.paused(profile)).into());
+                        return Err(self.stop_after_anomaly(profile, generation).into());
                     }
                     log::info!(target: "app_school::session", "{site:?} session expired; rebuilding it");
                     recovered = true;
@@ -216,17 +211,12 @@ impl Inner {
             let identity = &self.account(profile).identity;
             let Some((snapshot, generation)) = identity.snapshot() else {
                 if call.signed_in.swap(true, Ordering::SeqCst) {
-                    identity.anomaly(identity.generation());
-                    self.changed();
-                    self.publish();
-                    return Err(self.stop(self.paused(profile)));
+                    return Err(self.stop_after_anomaly(profile, identity.generation()));
                 }
-                let seen = identity.generation();
-                bounded(cancel, deadline, self.sign_in(profile, seen, How::Background))
-                    .await?
-                    .map_err(|ended| self.blocked(profile, ended))?;
+                self.sign_in_for(call, identity.generation()).await?;
                 continue;
             };
+
             let instance = session.build(snapshot.jar(), generation);
             let outcome = bounded(cancel, deadline, self.sso(site, &instance)).await?;
             match outcome {
@@ -244,20 +234,34 @@ impl Inner {
                         // from it, and the pause bounds the next sign-in.
                         log::warn!(target: "app_school::session", "{site:?} sent a fresh sign-in back to the sign-in page");
                         identity.invalidate(generation);
-                        identity.anomaly(generation);
-                        self.changed();
-                        self.publish();
-                        return Err(self.stop(self.paused(profile)));
+                        return Err(self.stop_after_anomaly(profile, generation));
                     }
                     identity.invalidate(generation);
                     self.changed();
-                    bounded(cancel, deadline, self.sign_in(profile, generation, How::Background))
-                        .await?
-                        .map_err(|ended| self.blocked(profile, ended))?;
+                    self.sign_in_for(call, generation).await?;
                 }
                 Sso::Failed(error) => return Err(Stop::Net(error)),
             }
         }
+    }
+
+    /// `call`'s one sign-in, for an identity newer than `seen`.
+    async fn sign_in_for(self: &Arc<Self>, call: &Call, seen: u64) -> Result<(), Stop> {
+        let profile = call.site.profile();
+        let sign_in = self.sign_in(profile, seen, How::Background);
+        bounded(&call.cancel, call.deadline, sign_in)
+            .await?
+            .map_err(|ended| self.blocked(profile, ended))?;
+        Ok(())
+    }
+
+    /// The school refused what a sign-in had just made or recovered, from
+    /// identity `generation`: sign-ins on Core's own pause, and the call ends.
+    fn stop_after_anomaly(&self, profile: SchoolAuthProfile, generation: u64) -> Stop {
+        self.account(profile).identity.anomaly(generation);
+        self.changed();
+        self.publish();
+        self.stop(self.paused(profile))
     }
 
     /// The verdict that a read waits for `wait`, stamped with the credential

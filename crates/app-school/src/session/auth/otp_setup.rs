@@ -1,4 +1,5 @@
 use super::{
+    otp_enrollment::AccountOtp,
     totp::{otp_config, otp_setup_uri},
     SchoolAuthError, SchoolAuthProfile, SchoolAuthService,
 };
@@ -18,21 +19,22 @@ pub fn otp_draft_text(draft: &str) -> Result<String, SchoolAuthError> {
 }
 
 impl SchoolAuthService {
-    pub(super) fn saved_otp(&self) -> Result<Option<(String, String)>, SchoolAuthError> {
-        let saved = self
-            .load(SchoolAuthProfile::Science)?
-            .map(|credentials| (credentials.username, credentials.otp_secret));
-        if saved.is_none() {
+    /// The saved account's setup, or an enrollment's before Connect.
+    pub(super) fn saved_otp(&self) -> Result<Option<AccountOtp>, SchoolAuthError> {
+        let Some(saved) = self.load(SchoolAuthProfile::Science)? else {
             return self.enrolled_otp();
-        }
-        Ok(saved)
+        };
+        Ok(Some(AccountOtp {
+            username: saved.username,
+            secret: saved.otp_secret,
+        }))
     }
 
     /// The saved setup as it was entered, an enrollment's before Connect
     /// too. Shells reach this and the exports below through `saved_secrets`,
     /// behind the device check.
     pub fn otp_setup_text(&self) -> Result<String, SchoolAuthError> {
-        let saved = self.saved_otp()?.map(|(_, otp)| otp).unwrap_or_default();
+        let saved = self.saved_otp()?.map(|otp| otp.secret).unwrap_or_default();
         otp_draft_text(&saved)
     }
 
