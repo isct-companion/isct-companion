@@ -104,7 +104,7 @@ impl Tool for Today {
         let mut open: Vec<_> = rows::visible(&workspace.assignments)
             .filter(|row| row.hidden != Some(true) && !assignment_finished(row))
             .collect();
-        open.sort_by_key(|row| due_at(row));
+        open.sort_by_cached_key(|row| due_at(row));
         let past =
             |row: &&contracts::Assignment| due_at(row).is_some_and(|due| deadline_passed(due, now));
         let (mut overdue, upcoming): (Vec<_>, Vec<_>) = open.into_iter().partition(past);
