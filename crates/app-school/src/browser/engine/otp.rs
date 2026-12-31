@@ -525,8 +525,8 @@ impl Inner {
         self.publish_page(SITE);
     }
 
-    /// The settings page names its `owner`: once that is the saved account's,
-    /// or the first one's, an old setup is removed or the new one is read.
+    /// The settings page names its `owner`. If that is the saved account, or
+    /// none is saved yet, an old setup is removed or the new one is read.
     fn check_otp_owner(self: &Arc<Self>, step: Step, owner: String, registered: bool) {
         let Step { id, page, account, username, .. } = step;
         let named = |otp: &mut Enrollment| otp.view.owner = Some(owner.clone());
