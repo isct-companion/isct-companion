@@ -1,6 +1,7 @@
 //! How far the upload is, as the shells show it.
+use super::upload_journal::Journal;
 use super::*;
-use std::{path::Path, sync::Mutex};
+use std::sync::Mutex;
 
 /// The upload in progress. Every change reaches the shells through the
 /// account it belongs to (`Publisher::upload`).
@@ -14,9 +15,11 @@ struct Progress {
     cancel: Option<CancellationToken>,
 }
 
+/// One run of an upload or a recovery: what its end leaves in the journal is
+/// the status that follows it, however the run ends.
 pub(super) struct UploadRun<'a> {
     tracker: &'a UploadTracker,
-    journal: &'a Path,
+    journal: &'a Journal,
 }
 
 impl UploadTracker {
@@ -43,7 +46,7 @@ impl UploadTracker {
 
     pub(super) fn begin<'a>(
         &'a self,
-        journal: &'a Path,
+        journal: &'a Journal,
         phase: ExamUploadPhase,
         cancel: &CancellationToken,
     ) -> UploadRun<'a> {
@@ -69,7 +72,7 @@ impl UploadTracker {
 
 impl Drop for UploadRun<'_> {
     fn drop(&mut self) {
-        self.tracker.settled(self.journal.is_file());
+        self.tracker.settled(self.journal.is_kept());
     }
 }
 

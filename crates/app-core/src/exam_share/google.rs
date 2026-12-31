@@ -1,7 +1,8 @@
+//! Connecting with the person's Google account of the school.
 use super::{
-    client::{self, Client},
+    client::{self, Client, Endpoint},
     identity::{SavedSession, SessionToken},
-    ExamError,
+    interrupt, ExamError,
 };
 use app_infra::oauth::{
     self,
@@ -78,19 +79,35 @@ pub(super) async fn connect(
     let (pending, callback) = oauth::authorize(client, options, browser, cancel).await?;
     #[cfg(not(target_os = "ios"))]
     let (pending, callback) = oauth::authorize(&client.id, 0, options, browser, cancel).await?;
-    tokio::select! {
-        biased;
-        _ = cancel.cancelled() => Err(ExamError::Cancelled),
-        answer = async {
-            let token = CodeExchange::new()?.exchange(client, &pending, &callback).await?
-                .id_token.ok_or(ExamError::Identity)?;
-            verify_google(api, &token, &client.id, &nonce).await?;
-            let post_body: String = url::form_urlencoded::Serializer::new(String::new())
-                .append_pair("id_token", &token).append_pair("providerId", "google.com").finish();
-            let request = api.request(super::client::Endpoint::IdentityToolkit, Method::POST, &["v1", "accounts:signInWithIdp"])?
-                .json(&serde_json::json!({"requestUri":"http://localhost","postBody":post_body,"returnSecureToken":true}));
-            let answer: SignIn = api.firebase(request).await?;
-            SessionToken::new(SavedSession { uid: answer.local_id, email: answer.email, refresh_token: answer.refresh_token, registered: false }, answer.id_token)
-        } => answer,
-    }
+    interrupt(cancel, async {
+        let exchange = CodeExchange::new()?;
+        let tokens = exchange.exchange(client, &pending, &callback).await?;
+        let id_token = tokens.id_token.ok_or(ExamError::Identity)?;
+        verify_google(api, &id_token, &client.id, &nonce).await?;
+        sign_in(api, &id_token).await
+    })
+    .await
+}
+
+/// Signs in at the service's Firebase project with a verified Google token.
+async fn sign_in(api: &Client, google_token: &str) -> Result<SessionToken, ExamError> {
+    let post_body: String = url::form_urlencoded::Serializer::new(String::new())
+        .append_pair("id_token", google_token)
+        .append_pair("providerId", "google.com")
+        .finish();
+    let path = ["v1", "accounts:signInWithIdp"];
+    let request = api.request(Endpoint::IdentityToolkit, Method::POST, &path)?;
+    let request = request.json(&serde_json::json!({
+        "requestUri": "http://localhost",
+        "postBody": post_body,
+        "returnSecureToken": true,
+    }));
+    let answer: SignIn = api.firebase(request).await?;
+    let saved = SavedSession {
+        uid: answer.local_id,
+        email: answer.email,
+        refresh_token: answer.refresh_token,
+        registered: false,
+    };
+    SessionToken::new(saved, answer.id_token)
 }

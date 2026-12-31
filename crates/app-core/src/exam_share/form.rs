@@ -110,20 +110,13 @@ pub(super) fn build(codes: Codes, limits: ExamLimits) -> Result<ExamChoices, Exa
 /// source only for an answer, `unknown` until picked; no teachers for a
 /// material common to all.
 pub(super) fn normalize(draft: &mut ExamUploadDraft, choices: &ExamChoices) {
-    let allowed = match choices
-        .roles
-        .iter()
-        .find(|choice| choice.role == draft.role)
-    {
-        Some(allowed) => allowed,
-        None => match choices.roles.first() {
-            Some(first) => {
-                draft.role = first.role;
-                first
-            }
-            None => return,
-        },
+    let mut roles = choices.roles.iter();
+    let offered = roles.find(|choice| choice.role == draft.role);
+    let Some(allowed) = offered.or(choices.roles.first()) else {
+        return;
     };
+    draft.role = allowed.role;
+
     if let [only] = allowed.occasions.as_slice() {
         draft.occasion = Some(*only);
     } else if draft
@@ -251,10 +244,9 @@ pub(super) fn upload_readiness(
     ExamUploadReadiness { reason_key }
 }
 
-impl ExamShare {
+impl Turn<'_> {
     pub(super) async fn upload_form(
-        &self,
-        session: &mut Session,
+        &mut self,
         start: ExamUploadStart,
         language: ContentLanguage,
     ) -> Result<ExamUploadForm, ExamError> {
@@ -265,64 +257,68 @@ impl ExamShare {
             }
             ExamUploadStart::Request { .. } => return Err(ExamError::InvalidInput),
         };
-        let choices = self.choices().await?;
-        let subject = self.upload_subject(session, &code, language).await?;
-        let first = choices.roles.first().ok_or(ExamError::Unsupported)?.role;
-        let provenance = *choices.provenances.first().ok_or(ExamError::Unsupported)?;
+        let choices = self.share.choices().await?;
+        let subject = self.upload_subject(&code, language).await?;
+
+        let mut draft = empty_draft(&choices)?;
+        if let Some(request) = &request {
+            let teachers = request.teachers.iter();
+            draft.teacher_ids = teachers.map(|teacher| teacher.id.clone()).collect();
+            draft.academic_year = request.academic_year;
+            draft.occasion = request.occasion;
+            draft.role = request.wanted_role.unwrap_or(draft.role);
+            draft.request_id = Some(request.id.clone());
+        }
         let mut form = ExamUploadForm {
-            draft: ExamUploadDraft {
-                subject_codes: vec![],
-                teacher_ids: request
-                    .iter()
-                    .flat_map(|item| &item.teachers)
-                    .map(|teacher| teacher.id.clone())
-                    .collect(),
-                new_teachers: vec![],
-                all_teachers: false,
-                academic_year: request.as_ref().and_then(|item| item.academic_year),
-                occasion: request.as_ref().and_then(|item| item.occasion),
-                occasion_text: String::new(),
-                occasion_number: 0,
-                variant: String::new(),
-                role: request
-                    .as_ref()
-                    .and_then(|item| item.wanted_role)
-                    .unwrap_or(first),
-                role_text: String::new(),
-                provenance,
-                answer_source: None,
-                note: String::new(),
-                request_id: request.as_ref().map(|item| item.id.clone()),
-            },
+            draft,
             subjects: vec![subject],
             teachers: vec![],
             request,
         };
-        form::settle(&mut form, &choices);
+        settle(&mut form, &choices);
         Ok(form)
     }
 
     pub(super) async fn edit_upload(
-        &self,
-        session: &mut Session,
+        &mut self,
         mut form: ExamUploadForm,
         edit: ExamUploadEdit,
         language: ContentLanguage,
     ) -> Result<ExamUploadForm, ExamError> {
-        let choices = self.choices().await?;
+        let choices = self.share.choices().await?;
         match edit {
             ExamUploadEdit::AddSubject { code } => {
-                let subject = self.upload_subject(session, &code, language).await?;
-                form::add_subject(&mut form, subject, &choices);
+                let subject = self.upload_subject(&code, language).await?;
+                add_subject(&mut form, subject, &choices);
             }
-            ExamUploadEdit::RemoveSubject { code } => {
-                form::remove_subject(&mut form, &code, &choices)?
-            }
+            ExamUploadEdit::RemoveSubject { code } => remove_subject(&mut form, &code, &choices)?,
             ExamUploadEdit::Role { role } => {
                 form.draft.role = role;
-                form::normalize(&mut form.draft, &choices);
+                normalize(&mut form.draft, &choices);
             }
         }
         Ok(form)
     }
+}
+
+/// What an upload form starts from: the first of the choices the service
+/// lists, and the rest for the person to fill in.
+fn empty_draft(choices: &ExamChoices) -> Result<ExamUploadDraft, ExamError> {
+    Ok(ExamUploadDraft {
+        subject_codes: vec![],
+        teacher_ids: vec![],
+        new_teachers: vec![],
+        all_teachers: false,
+        academic_year: None,
+        occasion: None,
+        occasion_text: String::new(),
+        occasion_number: 0,
+        variant: String::new(),
+        role: choices.roles.first().ok_or(ExamError::Unsupported)?.role,
+        role_text: String::new(),
+        provenance: *choices.provenances.first().ok_or(ExamError::Unsupported)?,
+        answer_source: None,
+        note: String::new(),
+        request_id: None,
+    })
 }

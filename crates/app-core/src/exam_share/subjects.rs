@@ -146,45 +146,42 @@ impl SubjectQuery {
     }
 }
 
-impl ExamShare {
+impl Turn<'_> {
     pub(super) async fn fetch_subject(
-        &self,
-        session: &mut Session,
+        &mut self,
         query: &SubjectQuery,
     ) -> Result<ResolvedSubject, ExamError> {
         match &query.lookup {
             Lookup::Code(code) => {
-                let details = self.subject_details(session, code).await?;
+                let details = self.subject_details(code).await?;
                 Ok(ResolvedSubject::Subject(details.page))
             }
-            Lookup::Course(codes) => self.resolve_course(session, codes, query.class_id).await,
+            Lookup::Course(codes) => self.resolve_course(codes, query.class_id).await,
         }
     }
 
     async fn resolve_course(
-        &self,
-        session: &mut Session,
+        &mut self,
         codes: &[String],
         class_id: Option<u32>,
     ) -> Result<ResolvedSubject, ExamError> {
         if codes.is_empty() {
             return Ok(ResolvedSubject::none());
         }
-        let mut request = self
-            .service(Method::GET, &["subjects", "resolve"])?
-            .query(&[("codes", codes.join(","))]);
+
+        let mut request = self.get(&["subjects", "resolve"])?;
+        request = request.query(&[("codes", codes.join(","))]);
         if let Some(id) = class_id {
             request = request.query(&[("classId", id)]);
         }
-        match self.call(session, request).await {
+        match self.call(request).await {
             Err(ExamError::SubjectNotFound) => Ok(ResolvedSubject::none()),
             resolved => resolved,
         }
     }
 
     pub(super) async fn search(
-        &self,
-        session: &mut Session,
+        &mut self,
         query: &str,
         language: ContentLanguage,
     ) -> Result<Vec<ExamSubject>, ExamError> {
@@ -192,29 +189,19 @@ impl ExamShare {
         if query.is_empty() {
             return Ok(vec![]);
         }
-        let hits: Subjects = self
-            .call(
-                session,
-                self.service(Method::GET, &["subjects", "search"])?
-                    .query(&[("q", query), ("limit", "20")]),
-            )
-            .await?;
+
+        let request = self.get(&["subjects", "search"])?;
+        let request = request.query(&[("q", query), ("limit", "20")]);
+        let hits: Subjects = self.call(request).await?;
         Ok(hits.present(language))
     }
 
-    async fn subject_details(
-        &self,
-        session: &mut Session,
-        code: &str,
-    ) -> Result<SubjectDetails, ExamError> {
-        let response: SubjectResponse = self
-            .call(session, self.service(Method::GET, &["subjects", code, "view"])?)
-            .await?;
-        match response {
+    /// A subject's page, at its new code when it moved.
+    async fn subject_details(&mut self, code: &str) -> Result<SubjectDetails, ExamError> {
+        match self.call(self.get(&["subjects", code, "view"])?).await? {
             SubjectResponse::Page(details) => Ok(details),
             SubjectResponse::Moved { moved_to: Value::String(code) } => {
-                self.call(session, self.service(Method::GET, &["subjects", &code, "view"])?)
-                    .await
+                self.call(self.get(&["subjects", &code, "view"])?).await
             }
             SubjectResponse::Moved { moved_to: Value::Null } => Err(ExamError::NotFound),
             SubjectResponse::Moved { .. } => Err(ExamError::Response),
@@ -222,21 +209,17 @@ impl ExamShare {
     }
 
     pub(super) async fn upload_subject(
-        &self,
-        session: &mut Session,
+        &mut self,
         code: &str,
         language: ContentLanguage,
     ) -> Result<ExamUploadSubject, ExamError> {
-        let details = self.subject_details(session, code).await?;
+        let details = self.subject_details(code).await?;
+        let teachers = details.current_teachers.iter();
         Ok(ExamUploadSubject {
-            removable: false,
             subject: details.page.subject.present(language),
-            teachers: form::distinct_teachers(
-                details
-                    .current_teachers
-                    .iter()
-                    .chain(&details.past_teachers),
-            ),
+            teachers: form::distinct_teachers(teachers.chain(&details.past_teachers)),
+            // `form::settle` says once it stands among the form's others.
+            removable: false,
         })
     }
 }

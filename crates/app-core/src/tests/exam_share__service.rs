@@ -245,7 +245,7 @@ impl Scene {
 
     /// The step the journal would recover from, and whether it may start now.
     fn journal(&self) -> Option<(String, bool)> {
-        let kept = std::fs::read(self.service.upload_journal("u1")).ok()?;
+        let kept = std::fs::read(self.service.upload_journal("u1").0).ok()?;
         let kept: Value = serde_json::from_slice(&kept).unwrap();
         let ready = kept["retry_after"].as_i64().unwrap() <= app_infra::clock::now().timestamp();
         Some((kept["phase"].as_str().unwrap().into(), ready))
@@ -253,7 +253,7 @@ impl Scene {
 
     /// As if the wait before a recovery had passed.
     fn let_recovery_start(&self) {
-        let path = self.service.upload_journal("u1");
+        let path = self.service.upload_journal("u1").0;
         let mut kept: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
         kept["retry_after"] = 0.into();
         std::fs::write(&path, kept.to_string()).unwrap();

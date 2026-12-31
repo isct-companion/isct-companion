@@ -37,7 +37,7 @@ impl ExamShare {
         }
         let config: Value = self
             .api
-            .service(self.service(Method::GET, &["client-config"])?)
+            .service(self.api.site(Method::GET, &["client-config"])?)
             .await?;
         let config = Arc::new(config);
         *cached = Some((Instant::now(), config.clone()));

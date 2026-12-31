@@ -20,60 +20,47 @@ impl VersionCheck {
     }
 }
 
-impl ExamShare {
-    pub(super) async fn check_version_for_action(
-        &self,
-        session: &mut Session,
-        cancel: &CancellationToken,
-    ) -> Result<(), ExamError> {
-        let result = interrupt(cancel, self.check_version(session)).await;
-        self.apply_session_error(session, &result).await?;
+impl Turn<'_> {
+    /// Refuses the action while the service needs a newer app.
+    pub(super) async fn check_version(&mut self) -> Result<(), ExamError> {
+        let result = interrupt(self.cancel, self.read_version()).await;
+        self.apply_session_error(&result).await?;
         result
     }
 
-    async fn check_version(&self, session: &mut Session) -> Result<(), ExamError> {
+    async fn read_version(&mut self) -> Result<(), ExamError> {
         let now = SystemTime::now();
-        if let Some(check) = session
-            .version_check
-            .as_ref()
-            .filter(|check| check.is_fresh(now))
-        {
+        let known = self.session.version_check.as_ref();
+        if let Some(check) = known.filter(|check| check.is_fresh(now)) {
             return check.result();
         }
-        let config = self.config().await;
-        let (compatible, max_age) = match config {
-            Ok(config) => (
-                compatible_version(&self.version, config::min_app_version(&config)?)?,
-                config::MAX_AGE,
-            ),
-            Err(error)
-                if error.temporarily_unavailable()
-                    && session.saved.as_ref().is_some_and(|saved| saved.registered) =>
-            {
-                // A failed refresh does not lock out a previously registered
-                // account offline, or override a known minimum that blocked it.
-                (
-                    session
-                        .version_check
-                        .as_ref()
-                        .is_none_or(|known| known.compatible),
-                    VERSION_RETRY,
-                )
+
+        let (compatible, max_age) = match self.share.config().await {
+            Ok(config) => {
+                let minimum = config::min_app_version(&config)?;
+                (is_compatible(&self.share.version, minimum)?, config::MAX_AGE)
+            }
+            // A failed refresh does not lock out a previously registered
+            // account offline, or override a known minimum that blocked it.
+            Err(error) if error.temporarily_unavailable() && self.session.is_registered() => {
+                let known = self.session.version_check.as_ref();
+                (known.is_none_or(|known| known.compatible), VERSION_RETRY)
             }
             Err(error) => return Err(error),
         };
+
         let check = VersionCheck {
             checked_at: SystemTime::now(),
             compatible,
             max_age,
         };
         let result = check.result();
-        session.version_check = Some(check);
+        self.session.version_check = Some(check);
         result
     }
 }
 
-fn compatible_version(current: &str, minimum: Option<&str>) -> Result<bool, ExamError> {
+fn is_compatible(current: &str, minimum: Option<&str>) -> Result<bool, ExamError> {
     let Some(minimum) = minimum else {
         return Ok(true);
     };

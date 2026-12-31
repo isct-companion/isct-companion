@@ -112,6 +112,12 @@ impl Client {
             .header("X-Client", format!("isct-companion/{}", self.version)))
     }
 
+    /// A request to the service's API.
+    pub(super) fn site(&self, method: Method, path: &[&str]) -> Result<RequestBuilder, ExamError> {
+        let path: Vec<_> = std::iter::once("api").chain(path.iter().copied()).collect();
+        self.request(Endpoint::Site, method, &path)
+    }
+
     /// Wait out the spacing the site asks between request starts.
     async fn space(&self) {
         let mut last = self.last_start.lock().await;
@@ -147,65 +153,8 @@ impl Client {
             return read(response).await;
         }
         let body: Option<ServiceError> = read(response).await.ok();
-        let code = body.as_ref().and_then(|body| body.code.as_deref());
-        match (status, code) {
-            (StatusCode::UNAUTHORIZED, _) => Err(ExamError::Expired),
-            (_, Some("auth.not_allowed")) => Err(ExamError::Denied),
-            (_, Some("auth.not_registered")) => Err(ExamError::Consent),
-            (_, Some("auth.email_taken")) => Err(ExamError::EmailTaken),
-            (_, Some("server.not_found")) => Err(ExamError::Unsupported),
-            (_, Some("upload.sharing_blocked" | "request.sharing_blocked")) => {
-                Err(ExamError::SharingBlocked)
-            }
-            (_, Some("exam.report_duplicate")) => Err(ExamError::AlreadyReported),
-            (_, Some("request.daily_limit")) => Err(ExamError::Quota),
-            (_, Some("upload.already_registered")) => Err(ExamError::UploadRegistered),
-            (_, Some("upload.duplicate_file")) => Err(ExamError::UploadDuplicate),
-            (_, Some("upload.quota_daily" | "upload.quota_total")) => Err(ExamError::UploadQuota),
-            (_, Some("upload.rollback_in_use")) => Err(ExamError::UploadInUse),
-            (_, Some("upload.too_large" | "upload.stored_too_large")) => Err(ExamError::UploadSize),
-            (_, Some("upload.subject_required")) => Err(ExamError::UploadSubject),
-            (_, Some("upload.teacher_invalid")) => Err(ExamError::UploadTeacher),
-            (_, Some("upload.year_invalid")) => Err(ExamError::UploadYear),
-            (_, Some("upload.occasion_invalid")) => Err(ExamError::UploadOccasion),
-            (_, Some("upload.occasion_number_invalid")) => Err(ExamError::UploadOccasionNumber),
-            (_, Some("upload.role_invalid")) => Err(ExamError::UploadRole),
-            (_, Some("upload.subject_or_teacher_not_found")) => Err(ExamError::UploadNotFound),
-            (_, Some("upload.note_too_long")) => Err(ExamError::UploadNoteLength),
-            (
-                _,
-                Some(
-                    "upload.type_not_allowed"
-                    | "upload.format_mismatch"
-                    | "upload.file_empty"
-                    | "upload.file_name_missing"
-                    | "upload.file_missing",
-                ),
-            ) => Err(ExamError::UploadFile),
-            (
-                StatusCode::BAD_REQUEST,
-                Some(
-                    "common.input_invalid"
-                    | "exam.report_reason_required"
-                    | "course.invalid"
-                    | "course.class_invalid",
-                ),
-            ) => Err(ExamError::InvalidInput),
-            (StatusCode::BAD_REQUEST, Some(code)) if code.starts_with("upload.") => {
-                Err(ExamError::InvalidInput)
-            }
-            (_, Some("rate.too_many")) => Err(ExamError::Unavailable),
-            (StatusCode::NOT_FOUND, Some("course.not_found")) => Err(ExamError::SubjectNotFound),
-            (StatusCode::NOT_FOUND, _) => Err(ExamError::NotFound),
-            (StatusCode::FORBIDDEN | StatusCode::TOO_MANY_REQUESTS, None) => {
-                Err(ExamError::Unavailable)
-            }
-            (_, Some("write_freeze" | "server.write_freeze" | "server.not_ready")) => {
-                Err(ExamError::Unavailable)
-            }
-            (_, _) if http::host_failing(status.as_u16()) => Err(ExamError::Unavailable),
-            _ => Err(ExamError::Rejected),
-        }
+        let code = body.and_then(|body| body.code);
+        Err(refusal(status, code.as_deref()))
     }
 
     pub(crate) async fn firebase<T: DeserializeOwned>(
@@ -286,6 +235,67 @@ impl Client {
 #[derive(Deserialize)]
 struct ServiceError {
     code: Option<String>,
+}
+
+/// What the service's refusal means to the person: by its code, else by its
+/// status alone.
+fn refusal(status: StatusCode, code: Option<&str>) -> ExamError {
+    match (status, code) {
+        (StatusCode::UNAUTHORIZED, _) => ExamError::Expired,
+        (_, Some("auth.not_allowed")) => ExamError::Denied,
+        (_, Some("auth.not_registered")) => ExamError::Consent,
+        (_, Some("auth.email_taken")) => ExamError::EmailTaken,
+        (_, Some("server.not_found")) => ExamError::Unsupported,
+        (_, Some("upload.sharing_blocked" | "request.sharing_blocked")) => {
+            ExamError::SharingBlocked
+        }
+        (_, Some("exam.report_duplicate")) => ExamError::AlreadyReported,
+        (_, Some("request.daily_limit")) => ExamError::Quota,
+        (_, Some("upload.already_registered")) => ExamError::UploadRegistered,
+        (_, Some("upload.duplicate_file")) => ExamError::UploadDuplicate,
+        (_, Some("upload.quota_daily" | "upload.quota_total")) => ExamError::UploadQuota,
+        (_, Some("upload.rollback_in_use")) => ExamError::UploadInUse,
+        (_, Some("upload.too_large" | "upload.stored_too_large")) => ExamError::UploadSize,
+        (_, Some("upload.subject_required")) => ExamError::UploadSubject,
+        (_, Some("upload.teacher_invalid")) => ExamError::UploadTeacher,
+        (_, Some("upload.year_invalid")) => ExamError::UploadYear,
+        (_, Some("upload.occasion_invalid")) => ExamError::UploadOccasion,
+        (_, Some("upload.occasion_number_invalid")) => ExamError::UploadOccasionNumber,
+        (_, Some("upload.role_invalid")) => ExamError::UploadRole,
+        (_, Some("upload.subject_or_teacher_not_found")) => ExamError::UploadNotFound,
+        (_, Some("upload.note_too_long")) => ExamError::UploadNoteLength,
+        (
+            _,
+            Some(
+                "upload.type_not_allowed"
+                | "upload.format_mismatch"
+                | "upload.file_empty"
+                | "upload.file_name_missing"
+                | "upload.file_missing",
+            ),
+        ) => ExamError::UploadFile,
+        (
+            StatusCode::BAD_REQUEST,
+            Some(
+                "common.input_invalid"
+                | "exam.report_reason_required"
+                | "course.invalid"
+                | "course.class_invalid",
+            ),
+        ) => ExamError::InvalidInput,
+        (StatusCode::BAD_REQUEST, Some(code)) if code.starts_with("upload.") => {
+            ExamError::InvalidInput
+        }
+        (_, Some("rate.too_many")) => ExamError::Unavailable,
+        (StatusCode::NOT_FOUND, Some("course.not_found")) => ExamError::SubjectNotFound,
+        (StatusCode::NOT_FOUND, _) => ExamError::NotFound,
+        (StatusCode::FORBIDDEN | StatusCode::TOO_MANY_REQUESTS, None) => ExamError::Unavailable,
+        (_, Some("write_freeze" | "server.write_freeze" | "server.not_ready")) => {
+            ExamError::Unavailable
+        }
+        (_, _) if http::host_failing(status.as_u16()) => ExamError::Unavailable,
+        _ => ExamError::Rejected,
+    }
 }
 
 /// Whether `url` is the storage host the service signs file URLs for.

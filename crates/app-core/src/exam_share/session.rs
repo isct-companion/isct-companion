@@ -1,6 +1,7 @@
 //! What this run knows of the account, and what the shells are shown of it.
 use super::version::VersionCheck;
 use super::*;
+use app_infra::lock::Guarded;
 
 pub(super) struct Session {
     pub(super) saved: Option<SavedSession>,
@@ -13,6 +14,21 @@ pub(super) struct Session {
 }
 
 impl Session {
+    /// The account of this session, connected or not yet.
+    pub(super) fn account(&self) -> Result<&SavedSession, ExamError> {
+        self.saved.as_ref().ok_or(ExamError::SignedOut)
+    }
+
+    pub(super) fn token(&self) -> Result<&SessionToken, ExamError> {
+        self.token.as_ref().ok_or(ExamError::SignedOut)
+    }
+
+    /// Whether the account registered at the service. Only such a one goes on
+    /// with what this device kept while the service cannot be reached.
+    pub(super) fn is_registered(&self) -> bool {
+        self.saved.as_ref().is_some_and(|saved| saved.registered)
+    }
+
     pub(super) fn connected_uid(&self) -> Option<String> {
         let saved = self.saved.as_ref()?;
         matches!(self.status, ExamAccountStatus::Connected).then(|| saved.uid.clone())
@@ -32,24 +48,15 @@ pub(super) struct Publisher {
 
 impl Publisher {
     pub(super) fn current(&self) -> ExamAccount {
-        self.shown
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone()
+        self.shown.guard().clone()
     }
 
     pub(super) fn connected_uid(&self) -> Option<String> {
-        self.uid
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone()
+        self.uid.guard().clone()
     }
 
     pub(super) fn session(&self, session: &Session) {
-        *self
-            .uid
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = session.connected_uid();
+        *self.uid.guard() = session.connected_uid();
         self.change(|shown| {
             shown.status = session.status.clone();
             shown.email = session.saved.as_ref().map(|saved| saved.email.clone());
@@ -61,10 +68,7 @@ impl Publisher {
     }
 
     fn change(&self, edit: impl FnOnce(&mut ExamAccount)) {
-        let mut shown = self
-            .shown
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut shown = self.shown.guard();
         let before = shown.clone();
         edit(&mut shown);
         if *shown != before {

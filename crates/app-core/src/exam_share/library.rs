@@ -1,3 +1,5 @@
+//! The person's materials: those saved and submitted at the service, and those
+//! downloaded here.
 use super::cache::{downloads, erase};
 use super::remote::{present_all, RemoteDocument};
 use super::*;
@@ -6,133 +8,118 @@ use super::*;
 struct Exams {
     exams: Vec<RemoteDocument>,
 }
+
+/// The materials the person saved.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct Saved {
-    pub(super) exam_ids: Vec<String>,
+struct Saved {
+    exam_ids: Vec<String>,
 }
 
-impl ExamShare {
+impl Saved {
+    fn has(&self, id: &str) -> bool {
+        self.exam_ids.iter().any(|saved| saved == id)
+    }
+}
+
+/// What the service lists as the person's.
+#[derive(Default)]
+struct RemoteLibrary {
+    saved: Vec<RemoteDocument>,
+    submitted: Vec<RemoteDocument>,
+}
+
+impl Turn<'_> {
+    pub(super) async fn library(
+        &mut self,
+        language: ContentLanguage,
+    ) -> Result<ExamLibrary, ExamError> {
+        let (remote, offline) = match self.remote_library().await {
+            Ok(remote) => (remote, false),
+            Err(error) if error.temporarily_unavailable() && self.session.is_registered() => {
+                (RemoteLibrary::default(), true)
+            }
+            Err(error) => return Err(error),
+        };
+        Ok(ExamLibrary {
+            offline,
+            saved: present_all(remote.saved, language),
+            submitted: present_all(remote.submitted, language),
+            downloaded: downloads(&self.account_folder()?, language).await?,
+        })
+    }
+
+    async fn remote_library(&mut self) -> Result<RemoteLibrary, ExamError> {
+        let ids = self.saved().await?.exam_ids;
+        let saved = if ids.is_empty() {
+            vec![]
+        } else {
+            let request = self.post(&["exams", "by-ids"])?;
+            let answer: Exams = self.call(request.json(&json!({"ids": ids}))).await?;
+            answer.exams
+        };
+        let submitted: Exams = self.call(self.get(&["me", "exams"])?).await?;
+        Ok(RemoteLibrary {
+            saved,
+            submitted: submitted.exams,
+        })
+    }
+
+    async fn saved(&mut self) -> Result<Saved, ExamError> {
+        self.call(self.get(&["me", "saved-exams"])?).await
+    }
+
+    /// Whether the person saved `id`; none while the service cannot say.
+    pub(super) async fn is_saved(&mut self, id: &str) -> Result<Option<bool>, ExamError> {
+        match self.saved().await {
+            Ok(saved) => Ok(Some(saved.has(id))),
+            Err(error) if error.temporarily_unavailable() => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+
+    /// Saves a material or takes it off the list, and answers whether it is on
+    /// it now.
+    pub(super) async fn save(&mut self, id: &str, saved: bool) -> Result<bool, ExamError> {
+        let request = self.post(&["me", "saved-exams", id])?;
+        let answer: Saved = self.call(request.json(&json!({"saved": saved}))).await?;
+        Ok(answer.has(id))
+    }
+
     pub(super) async fn remove_download(
-        &self,
-        session: &mut Session,
+        &mut self,
         id: &str,
         language: ContentLanguage,
     ) -> Result<ExamLibrary, ExamError> {
-        let uid = session
-            .saved
-            .as_ref()
-            .ok_or(ExamError::SignedOut)?
-            .uid
-            .clone();
-        erase(&self.document_folder(&uid, id)).await?;
-        self.library(session, language).await
-    }
-
-    pub(super) async fn save(
-        &self,
-        session: &mut Session,
-        id: &str,
-        saved: bool,
-    ) -> Result<bool, ExamError> {
-        let answer: Saved = self
-            .call(
-                session,
-                self.service(Method::POST, &["me", "saved-exams", id])?
-                    .json(&json!({"saved": saved})),
-            )
-            .await?;
-        Ok(answer.exam_ids.iter().any(|saved| saved == id))
+        erase(&self.document_folder(id)?).await?;
+        self.library(language).await
     }
 
     pub(super) async fn delete_submission(
-        &self,
-        session: &mut Session,
+        &mut self,
         id: &str,
         language: ContentLanguage,
     ) -> Result<ExamLibrary, ExamError> {
-        let _: Value = self
-            .call(session, self.service(Method::POST, &["exams", id, "delete"])?)
-            .await?;
-        let uid = session
-            .saved
-            .as_ref()
-            .ok_or(ExamError::SignedOut)?
-            .uid
-            .clone();
-        erase(&self.document_folder(&uid, id)).await?;
-        self.forget_subjects(session).await?;
-        self.library(session, language).await
+        let _: Value = self.call(self.post(&["exams", id, "delete"])?).await?;
+        erase(&self.document_folder(id)?).await?;
+        self.forget_subjects().await?;
+        self.library(language).await
     }
 
     pub(super) async fn report(
-        &self,
-        session: &mut Session,
+        &mut self,
         id: &str,
         reason: ExamReportReason,
         detail: &str,
     ) -> Result<(), ExamError> {
-        let detail = detail.trim();
-        let _: Value = self
-            .call(
-                session,
-                self.service(Method::POST, &["exams", id, "report"])?
-                    .json(&json!({"reason": reason.api_code(), "detail": detail})),
-            )
-            .await?;
+        let report = json!({"reason": reason.api_code(), "detail": detail.trim()});
+        let request = self.post(&["exams", id, "report"])?;
+        let _: Value = self.call(request.json(&report)).await?;
         Ok(())
     }
 
-    pub(super) async fn library(
-        &self,
-        session: &mut Session,
-        language: ContentLanguage,
-    ) -> Result<ExamLibrary, ExamError> {
-        let remote = self.remote_library(session).await;
-        let (saved, submitted, offline) = match remote {
-            Ok((saved, submitted)) => (saved, submitted, false),
-            Err(error)
-                if error.temporarily_unavailable()
-                    && session
-                        .saved
-                        .as_ref()
-                        .is_some_and(|session| session.registered) =>
-            {
-                (vec![], vec![], true)
-            }
-            Err(error) => return Err(error),
-        };
-        let uid = &session.saved.as_ref().ok_or(ExamError::SignedOut)?.uid;
-        Ok(ExamLibrary {
-            offline,
-            saved: present_all(saved, language),
-            submitted: present_all(submitted, language),
-            downloaded: downloads(&self.account_folder(uid), language).await?,
-        })
-    }
-
-    async fn remote_library(
-        &self,
-        session: &mut Session,
-    ) -> Result<(Vec<RemoteDocument>, Vec<RemoteDocument>), ExamError> {
-        let saved: Saved = self
-            .call(session, self.service(Method::GET, &["me", "saved-exams"])?)
-            .await?;
-        let exams = if saved.exam_ids.is_empty() {
-            vec![]
-        } else {
-            let answer: Exams = self
-                .call(
-                    session,
-                    self.service(Method::POST, &["exams", "by-ids"])?
-                        .json(&json!({"ids": saved.exam_ids})),
-                )
-                .await?;
-            answer.exams
-        };
-        let submitted: Exams = self
-            .call(session, self.service(Method::GET, &["me", "exams"])?)
-            .await?;
-        Ok((exams, submitted.exams))
+    /// Where this device keeps `id` for the session's account.
+    pub(super) fn document_folder(&self, id: &str) -> Result<PathBuf, ExamError> {
+        Ok(self.share.document_folder(&self.session.account()?.uid, id))
     }
 }

@@ -34,28 +34,6 @@ fn sittings() -> Result<&'static [SubjectRecords], ExamError> {
 
 pub(crate) fn act(action: ExamAction, store: &DataStore) -> Result<ExamAnswer, ExamError> {
     let pages = sittings()?;
-    // Every read answers: a subject the scene has no sittings for is an
-    // empty page, as the service shows one nobody has uploaded to.
-    let page = |code: &str, class_id| -> Result<ExamAnswer, ExamError> {
-        let records = pages
-            .iter()
-            .find(|page| page.subject.code == code)
-            .cloned()
-            .unwrap_or_else(|| SubjectRecords {
-                subject: RemoteSubject {
-                    code: code.to_owned(),
-                    name: code.to_owned(),
-                    name_en: None,
-                },
-                rows: Vec::new(),
-                exams: Vec::new(),
-            });
-        Ok(ExamAnswer::Subject(records.present(
-            class_id,
-            content_language(store)?,
-            WEB_URL.into(),
-        )))
-    };
     Ok(match action {
         ExamAction::Account | ExamAction::KnownAccount => ExamAnswer::Account(ExamAccount {
             status: ExamAccountStatus::Connected,
@@ -81,9 +59,9 @@ pub(crate) fn act(action: ExamAction, store: &DataStore) -> Result<ExamAnswer, E
                 .find(|code| pages.iter().any(|page| &page.subject.code == *code))
                 .or(codes.first())
                 .ok_or(ExamError::NotFound)?;
-            page(code, class_id)?
+            subject_page(pages, code, class_id, store)?
         }
-        ExamAction::Subject { code, class_id, .. } => page(&code, class_id)?,
+        ExamAction::Subject { code, class_id, .. } => subject_page(pages, &code, class_id, store)?,
         ExamAction::Search { query } => {
             let language = content_language(store)?;
             ExamAnswer::Subjects(
@@ -97,28 +75,7 @@ pub(crate) fn act(action: ExamAction, store: &DataStore) -> Result<ExamAnswer, E
             )
         }
         ExamAction::Open { id, .. } => {
-            let document = document(pages, &id)?;
-            // Under the past-exam files' root, where the shells' open and
-            // save-copy actions look for them.
-            let folder = store.paths().root().join("exam-share").join("demo");
-            std::fs::create_dir_all(&folder).map_err(|_| ExamError::Storage)?;
-            let path = folder.join(format!("{id}.pdf"));
-            std::fs::write(&path, SAMPLE_EXAM_PDF).map_err(|_| ExamError::Storage)?;
-            let viewer = app_infra::files::viewer_of_file(
-                &path,
-                &document.file_name,
-                Some(&document.file_type),
-            );
-            ExamAnswer::Document(ExamLocalDocument {
-                export_name: document_export_name(document)?,
-                document: document.clone().present(content_language(store)?),
-                path: path.to_string_lossy().into_owned(),
-                downloaded: true,
-                saved: Some(false),
-                offline: false,
-                web_url: WEB_URL.into(),
-                viewer,
-            })
+            ExamAnswer::Document(open_sample(document(pages, &id)?, store)?)
         }
         ExamAction::Library => ExamAnswer::Library(ExamLibrary {
             offline: false,
@@ -131,6 +88,51 @@ pub(crate) fn act(action: ExamAction, store: &DataStore) -> Result<ExamAnswer, E
         }
         // The forms (and their choices) need the service.
         _ => return Err(ExamError::Unavailable),
+    })
+}
+
+/// Every read answers: a subject the scene has no sittings for is an empty
+/// page, as the service shows one nobody has uploaded to.
+fn subject_page(
+    pages: &[SubjectRecords],
+    code: &str,
+    class_id: Option<u32>,
+    store: &DataStore,
+) -> Result<ExamAnswer, ExamError> {
+    let page = pages.iter().find(|page| page.subject.code == code);
+    let records = page.cloned().unwrap_or_else(|| SubjectRecords {
+        subject: RemoteSubject {
+            code: code.to_owned(),
+            name: code.to_owned(),
+            name_en: None,
+        },
+        rows: Vec::new(),
+        exams: Vec::new(),
+    });
+    let language = content_language(store)?;
+    Ok(ExamAnswer::Subject(records.present(class_id, language, WEB_URL.into())))
+}
+
+fn open_sample(
+    document: &RemoteDocument,
+    store: &DataStore,
+) -> Result<ExamLocalDocument, ExamError> {
+    // Under the past-exam files' root, where the shells' open and save-copy
+    // actions look for them.
+    let folder = store.paths().root().join("exam-share").join("demo");
+    std::fs::create_dir_all(&folder).map_err(|_| ExamError::Storage)?;
+    let path = folder.join(format!("{}.pdf", document.id));
+    std::fs::write(&path, SAMPLE_EXAM_PDF).map_err(|_| ExamError::Storage)?;
+    let (name, mime) = (&document.file_name, &document.file_type);
+    Ok(ExamLocalDocument {
+        viewer: app_infra::files::viewer_of_file(&path, name, Some(mime)),
+        export_name: document_export_name(document)?,
+        document: document.clone().present(content_language(store)?),
+        path: path.to_string_lossy().into_owned(),
+        downloaded: true,
+        saved: Some(false),
+        offline: false,
+        web_url: WEB_URL.into(),
     })
 }
 

@@ -39,7 +39,7 @@ use app_local::store::DataStore;
 use app_rules::text::locale::ContentLanguage;
 use client::Client;
 use identity::{SavedSession, SessionToken};
-use reqwest::Method;
+use reqwest::{Method, RequestBuilder};
 use serde::{de::DeserializeOwned, Deserialize};
 use serde_json::{json, Value};
 use session::{AccountChanged, Publisher, Session};
@@ -48,7 +48,8 @@ use std::{
     sync::Arc,
     time::{Duration, SystemTime},
 };
-use tokio::sync::Mutex;
+use subjects::SubjectQuery;
+use tokio::sync::{Mutex, MutexGuard};
 use tokio_util::sync::CancellationToken;
 
 const ACCOUNT: &str = "sciencetokyoexam";
@@ -190,7 +191,7 @@ impl ExamShare {
         }
     }
 
-    /// Perform one action. Subject names in the answer follow the content
+    /// Performs one action. Subject names in the answer follow the content
     /// language setting.
     pub(crate) async fn act(
         &self,
@@ -198,7 +199,7 @@ impl ExamShare {
         cancel: CancellationToken,
         store: &DataStore,
     ) -> Result<ExamAnswer, ExamError> {
-        let answer = match action {
+        Ok(match action {
             // These answer without waiting for the session gate: the first
             // four ask nothing of the account, the others stop work that
             // holds the gate.
@@ -223,39 +224,54 @@ impl ExamShare {
                 *generation = CancellationToken::new();
                 ExamAnswer::Done
             }
-            ExamAction::Disconnect => {
-                self.cancel();
-                let mut session = self.session.lock().await;
-                let outcome = self.clear(&mut session).await;
-                *self.generation.lock().map_err(|_| ExamError::Storage)? = CancellationToken::new();
-                self.publisher.session(&session);
-                outcome?;
-                ExamAnswer::Account(self.publisher.current())
-            }
-            action => {
-                if let Some(answer) = self.kept_answer(&action, store).await? {
-                    return Ok(answer);
-                }
-                let generation = self
-                    .generation
-                    .lock()
-                    .map_err(|_| ExamError::Storage)?
-                    .clone();
-                let operation = generation.child_token();
-                let wake = operation.clone();
-                // Authorization owns its platform cleanup, so give it a
-                // cancellation signal and let it return before releasing the
-                // session gate.
-                let run = self.run(action, &operation, store);
-                tokio::pin!(run);
-                tokio::select! {
-                    biased;
-                    _ = cancel.cancelled() => { wake.cancel(); run.await }
-                    result = &mut run => result,
-                }?
-            }
+            ExamAction::Disconnect => self.disconnect().await?,
+            action => match self.kept_answer(&action, store).await? {
+                Some(answer) => answer,
+                None => self.take_turn(action, cancel, store).await?,
+            },
+        })
+    }
+
+    async fn disconnect(&self) -> Result<ExamAnswer, ExamError> {
+        self.cancel();
+        let mut turn = Turn {
+            share: self,
+            session: self.session.lock().await,
+            cancel: &CancellationToken::new(),
         };
-        Ok(answer)
+        let outcome = turn.clear().await;
+        *self.generation.lock().map_err(|_| ExamError::Storage)? = CancellationToken::new();
+        self.publisher.session(&turn.session);
+        outcome?;
+        Ok(ExamAnswer::Account(self.publisher.current()))
+    }
+
+    /// Runs `action` once it has the session gate, until `cancel` or a
+    /// disconnect stops it.
+    async fn take_turn(
+        &self,
+        action: ExamAction,
+        cancel: CancellationToken,
+        store: &DataStore,
+    ) -> Result<ExamAnswer, ExamError> {
+        let generation = self
+            .generation
+            .lock()
+            .map_err(|_| ExamError::Storage)?
+            .clone();
+        let stop = generation.child_token();
+        // Authorization owns its platform cleanup, so give it a cancellation
+        // signal and let it return before releasing the session gate.
+        let run = self.run(action, &stop, store);
+        tokio::pin!(run);
+        tokio::select! {
+            biased;
+            _ = cancel.cancelled() => {
+                stop.cancel();
+                run.await
+            }
+            result = &mut run => result,
+        }
     }
 
     async fn run(
@@ -264,123 +280,136 @@ impl ExamShare {
         cancel: &CancellationToken,
         store: &DataStore,
     ) -> Result<ExamAnswer, ExamError> {
-        let mut session = tokio::select! {
+        let session = tokio::select! {
             biased;
             _ = cancel.cancelled() => return Err(ExamError::Cancelled),
-            lock = self.session.lock() => lock,
+            session = self.session.lock() => session,
         };
+        let mut turn = Turn { share: self, session, cancel };
         let result = match action {
-            ExamAction::Connect => self.connect(&mut session, cancel).await,
-            ExamAction::Decline => self.decline(&mut session, cancel).await,
-            action => self.perform(&mut session, action, cancel, store).await,
+            ExamAction::Connect => turn.connect().await,
+            ExamAction::Decline => turn.decline().await,
+            action => turn.perform(action, store).await,
         };
-        let settled = self.apply_session_error(&mut session, &result).await;
-        self.publisher.session(&session);
+        let settled = turn.apply_session_error(&result).await;
+        self.publisher.session(&turn.session);
         settled?;
         result
     }
+}
 
-    fn account_answer(&self, session: &Session) -> ExamAnswer {
-        self.publisher.session(session);
-        ExamAnswer::Account(self.publisher.current())
-    }
+/// One action's turn at the account. It holds the session gate until it is
+/// done, so the next action finds the session as this one left it. What it
+/// does stands with its subject: `account`, `requests`, `upload`.
+struct Turn<'a> {
+    share: &'a ExamShare,
+    session: MutexGuard<'a, Session>,
+    /// Fires when the caller or a disconnect stops the action.
+    cancel: &'a CancellationToken,
+}
 
+impl Turn<'_> {
     async fn perform(
-        &self,
-        session: &mut Session,
+        &mut self,
         action: ExamAction,
-        cancel: &CancellationToken,
         store: &DataStore,
     ) -> Result<ExamAnswer, ExamError> {
-        if session.saved.is_some() || matches!(session.status, ExamAccountStatus::Unsupported) {
-            self.check_version_for_action(session, cancel).await?;
-            if session.saved.is_none() {
-                session.status = ExamAccountStatus::Disconnected;
+        let blocked = matches!(self.session.status, ExamAccountStatus::Unsupported);
+        if self.session.saved.is_some() || blocked {
+            self.check_version().await?;
+            if self.session.saved.is_none() {
+                self.session.status = ExamAccountStatus::Disconnected;
             }
         }
-        let answer = match action {
-            ExamAction::Upload { files, draft } => {
-                return self.upload(session, files, draft, cancel).await;
+
+        match action {
+            // An upload says itself which of its steps a cancel may stop.
+            ExamAction::Upload { files, draft } => self.upload(files, draft).await,
+            ExamAction::RecoverUpload => self.recover_upload().await,
+            ExamAction::Account => interrupt(self.cancel, self.account()).await,
+            ExamAction::AcceptTerms => interrupt(self.cancel, self.accept_terms()).await,
+            ExamAction::DeleteAccount => interrupt(self.cancel, self.delete_account()).await,
+            action => {
+                let language = remote::content_language(store)?;
+                match SubjectQuery::of(&action, store)? {
+                    Some(query) => interrupt(self.cancel, self.read_subject(query, language)).await,
+                    None => interrupt(self.cancel, self.answer(action, language)).await,
+                }
             }
-            ExamAction::RecoverUpload => return self.recover_upload(session, cancel).await,
-            ExamAction::Account => return interrupt(cancel, self.account(session)).await,
-            ExamAction::AcceptTerms => return interrupt(cancel, self.accept_terms(session)).await,
-            ExamAction::DeleteAccount => {
-                return interrupt(cancel, self.delete_account(session)).await
-            }
-            action => action,
-        };
-        let language = remote::content_language(store)?;
-        if let Some(query) = subjects::SubjectQuery::of(&answer, store)? {
-            return interrupt(cancel, self.read_subject(session, query, language)).await;
         }
-        interrupt(cancel, async {
-            Ok(match answer {
-                ExamAction::Search { query } => {
-                    ExamAnswer::Subjects(self.search(session, &query, language).await?)
-                }
-                ExamAction::Open { id, download } => {
-                    ExamAnswer::Document(self.open(session, &id, download, language).await?)
-                }
-                ExamAction::Library => ExamAnswer::Library(self.library(session, language).await?),
-                ExamAction::Save { id, saved } => {
-                    ExamAnswer::Saved(self.save(session, &id, saved).await?)
-                }
-                ExamAction::RemoveDownload { id } => {
-                    ExamAnswer::Library(self.remove_download(session, &id, language).await?)
-                }
-                ExamAction::DeleteSubmission { id } => {
-                    ExamAnswer::Library(self.delete_submission(session, &id, language).await?)
-                }
-                ExamAction::Report { id, reason, detail } => {
-                    self.report(session, &id, reason, &detail).await?;
-                    ExamAnswer::Done
-                }
-                ExamAction::Requests { mine, cursor } => {
-                    ExamAnswer::Requests(self.requests(session, mine, cursor, language).await?)
-                }
-                ExamAction::CreateRequest { draft } => {
-                    self.create_request(session, draft).await?;
-                    ExamAnswer::Done
-                }
-                ExamAction::SetRequestOpen { id, open, mine } => ExamAnswer::Requests(
-                    self.set_request_open(session, &id, open, mine, language)
-                        .await?,
-                ),
-                ExamAction::DeleteRequest { id, mine } => {
-                    ExamAnswer::Requests(self.delete_request(session, &id, mine, language).await?)
-                }
-                ExamAction::UploadForm { start } => {
-                    ExamAnswer::UploadForm(self.upload_form(session, start, language).await?)
-                }
-                ExamAction::EditUpload { form, edit } => {
-                    ExamAnswer::UploadForm(self.edit_upload(session, form, edit, language).await?)
-                }
-                // Answered before reaching here.
-                ExamAction::KnownAccount
-                | ExamAction::Site
-                | ExamAction::Subject { .. }
-                | ExamAction::CourseSubject { .. }
-                | ExamAction::Choices
-                | ExamAction::DeleteAccount
-                | ExamAction::Decline
-                | ExamAction::CancelUpload
-                | ExamAction::CancelConnect
-                | ExamAction::Disconnect
-                | ExamAction::Connect
-                | ExamAction::Upload { .. }
-                | ExamAction::UploadReadiness { .. }
-                | ExamAction::RecoverUpload
-                | ExamAction::Account
-                | ExamAction::AcceptTerms => return Err(ExamError::InvalidInput),
-            })
-        })
-        .await
     }
 
-    fn service(&self, method: Method, path: &[&str]) -> Result<reqwest::RequestBuilder, ExamError> {
-        let path: Vec<_> = std::iter::once("api").chain(path.iter().copied()).collect();
-        self.api.request(client::Endpoint::Site, method, &path)
+    async fn answer(
+        &mut self,
+        action: ExamAction,
+        language: ContentLanguage,
+    ) -> Result<ExamAnswer, ExamError> {
+        Ok(match action {
+            ExamAction::Search { query } => {
+                ExamAnswer::Subjects(self.search(&query, language).await?)
+            }
+            ExamAction::Open { id, download } => {
+                ExamAnswer::Document(self.open(&id, download, language).await?)
+            }
+            ExamAction::Library => ExamAnswer::Library(self.library(language).await?),
+            ExamAction::Save { id, saved } => ExamAnswer::Saved(self.save(&id, saved).await?),
+            ExamAction::RemoveDownload { id } => {
+                ExamAnswer::Library(self.remove_download(&id, language).await?)
+            }
+            ExamAction::DeleteSubmission { id } => {
+                ExamAnswer::Library(self.delete_submission(&id, language).await?)
+            }
+            ExamAction::Report { id, reason, detail } => {
+                self.report(&id, reason, &detail).await?;
+                ExamAnswer::Done
+            }
+            ExamAction::Requests { mine, cursor } => {
+                ExamAnswer::Requests(self.requests(mine, cursor, language).await?)
+            }
+            ExamAction::CreateRequest { draft } => {
+                self.create_request(draft).await?;
+                ExamAnswer::Done
+            }
+            ExamAction::SetRequestOpen { id, open, mine } => {
+                ExamAnswer::Requests(self.set_request_open(&id, open, mine, language).await?)
+            }
+            ExamAction::DeleteRequest { id, mine } => {
+                ExamAnswer::Requests(self.delete_request(&id, mine, language).await?)
+            }
+            ExamAction::UploadForm { start } => {
+                ExamAnswer::UploadForm(self.upload_form(start, language).await?)
+            }
+            ExamAction::EditUpload { form, edit } => {
+                ExamAnswer::UploadForm(self.edit_upload(form, edit, language).await?)
+            }
+            // Answered before reaching here.
+            ExamAction::KnownAccount
+            | ExamAction::Site
+            | ExamAction::Subject { .. }
+            | ExamAction::CourseSubject { .. }
+            | ExamAction::Choices
+            | ExamAction::DeleteAccount
+            | ExamAction::Decline
+            | ExamAction::CancelUpload
+            | ExamAction::CancelConnect
+            | ExamAction::Disconnect
+            | ExamAction::Connect
+            | ExamAction::Upload { .. }
+            | ExamAction::UploadReadiness { .. }
+            | ExamAction::RecoverUpload
+            | ExamAction::Account
+            | ExamAction::AcceptTerms => return Err(ExamError::InvalidInput),
+        })
+    }
+
+    /// A read of the service at `path`, to [`Turn::call`].
+    fn get(&self, path: &[&str]) -> Result<RequestBuilder, ExamError> {
+        self.share.api.site(Method::GET, path)
+    }
+
+    /// A change on the service at `path`, to [`Turn::call`].
+    fn post(&self, path: &[&str]) -> Result<RequestBuilder, ExamError> {
+        self.share.api.site(Method::POST, path)
     }
 }
 

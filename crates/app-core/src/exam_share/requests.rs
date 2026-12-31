@@ -25,18 +25,18 @@ struct RequestRecord {
 }
 
 impl RemoteRequest {
-    fn model(self, uid: &str, language: ContentLanguage) -> ExamRequest {
-        let r = self.request;
+    fn present(self, uid: &str, language: ContentLanguage) -> ExamRequest {
+        let record = self.request;
         ExamRequest {
-            id: r.id,
-            subject: r.subject.present(language),
-            teachers: r.teachers,
-            academic_year: r.academic_year,
-            occasion: form::parse_code(r.occasion.as_deref()),
-            wanted_role: form::parse_code(r.wanted_role.as_deref()),
-            description: r.description,
-            status: r.status,
-            answer_exam_id: r.answer_exam_id,
+            id: record.id,
+            subject: record.subject.present(language),
+            teachers: record.teachers,
+            academic_year: record.academic_year,
+            occasion: form::parse_code(record.occasion.as_deref()),
+            wanted_role: form::parse_code(record.wanted_role.as_deref()),
+            description: record.description,
+            status: record.status,
+            answer_exam_id: record.answer_exam_id,
             mine: self.author_id == uid,
         }
     }
@@ -48,78 +48,63 @@ struct Requests {
     cursor: Option<ExamRequestCursor>,
 }
 
-impl ExamShare {
+impl Turn<'_> {
     pub(super) async fn requests(
-        &self,
-        session: &mut Session,
+        &mut self,
         mine: bool,
         cursor: Option<ExamRequestCursor>,
         language: ContentLanguage,
     ) -> Result<ExamRequestPage, ExamError> {
-        let request = if mine {
-            self.service(Method::GET, &["me", "requests"])?
+        let board: &[&str] = if mine {
+            &["me", "requests"]
         } else {
-            self.service(Method::GET, &["requests"])?
+            &["requests"]
         };
-        let request = match cursor {
-            Some(cursor) => request.query(&[
+        let mut request = self.get(board)?;
+        if let Some(cursor) = cursor {
+            request = request.query(&[
                 ("cursorCreatedAt", cursor.created_at.to_string()),
                 ("cursorId", cursor.id),
-            ]),
-            None => request,
-        };
-        let answer: Requests = self.call(session, request).await?;
-        let uid = &session.saved.as_ref().ok_or(ExamError::SignedOut)?.uid;
+            ]);
+        }
+        let answer: Requests = self.call(request).await?;
+
+        let uid = &self.session.account()?.uid;
+        let items = answer.items.into_iter();
         Ok(ExamRequestPage {
-            items: answer
-                .items
-                .into_iter()
-                .map(|request| request.model(uid, language))
-                .collect(),
+            items: items.map(|item| item.present(uid, language)).collect(),
             cursor: answer.cursor,
         })
     }
 
     pub(super) async fn create_request(
-        &self,
-        session: &mut Session,
+        &mut self,
         draft: ExamRequestDraft,
     ) -> Result<(), ExamError> {
-        let _: Value = self
-            .call(session, self.service(Method::POST, &["requests"])?.json(&draft))
-            .await?;
+        let _: Value = self.call(self.post(&["requests"])?.json(&draft)).await?;
         Ok(())
     }
 
     pub(super) async fn set_request_open(
-        &self,
-        session: &mut Session,
+        &mut self,
         id: &str,
         open: bool,
         mine: bool,
         language: ContentLanguage,
     ) -> Result<ExamRequestPage, ExamError> {
         let status = if open { "open" } else { "closed" };
-        let _: Value = self
-            .call(
-                session,
-                self.service(Method::POST, &["requests", id, "status"])?
-                    .json(&json!({"status": status})),
-            )
-            .await?;
-        self.requests(session, mine, None, language).await
+        let request = self.post(&["requests", id, "status"])?;
+        let _: Value = self.call(request.json(&json!({"status": status}))).await?;
+        self.requests(mine, None, language).await
     }
 
     pub(super) async fn delete_request(
-        &self,
-        session: &mut Session,
+        &mut self,
         id: &str,
         mine: bool,
         language: ContentLanguage,
     ) -> Result<ExamRequestPage, ExamError> {
-        let _: Value = self
-            .call(session, self.service(Method::POST, &["requests", id, "delete"])?)
-            .await?;
-        self.requests(session, mine, None, language).await
+        let _: Value = self.call(self.post(&["requests", id, "delete"])?).await?;
+        self.requests(mine, None, language).await
     }
 }

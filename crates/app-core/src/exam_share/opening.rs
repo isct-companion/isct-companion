@@ -1,8 +1,10 @@
 //! Opening one material: from the service, or the copy kept here.
-use super::cache::{cache_file, erase, file_path, local, save_metadata, Cached, TempFile};
-use super::library::Saved;
+use super::cache::{
+    cache_file, erase, file_path, local, save_metadata, Cached, TempFile, MANIFEST,
+};
 use super::remote::RemoteDocument;
 use super::*;
+use std::path::Path;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -23,127 +25,124 @@ struct ReadUrl {
     url: String,
 }
 
-impl ExamShare {
+impl Turn<'_> {
+    /// Opens a material, and keeps it past its preview with `download`. While
+    /// the service cannot be reached, the copy kept here stands in, unless the
+    /// person asked to download it.
     pub(super) async fn open(
-        &self,
-        session: &mut Session,
+        &mut self,
         id: &str,
         download: bool,
         language: ContentLanguage,
     ) -> Result<ExamLocalDocument, ExamError> {
-        let request = self.service(Method::GET, &["exams", id])?;
-        let exam: Result<OneExam, _> = self.call(session, request).await;
-        let saved = session.saved.as_ref().ok_or(ExamError::SignedOut)?;
-        let registered = saved.registered;
-        let base = self.document_folder(&saved.uid, id);
-        let cached = cache_file(&base).await?;
-        let remote = match exam {
-            Ok(OneExam { exam: Some(remote) }) if remote.document.id == id => remote,
-            Ok(OneExam { exam: None }) | Err(ExamError::NotFound) => {
-                erase(&base).await?;
+        let exam = self.read_exam(id).await;
+        let folder = self.document_folder(id)?;
+        let registered = self.session.is_registered();
+        let kept = cache_file(&folder).await?;
+
+        let current = match exam {
+            Ok(exam) => {
+                self.keep_current(&folder, exam, kept.as_ref(), download)
+                    .await
+            }
+            Err(error) => Err(error),
+        };
+        let current = match current {
+            Ok(current) => current,
+            // The service no longer has it, so it goes here too.
+            Err(ExamError::NotFound) => {
+                erase(&folder).await?;
                 return Err(ExamError::NotFound);
             }
-            Ok(_) => return Err(ExamError::Response),
-            Err(ExamError::Unavailable | ExamError::Network | ExamError::Timeout)
-                if cached.is_some() && registered && !download =>
-            {
-                let cached = cached.ok_or(ExamError::Storage)?;
-                return local(&base, cached, true, None, language).await;
+            Err(error) if error.temporarily_unavailable() && registered && !download => {
+                let kept = kept.ok_or(error)?;
+                return local(&folder, kept, true, None, language).await;
             }
             Err(error) => return Err(error),
         };
-        let mut metadata;
-        if let Some(existing) = cached
-            .as_ref()
-            .filter(|existing| existing.updated_at == remote.updated_at)
-        {
-            metadata = Cached {
-                document: remote.document.clone(),
-                updated_at: existing.updated_at,
-                downloaded: existing.downloaded,
-                file: existing.file,
-            };
-            if download && !metadata.downloaded {
-                metadata.downloaded = true;
-                save_metadata(&base, &metadata).await?;
-            }
-        } else {
-            let url: Result<ReadUrl, _> = self
-                .call(
-                    session,
-                    self.service(Method::POST, &["files", "read-url"])?
-                        .json(&json!({"storagePath": remote.storage_path})),
-                )
-                .await;
-            let url = match url {
-                Err(ExamError::NotFound) => {
-                    erase(&base).await?;
-                    return Err(ExamError::NotFound);
-                }
-                Err(error) if error.temporarily_unavailable() && !download && registered => {
-                    return match cached {
-                        Some(cached) => local(&base, cached, true, None, language).await,
-                        None => Err(error),
-                    };
-                }
-                result => result?,
-            };
-            let downloaded =
-                download || cached.as_ref().is_some_and(|existing| existing.downloaded);
-            let file = uuid::Uuid::new_v4();
-            metadata = Cached {
-                document: remote.document,
-                updated_at: remote.updated_at,
-                downloaded,
-                file,
-            };
-            let path = file_path(&base, &metadata)?;
-            tokio::fs::create_dir_all(&base)
-                .await
-                .map_err(|_| ExamError::Storage)?;
-            let mut keep = TempFile(path.clone());
-            // Within the service's own limit for one material, when it names
-            // one; reading it offline falls back like the transfer.
-            let fetch = async {
-                let limit = self.upload_limit().await?.unwrap_or(u64::MAX);
-                let url = url::Url::parse(&url.url).map_err(|_| ExamError::Response)?;
-                self.api.fetch_file(url, &path, limit).await
-            };
-            match fetch.await {
-                Err(ExamError::NotFound) => {
-                    erase(&base).await?;
-                    return Err(ExamError::NotFound);
-                }
-                Err(error) if error.temporarily_unavailable() && !download && registered => {
-                    return match cached {
-                        Some(cached) => local(&base, cached, true, None, language).await,
-                        None => Err(error),
-                    };
-                }
-                result => result?,
-            }
-            save_metadata(&base, &metadata).await?;
-            keep.0.clear();
-            let mut entries = tokio::fs::read_dir(&base)
-                .await
-                .map_err(|_| ExamError::Storage)?;
-            while let Some(entry) = entries.next_entry().await.map_err(|_| ExamError::Storage)? {
-                if entry.path() != path && entry.file_name() != cache::MANIFEST {
-                    let _ = tokio::fs::remove_file(entry.path()).await;
-                }
-            }
-        }
-        let saved: Result<Saved, _> = self
-            .call(session, self.service(Method::GET, &["me", "saved-exams"])?)
-            .await;
-        let saved = match saved {
-            Ok(answer) => Some(answer.exam_ids.iter().any(|value| value == id)),
-            Err(error) if error.temporarily_unavailable() => None,
-            Err(error) => return Err(error),
-        };
-        let _ = self
-            .call::<Value>(session, self.service(Method::POST, &["me", "views", id])?)
-            .await;
-        local(&base, metadata, false, saved, language).await
+
+        let saved = self.is_saved(id).await?;
+        // A view the service did not hear of changes nothing here.
+        let viewed = self.post(&["me", "views", id])?;
+        let _ = self.call::<Value>(viewed).await;
+        local(&folder, current, false, saved, language).await
     }
+
+    async fn read_exam(&mut self, id: &str) -> Result<RemoteExam, ExamError> {
+        let answer: OneExam = self.call(self.get(&["exams", id])?).await?;
+        let exam = answer.exam.ok_or(ExamError::NotFound)?;
+        if exam.document.id != id {
+            return Err(ExamError::Response);
+        }
+        Ok(exam)
+    }
+
+    /// Keeps `exam` as the service has it now: its file is read only when the
+    /// one kept here is of another version.
+    async fn keep_current(
+        &mut self,
+        folder: &Path,
+        exam: RemoteExam,
+        kept: Option<&Cached>,
+        download: bool,
+    ) -> Result<Cached, ExamError> {
+        let downloaded = download || kept.is_some_and(|kept| kept.downloaded);
+        if let Some(kept) = kept.filter(|kept| kept.updated_at == exam.updated_at) {
+            let current = Cached {
+                document: exam.document,
+                updated_at: exam.updated_at,
+                downloaded,
+                file: kept.file,
+            };
+            if downloaded != kept.downloaded {
+                save_metadata(folder, &current).await?;
+            }
+            return Ok(current);
+        }
+
+        let request = self.post(&["files", "read-url"])?;
+        let request = request.json(&json!({"storagePath": exam.storage_path}));
+        let file: ReadUrl = self.call(request).await?;
+        let current = Cached {
+            document: exam.document,
+            updated_at: exam.updated_at,
+            downloaded,
+            file: uuid::Uuid::new_v4(),
+        };
+        self.share.fetch(folder, &current, &file.url).await?;
+        Ok(current)
+    }
+}
+
+impl ExamShare {
+    /// Reads the file of `current` at `url` into `folder`, where it replaces
+    /// the version before it.
+    async fn fetch(&self, folder: &Path, current: &Cached, url: &str) -> Result<(), ExamError> {
+        let path = file_path(folder, current)?;
+        tokio::fs::create_dir_all(folder)
+            .await
+            .map_err(|_| ExamError::Storage)?;
+        let file = TempFile(path.clone());
+        // Within the service's own limit for one material, when it names one;
+        // reading it offline falls back like the transfer.
+        let limit = self.upload_limit().await?.unwrap_or(u64::MAX);
+        let url = url::Url::parse(url).map_err(|_| ExamError::Response)?;
+        self.api.fetch_file(url, &path, limit).await?;
+        save_metadata(folder, current).await?;
+        file.keep();
+        remove_other_files(folder, &path).await
+    }
+}
+
+/// Leaves the file at `path` and its record alone in `folder`.
+async fn remove_other_files(folder: &Path, path: &Path) -> Result<(), ExamError> {
+    let mut entries = tokio::fs::read_dir(folder)
+        .await
+        .map_err(|_| ExamError::Storage)?;
+    while let Some(entry) = entries.next_entry().await.map_err(|_| ExamError::Storage)? {
+        if entry.path() != path && entry.file_name() != MANIFEST {
+            let _ = tokio::fs::remove_file(entry.path()).await;
+        }
+    }
+    Ok(())
 }

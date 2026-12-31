@@ -106,19 +106,19 @@ impl ExamShare {
             .present(query.class_id, remote::content_language(store)?)
             .map(Some)
     }
+}
 
+impl Turn<'_> {
     /// Asks the service. While it cannot be reached, an older answer stands in
     /// unless the person asked for a new one.
     pub(super) async fn read_subject(
-        &self,
-        session: &mut Session,
+        &mut self,
         query: SubjectQuery,
         language: ContentLanguage,
     ) -> Result<ExamAnswer, ExamError> {
-        let answer = match self.fetch_subject(session, &query).await {
+        let answer = match self.fetch_subject(&query).await {
             Ok(answer) => {
-                let folder = self.connected_folder(session)?;
-                if let Err(error) = keep(&folder, &query, &answer).await {
+                if let Err(error) = keep(&self.account_folder()?, &query, &answer).await {
                     log::warn!("[exam-share] a subject was not kept: {error}");
                 }
                 answer
@@ -126,21 +126,21 @@ impl ExamShare {
             Err(error)
                 if error.temporarily_unavailable() && query.freshness != ExamFreshness::Latest =>
             {
-                let folder = self.connected_folder(session)?;
-                find(&folder, &query, LIFETIME).await.ok_or(error)?
+                let kept = find(&self.account_folder()?, &query, LIFETIME).await;
+                kept.ok_or(error)?
             }
             Err(error) => return Err(error),
         };
         answer.present(query.class_id, language)
     }
 
-    pub(super) async fn forget_subjects(&self, session: &Session) -> Result<(), ExamError> {
-        forget(&self.connected_folder(session)?).await
+    pub(super) async fn forget_subjects(&self) -> Result<(), ExamError> {
+        forget(&self.account_folder()?).await
     }
 
-    fn connected_folder(&self, session: &Session) -> Result<PathBuf, ExamError> {
-        let saved = session.saved.as_ref().ok_or(ExamError::SignedOut)?;
-        Ok(self.account_folder(&saved.uid))
+    /// What this device keeps for the session's account.
+    pub(super) fn account_folder(&self) -> Result<PathBuf, ExamError> {
+        Ok(self.share.account_folder(&self.session.account()?.uid))
     }
 }
 
