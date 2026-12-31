@@ -47,20 +47,27 @@ pub(crate) struct Ending {
     writer: LeaseWriter,
     run: Run,
     source: String,
-    record: Option<(RunOutcome, ReadFailure, bool)>,
+    record: Option<Record>,
+}
+
+struct Record {
+    outcome: RunOutcome,
+    kind: ReadFailure,
+    /// Whether the key itself failed, and is tried again only later.
+    backs_off: bool,
 }
 
 impl Ending {
     /// Blocking: writes the record and returns the key's state after it.
     pub(crate) fn write(self) -> Option<KeyState> {
-        if let Some((outcome, kind, backoff)) = &self.record {
+        if let Some(Record { outcome, kind, backs_off }) = &self.record {
             let ended = Landed {
                 outcome: *outcome,
                 changed: 0,
                 source: self.source,
             };
             let written = self.writer.write(None, |transaction| {
-                if *backoff {
+                if *backs_off {
                     sync_state::fail(transaction, &self.run.key, kind, app_infra::clock::now())?;
                 }
                 sync_state::record_run(
@@ -99,24 +106,23 @@ impl Lease {
         } else {
             source
         };
+        let waits = |outcome, kind| Some(Record { outcome, kind, backs_off: false });
         let record = match end {
             KeyEnd::Done { .. } | KeyEnd::Stale => None,
-            KeyEnd::Failed { kind, .. } => Some((RunOutcome::Failed, kind.clone(), true)),
+            KeyEnd::Failed { kind, .. } => Some(Record {
+                outcome: RunOutcome::Failed,
+                kind: kind.clone(),
+                backs_off: true,
+            }),
             // Waiting for the account is not the key's failure: the planner
             // holds the key until its credential facts move.
-            KeyEnd::Blocked { .. } => {
-                Some((RunOutcome::SignInRequired, ReadFailure::SignIn, false))
-            }
-            KeyEnd::Offline { .. } => Some((RunOutcome::Waiting, ReadFailure::Offline, false)),
+            KeyEnd::Blocked { .. } => waits(RunOutcome::SignInRequired, ReadFailure::SignIn),
+            KeyEnd::Offline { .. } => waits(RunOutcome::Waiting, ReadFailure::Offline),
             // A paused host is not this key's failure and leaves no run
             // (`d/kt8ts2`): the planner holds every key of the host.
             KeyEnd::HostPaused { .. } => None,
-            KeyEnd::Cancelled { .. } => {
-                Some((RunOutcome::Cancelled, ReadFailure::Cancelled, false))
-            }
-            KeyEnd::NotEnrolled { .. } => {
-                Some((RunOutcome::Waiting, ReadFailure::NotEnrolled, false))
-            }
+            KeyEnd::Cancelled { .. } => waits(RunOutcome::Cancelled, ReadFailure::Cancelled),
+            KeyEnd::NotEnrolled { .. } => waits(RunOutcome::Waiting, ReadFailure::NotEnrolled),
         };
         Ending {
             writer: self.writer(),
