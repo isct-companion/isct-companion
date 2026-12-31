@@ -3,15 +3,17 @@
 use crate::error::RuleError;
 use crate::schedule::course_scope::term_courses;
 use crate::schedule::exams::{exam_terms_reaching, published_sessions_by_date};
-use crate::schedule::occurrence::{key_date, AgendaOptions, CourseSessions, OccurrenceKind};
+use crate::schedule::occurrence::{
+    key_date, recorded_lessons, AgendaOptions, CourseSessions, Occurrence, OccurrenceKind,
+};
 use crate::schedule::school_reads::SchoolReads;
 use crate::schedule::tasks::{assignment_finished, due_at};
 use crate::text::locale::ContentLanguage;
 use crate::workspace::changes::WorkspaceChange;
-use crate::workspace::contracts::{Assignment, Workspace};
+use crate::workspace::contracts::{Assignment, Notifications, Workspace};
 use crate::workspace::dates::{parse_civil_date, tokyo_date};
 use crate::workspace::rows;
-use chrono::{DateTime, Duration, FixedOffset};
+use chrono::{DateTime, Duration, FixedOffset, NaiveDate};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 #[cfg(feature = "ts")]
@@ -75,205 +77,291 @@ fn notification_plan_with_tracked(
     horizon: DateTime<FixedOffset>,
     tracked: &BTreeSet<&str>,
 ) -> Result<NotificationPlan, RuleError> {
-    if horizon < now {
-        return Err(RuleError::InvalidInput("notification horizon must not precede now".into()));
-    }
-    let start_date = parse_civil_date(&tokyo_date(now))?;
-    let through_date = parse_civil_date(&tokyo_date(horizon))?;
-    let days = (through_date - start_date).num_days();
-    if days > 366 {
-        return Err(RuleError::InvalidInput("notification horizon is too long".into()));
-    }
-    let language = workspace.settings.language();
-    let japanese = language == ContentLanguage::Ja;
+    let days = planned_days(now, horizon)?;
     let preferences = &workspace.settings.notifications;
-    let mut items = Vec::new();
-    let (classes, exams) = (preferences.classes, preferences.exams);
-    let class_lead = i64::from(preferences.class_lead_minutes);
-    let exam_lead = i64::from(preferences.exam_lead_minutes);
-    if !(1..=10080).contains(&exam_lead) {
+    if !(1..=10080).contains(&preferences.exam_lead_minutes) {
         return Err(RuleError::InvalidInput(
             "Exam reminder time must be between 1 minute and 7 days.".into(),
         ));
     }
-    let quizzes = preferences.quizzes;
-    if classes || exams {
-        let class_keys: BTreeSet<_> = tracked
-            .iter()
-            .filter_map(|key| key.strip_prefix("class:"))
-            .collect();
-        let mut dates: BTreeSet<_> = (0..=days + (class_lead.max(exam_lead) + 1439) / 1440 + 1)
-            .map(|offset| (start_date + Duration::days(offset)).to_string())
-            .collect();
-        dates.extend(
-            class_keys
-                .iter()
-                .filter_map(|key| key_date(key))
-                .map(str::to_owned),
-        );
-        if !class_keys.is_empty() {
-            dates.extend(
-                rows::visible(&workspace.schedule_overrides)
-                    .map(|row| &row.change)
-                    .filter(|change| class_keys.contains(change.target_key.as_str()))
-                    .filter_map(|change| change.session_date().map(str::to_owned)),
-            );
-            // A tracked class the person's records moved shows on another day.
-            dates.extend(
-                crate::schedule::occurrence::recorded_lessons(workspace)
-                    .into_iter()
-                    .filter(|lesson| lesson.shown != lesson.from)
-                    .map(|lesson| lesson.shown.to_string()),
-            );
-        }
-        let term = reminder_term(workspace);
-        let mut terms = std::collections::BTreeSet::from([term.clone()]);
-        if exams {
-            if let (Some(first), Some(last)) = (dates.first(), dates.last()) {
-                terms.extend(exam_terms_reaching(workspace, school, first, last)?);
-            }
-        }
-        for source_term in terms {
-            let sessions = CourseSessions::for_term(workspace, school, &source_term)?;
-            let published = published_sessions_by_date(workspace, school, &source_term, |exam| {
-                dates.contains(&exam.date) || class_keys.contains(exam.key())
-            });
-            let published_dates = published.iter().filter_map(|(date, exams)| {
-                exams
-                    .iter()
-                    .any(|exam| class_keys.contains(exam.key.as_str()))
-                    .then_some(date)
-            });
-            let source_dates: BTreeSet<_> = dates.iter().chain(published_dates).collect();
-            for date in source_dates {
-                for block in sessions.agenda_on(
-                    date,
-                    AgendaOptions {
-                        include_personal: false,
-                        include_cancelled_courses: false,
-                    },
-                )? {
-                    if block.cancelled == Some(true)
-                        || !matches!(block.kind, OccurrenceKind::Course | OccurrenceKind::Exam)
-                    {
-                        continue;
-                    }
-                    // With quizzes switched off, a quiz reminds like its class.
-                    let quiz = block.quiz == Some(true);
-                    let is_exam = block.kind == OccurrenceKind::Exam && (!quiz || quizzes);
-                    if (is_exam && !exams) || (!is_exam && (!classes || source_term != term)) {
-                        continue;
-                    }
-                    let lead = if is_exam { exam_lead } else { class_lead };
-                    let start = DateTime::parse_from_rfc3339(&format!(
-                        "{}T{}:00+09:00",
-                        block.date, block.start_time
-                    ))
-                    .map_err(|_| {
-                        RuleError::Compatibility("schedule contains an invalid start time".into())
-                    })?;
-                    let at = start - Duration::minutes(lead);
-                    let key = format!("class:{}", block.key);
-                    if !(now..=horizon).contains(&at) && !tracked.contains(key.as_str()) {
-                        continue;
-                    }
-                    let title = if block.kind == OccurrenceKind::Exam {
-                        let label = match (quiz, japanese) {
-                            (true, true) => "小テスト",
-                            (true, false) => "Quiz",
-                            (false, true) => "試験",
-                            (false, false) => "Exam",
-                        };
-                        format!("{label} · {}", block.title)
-                    } else {
-                        block.title.clone()
-                    };
-                    let body = format!(
-                        "{} · {}{}",
-                        if japanese {
-                            format!("{}分後に開始", lead)
-                        } else {
-                            format!("Starts in {lead} min")
-                        },
-                        block.start_time,
-                        if block.room_label.is_empty() {
-                            String::new()
-                        } else {
-                            format!(" · {}", block.room_label)
-                        }
-                    );
-                    items.push(NotificationItem {
-                        key,
-                        at: at.to_rfc3339(),
-                        title,
-                        body,
-                        deep_link: "/today".into(),
-                        priority: if is_exam {
-                            NotificationPriority::Exam
-                        } else {
-                            NotificationPriority::Class
-                        },
-                    });
-                }
-            }
-        }
+
+    let planner = ReminderPlanner {
+        workspace,
+        school,
+        preferences,
+        now,
+        horizon,
+        tracked,
+        japanese: workspace.settings.language() == ContentLanguage::Ja,
+    };
+    let mut items = Vec::new();
+    if preferences.classes || preferences.exams {
+        items.extend(planner.session_reminders(days)?);
     }
-    if classes {
-        items.extend(room_changes::notices(workspace, school, language, now, horizon));
+    if preferences.classes {
+        items.extend(room_changes::notices(workspace, school, now, horizon));
     }
     if preferences.assignments {
-        for assignment in rows::visible(&workspace.assignments).filter(|row| open_assignment(row)) {
-            let Some(due) = due_at(assignment) else {
-                continue;
-            };
-            let mut courses = workspace.courses.iter();
-            let course = courses.find(|course| course.meta.id == assignment.course_id);
-            let course_title = course.map_or("", |course| &course.title);
-            for lead in preferences
-                .assignment_lead_minutes
-                .iter()
-                .copied()
-                .map(i64::from)
-            {
-                let at = due - Duration::minutes(lead);
-                let id = &assignment.meta.id;
-                let key = format!("assignment:{id}:{lead}");
-                if !(now..=horizon).contains(&at) && !tracked.contains(key.as_str()) {
-                    continue;
-                }
-                let lead_text = if japanese {
-                    if lead % 60 == 0 {
-                        format!("締切まで{}時間", lead / 60)
-                    } else {
-                        format!("締切まで{lead}分")
-                    }
-                } else if lead % 60 == 0 {
-                    let hours = lead / 60;
-                    format!("Due in {hours} {}", if hours == 1 { "hour" } else { "hours" })
-                } else {
-                    format!("Due in {lead} {}", if lead == 1 { "minute" } else { "minutes" })
-                };
-                items.push(NotificationItem {
-                    key,
-                    at: at.to_rfc3339(),
-                    title: assignment.title.clone(),
-                    body: if course_title.is_empty() {
-                        lead_text
-                    } else {
-                        format!("{lead_text} · {course_title}")
-                    },
-                    deep_link: format!("/assignments/{id}"),
-                    priority: NotificationPriority::Deadline,
-                });
-            }
-        }
+        items.extend(planner.assignment_reminders());
     }
+
     items.sort_by(|a, b| a.at.cmp(&b.at).then(a.key.cmp(&b.key)));
     Ok(NotificationPlan {
         from: now.to_rfc3339(),
         through: horizon.to_rfc3339(),
         items,
     })
+}
+
+/// The first and the last day in Japan that a plan from `now` to `horizon`
+/// covers.
+fn planned_days(
+    now: DateTime<FixedOffset>,
+    horizon: DateTime<FixedOffset>,
+) -> Result<(NaiveDate, NaiveDate), RuleError> {
+    if horizon < now {
+        return Err(RuleError::InvalidInput("notification horizon must not precede now".into()));
+    }
+    let first = parse_civil_date(&tokyo_date(now))?;
+    let last = parse_civil_date(&tokyo_date(horizon))?;
+    if (last - first).num_days() > 366 {
+        return Err(RuleError::InvalidInput("notification horizon is too long".into()));
+    }
+    Ok((first, last))
+}
+
+/// The person's records and choices, and the reminders one plan holds.
+struct ReminderPlanner<'a> {
+    workspace: &'a Workspace,
+    school: &'a SchoolReads,
+    preferences: &'a Notifications,
+    now: DateTime<FixedOffset>,
+    horizon: DateTime<FixedOffset>,
+    /// The keys whose reminder the plan holds whenever it is due.
+    tracked: &'a BTreeSet<&'a str>,
+    japanese: bool,
+}
+
+impl ReminderPlanner<'_> {
+    fn holds(&self, key: &str, at: DateTime<FixedOffset>) -> bool {
+        (self.now..=self.horizon).contains(&at) || self.tracked.contains(key)
+    }
+
+    /// The classes of the quarter on screen, and the exams of every quarter.
+    fn session_reminders(
+        &self,
+        days: (NaiveDate, NaiveDate),
+    ) -> Result<Vec<NotificationItem>, RuleError> {
+        let tracked = self.tracked.iter();
+        let tracked: BTreeSet<_> = tracked
+            .filter_map(|key| key.strip_prefix("class:"))
+            .collect();
+        let dates = self.session_dates(days, &tracked);
+        let shown_term = reminder_term(self.workspace);
+
+        let mut items = Vec::new();
+        for term in self.session_terms(&shown_term, &dates)? {
+            let sessions = CourseSessions::for_term(self.workspace, self.school, &term)?;
+            let tracked_exams = self.tracked_exam_dates(&term, &dates, &tracked);
+            for date in dates.union(&tracked_exams) {
+                let options = AgendaOptions {
+                    include_personal: false,
+                    include_cancelled_courses: false,
+                };
+                for block in sessions.agenda_on(date, options)? {
+                    if let Some(priority) = self.session_priority(&block, term == shown_term) {
+                        items.extend(self.session_reminder(&block, priority)?);
+                    }
+                }
+            }
+        }
+        Ok(items)
+    }
+
+    /// The days whose sessions can remind within the plan, and those of the
+    /// `tracked` sessions.
+    fn session_dates(
+        &self,
+        (first, last): (NaiveDate, NaiveDate),
+        tracked: &BTreeSet<&str>,
+    ) -> BTreeSet<String> {
+        let preferences = self.preferences;
+        let lead = i64::from(
+            preferences
+                .class_lead_minutes
+                .max(preferences.exam_lead_minutes),
+        );
+        let last = (last - first).num_days() + (lead + 1439) / 1440 + 1;
+        let days = (0..=last).map(|offset| (first + Duration::days(offset)).to_string());
+        let mut dates: BTreeSet<_> = days.collect();
+        if tracked.is_empty() {
+            return dates;
+        }
+
+        let own_dates = tracked.iter().filter_map(|key| key_date(key));
+        dates.extend(own_dates.map(str::to_owned));
+        let changes = rows::visible(&self.workspace.schedule_overrides).map(|row| &row.change);
+        let of_tracked = changes.filter(|change| tracked.contains(change.target_key.as_str()));
+        dates.extend(of_tracked.filter_map(|change| Some(change.session_date()?.to_owned())));
+        // A tracked class the person's records moved shows on another day.
+        let lessons = recorded_lessons(self.workspace).into_iter();
+        let moved = lessons.filter(|lesson| lesson.shown != lesson.from);
+        dates.extend(moved.map(|lesson| lesson.shown.to_string()));
+        dates
+    }
+
+    fn session_terms(
+        &self,
+        shown_term: &str,
+        dates: &BTreeSet<String>,
+    ) -> Result<BTreeSet<String>, RuleError> {
+        let mut terms = BTreeSet::from([shown_term.to_owned()]);
+        if let (true, Some(first), Some(last)) =
+            (self.preferences.exams, dates.first(), dates.last())
+        {
+            terms.extend(exam_terms_reaching(self.workspace, self.school, first, last)?);
+        }
+        Ok(terms)
+    }
+
+    /// The days the exam timetable has the `tracked` exams of `term` on now.
+    fn tracked_exam_dates(
+        &self,
+        term: &str,
+        dates: &BTreeSet<String>,
+        tracked: &BTreeSet<&str>,
+    ) -> BTreeSet<String> {
+        let published = published_sessions_by_date(self.workspace, self.school, term, |exam| {
+            dates.contains(&exam.date) || tracked.contains(exam.key())
+        });
+        let days = published
+            .into_iter()
+            .filter(|(_, exams)| exams.iter().any(|exam| tracked.contains(exam.key.as_str())));
+        days.map(|(date, _)| date).collect()
+    }
+
+    /// What a session reminds as; none for one that does not remind.
+    fn session_priority(
+        &self,
+        block: &Occurrence,
+        on_screen: bool,
+    ) -> Option<NotificationPriority> {
+        if block.cancelled == Some(true) {
+            return None;
+        }
+        let as_exam = match block.kind {
+            // With quizzes switched off, a quiz reminds like its class.
+            OccurrenceKind::Exam => block.quiz != Some(true) || self.preferences.quizzes,
+            OccurrenceKind::Course => false,
+            OccurrenceKind::Event => return None,
+        };
+        if as_exam {
+            self.preferences.exams.then_some(NotificationPriority::Exam)
+        } else {
+            (self.preferences.classes && on_screen).then_some(NotificationPriority::Class)
+        }
+    }
+
+    fn session_reminder(
+        &self,
+        block: &Occurrence,
+        priority: NotificationPriority,
+    ) -> Result<Option<NotificationItem>, RuleError> {
+        let lead = match priority {
+            NotificationPriority::Exam => self.preferences.exam_lead_minutes,
+            _ => self.preferences.class_lead_minutes,
+        };
+        let start =
+            DateTime::parse_from_rfc3339(&format!("{}T{}:00+09:00", block.date, block.start_time))
+                .map_err(|_| {
+                    RuleError::Compatibility("schedule contains an invalid start time".into())
+                })?;
+        let at = start - Duration::minutes(lead.into());
+        let key = format!("class:{}", block.key);
+        if !self.holds(&key, at) {
+            return Ok(None);
+        }
+
+        let starts = if self.japanese {
+            format!("{lead}分後に開始")
+        } else {
+            format!("Starts in {lead} min")
+        };
+        let mut body = format!("{starts} · {}", block.start_time);
+        if !block.room_label.is_empty() {
+            body = format!("{body} · {}", block.room_label);
+        }
+        Ok(Some(NotificationItem {
+            key,
+            at: at.to_rfc3339(),
+            title: self.session_title(block),
+            body,
+            deep_link: "/today".into(),
+            priority,
+        }))
+    }
+
+    fn session_title(&self, block: &Occurrence) -> String {
+        if block.kind != OccurrenceKind::Exam {
+            return block.title.clone();
+        }
+        let label = match (block.quiz == Some(true), self.japanese) {
+            (true, true) => "小テスト",
+            (true, false) => "Quiz",
+            (false, true) => "試験",
+            (false, false) => "Exam",
+        };
+        format!("{label} · {}", block.title)
+    }
+
+    /// One reminder of each open assignment for every time before its deadline
+    /// the person chose.
+    fn assignment_reminders(&self) -> Vec<NotificationItem> {
+        let mut items = Vec::new();
+        let assignments = rows::visible(&self.workspace.assignments);
+        for assignment in assignments.filter(|row| open_assignment(row)) {
+            let Some(due) = due_at(assignment) else {
+                continue;
+            };
+            let id = &assignment.meta.id;
+            let mut courses = self.workspace.courses.iter();
+            let course = courses.find(|course| course.meta.id == assignment.course_id);
+            let course = course.filter(|course| !course.title.is_empty());
+            for &lead in &self.preferences.assignment_lead_minutes {
+                let at = due - Duration::minutes(lead.into());
+                let key = format!("assignment:{id}:{lead}");
+                if !self.holds(&key, at) {
+                    continue;
+                }
+                let left = self.time_left(lead);
+                items.push(NotificationItem {
+                    key,
+                    at: at.to_rfc3339(),
+                    title: assignment.title.clone(),
+                    body: match course {
+                        Some(course) => format!("{left} · {}", course.title),
+                        None => left,
+                    },
+                    deep_link: format!("/assignments/{id}"),
+                    priority: NotificationPriority::Deadline,
+                });
+            }
+        }
+        items
+    }
+
+    /// The `minutes` left before a deadline, in hours where they are whole.
+    fn time_left(&self, minutes: u32) -> String {
+        let hours = minutes.is_multiple_of(60).then_some(minutes / 60);
+        match (hours, self.japanese) {
+            (Some(hours), true) => format!("締切まで{hours}時間"),
+            (None, true) => format!("締切まで{minutes}分"),
+            (Some(1), false) => "Due in 1 hour".into(),
+            (Some(hours), false) => format!("Due in {hours} hours"),
+            (None, false) if minutes == 1 => "Due in 1 minute".into(),
+            (None, false) => format!("Due in {minutes} minutes"),
+        }
+    }
 }
 
 /// The term whose timetable Today shows: the current quarter once any course
