@@ -22,13 +22,13 @@ use ::windows::{
 };
 use app_core::{
     campus_printer::{
-        ipp::{CampusPrintQueue, Failure},
+        ipp::{CampusPrintQueue, Failure, PrintQueueError},
         CampusPrintMessage, PrinterAccount, CAPABILITIES,
     },
     error::ErrorCode,
 };
 use axum::{
-    body::to_bytes,
+    body::{to_bytes, Bytes},
     extract::{Request, State},
     http::{header, StatusCode},
     response::{IntoResponse, Response},
@@ -36,7 +36,12 @@ use axum::{
     Router,
 };
 use base64::Engine;
-use std::{net::Ipv4Addr, path::PathBuf, sync::Arc, time::Duration};
+use std::{
+    net::Ipv4Addr,
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::Duration,
+};
 use tauri::async_runtime::{self, JoinHandle};
 use tauri::Manager;
 use tokio::{net::TcpListener, sync::Semaphore};
@@ -52,6 +57,11 @@ const PORT: u16 = if cfg!(debug_assertions) {
     24_761
 };
 const IPP_PATH: &str = "/ipp/print";
+/// Windows streams the document while it renders; ordinary documents are
+/// done well within this.
+const BODY_TIMEOUT: Duration = Duration::from_secs(120);
+/// The longest IPP request without a document.
+const SMALL_REQUEST: usize = 65_536;
 const PRINTER_NAME: &str = app_core::campus_printer::WINDOWS_QUEUE;
 const PRINTER_UUID: &str = if cfg!(debug_assertions) {
     "urn:uuid:4f0c1a3e-6a52-4d1f-9a8e-2b7f0d6c5e19"
@@ -92,44 +102,25 @@ async fn receive(State(state): State<HttpState>, request: Request) -> Response {
         .get(header::CONTENT_LENGTH)
         .and_then(|value| value.to_str().ok())
         .and_then(|value| value.parse::<usize>().ok())
-        .is_some_and(|length| length <= 65_536);
-    let slots = if small {
-        &state.small_requests
+        .is_some_and(|length| length <= SMALL_REQUEST);
+    let (slots, limit) = if small {
+        (&state.small_requests, SMALL_REQUEST)
     } else {
-        &state.requests
+        (&state.requests, CAPABILITIES.max_document_bytes + SMALL_REQUEST)
     };
     let Ok(permit) = slots.clone().acquire_owned().await else {
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     };
-    let limit = if small {
-        65_536
-    } else {
-        CAPABILITIES.max_document_bytes + 65_536
+    let body = match read_body(request, limit).await {
+        Ok(body) => body,
+        Err(refused) => return refused.into_response(),
     };
-    let body = match tokio::time::timeout(BODY_TIMEOUT, to_bytes(request.into_body(), limit)).await
-    {
-        Ok(Ok(body)) => body,
-        Ok(Err(error)) => {
-            log::warn!("[campus-printer] refused a request body: {error}");
-            return StatusCode::PAYLOAD_TOO_LARGE.into_response();
-        }
-        Err(_) => {
-            log::warn!("[campus-printer] a request body did not arrive within {BODY_TIMEOUT:?}");
-            return StatusCode::REQUEST_TIMEOUT.into_response();
-        }
-    };
+
     // In its own task, holding the permit: a client that hangs up while a
     // document is sending must not drop the job's end or its notification.
     let handled = tokio::spawn(async move {
         let _permit = permit;
-        let reply = state.queue.handle(body).await?;
-        if let Some(Failure { title, text }) = reply.failed {
-            let app = state.app.clone();
-            tauri::async_runtime::spawn(async move {
-                notify(&app, format!("{title}: {text}")).await;
-            });
-        }
-        Ok::<_, app_core::campus_printer::ipp::PrintQueueError>(reply.body)
+        answer(state, body).await
     })
     .await;
     match handled {
@@ -145,9 +136,32 @@ async fn receive(State(state): State<HttpState>, request: Request) -> Response {
     }
 }
 
-/// Windows streams the document while it renders; ordinary documents are
-/// done well within this.
-const BODY_TIMEOUT: Duration = Duration::from_secs(120);
+async fn read_body(request: Request, limit: usize) -> Result<Bytes, StatusCode> {
+    match tokio::time::timeout(BODY_TIMEOUT, to_bytes(request.into_body(), limit)).await {
+        Ok(Ok(body)) => Ok(body),
+        Ok(Err(error)) => {
+            log::warn!("[campus-printer] refused a request body: {error}");
+            Err(StatusCode::PAYLOAD_TOO_LARGE)
+        }
+        Err(_) => {
+            log::warn!("[campus-printer] a request body did not arrive within {BODY_TIMEOUT:?}");
+            Err(StatusCode::REQUEST_TIMEOUT)
+        }
+    }
+}
+
+/// Core's answer to an IPP request; a job that did not print is told to the
+/// person as well.
+async fn answer(state: HttpState, body: Bytes) -> Result<Vec<u8>, PrintQueueError> {
+    let reply = state.queue.handle(body).await?;
+    if let Some(Failure { title, text }) = reply.failed {
+        let app = state.app.clone();
+        async_runtime::spawn(async move {
+            notify(&app, format!("{title}: {text}")).await;
+        });
+    }
+    Ok(reply.body)
+}
 
 /// A notification titled with the tool's name, in the UI language.
 async fn notify(app: &tauri::AppHandle, body: String) {
@@ -252,35 +266,14 @@ pub(super) async fn install(
     Ok(outcome)
 }
 
+/// Runs the installer as administrator and waits for it; `false` when the
+/// person declined.
 fn install_queue() -> Result<bool, String> {
     let shell = PathBuf::from(std::env::var_os("SystemRoot").ok_or("SystemRoot is not set")?)
         .join("System32/WindowsPowerShell/v1.0/powershell.exe");
     let diagnostic =
         std::env::temp_dir().join(format!("isct-campus-printer-{}.log", uuid::Uuid::new_v4()));
-    let diagnostic_path = diagnostic.to_string_lossy().replace('\'', "''");
-    let script = format!(
-        r#"$ErrorActionPreference='Stop'
-try {{
- $name='{PRINTER_NAME}'
- # Only the release installer retires its two historical queue name formats.
- $old=@(Get-Printer -Name "$name *" -ErrorAction SilentlyContinue | Where-Object {{ $_.DriverName -eq 'Microsoft IPP Class Driver' -and $_.Name -match '^IsctCompanion Campus Printer (\([A-Za-z0-9_-]{{12}}\)|- [0-9a-f]{{32}})$' }})
- $current=Get-Printer -Name $name -ErrorAction SilentlyContinue
- foreach ($printer in @($old) + @($current)) {{
-  if ($printer) {{
-   Get-PrintJob -PrinterName $printer.Name | Remove-PrintJob
-   Remove-Printer -Name $printer.Name
-  }}
- }}
- Add-Printer -Name $name -IppURL 'http://{localhost}:{PORT}{IPP_PATH}'
- Set-Printer -Name $name -Shared $false -KeepPrintedJobs $false
- Set-PrintConfiguration -PrinterName $name -Color $false -DuplexingMode TwoSidedLongEdge
- exit 0
-}} catch {{
- [System.IO.File]::WriteAllText('{diagnostic_path}', $_.Exception.Message)
- exit 1
-}}"#,
-        localhost = Ipv4Addr::LOCALHOST,
-    );
+    let script = install_script(&diagnostic);
     let encoded = base64::engine::general_purpose::STANDARD.encode(
         script
             .encode_utf16()
@@ -327,4 +320,33 @@ try {{
         );
     }
     Ok(true)
+}
+
+/// The PowerShell that puts this app's queue in place of the earlier ones, and
+/// leaves why it failed in the file `diagnostic`.
+fn install_script(diagnostic: &Path) -> String {
+    let diagnostic_path = diagnostic.to_string_lossy().replace('\'', "''");
+    format!(
+        r#"$ErrorActionPreference='Stop'
+try {{
+ $name='{PRINTER_NAME}'
+ # Only the release installer retires its two historical queue name formats.
+ $old=@(Get-Printer -Name "$name *" -ErrorAction SilentlyContinue | Where-Object {{ $_.DriverName -eq 'Microsoft IPP Class Driver' -and $_.Name -match '^IsctCompanion Campus Printer (\([A-Za-z0-9_-]{{12}}\)|- [0-9a-f]{{32}})$' }})
+ $current=Get-Printer -Name $name -ErrorAction SilentlyContinue
+ foreach ($printer in @($old) + @($current)) {{
+  if ($printer) {{
+   Get-PrintJob -PrinterName $printer.Name | Remove-PrintJob
+   Remove-Printer -Name $printer.Name
+  }}
+ }}
+ Add-Printer -Name $name -IppURL 'http://{localhost}:{PORT}{IPP_PATH}'
+ Set-Printer -Name $name -Shared $false -KeepPrintedJobs $false
+ Set-PrintConfiguration -PrinterName $name -Color $false -DuplexingMode TwoSidedLongEdge
+ exit 0
+}} catch {{
+ [System.IO.File]::WriteAllText('{diagnostic_path}', $_.Exception.Message)
+ exit 1
+}}"#,
+        localhost = Ipv4Addr::LOCALHOST,
+    )
 }
