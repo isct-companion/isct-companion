@@ -5,17 +5,20 @@
 //! this module (the `agent` feature).
 
 mod assignments;
+mod calendar;
 mod campus_printer;
 mod content;
+mod courses;
 mod dto;
 mod files;
 mod logs;
-mod reads;
+mod records;
 mod registry;
 #[cfg(debug_assertions)]
 mod school;
 mod submissions;
 mod sync;
+mod timetable;
 mod writes;
 
 pub use registry::{tools, Effect, ToolSpec};

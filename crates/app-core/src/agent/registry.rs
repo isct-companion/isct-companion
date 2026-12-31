@@ -4,7 +4,10 @@
 //! types themselves.
 #[cfg(debug_assertions)]
 use super::school;
-use super::{assignments, campus_printer, content, files, logs, reads, submissions, sync, writes};
+use super::{
+    assignments, calendar, campus_printer, content, courses, files, logs, records, submissions,
+    sync, timetable, writes,
+};
 use super::{runtime, AgentError, Context};
 use crate::operations::{
     operations,
@@ -13,7 +16,7 @@ use crate::operations::{
 };
 use app_rules::workspace::changes::WorkspaceChange;
 use schemars::{generate::SchemaSettings, JsonSchema};
-use serde::{de::DeserializeOwned, Serialize};
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use std::sync::LazyLock;
 
@@ -98,6 +101,16 @@ pub(super) trait Tool {
     type Args: DeserializeOwned + JsonSchema;
     type Output: Serialize + JsonSchema;
     fn run(cx: &Context<'_>, args: Self::Args) -> Result<Self::Output, AgentError>;
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct NoArgs {}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct IdArgs {
+    pub(super) id: String,
 }
 
 /// A change of the app's that is a tool as it is: Core's own operation, with
@@ -198,21 +211,21 @@ const CHANGES: &[Change] = &[
 
 static TOOLS: LazyLock<Vec<ToolSpec>> = LazyLock::new(|| {
     let mut tools = vec![
-        entry::<reads::Today>(),
-        entry::<reads::Schedule>(),
-        entry::<reads::Courses>(),
-        entry::<reads::Exams>(),
-        entry::<reads::SessionReviews>(),
-        entry::<reads::Course>(),
+        entry::<timetable::Today>(),
+        entry::<timetable::Schedule>(),
+        entry::<timetable::Courses>(),
+        entry::<timetable::Exams>(),
+        entry::<timetable::SessionReviews>(),
+        entry::<courses::Course>(),
         entry::<content::CourseContent>(),
-        entry::<content::LectureSearch>(),
-        entry::<content::AcademicYear>(),
-        entry::<reads::SearchCatalog>(),
-        entry::<reads::Registration>(),
-        entry::<reads::Grades>(),
-        entry::<reads::Gpa>(),
-        entry::<reads::Requirements>(),
-        entry::<reads::Recommended>(),
+        entry::<courses::LectureSearch>(),
+        entry::<calendar::AcademicYear>(),
+        entry::<courses::SearchCatalog>(),
+        entry::<records::Registration>(),
+        entry::<records::Grades>(),
+        entry::<records::Gpa>(),
+        entry::<records::Requirements>(),
+        entry::<courses::Recommended>(),
         entry::<assignments::Assignment>(),
         entry::<assignments::WorkspaceStatus>(),
         entry::<sync::SyncStatus>(),

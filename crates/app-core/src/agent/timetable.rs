@@ -1,27 +1,15 @@
-//! Tools that answer from local data and change nothing.
+//! Tools that answer when the person's classes, exams and events are.
 use super::dto::{self, all};
-use super::registry::{Effect, Tool};
-use super::{non_empty, parse_term, AgentError, Context};
+use super::registry::{Effect, NoArgs, Tool};
+use super::{parse_term, AgentError, Context};
 use app_rules::{
-    finder::chosen_department,
     schedule::occurrence,
     schedule::tasks::{assignment_finished, deadline_passed, due_at, missed_lately},
-    views::{course_detail::course_detail, timetable},
-    workspace::{
-        changes::WorkspaceChange as W,
-        contracts::{GpaSummary, Material, RecommendedCourse, Workspace},
-        rows::{self, Stored},
-        school_records::{
-            GpaByTerm, Grade, Registration as RegistrationRecord, RequirementProgress,
-        },
-    },
+    views::timetable,
+    workspace::{changes::WorkspaceChange as W, contracts::Workspace, rows},
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-
-#[derive(Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub(super) struct NoArgs {}
 
 #[derive(Clone, Copy, Deserialize, JsonSchema)]
 pub(super) enum Quarter {
@@ -36,7 +24,7 @@ pub(super) enum Quarter {
 }
 
 impl Quarter {
-    fn number(self) -> u8 {
+    pub(super) fn number(self) -> u8 {
         match self {
             Self::Q1 => 1,
             Self::Q2 => 2,
@@ -324,239 +312,5 @@ impl Tool for SessionReviews {
         Ok(SessionReviewsAnswer {
             reviews: app_rules::schedule::occurrence::session_reviews(&workspace, &school)?,
         })
-    }
-}
-
-pub(super) struct Course;
-
-#[derive(Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub(super) struct IdArgs {
-    pub(super) id: String,
-}
-
-#[derive(Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub(super) struct CourseAnswer {
-    course: dto::Course,
-    lms_items: Vec<dto::LmsItem>,
-    assignments: Vec<dto::Assignment>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    syllabus_url: Option<String>,
-    /// The dates set for an intensive course.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    intensive: Option<dto::Intensive>,
-}
-
-impl Tool for Course {
-    const NAME: &'static str = "course";
-    const DESCRIPTION: &'static str =
-        "One course with its LMS items, assignments and the link to its syllabus page.";
-    const EFFECT: Effect = Effect::Read;
-    const READS: &'static [W] = &[
-        W::Courses,
-        W::Registrations,
-        W::Finder,
-        W::Calendar,
-        W::Materials,
-        W::Assignments,
-        W::Exams,
-        W::Settings,
-    ];
-    type Args = IdArgs;
-    type Output = CourseAnswer;
-
-    fn run(cx: &Context<'_>, IdArgs { id }: IdArgs) -> Result<CourseAnswer, AgentError> {
-        let id = non_empty(&id, "id")?;
-        let (workspace, school) = cx.view()?;
-        let course = rows::by_id(&workspace.courses, id).ok_or("course was not found")?;
-        let detail = course_detail(&workspace, &school, id);
-
-        let items = cx.store.listed::<Material>()?;
-        let items = items.iter().filter(|item| item.course_id == id);
-        let assignments = rows::visible(&workspace.assignments).filter(|row| row.course_id == id);
-        let mut schedules = rows::visible(&workspace.intensive_schedules);
-        Ok(CourseAnswer {
-            course: course.into(),
-            lms_items: all(items.filter(|item| item.visible != Some(false))),
-            assignments: all(assignments.filter(|row| row.hidden != Some(true))),
-            syllabus_url: detail.syllabus_url,
-            intensive: schedules
-                .find(|schedule| schedule.course_id == id)
-                .map(dto::Intensive::from),
-        })
-    }
-}
-
-pub(super) struct SearchCatalog;
-
-#[derive(Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub(super) struct QueryArgs {
-    /// Words of a title, code or instructor; empty lists the catalog.
-    query: String,
-}
-
-#[derive(Serialize, JsonSchema)]
-pub(super) struct CatalogAnswer {
-    /// At most 100, best match first.
-    offerings: Vec<dto::Offering>,
-}
-
-impl Tool for SearchCatalog {
-    const NAME: &'static str = "search_catalog";
-    const DESCRIPTION: &'static str =
-        "Search the local bilingual course catalog (the public syllabus catalog Isct-Data publishes, as last read).";
-    const EFFECT: Effect = Effect::Read;
-    type Args = QueryArgs;
-    type Output = CatalogAnswer;
-
-    fn run(cx: &Context<'_>, QueryArgs { query }: QueryArgs) -> Result<CatalogAnswer, AgentError> {
-        Ok(CatalogAnswer {
-            offerings: all(&cx.store.catalog_search(&query)?),
-        })
-    }
-}
-
-pub(super) struct Registration;
-
-#[derive(Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub(super) struct RegistrationArgs {
-    #[serde(default)]
-    year: Option<i64>,
-    #[serde(default)]
-    term: Option<Quarter>,
-}
-
-#[derive(Serialize, JsonSchema)]
-pub(super) struct RegistrationAnswer {
-    registrations: Vec<dto::Registration>,
-}
-
-impl Tool for Registration {
-    const NAME: &'static str = "registration";
-    const DESCRIPTION: &'static str = "Imported read-only registration records.";
-    const EFFECT: Effect = Effect::Read;
-    type Args = RegistrationArgs;
-    type Output = RegistrationAnswer;
-
-    fn run(cx: &Context<'_>, args: RegistrationArgs) -> Result<RegistrationAnswer, AgentError> {
-        let quarter = args.term.map(Quarter::number);
-        let mut rows = cx.store.listed::<RegistrationRecord>()?;
-        rows.retain(|row| {
-            let year = row.offering_id.get(..4).and_then(|year| year.parse().ok());
-            let mut quarters = row.quarters.iter().flatten();
-            (args.year.is_none() || args.year == year)
-                && quarter.is_none_or(|quarter| quarters.any(|listed| *listed == quarter))
-        });
-        Ok(RegistrationAnswer { registrations: all(&rows) })
-    }
-}
-
-pub(super) struct Grades;
-
-#[derive(Serialize, JsonSchema)]
-pub(super) struct GradesAnswer {
-    grades: Vec<dto::Grade>,
-}
-
-impl Tool for Grades {
-    const NAME: &'static str = "grades";
-    const DESCRIPTION: &'static str = "Imported official grade records.";
-    const EFFECT: Effect = Effect::Read;
-    type Args = NoArgs;
-    type Output = GradesAnswer;
-
-    fn run(cx: &Context<'_>, _: NoArgs) -> Result<GradesAnswer, AgentError> {
-        Ok(GradesAnswer {
-            grades: all(&cx.store.listed::<Grade>()?),
-        })
-    }
-}
-
-pub(super) struct Gpa;
-
-#[derive(Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub(super) struct GpaAnswer {
-    summary: Vec<dto::GpaSummary>,
-    by_term: Vec<dto::GpaTerm>,
-}
-
-impl Tool for Gpa {
-    const NAME: &'static str = "gpa";
-    const DESCRIPTION: &'static str = "Imported GPA, GPT and credit summaries.";
-    const EFFECT: Effect = Effect::Read;
-    type Args = NoArgs;
-    type Output = GpaAnswer;
-
-    fn run(cx: &Context<'_>, _: NoArgs) -> Result<GpaAnswer, AgentError> {
-        Ok(GpaAnswer {
-            summary: all(&cx.store.listed::<GpaSummary>()?),
-            by_term: all(&cx.store.listed::<GpaByTerm>()?),
-        })
-    }
-}
-
-pub(super) struct Requirements;
-
-#[derive(Serialize, JsonSchema)]
-pub(super) struct RequirementsAnswer {
-    requirements: Vec<dto::Requirement>,
-}
-
-impl Tool for Requirements {
-    const NAME: &'static str = "requirements";
-    const DESCRIPTION: &'static str = "Imported graduation requirement progress.";
-    const EFFECT: Effect = Effect::Read;
-    type Args = NoArgs;
-    type Output = RequirementsAnswer;
-
-    fn run(cx: &Context<'_>, _: NoArgs) -> Result<RequirementsAnswer, AgentError> {
-        Ok(RequirementsAnswer {
-            requirements: all(&cx.store.listed::<RequirementProgress>()?),
-        })
-    }
-}
-
-pub(super) struct Recommended;
-
-#[derive(Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields, rename_all = "camelCase")]
-pub(super) struct RecommendedArgs {
-    /// Defaults to the department chosen in Settings.
-    #[serde(default)]
-    department_id: Option<String>,
-}
-
-#[derive(Serialize, JsonSchema)]
-pub(super) struct RecommendedAnswer {
-    courses: Vec<dto::RecommendedCourse>,
-}
-
-impl Tool for Recommended {
-    const NAME: &'static str = "recommended";
-    const DESCRIPTION: &'static str = "Recommended courses for the person's admission year. departmentId defaults to the department chosen in Settings.";
-    const EFFECT: Effect = Effect::Read;
-    const READS: &'static [W] = &[W::Finder, W::Settings];
-    type Args = RecommendedArgs;
-    type Output = RecommendedAnswer;
-
-    fn run(cx: &Context<'_>, args: RecommendedArgs) -> Result<RecommendedAnswer, AgentError> {
-        let (workspace, _) = cx.view()?;
-        let chosen = workspace.settings.department_id.as_ref();
-        let department = args.department_id.as_ref().or(chosen);
-        let department =
-            department.ok_or("departmentId is required: no department is chosen in Settings")?;
-        let admission = workspace.academic_profile.admission_year;
-        // No read model loads the list (`Fields::listed` in `workspace_changes`).
-        let mut rows = cx.store.listed::<RecommendedCourse>()?;
-        rows.retain(|row| {
-            !row.is_deleted()
-                && chosen_department(&row.department_id, department)
-                && admission.is_none_or(|year| row.admission_year == year)
-        });
-        Ok(RecommendedAnswer { courses: all(&rows) })
     }
 }

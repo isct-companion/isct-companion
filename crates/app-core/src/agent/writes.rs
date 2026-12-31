@@ -2,8 +2,7 @@
 //! agent's own terms: an offering or event by its id. The app's other changes
 //! are tools as they are (`registry::CHANGES`). Each write runs in one
 //! transaction and rechecks agent access there.
-use super::reads::IdArgs;
-use super::registry::{Effect, Tool};
+use super::registry::{Effect, IdArgs, Tool};
 use super::{non_empty, parse_term, AgentError, Context};
 use crate::workspace::reads::{CATALOG_PLANS, EVENTS};
 use crate::workspace::WorkspaceEdit;

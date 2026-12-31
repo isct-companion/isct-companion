@@ -1,5 +1,4 @@
-use super::reads::NoArgs;
-use super::registry::{Effect, Tool};
+use super::registry::{Effect, NoArgs, Tool};
 use super::{runtime, AgentError, Context};
 use app_school::printer::{status, CampusPrinterStatus};
 

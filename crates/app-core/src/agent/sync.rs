@@ -1,8 +1,7 @@
 //! Tools for how fresh the school data is: the states Settings → Data updates
 //! shows, and its refresh button.
 use super::dto::wire_name;
-use super::reads::NoArgs;
-use super::registry::{Effect, Tool};
+use super::registry::{Effect, NoArgs, Tool};
 use super::{AgentError, Context};
 use app_jobs::{
     school::{Hint, Scope},
