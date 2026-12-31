@@ -94,7 +94,7 @@ impl CalendarState {
 
     pub fn day_type(&self) -> &str {
         match self {
-            Self::Own(day) => &day.row.exception_type,
+            Self::Own(day) => day.row.exception_type.as_str(),
             Self::Official(day) => &day.row.day_type,
         }
     }
@@ -480,7 +480,7 @@ pub fn academic_year_calendar(
         };
         days.push(CalendarDayView {
             date: exception.date.clone(),
-            day_type: exception.exception_type.clone(),
+            day_type: exception.exception_type.as_str().to_owned(),
             replacement_day: exception.replacement_day,
             label: exception.label.clone(),
             origin: origin.into(),

@@ -5,6 +5,7 @@ use super::view::{ExamConflict, ExamSchedule, ExamView};
 use crate::rooms::Rooms;
 use crate::workspace::contracts::{ExamBase, ScheduleChange, Workspace};
 use crate::workspace::periods::{canonical_clock, teaching_periods, TeachingPeriod};
+use crate::workspace::session_mark::SessionMark;
 
 /// A corrected exam as the published facts its correction recorded read, with
 /// the correction applied when `corrected`, as the timetable applies it: what
@@ -114,14 +115,14 @@ pub(super) fn apply_override(
     if let Some(title) = &new_title {
         view.title.clone_from(title);
     }
-    view.mark.clone_from(&change.mark);
-    match view.mark.as_deref() {
-        Some("cancelled") => view.status = "cancelled".into(),
-        Some(kind @ ("exam" | "quiz" | "class")) => {
-            view.kind = kind.into();
+    view.mark = change.mark.map(|mark| mark.as_str().to_owned());
+    match change.mark {
+        Some(SessionMark::Cancelled) => view.status = "cancelled".into(),
+        Some(kind) => {
+            view.kind = kind.as_str().into();
             view.status = "scheduled".into();
         }
-        _ => {}
+        None => {}
     }
     view.edited = new_title.is_some()
         || view.date != view.source.date

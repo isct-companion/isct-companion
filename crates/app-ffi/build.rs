@@ -240,6 +240,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "../../app-rules/src/views/overview.rs",
         "../../app-rules/src/schedule/course_scope.rs",
         "../../app-rules/src/workspace/records.rs",
+        "../../app-rules/src/workspace/session_mark.rs",
         "../../app-rules/src/workspace/periods.rs",
         "../../app-rules/src/workspace/checks.rs",
         "../../app-rules/src/workspace/class_groups.rs",

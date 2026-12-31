@@ -11,13 +11,14 @@ use super::converted::{LegacyRows, Stored};
 use super::write::{cancelled_here, change_lesson, reference, SessionChange};
 use super::{block_slot, clock_time, joined, CourseDay, CourseSessions};
 use crate::error::RuleError;
-use crate::schedule::occurrence::contracts::SessionMark;
+
 use crate::schedule::occurrence::sessions::key_date;
 use crate::schedule::session_diff::{
     Base, Delta, Draft, Edit, Exam, Slot, Target, Time, UserEdits,
 };
 use crate::workspace::contracts::{ScheduleChange, Workspace};
 use crate::workspace::dates::parse_civil_date;
+use crate::workspace::session_mark::SessionMark;
 use chrono::NaiveDate;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -394,7 +395,7 @@ fn apply_change(
     }
     let lesson = base.get(at.slot).filter(|_| !at.added);
     let seen = lesson.map_or(at.slot, |lesson| lesson.when);
-    let mark = change.mark.as_deref().and_then(|value| value.parse().ok());
+    let mark = change.mark;
     // Leave an unreadable exam at the class's day, time and room.
     let exam = change
         .exam

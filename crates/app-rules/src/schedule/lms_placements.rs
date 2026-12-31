@@ -1,6 +1,6 @@
 //! The quarters the LMS puts a course on, and the person's choice to show or
 //! hide each.
-use crate::workspace::contracts::{Membership, SourceProvider, Workspace};
+use crate::workspace::contracts::{Membership, MembershipStatus, SourceProvider, Workspace};
 use crate::workspace::dates::Term;
 use crate::workspace::rows::{self, Stored};
 use crate::workspace::school_records::LmsCourseRecord;
@@ -48,7 +48,7 @@ pub fn restores_lms_timetable(declaration: &Membership, hide: &Membership) -> bo
         && hide.is_deleted()
         && !declaration.is_deleted()
         && declaration.is_manual()
-        && declaration.status == "declared"
+        && declaration.status == MembershipStatus::Declared
         && declaration.course_id == hide.course_id
         && declaration.term_id == hide.term_id
         && declaration.meta.updated_at >= hide.meta.updated_at

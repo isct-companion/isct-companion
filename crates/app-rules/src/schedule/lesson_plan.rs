@@ -380,18 +380,6 @@ pub struct DayMark {
     pub mark: SessionMark,
 }
 
-impl SessionMark {
-    /// The value `MarkSession` and the stored record take.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Class => "class",
-            Self::Exam => "exam",
-            Self::Quiz => "quiz",
-            Self::Cancelled => "cancelled",
-        }
-    }
-}
-
 /// A copy of the workspace, without what class days never read, as it would
 /// be with `draft` saved: the course's session records as the draft leaves
 /// them (`occurrence::class_days_write`, the same write saving makes).

@@ -17,6 +17,7 @@ use crate::schedule::tasks::{
     assignment_state, deadline_view, hand_in_availability, next_assignment_boundary,
     shows_when_pinned, AssignmentState, DeadlineState, HandInAvailability, TaskDeadlineView,
 };
+use crate::school::lms::Submission;
 use crate::text::locale::ContentLanguage;
 use crate::views::assignment_board::open_assignments;
 use crate::views::course_content::{kind_of, LessonItemKind};
@@ -576,7 +577,7 @@ fn unseen(workspace: &Workspace, now: DateTime<FixedOffset>, date: &str) -> Vec<
         (seen.and_then(|seen| seen.get(&key)) != Some(&version)).then_some((at, key, version))
     };
     let mut items: Vec<(DateTime<Utc>, Unseen)> = rows::visible(&workspace.assignments)
-        .filter(|row| row.submission.as_deref() == Some("graded"))
+        .filter(|row| row.submission == Some(Submission::Graded))
         .filter_map(|row| {
             let (at, key, version) = changed(RecentKind::Grade, &row.meta.id, grade_news_at(row))?;
             let item = deadline_item(workspace, row, now);

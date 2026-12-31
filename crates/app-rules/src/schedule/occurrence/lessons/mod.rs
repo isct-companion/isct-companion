@@ -25,7 +25,7 @@ pub use write::{
 };
 pub(crate) use write::{exam_room, keeps_own_room, resolved_session};
 
-use super::contracts::{Occurrence, OccurrenceKind, SessionMark};
+use super::contracts::{Occurrence, OccurrenceKind};
 use super::sessions::{key_date, weekly_session, CourseSessions};
 use crate::error::RuleError;
 use crate::schedule::session_diff::{
@@ -34,6 +34,7 @@ use crate::schedule::session_diff::{
 };
 use crate::workspace::dates::parse_civil_date;
 use crate::workspace::periods::{canonical_clock, TeachingPeriod};
+use crate::workspace::session_mark::SessionMark;
 use chrono::{NaiveDate, NaiveTime};
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;

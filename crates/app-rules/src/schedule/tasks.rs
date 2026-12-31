@@ -2,7 +2,7 @@
 //! which group it belongs to.
 use crate::error::RuleError;
 use crate::schedule::course_scope::course_ids_by_term;
-use crate::school::lms::is_assignment_page;
+use crate::school::lms::{is_assignment_page, Submission};
 use crate::workspace::contracts::{Assignment, Workspace};
 use crate::workspace::dates::{jst, parse_timestamp};
 use crate::workspace::rows;
@@ -215,9 +215,9 @@ pub(crate) fn hand_in_availability(row: &Assignment, state: AssignmentState) -> 
 
 /// The LMS decides first; the person's own mark counts where it says nothing.
 fn assignment_completion(row: &Assignment) -> Option<AssignmentState> {
-    match row.submission.as_deref() {
-        Some("graded") => Some(AssignmentState::Graded),
-        Some("submitted") => Some(AssignmentState::Submitted),
+    match row.submission {
+        Some(Submission::Graded) => Some(AssignmentState::Graded),
+        Some(Submission::Submitted) => Some(AssignmentState::Submitted),
         _ if row.submission_status.as_deref() == Some("submitted") => {
             Some(AssignmentState::Submitted)
         }

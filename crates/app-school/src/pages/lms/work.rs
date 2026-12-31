@@ -2,7 +2,7 @@
 use super::{
     child_elements, collapse_whitespace, config_pattern, module_page_matches, select_all, text_of,
 };
-use app_rules::school::lms::AssignState;
+use app_rules::school::lms::{AssignState, Submission};
 use regex::Regex;
 use scraper::{ElementRef, Html};
 use std::sync::OnceLock;
@@ -32,33 +32,16 @@ impl WorkKind {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum Progress {
-    Open,
-    Submitted,
-    Graded,
-}
-
-impl Progress {
-    const fn name(self) -> &'static str {
-        match self {
-            Self::Open => "open",
-            Self::Submitted => "submitted",
-            Self::Graded => "graded",
-        }
-    }
-
-    /// The state the app keeps of the work; text longer than a grade is none.
-    pub(crate) fn with_grade(self, grade: Option<String>) -> AssignState {
-        let grade = grade
-            .map(|grade| grade.trim().to_owned())
-            .filter(|grade| !grade.is_empty() && grade.chars().count() <= 80);
-        AssignState {
-            submission: self.name().to_owned(),
-            grade,
-            accepts_submission: None,
-            takes_files: None,
-        }
+/// The state the app keeps of the work; text longer than a grade is none.
+pub(crate) fn work_state(submission: Submission, grade: Option<String>) -> AssignState {
+    let grade = grade
+        .map(|grade| grade.trim().to_owned())
+        .filter(|grade| !grade.is_empty() && grade.chars().count() <= 80);
+    AssignState {
+        submission,
+        grade,
+        accepts_submission: None,
+        takes_files: None,
     }
 }
 
@@ -79,12 +62,12 @@ fn assignment_page_state(root: ElementRef<'_>) -> Option<AssignState> {
     // Read through the classes Moodle puts on the status table cells.
     let table = *select_all(root, ".submissionstatustable").first()?;
     let has = |name: &str| !select_all(table, &format!("td.{name}")).is_empty();
-    let progress = if has("submissiongraded") {
-        Progress::Graded
+    let submission = if has("submissiongraded") {
+        Submission::Graded
     } else if has("submissionstatussubmitted") {
-        Progress::Submitted
+        Submission::Submitted
     } else {
-        Progress::Open
+        Submission::Open
     };
     // Released feedback leads with the grade as plain text; without a
     // grade the first row is the grader or a comment, both markup.
@@ -103,7 +86,7 @@ fn assignment_page_state(root: ElementRef<'_>) -> Option<AssignState> {
 
     Some(AssignState {
         accepts_submission: Some(accepts),
-        ..progress.with_grade(grade)
+        ..work_state(submission, grade)
     })
 }
 
@@ -116,7 +99,7 @@ fn quiz_page_state(root: ElementRef<'_>) -> Option<AssignState> {
         .into_iter()
         .any(|table| select_all(table, "tr").len() >= 3);
     if !finished {
-        return Some(Progress::Open.with_grade(None));
+        return Some(work_state(Submission::Open, None));
     }
 
     static PAIR: OnceLock<Option<Regex>> = OnceLock::new();
@@ -128,10 +111,10 @@ fn quiz_page_state(root: ElementRef<'_>) -> Option<AssignState> {
             let captures = pair?.captures(&text)?;
             Some(format!("{} / {}", &captures[1], &captures[2]))
         });
-    let progress = if grade.is_some() {
-        Progress::Graded
+    let submission = if grade.is_some() {
+        Submission::Graded
     } else {
-        Progress::Submitted
+        Submission::Submitted
     };
-    Some(progress.with_grade(grade))
+    Some(work_state(submission, grade))
 }

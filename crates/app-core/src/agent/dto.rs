@@ -175,7 +175,9 @@ impl From<&contracts::Assignment> for Assignment {
             details: plain_text(&assignment.details),
             due_at: assignment.due_at.clone(),
             source_url: assignment.source_url.clone(),
-            submission: assignment.submission.clone(),
+            submission: assignment
+                .submission
+                .map(|submission| submission.as_str().to_owned()),
             submission_status: assignment.submission_status.clone(),
             grade: assignment.grade.clone(),
             pinned: assignment.pinned,

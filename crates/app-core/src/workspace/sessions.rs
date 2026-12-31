@@ -32,7 +32,7 @@ impl WorkspaceEdit<'_> {
         let (before, school) = (self.before, self.school);
         if exams::is_exam_key(school, key) {
             let stored = exams::effective_change(before, school, key);
-            let change = exams::marked_session_override(before, school, key, mark)?;
+            let change = exams::marked_session_override(before, school, key, mark.parse()?)?;
             self.save_exam_override(key, change)?;
             return Ok(MarkUndo::Exam(stored.map(|stored| Box::new(stored.change.clone()))));
         }

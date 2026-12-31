@@ -3,7 +3,7 @@
 //! the lesson a form was opened on is the lesson the write changes.
 use super::{block_slot, clock_time, spans_meet, CourseSessions};
 use crate::error::RuleError;
-use crate::schedule::occurrence::contracts::{Occurrence, SessionMark};
+use crate::schedule::occurrence::contracts::Occurrence;
 use crate::schedule::school_reads::SchoolReads;
 use crate::schedule::session_diff::{
     Availability, Base, Draft, Edit, EditRef, Exam, Target, UserEdits,
@@ -11,6 +11,7 @@ use crate::schedule::session_diff::{
 use crate::workspace::contracts::{SessionRecord, Workspace};
 use crate::workspace::dates::parse_civil_date;
 use crate::workspace::rows;
+use crate::workspace::session_mark::SessionMark;
 
 /// One change of the person's to a class session, as the calendar, the exam
 /// form and the course page ask for it.

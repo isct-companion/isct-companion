@@ -18,7 +18,7 @@ fn a_selection_goes_only_to_an_assignment_that_takes_files_now() {
     app_local::test_support::seed(&store, "assignments", &row);
     let lms_says = |accepts: bool, files: Option<bool>| {
         let state = AssignState {
-            submission: "open".into(),
+            submission: app_rules::school::lms::Submission::Open,
             grade: None,
             accepts_submission: Some(accepts),
             takes_files: files,

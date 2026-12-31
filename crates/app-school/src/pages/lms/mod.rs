@@ -21,7 +21,7 @@ pub(crate) use resource::parse_resource_page;
 pub(crate) use timetable::{
     read_timetable, timetable_filters, timetable_shape, Slot, TimetableFilters, TimetableGrid,
 };
-pub(crate) use work::{page_work_state, Progress, WorkKind};
+pub(crate) use work::{page_work_state, work_state, WorkKind};
 
 fn selector(raw: &str) -> Option<Selector> {
     Selector::parse(raw).ok()

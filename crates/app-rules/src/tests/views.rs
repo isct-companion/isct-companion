@@ -162,8 +162,13 @@ fn today_at(data: &Value, now: &str) -> TodayView {
 /// `scheduleOverrides`, a class session's change as session records.
 fn mark_session(data: &mut Value, key: &str, mark: &str) {
     if exams::is_exam_key(&SchoolReads::fixture(data), key) {
-        let change =
-            marked_session_override(&typed(data), &SchoolReads::fixture(data), key, mark).unwrap();
+        let change = marked_session_override(
+            &typed(data),
+            &SchoolReads::fixture(data),
+            key,
+            mark.parse().unwrap(),
+        )
+        .unwrap();
         let rows = data["scheduleOverrides"].as_array_mut().unwrap();
         rows.retain(|row| row["targetKey"] != key);
         if let Some(change) = change {
@@ -3147,13 +3152,7 @@ fn a_user_mark_decides_what_a_session_is() {
         .iter()
         .any(|row| row["targetKey"] == "reference:final"));
     assert_eq!(agenda(&data, "2026-04-23"), [(Exam, None)]);
-    assert!(marked_session_override(
-        &typed(&data),
-        &SchoolReads::fixture(&data),
-        "reference:final",
-        "maybe"
-    )
-    .is_err());
+    assert!("maybe".parse::<SessionMark>().is_err());
 
     // Whatever the calendar makes of the weekly class, the person's change
     // has the last word. An exam takes place on a holiday, on its own day
@@ -3307,7 +3306,7 @@ fn a_correction_survives_timetable_changes_and_flags_the_ones_it_hides() {
         &typed(&data),
         &SchoolReads::fixture(&data),
         "reference:final",
-        "quiz",
+        SessionMark::Quiz,
     )
     .unwrap();
     save(&mut data, "reference:final", marked);

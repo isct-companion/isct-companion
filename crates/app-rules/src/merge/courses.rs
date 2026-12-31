@@ -8,8 +8,8 @@ use crate::schedule::lms_placements;
 use crate::school::syllabus::{lms_course_code, valid_offering};
 use crate::text::locale::{ContentLanguage, Localized};
 use crate::workspace::contracts::{
-    Course, CourseNames, CreditSplit, InstructionLanguage, Membership, Offering, PlanItem,
-    SourceProvider, SourceRef, SyncMeta,
+    Course, CourseNames, CreditSplit, InstructionLanguage, Membership, MembershipStatus, Offering,
+    PlanItem, SourceProvider, SourceRef, SyncMeta,
 };
 use crate::workspace::periods::TeachingPeriod;
 use crate::workspace::school_records::LmsCourseRecord;
@@ -264,7 +264,7 @@ impl<'a> CourseMerge<'a> {
                 kind: "membership".into(),
                 term_id: term.to_owned(),
                 course_id: course_id.to_owned(),
-                status: "lms-member".into(),
+                status: MembershipStatus::LmsMember,
                 evidence: lms_source(lms),
                 source_key: None,
                 last_seen_at: None,

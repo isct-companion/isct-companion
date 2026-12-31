@@ -1,10 +1,11 @@
 //! The lessons the person's records change, for readers that look past the
 //! dates they read (the exam list, reminders, the years a range reaches).
 use super::CourseSessions;
-use crate::schedule::occurrence::contracts::SessionMark;
+
 use crate::schedule::occurrence::sessions::key_date;
 use crate::workspace::contracts::Workspace;
 use crate::workspace::rows;
+use crate::workspace::session_mark::SessionMark;
 use std::collections::BTreeSet;
 
 impl CourseSessions<'_> {

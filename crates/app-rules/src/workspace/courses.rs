@@ -4,7 +4,7 @@ use crate::rooms::{RoomText, Rooms};
 use crate::text::locale::Localized;
 use crate::workspace::contracts::{
     Course, CreditSplit, InstructionLanguage, Meeting, MeetingRoomOverride, Membership,
-    ScheduleEntry, SourceProvider, SourceRef, UntimedEntry,
+    MembershipStatus, ScheduleEntry, SourceProvider, SourceRef, UntimedEntry,
 };
 
 impl SourceRef {
@@ -136,7 +136,7 @@ impl Membership {
     /// The person did not withdraw from the course. Rules ask
     /// `course_scope::enrolments`.
     pub(crate) fn enrolled(&self) -> bool {
-        self.status != "withdrawn"
+        self.status != MembershipStatus::Withdrawn
     }
 
     /// The person put the course on the quarter's timetable, no school did.

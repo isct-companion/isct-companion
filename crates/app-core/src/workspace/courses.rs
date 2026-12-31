@@ -3,8 +3,8 @@ use super::*;
 use app_rules::schedule::course_scope::{enrolments, planned_courses};
 use app_rules::schedule::lms_placements::{current_lms_placements, restores_lms_timetable};
 use app_rules::workspace::contracts::{
-    Course, CourseOverride, CreditSplit, InstructionLanguage, Meeting, Membership, SourceProvider,
-    SourceRef, SyncMeta,
+    Course, CourseOverride, CreditSplit, InstructionLanguage, Meeting, Membership,
+    MembershipStatus, SourceProvider, SourceRef, SyncMeta,
 };
 use app_rules::workspace::dates::Term;
 use app_rules::workspace::records::normalize_optional_nulls;
@@ -223,7 +223,7 @@ impl WorkspaceEdit<'_> {
             kind: "membership".into(),
             term_id,
             course_id,
-            status: "declared".into(),
+            status: MembershipStatus::Declared,
             evidence: SourceRef::of(SourceProvider::Manual),
             source_key: None,
             last_seen_at: None,

@@ -147,7 +147,7 @@ read_record!(Assignment in "assignments" {
     source_url,
     lms_cmid,
     lms_course_id,
-    submission,
+    submission: text_or_null,
     grade,
     graded_at,
     state_read,

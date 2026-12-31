@@ -22,6 +22,7 @@ use crate::workspace::contracts::{Course, IntensiveSchedule, Meeting, ScheduleCh
 use crate::workspace::dates::{parse_civil_date, weekday};
 use crate::workspace::periods::{clock_for_periods, teaching_periods, TeachingPeriod};
 use crate::workspace::rows;
+use crate::workspace::session_mark::SessionMark;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
@@ -266,7 +267,7 @@ impl<'a> CourseSessions<'a> {
     /// alone, so the published layer must not.
     pub(super) fn legacy_running(&self, key: &str) -> Option<Occurrence> {
         let change = self.changes.get(key)?;
-        if change.mark.as_deref() != Some("class") {
+        if change.mark != Some(SessionMark::Class) {
             return None;
         }
         let (course, _, meeting) = self.weekly_meeting(key)?;

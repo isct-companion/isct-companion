@@ -375,7 +375,9 @@ pub fn assignment_detail(
         course_id: assignment.course_id.clone(),
         title: assignment.title.clone(),
         due_at: assignment.due_at.clone(),
-        submission: assignment.submission.clone(),
+        submission: assignment
+            .submission
+            .map(|submission| submission.as_str().to_owned()),
         submission_status: assignment.submission_status.clone(),
         grade: assignment.grade.clone(),
         source_url: assignment.source_url.clone(),

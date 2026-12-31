@@ -14,7 +14,7 @@ use app_rules::{
     freshness::{Dataset, Key, Outcome},
     school::lms::{
         id_of, lms_url, quarter_of, split_title, year_of, LmsAssignStates, LmsCourseContent,
-        LmsDeadlines, LmsEnrolment, LmsHistoryMonth, StoredModule,
+        LmsDeadlines, LmsEnrolment, LmsHistoryMonth, StoredModule, Submission,
     },
     workspace::contracts::{self, Material},
     workspace::school_records::{LmsCourseRecord, LmsGridSlot, LmsSection},
@@ -139,7 +139,7 @@ struct Assignment {
     title: String,
     url: String,
     due_at: Option<String>,
-    submission: String,
+    submission: Submission,
     grade: Option<String>,
     /// When an `lms.assign` read found this grade, for Today's new items;
     /// none for a grade the row's first read already had.
@@ -160,7 +160,7 @@ impl Assignment {
             title: title.to_string(),
             url: url.to_string(),
             due_at: None,
-            submission: "unknown".into(),
+            submission: Submission::Unknown,
             grade: None,
             graded_at: None,
             state_read: false,
@@ -180,7 +180,7 @@ impl Assignment {
             title: row.title,
             url: row.source_url.unwrap_or_default(),
             due_at: row.due_at,
-            submission: row.submission.unwrap_or_else(|| "unknown".into()),
+            submission: row.submission.unwrap_or(Submission::Unknown),
             grade: row.grade,
             graded_at: row.graded_at,
             state_read: row.state_read == Some(true),
@@ -528,14 +528,14 @@ pub fn apply_lms_deadlines(
         let owned = assign_owns(tx, row.lms_course, &mut assign_owned)?;
         if event.is_some() {
             if !owned {
-                row.submission = "open".into();
+                row.submission = Submission::Open;
             }
-        } else if row.submission == "open" {
+        } else if row.submission == Submission::Open {
             if row.due_timestamp().is_some_and(|due| due > now.timestamp()) {
-                row.submission = "submitted".into();
+                row.submission = Submission::Submitted;
             } else if !owned {
                 // Open work that left the list after its deadline: unknown.
-                row.submission = "unknown".into();
+                row.submission = Submission::Unknown;
             }
         }
         if row.write(tx)? {
@@ -577,7 +577,7 @@ pub fn apply_lms_assign(
             row.graded_at = Some(now.to_rfc3339());
         }
         row.state_read = true;
-        row.submission = state.submission.clone();
+        row.submission = state.submission;
         row.grade = state.grade.clone();
         row.accepts_submission = state.accepts_submission;
         // A read without the settings keeps what they last said.

@@ -7,7 +7,7 @@ use super::published::{published_row, source_view_with, TermCourses};
 use super::view::ExamView;
 use crate::error::RuleError;
 use crate::schedule::school_reads::SchoolReads;
-use crate::workspace::contracts::{ScheduleChange, Workspace};
+use crate::workspace::contracts::{ScheduleChange, TargetKind, Workspace};
 use crate::workspace::periods::teaching_periods;
 
 /// The exam as published, before the user's corrections: a row of the
@@ -53,7 +53,7 @@ pub(super) fn override_base(
     let stored = stored.cloned().unwrap_or_default();
     ScheduleChange {
         target_key: source.key.clone(),
-        target_kind: Some("exam".into()),
+        target_kind: Some(TargetKind::Exam),
         base: Some(base_record(source, &schedule)),
         hidden: false,
         exam: None,

@@ -9,6 +9,7 @@ use crate::error::RuleError;
 use crate::schedule::school_reads::SchoolReads;
 use crate::workspace::contracts::{ScheduleChange, Workspace};
 use crate::workspace::dates::parse_civil_date;
+use crate::workspace::session_mark::SessionMark;
 
 /// Values from the exam form. An empty or source-equal field follows the
 /// published record.
@@ -106,18 +107,15 @@ pub fn marked_session_override(
     workspace: &Workspace,
     school: &SchoolReads,
     key: &str,
-    mark: &str,
+    mark: SessionMark,
 ) -> Result<Option<ScheduleChange>, RuleError> {
-    if !matches!(mark, "exam" | "quiz" | "cancelled" | "class") {
-        return Err(RuleError::InvalidInput(
-            "Mark a session as an exam, a quiz, cancelled or a normal class.".into(),
-        ));
-    }
     let (source, _) =
         published_source(workspace, school, key)?.ok_or(RuleError::ExamUnavailable)?;
     let mut change = override_base(workspace, school, &source);
-    let differs = mark == "cancelled" || mark != source.kind || source.status == "cancelled";
-    change.mark = differs.then(|| mark.to_owned());
+    let differs = mark == SessionMark::Cancelled
+        || mark.as_str() != source.kind
+        || source.status == "cancelled";
+    change.mark = differs.then_some(mark);
     Ok(change.if_personal())
 }
 

@@ -43,10 +43,32 @@ pub struct LmsTimetable {
     pub unscheduled: Vec<u64>,
 }
 
+/// How far one's own work on an assignment or quiz is.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum Submission {
+    /// The LMS lists the work, but nothing read says what became of it.
+    Unknown,
+    Open,
+    Submitted,
+    Graded,
+}
+
+impl Submission {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Unknown => "unknown",
+            Self::Open => "open",
+            Self::Submitted => "submitted",
+            Self::Graded => "graded",
+        }
+    }
+}
+
 /// What an assignment or quiz page showed about one's own work.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub struct AssignState {
-    pub submission: String,
+    pub submission: Submission,
     pub grade: Option<String>,
     /// Whether the page still offers to add or edit a submission. Absent for
     /// quizzes.

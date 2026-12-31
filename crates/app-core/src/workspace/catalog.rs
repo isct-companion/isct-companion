@@ -2,7 +2,7 @@
 use super::*;
 use app_rules::merge::catalog::{catalog_meetings, catalog_plan_terms, planned_catalog_course};
 use app_rules::merge::drafts::description;
-use app_rules::workspace::contracts::{Course, Offering, PlanItem, SyncMeta};
+use app_rules::workspace::contracts::{Course, Offering, PlanItem, PlanState, SyncMeta};
 use app_rules::workspace::periods::{teaching_periods, TeachingPeriod};
 use app_rules::workspace::study_profile::{catalog_course_eligibility, ineligibility_message};
 
@@ -119,7 +119,7 @@ impl WorkspaceEdit<'_> {
             term_id: term.to_owned(),
             offering_id: Some(offering_id.to_owned()),
             course_id: None,
-            state: "planned".into(),
+            state: PlanState::Planned,
         });
         plan.course_id = Some(course_id.to_owned());
         let rev = removed.map_or(0, |removed| removed.meta.rev);

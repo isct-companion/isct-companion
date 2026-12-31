@@ -55,7 +55,7 @@ record!(Membership in "manual_memberships" {
     kind,
     term_id,
     course_id,
-    status,
+    status: text,
     evidence: json,
     source_key,
     last_seen_at,
@@ -68,7 +68,7 @@ record!(PlanItem in "plan_items" {
     term_id,
     offering_id,
     course_id,
-    state,
+    state: text,
 });
 
 record!(PersonalEvent in "personal_events" {
@@ -86,7 +86,7 @@ record!(PersonalEvent in "personal_events" {
 record!(CalendarException in "calendar_exceptions" {
     meta: flatten,
     date,
-    exception_type,
+    exception_type: text,
     replacement_day,
     label,
 });
@@ -119,7 +119,7 @@ record!(Subscription in "subscriptions" {
 
 record!(ScheduleChange {
     target_key,
-    target_kind,
+    target_kind: text_or_null,
     course_id,
     date,
     periods: json_or_null,
@@ -128,7 +128,7 @@ record!(ScheduleChange {
     room,
     title,
     hidden,
-    mark,
+    mark: text_or_null,
     base: json_or_null,
     exam: json_or_null,
 });

@@ -1,7 +1,7 @@
 //! `lms.assign`: one's own state of the assignments and quizzes of a course.
 use super::fields::{flag, id, list, text};
-use crate::pages::lms::Progress;
-use app_rules::school::lms::{AssignState, LmsAssignStates};
+use crate::pages::lms::work_state;
+use app_rules::school::lms::{AssignState, LmsAssignStates, Submission};
 use serde_json::Value;
 
 /// One assignment or quiz whose own state is still to be read.
@@ -82,15 +82,15 @@ pub(super) fn takes_files(assignment: &Value) -> Option<bool> {
 /// only the exact `submitted` status counts as submitted (a draft does not).
 pub(super) fn assignment_state(status: &Value, takes_files: Option<bool>) -> Option<AssignState> {
     let attempt = status.get("lastattempt")?;
-    let submission = attempt
+    let handed_in = attempt
         .get("submission")
         .or_else(|| attempt.get("teamsubmission"));
-    let progress = if matches!(text(attempt, "gradingstatus"), Some("graded" | "released")) {
-        Progress::Graded
-    } else if submission.and_then(|submission| text(submission, "status")) == Some("submitted") {
-        Progress::Submitted
+    let submission = if matches!(text(attempt, "gradingstatus"), Some("graded" | "released")) {
+        Submission::Graded
+    } else if handed_in.and_then(|submission| text(submission, "status")) == Some("submitted") {
+        Submission::Submitted
     } else {
-        Progress::Open
+        Submission::Open
     };
     let grade = status
         .get("feedback")
@@ -101,7 +101,7 @@ pub(super) fn assignment_state(status: &Value, takes_files: Option<bool>) -> Opt
     Some(AssignState {
         accepts_submission: Some(flag(attempt, "canedit", false)),
         takes_files,
-        ..progress.with_grade(grade)
+        ..work_state(submission, grade)
     })
 }
 
@@ -118,7 +118,7 @@ pub(super) fn quiz_state(
         .iter()
         .any(|attempt| text(attempt, "state") == Some("finished"));
     if !finished {
-        return Progress::Open.with_grade(None);
+        return work_state(Submission::Open, None);
     }
 
     let grade = Some(best)
@@ -126,12 +126,12 @@ pub(super) fn quiz_state(
         .and_then(|best| decimal(best, "grade"))
         .zip(max)
         .map(|(got, max)| format!("{got:.decimals$} / {max:.decimals$}"));
-    let progress = if grade.is_some() {
-        Progress::Graded
+    let submission = if grade.is_some() {
+        Submission::Graded
     } else {
-        Progress::Submitted
+        Submission::Submitted
     };
-    progress.with_grade(grade)
+    work_state(submission, grade)
 }
 
 /// A number, which some fields send as a string.

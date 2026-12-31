@@ -1,14 +1,14 @@
-//! The workspace document's records as types. The document is JSON from the
-//! store to the shells; these say what a record must hold, and are how rules
-//! read one (`workspace::rows`).
+//! The workspace and its records: what the store reads of its tables, every
+//! rule computes with and the shells receive.
 use crate::error::RuleError;
-use crate::school::lms::ForumPost;
+use crate::school::lms::{ForumPost, Submission};
 use crate::text::locale::Localized;
 use crate::workspace::class_groups::ClassGroup;
 use crate::workspace::dates::parse_civil_date;
 use crate::workspace::fields::FieldTimes;
 use crate::workspace::periods::{validate_period_range, TeachingPeriod};
 use crate::workspace::school_records::{Grade, LmsCourseRecord, Registration};
+use crate::workspace::session_mark::SessionMark;
 use crate::workspace::study_profile::StudyEnrollment;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -24,6 +24,60 @@ macro_rules! contract {
         pub struct $name { $($body)* }
     };
 }
+
+/// A field with a fixed set of values, each stored under its name. A record with
+/// another value cannot be read, so the names are all that any version wrote.
+macro_rules! named {
+    ($(#[$extra:meta])* $name:ident { $($(#[$about:meta])* $value:ident = $text:literal,)+ }) => {
+        $(#[$extra])*
+        #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+        pub enum $name {
+            $($(#[$about])* #[serde(rename = $text)] $value,)+
+        }
+
+        impl $name {
+            pub fn as_str(self) -> &'static str {
+                match self {
+                    $(Self::$value => $text,)+
+                }
+            }
+        }
+    };
+}
+named!(
+    /// What the course is to the student in that quarter.
+    MembershipStatus {
+        /// The person put it on the timetable.
+        Declared = "declared",
+        Registered = "registered",
+        LmsMember = "lms-member",
+        Completed = "completed",
+        Withdrawn = "withdrawn",
+    }
+);
+named!(
+    PlanState {
+        Candidate = "candidate",
+        Planned = "planned",
+    }
+);
+named!(
+    /// What a day the person set apart is.
+    ExceptionType {
+        NoClass = "no-class",
+        Holiday = "holiday",
+        Break = "break",
+        /// Another weekday's classes meet.
+        Replacement = "replacement",
+    }
+);
+named!(
+    /// What a stored change is of: a class session, or an exam of the timetable.
+    TargetKind {
+        Course = "course",
+        Exam = "exam",
+    }
+);
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
@@ -150,7 +204,7 @@ contract!(Membership {
     #[cfg_attr(feature = "ts", ts(type = "\"membership\""))] pub kind: String,
     #[cfg_attr(feature = "ts", ts(type = "`${number}-${Quarter}`"))] pub term_id: String,
     pub course_id: String,
-    #[cfg_attr(feature = "ts", ts(type = "\"declared\" | \"registered\" | \"lms-member\" | \"completed\" | \"withdrawn\""))] pub status: String,
+    #[cfg_attr(feature = "ts", ts(type = "\"declared\" | \"registered\" | \"lms-member\" | \"completed\" | \"withdrawn\""))] pub status: MembershipStatus,
     pub evidence: SourceRef,
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub source_key: Option<String>,
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub last_seen_at: Option<String>,
@@ -165,7 +219,7 @@ contract!(Assignment {
     #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional))] pub source_url: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional, type = "number"))] pub lms_cmid: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional, type = "number"))] pub lms_course_id: Option<u64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional, type = "\"unknown\" | \"open\" | \"submitted\" | \"graded\""))] pub submission: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional, type = "\"unknown\" | \"open\" | \"submitted\" | \"graded\""))] pub submission: Option<Submission>,
     /// The grade as displayed by the LMS.
     #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional))] pub grade: Option<String>,
     /// When a read of the LMS first found the grade.
@@ -240,12 +294,12 @@ contract!(PlanItem {
     #[cfg_attr(feature = "ts", ts(type = "`${number}-${Quarter}`"))] pub term_id: String,
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub offering_id: Option<String>,
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub course_id: Option<String>,
-    #[cfg_attr(feature = "ts", ts(type = "\"candidate\" | \"planned\""))] pub state: String,
+    #[cfg_attr(feature = "ts", ts(type = "\"candidate\" | \"planned\""))] pub state: PlanState,
 });
 contract!(CalendarException {
     #[serde(flatten)] #[cfg_attr(feature = "ts", ts(flatten))] pub meta: SyncMeta,
     pub date: String,
-    #[serde(rename = "type")] #[cfg_attr(feature = "ts", ts(type = "\"no-class\" | \"replacement\" | \"break\""))] pub exception_type: String,
+    #[serde(rename = "type")] #[cfg_attr(feature = "ts", ts(type = "\"no-class\" | \"replacement\" | \"break\""))] pub exception_type: ExceptionType,
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub replacement_day: Option<u8>, pub label: String,
 });
 
@@ -513,7 +567,7 @@ pub struct SessionChange {
 // alone, so a change still being drafted reads like a stored one.
 contract!(#[derive(Default)] ScheduleChange {
     pub target_key: String,
-    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional, type = "\"course\" | \"exam\""))] pub target_kind: Option<String>,
+    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional, type = "\"course\" | \"exam\""))] pub target_kind: Option<TargetKind>,
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub course_id: Option<String>,
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub date: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional))] pub periods: Option<(u8, u8)>,
@@ -525,7 +579,7 @@ contract!(#[derive(Default)] ScheduleChange {
     /// The user's call on what this session is: an exam, a quiz (小テスト),
     /// a cancelled class (休講) or a class that runs. It outranks every
     /// published source.
-    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional, type = "\"exam\" | \"quiz\" | \"cancelled\" | \"class\""))] pub mark: Option<String>,
+    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional, type = "\"exam\" | \"quiz\" | \"cancelled\" | \"class\""))] pub mark: Option<SessionMark>,
     /// On an exam correction: the published facts it was made against.
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub base: Option<ExamBase>,
     /// On a session marked as an exam or quiz: where and when the exam
@@ -554,15 +608,6 @@ contract!(ExamBase {
 impl ScheduleChange {
     /// Corrections must remain usable by agendas and notification planning.
     pub fn validate(&self) -> Result<(), RuleError> {
-        if self
-            .mark
-            .as_deref()
-            .is_some_and(|mark| !matches!(mark, "exam" | "quiz" | "cancelled" | "class"))
-        {
-            return Err(RuleError::InvalidInput(
-                "Mark a session as an exam, a quiz, cancelled or a normal class.".into(),
-            ));
-        }
         self.periods
             .map(|(first, last)| validate_period_range([first, last]))
             .transpose()?;
