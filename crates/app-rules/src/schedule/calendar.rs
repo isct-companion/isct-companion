@@ -99,6 +99,11 @@ impl CalendarState {
         }
     }
 
+    /// Whether no classes meet on it.
+    pub(crate) fn is_closed(&self) -> bool {
+        matches!(self.day_type(), "holiday" | "no-class" | "break")
+    }
+
     pub fn replacement_day(&self) -> Option<u8> {
         match self {
             Self::Own(day) => day.row.replacement_day,
@@ -233,40 +238,41 @@ pub(crate) fn timetable_year(workspace: &Workspace, year: i32) -> Result<Timetab
     let mut weeks = Vec::new();
     let mut monday = monday_of(first);
     while monday <= last {
-        let weekdays: Vec<_> = (0..5)
-            .map(|offset| monday + Duration::days(offset))
-            .collect();
-        // A week the next quarter starts in (often a Thursday or a
-        // Saturday) is that quarter's week 1, even when the previous
-        // quarter's last days fall in it: the latest day decides, the same
-        // count Today shows from the start day on.
-        let found = (0..7).rev().find_map(|offset| {
-            let day = monday + Duration::days(offset);
-            ranges
-                .iter()
-                .find_map(|(term, range)| teaching_week(range, day).map(|week| (term, week)))
-        });
-        // The previous quarter's exams can fall in the week the next one
-        // starts in, so every quarter's exam days count.
-        let exams = ranges.iter().any(|(_, range)| {
-            range.exam_ranges.iter().flatten().any(|exam| {
-                let (Ok(start), Ok(end)) =
-                    (parse_civil_date(&exam.start), parse_civil_date(&exam.end))
-                else {
-                    return false;
-                };
-                weekdays.iter().any(|day| (start..=end).contains(day))
-            })
-        });
-        weeks.push(TimetableWeek {
-            monday: monday.to_string(),
-            term: found.map(|(term, _)| term.clone()),
-            week: found.map(|(_, week)| week),
-            exams,
-        });
+        weeks.push(timetable_week(&ranges, monday));
         monday += Duration::days(7);
     }
     Ok(TimetableYear { year, quarters, weeks })
+}
+
+/// The week `monday` names, among the quarters of its year.
+fn timetable_week(ranges: &[(String, QuarterRange)], monday: NaiveDate) -> TimetableWeek {
+    let days: Vec<_> = monday.iter_days().take(7).collect();
+    // A week the next quarter starts in (often a Thursday or a
+    // Saturday) is that quarter's week 1, even when the previous
+    // quarter's last days fall in it: the latest day decides, the same
+    // count Today shows from the start day on.
+    let found = days.iter().rev().find_map(|day| {
+        let mut ranges = ranges.iter();
+        ranges.find_map(|(term, range)| Some((term, teaching_week(range, *day)?)))
+    });
+    // The previous quarter's exams can fall in the week the next one
+    // starts in, so every quarter's exam days count.
+    let mut exam_ranges = ranges
+        .iter()
+        .flat_map(|(_, range)| range.exam_ranges.iter().flatten());
+    let exams = exam_ranges.any(|exam| {
+        let (start, end) = (parse_civil_date(&exam.start), parse_civil_date(&exam.end));
+        let (Ok(start), Ok(end)) = (start, end) else {
+            return false;
+        };
+        days[..5].iter().any(|day| (start..=end).contains(day))
+    });
+    TimetableWeek {
+        monday: monday.to_string(),
+        term: found.map(|(term, _)| term.clone()),
+        week: found.map(|(_, week)| week),
+        exams,
+    }
 }
 
 /// The exception or official calendar row for `date`, its label in the
@@ -450,59 +456,9 @@ pub fn academic_year_calendar(
         return Err(RuleError::InvalidInput("Invalid academic year.".into()));
     }
     let language = workspace.settings.language();
-    let official_rows: Vec<_> = rows::visible(&workspace.academic_calendar)
-        .filter(|row| row.year() == Some(year))
-        .collect();
-    let official: BTreeMap<_, _> = official_rows
-        .iter()
-        .filter(|row| row.marks_a_day())
-        .map(|row| {
-            let label = row
-                .shown_label(language)
-                .unwrap_or_else(|| row.date.clone());
-            let day = OfficialDay {
-                day_type: row.day_type.clone(),
-                replacement_day: row.replacement_day,
-                label,
-            };
-            (row.date.clone(), day)
-        })
-        .collect();
-    let mut days = Vec::new();
-    let mut changed = HashSet::new();
-    for exception in rows::visible(&workspace.exceptions).filter(|row| in_year(&row.date, year)) {
-        let published = official.get(&exception.date).cloned();
-        changed.insert(exception.date.clone());
-        let origin = if published.is_some() {
-            "changed"
-        } else {
-            "own"
-        };
-        days.push(CalendarDayView {
-            date: exception.date.clone(),
-            day_type: exception.exception_type.as_str().to_owned(),
-            replacement_day: exception.replacement_day,
-            label: exception.label.clone(),
-            origin: origin.into(),
-            official: published,
-            exception: Some(OwnDay(exception.clone())),
-        });
-    }
-    for (date, day) in official {
-        if changed.contains(&date) {
-            continue;
-        }
-        days.push(CalendarDayView {
-            date,
-            day_type: day.day_type,
-            replacement_day: day.replacement_day,
-            label: day.label,
-            origin: "official".into(),
-            official: None,
-            exception: None,
-        });
-    }
-    days.sort_by(|left, right| left.date.cmp(&right.date));
+    let official = rows::visible(&workspace.academic_calendar);
+    let official: Vec<_> = official.filter(|row| row.year() == Some(year)).collect();
+
     let configured = profile_year(workspace, year);
     let mut quarters = Vec::new();
     for quarter in QUARTERS {
@@ -518,18 +474,74 @@ pub fn academic_year_calendar(
             });
         }
     }
-    let mut important_dates: Vec<_> = rows::visible(&workspace.important_dates)
+
+    let important = rows::visible(&workspace.important_dates);
+    let mut important_dates: Vec<_> = important
         .filter(|row| row.academic_year == year)
         .map(|row| shown_date(row, language))
         .collect();
     important_dates.sort_by(|a, b| a.row.start_date.cmp(&b.row.start_date));
+
     Ok(AcademicYearCalendar {
         year,
         quarters,
-        days,
+        days: calendar_days(workspace, &official, year),
         important_dates,
-        published: !official_rows.is_empty(),
+        published: !official.is_empty(),
     })
+}
+
+/// The year's days that differ from a usual one: the person's own, then the
+/// school's they did not change, by date.
+fn calendar_days(
+    workspace: &Workspace,
+    official: &[&AcademicCalendarDay],
+    year: i32,
+) -> Vec<CalendarDayView> {
+    let language = workspace.settings.language();
+    let marked = official.iter().filter(|row| row.marks_a_day());
+    let published = marked.map(|row| {
+        let label = row.shown_label(language);
+        let day = OfficialDay {
+            day_type: row.day_type.clone(),
+            replacement_day: row.replacement_day,
+            label: label.unwrap_or_else(|| row.date.clone()),
+        };
+        (row.date.as_str(), day)
+    });
+    let published: BTreeMap<_, _> = published.collect();
+
+    let mut days = Vec::new();
+    let mut changed = HashSet::new();
+    for exception in rows::visible(&workspace.exceptions).filter(|row| in_year(&row.date, year)) {
+        let official = published.get(exception.date.as_str()).cloned();
+        changed.insert(exception.date.as_str());
+        let origin = if official.is_some() { "changed" } else { "own" };
+        days.push(CalendarDayView {
+            date: exception.date.clone(),
+            day_type: exception.exception_type.as_str().to_owned(),
+            replacement_day: exception.replacement_day,
+            label: exception.label.clone(),
+            origin: origin.into(),
+            official,
+            exception: Some(OwnDay(exception.clone())),
+        });
+    }
+    for (date, day) in published {
+        if !changed.contains(date) {
+            days.push(CalendarDayView {
+                date: date.to_owned(),
+                day_type: day.day_type,
+                replacement_day: day.replacement_day,
+                label: day.label,
+                origin: "official".into(),
+                official: None,
+                exception: None,
+            });
+        }
+    }
+    days.sort_by(|left, right| left.date.cmp(&right.date));
+    days
 }
 
 fn in_year(date: &str, year: i32) -> bool {

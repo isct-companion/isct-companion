@@ -113,6 +113,10 @@ impl<'a> CourseSessions<'a> {
         Ok(sessions)
     }
 
+    pub(crate) fn workspace(&self) -> &'a Workspace {
+        self.workspace
+    }
+
     /// Whether `key` names a row of the exam timetable this term draws.
     pub(crate) fn is_published_exam(&self, key: &str) -> bool {
         self.published.iter().any(|exam| exam.key == key)
@@ -163,7 +167,7 @@ impl<'a> CourseSessions<'a> {
         let state = calendar_state(self.workspace, date);
         let kind = state.as_ref().map(CalendarState::day_type);
         let replacement = kind == Some("replacement");
-        let closed = matches!(kind, Some("holiday" | "no-class" | "break"));
+        let closed = state.as_ref().is_some_and(CalendarState::is_closed);
         Ok(Some(Day {
             date,
             weekday,

@@ -7,11 +7,13 @@ use crate::schedule::school_reads::SchoolReads;
 use crate::school::syllabus::{course_code_key, lms_course_code, normalized};
 use crate::text::html::plain_text;
 use crate::text::locale::Localized;
-use crate::views::course_content::course_layout;
+use crate::views::course_content::{course_layout, CoursePost, LessonContent, LessonItem};
 use crate::views::course_detail::{assignment_source_html, course_rooms};
+use crate::views::lms_html::LmsTextVariants;
 use crate::workspace::contracts::{Course, Workspace};
 use crate::workspace::rows;
 use serde::{Deserialize, Serialize};
+use std::collections::{BTreeSet, HashMap};
 #[cfg(feature = "ts")]
 use ts_rs::TS;
 
@@ -177,136 +179,164 @@ pub(crate) fn course_search(
     let Some(layout) = course_layout(workspace, course_id)? else {
         return Ok(None);
     };
-    let assignment_hit = |id: &str| {
+    let hit = |fields: &[String]| matches(fields, query);
+    let item_hit = |item: &&LessonItem| {
+        let reader = layout.material_reader_html.get(&item.material_id);
+        hit(&item.fields(reader)) || item.posts.iter().any(|post| hit(&post.fields()))
+    };
+    let assignment_hit = |id: &&String| {
         rows::by_id(&workspace.assignments, id).is_some_and(|assignment| {
             let source = html_field(assignment_source_html(workspace, assignment), None);
-            matches(&[assignment.title.clone(), assignment.details.clone(), source], query)
+            hit(&[assignment.title.clone(), assignment.details.clone(), source])
         })
     };
+
     let mut result = CourseSearch::default();
     for lesson in &layout.lessons {
-        let whole = matches(
-            &[
-                lesson.title.clone().unwrap_or_default(),
-                lesson.label.clone(),
-                html_field(&lesson.summary_html, lesson.original_summary_html.as_deref()),
-            ],
-            query,
-        );
-        let items: Vec<&str> = lesson
-            .items
-            .iter()
-            .filter(|item| {
-                whole || {
-                    let reader = layout.material_reader_html.get(&item.material_id);
-                    matches(
-                        &[
-                            item.title.clone(),
-                            html_field(
-                                item.body_html.as_deref().unwrap_or_default(),
-                                item.original_body_html.as_deref(),
-                            ),
-                            reader.map_or_else(String::new, |html| {
-                                html_field(&html.preferred, html.original.as_deref())
-                            }),
-                        ],
-                        query,
-                    )
-                    // A forum is found by any of its posts.
-                    || item.posts.iter().any(|post| {
-                        matches(
-                            &[
-                                post.title.clone(),
-                                html_field(&post.body.preferred, post.body.original.as_deref()),
-                            ],
-                            query,
-                        )
-                    })
-                }
-            })
-            .map(|item| item.material_id.as_str())
-            .collect();
-        let assignments: Vec<&String> = lesson
-            .assignment_ids
-            .iter()
-            .filter(|id| whole || assignment_hit(id))
-            .collect();
+        let whole = hit(&lesson.fields());
+        let items = lesson.items.iter().filter(|item| whole || item_hit(item));
+        let items: Vec<_> = items.map(|item| item.material_id.clone()).collect();
+        let assignments = lesson.assignment_ids.iter();
+        let assignments = assignments.filter(|id| whole || assignment_hit(id));
+        let assignments: Vec<_> = assignments.cloned().collect();
         if whole || !items.is_empty() || !assignments.is_empty() {
             result.sections.push(lesson.section);
-            result
-                .material_ids
-                .extend(items.into_iter().map(str::to_owned));
-            result
-                .assignment_ids
-                .extend(assignments.into_iter().cloned());
+            result.material_ids.extend(items);
+            result.assignment_ids.extend(assignments);
         }
     }
-    result.assignment_ids.extend(
-        layout
-            .other_assignment_ids
-            .iter()
-            .filter(|id| assignment_hit(id))
-            .cloned(),
-    );
+    let others = layout.other_assignment_ids.iter();
+    result
+        .assignment_ids
+        .extend(others.filter(assignment_hit).cloned());
     Ok(Some(result))
 }
 
+impl LessonContent {
+    /// What a search finds a whole section by.
+    fn fields(&self) -> [String; 3] {
+        [
+            self.title.clone().unwrap_or_default(),
+            self.label.clone(),
+            html_field(&self.summary_html, self.original_summary_html.as_deref()),
+        ]
+    }
+}
+
+impl LessonItem {
+    /// What a search finds an item by. A forum is found by any of its posts.
+    fn fields(&self, reader: Option<&LmsTextVariants>) -> [String; 3] {
+        let body = self.body_html.as_deref().unwrap_or_default();
+        [
+            self.title.clone(),
+            html_field(body, self.original_body_html.as_deref()),
+            reader.map_or_else(String::new, LmsTextVariants::field),
+        ]
+    }
+}
+
+impl CoursePost {
+    fn fields(&self) -> [String; 2] {
+        [self.title.clone(), self.body.field()]
+    }
+}
+
+impl LmsTextVariants {
+    fn field(&self) -> String {
+        html_field(&self.preferred, self.original.as_deref())
+    }
+}
+
+/// Finds courses, assignments and exams, of `term` or of every quarter.
 pub fn lecture_search(
     workspace: &Workspace,
     school: &SchoolReads,
     term: Option<&str>,
     query: &str,
 ) -> LectureSearch {
-    let courses = lecture_courses(workspace, term);
-    let mut result = LectureSearch::default();
-    for course in courses {
+    LectureSearch {
+        course_ids: find_courses(workspace, school, term, query),
+        assignment_ids: find_assignments(workspace, school, term, query),
+        exam_keys: find_exams(workspace, school, term, query),
+    }
+}
+
+fn find_courses(
+    workspace: &Workspace,
+    school: &SchoolReads,
+    term: Option<&str>,
+    query: &str,
+) -> Vec<String> {
+    let mut found = Vec::new();
+    for course in lecture_courses(workspace, term) {
         let mut fields = course_fields(workspace, school, course);
         for (raw, _) in course_rooms(school, course) {
             fields.extend(school.rooms.spellings(raw));
         }
         if matches(&fields, query) {
-            result.course_ids.push(course.meta.id.clone());
+            found.push(course.meta.id.clone());
         }
     }
-    let assignment_courses = match term {
+    found
+}
+
+fn find_assignments(
+    workspace: &Workspace,
+    school: &SchoolReads,
+    term: Option<&str>,
+    query: &str,
+) -> Vec<String> {
+    let courses = match term {
         Some(term) => term_courses(workspace, term),
         None => rows::visible(&workspace.courses).collect(),
     };
-    let assignment_courses: std::collections::HashMap<_, _> = assignment_courses
-        .into_iter()
+    let courses = courses.into_iter();
+    let courses: HashMap<_, _> = courses
         .map(|course| (course.meta.id.as_str(), course))
         .collect();
+    let mut found = Vec::new();
     for assignment in rows::visible(&workspace.assignments) {
-        let course = assignment_courses.get(assignment.course_id.as_str());
+        let course = courses.get(assignment.course_id.as_str());
         if term.is_some() && course.is_none() {
             continue;
         }
-        let mut fields = course
-            .map(|course| course_fields(workspace, school, course))
-            .unwrap_or_default();
+        let fields = course.map(|course| course_fields(workspace, school, course));
+        let mut fields = fields.unwrap_or_default();
         fields.push(assignment.title.clone());
         if matches(&fields, query) {
-            result.assignment_ids.push(assignment.meta.id.clone());
+            found.push(assignment.meta.id.clone());
         }
     }
-    let terms = term
-        .map(|term| [term.to_string()].into_iter().collect())
-        .unwrap_or_else(|| exam_terms(workspace, school));
+    found
+}
+
+fn find_exams(
+    workspace: &Workspace,
+    school: &SchoolReads,
+    term: Option<&str>,
+    query: &str,
+) -> Vec<String> {
+    let terms = match term {
+        Some(term) => BTreeSet::from([term.to_owned()]),
+        None => exam_terms(workspace, school),
+    };
+    let mut found = Vec::new();
     for exam in terms
         .iter()
         .flat_map(|term| exam_views(workspace, school, term))
     {
-        let raw = school
-            .exams
-            .rows()
-            .iter()
-            .find(|row| row.meta.id == exam.id);
+        let mut rows = school.exams.rows().iter();
+        let published = rows.find(|row| row.meta.id == exam.id);
         let mut fields = vec![exam.code, exam.title, exam.room_label];
         fields.extend(school.rooms.spellings(&exam.room));
-        fields.extend(raw.into_iter().flat_map(|row| in_languages(&row.label)));
+        fields.extend(
+            published
+                .into_iter()
+                .flat_map(|row| in_languages(&row.label)),
+        );
         if matches(&fields, query) {
-            result.exam_keys.push(exam.key);
+            found.push(exam.key);
         }
     }
-    result
+    found
 }

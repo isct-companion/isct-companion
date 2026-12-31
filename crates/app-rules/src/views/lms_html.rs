@@ -17,6 +17,7 @@ use ts_rs::TS;
 
 use ego_tree::{NodeId, NodeRef};
 use regex::Regex;
+use scraper::node::Element;
 use scraper::{ElementRef, Html, Node, Selector};
 use unicode_normalization::UnicodeNormalization;
 
@@ -130,13 +131,7 @@ pub(crate) fn project_html(
             skip.extend(page.select(&selector).map(|element| element.id()));
         }
     }
-    let render = |skip: &HashSet<_>| {
-        let mut out = String::with_capacity(source.len());
-        for child in page.root_element().children() {
-            write(child, skip, &HashMap::new(), &mut out);
-        }
-        out.trim().to_owned()
-    };
+    let render = |skip: &HashSet<_>| SafeHtml::render(&page, skip, &HashMap::new());
     let original = render(&skip);
     let Some(language) = language else {
         return LmsTextVariants {
@@ -159,7 +154,7 @@ pub(crate) fn project_html(
     }
 }
 
-fn lang(element: &scraper::node::Element) -> Option<&'static str> {
+fn lang(element: &Element) -> Option<&'static str> {
     let primary = element.attr("lang")?.trim().split('-').next()?;
     if primary.eq_ignore_ascii_case("ja") {
         return Some("ja");
@@ -232,17 +227,18 @@ pub(crate) fn mark_schedule(html: &str, current: Option<u32>) -> String {
     if marks.is_empty() {
         return html.to_owned();
     }
-    let mut out = String::with_capacity(html.len() + 32 * marks.len());
-    for child in page.root_element().children() {
-        write(child, &HashSet::new(), &marks, &mut out);
-    }
-    out.trim().to_owned()
+    SafeHtml::render(&page, &HashSet::new(), &marks)
+}
+
+/// A row of a lesson schedule table, and the number of the lesson it gives.
+struct ScheduleRow<'a> {
+    element: ElementRef<'a>,
+    lesson: Option<u32>,
 }
 
 /// The lesson schedule tables of a page: each table with at least two rows
-/// that start a cell with a lesson number (1回目, 第2回, 3), as its rows and
-/// the number each row gives.
-fn schedule_tables(page: &Html) -> Vec<Vec<(ElementRef<'_>, Option<u32>)>> {
+/// that start a cell with a lesson number (1回目, 第2回, 3).
+fn schedule_tables(page: &Html) -> Vec<Vec<ScheduleRow<'_>>> {
     static NUMBER: LazyLock<Result<Regex, regex::Error>> =
         LazyLock::new(|| Regex::new(r"^(?:第\s*)?(\d{1,2})\s*(?:回目?|$)"));
     let (Ok(number), Ok(tables), Ok(row_selector)) =
@@ -268,54 +264,66 @@ fn schedule_tables(page: &Html) -> Vec<Vec<(ElementRef<'_>, Option<u32>)>> {
         .map(|table| {
             table
                 .select(&row_selector)
-                .map(|row| (row, row_number(&row)))
+                .map(|row| ScheduleRow {
+                    element: row,
+                    lesson: row_number(&row),
+                })
                 .collect::<Vec<_>>()
         })
-        .filter(|rows| rows.iter().filter(|(_, n)| n.is_some()).count() >= 2)
+        .filter(|rows| rows.iter().filter(|row| row.lesson.is_some()).count() >= 2)
         .collect()
 }
 
-/// Whether a schedule row says its class does not take place.
-fn cancelled_row(row: &ElementRef) -> bool {
-    static CANCELLED: LazyLock<Result<Regex, regex::Error>> =
-        LazyLock::new(|| Regex::new(r"(?i)休講|cancell?ed|no class"));
-    CANCELLED
-        .as_ref()
-        .is_ok_and(|cancelled| cancelled.is_match(&row.text().collect::<String>()))
+impl ScheduleRow<'_> {
+    /// Whether it says its class does not take place.
+    fn is_cancelled(&self) -> bool {
+        static CANCELLED: LazyLock<Result<Regex, regex::Error>> =
+            LazyLock::new(|| Regex::new(r"(?i)休講|cancell?ed|no class"));
+        CANCELLED
+            .as_ref()
+            .is_ok_and(|cancelled| cancelled.is_match(&self.element.text().collect::<String>()))
+    }
 }
 
 fn schedule_marks(page: &Html, current: u32) -> HashMap<NodeId, String> {
     let mut marks = HashMap::new();
     for rows in schedule_tables(page) {
-        let now = rows.iter().position(|(_, n)| *n == Some(current));
-        for (index, (row, number)) in rows.iter().enumerate() {
-            let off = cancelled_row(row);
+        let now = rows.iter().position(|row| row.lesson == Some(current));
+        for (index, row) in rows.iter().enumerate() {
+            let off = row.is_cancelled();
             let before = match now {
                 Some(now) => index < now,
-                None => number.is_some_and(|n| n < current),
+                None => row.lesson.is_some_and(|lesson| lesson < current),
             };
             let mut classes = Vec::new();
             if off {
                 classes.push("lmsRowOff");
             }
-            if *number == Some(current) {
+            if row.lesson == Some(current) {
                 classes.push("lmsRowNow");
-            } else if before && (number.is_some() || off) {
+            } else if before && (row.lesson.is_some() || off) {
                 classes.push("lmsRowPast");
             }
             if !classes.is_empty() {
-                marks.insert(row.id(), classes.join(" "));
+                marks.insert(row.element.id(), classes.join(" "));
             }
         }
     }
     marks
 }
 
-/// The days a page's lesson schedule tables give their lessons, as
-/// (lesson number, month, day): the first date written in each numbered row
+/// The day a lesson schedule table gives a lesson.
+pub(crate) struct LessonDate {
+    pub(crate) lesson: u32,
+    pub(crate) month: u32,
+    pub(crate) day: u32,
+}
+
+/// The days a page's lesson schedule tables give their lessons: the first
+/// date written in each numbered row
 /// (10/16, 10月16日, 2026/10/16), on best effort. A row that says its class
 /// is cancelled gives none.
-pub(crate) fn schedule_dates(html: &str) -> Vec<(u32, u32, u32)> {
+pub(crate) fn schedule_dates(html: &str) -> Vec<LessonDate> {
     static DATE: LazyLock<Result<Regex, regex::Error>> =
         LazyLock::new(|| Regex::new(r"(?:\d{4}\s*[/年.\-]\s*)?(\d{1,2})\s*[/月]\s*(\d{1,2})"));
     let Some(date) = DATE.as_ref().ok().filter(|_| html.contains("<table")) else {
@@ -323,21 +331,17 @@ pub(crate) fn schedule_dates(html: &str) -> Vec<(u32, u32, u32)> {
     };
     let page = Html::parse_fragment(html);
     let mut dates = Vec::new();
-    for rows in schedule_tables(&page) {
-        for (row, number) in rows {
-            let Some(number) = number.filter(|_| !cancelled_row(&row)) else {
-                continue;
-            };
-            let text: String = row.text().collect::<String>().nfkc().collect();
-            let day = date.captures_iter(&text).find_map(|found| {
-                let month: u32 = found.get(1)?.as_str().parse().ok()?;
-                let day: u32 = found.get(2)?.as_str().parse().ok()?;
-                ((1..=12).contains(&month) && (1..=31).contains(&day)).then_some((month, day))
-            });
-            if let Some((month, day)) = day {
-                dates.push((number, month, day));
-            }
-        }
+    for row in schedule_tables(&page).into_iter().flatten() {
+        let Some(lesson) = row.lesson.filter(|_| !row.is_cancelled()) else {
+            continue;
+        };
+        let text: String = row.element.text().collect::<String>().nfkc().collect();
+        dates.extend(date.captures_iter(&text).find_map(|found| {
+            let month: u32 = found.get(1)?.as_str().parse().ok()?;
+            let day: u32 = found.get(2)?.as_str().parse().ok()?;
+            let real = (1..=12).contains(&month) && (1..=31).contains(&day);
+            real.then_some(LessonDate { lesson, month, day })
+        }));
     }
     dates
 }
@@ -414,7 +418,7 @@ fn safe_url(raw: Option<&str>) -> Option<url::Url> {
 
 /// The address of a picture LMS serves as an attachment. Pictures of the LMS
 /// theme and of other sites are none: reading a course asks no other site.
-fn picture_url(element: &scraper::node::Element) -> Option<url::Url> {
+fn picture_url(element: &Element) -> Option<url::Url> {
     (element.name() == "img")
         .then(|| safe_url(element.attr("src")))
         .flatten()
@@ -423,7 +427,7 @@ fn picture_url(element: &scraper::node::Element) -> Option<url::Url> {
 
 /// A picture's alternative text, or its file name: it is a link, which needs
 /// words.
-fn picture_name(element: &scraper::node::Element, url: &url::Url) -> String {
+fn picture_name(element: &Element, url: &url::Url) -> String {
     element
         .attr("alt")
         .map(str::trim)
@@ -433,7 +437,7 @@ fn picture_name(element: &scraper::node::Element, url: &url::Url) -> String {
 }
 
 /// A size in whole pixels, as HTML's `width` and `height` give it.
-fn pixels(element: &scraper::node::Element, side: &str) -> Option<u32> {
+fn pixels(element: &Element, side: &str) -> Option<u32> {
     let size = element.attr(side)?.trim();
     let size = size.strip_suffix("px").unwrap_or(size);
     size.parse().ok().filter(|size| (1..=10_000).contains(size))
@@ -593,12 +597,7 @@ fn link_to(url: &url::Url, out: &mut String) {
 
 /// A picture inside the link it opens: the teacher's around it, else one to
 /// the picture itself.
-fn write_picture(
-    node: NodeRef<'_, Node>,
-    element: &scraper::node::Element,
-    url: &url::Url,
-    out: &mut String,
-) {
+fn write_picture(node: NodeRef<'_, Node>, element: &Element, url: &url::Url, out: &mut String) {
     let alone = link_around(node).is_none();
     if alone {
         out.push_str("<a");
@@ -621,78 +620,83 @@ fn write_picture(
     }
 }
 
-fn write(
-    node: NodeRef<'_, Node>,
-    skip: &HashSet<NodeId>,
-    marks: &HashMap<NodeId, String>,
-    out: &mut String,
-) {
-    if skip.contains(&node.id()) {
-        return;
+/// Writes a page's safe subset.
+struct SafeHtml<'a> {
+    /// Elements left out with everything inside them.
+    skip: &'a HashSet<NodeId>,
+    /// The classes an element gets.
+    marks: &'a HashMap<NodeId, String>,
+    out: String,
+}
+
+impl<'a> SafeHtml<'a> {
+    fn render(
+        page: &Html,
+        skip: &'a HashSet<NodeId>,
+        marks: &'a HashMap<NodeId, String>,
+    ) -> String {
+        let mut safe = Self { skip, marks, out: String::new() };
+        safe.children(*page.root_element());
+        safe.out.trim().to_owned()
     }
-    match node.value() {
-        Node::Text(text) => escape(text, false, out),
-        Node::Element(element) => {
-            let name = element.name();
-            if let Some(url) = picture_url(element) {
-                write_picture(node, element, &url, out);
-                return;
-            }
-            if !KEPT.contains(&name) {
-                for child in node.children() {
-                    write(child, skip, marks, out);
-                }
-                return;
-            }
-            out.push('<');
-            out.push_str(name);
-            if name == "a" {
-                let raw = element.attr("href").unwrap_or_default();
-                if let Some(url) = safe_url(Some(raw)) {
-                    if collapse_control(&url, raw) {
-                        out.truncate(out.len() - 2);
-                        return;
-                    }
-                    link_to(&url, out);
-                }
-            }
-            if let Some(lang) = lang(element) {
-                out.push_str(" lang=\"");
-                out.push_str(lang);
-                out.push('"');
-            }
-            if let Some(classes) = marks.get(&node.id()) {
-                out.push_str(" class=\"");
-                out.push_str(classes);
-                out.push('"');
-            }
-            for attribute in ["colspan", "rowspan"] {
-                if let Some(value) = element.attr(attribute).filter(|value| {
-                    (1..=2).contains(&value.len()) && value.bytes().all(|b| b.is_ascii_digit())
-                }) {
-                    out.push(' ');
-                    out.push_str(attribute);
-                    out.push_str("=\"");
-                    out.push_str(value);
-                    out.push('"');
-                }
-            }
-            out.push('>');
-            if VOID.contains(&name) {
-                return;
-            }
-            for child in node.children() {
-                write(child, skip, marks, out);
-            }
-            out.push_str("</");
-            out.push_str(name);
-            out.push('>');
+
+    fn children(&mut self, node: NodeRef<'_, Node>) {
+        for child in node.children() {
+            self.node(child);
         }
-        Node::Comment(_) | Node::ProcessingInstruction(_) | Node::Doctype(_) => {}
-        _ => {
-            for child in node.children() {
-                write(child, skip, marks, out);
+    }
+
+    fn node(&mut self, node: NodeRef<'_, Node>) {
+        if self.skip.contains(&node.id()) {
+            return;
+        }
+        match node.value() {
+            Node::Text(text) => escape(text, false, &mut self.out),
+            Node::Element(element) => self.element(node, element),
+            Node::Comment(_) | Node::ProcessingInstruction(_) | Node::Doctype(_) => {}
+            _ => self.children(node),
+        }
+    }
+
+    fn element(&mut self, node: NodeRef<'_, Node>, element: &Element) {
+        let name = element.name();
+        if let Some(url) = picture_url(element) {
+            return write_picture(node, element, &url, &mut self.out);
+        }
+        if !KEPT.contains(&name) {
+            return self.children(node);
+        }
+        let href = element.attr("href").filter(|_| name == "a");
+        let link = safe_url(href);
+        if link
+            .as_ref()
+            .is_some_and(|url| collapse_control(url, href.unwrap_or_default()))
+        {
+            return;
+        }
+
+        self.out.push_str(&format!("<{name}"));
+        if let Some(url) = &link {
+            link_to(url, &mut self.out);
+        }
+        if let Some(lang) = lang(element) {
+            self.out.push_str(&format!(" lang=\"{lang}\""));
+        }
+        if let Some(classes) = self.marks.get(&node.id()) {
+            self.out.push_str(&format!(" class=\"{classes}\""));
+        }
+        for attribute in ["colspan", "rowspan"] {
+            let span = element.attr(attribute).filter(|value| {
+                (1..=2).contains(&value.len()) && value.bytes().all(|b| b.is_ascii_digit())
+            });
+            if let Some(span) = span {
+                self.out.push_str(&format!(" {attribute}=\"{span}\""));
             }
+        }
+        self.out.push('>');
+        if !VOID.contains(&name) {
+            self.children(node);
+            self.out.push_str(&format!("</{name}>"));
         }
     }
 }
