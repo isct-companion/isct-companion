@@ -1,7 +1,11 @@
+//! What a typed word or a chosen pill means: the condition it names, and the
+//! words a condition can be found by.
+use crate::finder::contracts::TimeValue;
 use crate::finder::FinderContext;
 use regex::Regex;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::{json, Value};
+use std::collections::BTreeSet;
 use std::sync::LazyLock;
 #[cfg(feature = "ts")]
 use ts_rs::TS;
@@ -18,9 +22,11 @@ const LONG_DAYS: [&str; 6] = [
     "saturday",
 ];
 const SLOTS: [(u8, u8); 5] = [(1, 2), (3, 4), (5, 6), (7, 8), (9, 10)];
-const ORDER: [&str; 14] = [
+const LEVEL_NAMES: [&str; 3] = ["level", "番台", "课程番台"];
+/// The order the kinds of conditions show in.
+const ORDER: [&str; 13] = [
     "dept", "level", "code", "time", "format", "lang", "kind", "credits", "mark", "group", "free",
-    "text", "exclude", "",
+    "text", "exclude",
 ];
 
 macro_rules! captures {
@@ -33,17 +39,87 @@ macro_rules! captures {
 pub(crate) fn normalized(value: &str) -> String {
     value.nfkc().collect()
 }
+
 pub(crate) fn lower(value: &str) -> String {
     normalized(value).to_lowercase()
 }
-fn false_value(value: &bool) -> bool {
-    !*value
+
+/// What a condition asks of a course.
+#[derive(Clone, Debug)]
+pub(crate) enum Filter {
+    /// Part of a teacher's name, in lower case.
+    Teacher(String),
+    Room(String),
+    Time(TimeValue),
+    Code(String),
+    CodePrefix(String),
+    /// `300` of `CSC.T372`.
+    Level(u64),
+    Recommended,
+    Required,
+    /// The study guide's group (`A群`).
+    Group(String),
+    /// A department's unit code.
+    Department(String),
+    Language(&'static str),
+    Format(&'static str),
+    /// A kind of schedule other than weekly.
+    Kind(&'static str),
+    Credits(f64),
+    /// Clashes with nothing on the timetable.
+    Free,
+    /// Part of the code, the title or a teacher's name, in lower case.
+    Text(String),
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+impl Filter {
+    fn kind(&self) -> &'static str {
+        match self {
+            Self::Teacher(_) => "teacher",
+            Self::Room(_) => "room",
+            Self::Time(_) => "time",
+            Self::Code(_) | Self::CodePrefix(_) => "code",
+            Self::Level(_) => "level",
+            Self::Recommended | Self::Required => "mark",
+            Self::Group(_) => "group",
+            Self::Department(_) => "dept",
+            Self::Language(_) => "lang",
+            Self::Format(_) => "format",
+            Self::Kind(_) => "kind",
+            Self::Credits(_) => "credits",
+            Self::Free => "free",
+            Self::Text(_) => "text",
+        }
+    }
+
+    /// Its value as the shells read it.
+    fn value(&self) -> Value {
+        match self {
+            Self::Teacher(text)
+            | Self::Room(text)
+            | Self::Code(text)
+            | Self::CodePrefix(text)
+            | Self::Group(text)
+            | Self::Department(text)
+            | Self::Text(text) => json!(text),
+            Self::Language(name) | Self::Format(name) | Self::Kind(name) => json!(name),
+            Self::Time(time) => json!(time),
+            Self::Level(level) => json!(level),
+            Self::Credits(credits) => json!(credits),
+            Self::Recommended => json!("any"),
+            Self::Required => json!("required"),
+            Self::Free => json!(true),
+        }
+    }
+}
+
+// A condition of a search, as a pill shows it.
+#[derive(Clone, Debug, Serialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
 pub struct Condition {
-    pub r#type: String,
+    #[cfg_attr(feature = "ts", ts(type = "string"))]
+    pub r#type: &'static str,
+    // What names it in a request.
     pub key: String,
     pub label: String,
     #[cfg_attr(
@@ -57,385 +133,396 @@ pub struct Condition {
     #[serde(default, skip_serializing_if = "false_value")]
     #[cfg_attr(feature = "ts", ts(optional, as = "Option<bool>"))]
     pub exclude: bool,
+    /// What `values` says to the shells, as the search goes by it.
+    #[serde(skip)]
+    #[cfg_attr(feature = "ts", ts(skip))]
+    pub(crate) filter: Filter,
 }
-#[derive(Clone, Debug, Deserialize, Serialize)]
+
+fn false_value(value: &bool) -> bool {
+    !*value
+}
+
+impl Condition {
+    fn new(filter: Filter, key: impl Into<String>, label: impl Into<String>) -> Self {
+        Self {
+            r#type: filter.kind(),
+            key: key.into(),
+            label: label.into(),
+            values: vec![filter.value()],
+            prefix: matches!(filter, Filter::CodePrefix(_)),
+            exclude: false,
+            filter,
+        }
+    }
+
+    /// One that shows as it is named.
+    fn named(filter: Filter, key: String) -> Self {
+        Self::new(filter, key.clone(), key)
+    }
+}
+
+// Conditions of one kind: a course has to meet one of them.
+#[derive(Clone, Debug, Serialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
 pub struct Factor {
-    pub r#type: String,
+    #[cfg_attr(feature = "ts", ts(type = "string"))]
+    pub r#type: &'static str,
     pub alts: Vec<Condition>,
 }
-#[derive(Clone, Debug, Serialize)]
+
+#[derive(Clone, Debug, Default, Serialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
 pub(crate) struct Factors {
     pub factors: Vec<Factor>,
     pub duplicates: usize,
 }
 
-fn make(kind: &str, key: impl Into<String>, label: impl Into<String>, value: Value) -> Condition {
-    Condition {
-        r#type: kind.into(),
-        key: key.into(),
-        label: label.into(),
-        values: vec![value],
-        prefix: false,
-        exclude: false,
-    }
-}
-fn day_number(value: &str) -> Option<u8> {
-    SHORT_DAYS
-        .iter()
-        .position(|day| *day == value)
-        .or_else(|| LONG_DAYS.iter().position(|day| *day == value))
-        .or_else(|| DAYS.iter().position(|day| *day == value))
-        .map(|day| day as u8 + 1)
-}
-fn time_condition(day: Option<u8>, from: Option<u8>, to: Option<u8>) -> Condition {
-    let (from, to) = match (from, to) {
-        (Some(a), Some(b)) if b < a => (Some(b), Some(a)),
-        (a, b) => (a, b.or(a)),
-    };
-    let d = day
-        .and_then(|day| DAYS.get(usize::from(day.saturating_sub(1))))
-        .copied()
-        .unwrap_or("");
-    let label = match from {
-        None => format!("{d}曜"),
-        Some(a) => {
-            let periods = match to {
-                Some(b) if b != a => format!("{a}-{b}"),
-                _ => a.to_string(),
-            };
-            if d.is_empty() {
-                format!("{periods}限")
-            } else {
-                format!("{d}{periods}")
-            }
-        }
-    };
-    let mut value = serde_json::Map::new();
-    if let Some(day) = day {
-        value.insert("day".into(), json!(day));
-    }
-    if let Some(from) = from {
-        value.insert("from".into(), json!(from));
-    }
-    if let Some(to) = to {
-        value.insert("to".into(), json!(to));
-    }
-    make("time", &label, &label, Value::Object(value))
-}
-fn recognize(word: &str, ctx: &FinderContext, next: Option<&str>) -> Condition {
-    let normalized = normalized(word);
-    let w = normalized.trim();
-    let lw = w.to_lowercase();
-    if let Some((prefix, value)) = w.split_once(':').filter(|(_, v)| !v.trim().is_empty()) {
-        let kind = match prefix.to_ascii_lowercase().as_str() {
-            "teacher" | "instructor" | "教員" | "教师" => Some("teacher"),
-            "room" | "教室" => Some("room"),
-            _ => None,
-        };
-        if let Some(kind) = kind {
-            return make(
-                kind,
-                format!("{kind}:{}", value.trim()),
-                format!("{prefix}: {}", value.trim()),
-                json!(value.trim().to_lowercase()),
-            );
-        }
-    }
-    if let Some(m) = captures!(r"^([A-Za-z]{3})\.([A-Za-z])([0-9]{3})(?:\.[A-Za-z])?$", w) {
-        let code = format!(
-            "{}.{}{}",
-            m.get(1).map(|s| s.as_str()).unwrap_or(""),
-            m.get(2).map(|s| s.as_str()).unwrap_or(""),
-            m.get(3).map(|s| s.as_str()).unwrap_or("")
-        )
-        .to_uppercase();
-        return make("code", &code, &code, json!(code));
-    }
-    if captures!(r"^([A-Za-z]{3})(\.([A-Za-z][0-9]{0,2})?)?$", w).is_some()
-        && (w.contains('.') || captures!(r"^[A-Z]{3}$", w).is_some())
-    {
-        let prefix = w.to_uppercase().trim_end_matches('.').to_string();
-        let mut c = make(
-            "code",
-            &prefix,
-            format!("{prefix}…"),
-            json!(if prefix.contains('.') {
-                prefix.clone()
-            } else {
-                format!("{prefix}.")
-            }),
-        );
-        c.prefix = true;
-        return c;
-    }
-    let from_match = |m: regex::Captures<'_>, day: Option<u8>, a: usize, b: usize| {
-        time_condition(
-            day,
-            m.get(a).and_then(|v| v.as_str().parse().ok()),
-            m.get(b).and_then(|v| v.as_str().parse().ok()),
-        )
-    };
-    if let Some(m) = captures!(r"^([月火水木金土])(?:曜日?)?([0-9]{1,2})(?:-([0-9]{1,2}))?限?$", w)
-    {
-        let day = m.get(1).and_then(|v| day_number(v.as_str()));
-        return from_match(m, day, 2, 3);
-    }
-    if let Some(m) = captures!(r"^(mon|tue|wed|thu|fri|sat)([0-9]{1,2})(?:-([0-9]{1,2}))?$", &lw) {
-        let day = m.get(1).and_then(|v| day_number(v.as_str()));
-        return from_match(m, day, 2, 3);
-    }
-    if let Some(day) = day_number(&lw) {
-        if let Some(m) = next.and_then(|next| captures!(r"^([0-9]{1,2})(?:-([0-9]{1,2}))?$", next))
-        {
-            return from_match(m, Some(day), 1, 2);
-        }
-    }
-    if let Some(m) = captures!(r"^([月火水木金土])曜日?$", w) {
-        return time_condition(m.get(1).and_then(|v| day_number(v.as_str())), None, None);
-    }
-    if let Some(day) = day_number(&lw).filter(|_| !DAYS.contains(&w)) {
-        return time_condition(Some(day), None, None);
-    }
-    if let Some(m) = captures!(r"^([0-9]{1,2})(?:-([0-9]{1,2}))?限$", w) {
-        return from_match(m, None, 1, 2);
-    }
-    if let Some(m) =
-        captures!(r"^([1-9])00(?:番台|-level)$", w).or_else(|| captures!(r"^([1-9])xx$", &lw))
-    {
-        let level = m
-            .get(1)
-            .and_then(|v| v.as_str().parse::<u16>().ok())
-            .unwrap_or(1)
-            * 100;
-        return make("level", format!("{level}番台"), format!("{level}番台"), json!(level));
-    }
-    for (aliases, kind, key, label, value) in [
-        (
-            &["推荐", "推薦", "おすすめ", "rec", "recommended", "○"][..],
-            "mark",
-            "推荐",
-            "Recommended",
-            json!("any"),
-        ),
-        (&["必修", "required", "◎"][..], "mark", "必修", "Required", json!("required")),
-        (
-            &["空き", "free", "不冲突", "no-conflict"][..],
-            "free",
-            "空き",
-            "No conflict",
-            json!(true),
-        ),
-        (&["講義", "lecture"][..], "format", "講義", "講義", json!("lecture")),
-        (&["演習", "exercise"][..], "format", "演習", "演習", json!("exercise")),
-        (
-            &["実験", "実験等", "experiment"][..],
-            "format",
-            "実験",
-            "実験",
-            json!("experiment"),
-        ),
-        (&["英語", "english"][..], "lang", "英語", "English-taught", json!("en")),
-        (&["日本語", "japanese"][..], "lang", "日本語", "Japanese-taught", json!("ja")),
-        (
-            &["集中", "集中講義", "intensive"][..],
-            "kind",
-            "集中",
-            "Intensive",
-            json!("intensive"),
-        ),
-        (
-            &["特課研", "特課pj", "seminar"][..],
-            "kind",
-            "特課研",
-            "Seminar",
-            json!("seminar"),
-        ),
-    ] {
-        if aliases.contains(&lw.as_str()) {
-            return make(kind, key, label, value);
-        }
-    }
-    if let Some(group) = captures!(r"^([A-Z])群$", w)
-        .and_then(|m| m.get(1).map(|v| v.as_str().to_string()))
-        .or_else(|| {
-            if lw != "group" {
-                return None;
-            }
-            next.and_then(|v| captures!(r"^([A-Za-z])$", v))
-                .and_then(|m| m.get(1).map(|v| v.as_str().to_uppercase()))
-        })
-    {
-        return make("group", format!("{group}群"), format!("{group}群"), json!(group));
-    }
-    if let Some(m) = captures!(r"^([0-9](?:\.[0-9])?)(単位|cr|credits?)$", &lw) {
-        let raw = m.get(1).map(|s| s.as_str()).unwrap_or("0");
-        return make(
-            "credits",
-            format!("{raw}単位"),
-            format!("{raw} cr"),
-            json!(raw.parse::<f64>().unwrap_or(0.)),
-        );
-    }
-    if let Some(d) = ctx.departments.iter().find(|d| {
-        std::iter::once(&d.id)
-            .chain(&d.names.ja)
-            .chain(&d.names.en)
-            .any(|v| lower(v) == lw)
-    }) {
-        // Keyed by its English id, shown by its name in the content
-        // language; a Japanese or English name typed still finds it.
-        return make("dept", &d.id, &d.name, json!(d.unit_code));
-    }
-    make("text", w, w, json!(lw))
+/// A word that names one condition, however it is written.
+struct Word {
+    aliases: &'static [&'static str],
+    key: &'static str,
+    label: &'static str,
+    filter: Filter,
 }
 
+const WORDS: [Word; 10] = [
+    Word {
+        aliases: &["推荐", "推薦", "おすすめ", "rec", "recommended", "○"],
+        key: "推荐",
+        label: "Recommended",
+        filter: Filter::Recommended,
+    },
+    Word {
+        aliases: &["必修", "required", "◎"],
+        key: "必修",
+        label: "Required",
+        filter: Filter::Required,
+    },
+    Word {
+        aliases: &["空き", "free", "不冲突", "no-conflict"],
+        key: "空き",
+        label: "No conflict",
+        filter: Filter::Free,
+    },
+    Word {
+        aliases: &["講義", "lecture"],
+        key: "講義",
+        label: "講義",
+        filter: Filter::Format("lecture"),
+    },
+    Word {
+        aliases: &["演習", "exercise"],
+        key: "演習",
+        label: "演習",
+        filter: Filter::Format("exercise"),
+    },
+    Word {
+        aliases: &["実験", "実験等", "experiment"],
+        key: "実験",
+        label: "実験",
+        filter: Filter::Format("experiment"),
+    },
+    Word {
+        aliases: &["英語", "english"],
+        key: "英語",
+        label: "English-taught",
+        filter: Filter::Language("en"),
+    },
+    Word {
+        aliases: &["日本語", "japanese"],
+        key: "日本語",
+        label: "Japanese-taught",
+        filter: Filter::Language("ja"),
+    },
+    Word {
+        aliases: &["集中", "集中講義", "intensive"],
+        key: "集中",
+        label: "Intensive",
+        filter: Filter::Kind("intensive"),
+    },
+    Word {
+        aliases: &["特課研", "特課pj", "seminar"],
+        key: "特課研",
+        label: "Seminar",
+        filter: Filter::Kind("seminar"),
+    },
+];
+
+/// The condition a key or a typed word names; the word itself, looked for in
+/// names and codes, when it names none.
 pub(crate) fn condition(key: &str, ctx: &FinderContext) -> Condition {
-    let excluded = key.starts_with('!') && key.len() > 1;
-    let raw = if excluded {
-        key.strip_prefix('!').unwrap_or(key)
-    } else {
-        key
-    };
+    let excluded = key.strip_prefix('!').filter(|raw| !raw.is_empty());
+    let raw = excluded.unwrap_or(key);
     let mut words = raw.split_whitespace();
-    let first = words.next().unwrap_or("");
-    let second = words.next();
-    let mut c =
-        if second.is_some() && (day_number(&lower(first)).is_some() || lower(first) == "group") {
-            recognize(first, ctx, second)
-        } else {
-            recognize(raw, ctx, None)
-        };
-    if excluded {
-        c.key = format!("!{}", c.key);
-        c.exclude = true;
-    }
-    c
-}
-pub(crate) fn factors_of(keys: &[String], ctx: &FinderContext) -> Factors {
-    let mut result = Factors {
-        factors: Vec::new(),
-        duplicates: 0,
+    let first = words.next().unwrap_or_default();
+    let second = words
+        .next()
+        .filter(|_| day_number(&lower(first)).is_some() || lower(first) == "group");
+    let mut found = match second {
+        Some(second) => recognize(first, Some(second), ctx),
+        None => recognize(raw, None, ctx),
     };
+    if excluded.is_some() {
+        found.key = format!("!{}", found.key);
+        found.exclude = true;
+    }
+    found
+}
+
+fn recognize(word: &str, next: Option<&str>, ctx: &FinderContext) -> Condition {
+    let normalized = normalized(word);
+    let typed = normalized.trim();
+    let lower = typed.to_lowercase();
+    labelled(typed)
+        .or_else(|| course_code(typed))
+        .or_else(|| class_time(typed, &lower, next))
+        .or_else(|| course_level(typed, &lower))
+        .or_else(|| known_word(&lower))
+        .or_else(|| guide_group(typed, &lower, next))
+        .or_else(|| credits(&lower))
+        .or_else(|| department(&lower, ctx))
+        .unwrap_or_else(|| Condition::new(Filter::Text(lower), typed, typed))
+}
+
+/// `teacher:Tanaka`, `教室:W9-324`.
+fn labelled(typed: &str) -> Option<Condition> {
+    let (label, value) = typed.split_once(':')?;
+    let value = Some(value.trim()).filter(|value| !value.is_empty())?;
+    let text = value.to_lowercase();
+    let filter = match label.to_ascii_lowercase().as_str() {
+        "teacher" | "instructor" | "教員" | "教师" => Filter::Teacher(text),
+        "room" | "教室" => Filter::Room(text),
+        _ => return None,
+    };
+    let key = format!("{}:{value}", filter.kind());
+    Some(Condition::new(filter, key, format!("{label}: {value}")))
+}
+
+/// `CSC.T262`, or the start of one: `CSC.T2`, and `CSC` in capitals.
+fn course_code(typed: &str) -> Option<Condition> {
+    if let Some(code) = captures!(r"^([A-Za-z]{3}\.[A-Za-z][0-9]{3})(?:\.[A-Za-z])?$", typed) {
+        let code = code.get(1)?.as_str().to_uppercase();
+        return Some(Condition::named(Filter::Code(code.clone()), code));
+    }
+    captures!(r"^([A-Za-z]{3})(\.([A-Za-z][0-9]{0,2})?)?$", typed)?;
+    if !typed.contains('.') {
+        captures!(r"^[A-Z]{3}$", typed)?;
+    }
+    let prefix = typed.to_uppercase().trim_end_matches('.').to_owned();
+    let start = if prefix.contains('.') {
+        prefix.clone()
+    } else {
+        format!("{prefix}.")
+    };
+    let label = format!("{prefix}…");
+    Some(Condition::new(Filter::CodePrefix(start), prefix, label))
+}
+
+/// `火3-4`, `tue 3-4`, `火曜` or `3-4限`.
+fn class_time(typed: &str, lower: &str, next: Option<&str>) -> Option<Condition> {
+    let number = |found: &regex::Captures<'_>, group: usize| {
+        found.get(group).and_then(|text| text.as_str().parse().ok())
+    };
+    let day = |found: &regex::Captures<'_>| found.get(1).and_then(|day| day_number(day.as_str()));
+
+    let with_periods =
+        captures!(r"^([月火水木金土])(?:曜日?)?([0-9]{1,2})(?:-([0-9]{1,2}))?限?$", typed).or_else(
+            || captures!(r"^(mon|tue|wed|thu|fri|sat)([0-9]{1,2})(?:-([0-9]{1,2}))?$", lower),
+        );
+    if let Some(found) = with_periods {
+        return Some(time_condition(day(&found), number(&found, 2), number(&found, 3)));
+    }
+    let named = day_number(lower);
+    let periods = next.and_then(|next| captures!(r"^([0-9]{1,2})(?:-([0-9]{1,2}))?$", next));
+    if let (Some(_), Some(found)) = (named, periods) {
+        return Some(time_condition(named, number(&found, 1), number(&found, 2)));
+    }
+    if let Some(found) = captures!(r"^([月火水木金土])曜日?$", typed) {
+        return Some(time_condition(day(&found), None, None));
+    }
+    if named.is_some() && !DAYS.contains(&typed) {
+        return Some(time_condition(named, None, None));
+    }
+    let found = captures!(r"^([0-9]{1,2})(?:-([0-9]{1,2}))?限$", typed)?;
+    Some(time_condition(None, number(&found, 1), number(&found, 2)))
+}
+
+fn day_number(value: &str) -> Option<u8> {
+    [SHORT_DAYS, LONG_DAYS, DAYS]
+        .iter()
+        .find_map(|names| names.iter().position(|day| *day == value))
+        .map(|day| day as u8 + 1)
+}
+
+fn time_condition(day: Option<u8>, from: Option<u8>, to: Option<u8>) -> Condition {
+    let (from, to) = match (from, to) {
+        (Some(from), Some(to)) if to < from => (Some(to), Some(from)),
+        (from, to) => (from, to.or(from)),
+    };
+    let name = day.and_then(|day| DAYS.get(usize::from(day.saturating_sub(1))));
+    let name = name.copied().unwrap_or_default();
+    let periods = match (from, to) {
+        (Some(from), Some(to)) if from != to => format!("{from}-{to}"),
+        (Some(from), _) => from.to_string(),
+        (None, _) => String::new(),
+    };
+    let label = match (name, periods.as_str()) {
+        (name, "") => format!("{name}曜"),
+        ("", periods) => format!("{periods}限"),
+        (name, periods) => format!("{name}{periods}"),
+    };
+    Condition::named(Filter::Time(TimeValue { day, from, to }), label)
+}
+
+/// `300番台`, `300-level` or `3xx`.
+fn course_level(typed: &str, lower: &str) -> Option<Condition> {
+    let found = captures!(r"^([1-9])00(?:番台|-level)$", typed)
+        .or_else(|| captures!(r"^([1-9])xx$", lower))?;
+    let level = found.get(1)?.as_str().parse::<u64>().ok()? * 100;
+    Some(Condition::named(Filter::Level(level), format!("{level}番台")))
+}
+
+fn known_word(lower: &str) -> Option<Condition> {
+    let mut words = WORDS.into_iter();
+    let word = words.find(|word| word.aliases.contains(&lower))?;
+    Some(Condition::new(word.filter, word.key, word.label))
+}
+
+/// `A群` or `group a`.
+fn guide_group(typed: &str, lower: &str, next: Option<&str>) -> Option<Condition> {
+    let found = captures!(r"^([A-Z])群$", typed).or_else(|| {
+        let next = next.filter(|_| lower == "group")?;
+        captures!(r"^([A-Za-z])$", next)
+    })?;
+    let group = found.get(1)?.as_str().to_uppercase();
+    let name = format!("{group}群");
+    Some(Condition::named(Filter::Group(group), name))
+}
+
+/// `2単位`, `1.5 credits`.
+fn credits(lower: &str) -> Option<Condition> {
+    let found = captures!(r"^([0-9](?:\.[0-9])?)(単位|cr|credits?)$", lower)?;
+    let raw = found.get(1)?.as_str();
+    let filter = Filter::Credits(raw.parse().unwrap_or(0.));
+    Some(Condition::new(filter, format!("{raw}単位"), format!("{raw} cr")))
+}
+
+/// Keyed by its English id, shown by its name in the content language; a
+/// Japanese or English name typed still finds it.
+fn department(typed: &str, ctx: &FinderContext) -> Option<Condition> {
+    let mut departments = ctx.departments.iter();
+    let found = departments.find(|row| row.typed_names().any(|name| lower(name) == typed))?;
+    let filter = Filter::Department(found.unit_code.clone());
+    Some(Condition::new(filter, &found.id, &found.name))
+}
+
+/// The conditions `keys` name, those of one kind together; an exclusion and a
+/// free word each stand alone.
+pub(crate) fn factors_of(keys: &[String], ctx: &FinderContext) -> Factors {
+    let mut result = Factors::default();
     for key in keys {
-        let c = condition(key, ctx);
-        if result
-            .factors
+        let found = condition(key, ctx);
+        let factors = &mut result.factors;
+        if factors
             .iter()
-            .any(|f| f.alts.iter().any(|a| a.key == c.key))
+            .flat_map(|factor| &factor.alts)
+            .any(|known| known.key == found.key)
         {
             result.duplicates += 1;
             continue;
         }
-        let kind = if c.exclude { "exclude" } else { &c.r#type };
-        let existing = if ["text", "exclude"].contains(&kind) {
-            None
+        let kind = if found.exclude {
+            "exclude"
         } else {
-            result.factors.iter_mut().find(|f| f.r#type == kind)
+            found.r#type
         };
-        if let Some(f) = existing {
-            f.alts.push(c);
-        } else {
-            result.factors.push(Factor {
-                r#type: kind.into(),
-                alts: vec![c],
-            });
+        let alone = matches!(kind, "text" | "exclude");
+        let mut same = factors.iter_mut().filter(|_| !alone);
+        match same.find(|factor| factor.r#type == kind) {
+            Some(factor) => factor.alts.push(found),
+            None => factors.push(Factor { r#type: kind, alts: vec![found] }),
         }
     }
-    result.factors.sort_by_key(|f| {
-        ORDER
-            .iter()
-            .position(|kind| *kind == f.r#type)
-            .unwrap_or(ORDER.len())
-    });
+    let place = |factor: &Factor| ORDER.iter().position(|kind| *kind == factor.r#type);
+    result
+        .factors
+        .sort_by_key(|factor| place(factor).unwrap_or(ORDER.len()));
     result
 }
 
+/// What follows `level:` in a typed word.
 pub(crate) fn level_filter(input: &str) -> Option<&str> {
     let (prefix, value) = input.split_once(':')?;
-    ["level", "番台", "课程番台"]
+    LEVEL_NAMES
         .iter()
         .any(|alias| prefix.eq_ignore_ascii_case(alias))
         .then(|| value.trim())
 }
 
-pub(crate) fn vocabulary(ctx: &FinderContext) -> Vec<(String, Vec<String>)> {
-    let mut out = Vec::new();
-    for ((day, short), long) in DAYS.iter().zip(SHORT_DAYS).zip(LONG_DAYS) {
-        out.push((
-            format!("{day}曜"),
-            vec![
-                day.to_string(),
-                format!("{day}曜"),
-                short.into(),
-                long.into(),
-            ],
-        ));
-        for (a, b) in SLOTS {
-            out.push((
-                format!("{day}{a}-{b}"),
-                vec![
-                    format!("{day}{a}-{b}"),
-                    format!("{day}{a}"),
-                    format!("{day}{b}"),
-                    format!("{short}{a}"),
-                    format!("{short} {a}"),
-                    format!("{short}{a}-{b}"),
-                ],
-            ));
+/// Whether `typed`, in lower case, is the start of a name of the level filter.
+pub(crate) fn starts_level_filter(typed: &str) -> bool {
+    let mut names = LEVEL_NAMES.iter();
+    names.any(|name| lower(name).starts_with(typed))
+}
+
+/// A condition's key and every word it can be found by while typing.
+pub(crate) struct Entry {
+    pub(crate) key: String,
+    pub(crate) aliases: Vec<String>,
+}
+
+impl Entry {
+    fn new<T: Into<String>>(key: impl Into<String>, aliases: impl IntoIterator<Item = T>) -> Self {
+        Self {
+            key: key.into(),
+            aliases: aliases.into_iter().map(Into::into).collect(),
         }
     }
-    {
-        out.extend([
-            (
-                "推荐".into(),
-                vec!["推荐", "推薦", "おすすめ", "rec", "recommended"]
-                    .into_iter()
-                    .map(String::from)
-                    .collect(),
-            ),
-            ("必修".into(), vec!["必修".into(), "required".into()]),
-        ]);
+}
+
+pub(crate) fn vocabulary(ctx: &FinderContext) -> Vec<Entry> {
+    let mut out = Vec::new();
+    for ((day, short), long) in DAYS.iter().zip(SHORT_DAYS).zip(LONG_DAYS) {
+        let name = format!("{day}曜");
+        out.push(Entry::new(&name, [day, name.as_str(), short, long]));
+        for (a, b) in SLOTS {
+            let key = format!("{day}{a}-{b}");
+            let aliases = [
+                key.clone(),
+                format!("{day}{a}"),
+                format!("{day}{b}"),
+                format!("{short}{a}"),
+                format!("{short} {a}"),
+                format!("{short}{a}-{b}"),
+            ];
+            out.push(Entry::new(key, aliases));
+        }
     }
-    let groups: std::collections::BTreeSet<_> = ctx
-        .recommended
-        .values()
-        .map(|r| &r.group)
-        .filter(|g| !g.is_empty())
-        .collect();
-    for g in groups {
-        out.push((format!("{g}群"), vec![format!("{g}群"), format!("group {}", g.to_lowercase())]));
+    let recommended = ["推荐", "推薦", "おすすめ", "rec", "recommended"];
+    out.push(Entry::new("推荐", recommended));
+    out.push(Entry::new("必修", ["必修", "required"]));
+    let groups = ctx.recommended.values().map(|marked| &marked.group);
+    let groups: BTreeSet<_> = groups.filter(|group| !group.is_empty()).collect();
+    for group in groups {
+        let key = format!("{group}群");
+        let aliases = [key.clone(), format!("group {}", group.to_lowercase())];
+        out.push(Entry::new(key, aliases));
     }
-    out.push((
-        "空き".into(),
-        vec!["空き", "free", "no conflict", "不冲突"]
-            .into_iter()
-            .map(String::from)
-            .collect(),
-    ));
-    for d in &ctx.departments {
-        out.push((
-            d.id.clone(),
-            std::iter::once(&d.id)
-                .chain(&d.names.ja)
-                .chain(&d.names.en)
-                .filter(|v| !v.is_empty())
-                .cloned()
-                .collect(),
-        ));
+    out.push(Entry::new("空き", ["空き", "free", "no conflict", "不冲突"]));
+    for department in &ctx.departments {
+        let names = department.typed_names().filter(|name| !name.is_empty());
+        out.push(Entry::new(&department.id, names));
     }
-    for (key, aliases) in [
-        ("講義", vec!["講義", "lecture"]),
-        ("演習", vec!["演習", "exercise"]),
-        ("実験", vec!["実験", "experiment"]),
-        ("英語", vec!["英語", "english"]),
-        ("日本語", vec!["日本語", "japanese"]),
-        ("集中", vec!["集中", "集中講義", "intensive"]),
-        ("特課研", vec!["特課研", "seminar"]),
-    ] {
-        out.push((key.into(), aliases.into_iter().map(String::from).collect()));
-    }
+    out.extend([
+        Entry::new("講義", ["講義", "lecture"]),
+        Entry::new("演習", ["演習", "exercise"]),
+        Entry::new("実験", ["実験", "experiment"]),
+        Entry::new("英語", ["英語", "english"]),
+        Entry::new("日本語", ["日本語", "japanese"]),
+        Entry::new("集中", ["集中", "集中講義", "intensive"]),
+        Entry::new("特課研", ["特課研", "seminar"]),
+    ]);
     out
 }
 

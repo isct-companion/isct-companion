@@ -45,6 +45,17 @@ impl FinderDepartment {
             names: department.name.clone(),
         }
     }
+
+    /// The names a typed word may be, its id among them.
+    pub(crate) fn typed_names(&self) -> impl Iterator<Item = &String> {
+        [
+            Some(&self.id),
+            self.names.ja.as_ref(),
+            self.names.en.as_ref(),
+        ]
+        .into_iter()
+        .flatten()
+    }
 }
 
 /// One year's stored catalog prepared for the finder: the rows it can list,

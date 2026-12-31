@@ -1,3 +1,5 @@
+//! What one person and term add to the catalog: the guide's marks, the
+//! timetable, and what each row may not or need not be added for.
 use crate::error::RuleError;
 use crate::finder::catalog::FinderCatalog;
 use crate::finder::clash::{FinderClash, Timetable};
@@ -105,11 +107,12 @@ pub struct FinderPersonal {
     eligibility: BTreeMap<String, CourseEligibility>,
     pub(crate) ineligible: usize,
     /// Per taught course: whether a default search lists it.
-    pub(crate) eligible: Vec<bool>,
+    eligible: Vec<bool>,
     /// Only the rows that clash.
     clashes: BTreeMap<String, Vec<FinderClash>>,
     pub(crate) placed_offerings: BTreeSet<String>,
 }
+
 impl FinderPersonal {
     pub fn new(
         workspace: &Workspace,
@@ -164,11 +167,22 @@ impl FinderPersonal {
             taught,
         })
     }
+
+    /// The courses a search may list.
+    pub(crate) fn listed(&self, include_ineligible: bool) -> Vec<&IndexedCourse> {
+        let courses = self.taught.iter().zip(&self.eligible);
+        courses
+            .filter(|(_, eligible)| include_ineligible || **eligible)
+            .map(|(course, _)| course.as_ref())
+            .collect()
+    }
+
     pub(crate) fn ineligible(&self, id: &str) -> bool {
         self.eligibility
             .get(id)
             .is_some_and(|result| result.status == CourseEligibilityStatus::Ineligible)
     }
+
     /// One result as its row shows it.
     pub(crate) fn row(&self, c: &IndexedCourse, matched: Vec<String>) -> FinderRowView {
         let Offering { meta, code, credits, .. } = &c.offering;

@@ -1,12 +1,12 @@
 //! Shell contracts for finder projections; catalog rows read in the content
 //! language.
-use super::Value;
 use crate::finder::clash::FinderClash;
 use crate::finder::conditions::Condition;
 use crate::finder::Recommendation;
 use crate::workspace::contracts::{ClassFormat, CreditSplit, Quarter};
 use crate::workspace::study_profile::CourseEligibility;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use std::sync::Arc;
 #[cfg(feature = "ts")]
 use ts_rs::TS;
@@ -44,6 +44,7 @@ pub struct FinderCourse {
     pub unit_code: Option<String>,
     pub syllabus_url: String,
 }
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
 pub struct FinderSchedule {
@@ -59,6 +60,7 @@ pub struct FinderSchedule {
     #[cfg_attr(feature = "ts", ts(optional))]
     pub room: Option<String>,
 }
+
 /// One search result with what its row shows: whether it is on the
 /// timetable, what it would clash with there, its credits, its
 /// eligibility when that is not plainly allowed, and its 教務 recommendation.
@@ -83,6 +85,7 @@ pub struct FinderRowView {
     #[cfg_attr(feature = "ts", ts(optional))]
     pub recommended: Option<Recommendation>,
 }
+
 #[derive(Clone, Debug, Serialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
 #[serde(tag = "kind", rename_all = "camelCase")]

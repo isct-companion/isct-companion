@@ -3,13 +3,10 @@
 //! application-specific; regex and Unicode normalization handle the parsing
 //! primitives. Keeping prepared catalogs between searches is the caller's.
 use crate::error::RuleError;
-use crate::finder::conditions::normalized;
 use crate::school::departments::SyllabusDepartment;
 use crate::workspace::changes::{loaded_fields, WorkspaceChange};
 use crate::workspace::dates::Term;
-use regex::Regex;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 use std::{
     collections::{BTreeMap, BTreeSet, HashSet},
     sync::Arc,
@@ -22,13 +19,15 @@ pub mod clash;
 mod conditions;
 mod contracts;
 mod matching;
+mod pasted;
 mod personal;
 
 pub use catalog::{FinderCatalog, FinderDepartment};
 pub use clash::FinderClash;
-pub(crate) use conditions::{condition, factors_of, live_text, Factor};
+use conditions::{condition, factors_of, live_text, Factor, Factors, Filter};
 pub use contracts::*;
-pub(crate) use matching::{run, suggest, IndexedCourse};
+use matching::Search;
+use pasted::PastedCodes;
 pub use personal::{chosen_department, FinderPersonal};
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
@@ -169,11 +168,14 @@ pub fn validate(request: &FinderRequest) -> Result<(), RuleError> {
     {
         return Err(RuleError::InvalidInput("Course search exceeds its input limits.".into()));
     }
-    if matches!(&request.action,Some(FinderAction::Commit{key}|FinderAction::ToggleTime{key,..}) if key.len()>2048)
-    {
-        return Err(RuleError::InvalidInput("Course condition is too long.".into()));
+    match &request.action {
+        Some(FinderAction::Commit { key } | FinderAction::ToggleTime { key, .. })
+            if key.len() > 2048 =>
+        {
+            Err(RuleError::InvalidInput("Course condition is too long.".into()))
+        }
+        _ => Ok(()),
     }
-    Ok(())
 }
 
 pub fn page(
@@ -182,133 +184,46 @@ pub fn page(
     request: FinderRequest,
     (catalog_version, content_revision): (u64, &str),
 ) -> Result<FinderPage, RuleError> {
-    let departments = SyllabusDepartment::all()
-        .iter()
-        .map(|department| FinderDepartment::shown(department, catalog.language))
-        .collect();
+    let departments = SyllabusDepartment::all().iter();
     let ctx = FinderContext {
         recommended: personal.recommended.clone(),
-        departments,
+        departments: departments
+            .map(|department| FinderDepartment::shown(department, catalog.language))
+            .collect(),
         taken: personal.taken.clone(),
     };
-    let mut keys = request.keys;
-    match &request.action {
-        Some(FinderAction::Commit { key }) => keys.push(key.clone()),
-        Some(FinderAction::ToggleTime { key, append }) => {
-            if keys.contains(key) {
-                keys.retain(|k| k != key);
-            } else {
-                if !append {
-                    keys.retain(|k| condition(k, &ctx).r#type != "time" && k != "集中");
-                }
-                keys.push(key.clone());
-            }
-        }
-        _ => {}
-    }
-    let parsed = factors_of(&keys, &ctx);
-    if parsed
-        .factors
-        .iter()
-        .filter(|f| f.r#type == "exclude")
-        .flat_map(|f| &f.alts)
-        .any(|c| c.r#type.starts_with("official-"))
-    {
-        return Err(RuleError::InvalidInput(
-            "Official form filters support inclusion only.".into(),
-        ));
-    }
-    let keys: Vec<_> = parsed
-        .factors
-        .iter()
-        .flat_map(|f| f.alts.iter().map(|c| c.key.clone()))
-        .collect();
-    let visible = personal
-        .taught
-        .iter()
-        .zip(&personal.eligible)
-        .filter(|(_, eligible)| request.include_ineligible || **eligible)
-        .map(|(course, _)| course.as_ref())
-        .collect::<Vec<_>>();
-    let row = |c: &IndexedCourse| personal.row(c, Vec::new());
-    let suggestions = suggest(&request.input, &keys, &visible, &ctx, &row);
+    let chosen = chosen_keys(request.keys, request.action.as_ref(), &ctx);
+    let Factors { factors, duplicates } = factors_of(&chosen, &ctx);
+    let conditions = factors.iter().flat_map(|factor| &factor.alts);
+    let keys: Vec<_> = conditions.map(|condition| condition.key.clone()).collect();
+
+    let search = Search {
+        courses: personal.listed(request.include_ineligible),
+        keys: &keys,
+        factors: &factors,
+        ctx: &ctx,
+    };
+    let suggestions = search.suggest(&request.input, |course| personal.row(course, Vec::new()));
     let live = live_text(&request.input, &ctx);
-    let matches = run(&visible, &parsed.factors, &ctx, &live);
+    let matches = search.matches(&live);
     let total = matches.len();
     let offset = (request.offset as usize).min(total);
-    let rows = matches
-        .into_iter()
-        .skip(offset)
+    let shown = matches.into_iter().skip(offset);
+    let rows = shown
         .take(request.limit as usize)
-        .map(|m| personal.row(m.course, m.matched))
+        .map(|found| personal.row(found.course, found.matched))
         .collect();
-    let commit_key =
-        if request.input.ends_with(char::is_whitespace) && !request.input.trim().is_empty() {
-            let canonical = condition(request.input.trim(), &ctx);
-            suggestions.first().and_then(|suggestion| match suggestion {
-                Suggestion::Condition { key, condition, .. }
-                    if condition.r#type != "text" && *key == canonical.key =>
-                {
-                    Some(key.clone())
-                }
-                _ => None,
-            })
-        } else {
-            None
-        };
-    let active_slots = parsed
-        .factors
-        .iter()
-        .filter(|f| f.r#type == "time")
-        .flat_map(|f| &f.alts)
-        .flat_map(|c| &c.values)
-        .filter_map(|v| {
-            Some(format!(
-                "{}:{}-{}",
-                v.get("day")?.as_u64()?,
-                v.get("from")?.as_u64()?,
-                v.get("to")?.as_u64()?
-            ))
-        })
-        .collect();
-    let mut paste_handled = false;
-    let mut pasted = Vec::new();
-    let mut missing_codes = Vec::new();
-    let mut other_quarter_codes = Vec::new();
-    let mut ineligible_codes = Vec::new();
-    if let Some(FinderAction::Paste { text: raw }) = &request.action {
-        if raw.len() > 64 * 1024 {
-            return Err(RuleError::InvalidInput("Pasted course list is too large.".into()));
-        }
-        let normalized = normalized(raw);
-        let regex = Regex::new(r"(?i)[a-z]{3}\.[a-z][0-9]{3}(?:-[0-9]{2})?")
-            .map_err(|e| RuleError::InvalidInput(e.to_string()))?;
-        let mut seen = HashSet::new();
-        let codes = regex
-            .find_iter(&normalized)
-            .map(|m| m.as_str().to_uppercase())
-            .filter(|code| seen.insert(code.clone()))
-            .collect::<Vec<_>>();
-        paste_handled = codes.len() >= 2;
-        for code in codes.into_iter().filter(|_| paste_handled) {
-            let named = |c: &&Arc<IndexedCourse>| c.offering.code == code;
-            if let Some(c) = personal.taught.iter().find(named) {
-                if personal.ineligible(&c.offering.meta.id) {
-                    ineligible_codes.push(code);
-                } else if !personal.placed_offerings.contains(&c.offering.meta.id) {
-                    pasted.push(personal.row(c, Vec::new()));
-                }
-            } else if catalog.courses.iter().any(|c| named(&c)) {
-                other_quarter_codes.push(code);
-            } else {
-                missing_codes.push(code);
-            }
-        }
-    }
+    let pasted = match &request.action {
+        Some(FinderAction::Paste { text }) => PastedCodes::read(text, catalog, personal)?,
+        _ => PastedCodes::default(),
+    };
+
     Ok(FinderPage {
+        commit_key: commit_key(&request.input, &suggestions, &ctx),
+        active_slots: active_slots(&factors),
         context: ctx,
-        factors: parsed.factors,
-        duplicates: parsed.duplicates,
+        factors,
+        duplicates,
         keys,
         live,
         suggestions,
@@ -317,19 +232,70 @@ pub fn page(
         rows,
         stored: personal.taught.len(),
         ineligible: personal.ineligible,
-        active_slots,
         placed_offering_ids: personal.placed_offerings.iter().cloned().collect(),
-        commit_key,
-        paste_handled,
-        pasted,
-        missing_codes,
-        other_quarter_codes,
-        ineligible_codes,
+        paste_handled: pasted.is_list,
+        pasted: pasted.rows,
+        missing_codes: pasted.missing,
+        other_quarter_codes: pasted.other_quarter,
+        ineligible_codes: pasted.ineligible,
         catalog_version,
         content_revision: content_revision.into(),
         reads: FINDER_READS.to_vec(),
         seq: 0,
     })
+}
+
+/// The keys the search has once `action` is taken.
+fn chosen_keys(
+    mut keys: Vec<String>,
+    action: Option<&FinderAction>,
+    ctx: &FinderContext,
+) -> Vec<String> {
+    match action {
+        Some(FinderAction::Commit { key }) => keys.push(key.clone()),
+        Some(FinderAction::ToggleTime { key, .. }) if keys.contains(key) => {
+            keys.retain(|chosen| chosen != key);
+        }
+        Some(FinderAction::ToggleTime { key, append }) => {
+            if !append {
+                keys.retain(|key| condition(key, ctx).r#type != "time" && key != "集中");
+            }
+            keys.push(key.clone());
+        }
+        Some(FinderAction::Paste { .. }) | None => {}
+    }
+    keys
+}
+
+/// The condition a word becomes when a space ends it.
+fn commit_key(input: &str, suggestions: &[Suggestion], ctx: &FinderContext) -> Option<String> {
+    let typed = input.trim();
+    if !input.ends_with(char::is_whitespace) || typed.is_empty() {
+        return None;
+    }
+    let named = condition(typed, ctx).key;
+    match suggestions.first()? {
+        Suggestion::Condition { key, condition, .. }
+            if condition.r#type != "text" && *key == named =>
+        {
+            Some(named)
+        }
+        _ => None,
+    }
+}
+
+/// The timetable's cells the time conditions name (`2:3-4`).
+fn active_slots(factors: &[Factor]) -> Vec<String> {
+    let times = factors.iter().filter(|factor| factor.r#type == "time");
+    let slots = times.flat_map(|factor| &factor.alts);
+    slots
+        .filter_map(|condition| {
+            let Filter::Time(time) = &condition.filter else {
+                return None;
+            };
+            Some(format!("{}:{}-{}", time.day?, time.from?, time.to?))
+        })
+        .collect()
 }
 
 #[cfg(feature = "ts")]
@@ -346,7 +312,7 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         FinderClash::decl(cfg),
         conditions::Condition::decl(cfg),
         Factor::decl(cfg),
-        conditions::Factors::decl(cfg),
+        Factors::decl(cfg),
         FinderRequest::decl(cfg),
         FinderAction::decl(cfg),
         FinderPage::decl(cfg),
