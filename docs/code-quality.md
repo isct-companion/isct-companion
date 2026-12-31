@@ -292,8 +292,10 @@ Ordinary Rust such as an iterator chain or `?` is no finding.
   table has no row for it, the log names the table, and an edit of it is an
   error, not a new record.
 - **An enum lists every value ever stored.** Read them from the code that writes
-  the field, older releases included; a type comment can miss one. A record with
-  an unlisted value cannot be read.
+  the field, older releases included; a type comment can miss one. A synced
+  record holds it as `OrNewer<T>`, which keeps the name of a value that a newer
+  version added: a record that cannot be read for it would be missing from the
+  lists and backups, and be made a second time.
 - **Tables are `STRICT`, and constraints only say what every merge keeps true**
   (`NOT NULL`, a key). A user table has no foreign key and no `CHECK` on an enum:
   two devices can merge into a record whose course is gone, or whose value is
