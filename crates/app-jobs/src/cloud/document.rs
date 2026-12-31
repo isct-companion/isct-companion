@@ -209,9 +209,14 @@ struct Kept {
     document: Option<AutoCommit>,
     /// The tags of the objects `document` was read from; none for the old file.
     tags: Vec<String>,
-    /// The old file with its format raised, and the tag of what it replaces.
-    fence: Option<(Vec<u8>, Vec<String>)>,
+    fence: Option<Fence>,
     old: bool,
+}
+
+/// The old file with its format raised, and the tag of what it replaces.
+struct Fence {
+    bytes: Vec<u8>,
+    replaces: Vec<String>,
 }
 
 impl<T: ObjectStore> DocumentCloud<T> {
@@ -225,32 +230,48 @@ impl<T: ObjectStore> DocumentCloud<T> {
     }
 
     async fn kept(&self, provider: CloudProvider) -> Result<Kept, DocumentError> {
+        let objects = self.objects(provider, CLOUD_FILE_NAME).await?;
+        if objects.is_empty() {
+            return self.kept_in_old_file(provider).await;
+        }
         let mut kept = Kept::default();
-        for object in self.objects(provider, CLOUD_FILE_NAME).await? {
+        for object in objects {
             join(&mut kept.document, read_document(&object.bytes)?)?;
             kept.tags.push(object.tag);
         }
-        if kept.document.is_some() {
-            return Ok(kept);
+        Ok(kept)
+    }
+
+    /// What a cloud without the document keeps: the old file's records, and
+    /// how to close that file unless it is closed already.
+    async fn kept_in_old_file(&self, provider: CloudProvider) -> Result<Kept, DocumentError> {
+        let objects = self.objects(provider, OLD_FILE_NAME).await?;
+        if objects.is_empty() {
+            let bytes = OldFile::closed(&self.device_name).fence()?;
+            let fence = Some(Fence { bytes, replaces: Vec::new() });
+            return Ok(Kept { fence, ..Kept::default() });
         }
-        let old = self.objects(provider, OLD_FILE_NAME).await?;
-        if old.is_empty() {
-            kept.fence = Some((OldFile::closed(&self.device_name).fence()?, Vec::new()));
-        }
+
+        let mut kept = Kept { old: true, ..Kept::default() };
         let mut fenced = false;
-        for object in old {
+        for object in objects {
             let file = OldFile::parse(&object.bytes)?;
             if let Some(found) = file.convert()? {
                 join(&mut kept.document, found)?;
             }
-            kept.old = true;
             fenced |= file.fenced();
             // An older version stops at any one of several files.
             if kept.fence.is_none() {
-                kept.fence = Some((file.fence()?, vec![object.tag]));
+                let bytes = file.fence()?;
+                kept.fence = Some(Fence {
+                    bytes,
+                    replaces: vec![object.tag],
+                });
             }
         }
-        kept.fence = kept.fence.filter(|_| !fenced);
+        if fenced {
+            kept.fence = None;
+        }
         Ok(kept)
     }
 
@@ -296,26 +317,32 @@ impl<T: ObjectStore> DocumentCloud<T> {
             if bytes.len() > MAX_DOCUMENT_BYTES {
                 return Err(DocumentError::TooLarge);
             }
-            // The old file first: an older version must not write to it once
-            // its content is in the document.
-            let mut wrote = Ok(());
-            if let Some((bytes, replaces)) = kept.fence {
-                let fence = self.store.write(provider, OLD_FILE_NAME, bytes, replaces);
-                wrote = fence.await;
-            }
-            if wrote.is_ok() {
-                let write = self
-                    .store
-                    .write(provider, CLOUD_FILE_NAME, bytes, kept.tags);
-                wrote = write.await;
-            }
-            match wrote {
+            match self.write(provider, bytes, kept.tags, kept.fence).await {
                 Ok(()) => return Ok(merged),
                 Err(DocumentError::Conflict) => continue,
                 Err(error) => return Err(error),
             }
         }
         Err(DocumentError::ConflictExhausted)
+    }
+
+    async fn write(
+        &self,
+        provider: CloudProvider,
+        document: Vec<u8>,
+        replaces: Vec<String>,
+        fence: Option<Fence>,
+    ) -> Result<(), DocumentError> {
+        // The old file first: an older version must not write to it once
+        // its content is in the document.
+        if let Some(Fence { bytes, replaces }) = fence {
+            self.store
+                .write(provider, OLD_FILE_NAME, bytes, replaces)
+                .await?;
+        }
+        self.store
+            .write(provider, CLOUD_FILE_NAME, document, replaces)
+            .await
     }
 }
 
