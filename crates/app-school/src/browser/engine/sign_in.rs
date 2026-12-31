@@ -18,8 +18,8 @@
 
 use super::*;
 use crate::session::SchoolSessionState;
-use operation::signed_in_page;
 use std::time::Duration;
+use visit::signed_in_page;
 
 /// The longest the page asked for is waited for before the view goes.
 const ARRIVE_WAIT: Duration = Duration::from_secs(30);

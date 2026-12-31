@@ -5002,6 +5002,7 @@ checks:
       - crates/app-school/src/session/presentation.rs
       - crates/app-school/src/session/store.rs
       - crates/app-school/src/browser/engine/operation.rs
+      - crates/app-school/src/browser/engine/visit.rs
       - apps/desktop/src-tauri/src/school_cookies.rs
     verified: null
 
@@ -5084,6 +5085,7 @@ checks:
       page Reload reopens are in the Core web operation suite.
     covers:
       - crates/app-school/src/browser/engine/operation.rs
+      - crates/app-school/src/browser/engine/visit.rs
       - crates/app-school/src/browser/engine/reports.rs
       - crates/app-school/src/browser/engine/toolbar.rs
       - apps/desktop/src-tauri/src/school_browser_native.rs
@@ -9495,6 +9497,7 @@ checks:
     covers:
       - crates/app-school/src/browser/engine/presentation.rs
       - crates/app-school/src/browser/engine/operation.rs
+      - crates/app-school/src/browser/engine/visit.rs
       - apps/desktop/src-tauri/src/school_browser_native.rs
     verified: null
 

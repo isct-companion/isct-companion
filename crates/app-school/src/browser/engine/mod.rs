@@ -47,15 +47,17 @@ mod shared;
 mod sign_in;
 mod toolbar;
 mod uploads;
+mod visit;
 #[cfg(not(feature = "volatile-web-sessions"))]
 pub use sign_in::identity_pages;
 
 #[cfg(test)]
 pub(super) use away::REFRESH_AFTER_AWAY;
-use operation::{Landing, Start, Visit, WebOp};
+use operation::{Start, WebOp};
 use presentation::entry_target;
 use reports::Listener;
 use toolbar::interactive_url;
+use visit::{Landing, Visit};
 
 #[derive(Clone)]
 pub struct SchoolBrowserEngine(Arc<Inner>);
