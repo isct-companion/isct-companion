@@ -4,9 +4,7 @@
 //! types themselves.
 #[cfg(debug_assertions)]
 use super::school;
-use super::{
-    assignments, campus_printer, content, dto::pick, files, logs, reads, submissions, sync, writes,
-};
+use super::{assignments, campus_printer, content, files, logs, reads, submissions, sync, writes};
 use super::{runtime, AgentError, Context};
 use crate::operations::{
     operations,
@@ -306,7 +304,9 @@ where
         source,
         |cx, operation, args| {
             let answer = runtime()?.block_on(operation.call_in_folder(cx.files, args))?;
-            Ok(pick::<Fields>(&answer)?.into())
+            let named = Fields::deserialize(&answer)
+                .map_err(|error| AgentError::Compatibility(error.to_string()))?;
+            Ok(named.into())
         },
     )
 }

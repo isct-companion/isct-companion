@@ -2,7 +2,6 @@
 //! record: sync bookkeeping, and any field the store adds later, never reaches
 //! a client unless it is named here. School HTML
 //! arrives as plain text.
-use super::AgentError;
 use app_rules::{
     schedule::{
         alternation,
@@ -15,13 +14,8 @@ use app_rules::{
     workspace::{contracts, school_records},
 };
 use schemars::JsonSchema;
-use serde::{de::DeserializeOwned, Deserialize, Serialize};
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-
-/// The named fields of `row`.
-pub(super) fn pick<T: DeserializeOwned>(row: &Value) -> Result<T, AgentError> {
-    T::deserialize(row).map_err(|error| AgentError::Compatibility(error.to_string()))
-}
 
 /// Each record as a tool answers it.
 pub(super) fn all<'a, R: 'a, T: From<&'a R>>(records: impl IntoIterator<Item = &'a R>) -> Vec<T> {
@@ -29,7 +23,7 @@ pub(super) fn all<'a, R: 'a, T: From<&'a R>>(records: impl IntoIterator<Item = &
 }
 
 /// Text in the school's languages.
-#[derive(Clone, Debug, Default, Deserialize, Serialize, JsonSchema)]
+#[derive(Clone, Debug, Default, Serialize, JsonSchema)]
 #[serde(default)]
 pub(super) struct Text {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -47,7 +41,7 @@ impl From<&Localized> for Text {
     }
 }
 
-#[derive(Clone, Debug, Default, Deserialize, Serialize, JsonSchema)]
+#[derive(Clone, Debug, Default, Serialize, JsonSchema)]
 #[serde(default)]
 pub(super) struct Credits {
     pub(crate) lecture: f64,
@@ -65,7 +59,7 @@ impl From<&contracts::CreditSplit> for Credits {
     }
 }
 
-#[derive(Clone, Debug, Default, Deserialize, Serialize, JsonSchema)]
+#[derive(Clone, Debug, Default, Serialize, JsonSchema)]
 #[serde(default, rename_all = "camelCase")]
 /// A weekly meeting of a course: a template. It does not say what is held
 /// on a given date (holidays, cancellations, moved classes, exams); the
@@ -104,7 +98,7 @@ impl From<&contracts::Meeting> for Meeting {
     }
 }
 
-#[derive(Clone, Debug, Default, Deserialize, Serialize, JsonSchema)]
+#[derive(Clone, Debug, Default, Serialize, JsonSchema)]
 #[serde(default, rename_all = "camelCase")]
 pub(super) struct Course {
     pub id: String,
@@ -144,7 +138,7 @@ impl From<&contracts::Course> for Course {
     }
 }
 
-#[derive(Clone, Debug, Default, Deserialize, Serialize, JsonSchema)]
+#[derive(Clone, Debug, Default, Serialize, JsonSchema)]
 #[serde(default, rename_all = "camelCase")]
 pub(super) struct Assignment {
     pub id: String,
@@ -207,7 +201,7 @@ impl From<&contracts::FolderFile> for FolderFile {
 }
 
 /// One LMS item of a course: a page, file, link, folder or video.
-#[derive(Clone, Debug, Default, Deserialize, Serialize, JsonSchema)]
+#[derive(Clone, Debug, Default, Serialize, JsonSchema)]
 #[serde(default, rename_all = "camelCase")]
 pub(super) struct LmsItem {
     pub id: String,
@@ -261,7 +255,7 @@ impl From<&contracts::Material> for LmsItem {
 }
 
 /// The dates an intensive course (集中講義) meets on.
-#[derive(Clone, Debug, Default, Deserialize, Serialize, JsonSchema)]
+#[derive(Clone, Debug, Default, Serialize, JsonSchema)]
 #[serde(default, rename_all = "camelCase")]
 pub(super) struct Intensive {
     pub id: String,
@@ -276,7 +270,7 @@ pub(super) struct Intensive {
     pub room: Option<String>,
 }
 
-#[derive(Clone, Debug, Default, Deserialize, Serialize, JsonSchema)]
+#[derive(Clone, Debug, Default, Serialize, JsonSchema)]
 #[serde(default, rename_all = "camelCase")]
 pub(super) struct IntensiveDay {
     pub date: String,
@@ -304,7 +298,7 @@ impl From<&contracts::IntensiveSchedule> for Intensive {
 }
 
 /// A weekly personal event: a template, like a course meeting.
-#[derive(Clone, Debug, Default, Deserialize, Serialize, JsonSchema)]
+#[derive(Clone, Debug, Default, Serialize, JsonSchema)]
 #[serde(default, rename_all = "camelCase")]
 pub(super) struct Event {
     pub id: String,
@@ -333,7 +327,7 @@ impl From<&contracts::PersonalEvent> for Event {
 
 /// A date's school-calendar state: a personal exception, or a holiday,
 /// no-class, break or replacement day.
-#[derive(Clone, Debug, Default, Deserialize, Serialize, JsonSchema)]
+#[derive(Clone, Debug, Default, Serialize, JsonSchema)]
 #[serde(default, rename_all = "camelCase")]
 pub(super) struct CalendarDay {
     pub date: String,
@@ -358,13 +352,24 @@ impl From<&CalendarState> for CalendarDay {
 }
 
 /// An entry of the school's important-dates list covering a date.
-#[derive(Clone, Debug, Default, Deserialize, Serialize, JsonSchema)]
+#[derive(Clone, Debug, Default, Serialize, JsonSchema)]
 #[serde(default, rename_all = "camelCase")]
 pub(super) struct ImportantDate {
     pub(crate) start_date: String,
     pub(crate) end_date: String,
     pub label: Text,
     pub(crate) category: String,
+}
+
+impl From<&contracts::ImportantDate> for ImportantDate {
+    fn from(date: &contracts::ImportantDate) -> Self {
+        Self {
+            start_date: date.start_date.clone(),
+            end_date: date.end_date.clone(),
+            label: (&date.label).into(),
+            category: date.category.clone(),
+        }
+    }
 }
 
 /// One date as Core computes it for the app's calendar, with every personal
@@ -387,8 +392,8 @@ pub(super) struct Day {
     pub occurrences: Vec<Occurrence>,
 }
 
-impl Day {
-    pub(crate) fn from_agenda(agenda: timetable::DatedAgenda) -> Result<Self, AgentError> {
+impl From<timetable::DatedAgenda> for Day {
+    fn from(agenda: timetable::DatedAgenda) -> Self {
         let timetable::DatedAgenda {
             date,
             occurrences,
@@ -398,14 +403,14 @@ impl Day {
             calendar_notice,
             exam_period: _,
         } = agenda;
-        Ok(Self {
+        Self {
             date,
             no_classes,
             calendar_notice,
             calendar: calendar_state.as_ref().map(CalendarDay::from),
-            important_dates: pick(&json!(important_dates))?,
+            important_dates: all(important_dates.iter().map(|date| &date.row)),
             occurrences: occurrences.into_iter().map(Occurrence::from).collect(),
-        })
+        }
     }
 }
 
@@ -776,7 +781,7 @@ pub(super) fn wire_name<T: Serialize>(value: &T) -> String {
     }
 }
 
-#[derive(Clone, Debug, Default, Deserialize, Serialize, JsonSchema)]
+#[derive(Clone, Debug, Default, Serialize, JsonSchema)]
 #[serde(default, rename_all = "camelCase")]
 pub(super) struct GpaSummary {
     pub scope: String,
@@ -799,7 +804,7 @@ impl From<&contracts::GpaSummary> for GpaSummary {
 }
 
 /// One row of the 教務 GPA-by-term table, cell by cell.
-#[derive(Clone, Debug, Default, Deserialize, Serialize, JsonSchema)]
+#[derive(Clone, Debug, Default, Serialize, JsonSchema)]
 #[serde(default)]
 pub(super) struct GpaTerm {
     pub cells: Value,
@@ -812,7 +817,7 @@ impl From<&school_records::GpaByTerm> for GpaTerm {
 }
 
 /// One cell of the 教務 graduation requirement tables.
-#[derive(Clone, Debug, Default, Deserialize, Serialize, JsonSchema)]
+#[derive(Clone, Debug, Default, Serialize, JsonSchema)]
 #[serde(default)]
 pub(super) struct Requirement {
     pub(crate) table: u32,
@@ -834,7 +839,7 @@ impl From<&school_records::RequirementProgress> for Requirement {
 
 /// One 教務 grade row; undergraduate and graduate pages fill different
 /// fields.
-#[derive(Clone, Debug, Default, Deserialize, Serialize, JsonSchema)]
+#[derive(Clone, Debug, Default, Serialize, JsonSchema)]
 #[serde(default, rename_all = "camelCase")]
 pub(super) struct Grade {
     pub(crate) category: Text,
@@ -875,7 +880,7 @@ impl From<&school_records::Grade> for Grade {
 }
 
 /// One 教務 registration or declared-credit row.
-#[derive(Clone, Debug, Default, Deserialize, Serialize, JsonSchema)]
+#[derive(Clone, Debug, Default, Serialize, JsonSchema)]
 #[serde(default, rename_all = "camelCase")]
 pub(super) struct Registration {
     pub(crate) offering_id: String,
@@ -928,7 +933,7 @@ impl From<&school_records::Registration> for Registration {
 }
 
 /// A course offering in the local catalog.
-#[derive(Clone, Debug, Default, Deserialize, Serialize, JsonSchema)]
+#[derive(Clone, Debug, Default, Serialize, JsonSchema)]
 #[serde(default, rename_all = "camelCase")]
 pub(super) struct Offering {
     pub id: String,
@@ -966,7 +971,7 @@ impl From<&contracts::Offering> for Offering {
     }
 }
 
-#[derive(Clone, Debug, Default, Deserialize, Serialize, JsonSchema)]
+#[derive(Clone, Debug, Default, Serialize, JsonSchema)]
 #[serde(default, rename_all = "camelCase")]
 pub(super) struct RecommendedCourse {
     pub(crate) admission_year: i32,

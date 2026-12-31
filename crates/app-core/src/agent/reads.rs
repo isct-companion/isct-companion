@@ -124,7 +124,7 @@ impl Tool for Today {
             .next()
             .ok_or_else(|| AgentError::Compatibility("no agenda for today".into()))?;
         let classes = app_rules::views::today::classes_on(&agenda.occurrences);
-        let day = dto::Day::from_agenda(agenda)?;
+        let day = dto::Day::from(agenda);
         Ok(TodayAnswer {
             now: now.to_rfc3339(),
             no_classes: day.no_classes,
@@ -208,10 +208,7 @@ impl Tool for Schedule {
         Ok(ScheduleAnswer {
             from: from.to_string(),
             to: to.to_string(),
-            days: days
-                .into_iter()
-                .map(dto::Day::from_agenda)
-                .collect::<Result<_, _>>()?,
+            days: days.into_iter().map(dto::Day::from).collect(),
             problems: problems(&workspace),
         })
     }

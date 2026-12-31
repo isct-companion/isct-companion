@@ -1,17 +1,19 @@
 //! Tools that answer what the app's course page, search and calendar page
 //! show, from Core's own queries.
-use super::dto::{self, all, pick, wire_name};
+use super::dto::{self, all, wire_name};
 use super::registry::{Effect, Tool};
 use super::{non_empty, parse_term, AgentError, Context};
 use app_rules::{
-    schedule::{calendar::academic_year_calendar, exams, lesson_plan},
+    schedule::{
+        calendar::{academic_year_calendar, AcademicYearCalendar, OwnDay},
+        exams, lesson_plan,
+    },
     text::html::plain_text,
     views::{course_content::course_content, search::lecture_search},
     workspace::{changes::WorkspaceChange as W, contracts, rows},
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use serde_json::json;
 
 pub(super) struct CourseContent;
 
@@ -210,7 +212,7 @@ pub(super) struct SearchAnswer {
     exams: Vec<dto::Exam>,
 }
 
-#[derive(Default, Deserialize, Serialize, JsonSchema)]
+#[derive(Default, Serialize, JsonSchema)]
 #[serde(default, rename_all = "camelCase")]
 struct FoundCourse {
     id: String,
@@ -232,7 +234,7 @@ impl From<&contracts::Course> for FoundCourse {
     }
 }
 
-#[derive(Default, Deserialize, Serialize, JsonSchema)]
+#[derive(Default, Serialize, JsonSchema)]
 #[serde(default, rename_all = "camelCase")]
 struct FoundAssignment {
     id: String,
@@ -308,7 +310,7 @@ pub(super) struct YearArgs {
     year: i32,
 }
 
-#[derive(Default, Deserialize, Serialize, JsonSchema)]
+#[derive(Default, Serialize, JsonSchema)]
 #[serde(default, rename_all = "camelCase")]
 pub(super) struct YearAnswer {
     year: i32,
@@ -320,7 +322,7 @@ pub(super) struct YearAnswer {
     important_dates: Vec<dto::ImportantDate>,
 }
 
-#[derive(Default, Deserialize, Serialize, JsonSchema)]
+#[derive(Default, Serialize, JsonSchema)]
 #[serde(default)]
 struct YearQuarter {
     quarter: String,
@@ -328,7 +330,7 @@ struct YearQuarter {
     to: String,
 }
 
-#[derive(Default, Deserialize, Serialize, JsonSchema)]
+#[derive(Default, Serialize, JsonSchema)]
 #[serde(default, rename_all = "camelCase")]
 struct YearDay {
     date: String,
@@ -345,11 +347,37 @@ struct YearDay {
     exception: Option<Exception>,
 }
 
-#[derive(Deserialize, Serialize, JsonSchema)]
+#[derive(Serialize, JsonSchema)]
 struct Exception {
     id: String,
-    #[serde(rename(deserialize = "editVersion"))]
     version: String,
+}
+
+impl From<AcademicYearCalendar> for YearAnswer {
+    fn from(calendar: AcademicYearCalendar) -> Self {
+        let quarters = calendar.quarters.into_iter().map(|quarter| YearQuarter {
+            quarter: quarter.quarter,
+            from: quarter.from,
+            to: quarter.to,
+        });
+        let days = calendar.days.into_iter().map(|day| YearDay {
+            date: day.date,
+            kind: day.day_type,
+            replacement_day: day.replacement_day,
+            label: day.label,
+            exception: day.exception.map(|OwnDay(own)| Exception {
+                id: own.meta.id,
+                version: own.meta.edit_version.unwrap_or_default(),
+            }),
+        });
+        Self {
+            year: calendar.year,
+            published: calendar.published,
+            quarters: quarters.collect(),
+            days: days.collect(),
+            important_dates: all(calendar.important_dates.iter().map(|date| &date.row)),
+        }
+    }
 }
 
 impl Tool for AcademicYear {
@@ -362,6 +390,6 @@ impl Tool for AcademicYear {
 
     fn run(cx: &Context<'_>, YearArgs { year }: YearArgs) -> Result<YearAnswer, AgentError> {
         let (workspace, _) = cx.view()?;
-        pick(&json!(academic_year_calendar(&workspace, year)?))
+        Ok(academic_year_calendar(&workspace, year)?.into())
     }
 }
