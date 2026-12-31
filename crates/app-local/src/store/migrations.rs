@@ -683,8 +683,19 @@ fn convert_json_rows(transaction: &Transaction<'_>) -> Result<(), DataError> {
         }
         transaction.execute_batch(&format!("DROP TABLE {}_json;", school.table.name))?;
     }
-    for (dataset, prefix) in unread {
-        read_again(transaction, dataset, prefix)?;
+    for (dataset, prefix) in &unread {
+        read_again(transaction, *dataset, prefix)?;
+    }
+    // A course read before marks a material it does not know as new, which one
+    // that was left out here is not.
+    if unread
+        .iter()
+        .any(|(dataset, _)| *dataset == Dataset::LmsCourse)
+    {
+        transaction.execute(
+            "UPDATE dataset_state SET fetched_at=NULL WHERE dataset=?1",
+            [Dataset::LmsCourse.name()],
+        )?;
     }
     Ok(())
 }

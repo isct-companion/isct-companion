@@ -398,7 +398,8 @@ fn a_school_row_reads_back_as_its_reader_gave_it() {
 /// An older store's JSON rows are all there after their tables get columns, a
 /// row the school no longer lists stays missing, and a read that finds what
 /// was stored before writes nothing. A row that cannot be read is left out, and
-/// only what it came from is read again.
+/// only what it came from is read again: a course as if for the first time, so
+/// that a material left out does not come back as new.
 #[test]
 fn an_older_store_keeps_its_school_rows_when_their_tables_get_columns() {
     let store = data("school-upgrade");
@@ -410,12 +411,13 @@ fn an_older_store_keeps_its_school_rows_when_their_tables_get_columns() {
     }
     let gpa = Key::new(Dataset::KyomuPage, "gpa");
     let grades = Key::new(Dataset::KyomuPage, "grades");
+    let course = Key::new(Dataset::LmsCourse, "42");
     store
         .write::<_, DataError>(None, |tx| {
             for (table, sample) in &kept {
                 upsert_row(tx, table, sample)?;
             }
-            for key in [&gpa, &grades] {
+            for key in [&gpa, &grades, &course] {
                 completed(tx, key, Some("v"), app_infra::clock::now())?;
             }
             Ok(())
@@ -428,6 +430,8 @@ fn an_older_store_keeps_its_school_rows_when_their_tables_get_columns() {
             "INSERT INTO gpa_by_term(id,value,hash,updated_at,updated_by,rev)
                VALUES('no-cells','{\"id\":\"no-cells\"}','h','','kyomu',1),
                      ('no-json','{','h','','kyomu',1);
+             INSERT INTO lms_items(id,value,hash,updated_at,updated_by,rev)
+               VALUES('no-session','{\"id\":\"no-session\"}','h','','lms',1);
              DROP TABLE room_changes;
              CREATE TABLE room_changes (offering_id TEXT PRIMARY KEY, value TEXT NOT NULL);
              INSERT INTO room_changes VALUES
@@ -450,7 +454,9 @@ fn an_older_store_keeps_its_school_rows_when_their_tables_get_columns() {
     assert_eq!(changes[0].rooms, [("W9-101".to_owned(), "W935".to_owned())]);
     assert_eq!(changes[0].changed_at.to_rfc3339(), "2026-10-02T00:00:00.123456+00:00");
     let due = |key: &Key| !key_state(&store, key).unwrap().due_marks.is_empty();
-    assert!(due(&gpa) && !due(&grades));
+    assert!(due(&gpa) && due(&course) && !due(&grades));
+    let read_before = |key: &Key| key_state(&store, key).unwrap().fetched_at.is_some();
+    assert!(read_before(&gpa) && !read_before(&course));
     let hashes: i64 = connection
         .query_row("SELECT count(*) FROM grades WHERE hash='stored'", [], |row| row.get(0))
         .unwrap();
