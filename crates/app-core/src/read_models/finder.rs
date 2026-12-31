@@ -7,12 +7,12 @@ use app_local::store::{DataError, DataStore};
 use app_rules::{
     error::{Coded, ErrorCode, RuleError},
     finder::{
-        page, validate, FinderCatalog, FinderPage, FinderPersonal, FinderRequest, FINDER_READS,
+        finder_fields, page, validate, FinderCatalog, FinderPage, FinderPersonal, FinderRequest,
     },
     rooms::Rooms,
     text::locale::ContentLanguage,
     views::query::{WorkspaceQuery, WorkspaceQueryResult},
-    workspace::{changes::loaded_fields, contracts::Workspace, dates::Term},
+    workspace::{contracts::Workspace, dates::Term},
 };
 use std::sync::{Arc, Mutex};
 
@@ -71,7 +71,7 @@ impl FinderCache {
         let seq = store.commit_seq();
         // Only what a page reads besides the catalog; cached, so each
         // keystroke reads the same view.
-        let fields = loaded_fields(FINDER_READS.iter().copied());
+        let fields = finder_fields();
         let (workspace, _, content_revision) = store.view(&fields)?;
         let mut page = self.page(store, &workspace, &content_revision, request)?;
         page.seq = seq;

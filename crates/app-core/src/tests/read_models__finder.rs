@@ -1,7 +1,7 @@
 use super::*;
 use app_local::{
     ingest::subscriptions,
-    test_support::{isct_data, offering, science},
+    test_support::{isct_data, offering, science, seed},
 };
 use app_rules::test_support::typed;
 use app_rules::{
@@ -455,6 +455,53 @@ fn isct_data_study_guide_marks_reach_offerings_through_code_aliases_and_subjects
     assert_eq!(index.subject("ENT.G311"), index.subject("LAW.X301"));
     assert!(index.same_subject("LAW.X301").contains(&"ENT.G311"));
     assert_eq!(index.same_subject("NOT.A000"), ["NOT.A000"]);
+}
+
+/// The cache loads its own view of the store. The guide's list is a field of its
+/// own there, which the workspaces the other tests build cannot show missing.
+#[test]
+fn a_search_of_the_store_shows_the_study_guide_marks() {
+    let folder = crate::test_support::folder("isct-finder-marks");
+    let store = DataStore::initialize_dir(folder).unwrap().0;
+    let offering = json!({
+        "id":"202600002", "year":2026, "quarters":["3Q"], "code":"CSC.T241",
+        "title":{"en":"Systems"}, "instructors":[], "credits":{"lecture":2,"exercise":0,"lab":0},
+        "instructionLanguage":"ja", "format":{"kinds":["lecture"]}, "media":{},
+        "academicUnit":{}, "intensive":false, "fetchedAt":{}, "schedule":[],
+        "syllabusUrl":"https://syllabus.s.isct.ac.jp/courses/202600002"
+    });
+    store.catalog_upsert_offerings(&[offering]).unwrap();
+    store
+        .put_workspace_setting("preference.departmentId", json!("cs"))
+        .unwrap();
+    let cache = FinderCache::default();
+    let mark = |keys: Value| {
+        let request = json!({"year":2026,"term":"2026-3Q","includeIneligible":true,
+            "keys":keys,"input":"","limit":10});
+        let page = cache
+            .query(&store, serde_json::from_value(request).unwrap())
+            .unwrap();
+        let row = page.rows.into_iter().next()?;
+        row.recommended.map(|mark| (mark.group, mark.mark))
+    };
+    assert_eq!(mark(json!([])), None);
+
+    // The list arrives with a later read of the guides; the cache follows it.
+    seed(
+        &store,
+        "recommended_courses",
+        &json!({
+            "id":"cohort:2026:recommended:cs:CSC.T241:A", "departmentId":"cs", "admissionYear":2026,
+            "cohortYear":2026, "departmentRowId":"cohort:2026:department:cs",
+            "provenance":{"source":[]}, "code":"CSC.T241", "group":"A", "mark":"required",
+            "category":{"ja":"専門科目"}, "level":200, "title":{"en":"Systems"},
+            "credits":{"lecture":2,"exercise":0,"lab":0}, "competencies":[], "content":[],
+            "sourcePages":[12], "sourceKind":"table"
+        }),
+    );
+    let required = Some(("A".to_owned(), Some("required".to_owned())));
+    assert_eq!(mark(json!([])), required);
+    assert_eq!(mark(json!(["必修"])), required);
 }
 
 /// The departments the finder and study profile list (`departments.json`)

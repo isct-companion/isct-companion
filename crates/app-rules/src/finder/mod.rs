@@ -5,13 +5,13 @@
 use crate::error::RuleError;
 use crate::finder::conditions::normalized;
 use crate::school::departments::SyllabusDepartment;
-use crate::workspace::changes::WorkspaceChange;
+use crate::workspace::changes::{loaded_fields, WorkspaceChange};
 use crate::workspace::dates::Term;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
-    collections::{BTreeMap, HashSet},
+    collections::{BTreeMap, BTreeSet, HashSet},
     sync::Arc,
 };
 #[cfg(feature = "ts")]
@@ -150,6 +150,14 @@ pub const FINDER_READS: &[WorkspaceChange] = &[
     WorkspaceChange::Events,
     WorkspaceChange::Settings,
 ];
+
+/// The workspace fields a finder page reads: those of `FINDER_READS`, and the
+/// study guides' list, which only the finder computes from.
+pub fn finder_fields() -> BTreeSet<&'static str> {
+    let mut fields = loaded_fields(FINDER_READS.iter().copied());
+    fields.insert("recommendedCourses");
+    fields
+}
 
 pub fn validate(request: &FinderRequest) -> Result<(), RuleError> {
     Term::parse(&request.term)?;
