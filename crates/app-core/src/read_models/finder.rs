@@ -57,11 +57,32 @@ impl Coded for FinderError {
 /// and a build reads only pooled store connections, which never wait.
 #[derive(Default)]
 pub(crate) struct FinderCache {
-    catalog: Mutex<Option<CatalogEntry>>,
-    personal: Mutex<Option<PersonalEntry>>,
+    catalog: Mutex<Option<BuiltCatalog>>,
+    personal: Mutex<Option<BuiltPersonal>>,
 }
-type CatalogEntry = ((u16, [u64; 3], ContentLanguage), Arc<FinderCatalog>);
-type PersonalEntry = (Arc<FinderCatalog>, (String, String), Arc<FinderPersonal>);
+
+struct BuiltCatalog {
+    from: CatalogSource,
+    catalog: Arc<FinderCatalog>,
+}
+
+/// What a prepared catalog was built from.
+#[derive(PartialEq)]
+struct CatalogSource {
+    year: u16,
+    version: u64,
+    subjects: u64,
+    rooms: u64,
+    language: ContentLanguage,
+}
+
+struct BuiltPersonal {
+    catalog: Arc<FinderCatalog>,
+    content_revision: String,
+    term: String,
+    personal: Arc<FinderPersonal>,
+}
+
 impl FinderCache {
     pub(crate) fn query(
         &self,
@@ -125,6 +146,7 @@ impl FinderCache {
         let personal = self.personal(&catalog, workspace, content_revision, &request)?;
         Ok(page(&catalog, &personal, request, (catalog_version, content_revision))?)
     }
+
     fn catalog(
         &self,
         store: &DataStore,
@@ -136,25 +158,28 @@ impl FinderCache {
         // build's version or a newer one. The version is read before the
         // rows: a commit in between moves it again, so newer rows are never
         // kept under an older version.
-        let version = store.catalog_version();
-        let key = (
+        let from = CatalogSource {
             year,
-            [version, store.subject_version(), store.room_table_version()],
-            workspace.settings.language(),
-        );
-        if let Some((_, catalog)) = entry.as_ref().filter(|(k, _)| *k == key) {
-            return Ok((version, catalog.clone()));
+            version: store.catalog_version(),
+            subjects: store.subject_version(),
+            rooms: store.room_table_version(),
+            language: workspace.settings.language(),
+        };
+        let version = from.version;
+        if let Some(built) = entry.as_ref().filter(|built| built.from == from) {
+            return Ok((version, built.catalog.clone()));
         }
         // Isct-Data's course catalog as stored (`d/8j3ytx`). A search never
         // reads the network.
         let catalog = Arc::new(FinderCatalog::new(
             store.catalog_year(year)?,
             store.subject_index()?,
-            &Rooms::new(store.room_table()?, key.2),
+            &Rooms::new(store.room_table()?, from.language),
         ));
-        *entry = Some((key, catalog.clone()));
+        *entry = Some(BuiltCatalog { from, catalog: catalog.clone() });
         Ok((version, catalog))
     }
+
     fn personal(
         &self,
         catalog: &Arc<FinderCatalog>,
@@ -162,16 +187,22 @@ impl FinderCache {
         content_revision: &str,
         request: &FinderRequest,
     ) -> Result<Arc<FinderPersonal>, FinderError> {
-        let key = (content_revision.to_string(), request.term.clone());
         let mut entry = self.personal.guard();
-        if let Some((_, _, personal)) = entry
-            .as_ref()
-            .filter(|(c, k, _)| Arc::ptr_eq(c, catalog) && *k == key)
-        {
-            return Ok(personal.clone());
+        let same = |built: &&BuiltPersonal| {
+            Arc::ptr_eq(&built.catalog, catalog)
+                && built.content_revision == content_revision
+                && built.term == request.term
+        };
+        if let Some(built) = entry.as_ref().filter(same) {
+            return Ok(built.personal.clone());
         }
         let personal = Arc::new(FinderPersonal::new(workspace, catalog, &request.term)?);
-        *entry = Some((catalog.clone(), key, personal.clone()));
+        *entry = Some(BuiltPersonal {
+            catalog: catalog.clone(),
+            content_revision: content_revision.to_owned(),
+            term: request.term.clone(),
+            personal: personal.clone(),
+        });
         Ok(personal)
     }
 }
@@ -183,7 +214,7 @@ impl FinderCache {
         self.catalog
             .guard()
             .as_ref()
-            .map(|(_, catalog)| catalog.clone())
+            .map(|built| built.catalog.clone())
     }
 }
 
