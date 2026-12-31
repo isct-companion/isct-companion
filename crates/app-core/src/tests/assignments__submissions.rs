@@ -69,6 +69,7 @@ struct LmsState {
     saves: usize,
     removes: usize,
     save: SaveOutcome,
+    refuse_uploads: bool,
     hold_saves: bool,
     /// Turns the person's LMS switch off while the next upload runs.
     switch_off_on_upload: Option<DataStore>,
@@ -81,6 +82,8 @@ enum SaveOutcome {
     LostAfterApplying,
     /// The request times out before the LMS applies anything.
     LostBeforeApplying,
+    /// The LMS says no and changes nothing.
+    Refused,
 }
 
 impl SubmissionTransport for FakeLms {
@@ -135,6 +138,9 @@ impl SubmissionTransport for FakeLms {
             }
             let mut lms = self.0.state.lock().unwrap();
             lms.uploads += 1;
+            if lms.refuse_uploads {
+                return Err(TransportError::Rejected("no space".into()));
+            }
             lms.uploaded_from
                 .extend(files.iter().map(|file| file.path.clone()));
             let draft = 9000 + lms.uploads as u64;
@@ -160,12 +166,13 @@ impl SubmissionTransport for FakeLms {
             let mut lms = self.0.state.lock().unwrap();
             lms.saves += 1;
             let outcome = lms.save;
-            if outcome != SaveOutcome::LostBeforeApplying {
+            if !matches!(outcome, SaveOutcome::LostBeforeApplying | SaveOutcome::Refused) {
                 let files = lms.drafts.get(&draft).cloned().unwrap_or_default();
                 lms.submit(files);
             }
             match outcome {
                 SaveOutcome::Answered => Ok(()),
+                SaveOutcome::Refused => Err(TransportError::Rejected("closed".into())),
                 _ => Err(TransportError::Uncertain("timed out".into())),
             }
         })
@@ -292,6 +299,7 @@ impl Fixture {
                 saves: 0,
                 removes: 0,
                 save: SaveOutcome::Answered,
+                refuse_uploads: false,
                 hold_saves: false,
                 switch_off_on_upload: None,
             }),
@@ -557,6 +565,43 @@ async fn content_decides_whether_a_write_applied() {
     assert_eq!(settled.state, OperationState::Failed);
     assert_eq!(settled.failure, Some(ErrorCode::SubmissionMismatch));
     assert_eq!(fixture.calls(), (1, 1, 0));
+}
+
+// A refusal is final only where the LMS shows nothing changed. A refused
+// upload touched no submission, so it needs no read; a refused save is read
+// back, and applies after all when the LMS holds the files.
+#[tokio::test]
+async fn a_refusal_fails_a_write_that_changed_nothing() {
+    let fixture = Fixture::new();
+    fixture.put("report.pdf", b"%PDF-1 report").await;
+    let service = fixture.service();
+    let prepared = prepare_save(&service).await;
+    fixture.lms().refuse_uploads = true;
+    let reads = fixture.reads();
+    let stopped = fixture.execute(&service, &prepared).await;
+    assert_eq!((stopped.state, stopped.sent), (OperationState::Failed, false));
+    assert_eq!(stopped.failure, Some(ErrorCode::SubmissionRejected));
+    assert_eq!(service.status(&stopped.id).unwrap(), stopped);
+    assert_eq!((fixture.calls(), fixture.reads()), ((1, 0, 0), reads + 1));
+    assert!(service
+        .ledger
+        .refreshes_due(fixture.now())
+        .unwrap()
+        .is_empty());
+
+    fixture.lms().refuse_uploads = false;
+    fixture.lms().save = SaveOutcome::Refused;
+    let refused = fixture.execute(&service, &prepared).await;
+    assert_eq!((refused.state, refused.sent), (OperationState::Failed, true));
+    assert_eq!(refused.failure, Some(ErrorCode::SubmissionRejected));
+    assert_eq!((fixture.calls(), fixture.reads()), ((2, 1, 0), reads + 3));
+    assert_eq!(service.ledger.refreshes_due(fixture.now()).unwrap().len(), 1);
+
+    // A failed write leaves its preparation, and the assignment is free.
+    fixture.lms().save = SaveOutcome::Answered;
+    let done = fixture.execute(&service, &prepared).await;
+    assert_eq!((done.state, done.failure), (OperationState::Succeeded, None));
+    assert_eq!(fixture.calls(), (3, 2, 0));
 }
 
 // A save that times out before the LMS applied it is never failed by the
