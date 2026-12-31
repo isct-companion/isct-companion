@@ -9,6 +9,7 @@ use crate::workspace::class_groups::validate_class_groups;
 use crate::workspace::contracts;
 use crate::workspace::notifications::assignment_lead_minutes;
 use crate::workspace::periods::{validate_teaching_periods, TeachingPeriod};
+use crate::workspace::records::normalize_optional_nulls;
 use crate::workspace::study_profile::{
     canonicalize_study_enrollments, StudyEnrollment, ADMISSION_YEARS,
 };
@@ -365,9 +366,11 @@ pub fn validate_setting(key: &str, value: &Value) -> Result<(), RuleError> {
 /// Applies to `stored` the fields a form changed from what it was `shown`.
 /// Fields the form left alone keep what is stored now; a field changed to
 /// another value elsewhere meanwhile is a conflict
-/// (`approach/single-commit-path-events`).
+/// (`approach/single-commit-path-events`). `current` is `stored` as a form
+/// opened now would show it: what this version does not read of it is no change.
 pub fn apply_form_edit(
     stored: &mut Value,
+    current: &Value,
     shown: &Value,
     edited: &Value,
     label: &str,
@@ -375,8 +378,15 @@ pub fn apply_form_edit(
     if !shown.is_object() || !edited.is_object() {
         return Err(format!("{label} must be an object").into());
     }
-    let patch = settings_patch(shown, edited);
-    if !unchanged_since(stored, shown, &patch) {
+    // A field without a value says the same as null and left out, in the items
+    // of a list too.
+    let [shown, edited] = [shown, edited].map(|form| {
+        let mut form = form.clone();
+        normalize_optional_nulls(&mut form);
+        form
+    });
+    let patch = settings_patch(&shown, &edited);
+    if !unchanged_since(current, &shown, &patch) {
         return Err(RuleError::conflict(format!(
             "{label} changed elsewhere since the form opened"
         )));
@@ -387,18 +397,18 @@ pub fn apply_form_edit(
 
 /// Whether no field `patch` writes was changed to another value since the
 /// form showed it, including a field that was absent.
-fn unchanged_since(stored: &Value, shown: &Value, patch: &Map<String, Value>) -> bool {
+fn unchanged_since(current: &Value, shown: &Value, patch: &Map<String, Value>) -> bool {
     patch
         .iter()
-        .all(|(key, change)| match (stored.get(key), shown.get(key), change) {
+        .all(|(key, change)| match (current.get(key), shown.get(key), change) {
             (
-                Some(stored @ Value::Object(_)),
+                Some(current @ Value::Object(_)),
                 Some(shown @ Value::Object(_)),
                 Value::Object(change),
-            ) => unchanged_since(stored, shown, change),
-            (stored, shown, change) => {
+            ) => unchanged_since(current, shown, change),
+            (current, shown, change) => {
                 let mine = Some(change).filter(|change| !change.is_null());
-                three_way(&shown, &mine, &stored) != Changed::Conflict
+                three_way(&shown, &mine, &current) != Changed::Conflict
             }
         })
 }

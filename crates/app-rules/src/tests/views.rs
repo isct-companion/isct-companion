@@ -2269,6 +2269,7 @@ fn profile_form_preserves_identity_and_validates_or_resets_the_clock() {
         panic!("profile expected")
     };
     assert_eq!(json!(wire), normalized);
+
     let mut duplicate = profile.clone();
     duplicate["studyEnrollments"]
         .as_array_mut()
@@ -2292,6 +2293,11 @@ fn profile_form_preserves_identity_and_validates_or_resets_the_clock() {
         days_between(&data, "2026-04-13", "2026-04-13")[0].occurrences[0].start_time,
         "07:30"
     );
+    // A year far past the dates is refused, not computed with.
+    let mut distant = profile.clone();
+    distant["years"] = json!([{"academicYear":i32::MAX,"quarterStarts":{
+        "1Q":"2026-04-01","2Q":"2026-06-01","3Q":"2026-10-01","4Q":"2026-12-01"}}]);
+    assert!(validate_academic_profile(&row(&distant)).is_err());
     table[0].end_time = "11:00".into(); // overlaps 3–4
     profile["teachingPeriods"] = serde_json::to_value(&table).unwrap();
     assert!(validate_academic_profile(&row(&profile)).is_err());

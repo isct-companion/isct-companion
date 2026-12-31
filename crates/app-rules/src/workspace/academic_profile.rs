@@ -93,7 +93,7 @@ fn validate_quarter_starts(index: usize, config: &AcademicYearConfig) -> Result<
         return invalid(format!("Configured year {index} quarter starts must be chronological"));
     }
     let year = config.academic_year;
-    let (first, next) = (format!("{year}-04-01"), format!("{}-04-01", year + 1));
+    let (first, next) = (format!("{year}-04-01"), format!("{}-04-01", i64::from(year) + 1));
     let inside = |start: &&str| *start >= first.as_str() && *start < next.as_str();
     if !starts.iter().all(inside) {
         return invalid(format!(

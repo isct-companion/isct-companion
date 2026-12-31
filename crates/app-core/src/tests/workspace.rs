@@ -527,6 +527,108 @@ fn study_profile_and_calendar_edits_preserve_the_other_profile_fields() {
     assert!(matches!(error, DataError::Conflict(_)));
 }
 
+/// A year's quarter starts as the profile stores them.
+fn configured_year(year: i32) -> Value {
+    json!({"academicYear":year,"quarterStarts":{
+        "1Q":format!("{year}-04-01"),"2Q":format!("{year}-06-01"),
+        "3Q":format!("{year}-10-01"),"4Q":format!("{year}-12-01")
+    }})
+}
+
+/// The profile form, opened on what `service` shows now and left with `years`.
+fn years_form(service: &WorkspaceService, years: Value) -> WorkspaceIntent {
+    let shown = service.read_back().unwrap().workspace["academicProfile"].clone();
+    let mut edited = shown.clone();
+    edited["years"] = years;
+    WorkspaceIntent::EditAcademicProfile { shown, edited }
+}
+
+fn stored_profile(service: &WorkspaceService) -> Value {
+    let store = service.store.test_connection();
+    let sql = "SELECT value FROM settings WHERE key='academicProfile'";
+    let stored: String = store.query_row(sql, [], |row| row.get(0)).unwrap();
+    serde_json::from_str(&stored).unwrap()
+}
+
+/// The form shows the profile without what a newer version put inside an item.
+#[test]
+fn a_profile_form_saves_over_items_with_fields_of_a_newer_version() {
+    let service = service("newer-profile");
+    let mut newer = configured_year(2026);
+    newer["later"] = json!(1);
+    let profile = json!({"name":"My program","gradePath":[],"years":[newer]});
+    service
+        .store
+        .put_workspace_setting("academicProfile", profile)
+        .unwrap();
+
+    let form = years_form(&service, json!([configured_year(2026), configured_year(2027)]));
+    service.commit(form).unwrap();
+    assert_eq!(stored_profile(&service)["years"], json!([newer, configured_year(2027)]));
+}
+
+/// Core's check of the form answers a field without a value as null. That is no
+/// edit, so a study history changed meanwhile does not refuse the form.
+#[test]
+fn a_profile_form_is_not_refused_for_a_study_history_it_left_alone() {
+    use app_rules::workspace::study_profile::StudyStage::Master;
+    let service = service("untouched-history");
+    let transfer = json!({"stage":"undergraduate","entryKind":"transfer","admittedTerm":"2026-1Q"});
+    let profile = json!({"name":"My program","gradePath":[],"years":[],
+        "studyEnrollments":[transfer]});
+    service
+        .store
+        .put_workspace_setting("academicProfile", profile)
+        .unwrap();
+
+    let shown = service.read_back().unwrap().workspace["academicProfile"].clone();
+    let mut edited = shown.clone();
+    edited["studyEnrollments"][0]["entryGrade"] = Value::Null;
+    edited["years"] = json!([configured_year(2026)]);
+    let elsewhere = WorkspaceIntent::SetStudyProfile {
+        admission_year: None,
+        study_enrollments: vec![enrolled(Master, "2026-1Q")],
+    };
+    service.commit(elsewhere).unwrap();
+    service
+        .commit(WorkspaceIntent::EditAcademicProfile { shown, edited })
+        .unwrap();
+    let stored = stored_profile(&service);
+    assert_eq!(stored["years"], json!([configured_year(2026)]));
+    assert_eq!(stored["studyEnrollments"][0]["stage"], "master");
+}
+
+/// One year this version cannot read hides neither the others nor the rest of
+/// the profile, and saving the years again repairs them.
+#[test]
+fn an_unreadable_year_leaves_the_rest_of_the_profile() {
+    let service = service("unreadable-year");
+    let mut partial = configured_year(2027);
+    partial["quarterStarts"]
+        .as_object_mut()
+        .unwrap()
+        .remove("4Q");
+    let profile = json!({"name":"My program","admissionYear":2024,"gradePath":[],
+        "years":[configured_year(2026), partial]});
+    service
+        .store
+        .put_workspace_setting("academicProfile", profile)
+        .unwrap();
+
+    let shown = service.read_back().unwrap().workspace["academicProfile"].clone();
+    assert_eq!(shown["name"], "My program");
+    assert_eq!(shown["admissionYear"], 2024);
+    assert_eq!(shown["years"], json!([configured_year(2026)]));
+
+    let years = json!([configured_year(2026), configured_year(2027)]);
+    service.commit(years_form(&service, years.clone())).unwrap();
+    assert_eq!(stored_profile(&service)["years"], years);
+    assert_eq!(stored_profile(&service)["admissionYear"], 2024);
+    service
+        .commit(settings_patch(json!({"theme":"cool"})))
+        .unwrap();
+}
+
 #[test]
 fn invalid_study_history_is_rejected_atomically() {
     use app_rules::workspace::study_profile::StudyStage::{Master, Undergraduate};

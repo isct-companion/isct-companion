@@ -34,7 +34,7 @@ use app_rules::{
         class_groups::{validate_semester, ClassGroup},
         contracts::{CalendarException, ScheduleChange, Workspace},
         records::EditedRow,
-        rows::Stored,
+        rows::{shell_json, Stored},
         settings,
         study_profile::{canonicalize_study_enrollments, StudyEnrollment},
     },
@@ -521,7 +521,9 @@ impl WorkspaceEdit<'_> {
             } => self.set_study_profile(admission_year, study_enrollments),
             Intent::EditAcademicProfile { shown, edited } => {
                 let mut profile = self.write.stored_settings()?["academicProfile"].take();
-                settings::apply_form_edit(&mut profile, &shown, &edited, "academic profile")?;
+                let current = shell_json(&self.before.academic_profile)?;
+                let label = "academic profile";
+                settings::apply_form_edit(&mut profile, &current, &shown, &edited, label)?;
                 self.write.save_setting("academicProfile", &profile)
             }
             Intent::SelectTerm { term_id } => {
@@ -672,7 +674,8 @@ impl WorkspaceEdit<'_> {
     fn update_settings(&self, shown: Option<Value>, edited: Value) -> Result<(), DataError> {
         let mut settings = self.write.stored_settings()?["settings"].take();
         if let Some(shown) = shown {
-            settings::apply_form_edit(&mut settings, &shown, &edited, "settings")?;
+            let current = shell_json(&self.before.settings)?;
+            settings::apply_form_edit(&mut settings, &current, &shown, &edited, "settings")?;
         } else {
             if !edited.is_object() {
                 return Err("settings must be an object".into());

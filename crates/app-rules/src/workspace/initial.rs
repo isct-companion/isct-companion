@@ -1,11 +1,13 @@
 //! The workspace a first launch starts with, and what the stored settings make of
 //! it.
 use crate::error::RuleError;
-use crate::workspace::contracts::{Settings, Workspace};
+use crate::workspace::contracts::{AcademicProfile, Workspace};
 use crate::workspace::dates::Term;
 use crate::workspace::notifications::{
     DEFAULT_ASSIGNMENT_LEADS, DEFAULT_CLASS_LEAD_MINUTES, DEFAULT_EXAM_LEAD_MINUTES,
 };
+use crate::workspace::periods::validate_teaching_periods;
+use crate::workspace::settings::set_at;
 use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
 
@@ -42,13 +44,17 @@ pub fn initial_document(date: chrono::NaiveDate, device_id: &str) -> Value {
         "subscriptions": [],
         "scheduledTasks": [],
         "settings": initial_settings(),
-        "academicProfile": {"name": "Personal program", "gradePath": [], "years": []},
+        "academicProfile": initial_profile(),
         "importStatus": {"school": "not-configured"},
         "syncStatus": {
             "state": "needs-configuration",
             "message": "Cloud sync is off."
         }
     })
+}
+
+fn initial_profile() -> Value {
+    json!({"name": "Personal program", "gradePath": [], "years": []})
 }
 
 /// The settings before anything is chosen, as they are stored.
@@ -164,11 +170,18 @@ pub fn readable(document: &Value, initial: Workspace) -> Workspace {
         device_id: field(document, "deviceId").unwrap_or(initial.device_id),
         selected_term: field(document, "selectedTerm").unwrap_or(initial.selected_term),
         terms: field(document, "terms").or(initial.terms),
-        class_groups: field(document, "classGroups"),
-        settings: field(document, "settings")
-            .or_else(|| readable_settings(document.get("settings")?))
+        class_groups: document
+            .get("classGroups")
+            .filter(|stored| stored.is_object())
+            .and_then(|stored| readable_part(json!({}), stored)),
+        settings: document
+            .get("settings")
+            .and_then(|stored| readable_part(initial_settings(), stored))
             .unwrap_or(initial.settings),
-        academic_profile: field(document, "academicProfile").unwrap_or(initial.academic_profile),
+        academic_profile: document
+            .get("academicProfile")
+            .and_then(readable_profile)
+            .unwrap_or(initial.academic_profile),
         logs: field(document, "logs"),
         import_status: field(document, "importStatus").unwrap_or(initial.import_status),
         sync_status: field(document, "syncStatus").unwrap_or(initial.sync_status),
@@ -177,27 +190,55 @@ pub fn readable(document: &Value, initial: Workspace) -> Workspace {
     }
 }
 
-/// The settings with each stored value the type can hold.
-fn readable_settings(stored: &Value) -> Option<Settings> {
-    use serde::Deserialize;
-    fn take(settings: &mut Value, path: &str, stored: &Value) {
-        let kept = settings.clone();
-        if let Some(place) = settings.pointer_mut(path) {
-            *place = stored.clone();
-        }
-        if Settings::deserialize(&*settings).is_ok() {
-            return;
-        }
-        *settings = kept;
-        for (name, value) in stored.as_object().into_iter().flatten() {
-            let path = format!("{path}/{name}");
-            if settings.pointer(&path).is_none() {
-                crate::workspace::settings::set_at(settings, &path, Value::Null);
-            }
-            take(settings, &path, value);
-        }
+/// A table of class times counts whole or not at all: without the period that
+/// cannot be read there would be no timetable.
+fn readable_profile(stored: &Value) -> Option<AcademicProfile> {
+    let mut profile: AcademicProfile = readable_part(initial_profile(), stored)?;
+    profile
+        .teaching_periods
+        .take_if(|table| validate_teaching_periods(table).is_err());
+    Some(profile)
+}
+
+/// `stored` over `initial`, without the values its type cannot hold: one field or
+/// one item of a list that another version wrote does not take the rest with it.
+fn readable_part<T: DeserializeOwned>(initial: Value, stored: &Value) -> Option<T> {
+    let mut part = initial;
+    for (name, value) in stored.as_object().into_iter().flatten() {
+        put_readable::<T>(&mut part, &format!("/{name}"), value);
     }
-    let mut settings = initial_settings();
-    take(&mut settings, "", stored);
-    Settings::deserialize(settings).ok()
+    T::deserialize(part).ok()
+}
+
+/// Puts `stored` at `path` of `part`, or as much of it as `T` can hold there.
+fn put_readable<T: DeserializeOwned>(part: &mut Value, path: &str, stored: &Value) {
+    let put = |part: &mut Value, value: Value| {
+        let before = part.clone();
+        set_at(part, path, value);
+        let readable = T::deserialize(&*part).is_ok();
+        if !readable {
+            *part = before;
+        }
+        readable
+    };
+    if put(part, stored.clone()) {
+        return;
+    }
+    match stored {
+        Value::Object(fields) => {
+            for (name, value) in fields {
+                put_readable::<T>(part, &format!("{path}/{name}"), value);
+            }
+        }
+        Value::Array(items) => {
+            let mut readable = Vec::new();
+            for item in items {
+                readable.push(item.clone());
+                if !put(part, Value::Array(readable.clone())) {
+                    readable.pop();
+                }
+            }
+        }
+        _ => {}
+    }
 }
