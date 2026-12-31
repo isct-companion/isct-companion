@@ -49,7 +49,7 @@ use app_jobs::sync::PlanHints;
 use app_local::store::{
     self,
     ledger_store::{self, LedgerStore},
-    root, DataStore, StoreKind,
+    root, DataStore, StoreKind, StoreRoot,
 };
 use app_rules::error::{Coded, CoreFailure, ErrorCode};
 use app_school::moodle::submission::{
@@ -60,7 +60,7 @@ use operation::{Operation, Verdict};
 use preparation::{confirm, reversibility, supported, within_limits, PREPARATION_TTL};
 use serde::{Deserialize, Serialize};
 use snapshots::Snapshots;
-use std::sync::Arc;
+use std::{path::PathBuf, sync::Arc};
 
 /// The service as opened with Core, or why it could not open (a ledger
 /// another build wrote, an unreadable data folder): then writes are off and
@@ -136,49 +136,17 @@ impl SubmissionService {
         tasks: RuntimeTasks,
         now: Clock,
     ) -> Result<Self, SubmissionError> {
-        let root = store.root();
-        let active = root
-            .active(StoreKind::Submissions)
-            .map_err(|error| SubmissionError::Storage(error.to_string()))?;
-        let generation = match active {
-            Some(active) if active.format == ledger_store::FORMAT => {
-                root.paths().generation(StoreKind::Submissions, &active.id)
-            }
-            Some(active) => {
-                return Err(SubmissionError::UnsupportedLedger {
-                    found: active.format,
-                    expected: ledger_store::FORMAT,
-                })
-            }
-            None => {
-                let (id, directory) = root
-                    .new_generation(StoreKind::Submissions)
-                    .map_err(|error| SubmissionError::Storage(error.to_string()))?;
-                let built = LedgerStore::create(&directory.join(ledger_store::FILE))
-                    .map_err(SubmissionError::from)
-                    .and_then(|()| Snapshots::open(&directory, root.clone()).map(|_| ()))
-                    .map_err(|error| store::StoreOpenError::Io(error.to_string()));
-                root::finish_candidate(&directory, built)
-                    .and_then(|()| {
-                        root.publish(&[root::Candidate {
-                            kind: StoreKind::Submissions,
-                            generation: root::Generation { id, format: ledger_store::FORMAT },
-                        }])
-                    })
-                    .map_err(|error| SubmissionError::Storage(error.to_string()))?;
-                directory
-            }
-        };
+        let generation = open_generation(store.root())?;
         let service = Self {
             store: store.clone(),
             workspaces,
             transport,
             grant: Arc::new(grant),
             ledger: Arc::new(Ledger::open(&generation.join(ledger_store::FILE))?),
-            snapshots: Arc::new(Snapshots::open(&generation, root.clone())?),
+            snapshots: Arc::new(Snapshots::open(&generation, store.root().clone())?),
             plan,
             tasks,
-            owner: root.boot().to_owned(),
+            owner: store.root().boot().to_owned(),
             now,
         };
         service.recover()?;
@@ -206,18 +174,17 @@ impl SubmissionService {
     /// shows what it did.
     fn recover(&self) -> Result<(), SubmissionError> {
         for mut operation in self.ledger.orphaned(&self.owner)? {
-            let from = operation.state;
-            match from {
+            match operation.state {
                 OperationState::Prepared | OperationState::Uploading => {
                     operation.failure = Some(ErrorCode::Stopped);
-                    self.advance(&mut operation, OperationState::Failed, from)?;
+                    self.advance(&mut operation, OperationState::Failed)?;
                 }
-                OperationState::Saving | OperationState::Verifying => {
-                    self.advance(&mut operation, OperationState::OutcomeUnknown, from)?;
-                }
-                // Read on its schedule, now owned by this run.
-                OperationState::OutcomeUnknown => {
-                    self.advance(&mut operation, OperationState::OutcomeUnknown, from)?;
+                // One unknown already is read on its schedule, now owned by
+                // this run.
+                OperationState::Saving
+                | OperationState::Verifying
+                | OperationState::OutcomeUnknown => {
+                    self.advance(&mut operation, OperationState::OutcomeUnknown)?;
                 }
                 OperationState::Succeeded | OperationState::Failed => {}
             }
@@ -246,30 +213,28 @@ impl SubmissionService {
     ) -> Result<SubmissionOperation, SubmissionError> {
         self.allowed()?;
         let now = self.now();
-        let Some(prepared) = self
-            .ledger
-            .preparation(&request.preparation_id)?
-            .filter(|preparation| preparation.expires_at > now)
-        else {
-            return self.repeated(&request.preparation_id);
+        let id = &request.preparation_id;
+        let recorded = self.ledger.preparation(id)?;
+        let Some(prepared) = recorded.filter(|found| found.expires_at > now) else {
+            return self.repeated(id);
         };
         confirm(&prepared.summary(), &request.summary)?;
         if prepared.action == SubmissionAction::Save {
             self.check_files(&prepared).await?;
         }
-        let claimed =
-            self.ledger
-                .claim(&request.preparation_id, now, &self.owner, |preparation| {
-                    confirm(&preparation.summary(), &request.summary)
-                })?;
+
+        let claimed = self.ledger.claim(id, now, &self.owner, |preparation| {
+            confirm(&preparation.summary(), &request.summary)
+        })?;
         let (preparation, operation) = match claimed {
             Claim::Claimed(preparation, operation) => (*preparation, *operation),
-            Claim::Busy(existing) if existing.key == Operation::new(&prepared, now).key => {
+            Claim::Busy(existing) if existing.key == prepared.key() => {
                 return Ok(existing.public());
             }
             Claim::Busy(existing) => return Err(refusal(&existing)),
-            Claim::Expired => return self.repeated(&request.preparation_id),
+            Claim::Expired => return self.repeated(id),
         };
+
         // Core owns a claimed write to its end: a caller that stops waiting
         // does not stop it, and shutdown waits for it.
         let service = self.clone();
@@ -304,6 +269,43 @@ impl SubmissionService {
             .operation(operation)?
             .ok_or_else(|| SubmissionError::Input("The submission operation is unknown.".into()))
     }
+}
+
+/// The folder of the active ledger generation, a new and empty one when there
+/// is none yet. One of another format is refused and kept as it is.
+fn open_generation(root: &StoreRoot) -> Result<PathBuf, SubmissionError> {
+    match root.active(StoreKind::Submissions).map_err(storage)? {
+        Some(active) if active.format == ledger_store::FORMAT => {
+            Ok(root.paths().generation(StoreKind::Submissions, &active.id))
+        }
+        Some(active) => Err(SubmissionError::UnsupportedLedger {
+            found: active.format,
+            expected: ledger_store::FORMAT,
+        }),
+        None => new_generation(root),
+    }
+}
+
+fn new_generation(root: &StoreRoot) -> Result<PathBuf, SubmissionError> {
+    let (id, folder) = root
+        .new_generation(StoreKind::Submissions)
+        .map_err(storage)?;
+    let built = LedgerStore::create(&folder.join(ledger_store::FILE))
+        .map_err(SubmissionError::from)
+        .and_then(|()| Snapshots::create_folders(&folder))
+        .map_err(|error| store::StoreOpenError::Io(error.to_string()));
+    root::finish_candidate(&folder, built).map_err(storage)?;
+    let generation = root::Generation { id, format: ledger_store::FORMAT };
+    root.publish(&[root::Candidate {
+        kind: StoreKind::Submissions,
+        generation,
+    }])
+    .map_err(storage)?;
+    Ok(folder)
+}
+
+fn storage(error: store::StoreOpenError) -> SubmissionError {
+    SubmissionError::Storage(error.to_string())
 }
 
 /// Why a write to an assignment with an unsettled one is refused.

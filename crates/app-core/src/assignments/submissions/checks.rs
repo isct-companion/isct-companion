@@ -24,22 +24,29 @@ impl SubmissionService {
     /// come, then the assignments settled writes changed.
     pub(crate) async fn run_due(&self) -> Result<(), SubmissionError> {
         let now = self.now();
+        self.check_unknown_writes(now).await?;
+        self.refresh_changed_assignments(now).await
+    }
+
+    async fn check_unknown_writes(&self, now: i64) -> Result<(), SubmissionError> {
         for (operation, checks) in self.ledger.checks_due(now)? {
-            let id = operation.id.clone();
-            let settled = self.verify(operation, checks).await?;
-            if !settled.state.settled() {
+            let checked = self.verify(operation, checks).await?;
+            if !checked.state.settled() {
                 let wait = backoff::delay(CHECK_FIRST, 3, CHECK_MAX, checks);
-                self.ledger.schedule_check(&id, self.now() + wait, false)?;
+                self.ledger.put_off_check(&checked.id, self.now() + wait)?;
             }
         }
+        Ok(())
+    }
+
+    async fn refresh_changed_assignments(&self, now: i64) -> Result<(), SubmissionError> {
         for refresh in self.ledger.refreshes_due(now)? {
-            let key = Key::lms_assignments(refresh.lms_course_id);
             let Some(plan) = self.plan.engine() else {
                 return Ok(());
             };
-            let landed =
-                tokio::time::timeout(REFRESH_WAIT, plan.refresh_key(key, refresh.revision)).await;
-            let retry = match landed {
+            let key = Key::lms_assignments(refresh.lms_course_id);
+            let read = plan.refresh_key(key, refresh.revision);
+            let retry = match tokio::time::timeout(REFRESH_WAIT, read).await {
                 Ok(Ok(())) => None,
                 Ok(Err(ReadRefused::Stopped)) => return Ok(()),
                 _ => Some(self.now() + REFRESH_RETRY),
@@ -52,8 +59,7 @@ impl SubmissionService {
     /// An unknown write has a check queued.
     pub(super) fn ensure_checked(&self, operation: &Operation) -> Result<(), SubmissionError> {
         if operation.state == OperationState::OutcomeUnknown {
-            self.ledger
-                .schedule_check(&operation.id, self.now(), true)?;
+            self.ledger.queue_check(&operation.id, self.now())?;
             self.plan.duties_changed();
         }
         Ok(())

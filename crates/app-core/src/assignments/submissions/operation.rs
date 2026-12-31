@@ -3,7 +3,7 @@
 use super::preparation::{Preparation, SnapshotFile};
 use app_rules::{error::ErrorCode, freshness::Key};
 use app_school::moodle::submission::{
-    LmsIdentity, LmsModule, RemoteState, RemoteStatus, RemoteSubmission,
+    LmsIdentity, LmsModule, RemoteContent, RemoteState, RemoteStatus, RemoteSubmission,
 };
 use serde::{Deserialize, Serialize};
 
@@ -162,8 +162,7 @@ impl Operation {
         if remote.identity != self.identity || remote.assign_id != self.assign_id {
             return Verdict::Inconclusive;
         }
-        let state = &remote.state;
-        if state == &self.baseline {
+        if remote.state == self.baseline {
             // Nothing moved: only a refusal the LMS answered proves it did
             // not apply; a lost or late answer may still land.
             return match (self.answered, self.failure) {
@@ -171,22 +170,8 @@ impl Operation {
                 _ => Verdict::Inconclusive,
             };
         }
-        let shown = state.attempt == self.baseline.attempt
-            && match self.action {
-                SubmissionAction::Save => {
-                    state.status == RemoteStatus::Submitted
-                        && state.time_modified > self.baseline.time_modified
-                        && state.files.len() == self.files.len()
-                        && state.files.iter().zip(&self.files).all(|(remote, local)| {
-                            remote.name == local.name && remote.bytes == local.bytes
-                        })
-                }
-                SubmissionAction::Remove => {
-                    matches!(state.status, RemoteStatus::New | RemoteStatus::Reopened)
-                        && state.files.is_empty()
-                }
-            };
-        if !shown {
+
+        if !self.leaves(&remote.state) {
             // The LMS holds something this write does not leave.
             return Verdict::NotApplied(ErrorCode::SubmissionMismatch);
         }
@@ -194,20 +179,40 @@ impl Operation {
             return Verdict::Applied;
         }
         match &remote.content {
-            Some(content) => {
-                let same = content.len() == self.files.len()
-                    && content.iter().zip(&self.files).all(|(remote, local)| {
-                        remote.name == local.name && remote.sha256 == local.sha256
-                    });
-                if same {
-                    Verdict::Applied
-                } else {
-                    Verdict::NotApplied(ErrorCode::SubmissionMismatch)
-                }
-            }
+            Some(content) if self.sent_exactly(content) => Verdict::Applied,
+            Some(_) => Verdict::NotApplied(ErrorCode::SubmissionMismatch),
             // Same names and sizes, content unseen.
             None => Verdict::Inconclusive,
         }
+    }
+
+    /// Whether `state` looks as the submission does after this write.
+    fn leaves(&self, state: &RemoteState) -> bool {
+        if state.attempt != self.baseline.attempt {
+            return false;
+        }
+        match self.action {
+            SubmissionAction::Save => {
+                state.status == RemoteStatus::Submitted
+                    && state.time_modified > self.baseline.time_modified
+                    && state.files.len() == self.files.len()
+                    && state.files.iter().zip(&self.files).all(|(remote, local)| {
+                        remote.name == local.name && remote.bytes == local.bytes
+                    })
+            }
+            SubmissionAction::Remove => {
+                matches!(state.status, RemoteStatus::New | RemoteStatus::Reopened)
+                    && state.files.is_empty()
+            }
+        }
+    }
+
+    fn sent_exactly(&self, content: &[RemoteContent]) -> bool {
+        content.len() == self.files.len()
+            && content
+                .iter()
+                .zip(&self.files)
+                .all(|(remote, local)| remote.name == local.name && remote.sha256 == local.sha256)
     }
 
     /// The assignment's key the write changes, by the ledger's own record.
