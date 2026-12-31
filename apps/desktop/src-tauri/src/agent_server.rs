@@ -1,6 +1,6 @@
 //! Authenticated MCP Streamable HTTP endpoint owned by the desktop process.
 
-use crate::{agent_clients::AgentClients, CommandError};
+use crate::{agent_clients::AgentClients, agent_token::load_or_create_token, CommandError};
 use app_core::{
     agent::{AgentError, ToolSpec},
     error::{Coded, CoreFailure, ErrorCode},
@@ -30,11 +30,13 @@ use rmcp::{
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::{
-    fs::OpenOptions,
-    io::{ErrorKind, Read, Write},
+    io::ErrorKind,
     net::{Ipv4Addr, SocketAddrV4},
-    path::{Path, PathBuf},
-    sync::Arc,
+    path::PathBuf,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
     time::Duration,
 };
 use subtle::ConstantTimeEq;
@@ -83,6 +85,15 @@ enum AccessState {
     Failed(CoreFailure),
 }
 
+impl AccessState {
+    /// Turns the access off, and drains the listener if there is one.
+    async fn stop(&mut self) {
+        if let Self::Listening(server) = std::mem::replace(self, Self::Off) {
+            server.shutdown().await;
+        }
+    }
+}
+
 /// Owns the MCP listener for the lifetime of the "Allow local agents"
 /// setting: the token is minted and the port bound only while it is on.
 /// Core still rechecks permission on every tool call.
@@ -91,7 +102,7 @@ pub(crate) struct AgentAccess {
     token_path: PathBuf,
     port: u16,
     state: Mutex<AccessState>,
-    closed: std::sync::atomic::AtomicBool,
+    closed: AtomicBool,
 }
 
 /// Core's port into the listener: Core decides when it matches the setting
@@ -122,7 +133,7 @@ impl AgentAccess {
             token_path,
             port,
             state: Mutex::new(AccessState::Off),
-            closed: std::sync::atomic::AtomicBool::new(false),
+            closed: AtomicBool::new(false),
         }
     }
 
@@ -140,37 +151,23 @@ impl AgentAccess {
     /// Start or stop the listener to match `enabled`, the setting as read.
     async fn apply(&self, enabled: Result<bool, CoreFailure>) -> AgentConnection {
         let mut state = self.state.lock().await;
-        let closed = self.closed.load(std::sync::atomic::Ordering::Acquire);
-        match (enabled, closed) {
-            (Ok(true), false) => {
-                if !matches!(*state, AccessState::Listening(_)) {
-                    let next = match AgentServer::bind(
-                        self.core.clone(),
-                        self.token_path.clone(),
-                        self.port,
-                    )
-                    .await
-                    {
-                        Ok(server) => AccessState::Listening(server),
-                        // Core retries; the same reason is logged once.
-                        Err(failure) if matches!(&*state, AccessState::Failed(last) if *last == failure) => {
-                            AccessState::Failed(failure)
-                        }
-                        Err(failure) => AccessState::Failed(failure.logged()),
-                    };
-                    *state = next;
-                }
+        let wanted = matches!(enabled, Ok(true)) && !self.closed.load(Ordering::Acquire);
+        if !wanted {
+            state.stop().await;
+            if let Err(failure) = enabled {
+                *state = AccessState::Failed(failure.logged());
             }
-            (enabled, _) => {
-                if let AccessState::Listening(server) =
-                    std::mem::replace(&mut *state, AccessState::Off)
-                {
-                    server.shutdown().await;
+        } else if !matches!(*state, AccessState::Listening(_)) {
+            let bound =
+                AgentServer::bind(self.core.clone(), self.token_path.clone(), self.port).await;
+            *state = match bound {
+                Ok(server) => AccessState::Listening(server),
+                // Core retries; the same reason is logged once.
+                Err(failure) if matches!(&*state, AccessState::Failed(last) if *last == failure) => {
+                    AccessState::Failed(failure)
                 }
-                if let Err(failure) = enabled {
-                    *state = AccessState::Failed(failure.logged());
-                }
-            }
+                Err(failure) => AccessState::Failed(failure.logged()),
+            };
         }
         match &*state {
             AccessState::Off => AgentConnection::Off,
@@ -200,12 +197,8 @@ impl AgentAccess {
 
     /// Stop admission permanently and drain the listener, if any.
     pub(crate) async fn shutdown(&self) {
-        self.closed
-            .store(true, std::sync::atomic::Ordering::Release);
-        let mut state = self.state.lock().await;
-        if let AccessState::Listening(server) = std::mem::replace(&mut *state, AccessState::Off) {
-            server.shutdown().await;
-        }
+        self.closed.store(true, Ordering::Release);
+        self.state.lock().await.stop().await;
     }
 }
 
@@ -262,83 +255,6 @@ impl AgentServer {
         }
         self.calls.wait().await;
     }
-}
-
-fn load_or_create_token(path: &Path) -> std::io::Result<String> {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    match read_token(path) {
-        Ok(token) => return Ok(token),
-        Err(error) if error.kind() != ErrorKind::NotFound => return Err(error),
-        Err(_) => {}
-    }
-    let token = format!("{}{}", uuid::Uuid::new_v4().simple(), uuid::Uuid::new_v4().simple());
-    let temporary = path.with_extension(format!("{}.tmp", uuid::Uuid::new_v4().simple()));
-    let mut options = OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    match options.open(&temporary) {
-        Ok(mut file) => {
-            if let Err(error) = file
-                .write_all(token.as_bytes())
-                .and_then(|_| file.sync_all())
-            {
-                drop(file);
-                let _ = std::fs::remove_file(&temporary);
-                return Err(error);
-            }
-            drop(file);
-            match std::fs::hard_link(&temporary, path) {
-                Ok(()) => {
-                    let _ = std::fs::remove_file(&temporary);
-                    Ok(token)
-                }
-                Err(error) if error.kind() == ErrorKind::AlreadyExists => {
-                    let _ = std::fs::remove_file(&temporary);
-                    read_token(path)
-                }
-                Err(error) => {
-                    let _ = std::fs::remove_file(&temporary);
-                    Err(error)
-                }
-            }
-        }
-        Err(error) => Err(error),
-    }
-}
-
-fn read_token(path: &Path) -> std::io::Result<String> {
-    let metadata = std::fs::symlink_metadata(path)?;
-    if metadata.file_type().is_symlink() || !metadata.is_file() {
-        return Err(std::io::Error::new(
-            ErrorKind::InvalidData,
-            "The MCP authorization token must be a regular file.",
-        ));
-    }
-    let mut token = String::new();
-    OpenOptions::new()
-        .read(true)
-        .open(path)?
-        .take(128)
-        .read_to_string(&mut token)?;
-    let token = token.trim().to_owned();
-    if token.len() != 64 || !token.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-        return Err(std::io::Error::new(
-            ErrorKind::InvalidData,
-            "The MCP authorization token is invalid.",
-        ));
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
-    }
-    Ok(token)
 }
 
 #[derive(Clone)]

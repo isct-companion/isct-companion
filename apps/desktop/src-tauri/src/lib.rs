@@ -22,6 +22,7 @@ use school_web::SchoolWebController;
 
 mod agent_clients;
 mod agent_server;
+mod agent_token;
 mod cloud;
 mod cloud_sync;
 mod command_error;
