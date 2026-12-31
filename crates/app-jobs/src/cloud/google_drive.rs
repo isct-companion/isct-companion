@@ -13,6 +13,10 @@ use app_infra::oauth::code_exchange::{self, CodeExchange, OAuthClient};
 use app_infra::oauth::OAuthError;
 use app_infra::vault::SecretVault;
 use app_rules::error::ErrorCode;
+use reqwest::{
+    header::{CONTENT_TYPE, IF_MATCH},
+    RequestBuilder, Response, StatusCode,
+};
 use serde::{Deserialize, Serialize};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use url::Url;
@@ -42,7 +46,7 @@ fn signed_out(detail: impl Into<String>) -> DocumentError {
 }
 
 /// Drive answered, but not with what was asked for.
-fn refused(what: &str, status: reqwest::StatusCode) -> DocumentError {
+fn refused(what: &str, status: StatusCode) -> DocumentError {
     DocumentError::failed(
         ErrorCode::Unavailable,
         format!("Google Drive {what} failed ({}).", status.as_u16()),
@@ -101,41 +105,20 @@ impl<A: DriveAuthorization> GoogleDrive<A> {
         &self.auth
     }
 
-    async fn send(
-        &self,
-        method: reqwest::Method,
-        url: Url,
-        content_type: Option<&str>,
-        body: Option<Vec<u8>>,
-        etag: Option<&str>,
-    ) -> Result<reqwest::Response, DocumentError> {
-        if body
-            .as_ref()
-            .is_some_and(|body| body.len() > MAX_BODY_BYTES)
-        {
-            return Err(DocumentError::TooLarge);
-        }
+    /// Sends `request` with this device's authorization.
+    async fn send(&self, request: RequestBuilder) -> Result<Response, DocumentError> {
         // One retry with a fresh token: a native token source (Android) can
         // hand out a token that Drive has already revoked.
         for refresh in [false, true] {
-            let mut request = self
-                .client
-                .request(method.clone(), url.clone())
+            let attempt = request
+                .try_clone()
+                .ok_or_else(|| internal("a Drive request cannot be sent twice"))?
                 .bearer_auth(self.auth.access_token(refresh).await?);
-            if let Some(etag) = etag {
-                request = request.header(reqwest::header::IF_MATCH, etag);
-            }
-            if let Some(content_type) = content_type {
-                request = request.header(reqwest::header::CONTENT_TYPE, content_type);
-            }
-            if let Some(body) = &body {
-                request = request.body(body.clone());
-            }
-            let response = request.send().await.map_err(app_infra::http::classify)?;
+            let response = attempt.send().await.map_err(app_infra::http::classify)?;
             if response.status().is_redirection() {
                 return Err(refused("request", response.status()));
             }
-            if response.status() != reqwest::StatusCode::UNAUTHORIZED {
+            if response.status() != StatusCode::UNAUTHORIZED {
                 return Ok(response);
             }
         }
@@ -153,9 +136,7 @@ impl<A: DriveAuthorization> GoogleDrive<A> {
         let mut files = Vec::new();
         let mut url = base.clone();
         loop {
-            let response = self
-                .send(reqwest::Method::GET, url, None, None, None)
-                .await?;
+            let response = self.send(self.client.get(url)).await?;
             if !response.status().is_success() {
                 return Err(refused("lookup", response.status()));
             }
@@ -174,16 +155,14 @@ impl<A: DriveAuthorization> GoogleDrive<A> {
     }
 
     async fn download(&self, id: &str, etag: Option<&str>) -> Result<Vec<u8>, DocumentError> {
-        let response = self
-            .send(
-                reqwest::Method::GET,
-                endpoint(&format!("https://www.googleapis.com/drive/v3/files/{id}?alt=media"))?,
-                None,
-                None,
-                etag,
-            )
-            .await?;
-        if response.status() == reqwest::StatusCode::PRECONDITION_FAILED {
+        let url = endpoint(&format!("https://www.googleapis.com/drive/v3/files/{id}?alt=media"))?;
+        let mut request = self.client.get(url);
+        if let Some(etag) = etag {
+            request = request.header(IF_MATCH, etag);
+        }
+
+        let response = self.send(request).await?;
+        if response.status() == StatusCode::PRECONDITION_FAILED {
             return Err(DocumentError::Conflict);
         }
         if !response.status().is_success() {
@@ -202,17 +181,15 @@ impl<A: DriveAuthorization> GoogleDrive<A> {
 
     /// Replaces a file by name, creating it in the app folder if missing.
     pub(crate) async fn write_file(&self, name: &str, bytes: Vec<u8>) -> Result<(), DocumentError> {
-        let response = if let Some(file) = self.files_named(name).await?.first() {
-            let id = &file.id;
-            let mut url =
-                endpoint(&format!("https://www.googleapis.com/upload/drive/v3/files/{id}"))?;
-            url.query_pairs_mut().append_pair("uploadType", "media");
-            self.send(reqwest::Method::PATCH, url, Some("application/json"), Some(bytes), None)
-                .await?
-        } else {
+        let files = self.files_named(name).await?;
+        let Some(DriveFile { id, .. }) = files.first() else {
             return self.create_file(name, bytes).await;
         };
-        Self::write_result(response)
+        let mut url = endpoint(&format!("https://www.googleapis.com/upload/drive/v3/files/{id}"))?;
+        url.query_pairs_mut().append_pair("uploadType", "media");
+
+        let request = with_body(self.client.patch(url), "application/json", bytes)?;
+        check_written(&self.send(request).await?)
     }
 
     /// Deletes every file of that name. App-folder files skip the trash.
@@ -220,11 +197,9 @@ impl<A: DriveAuthorization> GoogleDrive<A> {
         for file in self.files_named(name).await? {
             let id = &file.id;
             let url = endpoint(&format!("https://www.googleapis.com/drive/v3/files/{id}"))?;
-            let response = self
-                .send(reqwest::Method::DELETE, url, None, None, None)
-                .await?;
-            if response.status() != reqwest::StatusCode::NOT_FOUND {
-                Self::write_result(response)?;
+            let response = self.send(self.client.delete(url)).await?;
+            if response.status() != StatusCode::NOT_FOUND {
+                check_written(&response)?;
             }
         }
         Ok(())
@@ -241,23 +216,10 @@ impl<A: DriveAuthorization> GoogleDrive<A> {
         body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
         let mut url = endpoint("https://www.googleapis.com/upload/drive/v3/files")?;
         url.query_pairs_mut().append_pair("uploadType", "multipart");
-        let response = self
-            .send(
-                reqwest::Method::POST,
-                url,
-                Some(&format!("multipart/related; boundary={boundary}")),
-                Some(body),
-                None,
-            )
-            .await?;
-        Self::write_result(response)
-    }
 
-    fn write_result(response: reqwest::Response) -> Result<(), DocumentError> {
-        if !response.status().is_success() {
-            return Err(refused("write", response.status()));
-        }
-        Ok(())
+        let content_type = format!("multipart/related; boundary={boundary}");
+        let request = with_body(self.client.post(url), &content_type, body)?;
+        check_written(&self.send(request).await?)
     }
 
     /// Drive names are not unique: two devices syncing for the first time can
@@ -307,25 +269,17 @@ impl<A: DriveAuthorization> GoogleDrive<A> {
             return self.create_file(name, bytes).await;
         };
         let id = &primary.id;
-        let response = self
-            .send(
-                reqwest::Method::PUT,
-                endpoint(&format!(
-                    "https://www.googleapis.com/upload/drive/v2/files/{id}?uploadType=media"
-                ))?,
-                Some("application/octet-stream"),
-                Some(bytes),
-                Some(&primary.etag),
-            )
-            .await?;
-        if matches!(
-            response.status(),
-            reqwest::StatusCode::PRECONDITION_FAILED | reqwest::StatusCode::NOT_FOUND
-        ) {
+        let url = endpoint(&format!(
+            "https://www.googleapis.com/upload/drive/v2/files/{id}?uploadType=media"
+        ))?;
+
+        let request = with_body(self.client.put(url), "application/octet-stream", bytes)?;
+        let response = self.send(request.header(IF_MATCH, &primary.etag)).await?;
+        if matches!(response.status(), StatusCode::PRECONDITION_FAILED | StatusCode::NOT_FOUND) {
             log::warn!("Google Drive rejected conditional write");
             return Err(DocumentError::Conflict);
         }
-        Self::write_result(response)?;
+        check_written(&response)?;
         self.delete_merged_duplicates(duplicates).await;
         Ok(())
     }
@@ -337,7 +291,7 @@ impl<A: DriveAuthorization> GoogleDrive<A> {
             let deleted = match endpoint(&format!("https://www.googleapis.com/drive/v2/files/{id}"))
             {
                 Ok(url) => self
-                    .send(reqwest::Method::DELETE, url, None, None, Some(&file.etag))
+                    .send(self.client.delete(url).header(IF_MATCH, &file.etag))
                     .await
                     .is_ok_and(|response| response.status().is_success()),
                 Err(_) => false,
@@ -356,6 +310,24 @@ const MAX_BODY_BYTES: usize = MAX_DOCUMENT_BYTES;
 
 fn endpoint(raw: &str) -> Result<Url, DocumentError> {
     Url::parse(raw).map_err(internal)
+}
+
+fn with_body(
+    request: RequestBuilder,
+    content_type: &str,
+    body: Vec<u8>,
+) -> Result<RequestBuilder, DocumentError> {
+    if body.len() > MAX_BODY_BYTES {
+        return Err(DocumentError::TooLarge);
+    }
+    Ok(request.header(CONTENT_TYPE, content_type).body(body))
+}
+
+fn check_written(response: &Response) -> Result<(), DocumentError> {
+    if !response.status().is_success() {
+        return Err(refused("write", response.status()));
+    }
+    Ok(())
 }
 
 fn only_drive(provider: CloudProvider) -> Result<(), DocumentError> {
@@ -407,6 +379,12 @@ struct StoredToken {
     refresh_token: Option<String>,
     expires_at: u64,
     client_id: String,
+}
+
+impl StoredToken {
+    fn is_usable(&self) -> bool {
+        !self.access_token.is_empty() && code_exchange::valid_client_id(&self.client_id)
+    }
 }
 
 /// The Drive grant uses the same vault account and document on every PKCE host.
@@ -484,9 +462,7 @@ impl<V: SecretVault> Pkce<V> {
 
     /// Whether the vault holds a usable saved authorization.
     pub fn authorized(&self) -> Result<bool, DocumentError> {
-        Ok(self.stored()?.is_some_and(|token| {
-            !token.access_token.is_empty() && code_exchange::valid_client_id(&token.client_id)
-        }))
+        Ok(self.stored()?.is_some_and(|token| token.is_usable()))
     }
 
     fn stored(&self) -> Result<Option<StoredToken>, DocumentError> {
@@ -507,14 +483,12 @@ impl<V: SecretVault> DriveAuthorization for Pkce<V> {
         Box::pin(async move {
             let mut token = self
                 .stored()?
-                .filter(|token| {
-                    !token.access_token.is_empty()
-                        && code_exchange::valid_client_id(&token.client_id)
-                })
+                .filter(StoredToken::is_usable)
                 .ok_or_else(|| signed_out("No Google Drive authorization is saved."))?;
             if !refresh && token.expires_at > now() {
                 return Ok(token.access_token);
             }
+
             let refresh_token = token
                 .refresh_token
                 .clone()
@@ -532,6 +506,7 @@ impl<V: SecretVault> DriveAuthorization for Pkce<V> {
                     )),
                     error => error.into(),
                 })?;
+
             token.access_token = refreshed.access_token;
             if let Some(value) = refreshed.refresh_token {
                 token.refresh_token = Some(value);
