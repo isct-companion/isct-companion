@@ -4,7 +4,9 @@ use super::dto::wire_name;
 use super::registry::{Effect, Tool};
 use super::{non_empty, AgentError, Context};
 use app_rules::{
-    schedule::lesson_plan, text::html::plain_text, views::course_content::course_content,
+    schedule::lesson_plan,
+    text::html::plain_text,
+    views::course_content::{self, course_content},
     workspace::changes::WorkspaceChange as W,
 };
 use schemars::JsonSchema;
@@ -96,6 +98,46 @@ struct Class {
     keys: Vec<String>,
 }
 
+impl From<course_content::LessonContent> for Lesson {
+    fn from(lesson: course_content::LessonContent) -> Self {
+        let summary = lesson.original_summary_html.unwrap_or(lesson.summary_html);
+        Self {
+            section: lesson.section,
+            section_id: lesson.section_id,
+            label: lesson.label,
+            title: lesson.title,
+            text: plain_text(&summary),
+            items: lesson.items.into_iter().map(Item::from).collect(),
+            assignment_ids: lesson.assignment_ids,
+        }
+    }
+}
+
+impl From<course_content::LessonItem> for Item {
+    fn from(item: course_content::LessonItem) -> Self {
+        let body = item.original_body_html.or(item.body_html);
+        let text = body.map(|html| plain_text(&html));
+        Self {
+            id: item.material_id,
+            kind: wire_name(&item.kind),
+            title: item.title,
+            text: text.filter(|text| !text.is_empty()),
+            posts: item.posts.into_iter().map(Post::from).collect(),
+            url: item.source,
+        }
+    }
+}
+
+impl From<course_content::CoursePost> for Post {
+    fn from(post: course_content::CoursePost) -> Self {
+        Self {
+            title: post.title,
+            posted_at: post.posted_at,
+            text: plain_text(&post.body.original.unwrap_or(post.body.preferred)),
+        }
+    }
+}
+
 impl From<lesson_plan::ClassLesson> for Class {
     fn from(class: lesson_plan::ClassLesson) -> Self {
         Self {
@@ -138,49 +180,7 @@ impl Tool for CourseContent {
             .ok_or("course was not found")?;
         Ok(ContentAnswer {
             course_id: content.course_id,
-            lessons: content
-                .lessons
-                .into_iter()
-                .map(|lesson| Lesson {
-                    section: lesson.section,
-                    section_id: lesson.section_id,
-                    label: lesson.label,
-                    title: lesson.title,
-                    text: plain_text(
-                        lesson
-                            .original_summary_html
-                            .as_deref()
-                            .unwrap_or(&lesson.summary_html),
-                    ),
-                    items: lesson
-                        .items
-                        .into_iter()
-                        .map(|item| Item {
-                            id: item.material_id,
-                            kind: wire_name(&item.kind),
-                            title: item.title,
-                            text: item
-                                .original_body_html
-                                .or(item.body_html)
-                                .map(|html| plain_text(&html))
-                                .filter(|text| !text.is_empty()),
-                            posts: item
-                                .posts
-                                .into_iter()
-                                .map(|post| Post {
-                                    title: post.title,
-                                    posted_at: post.posted_at,
-                                    text: plain_text(
-                                        &post.body.original.unwrap_or(post.body.preferred),
-                                    ),
-                                })
-                                .collect(),
-                            url: item.source,
-                        })
-                        .collect(),
-                    assignment_ids: lesson.assignment_ids,
-                })
-                .collect(),
+            lessons: content.lessons.into_iter().map(Lesson::from).collect(),
             other_assignment_ids: content.other_assignment_ids,
             current_section: content.current_section,
             classes: content.classes.into_iter().map(Class::from).collect(),

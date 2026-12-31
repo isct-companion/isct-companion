@@ -1,3 +1,4 @@
+//! The tool that answers how the campus printer stands.
 use super::registry::{Effect, NoArgs, Tool};
 use super::{runtime, AgentError, Context};
 use app_school::printer::{status, CampusPrinterStatus};

@@ -83,6 +83,12 @@ impl Prepared {
     }
 }
 
+impl Prepared {
+    fn is_read(&self) -> bool {
+        matches!(self.method, Method::GET | Method::HEAD)
+    }
+}
+
 /// Whether `url` is out of reach: its path percent-decoded, lowercased and
 /// with repeated slashes folded, as a server would read it.
 fn blocked(site: Site, url: &Url) -> bool {
@@ -119,14 +125,8 @@ pub(super) fn exchange(
                 .into(),
         )
     })?;
-    let runtime = runtime()?;
-    let replayable = matches!(request.method, Method::GET | Method::HEAD);
-    let mut operation = Exchange {
-        request: &request,
-        follow,
-        replayable,
-    };
-    let (response, redirects) = runtime
+    let mut operation = Exchange { request: &request, follow };
+    let Answered { response, redirects } = runtime()?
         .block_on(async {
             let deadline = tokio::time::Instant::now() + CALL_DEADLINE;
             sessions.run(site, &permit, deadline, &mut operation).await
@@ -145,7 +145,12 @@ pub(super) fn exchange(
 struct Exchange<'a> {
     request: &'a Prepared,
     follow: bool,
-    replayable: bool,
+}
+
+/// What the site answered, after the redirects followed.
+struct Answered {
+    response: Response,
+    redirects: Vec<String>,
 }
 
 enum ExchangeError {
@@ -169,74 +174,95 @@ impl OpError for ExchangeError {
     }
 }
 
+/// What an answer leads to.
+enum Next {
+    Done,
+    SignIn,
+    Follow(Url),
+}
+
 impl Operation for Exchange<'_> {
-    type Output = (Response, Vec<String>);
+    type Output = Answered;
     type Error = ExchangeError;
 
-    fn attempt(&mut self, attempt: Attempt) -> BoxFuture<'_, Result<Self::Output, ExchangeError>> {
+    fn attempt(&mut self, attempt: Attempt) -> BoxFuture<'_, Result<Answered, ExchangeError>> {
         Box::pin(async move {
             let request = self.request;
-            let host = request.site.host();
             let mut method = request.method.clone();
             let mut body = request.body.clone();
             let mut url = request.url.clone();
             let mut redirects = Vec::new();
             loop {
-                let response = attempt
-                    .send(NetRequest {
-                        host: host.name(),
-                        method: method.clone(),
-                        url: url.clone(),
-                        headers: request.headers.clone(),
-                        body: body.clone(),
-                        limits: Limits {
-                            max_bytes: MAX_BYTES,
-                            deadline: CALL_DEADLINE,
-                        },
-                    })
-                    .await
-                    .map_err(ExchangeError::Net)?;
-                let signed_out = ExchangeError::SignedOut {
-                    replayable: self.replayable,
-                    answered: !redirects.is_empty(),
-                };
-                if !(300..400).contains(&response.status) {
-                    if shows_sign_in(request.site, &url, &response) {
-                        return Err(signed_out);
+                let sent = attempt.send(NetRequest {
+                    host: request.site.host().name(),
+                    method: method.clone(),
+                    url: url.clone(),
+                    headers: request.headers.clone(),
+                    body: body.clone(),
+                    limits: Limits {
+                        max_bytes: MAX_BYTES,
+                        deadline: CALL_DEADLINE,
+                    },
+                });
+                let response = sent.await.map_err(ExchangeError::Net)?;
+                let next = match self.after(&response, &method, &url, redirects.len()) {
+                    Next::Done => return Ok(Answered { response, redirects }),
+                    Next::SignIn => {
+                        return Err(ExchangeError::SignedOut {
+                            replayable: request.is_read(),
+                            answered: !redirects.is_empty(),
+                        })
                     }
-                    return Ok((response, redirects));
-                }
-                let location = response.location();
-                let next = location
-                    .as_deref()
-                    .and_then(|location| url.join(location.trim()).ok());
-                if next.as_ref().is_some_and(|next| {
-                    sends_to_sign_in(request.site, response.status, location.as_deref(), next)
-                }) {
-                    return Err(signed_out);
-                }
-                let Some(next) = next.filter(|next| {
-                    self.follow
-                        && redirects.len() < MAX_REDIRECTS
-                        && Host::of(next) == Some(host)
-                        && !blocked(request.site, next)
-                }) else {
-                    return Ok((response, redirects));
+                    Next::Follow(next) => next,
                 };
-                match response.status {
-                    301..=303 => {
-                        if method != Method::HEAD {
-                            method = Method::GET;
-                        }
-                        body = Body::None;
+                if matches!(response.status, 301..=303) {
+                    if method != Method::HEAD {
+                        method = Method::GET;
                     }
-                    307 | 308 if matches!(method, Method::GET | Method::HEAD) => {}
-                    _ => return Ok((response, redirects)),
+                    body = Body::None;
                 }
                 redirects.push(next.to_string());
                 url = next;
             }
         })
+    }
+}
+
+impl Exchange<'_> {
+    /// What to do after `response` to a `method` request for `url`, the
+    /// `followed`th redirect so far.
+    fn after(&self, response: &Response, method: &Method, url: &Url, followed: usize) -> Next {
+        let site = self.request.site;
+        if !(300..400).contains(&response.status) {
+            return match shows_sign_in(site, url, response) {
+                true => Next::SignIn,
+                false => Next::Done,
+            };
+        }
+
+        let location = response.location();
+        let next = location.as_deref();
+        let Some(next) = next.and_then(|location| url.join(location.trim()).ok()) else {
+            return Next::Done;
+        };
+        if sends_to_sign_in(site, response.status, location.as_deref(), &next) {
+            return Next::SignIn;
+        }
+        // A 307 or 308 repeats the request, which a write never is.
+        let repeatable = match response.status {
+            301..=303 => true,
+            307 | 308 => matches!(*method, Method::GET | Method::HEAD),
+            _ => false,
+        };
+        let allowed = self.follow
+            && followed < MAX_REDIRECTS
+            && Host::of(&next) == Some(site.host())
+            && !blocked(site, &next);
+        if repeatable && allowed {
+            Next::Follow(next)
+        } else {
+            Next::Done
+        }
     }
 }
 

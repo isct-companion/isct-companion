@@ -6,7 +6,10 @@ use base64::Engine as _;
 use reqwest::header::{LOCATION, SET_COOKIE};
 use schemars::JsonSchema;
 use serde::Serialize;
-use std::io::Write as _;
+use std::{
+    io::Write as _,
+    path::{Path, PathBuf},
+};
 
 /// Text answered inline, in bytes; the rest is cut.
 const MAX_TEXT: usize = 1024 * 1024;
@@ -59,7 +62,7 @@ pub(super) enum BodyOut {
 }
 
 /// `name` in the save folder: a plain file name, not there yet.
-pub(super) fn save_path(name: &str) -> Result<std::path::PathBuf, AgentError> {
+pub(super) fn save_path(name: &str) -> Result<PathBuf, AgentError> {
     if name.is_empty() || name == "." || name == ".." || name.contains(['/', '\\', '\0']) {
         return Err("saveAs must be a plain file name".into());
     }
@@ -106,22 +109,10 @@ pub(in crate::agent) fn shown_location(value: String) -> String {
     }
 }
 
-pub(super) fn body(
-    response: &Response,
-    save_to: Option<std::path::PathBuf>,
-) -> Result<BodyOut, AgentError> {
+pub(super) fn body(response: &Response, save_to: Option<PathBuf>) -> Result<BodyOut, AgentError> {
     let bytes = &response.body;
     if let Some(path) = save_to {
-        if let Some(folder) = path.parent() {
-            std::fs::create_dir_all(folder)
-                .map_err(|error| format!("{}: {error}", folder.display()))?;
-        }
-        std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&path)
-            .and_then(|mut file| file.write_all(bytes))
-            .map_err(|error| format!("{}: {error}", path.display()))?;
+        save(bytes, &path)?;
         return Ok(BodyOut::Saved {
             path: path.display().to_string(),
             bytes: bytes.len() as u64,
@@ -130,14 +121,7 @@ pub(super) fn body(
     if bytes.is_empty() {
         return Ok(BodyOut::Empty);
     }
-    let textual = response.content_type().is_some_and(|content_type| {
-        let content_type = content_type.to_ascii_lowercase();
-        content_type.starts_with("text/")
-            || ["json", "xml", "javascript", "html"]
-                .iter()
-                .any(|kind| content_type.contains(kind))
-    });
-    if textual {
+    if is_textual(response) {
         if let Ok(mut text) = response.text() {
             let truncated = text.len() > MAX_TEXT;
             if truncated {
@@ -155,5 +139,28 @@ pub(super) fn body(
     }
     Ok(BodyOut::Base64 {
         data: base64::engine::general_purpose::STANDARD.encode(bytes),
+    })
+}
+
+fn save(bytes: &[u8], path: &Path) -> Result<(), AgentError> {
+    if let Some(folder) = path.parent() {
+        std::fs::create_dir_all(folder)
+            .map_err(|error| format!("{}: {error}", folder.display()))?;
+    }
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+        .and_then(|mut file| file.write_all(bytes))
+        .map_err(|error| format!("{}: {error}", path.display()).into())
+}
+
+fn is_textual(response: &Response) -> bool {
+    response.content_type().is_some_and(|content_type| {
+        let content_type = content_type.to_ascii_lowercase();
+        content_type.starts_with("text/")
+            || ["json", "xml", "javascript", "html"]
+                .iter()
+                .any(|kind| content_type.contains(kind))
     })
 }

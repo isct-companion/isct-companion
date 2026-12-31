@@ -6,7 +6,11 @@ use app_rules::{
     schedule::occurrence,
     schedule::tasks::{assignment_finished, deadline_passed, due_at, missed_lately},
     views::timetable,
-    workspace::{changes::WorkspaceChange as W, contracts::Workspace, rows},
+    workspace::{
+        changes::WorkspaceChange as W,
+        contracts::{self, Workspace},
+        rows,
+    },
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -96,17 +100,16 @@ impl Tool for Today {
     fn run(cx: &Context<'_>, _: NoArgs) -> Result<TodayAnswer, AgentError> {
         let (workspace, school) = cx.view()?;
         let now = cx.now;
-        let date = now.date_naive();
-        let iso = date.to_string();
-        let mut open = rows::visible(&workspace.assignments)
+        let iso = now.date_naive().to_string();
+        let mut open: Vec<_> = rows::visible(&workspace.assignments)
             .filter(|row| row.hidden != Some(true) && !assignment_finished(row))
-            .map(|row| (due_at(row), row))
-            .collect::<Vec<_>>();
-        open.sort_by_key(|(due, _)| *due);
-        let (upcoming, mut overdue): (Vec<_>, Vec<_>) = open
-            .into_iter()
-            .partition(|(due, _)| due.is_none_or(|due| !deadline_passed(due, now)));
-        overdue.retain(|(due, _)| due.is_some_and(|due| missed_lately(due, now)));
+            .collect();
+        open.sort_by_key(|row| due_at(row));
+        let past =
+            |row: &&contracts::Assignment| due_at(row).is_some_and(|due| deadline_passed(due, now));
+        let (mut overdue, upcoming): (Vec<_>, Vec<_>) = open.into_iter().partition(past);
+        overdue.retain(|row| due_at(row).is_some_and(|due| missed_lately(due, now)));
+
         let agenda = timetable::calendar_between(&workspace, &school, &iso, &iso)?
             .into_iter()
             .next()
@@ -124,8 +127,8 @@ impl Tool for Today {
                 .into_iter()
                 .filter(|row| row.kind == "event")
                 .collect(),
-            assignments: all(upcoming.into_iter().map(|(_, row)| row)),
-            overdue: all(overdue.into_iter().map(|(_, row)| row)),
+            assignments: all(upcoming),
+            overdue: all(overdue),
             academic_summary: all(rows::visible(&workspace.gpa_summary)),
             problems: problems(&workspace),
             date: iso,
@@ -135,7 +138,7 @@ impl Tool for Today {
 }
 
 fn problems(workspace: &Workspace) -> Vec<dto::ScheduleProblem> {
-    app_rules::schedule::occurrence::problems::schedule_problems(workspace)
+    occurrence::problems::schedule_problems(workspace)
         .into_iter()
         .map(dto::ScheduleProblem::from)
         .collect()
@@ -218,6 +221,15 @@ pub(super) struct CoursesAnswer {
     events: Vec<dto::Event>,
 }
 
+impl QuarterArgs {
+    /// YYYY-nQ.
+    fn term(&self) -> Result<String, AgentError> {
+        let term = format!("{}-{}", self.year, self.quarter.as_str());
+        parse_term(&term)?;
+        Ok(term)
+    }
+}
+
 impl Tool for Courses {
     const NAME: &'static str = "courses";
     const DESCRIPTION: &'static str = "The weekly templates of one academic quarter: registered or planned courses with their meetings, and weekly personal events. A template does not say what is held on a date; `schedule` does.";
@@ -235,8 +247,7 @@ impl Tool for Courses {
     type Output = CoursesAnswer;
 
     fn run(cx: &Context<'_>, args: QuarterArgs) -> Result<CoursesAnswer, AgentError> {
-        let term = format!("{}-{}", args.year, args.quarter.as_str());
-        parse_term(&term)?;
+        let term = args.term()?;
         let (workspace, _) = cx.view()?;
         let events = rows::visible(&workspace.events).filter(|event| event.term_id == term);
         Ok(CoursesAnswer {
@@ -271,8 +282,7 @@ impl Tool for Exams {
     type Output = ExamsAnswer;
 
     fn run(cx: &Context<'_>, args: QuarterArgs) -> Result<ExamsAnswer, AgentError> {
-        let term = format!("{}-{}", args.year, args.quarter.as_str());
-        parse_term(&term)?;
+        let term = args.term()?;
         let (workspace, school) = cx.view()?;
         Ok(ExamsAnswer {
             exams: app_rules::schedule::exams::exam_views(&workspace, &school, &term)
@@ -287,7 +297,7 @@ pub(super) struct SessionReviews;
 
 #[derive(Serialize, JsonSchema)]
 pub(super) struct SessionReviewsAnswer {
-    reviews: Vec<app_rules::schedule::occurrence::SessionReview>,
+    reviews: Vec<occurrence::SessionReview>,
 }
 
 impl Tool for SessionReviews {
@@ -310,7 +320,7 @@ impl Tool for SessionReviews {
     fn run(cx: &Context<'_>, _: NoArgs) -> Result<SessionReviewsAnswer, AgentError> {
         let (workspace, school) = cx.view()?;
         Ok(SessionReviewsAnswer {
-            reviews: app_rules::schedule::occurrence::session_reviews(&workspace, &school)?,
+            reviews: occurrence::session_reviews(&workspace, &school)?,
         })
     }
 }
