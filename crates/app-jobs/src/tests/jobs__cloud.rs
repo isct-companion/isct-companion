@@ -146,7 +146,7 @@ fn pull_deliveries_remain_explicit_and_provider_acknowledgements_independent() {
     let receipt = journal.jobs[0].clone();
     journal.enqueue("2", Direction::Upload);
     journal.enqueue("3", Direction::Upload);
-    journal.coalesce_uploads().unwrap();
+    journal.coalesce_uploads();
     assert!(
         journal.jobs[0] == receipt,
         "completed provider acknowledgements must not be rewritten by coalescing"

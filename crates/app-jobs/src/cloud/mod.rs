@@ -140,10 +140,9 @@ impl CloudSync {
         self.0
             .tasks
             .run(async move {
-                service.0.journal.change(|journal| {
+                service.0.journal.edit(|journal| {
                     journal.state.automatic = automatic;
                     journal.observed.clear();
-                    Ok(())
                 })?;
                 service.capture_inner(&services, true).await?;
                 // Content already uploaded queues nothing, yet the checks
@@ -164,14 +163,13 @@ impl CloudSync {
             .tasks
             .run(async move {
                 let local = local_version(&services.backup).await?;
-                service.0.journal.change(|journal| {
+                service.0.journal.edit(|journal| {
                     for job in &mut journal.jobs {
                         for delivery in &mut job.task.deliveries {
                             delivery.retry_at = 0;
                         }
                     }
                     journal.request(&local, direction);
-                    Ok(())
                 })?;
                 service.publish(&services)?;
                 service.resume_inner(&services).await
@@ -195,10 +193,7 @@ impl CloudSync {
         if let Ok(mut services) = self.0.services.lock() {
             *services = None;
         }
-        let _ = self.0.journal.change(|journal| {
-            journal.recover();
-            Ok(())
-        });
+        let _ = self.0.journal.edit(Journal::recover);
     }
 
     // Events are hints; the UI re-reads `cloud_state`, and the sink
@@ -242,12 +237,7 @@ impl CloudSync {
         failure: Option<CoreFailure>,
     ) -> Result<SyncState, CloudSyncError> {
         self.0.journal.change(|journal| {
-            let row = journal
-                .state
-                .providers
-                .iter_mut()
-                .find(|row| row.provider == provider)
-                .ok_or(CloudSyncError::UnsupportedProvider)?;
+            let row = journal.state.provider_mut(provider)?;
             row.enabled = enabled;
             row.failure = failure;
             Ok(())
@@ -276,37 +266,24 @@ impl CloudSync {
         }
         self.0.journal.change(|journal| {
             if !enabled {
-                journal
-                    .state
-                    .versions
-                    .retain(|version| version.provider != provider);
-                for job in &mut journal.jobs {
-                    job.task
-                        .deliveries
-                        .retain(|delivery| delivery.provider != provider);
-                }
+                journal.forget(provider);
             }
-            let row = journal
-                .state
-                .providers
-                .iter_mut()
-                .find(|row| row.provider == provider)
-                .ok_or(CloudSyncError::UnsupportedProvider)?;
-            if enabled && !row.enabled {
+            let row = journal.state.provider_mut(provider)?;
+            let turned_on = enabled && !row.enabled;
+            row.enabled = enabled;
+            row.failure = None;
+            if turned_on {
                 // Someone who turns a cloud on expects it to sync. iCloud
                 // starts enabled on its own, so it alone starts nothing.
                 journal.state.automatic = true;
             }
-            row.enabled = enabled;
-            row.failure = None;
             Ok(())
         })?;
         if enabled && self.state()?.automatic {
             let local = local_version(&services.backup).await?;
-            self.0.journal.change(|journal| {
-                journal.enqueue(&local, Direction::Upload);
-                Ok(())
-            })?;
+            self.0
+                .journal
+                .edit(|journal| journal.enqueue(&local, Direction::Upload))?;
         }
         self.publish(services)?;
         self.state()
@@ -314,7 +291,7 @@ impl CloudSync {
 
     async fn prepare_reset_inner(&self, services: &CloudServices) -> Result<(), CloudSyncError> {
         let _run = self.0.run.lock().await;
-        self.0.journal.change(|journal| {
+        self.0.journal.edit(|journal| {
             journal.state.automatic = false;
             journal.state.syncing = false;
             journal.jobs.clear();
@@ -326,7 +303,6 @@ impl CloudSync {
                 provider.failure = None;
                 provider.last_synced_at = None;
             }
-            Ok(())
         })?;
         self.publish(services)
     }

@@ -1,7 +1,8 @@
 //! What the rest of the app sees of cloud sync: the providers and their
 //! state, the tasks, the versions kept, and what a restore would do.
+use super::CloudSyncError;
 use app_local::store::RestoreChanges;
-use app_rules::error::CoreFailure;
+use app_rules::{error::CoreFailure, freshness::backoff};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -27,6 +28,24 @@ pub struct SyncState {
     pub uploaded: bool,
     #[serde(default)]
     pub clock_skew: bool,
+}
+
+impl SyncState {
+    pub(super) fn is_enabled(&self, provider: CloudProvider) -> bool {
+        self.providers
+            .iter()
+            .any(|row| row.provider == provider && row.enabled)
+    }
+
+    pub(super) fn provider_mut(
+        &mut self,
+        provider: CloudProvider,
+    ) -> Result<&mut ProviderState, CloudSyncError> {
+        self.providers
+            .iter_mut()
+            .find(|row| row.provider == provider)
+            .ok_or(CloudSyncError::UnsupportedProvider)
+    }
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
@@ -55,6 +74,20 @@ pub struct ProviderState {
     pub blocked: Option<FormatMismatch>,
 }
 
+impl ProviderState {
+    /// A provider nothing was exchanged with yet.
+    pub(super) fn new(provider: CloudProvider, enabled: bool) -> Self {
+        Self {
+            provider,
+            enabled,
+            last_synced_at: None,
+            failure: None,
+            synced_version: None,
+            blocked: None,
+        }
+    }
+}
+
 /// A cloud copy's backup format and the one this build reads and writes.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
@@ -77,6 +110,20 @@ pub struct Task {
     pub deliveries: Vec<Delivery>,
 }
 
+impl Task {
+    pub(super) fn has(&self, status: DeliveryStatus) -> bool {
+        self.deliveries
+            .iter()
+            .any(|delivery| delivery.status == status)
+    }
+
+    pub(super) fn is_unfinished(&self) -> bool {
+        self.deliveries
+            .iter()
+            .any(|delivery| delivery.status != DeliveryStatus::Completed)
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(rename = "CloudDirection"))]
 #[serde(rename_all = "lowercase")]
@@ -96,6 +143,50 @@ pub struct Delivery {
     pub retry_at: i64,
     #[serde(default)]
     pub failure: Option<CoreFailure>,
+}
+
+impl Delivery {
+    pub(super) fn new(provider: CloudProvider) -> Self {
+        Self {
+            provider,
+            status: DeliveryStatus::Pending,
+            attempts: 0,
+            retry_at: 0,
+            failure: None,
+        }
+    }
+
+    /// Failed, and to be tried again at `retry_at`.
+    pub(super) fn awaits_retry(&self) -> bool {
+        self.status == DeliveryStatus::Pending && self.failure.is_some()
+    }
+
+    /// Notes how an attempt ended: well, or with `error`.
+    pub(super) fn settle(&mut self, error: Option<&CloudSyncError>) {
+        match error {
+            None => {
+                self.status = DeliveryStatus::Completed;
+                self.failure = None;
+            }
+            Some(CloudSyncError::Stopped) => {
+                self.status = DeliveryStatus::Pending;
+                self.failure = None;
+                self.retry_at = 0;
+            }
+            // Answered: a retry cannot help, so the provider waits for
+            // the app to be updated (`blocked`).
+            Some(error @ CloudSyncError::NewerFormat(_)) => {
+                self.status = DeliveryStatus::Completed;
+                self.failure = Some(CoreFailure::of(error));
+            }
+            Some(error) => {
+                self.status = DeliveryStatus::Pending;
+                self.failure = Some(CoreFailure::of(error));
+                let delay = backoff::delay(30, 2, 240, self.attempts.saturating_sub(1));
+                self.retry_at = app_infra::clock::now().timestamp() + delay;
+            }
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]

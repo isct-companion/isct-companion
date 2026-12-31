@@ -1,7 +1,8 @@
 //! When cloud sync runs on its own, and what one pass does: ask the clouds for
 //! other devices' changes when that is due, then work through the queue.
 use super::{
-    local_version, queue::queue_due, CloudServices, CloudSync, CloudSyncError, Direction, SyncState,
+    journal::Journal, local_version, queue::queue_due, CloudServices, CloudSync, CloudSyncError,
+    Direction, SyncState,
 };
 use crate::engine::{BackgroundWork, Duty};
 use app_infra::http::BoxFuture;
@@ -164,10 +165,9 @@ impl CloudSync {
         // and a device with two providers relays only when it is edited.
         if before.automatic && self.remote_check_due()? {
             let local = local_version(&services.backup).await?;
-            self.0.journal.change(|journal| {
-                journal.enqueue(&local, Direction::Pull);
-                Ok(())
-            })?;
+            self.0
+                .journal
+                .edit(|journal| journal.enqueue(&local, Direction::Pull))?;
         }
         let worker = self.clone();
         let worker_services = services.clone();
@@ -176,10 +176,7 @@ impl CloudSync {
                 Ok(result) => result,
                 Err(error) => Err(CloudSyncError::Task(error.into())),
             };
-        let settled = self.0.journal.change(|journal| {
-            journal.recover();
-            Ok(())
-        });
+        let settled = self.0.journal.edit(Journal::recover);
         // An idle pass writes nothing (no-op journal changes are skipped) and
         // publishes nothing; work in the pass already published its steps.
         let after = self.state()?;
