@@ -17,8 +17,8 @@ use app_infra::{
 };
 use app_rules::school::lms::{is_lms_origin, is_plugin_file_url, ResolvedResource};
 use reqwest::header::{
-    CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE, COOKIE, LOCATION, RANGE,
-    REFERER, SET_COOKIE,
+    HeaderName, CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE, COOKIE, LOCATION,
+    RANGE, REFERER, SET_COOKIE,
 };
 use std::{collections::HashMap, future::Future, pin::Pin, sync::Mutex, time::Duration};
 use tokio::fs::File;
@@ -104,79 +104,94 @@ impl HttpTransport {
         Ok(client)
     }
 
-    async fn request(
-        &self,
-        session: &Session,
-        url: &Url,
-        scope: Scope,
-        referer: Option<&Url>,
-        range: Option<&str>,
-        tasks: &RuntimeTasks,
-    ) -> Result<reqwest::Response, FetchError> {
-        if !scope.admits(url) {
+    /// Sends `read` to `url` and through its redirects, with the cookies of
+    /// each hop's own host.
+    async fn request(&self, url: &Url, read: Read<'_>) -> Result<reqwest::Response, FetchError> {
+        if !read.scope.admits(url) {
             return Err(FetchError::Invalid);
         }
         let mut current = url.clone();
         for _ in 0..=5 {
-            // A public school page needs no session.
-            let cookie = match session.as_ref() {
-                Some(session) => session
-                    .cookie_header(&current)
-                    .await
-                    .map_err(session_error)?,
-                None => None,
-            }
-            .unwrap_or_default();
-            if cookie.trim().is_empty() && scope == Scope::Lms {
-                return Err(FetchError::Login);
-            }
-            let mut request = self.client(&current)?.get(current.as_str());
-            if !cookie.trim().is_empty() {
-                request = request.header(COOKIE, cookie);
-            }
-            // Only to the linking page's own origin, as a browser's default
-            // policy sends a full Referer; the page URL may carry state.
-            if let Some(referer) = referer.filter(|referer| referer.origin() == current.origin()) {
-                request = request.header(REFERER, referer.as_str());
-            }
-            if let Some(range) = range {
-                request = request.header(RANGE, range);
-            }
-            let response = tokio::select! {
-                _ = tasks.closed() => return Err(FetchError::Cancelled),
-                response = tokio::time::timeout(REQUEST_TIMEOUT, request.send()) => {
-                    response.map_err(|_| FetchError::Timeout)?
-                        .map_err(|_| FetchError::Network)
-                }
-            }?;
-            // Redirects can rotate the session too. Keep every hop's cookies
-            // and read its destination's; never forward the old header.
-            let set_cookie: Vec<String> = response
-                .headers()
-                .get_all(SET_COOKIE)
-                .iter()
-                .filter_map(|value| value.to_str().ok().map(str::to_owned))
-                .collect();
-            if let Some(session) = session.as_ref().filter(|_| !set_cookie.is_empty()) {
-                session.store_cookies(&current, &set_cookie);
-            }
+            let response = self.hop(&current, &read).await?;
             if matches!(response.status().as_u16(), 401 | 403) {
                 return Err(FetchError::Login);
             }
             if !response.status().is_redirection() {
                 return Ok(response);
             }
-            current = download_redirect(
-                scope,
-                &current,
-                response
-                    .headers()
-                    .get(LOCATION)
-                    .and_then(|value| value.to_str().ok())
-                    .ok_or(FetchError::Invalid)?,
-            )?;
+            let location = text_header(&response, LOCATION).ok_or(FetchError::Invalid)?;
+            current = download_redirect(read.scope, &current, location)?;
         }
         Err(FetchError::Network)
+    }
+
+    /// One request of `read`, whose cookies the session keeps.
+    async fn hop(&self, url: &Url, read: &Read<'_>) -> Result<reqwest::Response, FetchError> {
+        // A public school page needs no session.
+        let cookie = match read.session {
+            Some(session) => session.cookie_header(url).await.map_err(session_error)?,
+            None => None,
+        }
+        .unwrap_or_default();
+        if cookie.trim().is_empty() && read.scope == Scope::Lms {
+            return Err(FetchError::Login);
+        }
+        let mut request = self.client(url)?.get(url.as_str());
+        if !cookie.trim().is_empty() {
+            request = request.header(COOKIE, cookie);
+        }
+        // Only to the linking page's own origin, as a browser's default
+        // policy sends a full Referer; the page URL may carry state.
+        if let Some(referer) = read
+            .referer
+            .filter(|referer| referer.origin() == url.origin())
+        {
+            request = request.header(REFERER, referer.as_str());
+        }
+        if let Some(range) = read.range {
+            request = request.header(RANGE, range);
+        }
+        let response = tokio::select! {
+            _ = read.tasks.closed() => return Err(FetchError::Cancelled),
+            response = tokio::time::timeout(REQUEST_TIMEOUT, request.send()) => {
+                response.map_err(|_| FetchError::Timeout)?
+                    .map_err(|_| FetchError::Network)
+            }
+        }?;
+        // Redirects can rotate the session too. Keep every hop's cookies
+        // and read its destination's; never forward the old header.
+        let set_cookie: Vec<String> = response
+            .headers()
+            .get_all(SET_COOKIE)
+            .iter()
+            .filter_map(|value| value.to_str().ok().map(str::to_owned))
+            .collect();
+        if let Some(session) = read.session.filter(|_| !set_cookie.is_empty()) {
+            session.store_cookies(url, &set_cookie);
+        }
+        Ok(response)
+    }
+}
+
+/// How one read asks for its address.
+struct Read<'a> {
+    session: Option<&'a Attempt>,
+    scope: Scope,
+    /// The page that linked the file.
+    referer: Option<&'a Url>,
+    range: Option<&'static str>,
+    tasks: &'a RuntimeTasks,
+}
+
+impl<'a> Read<'a> {
+    fn lms(session: &'a Session, tasks: &'a RuntimeTasks) -> Self {
+        Self {
+            session: session.as_ref(),
+            scope: Scope::Lms,
+            referer: None,
+            range: None,
+            tasks,
+        }
     }
 }
 
@@ -188,31 +203,13 @@ impl DownloadTransport for HttpTransport {
         tasks: RuntimeTasks,
     ) -> FetchFuture<'a, u64> {
         Box::pin(async move {
-            let response = self
-                .request(&session, url, Scope::Lms, None, Some("bytes=0-0"), &tasks)
-                .await?;
-            let final_url = checked_response_url(Scope::Lms, &response)?;
-            if is_login_url(&final_url) {
-                return Err(FetchError::Login);
-            }
-            if !is_plugin_file_url(&final_url) || !response.status().is_success() {
-                return Err(FetchError::Invalid);
-            }
-            Ok(response
-                .headers()
-                .get(CONTENT_RANGE)
-                .and_then(|value| value.to_str().ok())
-                .and_then(|value| value.rsplit('/').next())
-                .and_then(|value| value.parse().ok())
-                .or_else(|| {
-                    response
-                        .headers()
-                        .get(CONTENT_LENGTH)
-                        .and_then(|value| value.to_str().ok())
-                        .and_then(|value| value.parse().ok())
-                })
-                .or_else(|| response.content_length())
-                .unwrap_or(0))
+            let read = Read {
+                range: Some("bytes=0-0"),
+                ..Read::lms(&session, &tasks)
+            };
+            let response = self.request(url, read).await?;
+            expect_course_file(&response)?;
+            Ok(file_size(&response))
         })
     }
 
@@ -225,16 +222,8 @@ impl DownloadTransport for HttpTransport {
         tasks: RuntimeTasks,
     ) -> FetchFuture<'a, Fetched> {
         Box::pin(async move {
-            let mut response = self
-                .request(&session, url, Scope::Lms, None, None, &tasks)
-                .await?;
-            let final_url = checked_response_url(Scope::Lms, &response)?;
-            if is_login_url(&final_url) {
-                return Err(FetchError::Login);
-            }
-            if !is_plugin_file_url(&final_url) || !response.status().is_success() {
-                return Err(FetchError::Invalid);
-            }
+            let mut response = self.request(url, Read::lms(&session, &tasks)).await?;
+            expect_course_file(&response)?;
             match write_body(&mut response, file, limit, &tasks).await {
                 Ok(BodyWritten::Whole) => Ok(Fetched::Saved),
                 Ok(BodyWritten::TooLarge(bytes)) => Ok(Fetched::TooLarge(bytes)),
@@ -255,9 +244,7 @@ impl DownloadTransport for HttpTransport {
         tasks: RuntimeTasks,
     ) -> FetchFuture<'a, ResolvedResource> {
         Box::pin(async move {
-            let mut response = self
-                .request(&session, url, Scope::Lms, None, None, &tasks)
-                .await?;
+            let mut response = self.request(url, Read::lms(&session, &tasks)).await?;
             let final_url = checked_response_url(Scope::Lms, &response)?;
             if response.status().is_redirection() || is_login_url(&final_url) {
                 return Err(FetchError::Login);
@@ -276,15 +263,12 @@ impl DownloadTransport for HttpTransport {
             {
                 return Err(FetchError::Invalid);
             }
-            if !response
-                .headers()
-                .get(CONTENT_TYPE)
-                .and_then(|value| value.to_str().ok())
-                .is_some_and(|value| value.starts_with("text/html"))
-                || response
-                    .content_length()
-                    .is_some_and(|bytes| bytes > MAX_RESOURCE_PAGE)
-            {
+            let is_html = text_header(&response, CONTENT_TYPE)
+                .is_some_and(|value| value.starts_with("text/html"));
+            let is_too_large = response
+                .content_length()
+                .is_some_and(|bytes| bytes > MAX_RESOURCE_PAGE);
+            if !is_html || is_too_large {
                 return Ok(ResolvedResource::Unresolved);
             }
             let mut bytes = Vec::new();
@@ -307,9 +291,14 @@ impl DownloadTransport for HttpTransport {
         tasks: RuntimeTasks,
     ) -> FetchFuture<'a, SchoolResponse> {
         Box::pin(async move {
-            let mut response = self
-                .request(&session, url, Scope::School, referer, None, &tasks)
-                .await?;
+            let read = Read {
+                session: session.as_ref(),
+                scope: Scope::School,
+                referer,
+                range: None,
+                tasks: &tasks,
+            };
+            let mut response = self.request(url, read).await?;
             let final_url = checked_response_url(Scope::School, &response)?;
             let status = response.status();
             if Scope::School.signed_out(&final_url) {
@@ -327,11 +316,7 @@ impl DownloadTransport for HttpTransport {
                     .headers()
                     .get(CONTENT_DISPOSITION)
                     .map(|value| value.as_bytes().to_vec()),
-                content_type: response
-                    .headers()
-                    .get(CONTENT_TYPE)
-                    .and_then(|value| value.to_str().ok())
-                    .map(str::to_owned),
+                content_type: text_header(&response, CONTENT_TYPE).map(str::to_owned),
             };
             write_body(&mut response, file, None, &tasks)
                 .await
@@ -339,6 +324,35 @@ impl DownloadTransport for HttpTransport {
             Ok(answer)
         })
     }
+}
+
+fn text_header(response: &reqwest::Response, name: HeaderName) -> Option<&str> {
+    response.headers().get(name)?.to_str().ok()
+}
+
+/// Whether the LMS answered with a file, and not with its sign-in page.
+fn expect_course_file(response: &reqwest::Response) -> Result<(), FetchError> {
+    let url = checked_response_url(Scope::Lms, response)?;
+    if is_login_url(&url) {
+        return Err(FetchError::Login);
+    }
+    if !is_plugin_file_url(&url) || !response.status().is_success() {
+        return Err(FetchError::Invalid);
+    }
+    Ok(())
+}
+
+/// The whole file's size from the answer to a read of its first byte; 0 when
+/// the LMS does not say.
+fn file_size(response: &reqwest::Response) -> u64 {
+    let ranged = text_header(response, CONTENT_RANGE)
+        .and_then(|value| value.rsplit('/').next())
+        .and_then(|value| value.parse().ok());
+    let length = || text_header(response, CONTENT_LENGTH).and_then(|value| value.parse().ok());
+    ranged
+        .or_else(length)
+        .or_else(|| response.content_length())
+        .unwrap_or(0)
 }
 
 pub(super) fn download_redirect(

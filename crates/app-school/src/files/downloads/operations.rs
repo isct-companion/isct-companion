@@ -34,84 +34,71 @@ impl Operation for FetchFile<'_> {
     type Error = FetchError;
 
     fn attempt(&mut self, attempt: Attempt) -> BoxFuture<'_, Result<Fetched, FetchError>> {
-        Box::pin(self.downloader.fetch_once(
-            attempt,
-            self.permit,
-            self.url,
-            self.target,
-            self.limit,
-            self.foreground,
-        ))
+        Box::pin(self.fetch(attempt))
     }
 }
 
-impl Downloader {
-    /// One attempt at a file: a new temporary file each time, renamed to
+impl FetchFile<'_> {
+    /// One attempt at the file: a new temporary file each time, renamed to
     /// `target` only once complete and while `permit` holds.
-    async fn fetch_once(
-        &self,
-        session: Attempt,
-        permit: &Permit,
-        url: &Url,
-        target: &Path,
-        limit: Option<u64>,
-        foreground: bool,
-    ) -> Result<Fetched, FetchError> {
-        let _target_turn = self
-            .0
+    async fn fetch(&self, session: Attempt) -> Result<Fetched, FetchError> {
+        let (target, limit) = (self.target, self.limit);
+        let downloads = &self.downloader.0;
+        let _target_turn = downloads
             .target_turns
-            .take(target.to_path_buf(), &self.0.tasks)
+            .take(target.to_path_buf(), &downloads.tasks)
             .await
             .map_err(task_error)?;
         if target.is_file() {
             return Ok(Fetched::Saved);
         }
-        let _source_turn = self
-            .0
+        let _source_turn = downloads
             .source_turns
-            .take(url.to_string(), &self.0.tasks)
+            .take(self.url.to_string(), &downloads.tasks)
             .await
             .map_err(task_error)?;
         if target.is_file() {
             return Ok(Fetched::Saved);
         }
         let size = tokio::select! {
-            _ = self.0.tasks.closed() => return Err(FetchError::Cancelled),
-            outcome = self.0.transport.probe(Some(session.clone()), url, self.0.tasks.clone()) => outcome?,
+            _ = downloads.tasks.closed() => return Err(FetchError::Cancelled),
+            outcome = downloads.transport.probe(Some(session.clone()), self.url, downloads.tasks.clone()) => outcome?,
         };
         if limit.is_some_and(|limit| size > limit) {
             return Ok(Fetched::TooLarge(size));
         }
-        let _lane = self
-            .0
+        let _lane = downloads
             .lanes
-            .enter(size, foreground, &self.0.tasks)
+            .enter(size, self.foreground, &downloads.tasks)
             .await
             .map_err(task_error)?;
-        let (mut file, temp) = self.0.partials.create(target).await.map_err(write_error)?;
+        let (mut file, temp) = downloads
+            .partials
+            .create(target)
+            .await
+            .map_err(write_error)?;
         let outcome = tokio::select! {
-            _ = self.0.tasks.closed() => Err(FetchError::Cancelled),
+            _ = downloads.tasks.closed() => Err(FetchError::Cancelled),
             outcome = tokio::time::timeout(
                 DOWNLOAD_TIMEOUT,
-                self.0.transport.download(Some(session), url, &mut file, limit, self.0.tasks.clone()),
+                downloads.transport.download(Some(session), self.url, &mut file, limit, downloads.tasks.clone()),
             ) => outcome.map_err(|_| FetchError::Timeout)?,
         };
-        match outcome? {
-            Fetched::TooLarge(bytes) => Ok(Fetched::TooLarge(bytes)),
-            Fetched::Saved => {
-                if target.is_file() {
-                    return Ok(Fetched::Saved);
-                }
-                // A sign-out or reset since the download began: the file
-                // does not land.
-                if permit.is_cancelled() {
-                    return Err(FetchError::Cancelled);
-                }
-                partial::finish(file).await.map_err(write_error)?;
-                temp.rename_to(target).await.map_err(write_error)?;
-                Ok(Fetched::Saved)
-            }
+        if let Fetched::TooLarge(bytes) = outcome? {
+            return Ok(Fetched::TooLarge(bytes));
         }
+
+        if target.is_file() {
+            return Ok(Fetched::Saved);
+        }
+        // A sign-out or reset since the download began: the file
+        // does not land.
+        if self.permit.is_cancelled() {
+            return Err(FetchError::Cancelled);
+        }
+        partial::finish(file).await.map_err(write_error)?;
+        temp.rename_to(target).await.map_err(write_error)?;
+        Ok(Fetched::Saved)
     }
 }
 
@@ -153,63 +140,43 @@ impl Operation for SaveSchoolFile<'_> {
 
     fn attempt(&mut self, attempt: Attempt) -> BoxFuture<'_, Result<SchoolFile, FetchError>> {
         Box::pin(async move {
-            tokio::time::timeout(
-                DOWNLOAD_TIMEOUT,
-                self.downloader.school_file_once(
-                    Some(attempt),
-                    self.url,
-                    self.referer,
-                    self.request,
-                    self.directory,
-                ),
-            )
-            .await
-            .map_err(|_| FetchError::Timeout)?
+            tokio::time::timeout(DOWNLOAD_TIMEOUT, self.save(Some(attempt)))
+                .await
+                .map_err(|_| FetchError::Timeout)?
         })
     }
 }
 
-impl Downloader {
-    pub(super) async fn school_file_once(
-        &self,
-        session: Session,
-        url: &Url,
-        referer: Option<&Url>,
-        request: &SchoolFileRequest,
-        directory: &Path,
-    ) -> Result<SchoolFile, FetchError> {
+impl SaveSchoolFile<'_> {
+    /// Reads the file into the staging folder; `session` is none for a file
+    /// of a public school page.
+    pub(super) async fn save(&self, session: Session) -> Result<SchoolFile, FetchError> {
+        let (request, directory) = (self.request, self.directory);
+        let downloads = &self.downloader.0;
         tokio::fs::create_dir_all(directory)
             .await
             .map_err(write_error)?;
         handed_over::sweep_staging(directory);
-        let (mut file, temp) = self
-            .0
+        let (mut file, temp) = downloads
             .partials
             .create(&directory.join("download"))
             .await
             .map_err(write_error)?;
-        let answer = self
-            .0
+        let answer = downloads
             .transport
-            .school_file(session, url, referer, &mut file, self.0.tasks.clone())
+            .school_file(session, self.url, self.referer, &mut file, downloads.tasks.clone())
             .await?;
         partial::finish(file).await.map_err(write_error)?;
-        // The bare type (`application/pdf`), as a file store records it.
-        let essence = |value: &str| {
-            let essence = value.split(';').next().unwrap_or("").trim();
-            (!essence.is_empty()).then(|| essence.to_ascii_lowercase())
-        };
+        let expected = request.mime_type.as_deref().and_then(bare_type);
         let mime_type = answer
             .content_type
             .as_deref()
-            .and_then(essence)
-            .or_else(|| request.mime_type.as_deref().and_then(essence))
+            .and_then(bare_type)
+            .or_else(|| expected.clone())
             .unwrap_or_else(|| "application/octet-stream".into());
         // An HTML page where the engine saw a file is a sign-in or error
         // page; the person keeps the page they are on.
-        if mime_type == "text/html"
-            && request.mime_type.as_deref().and_then(essence).as_deref() != Some("text/html")
-        {
+        if mime_type == "text/html" && expected.as_deref() != Some("text/html") {
             return Err(FetchError::Invalid);
         }
         let name = handed_over::file_name(
@@ -217,11 +184,18 @@ impl Downloader {
                 .disposition
                 .as_deref()
                 .or(request.content_disposition.as_deref().map(str::as_bytes)),
-            answer.url.as_ref().unwrap_or(url),
+            answer.url.as_ref().unwrap_or(self.url),
             Some(&mime_type),
         );
         publish(temp, directory, &name, mime_type).await
     }
+}
+
+/// The bare type (`application/pdf`) of a `Content-Type`, as a file store
+/// records it.
+fn bare_type(value: &str) -> Option<String> {
+    let bare = value.split(';').next().unwrap_or("").trim();
+    (!bare.is_empty()).then(|| bare.to_ascii_lowercase())
 }
 
 /// Moves a finished staging file to the first free name in `directory`.
