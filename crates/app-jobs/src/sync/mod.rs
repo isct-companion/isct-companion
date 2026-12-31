@@ -26,10 +26,10 @@ use super::{
     public::{announcements, references},
     school::{
         self,
-        holds::{self, Credentials, Facts, Held, Waited},
+        holds::{Credentials, Facts, Held, Holds, Waited},
         inputs::Inputs,
         keys::{self, Lane},
-        planner::{self, Candidate},
+        planner::{Candidate, Planner},
         KeyEnd, SchoolReaders, View,
     },
     status::{
@@ -172,15 +172,22 @@ impl SyncJob {
             .waited
             .retain(|_, waited| waited.version >= credentials.version);
         let opens: Vec<View> = state.opens.keys().cloned().collect();
-        let (inputs, facts) = (&state.inputs, &state.facts);
-        let candidates = planner::plan(inputs, facts, credentials, &opens, manual, leased, now);
-        let next_due =
-            |foreground| planner::next_due(inputs, foreground, &candidates, &opens, manual, now);
-        let foreground = facts.presence.foreground;
-        let next = next_due(foreground);
+        let planner = Planner {
+            inputs: &state.inputs,
+            opens: &opens,
+            manual,
+            now,
+        };
+        let candidates = planner.plan(&state.facts, credentials, leased);
+        let foreground = state.facts.presence.foreground;
+        let next = planner.next_due(foreground, &candidates);
         // The shell hands the OS the directive it holds when it leaves the
         // front, before Core hears of it.
-        let background = if foreground { next_due(false) } else { next };
+        let background = if foreground {
+            planner.next_due(false, &candidates)
+        } else {
+            next
+        };
         Plan { candidates, next, background }
     }
 
@@ -192,21 +199,19 @@ impl SyncJob {
         credentials: &Credentials,
         now: DateTime<Utc>,
     ) -> Option<Held> {
-        holds::hold(
-            &candidate.key,
-            candidate.priority,
-            candidate.depth,
-            &state.inputs,
-            &state.facts,
+        let holds = Holds {
+            inputs: &state.inputs,
+            facts: &state.facts,
             credentials,
             now,
-        )
+        };
+        holds.hold(&candidate.key, candidate.priority, candidate.depth)
     }
 
     /// Why a one-off read queued for `lane` may not run after all.
     #[cfg(feature = "agent")]
     fn lane_hold(lane: Lane, state: &Planning, now: DateTime<Utc>) -> Option<Held> {
-        holds::request_hold(lane, None, &state.facts, None, now)
+        school::holds::request_hold(lane, None, &state.facts, None, now)
     }
 
     /// Reads and commits one leased key. `reader` is the LMS transport, shared

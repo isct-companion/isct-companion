@@ -9,7 +9,7 @@ use super::super::{
         holds::{Credentials, Facts, Held},
         inputs::{Inputs, ReferenceWatch},
         keys::{self, Lane},
-        planner::{self, Candidate},
+        planner::{Candidate, Group, Planner},
         Gated, Hint, KeyEnd, Scope, View,
     },
     status::{
@@ -20,7 +20,7 @@ use super::super::{
 #[cfg(not(feature = "demo"))]
 use super::super::{
     engine::{Depth, Lease},
-    school::{freshness, holds::Waited, SchoolReaders},
+    school::{freshness, holds::Waited, planner::Stored, SchoolReaders},
 };
 use super::PlanEngine;
 #[cfg(feature = "agent")]
@@ -154,7 +154,20 @@ fn plan_with(
     manual: &[Key],
 ) -> Vec<Candidate> {
     let manual = manual.iter().map(|key| (key.clone(), None)).collect();
-    planner::plan(inputs, facts, credentials, opens, &manual, &HashSet::new(), now())
+    planner(inputs, opens, &manual).plan(facts, credentials, &HashSet::new())
+}
+
+fn planner<'a>(
+    inputs: &'a Inputs,
+    opens: &'a [View],
+    manual: &'a HashMap<Key, Option<String>>,
+) -> Planner<'a> {
+    Planner {
+        inputs,
+        opens,
+        manual,
+        now: now(),
+    }
 }
 
 /// Commits `key` the way a read that landed complete does.
@@ -169,7 +182,7 @@ fn complete(
 fn batch(dataset: Dataset, scope: Option<&str>, priority: Priority) -> Batch {
     Batch {
         run: "run".into(),
-        group: planner::Group {
+        group: Group {
             dataset,
             scope: scope.map(str::to_owned),
             term: None,
@@ -243,7 +256,7 @@ fn due_keys_are_planned_missing_first_within_each_tier() {
     let at = |dataset, name| position(&plan, &key(dataset, name));
 
     // Current-term and 教務 keys are Visible, missing before stale.
-    assert_eq!(find(&plan, &key(Dataset::LmsCourse, "101")).unwrap().rank, 0);
+    assert_eq!(find(&plan, &key(Dataset::LmsCourse, "101")).unwrap().stored, Stored::Missing);
     assert!(at(Dataset::LmsCourse, "101") < at(Dataset::LmsDeadlines, "all"));
     assert!(at(Dataset::KyomuPage, "gpa") < at(Dataset::LmsDeadlines, "all"));
     // A key's first read takes its full form; a stale one the light form.
@@ -287,8 +300,7 @@ fn due_keys_are_planned_missing_first_within_each_tier() {
     );
     // The leased key is single-flight: never planned twice.
     let leased = HashSet::from([key(Dataset::LmsCourse, "101")]);
-    let again =
-        planner::plan(&inputs, &facts(), &credentials(), &[], &HashMap::new(), &leased, now());
+    let again = planner(&inputs, &[], &HashMap::new()).plan(&facts(), &credentials(), &leased);
     assert!(find(&again, &key(Dataset::LmsCourse, "101")).is_none());
 }
 
@@ -373,8 +385,8 @@ fn an_open_page_renews_after_fifteen_minutes_and_a_refresh_ignores_ttl_and_backo
     );
     let course = find(&plan, &key(Dataset::LmsCourse, "101")).unwrap();
     assert_eq!(
-        (course.priority, course.rank, course.depth),
-        (Priority::Interactive, 1, Depth::Light)
+        (course.priority, course.stored, course.depth),
+        (Priority::Interactive, Stored::Stale, Depth::Light)
     );
     assert_eq!(course.group.scope.as_deref(), Some("101"));
     // Read 5 minutes ago: within the open threshold.
@@ -1344,7 +1356,7 @@ fn the_next_deadline_includes_keys_that_are_not_due_yet() {
     ]);
     let next = |opens: &[View], facts: &Facts| {
         let plan = plan(&inputs, facts, opens, &[]);
-        planner::next_due(&inputs, facts.presence.foreground, &plan, opens, &HashMap::new(), now())
+        planner(&inputs, opens, &HashMap::new()).next_due(facts.presence.foreground, &plan)
     };
     // The deadlines key goes stale at its two-hour TTL; the enrolment list
     // backs off for twenty minutes, sooner.
@@ -1383,8 +1395,7 @@ fn announcements_poll_on_cellular_only_while_in_the_foreground() {
 
     let (key, state) = stored(Dataset::Announcements, &announcements.key, Some(now()), None);
     inputs.states.insert(key, state);
-    let next =
-        |foreground| planner::next_due(&inputs, foreground, &[], &[], &HashMap::new(), now());
+    let next = |foreground| planner(&inputs, &[], &HashMap::new()).next_due(foreground, &[]);
     let ttl =
         app_rules::freshness::ttl(&announcements, app_rules::freshness::Term::Current).unwrap();
     assert_eq!(next(true), Some(now() + ttl));
