@@ -18,7 +18,6 @@ pub fn insert_assignment(store: &DataStore, id: &str, lms_id: u32, graded_at: &s
             "rev":1, "updatedAt":"2026-10-06T00:00:00Z", "updatedBy":"lms",
             "submission":"graded", "grade":"8 / 10", "gradedAt":graded_at
         }),
-        true,
     )
     .unwrap();
     transaction.commit().unwrap();

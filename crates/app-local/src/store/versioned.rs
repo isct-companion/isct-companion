@@ -187,17 +187,14 @@ pub(crate) fn mark_missing_rows<T: AsRef<str>>(
     live: &std::collections::HashSet<String>,
     mut timestamp: impl FnMut() -> T,
 ) -> rusqlite::Result<usize> {
-    let set = if tables::find(table).is_some() {
-        "missing_since=?2, rev=rev+1, updated_at=?2"
-    } else {
-        "missing_since=?2,rev=rev+1,
-         value=json_set(value,'$.missingSince',?2,'$.rev',rev+1,'$.updatedAt',?2)"
-    };
     let mut changed = 0;
     for id in candidates.into_iter().filter(|id| !live.contains(id)) {
         let missing = timestamp();
         changed += tx.execute(
-            &format!("UPDATE {table} SET {set} WHERE id=?1 AND missing_since IS NULL"),
+            &format!(
+                "UPDATE {table} SET missing_since=?2, rev=rev+1, updated_at=?2
+                 WHERE id=?1 AND missing_since IS NULL"
+            ),
             params![id, missing.as_ref()],
         )?;
     }

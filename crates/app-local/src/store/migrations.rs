@@ -10,10 +10,12 @@
 //! fetched again when it is lost, so tables of another school format are not
 //! read: they are dropped and created empty
 //! (`approach/store-generation-publication`).
+use super::record::upsert;
 use super::school_tables::{SchoolTable, SCHOOL_TABLES};
-use super::{course_rooms, user_document, DataError};
+use super::{course_rooms, tables, user_document, DataError};
 use app_rules::freshness::{Dataset, Key};
 use app_rules::workspace::backup::USER_BACKUP_TABLES;
+use app_rules::workspace::contracts::ScheduledTask;
 use rusqlite::{Connection, Transaction};
 use serde_json::Value;
 use std::collections::BTreeSet;
@@ -27,8 +29,8 @@ pub(super) const STORE_FILE: &str = "store.db";
 /// Version 7 gives `personal_events` and `course_overrides` a column per field
 /// (`store::user_tables`). Version 8 remembers the last local revision of a
 /// record while this version cannot show it. Version 9 gives the other tables
-/// the document generates a column per field.
-pub(crate) const USER_SCHEMA_VERSION: i64 = 9;
+/// the document generates a column per field, and version 10 `scheduled_tasks`.
+pub(crate) const USER_SCHEMA_VERSION: i64 = 10;
 /// The oldest user format `upgrade_user` brings forward.
 const OLDEST_USER_SCHEMA: i64 = 3;
 /// The school tables' format. A build with the campus map (iOS, Android) has one
@@ -95,6 +97,7 @@ pub(crate) const USER_TABLES: &[&str] = &[
     "user_changes",
     "user_direct_tables",
     "user_hidden_revisions",
+    "unread_records",
 ];
 
 /// The cache tables: school and reference records, the catalog and its
@@ -167,17 +170,11 @@ CREATE TABLE settings (
   updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, rev INTEGER NOT NULL,
   source TEXT, deleted_at TEXT
 );
-CREATE TABLE scheduled_tasks (
-  id TEXT PRIMARY KEY, name TEXT, action TEXT, hook_id TEXT, schedule TEXT,
-  enabled INTEGER, last_run_at TEXT, last_result TEXT,
-  value TEXT NOT NULL, hash TEXT NOT NULL, updated_at TEXT NOT NULL,
-  updated_by TEXT NOT NULL, rev INTEGER NOT NULL, source TEXT, deleted_at TEXT
-);
 "#;
 
 /// The user tables with a column per field, each the fields of its struct
-/// (`store::user_tables`). They are generated from the document, so an upgrade
-/// creates them anew.
+/// (`store::user_tables`). All but `scheduled_tasks` are generated from the
+/// document, so an upgrade creates them anew.
 const COLUMN_SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS manual_courses (
   id TEXT PRIMARY KEY NOT NULL, rev INTEGER NOT NULL,
@@ -249,12 +246,20 @@ CREATE TABLE IF NOT EXISTS course_overrides (
   source_key TEXT NOT NULL, course_id TEXT, title TEXT, instructor TEXT, color TEXT,
   lesson_log TEXT, extra_classes TEXT, rooms TEXT
 ) STRICT;
+CREATE TABLE IF NOT EXISTS scheduled_tasks (
+  id TEXT PRIMARY KEY NOT NULL, rev INTEGER NOT NULL,
+  updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, deleted_at TEXT,
+  name TEXT NOT NULL, action TEXT NOT NULL, hook_id TEXT, schedule TEXT NOT NULL,
+  enabled INTEGER NOT NULL, last_occurrence_at TEXT, last_run_at TEXT, last_result TEXT
+) STRICT;
 "#;
 
 /// The user tables formats after `OLDEST_USER_SCHEMA` added, which
 /// `upgrade_user` adds to an older store: the document
 /// (`store::user_document`), one row whose `stale` says that the tables
-/// generated from it are behind, and what is kept about it.
+/// generated from it are behind, what is kept about it, and
+/// `unread_records`: rows only this device had that an upgrade could not read,
+/// as their JSON, so that nothing the person made is lost for good.
 const ADDED_USER_SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS user_document (
   id INTEGER PRIMARY KEY CHECK (id=1), data BLOB NOT NULL, stale INTEGER NOT NULL DEFAULT 0
@@ -265,6 +270,10 @@ CREATE TABLE IF NOT EXISTS user_changes (
 CREATE TABLE IF NOT EXISTS user_direct_tables (name TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS user_hidden_revisions (
   table_name TEXT NOT NULL, id TEXT NOT NULL, rev INTEGER NOT NULL,
+  PRIMARY KEY (table_name, id)
+) STRICT;
+CREATE TABLE IF NOT EXISTS unread_records (
+  table_name TEXT NOT NULL, id TEXT NOT NULL, value TEXT NOT NULL,
   PRIMARY KEY (table_name, id)
 ) STRICT;
 "#;
@@ -680,11 +689,11 @@ fn convert_json_rows(transaction: &Transaction<'_>) -> Result<(), DataError> {
     Ok(())
 }
 
-/// Whether `table` keeps its rows as JSON, as older formats did: in `value`,
-/// right after the id. A record can have a field of that name, but not there.
+/// Whether `table` keeps its rows as JSON, as older formats did: a table with
+/// a column per field is `STRICT`, and no older one was.
 fn has_json_rows(transaction: &Transaction<'_>, table: &str) -> Result<bool, DataError> {
     Ok(transaction.query_row(
-        "SELECT EXISTS(SELECT 1 FROM pragma_table_info(?1) WHERE cid=1 AND name='value')",
+        "SELECT EXISTS(SELECT 1 FROM pragma_table_list(?1) WHERE schema='main' AND strict=0)",
         [table],
         |row| row.get(0),
     )?)
@@ -743,7 +752,8 @@ fn convert_table(transaction: &Transaction<'_>, school: &SchoolTable) -> Result<
 /// newer format has, and the version names the user format reached with the
 /// store's school format unchanged. The rows of a store without a document
 /// become one here, while their tables have the old format; the tables are
-/// generated from it when the store opens (`user_document::ensure`). False for a
+/// generated from it when the store opens (`user_document::ensure`). The
+/// scheduled tasks, which are in no document, are converted here. False for a
 /// format this build does not know.
 pub(super) fn upgrade_user(
     transaction: &Transaction<'_>,
@@ -767,10 +777,45 @@ pub(super) fn upgrade_user(
         )?;
         transaction.execute_batch(&format!("DROP TABLE {table};"))?;
     }
+    let tasks = has_json_rows(transaction, "scheduled_tasks")?;
+    if tasks {
+        set_aside(transaction, "scheduled_tasks")?;
+    }
     transaction.execute_batch(COLUMN_SCHEMA)?;
+    if tasks {
+        convert_tasks(transaction)?;
+        transaction.execute_batch("DROP TABLE scheduled_tasks_json;")?;
+    }
     user_document::mark_stale(transaction)?;
     transaction.pragma_update(None, "user_version", store_version(USER_SCHEMA_VERSION, school))?;
     Ok(true)
+}
+
+/// Stores the rows of `scheduled_tasks_json` as the columns of
+/// `scheduled_tasks`. One that cannot be read goes to `unread_records` as it
+/// was: nothing else has it.
+fn convert_tasks(transaction: &Transaction<'_>) -> Result<(), DataError> {
+    let mut statement =
+        transaction.prepare("SELECT id, value, deleted_at FROM scheduled_tasks_json")?;
+    let mut rows = statement.query([])?;
+    while let Some(row) = rows.next()? {
+        let raw: String = row.get(1)?;
+        let mut task: Value = serde_json::from_str(&raw).unwrap_or_default();
+        if let Some(object) = task.as_object_mut() {
+            object.insert("deletedAt".into(), row.get::<_, Option<String>>(2)?.into());
+        }
+        match tables::from_row::<ScheduledTask>(&task) {
+            Ok(task) => upsert(transaction, &task)?,
+            Err(error) => {
+                log::warn!(target: "app_local::store", "A row was set aside: {error}");
+                transaction.execute(
+                    "INSERT INTO unread_records (table_name, id, value) VALUES (?1, ?2, ?3)",
+                    ("scheduled_tasks", row.get::<_, String>(0)?, raw),
+                )?;
+            }
+        }
+    }
+    Ok(())
 }
 
 /// The tables of the document whose rows an older format left as JSON.

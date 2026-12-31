@@ -90,18 +90,14 @@ fn exists(transaction: &Transaction<'_>) -> Result<bool, DataError> {
 /// any older copy is converted. The tables are stale until generated from it.
 fn convert(transaction: &Transaction<'_>, json_tables: &[&str]) -> Result<(), DataError> {
     transaction.execute("DELETE FROM user_changes", [])?;
-    let json_rows = |table: &str| {
-        let sql = format!("SELECT value FROM {table} ORDER BY id");
-        read_json_rows(transaction, table, &sql, [])
-    };
     let courses = if json_tables.contains(&"manual_courses") {
-        json_rows("manual_courses")?
+        json_rows(transaction, "manual_courses")?
     } else {
         Vec::new()
     };
     let mut tables = Map::new();
     for table in json_tables {
-        let mut rows = json_rows(table)?;
+        let mut rows = json_rows(transaction, table)?;
         for row in &mut rows {
             course_keys::to_synced_among(transaction, &courses, table, row)?;
         }
@@ -126,6 +122,19 @@ fn convert(transaction: &Transaction<'_>, json_tables: &[&str]) -> Result<(), Da
         .execute("INSERT INTO user_document (id, data, stale) VALUES (1, ?1, 1)", [doc.save()])?;
     transaction.execute("DELETE FROM settings WHERE key LIKE 'history:%'", [])?;
     Ok(())
+}
+
+/// The rows of a table an older format kept as JSON in `value`.
+fn json_rows(transaction: &Transaction<'_>, table: &str) -> Result<Vec<Value>, DataError> {
+    let mut statement = transaction.prepare(&format!("SELECT value FROM {table} ORDER BY id"))?;
+    let rows = statement
+        .query_map([], |row| row.get::<_, String>(0))?
+        .map(|raw| {
+            serde_json::from_str(&raw?)
+                .map_err(|_| DataError::storage(format!("{table} contains invalid JSON")))
+        })
+        .collect();
+    rows
 }
 
 /// The records of `table` in `doc`, by their row's id.
@@ -280,12 +289,10 @@ fn project(
             .unwrap_or(0),
     };
     row["rev"] = rev.into();
-    if let Some(known) = tables::find(table) {
-        row = (known.known)(&row)?;
-    }
+    row = (tables::find(table)?.known)(&row)?;
     if stored != Some(&row) {
         row["rev"] = (rev + 1).into();
-        upsert_row(tx, table, &row, true)?;
+        upsert_row(tx, table, &row)?;
     }
     Ok(())
 }

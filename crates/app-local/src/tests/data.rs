@@ -66,16 +66,6 @@ fn a_read_neither_holds_up_a_commit_nor_sees_part_of_it() {
 
 #[test]
 fn corrupt_stored_rows_are_storage_failures() {
-    let connection = Connection::open_in_memory().unwrap();
-    connection
-        .execute_batch(
-            "CREATE TABLE scheduled_tasks (id TEXT, value TEXT);
-             INSERT INTO scheduled_tasks VALUES ('broken', 'not JSON');",
-        )
-        .unwrap();
-    let error = read_rows(&connection, "scheduled_tasks").unwrap_err();
-    assert!(matches!(error, DataError::Storage(_)));
-    assert!(error.to_string().ends_with("contains invalid JSON"));
     let connection = migrations::open_in_memory().unwrap();
     connection
         .execute_batch(
@@ -1044,7 +1034,6 @@ fn isct_data_older_course_ids_fold_into_formal_ids_once_at_start() {
                     "meetings":[{"days":[1],"periods":[1,2],"startTime":"08:50",
                         "endTime":"10:30","room":"M-110"}]}),
                 ),
-                true,
             )?;
             upsert_row(
                 transaction,
@@ -1053,14 +1042,12 @@ fn isct_data_older_course_ids_fold_into_formal_ids_once_at_start() {
                     "title":"Reading group","instructor":"","credits":0,
                     "creditSplit":{"lecture":0,"exercise":0,"lab":0},"instructionLanguage":"other",
                     "color":"#526e91","source":{"provider":"manual"},"meetings":[]})),
-                true,
             )?;
             upsert_row(
                 transaction,
                 "course_overrides",
                 &row(json!({"id":"imported","sourceKey":"lms:default:course:8433",
                     "courseId":edited,"lessonLog":[{"occurrence":"2026-04-13","sectionId":3}]})),
-                true,
             )?;
             for (lms_id, offering, name) in [
                 (8001, "202501234", "PHY.M204-01[2025]"),
@@ -1078,14 +1065,12 @@ fn isct_data_older_course_ids_fold_into_formal_ids_once_at_start() {
                     "instructor":"","credits":1,"creditSplit":{"lecture":1,"exercise":0,"lab":0},
                     "instructionLanguage":"ja","color":"#526e91",
                     "source":{"provider":"kyomu","externalId":"202600572"},"meetings":[]})),
-                true,
             )?;
             upsert_row(
                 transaction,
                 "plan_items",
                 &row(json!({"id":"plan","kind":"plan-item","courseId":edited,
                     "termId":"2026-1Q","state":"planned"})),
-                true,
             )?;
             Ok(())
         })

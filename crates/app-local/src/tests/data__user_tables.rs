@@ -4,6 +4,7 @@ use crate::test_support::{
 };
 use app_rules::merge::document::{field_key, Origin};
 use app_rules::workspace::{course_ids, fields::HISTORY};
+use rusqlite::params;
 
 const EVENTS: &str = "personal_events";
 const OVERRIDES: &str = "course_overrides";
@@ -175,6 +176,74 @@ fn an_older_store_keeps_every_row_when_its_tables_get_columns() {
     drop(store);
     let store = DataStore::initialize_dir(directory).unwrap().0;
     assert_eq!(contents(&store), before);
+}
+
+/// Scheduled tasks are in no document, so an upgrade converts the rows it has.
+/// One this version cannot read is kept as it was, out of every view.
+#[test]
+fn an_older_store_keeps_its_scheduled_tasks() {
+    let store = data("columns-tasks");
+    let directory = store.directory().to_owned();
+    let row = |id: &str, extra: Value| {
+        let mut row = json!({"id":id,"rev":4,"updatedAt":"2026-05-01T00:00:00Z",
+            "updatedBy":"device-a","name":"Weekly copy","action":"export",
+            "schedule":"RRULE:FREQ=WEEKLY","enabled":true,"source":{"provider":"manual"}});
+        row.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        row
+    };
+    let ran = json!({"hookId":"hook-1","lastOccurrenceAt":"2026-05-03T00:00:00Z",
+        "lastRunAt":"2026-05-03T00:00:01Z","lastResult":"ok"});
+    let rows = [
+        row("ran", ran),
+        row("removed", json!({"deletedAt":"2026-06-01T00:00:00Z","enabled":false})),
+        row("strange", json!({"enabled":"sometimes"})),
+    ];
+    let connection = store.test_connection();
+    connection
+        .execute_batch(
+            "DROP TABLE scheduled_tasks; DROP TABLE unread_records;
+             CREATE TABLE scheduled_tasks (
+               id TEXT PRIMARY KEY, name TEXT, action TEXT, hook_id TEXT, schedule TEXT,
+               enabled INTEGER, last_run_at TEXT, last_result TEXT,
+               value TEXT NOT NULL, hash TEXT NOT NULL, updated_at TEXT NOT NULL,
+               updated_by TEXT NOT NULL, rev INTEGER NOT NULL, source TEXT, deleted_at TEXT
+             );",
+        )
+        .unwrap();
+    for row in &rows {
+        connection
+            .execute(
+                "INSERT INTO scheduled_tasks(id,value,hash,updated_at,updated_by,rev,deleted_at)
+                 VALUES(?1,?2,'h','2026-05-01T00:00:00Z','device-a',4,?3)",
+                params![
+                    row["id"].as_str(),
+                    row.to_string(),
+                    row["deletedAt"].as_str()
+                ],
+            )
+            .unwrap();
+    }
+    let version = migrations::store_version(9, migrations::SCHOOL_SCHEMA_VERSION);
+    connection
+        .pragma_update(None, "user_version", version)
+        .unwrap();
+    drop((store, connection));
+
+    let store = DataStore::initialize_dir(directory).unwrap().0;
+    let stored = store.user_rows("scheduled_tasks").unwrap();
+    assert_eq!(stored.len(), 2);
+    for (stored, old) in stored.iter().zip(&rows) {
+        let mut old = old.clone();
+        old.as_object_mut().unwrap().remove("source");
+        assert_eq!(*stored, old);
+    }
+    let kept: String = store
+        .test_connection()
+        .query_row("SELECT value FROM unread_records WHERE id='strange'", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(serde_json::from_str::<Value>(&kept).unwrap(), rows[2]);
 }
 
 /// The rows of a store without a document can name a course by the catalog

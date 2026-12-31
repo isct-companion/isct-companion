@@ -75,6 +75,7 @@ const TABLES: &[(&str, &[WorkspaceChange], Owner)] = &[
     ("user_changes", &[], Owner::User),
     ("user_direct_tables", &[], Owner::User),
     ("user_hidden_revisions", &[], Owner::Local),
+    ("unread_records", &[], Owner::Local),
     ("dataset_state", &[Freshness], Owner::Sync),
     // Run records are diagnostics; no view shows them.
     ("sync_runs", &[], Owner::Sync),

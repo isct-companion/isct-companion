@@ -41,14 +41,16 @@ where
     }
 }
 
-pub(super) fn find(table: &str) -> Option<&'static Table> {
+pub(super) fn find(table: &str) -> Result<&'static Table, DataError> {
     let school = school_tables::SCHOOL_TABLES
         .iter()
         .map(|known| &known.table);
     user_tables::USER_TABLES
         .iter()
+        .chain(user_tables::DEVICE_TABLES)
         .chain(school)
         .find(|known| known.name == table)
+        .ok_or_else(|| DataError::storage(format!("{table} is not a table of records")))
 }
 
 pub(super) fn from_row<R: Record + DeserializeOwned>(row: &Value) -> Result<R, DataError> {

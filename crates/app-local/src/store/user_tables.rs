@@ -1,12 +1,11 @@
-//! The tables generated from the person's document, whose columns are their
-//! struct's fields. `scheduled_tasks`, which no document holds, keeps its rows
-//! as JSON in `value`.
+//! The person's tables, whose columns are their struct's fields: those generated
+//! from the document, and `scheduled_tasks`, which no document holds.
 use super::record::record;
 use super::tables::{table, Table};
 use app_rules::workspace::contracts::{
     AssignmentMark, CalendarException, Course, CourseOverride, IntensiveSchedule, Membership,
-    PersonalEvent, PlanItem, ScheduleChange, ScheduleOverride, SessionChange, SessionRecord,
-    Subscription, SyncMeta,
+    PersonalEvent, PlanItem, ScheduleChange, ScheduleOverride, ScheduledTask, SessionChange,
+    SessionRecord, Subscription, SyncMeta,
 };
 
 record!(SyncMeta {
@@ -157,6 +156,22 @@ record!(CourseOverride in "course_overrides" {
     rooms: json_or_null,
 });
 
+record!(ScheduledTask in "scheduled_tasks" {
+    meta: flatten,
+    name,
+    action,
+    hook_id,
+    schedule,
+    enabled,
+    last_occurrence_at,
+    last_run_at,
+    last_result,
+});
+
+/// What only this device has, so nothing can give a row of it again.
+pub(super) const DEVICE_TABLES: &[Table] = &[table::<ScheduledTask, false>()];
+
+/// The tables the document generates.
 pub(super) const USER_TABLES: &[Table] = &[
     table::<Course, false>(),
     table::<Membership, false>(),

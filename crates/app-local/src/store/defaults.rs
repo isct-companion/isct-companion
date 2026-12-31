@@ -72,7 +72,7 @@ fn retire_builtin_refresh_tasks(
         task["rev"] = (task["rev"].as_u64().unwrap_or(0) + 1).into();
         task["updatedAt"] = json!(now);
         task["updatedBy"] = json!(device_id);
-        upsert_row(transaction, "scheduled_tasks", &task, false)?;
+        upsert_row(transaction, "scheduled_tasks", &task)?;
     }
     Ok(())
 }

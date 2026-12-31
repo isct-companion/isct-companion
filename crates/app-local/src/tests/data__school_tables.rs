@@ -385,7 +385,7 @@ fn a_school_row_reads_back_as_its_reader_gave_it() {
     let store = data("school-fields");
     for (table, sample) in samples() {
         store
-            .write::<_, DataError>(None, |tx| upsert_row(tx, table, &sample, true))
+            .write::<_, DataError>(None, |tx| upsert_row(tx, table, &sample))
             .unwrap();
         let rows = read_rows(&store.test_connection(), table).unwrap();
         assert_eq!(row(&rows, sample["id"].as_str().unwrap()), &sample, "{table}");
@@ -413,7 +413,7 @@ fn an_older_store_keeps_its_school_rows_when_their_tables_get_columns() {
     store
         .write::<_, DataError>(None, |tx| {
             for (table, sample) in &kept {
-                upsert_row(tx, table, sample, true)?;
+                upsert_row(tx, table, sample)?;
             }
             for key in [&gpa, &grades] {
                 completed(tx, key, Some("v"), app_infra::clock::now())?;

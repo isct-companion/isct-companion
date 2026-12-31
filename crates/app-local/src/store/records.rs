@@ -2,34 +2,21 @@ use super::*;
 use app_rules::workspace::backup::is_backup_setting;
 use app_rules::workspace::course_ids;
 use app_rules::workspace::records::string_field;
-use app_rules::workspace::versions::{row_version, setting_version};
+use app_rules::workspace::versions::setting_version;
 
 pub(super) fn read_rows(connection: &Connection, table: &str) -> Result<Vec<Value>, DataError> {
-    if let Some(known) = tables::find(table) {
-        return (known.rows)(connection, "ORDER BY t.id", &[]);
-    }
-    let sql = format!("SELECT value FROM {table} ORDER BY id");
-    read_json_rows(connection, table, &sql, [])
+    (tables::find(table)?.rows)(connection, "ORDER BY t.id", &[])
 }
 
 /// Form baselines come from persisted columns in the same read as the
 /// displayed row. They never enter a stored record or a backup.
 pub(super) fn editable_rows(connection: &Connection, table: &str) -> Result<Vec<Value>, DataError> {
-    if let Some(known) = tables::find(table) {
-        let mut rows = (known.rows)(connection, "ORDER BY t.id", &[])?;
-        for row in &mut rows {
-            let read = ["id", "rev", "updatedAt", "updatedBy", "deletedAt"].map(|key| &row[key]);
-            row["editVersion"] = json!(read).to_string().into();
-        }
-        return Ok(rows);
+    let mut rows = read_rows(connection, table)?;
+    for row in &mut rows {
+        let read = ["id", "rev", "updatedAt", "updatedBy", "deletedAt"].map(|key| &row[key]);
+        row["editVersion"] = json!(read).to_string().into();
     }
-    // Concatenation makes the JSON array an opaque text token inside the row.
-    let sql = format!(
-        "SELECT json_set(value, '$.editVersion',
-             json_array(id, rev, updated_at, updated_by, deleted_at, hash) || '')
-         FROM {table} ORDER BY id"
-    );
-    read_json_rows(connection, table, &sql, [])
+    Ok(rows)
 }
 
 pub(super) fn read_visible_rows(
@@ -45,30 +32,8 @@ pub(super) fn read_visible_rows(
     if !SCHOOL_CACHE_TABLES.contains(&table) {
         return read_rows(connection, table);
     }
-    if let Some(known) = tables::find(table) {
-        return (known.rows)(connection, "WHERE t.missing_since IS NULL ORDER BY t.id", &[]);
-    }
-    let sql = format!("SELECT value FROM {table} WHERE missing_since IS NULL ORDER BY id");
-    read_json_rows(connection, table, &sql, [])
-}
-
-pub(super) fn read_json_rows(
-    connection: &Connection,
-    table: &str,
-    sql: &str,
-    params: impl rusqlite::Params,
-) -> Result<Vec<Value>, DataError> {
-    let mut statement = connection.prepare(sql).map_err(DataError::from)?;
-    let rows = statement
-        .query_map(params, |row| row.get::<_, String>(0))
-        .map_err(DataError::from)?
-        .map(|row| {
-            let raw = row.map_err(DataError::from)?;
-            serde_json::from_str(&raw)
-                .map_err(|_| DataError::storage(format!("{table} contains invalid JSON")))
-        })
-        .collect();
-    rows
+    let listed = "WHERE t.missing_since IS NULL ORDER BY t.id";
+    (tables::find(table)?.rows)(connection, listed, &[])
 }
 
 /// The internal course id of a school-facing source (`course_keys`): the
@@ -112,84 +77,12 @@ pub(crate) fn offering_course_id(
     course_keys::resolve(transaction, &[key])
 }
 
-type StoredRow = (String, u64, String, String, Option<String>, Option<String>);
-
-pub(super) fn read_stored_row(
-    transaction: &Transaction<'_>,
-    table: &str,
-    id: &str,
-) -> Result<Option<StoredRow>, DataError> {
-    let sql = format!(
-        "SELECT hash, rev, updated_at, updated_by, source, deleted_at FROM {table} WHERE id=?1"
-    );
-    transaction
-        .query_row(&sql, [id], |row| {
-            Ok((
-                row.get(0)?,
-                row.get::<_, i64>(1)? as u64,
-                row.get(2)?,
-                row.get(3)?,
-                row.get(4)?,
-                row.get(5)?,
-            ))
-        })
-        .optional()
-        .map_err(DataError::from)
-}
-
 pub(crate) fn upsert_row(
     transaction: &Transaction<'_>,
     table: &str,
-    value: &Value,
-    force: bool,
-) -> Result<bool, DataError> {
-    if let Some(known) = tables::find(table) {
-        (known.save)(transaction, value)?;
-        return Ok(true);
-    }
-    let id = string_field(value, "id")?;
-    let version = row_version(value)?;
-    if let Some((stored_hash, stored_rev, _, _, _, stored_deleted)) =
-        read_stored_row(transaction, table, id)?
-    {
-        if !force && stored_rev == version.rev {
-            return Ok(false);
-        }
-        // A stale in-memory copy never rolls back a newer stored version
-        // (school imports bump rev behind the open window's back).
-        if !force && version.rev < stored_rev {
-            return Ok(false);
-        }
-        if !force && stored_hash == version.hash && stored_deleted == version.deleted_at {
-            return Ok(false);
-        }
-    }
-    let raw = serde_json::to_string(value).map_err(DataError::from)?;
-    let sql = format!(
-        "INSERT INTO {table}
-         (id, value, hash, updated_at, updated_by, rev, source, deleted_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
-         ON CONFLICT(id) DO UPDATE SET
-           value=excluded.value, hash=excluded.hash, updated_at=excluded.updated_at,
-           updated_by=excluded.updated_by, rev=excluded.rev, source=excluded.source,
-           deleted_at=excluded.deleted_at"
-    );
-    transaction
-        .execute(
-            &sql,
-            params![
-                id,
-                raw,
-                version.hash,
-                version.updated_at,
-                version.updated_by,
-                version.rev as i64,
-                version.source,
-                version.deleted_at
-            ],
-        )
-        .map_err(DataError::from)?;
-    Ok(true)
+    row: &Value,
+) -> Result<(), DataError> {
+    (tables::find(table)?.save)(transaction, row)
 }
 
 pub(super) fn read_setting(connection: &Connection, key: &str) -> Result<Option<Value>, DataError> {

@@ -89,9 +89,7 @@ fn put_rewriting(
     value["updatedBy"] = device.as_str().into();
     validate_user_record(table, &value)?;
     validate_local_record(table, &value)?;
-    if let Some(known) = tables::find(table) {
-        value = (known.known)(&value)?;
-    }
+    value = (tables::find(table)?.known)(&value)?;
     // A session record the person's layer could not read is refused here
     // rather than dropped by every read (slotledger `ftq4h5`).
     if table == "session_records" {
@@ -101,7 +99,7 @@ fn put_rewriting(
         let same = |old: &Value| content_value(old) == content_value(&value);
         return match previous {
             Some(old) if not_deleted(&old) && same(&old) => Ok(old),
-            _ => upsert_row(transaction, table, &value, true).map(|_| value),
+            _ => upsert_row(transaction, table, &value).map(|()| value),
         };
     }
     let mut doc = cache.take(transaction)?;
@@ -140,11 +138,7 @@ pub(super) fn read_row(
     table: &str,
     id: &str,
 ) -> Result<Option<Value>, DataError> {
-    if let Some(known) = tables::find(table) {
-        return Ok((known.rows)(connection, "WHERE t.id=?1", &[&id])?.pop());
-    }
-    let sql = format!("SELECT value FROM {table} WHERE id=?1");
-    Ok(read_json_rows(connection, table, &sql, [id])?.pop())
+    Ok((tables::find(table)?.rows)(connection, "WHERE t.id=?1", &[&id])?.pop())
 }
 
 pub(super) fn revision(row: &Value) -> u64 {
@@ -198,7 +192,7 @@ pub(super) fn delete_user_record_in_transaction(
         row["updatedAt"] = now().into();
         row["updatedBy"] = device.into();
         row["deletedAt"] = row["updatedAt"].clone();
-        upsert_row(transaction, table, &row, true)?;
+        upsert_row(transaction, table, &row)?;
         return Ok(Some(row));
     }
     let mut doc = cache.take(transaction)?;

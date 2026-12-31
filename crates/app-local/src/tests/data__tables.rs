@@ -17,7 +17,10 @@ fn a_table_declares_exactly_its_structs_fields() {
     let school = school_tables::SCHOOL_TABLES
         .iter()
         .map(|known| &known.table);
-    let listed = user_tables::USER_TABLES.iter().chain(school);
+    let user = user_tables::USER_TABLES
+        .iter()
+        .chain(user_tables::DEVICE_TABLES);
+    let listed = user.chain(school);
     let mut tables: Vec<_> = listed.map(|t| (t.name, (t.columns)())).collect();
     tables.extend([
         (RoomChange::TABLE, columns::<RoomChange>()),

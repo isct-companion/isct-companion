@@ -24,7 +24,7 @@ pub fn seed_row(
 ) -> Result<(), DataError> {
     let mut row = school_record(table, value);
     if !app_rules::workspace::backup::USER_BACKUP_TABLES.contains(&table) {
-        return crate::store::upsert_row(tx, table, &row, true).map(|_| ());
+        return crate::store::upsert_row(tx, table, &row);
     }
     crate::store::course_keys::to_synced(tx, table, &mut row)?;
     let mut copy = app_rules::merge::old_copy::convert(&json!({"tables": {table: [row]}}))?;
