@@ -5,10 +5,10 @@ use crate::error::RuleError;
 use crate::schedule::course_scope::lecture_courses;
 use crate::schedule::credits::earned_credits_by_term;
 use crate::schedule::exams::{exam_views, ExamView};
-use crate::schedule::occurrence::OccurrenceKind;
+use crate::schedule::occurrence::{AgendaOptions, OccurrenceKind};
 use crate::schedule::school_reads::SchoolReads;
 use crate::views::overview::workspace_terms;
-use crate::views::timetable::calendar_between_with_personal;
+use crate::views::timetable::calendar_with;
 use crate::workspace::contracts::Workspace;
 use crate::workspace::dates::{add_days, at, tokyo_date};
 use chrono::{DateTime, FixedOffset};
@@ -94,38 +94,7 @@ pub(crate) fn lecture_list(
     let graded_terms = earned_credits_by_term(&workspace.grades).into_keys();
     let terms = workspace_terms(workspace, school, term, graded_terms)?;
     let term = terms.shown.to_string();
-    let date = tokyo_date(now);
-    let agendas =
-        calendar_between_with_personal(workspace, school, &date, &add_days(&date, 7)?, false)?;
-    let mut next = BTreeMap::<String, LectureMeeting>::new();
-    for day in agendas {
-        for block in day.occurrences.into_iter().filter(|block| {
-            block.is_active_class()
-                && block.kind == OccurrenceKind::Course
-                && block.term_id.as_deref() == Some(term.as_str())
-        }) {
-            for slot in block.course_slots() {
-                if now >= at(block.end_date.as_deref().unwrap_or(&day.date), slot.end_time)? {
-                    continue;
-                }
-                if next.get(slot.course_id).is_some_and(|prior| {
-                    (prior.date.as_str(), prior.start_time.as_str())
-                        <= (day.date.as_str(), slot.start_time)
-                }) {
-                    continue;
-                }
-                next.insert(
-                    slot.course_id.to_owned(),
-                    LectureMeeting {
-                        date: day.date.clone(),
-                        start_time: slot.start_time.to_owned(),
-                        room: slot.room_label.to_owned(),
-                        in_class: at(&day.date, slot.start_time)? <= now,
-                    },
-                );
-            }
-        }
-    }
+    let next = next_meetings(workspace, school, &term, now)?;
     let mut courses: Vec<_> = lecture_courses(workspace, Some(&term))
         .into_iter()
         .map(|course| LectureCourse {
@@ -153,4 +122,48 @@ pub(crate) fn lecture_list(
         exams,
         all_terms: terms.available,
     })
+}
+
+/// Each course's class in progress, or its next one within a week.
+fn next_meetings(
+    workspace: &Workspace,
+    school: &SchoolReads,
+    term: &str,
+    now: DateTime<FixedOffset>,
+) -> Result<BTreeMap<String, LectureMeeting>, RuleError> {
+    let date = tokyo_date(now);
+    let options = AgendaOptions {
+        include_personal: false,
+        include_cancelled_courses: true,
+    };
+    let mut next = BTreeMap::<String, LectureMeeting>::new();
+    for day in calendar_with(workspace, school, &date, &add_days(&date, 7)?, options)? {
+        let classes = day.occurrences.iter().filter(|block| {
+            block.is_active_class()
+                && block.kind == OccurrenceKind::Course
+                && block.term_id.as_deref() == Some(term)
+        });
+        for block in classes {
+            for slot in block.course_slots() {
+                if now >= at(block.end_date.as_deref().unwrap_or(&day.date), slot.end_time)? {
+                    continue;
+                }
+                let earlier = next.get(slot.course_id).is_some_and(|prior| {
+                    (prior.date.as_str(), prior.start_time.as_str())
+                        <= (day.date.as_str(), slot.start_time)
+                });
+                if earlier {
+                    continue;
+                }
+                let meeting = LectureMeeting {
+                    date: day.date.clone(),
+                    start_time: slot.start_time.to_owned(),
+                    room: slot.room_label.to_owned(),
+                    in_class: at(&day.date, slot.start_time)? <= now,
+                };
+                next.insert(slot.course_id.to_owned(), meeting);
+            }
+        }
+    }
+    Ok(next)
 }

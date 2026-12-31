@@ -7,10 +7,11 @@ use crate::schedule::occurrence::scheduled_courses;
 use crate::schedule::school_reads::SchoolReads;
 use crate::schedule::{calendar, course_scope, credits, exams};
 use crate::school::departments::department_key;
-use crate::workspace::contracts::Workspace;
+use crate::workspace::contracts::{AcademicCalendarDay, Workspace};
 use crate::workspace::dates::Term;
 use crate::workspace::rows;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 #[cfg(feature = "ts")]
 use ts_rs::TS;
 
@@ -29,9 +30,9 @@ pub struct WorkspaceOverview {
     pub term_course_ids: Vec<String>,
     pub declared_credits: Option<f64>,
     pub term_credits: f64,
-    pub colors: std::collections::BTreeMap<String, String>,
+    pub colors: BTreeMap<String, String>,
     pub enrolled_course_ids: Vec<String>,
-    pub placements: std::collections::BTreeMap<String, CoursePlacementActions>,
+    pub placements: BTreeMap<String, CoursePlacementActions>,
     pub all_terms: Vec<String>,
     pub default_finder_keys: Vec<String>,
 }
@@ -42,6 +43,27 @@ pub struct WorkspaceOverview {
 pub struct AcademicYearIndex {
     pub current_year: i32,
     pub years: Vec<i32>,
+}
+
+/// The years with calendar data, with the one `date` falls in and `selected`.
+pub(crate) fn academic_years(
+    workspace: &Workspace,
+    date: &str,
+    selected: i32,
+) -> Result<AcademicYearIndex, RuleError> {
+    let current_year = calendar::academic_year_of(date)?;
+    let mut years = vec![current_year, selected];
+    let published = workspace.academic_calendar.iter();
+    years.extend(published.filter_map(AcademicCalendarDay::year));
+    let own = workspace.exceptions.iter();
+    years.extend(own.filter_map(|day| calendar::academic_year_of(&day.date).ok()));
+    // A year with the person's own quarter starts stays reachable
+    // even when no official calendar covers it.
+    let configured = workspace.academic_profile.years.iter();
+    years.extend(configured.map(|year| year.academic_year));
+    years.sort_unstable();
+    years.dedup();
+    Ok(AcademicYearIndex { current_year, years })
 }
 
 pub(crate) struct WorkspaceTerms {
@@ -108,23 +130,19 @@ pub(crate) fn workspace_overview(
         .map(|row| row.course_id.clone())
         .collect();
     let declared_credits = declared_term_credits(&workspace.registrations, &term)?;
-    let current = terms.current;
-    let current_term = current.to_string();
-    let selected = terms.shown;
-    let current_semester =
-        current.year == selected.year && (current.quarter - 1) / 2 == (selected.quarter - 1) / 2;
-    let term_credits = if current_semester {
-        declared_credits.or_else(|| earned.get(&term).copied())
+    // The current semester's results are not in yet: its declaration counts.
+    let earned = earned.get(&term).copied();
+    let counted = if same_semester(terms.current, terms.shown) {
+        declared_credits.or(earned)
     } else {
-        earned.get(&term).copied().or(declared_credits)
-    }
-    .unwrap_or_else(|| {
-        courses
-            .iter()
-            .map(|course| course.credits)
-            // Not `sum`: of no course it is -0.
-            .fold(0.0, |total, credits| total + credits)
+        earned.or(declared_credits)
+    };
+    let term_credits = counted.unwrap_or_else(|| {
+        let credits = courses.iter().map(|course| course.credits);
+        // Not `sum`: of no course it is -0.
+        credits.fold(0.0, |total, credits| total + credits)
     });
+    let current_term = terms.current.to_string();
     let department = workspace.settings.department_id.as_deref();
     let default_finder_keys = department.and_then(department_key).into_iter().collect();
     Ok(WorkspaceOverview {
@@ -144,4 +162,8 @@ pub(crate) fn workspace_overview(
         all_terms: terms.available,
         default_finder_keys,
     })
+}
+
+fn same_semester(a: Term, b: Term) -> bool {
+    a.year == b.year && (a.quarter - 1) / 2 == (b.quarter - 1) / 2
 }

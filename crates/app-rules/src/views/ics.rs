@@ -1,6 +1,7 @@
+//! A quarter as an iCalendar file.
 use crate::error::RuleError;
 use crate::schedule::calendar::quarter_range;
-use crate::schedule::occurrence::OccurrenceKind;
+use crate::schedule::occurrence::{Occurrence, OccurrenceKind};
 use crate::schedule::school_reads::SchoolReads;
 use crate::views::timetable::calendar_between;
 use crate::workspace::contracts::Workspace;
@@ -63,38 +64,18 @@ pub(crate) fn export_calendar_ics(
         .with_timezone(&Utc)
         .format("%Y%m%dT%H%M%SZ")
         .to_string();
-    for agenda in agendas {
-        let date = agenda.date;
-        for block in agenda.occurrences {
-            if block.cancelled == Some(true) {
-                continue;
-            }
-            if block.kind != OccurrenceKind::Course
-                && !(matches!(scope, CalendarExportScope::CoursesAndEvents)
-                    && block.kind == OccurrenceKind::Event)
-            {
-                continue;
-            }
-            lines.push("BEGIN:VEVENT".into());
-            lines.push(format!("UID:{}@isctcompanion.local", percent_encode(&block.key)));
-            lines.push(format!("DTSTAMP:{stamp}"));
-            lines.push(format!("SUMMARY:{}", escape(&block.title)));
-            lines.push(format!(
-                "DTSTART;TZID=Asia/Tokyo:{}T{}00",
-                date.replace('-', ""),
-                block.start_time.replace(':', "")
-            ));
-            let end_date = block.end_date.as_deref().unwrap_or(&date);
-            lines.push(format!(
-                "DTEND;TZID=Asia/Tokyo:{}T{}00",
-                end_date.replace('-', ""),
-                block.end_time.replace(':', "")
-            ));
-            if !block.room_label.is_empty() {
-                lines.push(format!("LOCATION:{}", escape(&block.room_label)));
-            }
-            lines.push("END:VEVENT".into());
-        }
+    let with_events = matches!(scope, CalendarExportScope::CoursesAndEvents);
+    for agenda in &agendas {
+        let blocks = agenda.occurrences.iter();
+        let blocks = blocks.filter(|block| {
+            let exported = match block.kind {
+                OccurrenceKind::Course => true,
+                OccurrenceKind::Event => with_events,
+                OccurrenceKind::Exam => false,
+            };
+            exported && block.cancelled != Some(true)
+        });
+        lines.extend(blocks.flat_map(|block| event_lines(block, &agenda.date, &stamp)));
     }
     lines.push("END:VCALENDAR".into());
     Ok(lines
@@ -105,6 +86,26 @@ pub(crate) fn export_calendar_ics(
         + "\r\n")
 }
 
+fn event_lines(block: &Occurrence, date: &str, stamp: &str) -> Vec<String> {
+    let time = |date: &str, clock: &str| {
+        format!("TZID=Asia/Tokyo:{}T{}00", date.replace('-', ""), clock.replace(':', ""))
+    };
+    let end_date = block.end_date.as_deref().unwrap_or(date);
+    let mut lines = vec![
+        "BEGIN:VEVENT".into(),
+        format!("UID:{}@isctcompanion.local", percent_encode(&block.key)),
+        format!("DTSTAMP:{stamp}"),
+        format!("SUMMARY:{}", escape(&block.title)),
+        format!("DTSTART;{}", time(date, &block.start_time)),
+        format!("DTEND;{}", time(end_date, &block.end_time)),
+    ];
+    if !block.room_label.is_empty() {
+        lines.push(format!("LOCATION:{}", escape(&block.room_label)));
+    }
+    lines.push("END:VEVENT".into());
+    lines
+}
+
 fn escape(value: &str) -> String {
     value
         .replace('\\', "\\\\")
@@ -113,6 +114,7 @@ fn escape(value: &str) -> String {
         .replace(',', "\\,")
         .replace(';', "\\;")
 }
+
 /// Letters, digits and `-_.!~*'()` stay; every other byte is `%XX`.
 pub(crate) fn percent_encode(value: &str) -> String {
     const KEEP: &percent_encoding::AsciiSet = &percent_encoding::NON_ALPHANUMERIC
@@ -127,6 +129,8 @@ pub(crate) fn percent_encode(value: &str) -> String {
         .remove(b')');
     percent_encoding::utf8_percent_encode(value, KEEP).to_string()
 }
+
+/// Cuts a line longer than 75 bytes, as the format asks.
 fn fold(line: &str) -> String {
     let mut parts = Vec::new();
     let mut current = String::new();

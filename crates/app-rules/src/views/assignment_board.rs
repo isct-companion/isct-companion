@@ -1,8 +1,10 @@
 //! Assignment timelines resolved to rows for native lists and widgets.
 use crate::error::RuleError;
-use crate::schedule::tasks::{task_view, AssignmentGroups, HandInAvailability};
-use crate::views::today::{deadline_item_with_course, DeadlineItem};
-use crate::workspace::contracts::Workspace;
+use crate::schedule::tasks::{
+    assignment_state, deadline_view, hand_in_availability, shows_when_pinned, task_view,
+    AssignmentGroups, AssignmentState, DeadlineState, HandInAvailability, TaskDeadlineView,
+};
+use crate::workspace::contracts::{Assignment, Course, Workspace};
 use crate::workspace::dates::jst;
 use crate::workspace::rows;
 use chrono::{DateTime, FixedOffset};
@@ -10,6 +12,40 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 #[cfg(feature = "ts")]
 use ts_rs::TS;
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[cfg_attr(feature = "ts", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub struct DeadlineItem {
+    pub assignment_id: String,
+    pub course_id: Option<String>,
+    pub course_title: Option<String>,
+    pub color: Option<String>,
+    pub title: String,
+    pub due_at: Option<String>,
+    pub deadline: Option<TaskDeadlineView>,
+    pub pinned: bool,
+    /// Whether a swipe or menu may pin or unpin it: pinning it would show it
+    /// in a pinned group (hidden work shows in none), or it is pinned already.
+    pub pin_offered: bool,
+    /// Handed in, graded or marked done.
+    pub finished: bool,
+    /// Whether a menu may mark it done, or take the mark back.
+    pub done_offered: bool,
+    pub state: AssignmentState,
+    pub hand_in_availability: HandInAvailability,
+    pub hidden: bool,
+    pub grade: Option<String>,
+    pub source_url: Option<String>,
+}
+
+impl DeadlineItem {
+    pub(crate) fn overdue(&self) -> bool {
+        self.deadline
+            .as_ref()
+            .is_some_and(|deadline| deadline.state == DeadlineState::Overdue)
+    }
+}
 
 /// `AssignmentGroups` with each id resolved to its row.
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
@@ -36,6 +72,45 @@ pub struct AssignmentBoard {
     pub hand_in: DeadlineGroups,
     pub today: DeadlineGroups,
     pub record: DeadlineGroups,
+}
+
+pub(crate) fn deadline_item(
+    workspace: &Workspace,
+    row: &Assignment,
+    now: DateTime<FixedOffset>,
+) -> DeadlineItem {
+    let course = rows::by_id(&workspace.courses, &row.course_id);
+    deadline_item_with_course(row, course, now)
+}
+
+pub(crate) fn deadline_item_with_course(
+    row: &Assignment,
+    course: Option<&Course>,
+    now: DateTime<FixedOffset>,
+) -> DeadlineItem {
+    let due = crate::schedule::tasks::due_at(row);
+    let deadline = due.map(|due| deadline_view(due, now));
+    let state = assignment_state(row, now);
+    let pinned = row.pinned == Some(true);
+    let hidden = row.hidden == Some(true);
+    DeadlineItem {
+        assignment_id: row.meta.id.clone(),
+        course_id: Some(row.course_id.clone()),
+        course_title: course.map(|course| course.title.clone()),
+        color: course.map(|course| course.color.clone()),
+        title: row.title.clone(),
+        due_at: deadline.as_ref().map(|deadline| deadline.at.clone()),
+        deadline,
+        pinned,
+        pin_offered: pinned || (!hidden && shows_when_pinned(state.is_finished(), due, now)),
+        finished: state.is_finished(),
+        done_offered: state.done_offered(),
+        state,
+        hand_in_availability: hand_in_availability(row, state),
+        hidden,
+        grade: row.grade.clone().filter(|grade| !grade.trim().is_empty()),
+        source_url: row.source_url.clone(),
+    }
 }
 
 /// The same assignment can occur in Today, the archive and the draft picker.

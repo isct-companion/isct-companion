@@ -53,6 +53,12 @@ impl QuarterRange {
                 .any(|range| (range.start.as_str()..=range.end.as_str()).contains(&date))
         })
     }
+
+    /// Whether `date` is in the final-exam and make-up period.
+    pub(crate) fn is_exam_day(&self, date: &str) -> bool {
+        let mut ranges = self.exam_ranges.iter().flatten();
+        ranges.any(|range| (range.start.as_str()..=range.end.as_str()).contains(&date))
+    }
 }
 
 /// The school's day as published, beside the person's own.

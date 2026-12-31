@@ -26,6 +26,7 @@ use crate::schedule::tasks::{
 use crate::schedule::{calendar, exams, occurrence};
 use crate::test_support::*;
 use crate::views::assignment_board::assignment_board;
+use crate::views::assignment_board::{deadline_item, DeadlineItem};
 use crate::views::course_content;
 use crate::views::course_content::{course_content, CourseContent};
 use crate::views::course_detail::{assignment_detail, course_detail, files_of};
@@ -39,9 +40,7 @@ use crate::views::query::{WorkspaceQuery, WorkspaceQueryResult};
 use crate::views::search::lecture_search;
 use crate::views::timetable;
 use crate::views::timetable::{calendar_between, DatedAgenda, TimetablePage};
-use crate::views::today::{
-    deadline_item, today_view, unseen_recent, DeadlineItem, RecentItem, TodayPhase, TodayView,
-};
+use crate::views::today::{today_view, unseen_recent, RecentItem, TodayPhase, TodayView};
 use crate::views::today_agenda::{AgendaStatus, TodayAgenda};
 use crate::views::widgets;
 use crate::workspace::academic_profile::validate_academic_profile;
@@ -3462,15 +3461,13 @@ fn a_course_has_one_session_per_slot_in_one_state() {
     mark_session(&mut data, "reference:final", "cancelled");
     assert_eq!(shown(&data, "2026-05-25"), one("reference:final", SessionMark::Cancelled));
     let school = SchoolReads::fixture(&data);
-    let held = timetable::calendar_between_with_options(
-        &typed(&data),
-        &school,
-        "2026-05-25",
-        "2026-05-25",
-        false,
-        false,
-    )
-    .unwrap();
+    let options = AgendaOptions {
+        include_personal: false,
+        include_cancelled_courses: false,
+    };
+    let held =
+        timetable::calendar_with(&typed(&data), &school, "2026-05-25", "2026-05-25", options)
+            .unwrap();
     assert!(held[0].occurrences.is_empty());
 }
 
