@@ -223,7 +223,7 @@ impl WorkspaceEdit<'_> {
             kind: "membership".into(),
             term_id,
             course_id,
-            status: MembershipStatus::Declared,
+            status: MembershipStatus::Declared.into(),
             evidence: SourceRef::of(SourceProvider::Manual),
             source_key: None,
             last_seen_at: None,

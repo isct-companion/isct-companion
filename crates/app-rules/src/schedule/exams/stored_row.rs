@@ -53,7 +53,7 @@ pub(super) fn override_base(
     let stored = stored.cloned().unwrap_or_default();
     ScheduleChange {
         target_key: source.key.clone(),
-        target_kind: Some(TargetKind::Exam),
+        target_kind: Some(TargetKind::Exam.into()),
         base: Some(base_record(source, &schedule)),
         hidden: false,
         exam: None,

@@ -119,7 +119,7 @@ impl WorkspaceEdit<'_> {
             term_id: term.to_owned(),
             offering_id: Some(offering_id.to_owned()),
             course_id: None,
-            state: PlanState::Planned,
+            state: PlanState::Planned.into(),
         });
         plan.course_id = Some(course_id.to_owned());
         let rev = removed.map_or(0, |removed| removed.meta.rev);

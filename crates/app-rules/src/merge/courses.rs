@@ -264,7 +264,7 @@ impl<'a> CourseMerge<'a> {
                 kind: "membership".into(),
                 term_id: term.to_owned(),
                 course_id: course_id.to_owned(),
-                status: MembershipStatus::LmsMember,
+                status: MembershipStatus::LmsMember.into(),
                 evidence: lms_source(lms),
                 source_key: None,
                 last_seen_at: None,

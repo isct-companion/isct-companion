@@ -115,7 +115,7 @@ pub fn marked_session_override(
     let differs = mark == SessionMark::Cancelled
         || mark.as_str() != source.kind
         || source.status == "cancelled";
-    change.mark = differs.then_some(mark);
+    change.mark = differs.then(|| mark.into());
     Ok(change.if_personal())
 }
 

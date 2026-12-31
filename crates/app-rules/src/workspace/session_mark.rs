@@ -1,5 +1,6 @@
 //! What a class session is.
 use crate::error::RuleError;
+use crate::workspace::or_newer::Named;
 use serde::{Deserialize, Serialize};
 #[cfg(feature = "ts")]
 use ts_rs::TS;
@@ -26,6 +27,12 @@ impl SessionMark {
             Self::Quiz => "quiz",
             Self::Cancelled => "cancelled",
         }
+    }
+}
+
+impl Named for SessionMark {
+    fn name(self) -> &'static str {
+        self.as_str()
     }
 }
 

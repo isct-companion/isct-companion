@@ -267,7 +267,7 @@ impl<'a> CourseSessions<'a> {
     /// alone, so the published layer must not.
     pub(super) fn legacy_running(&self, key: &str) -> Option<Occurrence> {
         let change = self.changes.get(key)?;
-        if change.mark != Some(SessionMark::Class) {
+        if change.known_mark() != Some(SessionMark::Class) {
             return None;
         }
         let (course, _, meeting) = self.weekly_meeting(key)?;

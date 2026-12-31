@@ -10,18 +10,20 @@ impl ScheduleChange {
     /// Whether this changes a class session. Rows written without `targetKind`
     /// name a session too; `exam` rows belong to the exam timetable.
     pub(crate) fn names_session(&self) -> bool {
-        self.target_kind != Some(TargetKind::Exam)
+        !self.names_exam()
     }
 
     /// Whether this corrects a row of the exam timetable.
     pub(crate) fn names_exam(&self) -> bool {
-        self.target_kind == Some(TargetKind::Exam)
+        self.target_kind
+            .as_ref()
+            .is_some_and(|kind| *kind == TargetKind::Exam)
     }
 
     /// The day a session's record puts it on: a marked exam's own date, else
     /// the class's corrected one.
     pub(crate) fn session_date(&self) -> Option<&str> {
-        let marked = matches!(self.mark, Some(SessionMark::Exam | SessionMark::Quiz));
+        let marked = matches!(self.known_mark(), Some(SessionMark::Exam | SessionMark::Quiz));
         let exam = self.exam.as_ref().filter(|_| marked);
         exam.and_then(|exam| exam.date.as_deref())
             .or(self.date.as_deref())
@@ -41,7 +43,7 @@ pub(super) fn changed(
         return None;
     }
     if correct(&mut block, &Correction::of_class(change), teaching_periods).is_ok() {
-        mark(&mut block, change.mark);
+        mark(&mut block, change.known_mark());
         let exam = change.exam.as_ref();
         if let Some(exam) = exam.filter(|_| block.kind == OccurrenceKind::Exam) {
             // Left at the class's date, time and room when it cannot be read.

@@ -115,14 +115,14 @@ pub(super) fn apply_override(
     if let Some(title) = &new_title {
         view.title.clone_from(title);
     }
-    view.mark = change.mark.map(|mark| mark.as_str().to_owned());
-    match change.mark {
-        Some(SessionMark::Cancelled) => view.status = "cancelled".into(),
-        Some(kind) => {
-            view.kind = kind.as_str().into();
+    view.mark = change.mark.as_ref().map(|mark| mark.as_str().to_owned());
+    if let Some(mark) = &change.mark {
+        if *mark == SessionMark::Cancelled {
+            view.status = "cancelled".into();
+        } else {
+            view.kind = mark.as_str().to_owned();
             view.status = "scheduled".into();
         }
-        None => {}
     }
     view.edited = new_title.is_some()
         || view.date != view.source.date

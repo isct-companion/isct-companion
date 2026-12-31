@@ -476,6 +476,52 @@ fn renaming_cannot_overwrite_an_unreadable_destination() {
     assert!(matches!(refused, Err(DataError::Compatibility(_))));
 }
 
+/// A newer version can add a value to a field with a fixed set of them. The
+/// record stays in the lists and the backups, and an edit keeps the value.
+#[test]
+fn a_record_with_a_value_of_a_newer_version_stays_readable() {
+    let store = data("newer-value");
+    let placement = json!({"kind":"membership","termId":"2026-1Q","courseId":"own",
+        "status":"declared","evidence":{"provider":"manual"}});
+    let plan = json!({"kind":"plan-item","termId":"2026-1Q","courseId":"own","state":"planned"});
+    let day = json!({"date":"2026-06-04","type":"no-class","label":"Trip"});
+    let change = json!({"targetKey":"reference:final","targetKind":"exam","mark":"exam",
+        "hidden":false});
+    let newer = [
+        ("manual_memberships", placement, "status"),
+        ("plan_items", plan, "state"),
+        ("calendar_exceptions", day, "type"),
+        ("schedule_overrides", change, "mark"),
+    ];
+    for (table, record, field) in &newer {
+        let stored = store.put_user_record(table, record.clone()).unwrap();
+        write_field(&store, table, stored["id"].as_str().unwrap(), field, json!("later"));
+    }
+    let directory = store.directory().to_owned();
+    drop(store);
+    let store = DataStore::initialize_dir(directory).unwrap().0;
+
+    let backup = store.export_document().unwrap();
+    let restored = data("newer-value-restored");
+    crate::backup::BackupService::new(restored.clone())
+        .restore(&backup, WorkspaceChangeSource::CloudRestore)
+        .unwrap();
+    for (table, _, field) in &newer {
+        for store in [&store, &restored] {
+            let rows = store.user_rows(table).unwrap();
+            assert_eq!(rows.len(), 1, "{table}");
+            assert_eq!(rows[0][*field], "later", "{table}");
+        }
+    }
+
+    let mut edited = store.user_rows("calendar_exceptions").unwrap().remove(0);
+    edited["label"] = json!("Excursion");
+    let saved = store
+        .put_user_record("calendar_exceptions", edited)
+        .unwrap();
+    assert_eq!(saved["type"], "later");
+}
+
 /// A correction goes by its exam, so a new one, which names no record, cannot
 /// take the place of one whose published facts this version cannot read.
 #[test]

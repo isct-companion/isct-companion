@@ -395,7 +395,7 @@ fn apply_change(
     }
     let lesson = base.get(at.slot).filter(|_| !at.added);
     let seen = lesson.map_or(at.slot, |lesson| lesson.when);
-    let mark = change.mark;
+    let mark = change.known_mark();
     // Leave an unreadable exam at the class's day, time and room.
     let exam = change
         .exam

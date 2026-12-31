@@ -1357,6 +1357,48 @@ fn offering(id: &str, code: &str, quarters: &[&str]) -> Value {
     })
 }
 
+/// A record whose status a newer version named is still the course's record:
+/// adding the course again must not make a second one.
+#[test]
+fn a_course_added_on_a_newer_version_is_not_added_twice() {
+    let service = service("newer-status");
+    let added = mutate(&service, add_courses(&service, &[systems()]));
+    let own = WorkspaceIntent::SaveCourse {
+        draft: json!({"code":"X.1","title":"Own","instructor":"Me","credits":1,"meetings":[]}),
+        term_id: "2026-3Q".into(),
+        editing: None,
+    };
+    let own = id_where(&mutate(&service, own), "title", "Own");
+
+    let mut copy = backup::BackupService::new(service.store.clone())
+        .snapshot()
+        .unwrap();
+    for (table, field) in [("plan_items", "state"), ("manual_memberships", "status")] {
+        for row in copy["tables"][table].as_array_mut().unwrap() {
+            row.as_object_mut().unwrap().remove("history");
+            row[field] = json!("waitlisted");
+            row["updatedAt"] =
+                json!((app_infra::clock::now() + chrono::Duration::seconds(30)).to_rfc3339());
+        }
+    }
+    receive_old_copy(&service.store, &copy).unwrap();
+
+    let offering_ids = vec!["202600002".to_owned()];
+    mutate(&service, WorkspaceIntent::AddCatalogCourses { offering_ids });
+    let on_timetable = true;
+    let place = WorkspaceIntent::SetCourseOnTimetable {
+        course_id: own.clone(),
+        on_timetable,
+    };
+    let after = mutate(&service, place);
+    assert_eq!(live_plans(&after.workspace), live_plans(&added.workspace));
+    assert_eq!(after.workspace["planItems"][0]["state"], "waitlisted");
+    let placements = rows(&after.workspace, "memberships").unwrap();
+    let own_placements = placements.filter(|row| row["courseId"] == own);
+    let statuses: Vec<_> = own_placements.map(|row| &row["status"]).collect();
+    assert_eq!(statuses, ["waitlisted"]);
+}
+
 #[test]
 fn the_empty_quarter_on_screen_can_be_removed() {
     let service = service("remove-shown-term");

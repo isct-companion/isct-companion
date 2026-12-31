@@ -6,6 +6,7 @@ use crate::text::locale::Localized;
 use crate::workspace::class_groups::ClassGroup;
 use crate::workspace::dates::parse_civil_date;
 use crate::workspace::fields::FieldTimes;
+use crate::workspace::or_newer::{Named, OrNewer};
 use crate::workspace::periods::{validate_period_range, TeachingPeriod};
 use crate::workspace::school_records::{Grade, LmsCourseRecord, Registration};
 use crate::workspace::session_mark::SessionMark;
@@ -25,8 +26,8 @@ macro_rules! contract {
     };
 }
 
-/// A field with a fixed set of values, each stored under its name. A record with
-/// another value cannot be read, so the names are all that any version wrote.
+/// A fixed set of values, each stored under its name. The names are all that any
+/// released version wrote; a synced record holds them as [`OrNewer`].
 macro_rules! named {
     ($(#[$extra:meta])* $name:ident { $($(#[$about:meta])* $value:ident = $text:literal,)+ }) => {
         $(#[$extra])*
@@ -35,8 +36,8 @@ macro_rules! named {
             $($(#[$about])* #[serde(rename = $text)] $value,)+
         }
 
-        impl $name {
-            pub fn as_str(self) -> &'static str {
+        impl Named for $name {
+            fn name(self) -> &'static str {
                 match self {
                     $(Self::$value => $text,)+
                 }
@@ -204,7 +205,7 @@ contract!(Membership {
     #[cfg_attr(feature = "ts", ts(type = "\"membership\""))] pub kind: String,
     #[cfg_attr(feature = "ts", ts(type = "`${number}-${Quarter}`"))] pub term_id: String,
     pub course_id: String,
-    #[cfg_attr(feature = "ts", ts(type = "\"declared\" | \"registered\" | \"lms-member\" | \"completed\" | \"withdrawn\""))] pub status: MembershipStatus,
+    #[cfg_attr(feature = "ts", ts(type = "\"declared\" | \"registered\" | \"lms-member\" | \"completed\" | \"withdrawn\""))] pub status: OrNewer<MembershipStatus>,
     pub evidence: SourceRef,
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub source_key: Option<String>,
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub last_seen_at: Option<String>,
@@ -294,12 +295,12 @@ contract!(PlanItem {
     #[cfg_attr(feature = "ts", ts(type = "`${number}-${Quarter}`"))] pub term_id: String,
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub offering_id: Option<String>,
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub course_id: Option<String>,
-    #[cfg_attr(feature = "ts", ts(type = "\"candidate\" | \"planned\""))] pub state: PlanState,
+    #[cfg_attr(feature = "ts", ts(type = "\"candidate\" | \"planned\""))] pub state: OrNewer<PlanState>,
 });
 contract!(CalendarException {
     #[serde(flatten)] #[cfg_attr(feature = "ts", ts(flatten))] pub meta: SyncMeta,
     pub date: String,
-    #[serde(rename = "type")] #[cfg_attr(feature = "ts", ts(type = "\"no-class\" | \"replacement\" | \"break\""))] pub exception_type: ExceptionType,
+    #[serde(rename = "type")] #[cfg_attr(feature = "ts", ts(type = "\"no-class\" | \"replacement\" | \"break\""))] pub exception_type: OrNewer<ExceptionType>,
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub replacement_day: Option<u8>, pub label: String,
 });
 
@@ -567,7 +568,7 @@ pub struct SessionChange {
 // alone, so a change still being drafted reads like a stored one.
 contract!(#[derive(Default)] ScheduleChange {
     pub target_key: String,
-    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional, type = "\"course\" | \"exam\""))] pub target_kind: Option<TargetKind>,
+    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional, type = "\"course\" | \"exam\""))] pub target_kind: Option<OrNewer<TargetKind>>,
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub course_id: Option<String>,
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub date: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional))] pub periods: Option<(u8, u8)>,
@@ -579,7 +580,7 @@ contract!(#[derive(Default)] ScheduleChange {
     /// The user's call on what this session is: an exam, a quiz (小テスト),
     /// a cancelled class (休講) or a class that runs. It outranks every
     /// published source.
-    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional, type = "\"exam\" | \"quiz\" | \"cancelled\" | \"class\""))] pub mark: Option<SessionMark>,
+    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional, type = "\"exam\" | \"quiz\" | \"cancelled\" | \"class\""))] pub mark: Option<OrNewer<SessionMark>>,
     /// On an exam correction: the published facts it was made against.
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub base: Option<ExamBase>,
     /// On a session marked as an exam or quiz: where and when the exam
@@ -606,6 +607,11 @@ contract!(ExamBase {
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub course_id: Option<String>,
 });
 impl ScheduleChange {
+    /// The mark, where this version knows it.
+    pub(crate) fn known_mark(&self) -> Option<SessionMark> {
+        self.mark.as_ref()?.known()
+    }
+
     /// Corrections must remain usable by agendas and notification planning.
     pub fn validate(&self) -> Result<(), RuleError> {
         self.periods
