@@ -3,7 +3,7 @@
 use super::{
     body_budget::BodyBudget,
     error::required_list,
-    fields::{flag, id, list, text},
+    fields::{flag, id, list, stated_integer, text},
     links::{escape_html, non_empty_html, plain_file_url},
     KeyError, MoodleFunction,
 };
@@ -135,7 +135,7 @@ impl OutlineSection {
     fn parse_state(section: &Value) -> Self {
         Self {
             id: id(section, "id"),
-            number: section.get("number").and_then(Value::as_i64),
+            number: stated_integer(section, "number"),
             title: text(section, "title").map(str::to_owned),
             visible: section.get("visible").and_then(Value::as_bool),
             anchor: text(section, "anchor").map(str::to_owned),
@@ -376,3 +376,7 @@ pub(crate) fn validate_course(
             .collect(),
     })
 }
+
+#[cfg(test)]
+#[path = "../tests/school__moodle__outline.rs"]
+mod tests;

@@ -21,10 +21,15 @@ pub(super) fn id(record: &Value, key: &str) -> Option<u64> {
 
 /// An integer, which some fields send as a string; 0 when it is missing.
 pub(super) fn integer(record: &Value, key: &str) -> i64 {
-    match record.get(key) {
-        Some(Value::Number(number)) => number.as_i64().unwrap_or(0),
-        Some(Value::String(text)) => text.trim().parse().unwrap_or(0),
-        _ => 0,
+    stated_integer(record, key).unwrap_or(0)
+}
+
+/// [`integer`], where a missing one means something else than 0.
+pub(super) fn stated_integer(record: &Value, key: &str) -> Option<i64> {
+    match record.get(key)? {
+        Value::Number(number) => number.as_i64(),
+        Value::String(text) => text.trim().parse().ok(),
+        _ => None,
     }
 }
 
