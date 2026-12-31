@@ -1,7 +1,7 @@
 //! Draw the floor and the current place from the page selection.
 use super::*;
 use crate::campus_map::CampusMapAmenityTone;
-use app_rules::campus_map::AmenityCategory;
+use app_rules::campus_map::{AmenityCategory, Entrance, Position};
 
 /// The badge colour class (slotledger `approach/campus-map-icons`).
 fn amenity_tone(category: AmenityCategory) -> CampusMapAmenityTone {
@@ -45,29 +45,30 @@ fn amenity_key(category: AmenityCategory) -> &'static str {
 impl Page {
     pub(in crate::campus_map) fn render(&self, page: u64) -> CampusMapScene {
         let map = &self.map;
-        let floor = self.floor;
         let stacked = self.stacked;
-        let mut levels = floor.map_or_else(Vec::new, |(building, _)| map.floors(building, stacked));
+        let mut levels = match self.floor {
+            Some(floor) => map.floors(floor.building, stacked),
+            None => Vec::new(),
+        };
         let level_id = self.level_id().map(str::to_owned);
-        let marked_level_id = match self.selection {
-            Selection::Room(ref target) => target.level.map(|level| {
-                map.export.buildings[target.building].levels[level]
-                    .id
-                    .clone()
+        let marked_level_id = match &self.selection {
+            Selection::Room(target) => target.level.map(|level| {
+                let building = target.building;
+                map.level_id(Floor { building, level }).to_owned()
             }),
             Selection::Unit { .. } => level_id.clone(),
             _ => None,
         };
         let mut layers = self.footprints();
-        if let Some((building, level)) = floor {
-            let record = &map.export.buildings[building].levels[level];
+        if let Some(floor) = self.floor {
+            let record = &map.export.buildings[floor.building].levels[floor.level];
             let interior = self.interior_layers(&record.id);
             if stacked {
                 if let Some(plate) = levels.iter_mut().find(|plate| plate.id == record.id) {
                     // No names or icons on the raised floor: the stack shows
                     // where the room is at a glance, and the card names it.
                     plate.plan = Some(crate::campus_map::CampusMapFloorPlan {
-                        bounds: rect_bounds(map.building_bounds(building)),
+                        bounds: rect_bounds(map.building_bounds(floor.building)),
                         layers: interior,
                     });
                 }
@@ -102,16 +103,11 @@ impl Page {
     /// The ground the stacked building stands in: its footprint, at the
     /// street floor.
     fn stack_ground(&self) -> Vec<CampusMapPolygon> {
-        self.floor
-            .filter(|_| self.stacked)
-            .map(|(building, _)| {
-                self.map.export.buildings[building]
-                    .footprint
-                    .iter()
-                    .map(polygon)
-                    .collect()
-            })
-            .unwrap_or_default()
+        let Some(floor) = self.floor.filter(|_| self.stacked) else {
+            return Vec::new();
+        };
+        let building = &self.map.export.buildings[floor.building];
+        building.footprint.iter().map(polygon).collect()
     }
 
     fn layer(id: impl Into<String>, role: CampusMapLayerRole) -> CampusMapLayer {
@@ -160,96 +156,75 @@ impl Page {
     fn interior_layers(&self, level_id: &str) -> Vec<CampusMapLayer> {
         let map = &self.map;
         let lit = self.highlighted();
-        let on_level = |index: &std::collections::HashMap<String, Vec<usize>>| {
-            index.get(level_id).cloned().unwrap_or_default()
-        };
-        let units = on_level(&map.units_by_level);
-        let highlighted_id = units
-            .iter()
-            .filter(|unit| lit.contains(unit))
-            .map(usize::to_string)
-            .collect::<Vec<_>>()
-            .join(",");
+        let units: &[usize] = map.units_by_level.get(level_id).map_or(&[], Vec::as_slice);
+        let shape = |unit: &usize| polygon(&map.export.units[*unit].polygon);
+
         // Every classroom, lit or not: the highlight is drawn over it, so a
         // new selection replaces the highlight alone and the floor's
         // classrooms stay drawn.
         let mut classrooms =
-            Self::layer(format!("classrooms/{}", level_id), CampusMapLayerRole::Classroom);
+            Self::layer(format!("classrooms/{level_id}"), CampusMapLayerRole::Classroom);
+        let rooms = units.iter();
+        classrooms.polygons = rooms
+            .filter(|unit| map.export.units[**unit].category == UnitCategory::Classroom)
+            .map(shape)
+            .collect();
+
+        let highlighted: Vec<_> = units.iter().filter(|unit| lit.contains(unit)).collect();
+        let ids: Vec<_> = highlighted.iter().map(|unit| unit.to_string()).collect();
         let mut highlight = Self::layer(
-            format!("highlight/{}/{}", level_id, highlighted_id),
+            format!("highlight/{level_id}/{}", ids.join(",")),
             CampusMapLayerRole::Highlight,
         );
-        for unit in &units {
-            let shape = polygon(&map.export.units[*unit].polygon);
-            if map.export.units[*unit].category == UnitCategory::Classroom {
-                classrooms.polygons.push(shape.clone());
-            }
-            if lit.contains(unit) {
-                highlight.polygons.push(shape);
-            }
-        }
-        let linework = on_level(&map.linework_by_level);
-        let mut line_layers: Vec<CampusMapLayer> = Vec::new();
-        for tone in [LineTone::Detail, LineTone::Wall] {
-            let role = match tone {
-                LineTone::Detail => CampusMapLayerRole::DetailLine,
-                LineTone::Wall => CampusMapLayerRole::WallLine,
-            };
-            for index in linework.iter().copied() {
-                let source = &map.export.linework[index];
-                if source.tone != tone {
-                    continue;
-                }
-                let width = source.width_m;
-                let existing = line_layers.iter().position(|layer| {
-                    layer.role == role && layer.width_m.to_bits() == width.to_bits()
-                });
-                let layer = match existing {
-                    Some(index) => &mut line_layers[index],
-                    None => {
-                        let name = match tone {
-                            LineTone::Detail => "detail-lines",
-                            LineTone::Wall => "wall-lines",
-                        };
-                        let mut layer = Self::layer(
-                            format!("{name}/{}/{:016x}", level_id, width.to_bits()),
-                            role,
-                        );
-                        layer.width_m = width;
-                        let index = line_layers.len();
-                        line_layers.push(layer);
-                        &mut line_layers[index]
-                    }
-                };
-                layer.lines.extend(
-                    source
-                        .lines
-                        .iter()
-                        .map(|line| line.iter().copied().map(point).collect::<Vec<_>>()),
-                );
-            }
-        }
-        // Some plans publish unit polygons without separate wall strokes.
-        if !units.is_empty()
-            && !line_layers
-                .iter()
-                .any(|layer| layer.role == CampusMapLayerRole::WallLine)
-        {
-            let mut boundaries =
-                Self::layer(format!("unit-boundaries/{level_id}"), CampusMapLayerRole::WallLine);
-            boundaries.lines = units
-                .iter()
-                .flat_map(|&unit| &map.export.units[unit].polygon)
-                .map(|ring| ring.iter().copied().map(point).collect())
-                .collect();
-            line_layers.push(boundaries);
-        }
+        highlight.polygons = highlighted.into_iter().map(shape).collect();
+
         [classrooms]
             .into_iter()
-            .chain(line_layers)
+            .chain(self.line_layers(level_id, units))
             .chain([highlight])
             .filter(|layer| !layer.polygons.is_empty() || !layer.lines.is_empty())
             .collect()
+    }
+
+    /// The plan's strokes, fittings under walls: a layer for each width.
+    fn line_layers(&self, level_id: &str, units: &[usize]) -> Vec<CampusMapLayer> {
+        let map = &self.map;
+        let linework = map.linework_by_level.get(level_id).into_iter().flatten();
+        let mut layers: Vec<CampusMapLayer> = Vec::new();
+        for (tone, role, name) in [
+            (LineTone::Detail, CampusMapLayerRole::DetailLine, "detail-lines"),
+            (LineTone::Wall, CampusMapLayerRole::WallLine, "wall-lines"),
+        ] {
+            let sources = linework.clone().map(|index| &map.export.linework[*index]);
+            for source in sources.filter(|source| source.tone == tone) {
+                let width = source.width_m.to_bits();
+                let same =
+                    |layer: &CampusMapLayer| layer.role == role && layer.width_m.to_bits() == width;
+                let index = layers.iter().position(same).unwrap_or_else(|| {
+                    let mut layer = Self::layer(format!("{name}/{level_id}/{width:016x}"), role);
+                    layer.width_m = source.width_m;
+                    layers.push(layer);
+                    layers.len() - 1
+                });
+                layers[index]
+                    .lines
+                    .extend(source.lines.iter().map(|line| points(line)));
+            }
+        }
+        // Some plans publish unit polygons without separate wall strokes.
+        let has_walls = layers
+            .iter()
+            .any(|layer| layer.role == CampusMapLayerRole::WallLine);
+        if !units.is_empty() && !has_walls {
+            let mut boundaries =
+                Self::layer(format!("unit-boundaries/{level_id}"), CampusMapLayerRole::WallLine);
+            let rings = units
+                .iter()
+                .flat_map(|unit| &map.export.units[*unit].polygon);
+            boundaries.lines = rings.map(|ring| points(ring)).collect();
+            layers.push(boundaries);
+        }
+        layers
     }
 
     fn room_marks<'a>(&'a self, level_id: &str) -> impl Iterator<Item = CampusMapMark> + 'a {
@@ -298,7 +273,7 @@ impl Page {
         let map = &self.map;
         let named_elsewhere = [
             self.selected_building(),
-            self.floor.map(|(building, _)| building),
+            self.floor.map(|floor| floor.building),
         ];
         let buildings = (0..map.export.buildings.len())
             .filter(|building| !named_elsewhere.contains(&Some(*building)))
@@ -314,44 +289,40 @@ impl Page {
                 }
             });
         let level_id = self.level_id();
-        let mut entrances = Vec::new();
-        if let Some(building) = self.entrance_building() {
-            for (index, entrance) in map.export.buildings[building].entrances.iter().enumerate() {
-                if level_id.is_some() && entrance.level_id.as_deref() != level_id {
-                    continue;
-                }
-                entrances.push(CampusMapMark {
-                    id: format!("entrance/{}", entrance.id),
-                    point: point(entrance.point),
-                    kind: CampusMapMarkKind::Entrance {
-                        entrance_id: entrance.id.clone(),
-                        name: entrance
-                            .name
-                            .as_ref()
-                            .and_then(|name| name.pick(self.preferences.language))
-                            .map(str::to_owned),
-                        selected: self.selection
-                            == Selection::Entrance { building, entrance: index },
-                    },
-                });
-            }
-        }
         level_id
             .into_iter()
             .flat_map(|id| self.amenity_marks(id))
-            .chain(entrances)
+            .chain(self.entrance_marks())
             .chain(buildings)
             .chain(level_id.into_iter().flat_map(|id| self.room_marks(id)))
             .collect()
     }
 
-    fn level_name(&self, building: usize, id: Option<&str>) -> Option<String> {
-        let (owner, level) = *self.map.levels.get(id?)?;
-        (owner == building).then(|| {
-            self.map.export.buildings[building].levels[level]
-                .name
-                .clone()
-        })
+    fn entrance_marks(&self) -> Vec<CampusMapMark> {
+        let Some(building) = self.entrance_building() else {
+            return Vec::new();
+        };
+        let level_id = self.level_id();
+        let entrances = &self.map.export.buildings[building].entrances;
+        entrances
+            .iter()
+            .enumerate()
+            .filter(|(_, entrance)| level_id.is_none() || entrance.level_id.as_deref() == level_id)
+            .map(|(index, entrance)| CampusMapMark {
+                id: format!("entrance/{}", entrance.id),
+                point: point(entrance.point),
+                kind: CampusMapMarkKind::Entrance {
+                    entrance_id: entrance.id.clone(),
+                    name: self.entrance_name(entrance),
+                    selected: self.selection == Selection::Entrance { building, entrance: index },
+                },
+            })
+            .collect()
+    }
+
+    fn entrance_name(&self, entrance: &Entrance) -> Option<String> {
+        let name = entrance.name.as_ref()?;
+        name.pick(self.preferences.language).map(str::to_owned)
     }
 
     /// Where only the person knows which place is meant, the card asks.
@@ -392,92 +363,101 @@ impl Page {
             return self.question();
         };
         let map = &self.map;
-        let language = self.preferences.language;
         let record = &map.export.buildings[building];
-        let place = map.name(building, language);
-        let entrance_name = |index: usize| {
-            record.entrances[index]
-                .name
-                .as_ref()
-                .and_then(|name| name.pick(language))
-                .map(str::to_owned)
-        };
-        let (title, level_name) = match &self.selection {
-            Selection::None => return None,
-            Selection::Room(target) => (
-                target.label.clone(),
-                target.level.map(|level| record.levels[level].name.clone()),
-            ),
-            Selection::Unit { unit, level, .. } => (
-                map.export.units[*unit]
-                    .label
-                    .clone()
-                    .unwrap_or_else(|| place.clone()),
-                Some(record.levels[*level].name.clone()),
-            ),
-            // An entrance is picked within its building's card.
-            Selection::Building(_) | Selection::Entrance { .. } => (place.clone(), None),
-        };
-        let chosen = match self.selection {
-            Selection::Entrance { entrance, .. } => Some(entrance),
-            _ => None,
-        };
-        // The export lists a building's entrances in no particular order:
-        // the card lists them by name, 玄関2 before 玄関10, unnamed last.
-        let mut order: Vec<usize> = (0..record.entrances.len()).collect();
-        order.sort_by_cached_key(|index| match entrance_name(*index) {
-            Some(name) => (false, name_order(&name)),
-            None => (true, Vec::new()),
-        });
-        let maps = self.preferences.maps;
-        let pin = |index: usize| {
-            let label = match entrance_name(index) {
-                Some(name) => format!("{place} {name}"),
-                None => place.clone(),
-            };
-            maps_url(maps, record.entrances[index].point, &label)
-        };
+        let building_name = map.name(building, self.preferences.language);
+        // An entrance is picked within its building's card.
         let kind = match self.selection {
             Selection::Building(_) | Selection::Entrance { .. } => CampusMapCardKind::Building,
             _ => CampusMapCardKind::Room,
         };
-        let maps_url = match chosen {
-            Some(entrance) => pin(entrance),
-            None if record.entrances.is_empty() => maps_url(maps, record.center, &place),
-            None => pin(order[0]),
+        let is_building = kind == CampusMapCardKind::Building;
+        let (title, level) = match &self.selection {
+            Selection::Room(target) => (target.label.clone(), target.level),
+            Selection::Unit { unit, floor } => {
+                let label = map.export.units[*unit].label.clone();
+                (label.unwrap_or_else(|| building_name.clone()), Some(floor.level))
+            }
+            _ => (building_name.clone(), None),
         };
-        let parent = (kind != CampusMapCardKind::Building)
-            .then(|| CampusMapPlace::Building { id: record.id.clone() });
-        let entrances = if kind == CampusMapCardKind::Building {
-            order
-                .iter()
-                .map(|&index| (index, &record.entrances[index]))
-                .map(|(index, entrance)| CampusMapEntranceRow {
-                    entrance_id: entrance.id.clone(),
-                    name: entrance_name(index),
-                    level_name: self.level_name(building, entrance.level_id.as_deref()),
-                    selected: chosen == Some(index),
-                })
-                .collect()
-        } else {
-            Vec::new()
-        };
-        let photos = kind == CampusMapCardKind::Building && crate::campus_map::photos::available();
+
+        let entrances = self.sorted_entrances(building);
+        let photos = is_building && crate::campus_map::photos::available();
         Some(CampusMapCard {
             title,
-            building_name: place,
-            campus_name: map.campus_name(building, language),
-            level_name,
+            kind,
+            campus_name: map.campus_name(building, self.preferences.language),
+            level_name: level.map(|level| record.levels[level].name.clone()),
             room_unplaced: matches!(&self.selection, Selection::Room(target) if target.units.is_empty()),
             no_floor_plans: record.levels.is_empty(),
-            kind,
-            maps_url,
-            building: parent,
-            entrances,
+            maps_url: self.maps_link(building, &building_name, &entrances),
+            building_name,
+            building: (!is_building).then(|| CampusMapPlace::Building { id: record.id.clone() }),
+            entrances: if is_building {
+                self.entrance_rows(building, &entrances)
+            } else {
+                Vec::new()
+            },
             photo_building_id: photos.then(|| record.id.clone()),
             candidates: self.candidates(),
         })
     }
+
+    /// The export lists a building's entrances in no particular order: the
+    /// card lists them by name, 玄関2 before 玄関10, unnamed last.
+    fn sorted_entrances(&self, building: usize) -> Vec<usize> {
+        let entrances = &self.map.export.buildings[building].entrances;
+        let mut order: Vec<usize> = (0..entrances.len()).collect();
+        order.sort_by_cached_key(|index| match self.entrance_name(&entrances[*index]) {
+            Some(name) => (false, name_order(&name)),
+            None => (true, Vec::new()),
+        });
+        order
+    }
+
+    fn chosen_entrance(&self) -> Option<usize> {
+        match self.selection {
+            Selection::Entrance { entrance, .. } => Some(entrance),
+            _ => None,
+        }
+    }
+
+    /// The pin the card opens in the maps app: the entrance chosen, else the
+    /// first on the card, else the building's centre.
+    fn maps_link(&self, building: usize, building_name: &str, entrances: &[usize]) -> String {
+        let record = &self.map.export.buildings[building];
+        let maps = self.preferences.maps;
+        let Some(entrance) = self.chosen_entrance().or(entrances.first().copied()) else {
+            return maps_url(maps, record.center, building_name);
+        };
+        let entrance = &record.entrances[entrance];
+        let label = match self.entrance_name(entrance) {
+            Some(name) => format!("{building_name} {name}"),
+            None => building_name.to_owned(),
+        };
+        maps_url(maps, entrance.point, &label)
+    }
+
+    fn entrance_rows(&self, building: usize, entrances: &[usize]) -> Vec<CampusMapEntranceRow> {
+        let map = &self.map;
+        let chosen = self.chosen_entrance();
+        let row = |&index: &usize| {
+            let entrance = &map.export.buildings[building].entrances[index];
+            let floor = entrance.level_id.as_ref();
+            let floor = floor.and_then(|id| map.levels.get(id).copied());
+            let floor = floor.filter(|floor| floor.building == building);
+            CampusMapEntranceRow {
+                entrance_id: entrance.id.clone(),
+                name: self.entrance_name(entrance),
+                level_name: floor.map(|floor| map.level_name(floor).to_owned()),
+                selected: chosen == Some(index),
+            }
+        };
+        entrances.iter().map(row).collect()
+    }
+}
+
+fn points(line: &[Position]) -> Vec<CampusMapPoint> {
+    line.iter().copied().map(point).collect()
 }
 
 /// A search box's answers: each place's title, building, campus and floor,
@@ -505,15 +485,13 @@ pub(in crate::campus_map) fn search(
             Found::Room(room) => {
                 let record = &map.export.rooms[room];
                 let building = map.room_building(room);
-                let floor = map.room_level(room, None);
+                let floor = map.room_floor(room, None);
                 CampusMapSearchResult {
                     place: CampusMapPlace::Room { id: record.id.clone() },
                     title: map.room_label(room, language),
                     building_name: map.name(building, language),
                     campus_name: map.campus_name(building, language),
-                    level_name: floor.map(|(building, level)| {
-                        map.export.buildings[building].levels[level].name.clone()
-                    }),
+                    level_name: floor.map(|floor| map.level_name(floor).to_owned()),
                     no_floor_plan: record.unit_ids.is_empty(),
                 }
             }

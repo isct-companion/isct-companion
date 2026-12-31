@@ -114,7 +114,7 @@ fn room(map: &Map, code: &str) -> CampusMapPlace {
 }
 
 fn building_of(map: &Map, level_id: Option<&str>) -> Option<usize> {
-    level_id.map(|id| map.levels[id].0)
+    level_id.map(|id| map.levels[id].building)
 }
 
 #[test]
@@ -264,7 +264,7 @@ fn explicit_building_picks_replace_the_room_and_its_label() {
     // A tap on a part of W9's footprint no named unit covers picks W9 and
     // frames it again, though it is in focus; the room highlight goes away.
     let [west, south, east, north] = map.building_bounds(w9);
-    let level = map.levels[room_floor.as_deref().expect("a floor")].1;
+    let floor = map.levels[room_floor.as_deref().expect("a floor")];
     let at = (1..100)
         .flat_map(|x| (1..100).map(move |y| (x, y)))
         .map(|(x, y)| {
@@ -279,8 +279,7 @@ fn explicit_building_picks_replace_the_room_and_its_label() {
                 latitude: at[1],
                 longitude: at[0],
             };
-            map.building_containing(*at, false) == Some(w9)
-                && map.unit_at(w9, level, point).is_none()
+            map.building_containing(*at, false) == Some(w9) && map.unit_at(floor, point).is_none()
         })
         .expect("an unnamed part of W9's footprint");
     let tapped = tap(&mut page, at, room_floor.clone(), 0.1);

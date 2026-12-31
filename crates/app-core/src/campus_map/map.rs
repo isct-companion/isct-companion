@@ -10,7 +10,7 @@ use super::{
     CampusMapPolygon,
 };
 use app_rules::{
-    rooms::{key, positions, Meaning, RoomTable},
+    rooms::{key as rooms_key, positions, Meaning, RoomTable},
     text::locale::ContentLanguage,
 };
 use std::collections::{HashMap, HashSet};
@@ -53,6 +53,13 @@ impl MapsApp {
     }
 }
 
+/// One floor of one building, by export index.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Floor {
+    pub(super) building: usize,
+    pub(super) level: usize,
+}
+
 /// Where a room string leads.
 pub(super) struct Located {
     pub(super) targets: Vec<Target>,
@@ -69,8 +76,8 @@ pub(super) struct Map {
     /// Each room's entry in the table, which a newer map may lack.
     entries: Vec<Option<usize>>,
     pub(super) buildings: HashMap<String, usize>,
-    /// Level id → (building, level).
-    pub(super) levels: HashMap<String, (usize, usize)>,
+    /// By level id.
+    pub(super) levels: HashMap<String, Floor>,
     pub(super) units: HashMap<String, usize>,
     pub(super) units_by_level: HashMap<String, Vec<usize>>,
     pub(super) amenities_by_level: HashMap<String, Vec<usize>>,
@@ -107,13 +114,21 @@ pub(super) struct Target {
 enum Place {
     Room {
         room: usize,
-        level: Option<String>,
     },
     Building {
         building: usize,
         /// The text of a room only its building is known of.
         room: Option<String>,
     },
+}
+
+/// What a room string names, in its order.
+#[derive(Default)]
+struct Named {
+    places: Vec<Place>,
+    /// One is meant and the text does not say which: a spelling several places
+    /// share, unlike a list, which names all of its rooms.
+    undecided: bool,
 }
 
 fn by_level<'a>(levels: impl Iterator<Item = &'a String>) -> HashMap<String, Vec<usize>> {
@@ -172,64 +187,20 @@ impl Map {
     pub(super) fn new(export: Export, table: Arc<RoomTable>, hash: String) -> Self {
         let buildings = positions(export.buildings.iter().map(|b| &b.id));
         let rooms = positions(export.rooms.iter().map(|r| &r.id));
-        let units = positions(export.units.iter().map(|u| &u.id));
         let mut levels = HashMap::new();
         let mut entrances = HashMap::new();
-        for (i, building) in export.buildings.iter().enumerate() {
-            levels.extend(
-                building
-                    .levels
-                    .iter()
-                    .enumerate()
-                    .map(|(j, l)| (l.id.clone(), (i, j))),
-            );
-            entrances.extend(
-                building
-                    .entrances
-                    .iter()
-                    .enumerate()
-                    .map(|(j, e)| (e.id.clone(), (i, j))),
-            );
+        for (building, record) in export.buildings.iter().enumerate() {
+            for (level, own) in record.levels.iter().enumerate() {
+                levels.insert(own.id.clone(), Floor { building, level });
+            }
+            for (entrance, own) in record.entrances.iter().enumerate() {
+                entrances.insert(own.id.clone(), (building, entrance));
+            }
         }
-        let units_by_level = by_level(export.units.iter().map(|u| &u.level_id));
-        let amenities_by_level = by_level(export.amenities.iter().map(|a| &a.level_id));
-        let linework_by_level = by_level(export.linework.iter().map(|l| &l.level_id));
-        let areas = export
-            .buildings
-            .iter()
-            .map(|building| geometry::multipolygon_area(&building.footprint))
-            .collect();
+
         let mut search = Index::default();
-        for (index, building) in export.buildings.iter().enumerate() {
-            for code in &building.codes {
-                search.add_code(code, Found::Building(index));
-            }
-            if let Some(ja) = &building.name.ja {
-                search.add_alias(ja, Found::Building(index));
-            }
-            if let Some(en) = &building.name.en {
-                search.add_alias(en, Found::Building(index));
-            }
-        }
-        for (spelling, meaning) in table.spellings() {
-            match meaning {
-                Meaning::Room(named) | Meaning::List(named) => {
-                    for room in named {
-                        if let Some(index) = rooms.get(&table.rooms()[*room].id) {
-                            search.add_alias(spelling, Found::Room(*index));
-                        }
-                    }
-                }
-                Meaning::Building(named) => {
-                    for building in named {
-                        if let Some(index) = buildings.get(&table.buildings()[*building].id) {
-                            search.add_alias(spelling, Found::Building(*index));
-                        }
-                    }
-                }
-                Meaning::NotRoom => {}
-            }
-        }
+        add_building_names(&mut search, &export);
+        add_spellings(&mut search, &table, &buildings, &rooms);
         let mut entries = vec![None; rooms.len()];
         for (entry, room) in table.rooms().iter().enumerate() {
             let Some(index) = rooms.get(&room.id) else {
@@ -243,9 +214,16 @@ impl Map {
                 search.add_alias(name, Found::Room(*index));
             }
         }
-        let floors = export.buildings.iter().map(Self::floor_catalogue).collect();
+
+        let records = export.buildings.iter();
+        let areas = records.map(|building| geometry::multipolygon_area(&building.footprint));
         Self {
-            floors,
+            areas: areas.collect(),
+            floors: export.buildings.iter().map(Self::floor_catalogue).collect(),
+            units: positions(export.units.iter().map(|u| &u.id)),
+            units_by_level: by_level(export.units.iter().map(|u| &u.level_id)),
+            amenities_by_level: by_level(export.amenities.iter().map(|a| &a.level_id)),
+            linework_by_level: by_level(export.linework.iter().map(|l| &l.level_id)),
             hash,
             table,
             entries,
@@ -254,59 +232,40 @@ impl Map {
             export,
             buildings,
             levels,
-            units,
-            units_by_level,
-            amenities_by_level,
-            linework_by_level,
             rooms,
-            areas,
         }
     }
 
     /// A building's complete catalogue, including the gaps between published plans.
     fn floor_catalogue(record: &Building) -> Vec<CampusMapLevel> {
-        let Some(street) = record
-            .levels
-            .iter()
-            .find(|l| Some(&l.id) == record.street_level_id.as_ref())
-        else {
+        let street = record.street_level_id.as_ref();
+        let Some(street) = record.levels.iter().find(|l| Some(&l.id) == street) else {
             return Vec::new();
         };
         let ordinals = record.levels.iter().map(|l| l.ordinal);
         let lowest = ordinals.clone().min().unwrap_or(street.ordinal);
         let highest = ordinals.max().unwrap_or(street.ordinal);
-        (lowest..=highest)
-            .rev()
-            .map(|ordinal| {
-                let source = record.levels.iter().find(|level| level.ordinal == ordinal);
-                let (id, name) = match source {
-                    Some(level) => (level.id.clone(), level.name.clone()),
-                    None => (
-                        format!("{}#{ordinal}", record.id),
-                        if ordinal < 0 {
-                            format!("B{}", -ordinal)
-                        } else {
-                            format!("{}F", ordinal + 1)
-                        },
-                    ),
-                };
-                let entered = record
-                    .entrances
-                    .iter()
-                    .any(|entrance| entrance.level_id.as_ref() == Some(&id));
-                CampusMapLevel {
-                    id,
-                    name,
-                    ordinal,
-                    entered,
-                    street: street.ordinal == ordinal,
-                    has_plan: source.is_some(),
-                    base_m: f64::from(ordinal - street.ordinal) * 8.0,
-                    outline: Vec::new(),
-                    plan: None,
-                }
-            })
-            .collect()
+
+        let floor = |ordinal: i32| {
+            let source = record.levels.iter().find(|level| level.ordinal == ordinal);
+            let (id, name) = match source {
+                Some(level) => (level.id.clone(), level.name.clone()),
+                None => (format!("{}#{ordinal}", record.id), floor_name(ordinal)),
+            };
+            let mut entrances = record.entrances.iter();
+            CampusMapLevel {
+                entered: entrances.any(|entrance| entrance.level_id.as_ref() == Some(&id)),
+                id,
+                name,
+                ordinal,
+                street: street.ordinal == ordinal,
+                has_plan: source.is_some(),
+                base_m: f64::from(ordinal - street.ordinal) * 8.0,
+                outline: Vec::new(),
+                plan: None,
+            }
+        };
+        (lowest..=highest).rev().map(floor).collect()
     }
 
     pub(super) fn floors(&self, building: usize, overview: bool) -> Vec<CampusMapLevel> {
@@ -317,7 +276,7 @@ impl Map {
                 let rings = self
                     .levels
                     .get(&floor.id)
-                    .map_or(&record.footprint, |&(_, l)| &record.levels[l].outline);
+                    .map_or(&record.footprint, |own| &record.levels[own.level].outline);
                 floor.outline = rings.iter().map(polygon).collect();
             }
         }
@@ -366,28 +325,36 @@ impl Map {
             .to_owned()
     }
 
-    /// The smallest unit with a name under `at` on a building's floor: a
-    /// room inside a corridor polygon wins over the corridor.
-    pub(super) fn unit_at(
-        &self,
-        building: usize,
-        level: usize,
-        at: CampusMapPoint,
-    ) -> Option<usize> {
-        let level_id = &self.export.buildings[building].levels[level].id;
+    pub(super) fn level_id(&self, floor: Floor) -> &str {
+        &self.export.buildings[floor.building].levels[floor.level].id
+    }
+
+    pub(super) fn level_name(&self, floor: Floor) -> &str {
+        &self.export.buildings[floor.building].levels[floor.level].name
+    }
+
+    /// The floor a building opens on.
+    pub(super) fn street_floor(&self, building: usize) -> Option<Floor> {
+        let level = self.street_level(building)?;
+        Some(Floor { building, level })
+    }
+
+    /// The smallest unit with a name under `at` on a floor: a room inside a
+    /// corridor polygon wins over the corridor.
+    pub(super) fn unit_at(&self, floor: Floor, at: CampusMapPoint) -> Option<usize> {
         let at = [at.longitude, at.latitude];
-        self.units_by_level
-            .get(level_id)?
+        let named_here = |index: &usize| {
+            let unit = &self.export.units[*index];
+            (unit.label.is_some() || unit.room_id.is_some())
+                && geometry::polygon_contains(&unit.polygon, at)
+        };
+        let area = |index: usize| geometry::polygon_area(&self.export.units[index].polygon);
+        let units = self.units_by_level.get(self.level_id(floor))?;
+        units
             .iter()
             .copied()
-            .filter(|index| {
-                let unit = &self.export.units[*index];
-                (unit.label.is_some() || unit.room_id.is_some())
-                    && geometry::polygon_contains(&unit.polygon, at)
-            })
-            .map(|index| (index, geometry::polygon_area(&self.export.units[index].polygon)))
-            .min_by(|a, b| a.1.total_cmp(&b.1))
-            .map(|(index, _)| index)
+            .filter(named_here)
+            .min_by(|a, b| area(*a).total_cmp(&area(*b)))
     }
 
     /// The building whose footprint holds `at`, the smallest where several
@@ -431,20 +398,16 @@ impl Map {
     /// in focus stays while it spans [`FOCUS_EXIT_SHARE`] and is in view.
     /// A newly focused building opens on its street floor. `current` is the building and floor shown
     /// before the move; so is the answer.
-    pub(super) fn focus(
-        &self,
-        view: &Viewport,
-        current: Option<(usize, usize)>,
-    ) -> Option<(usize, usize)> {
+    pub(super) fn focus(&self, view: &Viewport, current: Option<Floor>) -> Option<Floor> {
         let current = current
-            .filter(|(building, level)| *level < self.export.buildings[*building].levels.len());
+            .filter(|shown| shown.level < self.export.buildings[shown.building].levels.len());
+        let staying = current.filter(|shown| self.in_view(view, shown.building));
         let entering = self.building_containing(view.center, true).filter(|index| {
             view.share(&self.export.buildings[*index].footprint) >= FOCUS_ENTER_SHARE
         });
-        let staying = current.filter(|(building, _)| self.in_view(view, *building));
         match (entering, staying) {
-            (Some(building), Some(shown)) if building == shown.0 => Some(shown),
-            (Some(building), _) => self.street_level(building).map(|level| (building, level)),
+            (Some(building), Some(shown)) if building == shown.building => Some(shown),
+            (Some(building), _) => self.street_floor(building),
             (None, staying) => staying,
         }
     }
@@ -454,26 +417,19 @@ impl Map {
         self.search.search(query)
     }
 
-    /// Directory-only rooms can have a floor without a unit polygon.
-    pub(super) fn room_level(&self, room: usize, hint: Option<usize>) -> Option<(usize, usize)> {
+    /// The floor a room is on, `hint` where it is on several. Directory-only
+    /// rooms can have a floor without a unit polygon.
+    pub(super) fn room_floor(&self, room: usize, hint: Option<usize>) -> Option<Floor> {
         let room = &self.export.rooms[room];
         if let Some(id) = &room.level_id {
             return Some(self.levels[id]);
         }
-        room.unit_ids
-            .iter()
-            .map(|id| self.levels[&self.export.units[self.units[id]].level_id])
-            .min_by_key(|&(b, l)| (Some(l) != hint, self.export.buildings[b].levels[l].ordinal))
-    }
-
-    /// A room as a target, as if a room string named it alone.
-    pub(super) fn room_target(
-        &self,
-        room: usize,
-        level: Option<String>,
-        language: ContentLanguage,
-    ) -> Target {
-        self.target(Place::Room { room, level }, language)
+        let units = room.unit_ids.iter().map(|id| self.units[id]);
+        let floors = units.map(|unit| self.levels[&self.export.units[unit].level_id]);
+        floors.min_by_key(|floor| {
+            let level = &self.export.buildings[floor.building].levels[floor.level];
+            (Some(floor.level) != hint, level.ordinal)
+        })
     }
 
     /// A target of `previous` on this map. One only its building was known
@@ -486,11 +442,9 @@ impl Map {
     ) -> Option<Target> {
         let old_building = &previous.export.buildings[target.building];
         if let CampusMapPlace::Room { id } = &target.place {
-            let level = target.level.map(|l| old_building.levels[l].name.clone());
-            return self
-                .rooms
-                .get(id)
-                .map(|&room| self.room_target(room, level, language));
+            let level = target.level.map(|l| old_building.levels[l].name.as_str());
+            let room = *self.rooms.get(id)?;
+            return Some(self.room_target(room, level, language));
         }
         let building = *self.buildings.get(&old_building.id)?;
         self.locate(&target.label, language)
@@ -536,81 +490,86 @@ impl Map {
     /// every room of an ambiguous spelling, and of a string read in part,
     /// the parts that are read. A building already shown for a room gets no
     /// row of its own.
-    ///
-    /// A part the table cannot read still gives its building by the code it
-    /// starts with (`W3`, `S6-305A`). The table lists rooms and buildings,
-    /// not how a number that is in neither is built.
-    ///
-    /// Also whether one is meant and the text does not say which: a spelling
-    /// several places share, unlike a list, which names all of its rooms.
-    fn places(&self, raw: &str) -> (Vec<Place>, bool) {
-        let mut places = Vec::new();
-        let mut undecided = false;
+    fn places(&self, raw: &str) -> Named {
         let parts = self.table.read(raw);
         let whole = parts.len() == 1;
-        for part in parts {
-            let known = places.len();
-            match part.meaning {
-                Some(Meaning::Room(rooms) | Meaning::List(rooms)) => places.extend(
-                    rooms
-                        .iter()
-                        .filter_map(|room| self.rooms.get(&self.table.rooms()[*room].id))
-                        .map(|room| Place::Room { room: *room, level: None }),
-                ),
-                Some(Meaning::Building(buildings)) => places.extend(
-                    buildings
-                        .iter()
-                        .filter_map(|index| self.buildings.get(&self.table.buildings()[*index].id))
-                        .map(|building| Place::Building { building: *building, room: None }),
-                ),
-                Some(Meaning::NotRoom) => {}
-                None => {
-                    let text = if whole { raw.trim() } else { &part.key };
-                    let (code, room) = match part.key.split_once('-') {
-                        Some((code, _)) => (code, Some(text.to_owned())),
-                        None => (part.key.as_str(), None),
-                    };
-                    places.extend(
-                        self.export
-                            .buildings
-                            .iter()
-                            .enumerate()
-                            .filter(|(_, record)| record.codes.iter().any(|own| key(own) == code))
-                            .map(|(building, _)| Place::Building { building, room: room.clone() }),
-                    );
-                }
-            }
-            undecided |=
-                places.len() > known + 1 && !matches!(part.meaning, Some(Meaning::List(_)));
+        let mut named = Named::default();
+        for part in &parts {
+            let text = if whole { raw.trim() } else { &part.key };
+            let is_list = matches!(part.meaning, Some(Meaning::List(_)));
+            let places = self.places_of(part.meaning, &part.key, text);
+            named.undecided |= places.len() > 1 && !is_list;
+            named.places.extend(places);
         }
-        let with_room: HashSet<usize> = places
+
+        let with_room: HashSet<usize> = named
+            .places
             .iter()
             .filter_map(|place| match place {
-                Place::Room { room, .. } => Some(self.room_building(*room)),
+                Place::Room { room } => Some(self.room_building(*room)),
                 Place::Building { .. } => None,
             })
             .collect();
         let mut seen = HashSet::new();
-        places.retain(|place| match place {
-            Place::Room { room, .. } => seen.insert((true, *room)),
+        named.places.retain(|place| match place {
+            Place::Room { room } => seen.insert(Found::Room(*room)),
             Place::Building { building, .. } => {
-                !with_room.contains(building) && seen.insert((false, *building))
+                !with_room.contains(building) && seen.insert(Found::Building(*building))
             }
         });
-        (places, undecided)
+        named
+    }
+
+    /// The places one part of a room string names, `text` as it is shown.
+    ///
+    /// A part the table cannot read still gives its building by the code it
+    /// starts with (`W3`, `S6-305A`). The table lists rooms and buildings,
+    /// not how a number that is in neither is built.
+    fn places_of(&self, meaning: Option<&Meaning>, key: &str, text: &str) -> Vec<Place> {
+        match meaning {
+            Some(Meaning::Room(rooms) | Meaning::List(rooms)) => rooms
+                .iter()
+                .filter_map(|room| self.rooms.get(&self.table.rooms()[*room].id))
+                .map(|room| Place::Room { room: *room })
+                .collect(),
+            Some(Meaning::Building(buildings)) => buildings
+                .iter()
+                .filter_map(|index| self.buildings.get(&self.table.buildings()[*index].id))
+                .map(|building| Place::Building { building: *building, room: None })
+                .collect(),
+            Some(Meaning::NotRoom) => Vec::new(),
+            None => {
+                let (code, room) = match key.split_once('-') {
+                    Some((code, _)) => (code, Some(text.to_owned())),
+                    None => (key, None),
+                };
+                let has_code =
+                    |record: &Building| record.codes.iter().any(|own| rooms_key(own) == code);
+                let records = self.export.buildings.iter().enumerate();
+                records
+                    .filter(|(_, record)| has_code(record))
+                    .map(|(building, _)| Place::Building { building, room: room.clone() })
+                    .collect()
+            }
+        }
     }
 
     pub(super) fn has(&self, raw: &str) -> bool {
-        !self.places(raw).0.is_empty()
+        !self.places(raw).places.is_empty()
     }
 
     pub(super) fn locate(&self, raw: &str, language: ContentLanguage) -> Located {
-        let (places, undecided) = self.places(raw);
+        let Named { places, undecided } = self.places(raw);
         Located {
             undecided: undecided && places.len() > 1,
             targets: places
                 .into_iter()
-                .map(|place| self.target(place, language))
+                .map(|place| match place {
+                    Place::Room { room } => self.room_target(room, None, language),
+                    Place::Building { building, room } => {
+                        self.building_target(building, room, language)
+                    }
+                })
                 .collect(),
         }
     }
@@ -618,58 +577,118 @@ impl Map {
     /// The level named `name` in `building`, if any.
     fn named_level(&self, building: usize, name: Option<&str>) -> Option<usize> {
         let name = name?;
-        self.export.buildings[building]
-            .levels
-            .iter()
-            .position(|level| level.name == name)
+        let mut levels = self.export.buildings[building].levels.iter();
+        levels.position(|level| level.name == name)
     }
 
-    fn target(&self, place: Place, language: ContentLanguage) -> Target {
-        let (building, label, room, hint, kind) = match place {
-            Place::Room { room, level } => (
-                self.room_building(room),
-                self.room_label(room, language),
-                Some(room),
-                level,
-                CampusMapCardKind::Room,
-            ),
-            Place::Building { building, room: Some(text) } => {
-                (building, text, None, None, CampusMapCardKind::Room)
-            }
-            Place::Building { building, room: None } => {
-                let name = self.name(building, language);
-                (building, name, None, None, CampusMapCardKind::Building)
-            }
-        };
-        let record = &self.export.buildings[building];
-        let hinted = self.named_level(building, hint.as_deref());
-        let mapped = room.and_then(|r| self.room_level(r, hinted));
-        let level = mapped.map(|(_, l)| l).or(hinted);
-        let (place, units) = match room {
-            Some(index) => {
-                let room = &self.export.rooms[index];
-                let floor_id = level.map(|l| &record.levels[l].id);
-                let units: Vec<_> = room
-                    .unit_ids
-                    .iter()
-                    .map(|id| self.units[id])
-                    .filter(|u| Some(&self.export.units[*u].level_id) == floor_id)
-                    .collect();
-                (CampusMapPlace::Room { id: room.id.clone() }, units)
-            }
-            None => (CampusMapPlace::Building { id: record.id.clone() }, Vec::new()),
-        };
-        let focus = geometry::bounds(units.iter().flat_map(|u| &self.export.units[*u].polygon))
-            .unwrap_or_else(|| self.building_bounds(building));
+    /// A room as a target, as if a room string named it alone: on the level
+    /// named `level` when it is there.
+    pub(super) fn room_target(
+        &self,
+        room: usize,
+        level: Option<&str>,
+        language: ContentLanguage,
+    ) -> Target {
+        let building = self.room_building(room);
+        let hinted = self.named_level(building, level);
+        let level = self
+            .room_floor(room, hinted)
+            .map(|floor| floor.level)
+            .or(hinted);
+
+        let record = &self.export.rooms[room];
+        let level_id = level.map(|level| self.level_id(Floor { building, level }));
+        let units = record.unit_ids.iter().map(|id| self.units[id]);
+        let units: Vec<_> = units
+            .filter(|unit| Some(self.export.units[*unit].level_id.as_str()) == level_id)
+            .collect();
+        let focus = geometry::bounds(units.iter().flat_map(|u| &self.export.units[*u].polygon));
         Target {
-            kind,
-            place,
-            label,
+            kind: CampusMapCardKind::Room,
+            place: CampusMapPlace::Room { id: record.id.clone() },
+            label: self.room_label(room, language),
             building,
             building_name: self.name(building, language),
             level,
             units,
-            focus,
+            focus: focus.unwrap_or_else(|| self.building_bounds(building)),
+        }
+    }
+
+    /// A building as a target, for the text of a `room` when only its building
+    /// is known.
+    fn building_target(
+        &self,
+        building: usize,
+        room: Option<String>,
+        language: ContentLanguage,
+    ) -> Target {
+        let name = self.name(building, language);
+        let kind = match room {
+            Some(_) => CampusMapCardKind::Room,
+            None => CampusMapCardKind::Building,
+        };
+        Target {
+            kind,
+            place: CampusMapPlace::Building {
+                id: self.export.buildings[building].id.clone(),
+            },
+            label: room.unwrap_or_else(|| name.clone()),
+            building,
+            building_name: name,
+            level: None,
+            units: Vec::new(),
+            focus: self.building_bounds(building),
+        }
+    }
+}
+
+/// A floor no plan names: `B1`, `2F`.
+fn floor_name(ordinal: i32) -> String {
+    if ordinal < 0 {
+        format!("B{}", -ordinal)
+    } else {
+        format!("{}F", ordinal + 1)
+    }
+}
+
+fn add_building_names(search: &mut Index, export: &Export) {
+    for (index, building) in export.buildings.iter().enumerate() {
+        for code in &building.codes {
+            search.add_code(code, Found::Building(index));
+        }
+        for name in [&building.name.ja, &building.name.en].into_iter().flatten() {
+            search.add_alias(name, Found::Building(index));
+        }
+    }
+}
+
+/// Every spelling of the table whose room or building the map has.
+fn add_spellings(
+    search: &mut Index,
+    table: &RoomTable,
+    buildings: &HashMap<String, usize>,
+    rooms: &HashMap<String, usize>,
+) {
+    for (spelling, meaning) in table.spellings() {
+        match meaning {
+            Meaning::Room(named) | Meaning::List(named) => {
+                for index in named
+                    .iter()
+                    .filter_map(|room| rooms.get(&table.rooms()[*room].id))
+                {
+                    search.add_alias(spelling, Found::Room(*index));
+                }
+            }
+            Meaning::Building(named) => {
+                let named = named
+                    .iter()
+                    .map(|building| &table.buildings()[*building].id);
+                for index in named.filter_map(|id| buildings.get(id)) {
+                    search.add_alias(spelling, Found::Building(*index));
+                }
+            }
+            Meaning::NotRoom => {}
         }
     }
 }
