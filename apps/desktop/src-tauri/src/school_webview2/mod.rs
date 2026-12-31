@@ -111,6 +111,39 @@ struct State {
     look: Vec<String>,
 }
 
+/// What the host knew of a navigation when it ended.
+struct Ended {
+    /// `None` for one that started before the host was installed.
+    url: Option<Url>,
+    cancelled: bool,
+    downloading: bool,
+    /// Another load replaced it.
+    superseded: bool,
+}
+
+impl State {
+    fn end(
+        &mut self,
+        navigation: u64,
+        success: bool,
+        status: COREWEBVIEW2_WEB_ERROR_STATUS,
+    ) -> Ended {
+        if success {
+            self.had_page = true;
+        }
+        let cancelled = self.cancelled.remove(&navigation);
+        let url = self.started.remove(&navigation);
+        Ended {
+            url,
+            cancelled,
+            downloading: self.downloading,
+            // WebView2 says "aborted" of a load another one replaced.
+            superseded: status == COREWEBVIEW2_WEB_ERROR_STATUS_CONNECTION_ABORTED
+                && !self.started.is_empty(),
+        }
+    }
+}
+
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum Role {
     /// A site's resident view.
@@ -477,23 +510,7 @@ impl Ctx {
         let Ok(url) = Url::parse(&uri) else {
             return unsafe { args.SetCancel(true) };
         };
-        let redirected = flag(|value| unsafe { args.IsRedirected(value) });
-        let kind = if redirected {
-            NavigationKind::Other
-        } else {
-            let mut kind = COREWEBVIEW2_NAVIGATION_KIND::default();
-            // Runtime 115 and later say whether this is a reload or a step
-            // through history.
-            match args
-                .cast::<ICoreWebView2NavigationStartingEventArgs3>()
-                .and_then(|args| unsafe { args.NavigationKind(&mut kind) })
-                .map(|_| kind)
-            {
-                Ok(COREWEBVIEW2_NAVIGATION_KIND_RELOAD) => NavigationKind::Reload,
-                Ok(COREWEBVIEW2_NAVIGATION_KIND_BACK_OR_FORWARD) => NavigationKind::BackForward,
-                _ => NavigationKind::Unknown,
-            }
-        };
+        let kind = navigation_kind(args);
         let decision = self.host.navigation(
             self.id,
             Request {
@@ -550,23 +567,9 @@ impl Ctx {
             args.WebErrorStatus(&mut status)?;
         }
         let success = flag(|value| unsafe { args.IsSuccess(value) });
-        let (cancelled, url, downloading, superseded) = {
-            let mut state = self.state.borrow_mut();
-            let cancelled = state.cancelled.remove(&navigation);
-            if success {
-                state.had_page = true;
-            }
-            (
-                cancelled,
-                state.started.remove(&navigation),
-                state.downloading,
-                // WebView2 says "aborted" of a load another one replaced.
-                status == COREWEBVIEW2_WEB_ERROR_STATUS_CONNECTION_ABORTED
-                    && !state.started.is_empty(),
-            )
-        };
+        let ended = self.state.borrow_mut().end(navigation, success, status);
         if success {
-            if cancelled {
+            if ended.cancelled {
                 log::error!(
                     "[school-web] cancelled navigation ran site={:?} popup={}",
                     self.id.site,
@@ -580,10 +583,10 @@ impl Ctx {
         // Only a navigation the host saw start can fail a page: the view's
         // own blank start ran before the host was installed, and a load cut
         // short then would end the web operation waiting for Core's page.
-        } else if url.is_some()
-            && !cancelled
-            && !downloading
-            && !superseded
+        } else if ended.url.is_some()
+            && !ended.cancelled
+            && !ended.downloading
+            && !ended.superseded
             && status != COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED
         {
             log::info!(
@@ -594,7 +597,7 @@ impl Ctx {
             );
             self.host.failed(
                 self.id,
-                url,
+                ended.url,
                 failure(status, crate::system_events::online()),
                 format!("The page could not be loaded (WebView2 status {}).", status.0),
             );
@@ -671,6 +674,25 @@ impl Ctx {
     }
 }
 
+fn navigation_kind(args: &ICoreWebView2NavigationStartingEventArgs) -> NavigationKind {
+    // SAFETY: WebView2 calls on the main thread with live arguments.
+    if flag(|value| unsafe { args.IsRedirected(value) }) {
+        return NavigationKind::Other;
+    }
+    let mut kind = COREWEBVIEW2_NAVIGATION_KIND::default();
+    // Runtime 115 and later say whether this is a reload or a step
+    // through history.
+    match args
+        .cast::<ICoreWebView2NavigationStartingEventArgs3>()
+        .and_then(|args| unsafe { args.NavigationKind(&mut kind) })
+        .map(|_| kind)
+    {
+        Ok(COREWEBVIEW2_NAVIGATION_KIND_RELOAD) => NavigationKind::Reload,
+        Ok(COREWEBVIEW2_NAVIGATION_KIND_BACK_OR_FORWARD) => NavigationKind::BackForward,
+        _ => NavigationKind::Unknown,
+    }
+}
+
 /// A coarse reason for a failed load.
 fn failure(status: COREWEBVIEW2_WEB_ERROR_STATUS, online: bool) -> LoadFailure {
     match status {
@@ -710,16 +732,7 @@ fn new_window(
         .and_then(|args| string(|value| unsafe { args.Name(value) }))
         .ok()
         .filter(|name| !name.is_empty());
-    let mut features = WindowFeatures::default();
-    if let Ok(window) = unsafe { args.WindowFeatures() } {
-        if flag(|value| unsafe { window.HasSize(value) }) {
-            let (mut width, mut height) = (0u32, 0u32);
-            if unsafe { window.Width(&mut width).and(window.Height(&mut height)) }.is_ok() {
-                features.width = Some(f64::from(width));
-                features.height = Some(f64::from(height));
-            }
-        }
-    }
+    let features = window_features(&args);
     let decision = ctx.host.new_window(
         ctx.id,
         Request {
@@ -755,6 +768,22 @@ fn new_window(
         }
         NewWindowDecision::Deny(_) => unsafe { args.SetHandled(true) },
     }
+}
+
+/// The size the page asked for, if it did.
+fn window_features(args: &ICoreWebView2NewWindowRequestedEventArgs) -> WindowFeatures {
+    let mut features = WindowFeatures::default();
+    // SAFETY: WebView2 calls on the main thread with live arguments.
+    if let Ok(window) = unsafe { args.WindowFeatures() } {
+        if flag(|value| unsafe { window.HasSize(value) }) {
+            let (mut width, mut height) = (0u32, 0u32);
+            if unsafe { window.Width(&mut width).and(window.Height(&mut height)) }.is_ok() {
+                features.width = Some(f64::from(width));
+                features.height = Some(f64::from(height));
+            }
+        }
+    }
+    features
 }
 
 /// Builds the popup's webview over the opener's view. The pending request is
