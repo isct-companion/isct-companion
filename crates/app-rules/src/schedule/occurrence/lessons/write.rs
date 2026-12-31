@@ -6,9 +6,7 @@ use crate::error::RuleError;
 use crate::schedule::occurrence::contracts::{Occurrence, SessionMark};
 use crate::schedule::occurrence::sessions::records;
 use crate::schedule::school_reads::SchoolReads;
-use crate::schedule::session_diff::{
-    Availability, Base, Draft, Edit, EditRef, Exam, Target, UserEdits,
-};
+use crate::schedule::session_diff::{Base, Draft, Edit, EditRef, Exam, Issue, Target, UserEdits};
 use crate::workspace::dates::parse_civil_date;
 use serde_json::Value;
 
@@ -28,6 +26,10 @@ pub enum SessionChange {
         seen: Option<String>,
     },
     Exam(crate::schedule::exams::ExamCorrection),
+    /// Takes the mark alone away.
+    FollowMark,
+    /// Takes the exam's own date, time and room alone away.
+    FollowExam,
 }
 
 /// What a change to a course's sessions stores (slotledger `ftq4h5`): the
@@ -108,6 +110,45 @@ pub fn session_write(
     let user = person_layer(workspace, &course);
     let after = change_lesson(&base, &user, at, change)?;
     Ok(SessionWrite { course, before: user, after })
+}
+
+/// `change` on the class the published exam `key` is drawn over, beside a
+/// change to the exam's own record: a value the person gave the class before
+/// the exam was published would cover the new one. None where it changes
+/// nothing, and where the class's change waits without showing (a move onto
+/// another class): that one is settled by its review alone.
+pub fn exam_release(
+    workspace: &Value,
+    school: &SchoolReads,
+    key: &str,
+    change: SessionChange,
+) -> Result<Option<SessionWrite>, RuleError> {
+    use crate::schedule::course_scope::placement_terms;
+    for term in placement_terms(workspace) {
+        let sessions = CourseSessions::for_term(workspace, school, &term)?;
+        // An exam's key names no date: its block is on the exam's.
+        let Some(exam) = sessions.published_exam(key) else {
+            continue;
+        };
+        let day = parse_civil_date(&exam.date)?;
+        let Some((course, lessons, at)) = sessions.locate_on(key, day, None)? else {
+            continue;
+        };
+        let named = lessons.base.canonical(at.slot);
+        let held = lessons.conflicts.iter().any(|conflict| {
+            let target = conflict.reference.target();
+            !matches!(conflict.issue, Issue::Fields(_) | Issue::Unsettled(_))
+                && !target.added
+                && lessons.base.canonical(target.slot) == named
+        });
+        if held {
+            return Ok(None);
+        }
+        let before = person_layer(workspace, &course);
+        let after = change_lesson(&lessons.base, &before, at, change)?;
+        return Ok((after != before).then_some(SessionWrite { course, before, after }));
+    }
+    Ok(None)
 }
 
 /// The class-days editor's draft for one course in one write (slotledger
@@ -218,7 +259,7 @@ fn added_day(
         };
         let dates = sessions.term_reach(course_id, Some(user));
         let feeds = sessions.course_day(course_id, &dates)?.feeds;
-        let base = Base::fold(course_id, &sessions.periods, Availability::Complete, feeds)?;
+        let base = sessions.base(course_id, feeds)?;
         let weekday = crate::workspace::dates::weekday(date)?;
         let usual = course
             .meetings
@@ -257,7 +298,7 @@ fn locate_in(
             // side of the one it changes are known (`Delta::nearby`).
             let dates = sessions.term_reach(&course, layer.filter(|u| u.course() == course));
             let feeds = sessions.course_day(&course, &dates)?.feeds;
-            let base = Base::fold(&course, &sessions.periods, Availability::Complete, feeds)?;
+            let base = sessions.base(&course, feeds)?;
             return Ok(Some((course, base, at)));
         }
     }
@@ -300,16 +341,25 @@ pub(super) fn change_lesson(
             exam: Edit::Follow,
             ..Draft::default()
         },
+        SessionChange::FollowMark => Draft {
+            mark: Edit::Follow,
+            ..Draft::default()
+        },
+        SessionChange::FollowExam => Draft {
+            exam: Edit::Follow,
+            ..Draft::default()
+        },
         SessionChange::Room { room, .. } => {
             if keeps_own_room(shown_mark) {
                 return Err(exam_room());
             }
-            let room = room.trim().to_owned();
+            // The room it has anyway, or none, follows the school.
+            let room = Some(room.trim().to_owned()).filter(|room| !room.is_empty());
             Draft {
-                room: if room.is_empty() {
+                room: if room.is_none() || base.same_room(&room, form.seen_room()) {
                     Edit::Follow
                 } else {
-                    Edit::Set(Some(room))
+                    Edit::Set(room)
                 },
                 ..Draft::default()
             }

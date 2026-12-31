@@ -3,15 +3,12 @@ package app.isctcompanion.features.timetable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -33,11 +30,11 @@ import app.isctcompanion.LocalModel
 import app.isctcompanion.core.EditedRow
 import app.isctcompanion.core.EventCheck
 import app.isctcompanion.core.EventProblem
+import app.isctcompanion.design.FormSheet
 import app.isctcompanion.design.Format
 import app.isctcompanion.design.Theme
 import app.isctcompanion.design.TimeField
 import app.isctcompanion.design.t
-import app.isctcompanion.design.tapClearsFocus
 import java.time.LocalDate
 import java.time.LocalTime
 import kotlinx.coroutines.launch
@@ -56,7 +53,7 @@ internal sealed interface EventRequest {
  * `EventDraft` for a stored one) and saves it (`SaveEvent`); a stored event
  * can also be deleted (`DeleteEvent`). */
 @Composable
-internal fun EventDialog(request: EventRequest, dismiss: () -> Unit) {
+internal fun EventSheet(request: EventRequest, dismiss: () -> Unit) {
     val model = LocalModel.current
     val scope = rememberCoroutineScope()
     var term by remember { mutableStateOf<String?>(null) }
@@ -102,52 +99,12 @@ internal fun EventDialog(request: EventRequest, dismiss: () -> Unit) {
         check = model.eventCheck(title, days.sorted(), start.toString(), end.toString())
     }
     val canSave = ready && !busy && term != null && check != null && check?.problem == null
-    AlertDialog(
-        // Not while saving: the answer would land on a closed form.
-        onDismissRequest = { if (!busy) dismiss() },
-        modifier = Modifier.tapClearsFocus(),
-        title = { Text(t(if (request is EventRequest.Stored) "courses.editWeeklyEvent" else "courses.newWeeklyEvent")) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Theme.space5)) {
-                OutlinedTextField(
-                    title, { title = it }, enabled = ready, singleLine = true,
-                    label = { Text(t("courses.title")) }, modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    room, { room = it }, enabled = ready, singleLine = true,
-                    label = { Text(t("common.room")) }, modifier = Modifier.fillMaxWidth(),
-                )
-                Text(t("courses.everyWeekOn"), style = MaterialTheme.typography.labelLarge, color = Theme.colors.muted)
-                WeekdayToggles(days, ready) { days = it }
-                Row(horizontalArrangement = Arrangement.spacedBy(Theme.space4)) {
-                    TimeField(t("courses.starts"), start, Modifier.weight(1f), enabled = ready) { start = it }
-                    TimeField(t("courses.ends"), end, Modifier.weight(1f), enabled = ready) { end = it }
-                }
-                if (ready && check?.problem == EventProblem.ORDER) Text(t("courses.theEventMustEndAfter"), color = Theme.colors.danger)
-                term?.let { Text(it.replace("-", " "), style = MaterialTheme.typography.bodySmall, color = Theme.colors.muted) }
-                editing?.let { row ->
-                    TextButton(
-                        enabled = !busy,
-                        onClick = {
-                            model.notices.confirm(
-                                t("courses.deleteTitle", "title" to title), t("common.delete"),
-                                t("courses.removeThisEventFromYour"), destructive = true,
-                            ) {
-                                busy = true
-                                scope.launch {
-                                    val deleted = model.deleteEvent(row)
-                                    busy = false
-                                    if (deleted) dismiss()
-                                }
-                            }
-                        },
-                    ) { Text(t("courses.deleteEvent"), color = Theme.colors.danger) }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(enabled = canSave, onClick = {
-                val quarter = term ?: return@TextButton
+    FormSheet(
+        t(if (request is EventRequest.Stored) "courses.editWeeklyEvent" else "courses.newWeeklyEvent"), dismiss, busy,
+        actions = {
+            TextButton(enabled = !busy, onClick = dismiss) { Text(t("common.cancel")) }
+            Button(enabled = canSave, onClick = {
+                val quarter = term ?: return@Button
                 busy = true
                 scope.launch {
                     val saved = model.saveEvent(
@@ -158,8 +115,42 @@ internal fun EventDialog(request: EventRequest, dismiss: () -> Unit) {
                 }
             }) { Text(t("common.save")) }
         },
-        dismissButton = { TextButton(enabled = !busy, onClick = dismiss) { Text(t("common.cancel")) } },
-    )
+    ) {
+        OutlinedTextField(
+            title, { title = it }, enabled = ready, singleLine = true,
+            label = { Text(t("courses.title")) }, modifier = Modifier.fillMaxWidth(),
+        )
+        OutlinedTextField(
+            room, { room = it }, enabled = ready, singleLine = true,
+            label = { Text(t("common.room")) }, modifier = Modifier.fillMaxWidth(),
+        )
+        Text(t("courses.everyWeekOn"), style = MaterialTheme.typography.labelLarge, color = Theme.colors.muted)
+        WeekdayToggles(days, ready) { days = it }
+        Row(horizontalArrangement = Arrangement.spacedBy(Theme.space4)) {
+            TimeField(t("courses.starts"), start, Modifier.weight(1f), enabled = ready) { start = it }
+            TimeField(t("courses.ends"), end, Modifier.weight(1f), enabled = ready) { end = it }
+        }
+        if (ready && check?.problem == EventProblem.ORDER) Text(t("courses.theEventMustEndAfter"), color = Theme.colors.danger)
+        term?.let { Text(it.replace("-", " "), style = MaterialTheme.typography.bodySmall, color = Theme.colors.muted) }
+        editing?.let { row ->
+            TextButton(
+                enabled = !busy,
+                onClick = {
+                    model.notices.confirm(
+                        t("courses.deleteTitle", "title" to title), t("common.delete"),
+                        t("courses.removeThisEventFromYour"), destructive = true,
+                    ) {
+                        busy = true
+                        scope.launch {
+                            val deleted = model.deleteEvent(row)
+                            busy = false
+                            if (deleted) dismiss()
+                        }
+                    }
+                },
+            ) { Text(t("courses.deleteEvent"), color = Theme.colors.danger) }
+        }
+    }
 }
 
 /** Monday to Sunday as capsules; Core's days are 1 = Monday … 7 = Sunday. */

@@ -1331,6 +1331,7 @@ fn a_clear_in_a_later_record_reaches_the_workspace() {
     let b = Base::fold(
         "manual-course",
         &app_rules::workspace::periods::default_teaching_periods(),
+        &app_rules::rooms::Rooms::default(),
         Availability::Complete,
         [Feed {
             source: Source::Derived,

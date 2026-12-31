@@ -1,7 +1,7 @@
 import {
   Alert,
+  Box,
   Button,
-  Group,
   Select,
   SimpleGrid,
   Stack,
@@ -9,6 +9,7 @@ import {
   TextInput,
 } from '@mantine/core'
 import type { FormEvent } from 'react'
+import { ConflictActions } from '@app/components/ConflictChoice'
 import { FormActions } from '@app/components/ui'
 import type { ExamSchedule, ExamView } from '@app/generated/persistence'
 import { focusFirstError } from '@app/hooks/use-submission-guard'
@@ -174,14 +175,13 @@ function ConflictNotice({ exam, disabled, settle }: ConflictNoticeProps) {
       <Text size="sm">
         {t('exam.whenYouEditedValue', { value: scheduleText(conflict.base) })}
       </Text>
-      <Group gap="space4" mt="space3">
-        <Button variant="light" disabled={disabled} onClick={() => settle(source)}>
-          {t('exam.usePublished')}
-        </Button>
-        <Button variant="subtle" disabled={disabled} onClick={() => settle(exam)}>
-          {t('exam.keepMine')}
-        </Button>
-      </Group>
+      <Box mt="space3">
+        <ConflictActions
+          busy={disabled}
+          onKeep={() => settle(exam)}
+          onFollow={() => settle(source)}
+        />
+      </Box>
     </Alert>
   )
 }

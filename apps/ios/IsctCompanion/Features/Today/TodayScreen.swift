@@ -68,6 +68,7 @@ struct TodayScreen: View {
         Group {
             if !columns { header }
             AnnouncementBanners(items: model.announcements?.items ?? [])
+            if !model.sessionReviews.isEmpty { SessionReviewNotice(count: model.sessionReviews.count) }
             if let problem = model.problem {
                 ProblemBanner(text: problem, dismiss: model.dismissProblem)
             } else if let problem = model.syncSnapshot?.problem {

@@ -55,16 +55,23 @@ type DialogProps = {
   busy?: boolean
 }
 
-/** What both kinds of dialog need beyond Mantine's: the count that hides
+/** What both kinds of dialog need beyond Mantine's: the list that hides
  * native school pages under them, focus given back, a name even without a
- * title, and staying open while busy. */
+ * title, staying open while busy, and Escape closing only the one on top:
+ * Mantine's stack knows modals or drawers, not one over the other. */
 function useDialog<
-  P extends { opened: boolean; onClose: () => void; title?: ReactNode },
+  P extends {
+    opened: boolean
+    onClose: () => void
+    title?: ReactNode
+    closeOnEscape?: boolean
+  },
 >({ busy, ...props }: P & DialogProps) {
-  useAppModalLayer(props.opened)
+  const onTop = useAppModalLayer(props.opened)
   useFocusReturn(props.opened)
   return {
     ...props,
+    closeOnEscape: onTop && props.closeOnEscape !== false,
     onClose: () => {
       if (!busy) props.onClose()
     },

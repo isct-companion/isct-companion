@@ -20,7 +20,7 @@ use app_rules::{
         class_room::RoomScope,
         exams,
         lesson_plan::{ClassDayDraft, LessonAnchor},
-        occurrence::{self, SessionDecision},
+        occurrence::{self, SessionChange, SessionDecision},
         school_reads,
     },
     views::{
@@ -447,8 +447,9 @@ struct SessionMarkReceipt {
 #[derive(Clone)]
 enum MarkUndo {
     /// The record's own fields, without its storage identity; `None` when
-    /// the exam had no record.
-    Exam(Option<Value>),
+    /// the exam had no record. Beside it, the class's own mark the exam's
+    /// replaced (`exam_release`).
+    Exam(Option<Value>, Option<Box<occurrence::SessionWrite>>),
     Session(Box<occurrence::SessionWrite>),
 }
 
@@ -690,9 +691,8 @@ fn apply_intent(
             if_changed,
         } => {
             let correction = exams::ExamCorrection { date, start_time, end_time, room };
-            if if_changed
-                && !exams::correction_changes_exam(current, school, &exam_key, &correction)
-            {
+            let changed = exams::correction_changes_exam(current, school, &exam_key, &correction)?;
+            if if_changed && !changed {
                 return Ok(());
             }
             if !exams::is_exam_key(school, &exam_key) {
@@ -700,9 +700,19 @@ fn apply_intent(
                     current,
                     school,
                     &exam_key,
-                    occurrence::SessionChange::Exam(correction),
+                    SessionChange::Exam(correction),
                 )?;
                 return save_session(write, current, &done);
+            }
+            // What the person gave the class under the exam, where that shows.
+            // A form saved as it was leaves it, waiting or decided.
+            let own =
+                occurrence::exam_release(current, school, &exam_key, SessionChange::FollowExam)?;
+            if let Some(done) = own {
+                if !changed {
+                    return Ok(());
+                }
+                save_session(write, current, &done)?;
             }
             let row = exams::corrected_exam_override(current, school, &exam_key, correction)?;
             save_exam_override(write, current, school, &exam_key, row)
@@ -712,13 +722,18 @@ fn apply_intent(
                 let before = session_record(current, school, &key)?;
                 let row = exams::marked_session_override(current, school, &key, &mark)?;
                 save_exam_override(write, current, school, &key, row)?;
-                MarkUndo::Exam(before)
+                let released =
+                    occurrence::exam_release(current, school, &key, SessionChange::FollowMark)?;
+                if let Some(done) = &released {
+                    save_session(write, current, done)?;
+                }
+                MarkUndo::Exam(before, released.map(Box::new))
             } else {
                 let done = occurrence::session_write(
                     current,
                     school,
                     &key,
-                    occurrence::SessionChange::Mark(mark.parse()?),
+                    SessionChange::Mark(mark.parse()?),
                 )?;
                 save_session(write, current, &done)?;
                 MarkUndo::Session(Box::new(done))
@@ -737,7 +752,7 @@ fn apply_intent(
                 current,
                 school,
                 &key,
-                occurrence::SessionChange::Room { room: once.to_owned(), seen },
+                SessionChange::Room { room: once.to_owned(), seen },
             )?;
             save_session(write, current, &done)
         }
@@ -753,7 +768,13 @@ fn apply_intent(
                     DataError::InvalidInput("nothing to undo for this session".into())
                 })?;
             match receipt.done {
-                MarkUndo::Exam(row) => save_exam_override(write, current, school, &key, row),
+                MarkUndo::Exam(row, released) => {
+                    if let Some(done) = released {
+                        let back = occurrence::session_undo(current, &done)?;
+                        save_session(write, current, &back)?;
+                    }
+                    save_exam_override(write, current, school, &key, row)
+                }
                 MarkUndo::Session(done) => {
                     let back = occurrence::session_undo(current, &done)?;
                     save_session(write, current, &back)
@@ -771,13 +792,14 @@ fn apply_intent(
         }
         WorkspaceIntent::RemoveExam { exam_key } => {
             if !exams::is_exam_key(school, &exam_key) {
-                let done = occurrence::session_write(
-                    current,
-                    school,
-                    &exam_key,
-                    occurrence::SessionChange::Unmark,
-                )?;
-                return save_session(write, current, &done);
+                let done =
+                    occurrence::session_write(current, school, &exam_key, SessionChange::Unmark)?;
+                save_session(write, current, &done)?;
+                undo.session = Some(SessionMarkReceipt {
+                    key: exam_key,
+                    done: MarkUndo::Session(Box::new(done)),
+                });
+                return Ok(());
             }
             let row = exams::removed_exam_override(current, school, &exam_key)?;
             save_exam_override(write, current, school, &exam_key, row)

@@ -18,6 +18,7 @@ import { HomePage } from '@app/pages/today/HomePage'
 import { LectureWorkspacePage } from '@app/pages/lectures/LectureWorkspacePage'
 import { useCoursePlanningTerm } from '@app/pages/courses/use-course-planning-term'
 import { CoursePlanningPage } from '@app/pages/courses/CoursePlanningPage'
+import { SessionReviewDialog } from '@app/features/session-review/SessionReviewDialog'
 import { CourseEditors } from '@app/pages/courses/CourseEditors'
 import { Web } from '@app/pages/web/WebPage'
 import { Settings } from '@app/pages/settings/SettingsPage'
@@ -163,6 +164,7 @@ export function WorkspaceApp() {
         connected={connectedSession(scienceSession) || connectedSession(tokyoTechSession)}
       />
       <CourseEditors overview={workspaceView} />
+      <SessionReviewDialog />
     </>
   )
   return (

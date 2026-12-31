@@ -103,9 +103,9 @@ struct EventSheet: View {
         .interactiveDismissDisabled(busy)
         .task { await open() }
         // Core says whether the form can be saved, as saving judges it.
-        .task(id: [title, Self.clock(start), Self.clock(end)] + days.sorted().map(String.init)) {
+        .task(id: [title, Format.clockTime(start), Format.clockTime(end)] + days.sorted().map(String.init)) {
             check = await model.eventCheck(
-                title: title, days: days.sorted(), startTime: Self.clock(start), endTime: Self.clock(end))
+                title: title, days: days.sorted(), startTime: Format.clockTime(start), endTime: Format.clockTime(end))
         }
     }
 
@@ -117,8 +117,8 @@ struct EventSheet: View {
             if let draft = await model.newEventDraft(on: day, periods: periods) {
                 term = draft.termId
                 days = Set(draft.days)
-                start = Self.time(draft.startTime) ?? start
-                end = Self.time(draft.endTime) ?? end
+                start = Format.timeToday(draft.startTime) ?? start
+                end = Format.timeToday(draft.endTime) ?? end
             }
         case let .stored(id):
             guard let draft = await model.eventDraft(id: id) else { return dismiss() }
@@ -128,8 +128,8 @@ struct EventSheet: View {
             title = draft.title
             room = draft.room
             days = Set(draft.days)
-            start = Self.time(draft.startTime) ?? start
-            end = Self.time(draft.endTime) ?? end
+            start = Format.timeToday(draft.startTime) ?? start
+            end = Format.timeToday(draft.endTime) ?? end
         }
         ready = true
     }
@@ -143,7 +143,7 @@ struct EventSheet: View {
         defer { busy = false }
         if await model.saveEvent(
             termId: term, title: trimmedTitle, room: room.trimmingCharacters(in: .whitespacesAndNewlines),
-            days: days.sorted(), startTime: Self.clock(start), endTime: Self.clock(end),
+            days: days.sorted(), startTime: Format.clockTime(start), endTime: Format.clockTime(end),
             color: color, editing: editing)
         {
             dismiss()
@@ -155,19 +155,6 @@ struct EventSheet: View {
         busy = true
         defer { busy = false }
         if await model.deleteEvent(editing) { dismiss() }
-    }
-
-    /// `13:30` as a time today in Tokyo, for the pickers.
-    private static func time(_ clock: String) -> Date? {
-        let parts = clock.split(separator: ":").compactMap { Int($0) }
-        guard parts.count == 2 else { return nil }
-        return Calendar.tokyo.date(bySettingHour: parts[0], minute: parts[1], second: 0, of: AppClock.now)
-    }
-
-    /// A picker's time as Core stores it, `HH:mm` in Tokyo.
-    private static func clock(_ date: Date) -> String {
-        let parts = Calendar.tokyo.dateComponents([.hour, .minute], from: date)
-        return String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0)
     }
 }
 

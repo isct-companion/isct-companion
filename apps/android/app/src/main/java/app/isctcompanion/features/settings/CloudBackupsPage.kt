@@ -63,7 +63,7 @@ internal fun CloudBackupsPage() {
         }
     }
     offer?.let { shown ->
-        RestoreDiffDialog(shown.title, shown.preview, dismiss = { offer = null }) {
+        RestoreDiffSheet(shown.title, shown.preview, dismiss = { offer = null }) {
             offer = null
             run {
                 model.backup.restore(shown.id)

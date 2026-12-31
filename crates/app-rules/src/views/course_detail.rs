@@ -1,9 +1,10 @@
 //! One course and one assignment as their pages show them.
+use crate::error::RuleError;
 use crate::files::names::folder_name;
 use crate::schedule::class_room;
 use crate::schedule::class_room::RoomConflict;
 use crate::schedule::course_scope::course_terms;
-use crate::schedule::exams::{exam_views, ExamView};
+use crate::schedule::exams::{exams_of, ExamView};
 use crate::schedule::occurrence::covering_meetings;
 use crate::schedule::school_reads::SchoolReads;
 use crate::schedule::tasks::{
@@ -202,13 +203,17 @@ fn syllabus_url(workspace: &Value, course: &Course, materials: &[&Value]) -> Opt
         .map(|id| crate::school::syllabus::syllabus_url(&id, ContentLanguage::of(workspace).code()))
 }
 
-pub fn course_detail(workspace: &Value, school: &SchoolReads, course_id: &str) -> CourseDetail {
+pub fn course_detail(
+    workspace: &Value,
+    school: &SchoolReads,
+    course_id: &str,
+) -> Result<CourseDetail, RuleError> {
     let content_language = ContentLanguage::of(workspace).code().to_owned();
     let Some(mut course) = rows::shown::<Course>(workspace, course_id) else {
-        return CourseDetail {
+        return Ok(CourseDetail {
             content_language,
             ..CourseDetail::default()
-        };
+        });
     };
     let mut materials: Vec<_> = array(workspace, "materials")
         .iter()
@@ -236,9 +241,8 @@ pub fn course_detail(workspace: &Value, school: &SchoolReads, course_id: &str) -
     sections.dedup();
     let mut assignments: Vec<_> = course_assignments(workspace, course_id).collect();
     assignments.sort_by_cached_key(|row| row.due_at.clone().unwrap_or("~".into()));
-    let (exam_classes, exams) = course_terms(workspace, &course)
-        .iter()
-        .flat_map(|term| exam_views(workspace, school, term))
+    let (exam_classes, exams) = exams_of(workspace, school, &course_terms(workspace, &course))?
+        .into_iter()
         .filter(|exam| exam.course_id.as_deref() == Some(course_id))
         .partition(|exam| exam.kind == "class");
     // The same classes as the timetable's.
@@ -252,7 +256,7 @@ pub fn course_detail(workspace: &Value, school: &SchoolReads, course_id: &str) -
             }
         }
     }
-    CourseDetail {
+    Ok(CourseDetail {
         rooms: rooms(school, &course),
         meetings: course
             .meetings
@@ -286,7 +290,7 @@ pub fn course_detail(workspace: &Value, school: &SchoolReads, course_id: &str) -
         syllabus_url,
         title: course.title,
         code: Some(course.code).filter(|code| !code.is_empty()),
-    }
+    })
 }
 
 /// A course's assignments the person has not hidden, those the school no

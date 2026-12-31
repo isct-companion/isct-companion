@@ -855,11 +855,24 @@ number?: string,
  */
 pair?: Array<PairedCourse>, };
 
-export type PairedCourse = { courseId: string, title: string, code?: string, 
+export type PairedCourse = { 
+/**
+ * Its own session's key (`Occurrence::key`), which an action on it names.
+ */
+key: string, courseId: string, title: string, code?: string, 
 /**
  * As shown (`Occurrence::room_label`).
  */
 roomLabel: string, color: string, 
+/**
+ * Its own waiting change (`Occurrence::review`).
+ */
+review?: string, 
+/**
+ * The school changed what the person had changed in it
+ * (`Occurrence::source_changed`).
+ */
+sourceChanged?: boolean, 
 /**
  * This course's own meeting, which may be shorter than the shared block.
  */
@@ -934,6 +947,13 @@ quiz?: boolean | null,
  * person's values until they choose.
  */
 sourceChanged?: boolean | null, 
+/**
+ * The change to this class that waits for the person: the
+ * `SessionReview::id` it is settled under. A block can be flagged
+ * `source_changed` with none, for a weekly room or an exam timetable
+ * that is settled in a form of its own.
+ */
+review?: string | null, 
 /**
  * The course's usual rooms as shown, joined by ` / `, when an exam from the
  * exam timetable takes place elsewhere. Absent on planned or cancelled
@@ -1871,7 +1891,12 @@ candidates: Array<ReviewLesson>,
 /**
  * The one of `candidates` nearest to where the change was, when one is.
  */
-suggested: ReviewLesson | null, };
+suggested: ReviewLesson | null, 
+/**
+ * Whether the change can become a lesson of the person's own
+ * (`SessionDecision::Personal`).
+ */
+canKeepAsOwn: boolean, };
 
 export type SessionDecision = { "kind": "follow", field: SessionField, } | { "kind": "keep", field: SessionField, } | { "kind": "attach", date: string, startTime: string, endTime: string, } | { "kind": "personal" } | { "kind": "discard" };
 

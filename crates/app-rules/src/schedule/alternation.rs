@@ -101,6 +101,8 @@ pub struct Alternation {
 #[cfg_attr(feature = "ts", derive(TS))]
 #[serde(rename_all = "camelCase")]
 pub struct PairedCourse {
+    /// Its own session's key (`Occurrence::key`), which an action on it names.
+    pub key: String,
     pub course_id: String,
     pub title: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -109,6 +111,15 @@ pub struct PairedCourse {
     /// As shown (`Occurrence::room_label`).
     pub room_label: String,
     pub color: String,
+    /// Its own waiting change (`Occurrence::review`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub review: Option<String>,
+    /// The school changed what the person had changed in it
+    /// (`Occurrence::source_changed`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub source_changed: Option<bool>,
     /// This course's own meeting, which may be shorter than the shared block.
     pub start_time: String,
     pub end_time: String,
@@ -278,11 +289,14 @@ pub(crate) fn alternate(a: &Occurrence, b: &Occurrence) -> bool {
 
 fn paired_course(block: &Occurrence) -> PairedCourse {
     PairedCourse {
+        key: block.key.clone(),
         course_id: block.course_id.clone().unwrap_or_default(),
         title: block.title.clone(),
         code: block.subtitle.clone(),
         room_label: block.room_label.clone(),
         color: block.color.clone(),
+        review: block.review.clone(),
+        source_changed: block.source_changed,
         start_time: block.start_time.clone(),
         end_time: block.end_time.clone(),
     }
@@ -341,6 +355,8 @@ pub(crate) fn pair_blocks(blocks: &mut Vec<Occurrence>) -> Result<(), RuleError>
                     pair: Some(vec![paired_course(&exercise), paired_course(&lab)]),
                     ..own
                 }),
+                source_changed: exercise.source_changed.or(lab.source_changed),
+                review: exercise.review.clone().or(lab.review),
                 ..exercise
             };
         }

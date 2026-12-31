@@ -1,4 +1,9 @@
-import type { RecentKind, RoomScope, SessionMark } from '@app/generated/persistence'
+import type {
+  RecentKind,
+  RoomScope,
+  SessionDecision,
+  SessionMark,
+} from '@app/generated/persistence'
 import type { CoreWorkspaceCommit } from '@app/lib/workspace-intents'
 import { workspaceActions } from './workspace'
 
@@ -10,9 +15,14 @@ export const sessionActions = {
     workspaceActions.mutate({ kind: 'markSession', key, mark }),
   undoMark: (key: string): Commit =>
     workspaceActions.mutate({ kind: 'undoMarkSession', key }),
-  /** An empty room follows the school, or the weekly room. */
-  setRoom: (key: string, room: string, scope: RoomScope): Commit =>
-    workspaceActions.mutate({ kind: 'setClassRoom', key, room, scope }),
+  /** An empty room follows the school, or the weekly room. `seen` is the
+   * published room the form showed: one the school changed since is then the
+   * person's to decide. */
+  setRoom: (key: string, room: string, scope: RoomScope, seen?: string): Commit =>
+    workspaceActions.mutate({ kind: 'setClassRoom', key, room, scope, seen }),
+  /** Settles a change that waits, as it was shown (`version`). */
+  decide: (review: string, version: string, decision: SessionDecision): Commit =>
+    workspaceActions.mutate({ kind: 'decideSession', review, version, decision }),
 }
 
 /** The new grades and materials under the week. */

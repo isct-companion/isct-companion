@@ -57,6 +57,9 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
     val notices = app.isctcompanion.design.AppNotices()
     var announcements: AnnouncementsView? by mutableStateOf(null)
         private set
+    /** The class changes that wait for the person, by date. */
+    var sessionReviews: List<SessionReview> by mutableStateOf(emptyList())
+        private set
     var today: TodayView? by mutableStateOf(null)
         private set
     var board: AssignmentBoard? by mutableStateOf(null)
@@ -456,6 +459,7 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
         val queries = listOf(
             WorkspaceQuery.Preferences, WorkspaceQuery.Today(now),
             WorkspaceQuery.AssignmentBoard(now, null), WorkspaceQuery.TeachingPeriods, WorkspaceQuery.Announcements,
+            WorkspaceQuery.SessionReviews,
         )
         val result = (session.scheduleQuery(queries).value() as OperationResult.Schedule).snapshot
         val overview = try {
@@ -478,6 +482,7 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
                 is WorkspaceQueryResult.AssignmentBoard -> board = value.v1
                 is WorkspaceQueryResult.TeachingPeriods -> periods = value.v1
                 is WorkspaceQueryResult.Announcements -> announcements = value.v1
+                is WorkspaceQueryResult.SessionReviews -> sessionReviews = value.v1
                 else -> Unit
             }
         }
@@ -806,10 +811,32 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
     suspend fun classRoom(key: String): ClassRoom? =
         (query(WorkspaceQuery.ClassRoom(key)) as? WorkspaceQueryResult.ClassRoom)?.v1
 
-    /** Sets it for the classes [scope] names. `false` when Core did not
-     * take it. */
-    suspend fun setClassRoom(key: String, room: String, scope: RoomScope): Boolean =
-        editWorkspace(WorkspaceIntent.SetClassRoom(key, room, scope, null))
+    /** Sets it for the classes [scope] names; [seen] is the form's own.
+     * `false` when Core did not take it. */
+    suspend fun setClassRoom(key: String, room: String, scope: RoomScope, seen: String): Boolean =
+        editWorkspace(WorkspaceIntent.SetClassRoom(key, room, scope, seen))
+
+    /** The exam or quiz [block] draws, with its published facts, for its form. */
+    suspend fun exam(block: Occurrence): ExamView? {
+        val term = block.termId ?: return null
+        val list = query(WorkspaceQuery.LectureList(term, Format.timestamp(screenNow()))) as? WorkspaceQueryResult.LectureList
+        return list?.v1?.exams?.firstOrNull { it.key == block.key }
+    }
+
+    /** Sets an exam's own date, times and room; nothing given follows the
+     * published exam. `false` when Core did not take it. */
+    suspend fun editExam(key: String, date: String?, startTime: String?, endTime: String?, room: String?): Boolean =
+        editWorkspace(WorkspaceIntent.EditExam(key, date, startTime, endTime, room, false))
+
+    /** Settles a change that waits. `false` when it changed since [review]
+     * was read; [sessionReviews] then holds it as it is now. */
+    suspend fun decideSession(review: SessionReview, decision: SessionDecision): Boolean = try {
+        commit(WorkspaceIntent.DecideSession(review.id, review.version, decision))
+        true
+    } catch (error: SdkException) {
+        if (error.sdkCode != ErrorCode.CONFLICT) throw error
+        false
+    }
 
     private fun sessionMarkedText(mark: String) = when (mark) {
         "exam" -> "app.markedExam"

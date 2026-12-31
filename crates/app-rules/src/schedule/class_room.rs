@@ -10,7 +10,6 @@
 use crate::error::RuleError;
 use crate::rooms::{RoomTable, Rooms};
 use crate::schedule::occurrence::{exam_room, keeps_own_room, resolved_session, weekly_meeting};
-use crate::text::merge::{three_way, Changed};
 use crate::workspace::contracts::{Course, Meeting};
 use crate::workspace::records::{array, text, visible_by_id};
 use crate::workspace::rows;
@@ -126,9 +125,8 @@ pub(crate) fn conflict(course: &Course, meeting: &Meeting, rooms: &Rooms) -> Opt
         .iter()
         .find(|own| own.slot == slot)?;
     let mine = own.room.as_str();
-    let [base, own, school] =
-        [own.base.as_str(), mine, theirs].map(|raw| rooms.table().identity(raw));
-    (three_way(&base, &own, &school) == Changed::Conflict).then(|| RoomConflict {
+    let conflict = rooms.table().conflict(&own.base, mine, theirs);
+    conflict.then(|| RoomConflict {
         room: rooms.label(mine),
         school_room: rooms.label(theirs),
     })

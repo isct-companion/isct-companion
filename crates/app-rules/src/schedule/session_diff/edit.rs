@@ -458,6 +458,11 @@ impl Delta {
 }
 
 impl Form {
+    /// The lesson's room as the form showed it.
+    pub(crate) fn seen_room(&self) -> &Option<String> {
+        &self.seen.room
+    }
+
     /// The form as if it was opened when the lesson's published room was
     /// `room`: a room the school changed since is the person's to decide.
     pub(crate) fn seeing_room(mut self, room: &str) -> Self {
@@ -480,6 +485,12 @@ impl Conflict {
             .clone()
             .unwrap_or_else(|| Lesson::empty(self.reference.original));
         self.prior.apply(basis)
+    }
+
+    /// Whether it can be one of their own: only where its lesson is gone, and
+    /// not where the change itself took the lesson away or cancelled it.
+    pub fn can_be_own(&self) -> bool {
+        self.issue == Issue::Missing && self.shown.mark != SessionMark::Cancelled
     }
 
     fn field_decision(&self, observed: &Self, field: Field, keep: bool) -> Checked<Delta> {

@@ -6,6 +6,7 @@ import { ErrorBanner } from '@app/components/ui'
 import { formatJst } from '@app/lib/civil-date'
 import { AnnouncementBanners } from '@app/features/announcements/AnnouncementBanners'
 import { useOpenPage } from '@app/features/navigation'
+import { SessionReviewNotice } from '@app/features/session-review/SessionReviewNotice'
 import type { AgendaDayKind, ExamView } from '@app/generated/persistence'
 import { useScheduleQuery, type ImportantDateView } from '@app/api/core-query'
 import { useSettings } from '@app/stores/settings'
@@ -64,6 +65,7 @@ export function Today() {
         {notices && (notices.length > 0 || !urgent?.length) && (
           <TodayNotices items={notices} />
         )}
+        <SessionReviewNotice mb="space4" />
         {importantDates.length > 0 && <ImportantDates dates={importantDates} />}
         {failed ? (
           <ErrorBanner onRetry={retry} title={failed}>

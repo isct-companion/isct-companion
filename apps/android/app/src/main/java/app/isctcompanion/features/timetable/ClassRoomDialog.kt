@@ -22,10 +22,9 @@ import app.isctcompanion.core.Occurrence
 import app.isctcompanion.core.RoomScope
 import app.isctcompanion.core.RoomSlot
 import app.isctcompanion.design.Choices
-import app.isctcompanion.design.ConflictLabel
+import app.isctcompanion.design.ConflictChoice
 import app.isctcompanion.design.Format
 import app.isctcompanion.design.Theme
-import app.isctcompanion.design.roomChangedText
 import app.isctcompanion.design.t
 import app.isctcompanion.design.tapClearsFocus
 import kotlinx.coroutines.launch
@@ -49,9 +48,10 @@ internal fun ClassRoomDialog(block: Occurrence, dismiss: () -> Unit) {
     val shown = form ?: return
     val conflict = shown.conflict
     fun save(room: String, chosen: RoomScope) {
+        if (busy) return
         busy = true
         launcher.launch {
-            val saved = model.setClassRoom(block.key, room, chosen)
+            val saved = model.setClassRoom(block.key, room, chosen, shown.seen)
             busy = false
             if (saved) dismiss()
         }
@@ -64,7 +64,11 @@ internal fun ClassRoomDialog(block: Occurrence, dismiss: () -> Unit) {
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(Theme.space5)) {
                 if (conflict != null) {
-                    ConflictLabel(roomChangedText(conflict))
+                    ConflictChoice(
+                        t("common.room"), conflict.room, conflict.schoolRoom, busy,
+                        onKeep = { save(shown.room, RoomScope.SLOT) },
+                        onFollow = { save("", RoomScope.SLOT) },
+                    )
                 } else {
                     OutlinedTextField(
                         room, { room = it }, enabled = !busy, singleLine = true,
@@ -89,18 +93,12 @@ internal fun ClassRoomDialog(block: Occurrence, dismiss: () -> Unit) {
             }
         },
         confirmButton = {
-            if (conflict != null) {
-                TextButton(enabled = !busy, onClick = { save("", RoomScope.SLOT) }) { Text(t("exam.usePublished")) }
-            } else {
+            if (conflict == null) {
                 TextButton(enabled = !busy, onClick = { save(room, scope) }) { Text(t("common.save")) }
             }
         },
         dismissButton = {
-            if (conflict != null) {
-                TextButton(enabled = !busy, onClick = { save(shown.room, RoomScope.SLOT) }) { Text(t("exam.keepMine")) }
-            } else {
-                TextButton(enabled = !busy, onClick = dismiss) { Text(t("common.cancel")) }
-            }
+            TextButton(enabled = !busy, onClick = dismiss) { Text(t("common.cancel")) }
         },
     )
 }

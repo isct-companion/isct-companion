@@ -34,6 +34,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -48,6 +49,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.Scaffold
@@ -56,6 +58,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.collapse
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.expand
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.layout.Layout
@@ -148,7 +151,7 @@ fun toneColors(tone: String): Pair<Color, Color> = with(Theme.colors) {
 }
 
 /** Core's `ExamConflict` on an exam row: the published exam changed after the
- * user corrected it, or left the timetable. Resolving it stays on desktop. */
+ * user corrected it, or left the timetable. The exam's form settles it (`ExamSheet`). */
 @Composable
 fun ExamConflictLabel(conflict: ExamConflict) =
     ConflictLabel(if (conflict.removed) t("exam.noLongerInThePublished") else t("common.timetableChanged"), maxLines = 1)
@@ -181,6 +184,24 @@ internal fun <T> Choices(options: List<Pair<T, String>>, selected: T, choose: (T
                 shape = SegmentedButtonDefaults.itemShape(index, options.size),
                 modifier = Modifier.fillMaxHeight(),
             ) { Text(label, textAlign = TextAlign.Center) }
+        }
+    }
+}
+
+/** One of a few choices that need a line of their own, with an optional
+ * [hint] under it. */
+@Composable
+internal fun RadioRow(title: String, hint: String?, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Theme.space4),
+        modifier = Modifier.fillMaxWidth().selectable(selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
+            .padding(horizontal = Theme.space4, vertical = Theme.space4),
+    ) {
+        RadioButton(selected, onClick = null, enabled = enabled)
+        Column(Modifier.weight(1f)) {
+            Text(title, color = Theme.colors.ink)
+            hint?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Theme.colors.muted) }
         }
     }
 }

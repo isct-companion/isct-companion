@@ -24,8 +24,10 @@ export interface Block {
   alternation?: Alternation
   /** An exam block the user marked as a quiz. */
   quiz?: boolean
-  /** The published exam changed after the user corrected it. */
+  /** The school changed what the person had changed (Core `sourceChanged`). */
   sourceChanged?: boolean
+  /** The review of the change to this class that waits (`SessionReview`). */
+  review?: string | null
   roomEditable?: boolean
   /** Core's usual rooms of the course, set on an exam held elsewhere. */
   usualRoom?: string | null
@@ -56,12 +58,14 @@ export const blockHalves = (block: Block): BlockHalf[] => {
   return pair.map((course, index) => ({
     block: {
       ...block,
-      key: `${block.key}:${course.courseId}`,
+      key: course.key,
       id: course.courseId,
       title: course.title,
       subtitle: course.code,
       roomLabel: course.roomLabel,
       color: course.color,
+      review: course.review,
+      sourceChanged: course.sourceChanged,
       startTime: course.startTime,
       endTime: course.endTime,
     },

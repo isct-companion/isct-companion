@@ -1,5 +1,6 @@
 //! What an exam is, as the pages, agendas and reminders read it.
 use crate::error::RuleError;
+use crate::rooms::Rooms;
 use crate::workspace::dates::{at, start_of_next_day};
 use chrono::{DateTime, FixedOffset};
 use serde::{Deserialize, Serialize};
@@ -67,6 +68,26 @@ impl ExamView {
     /// date or time Core cannot read never counts as over.
     pub(crate) fn ended(&self, now: DateTime<FixedOffset>) -> bool {
         self.end_at().is_ok_and(|end| end <= now)
+    }
+
+    /// Shows the exam as `mark`, a session's state.
+    pub(super) fn set_state(&mut self, mark: &str) {
+        match mark {
+            "cancelled" => self.status = "cancelled".into(),
+            "exam" | "quiz" | "class" => {
+                self.kind = mark.into();
+                self.status = "scheduled".into();
+            }
+            _ => {}
+        }
+    }
+
+    /// Whether its date, time or room is not the published one.
+    pub(super) fn differs_from_source(&self, rooms: &Rooms) -> bool {
+        self.date != self.source.date
+            || self.start_time != self.source.start_time
+            || self.end_time != self.source.end_time
+            || !rooms.table().same(&self.room, &self.source.room)
     }
 
     /// Its end time, or with no time the start of the next day.

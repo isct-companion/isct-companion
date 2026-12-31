@@ -21,6 +21,8 @@ final class AppModel {
     private(set) var today: TodayView?
     let notices = AppNotices()
     private(set) var announcements: AnnouncementsView?
+    /// The class changes that wait for the person, by date.
+    private(set) var sessionReviews: [SessionReview] = []
     private(set) var board: AssignmentBoard?
     private(set) var currentTerm: String?
     private(set) var allTerms: [String] = []
@@ -450,6 +452,7 @@ final class AppModel {
         guard case var .schedule(result) = try await session.scheduleQuery(queries: [
                 .preferences, .today(now: now),
                 .assignmentBoard(now: now, term: nil), .teachingPeriods, .announcements,
+                .sessionReviews,
               ]).value() else { throw SdkError(.unavailable, "dashboard") }
 
         // A new install may have no term for an overview yet.
@@ -475,6 +478,7 @@ final class AppModel {
             case let .assignmentBoard(value): board = value
             case let .teachingPeriods(value): periods = value
             case let .announcements(view): announcements = view
+            case let .sessionReviews(list): sessionReviews = list
             default: break
             }
         }
@@ -927,7 +931,7 @@ extension AppModel {
     }
 }
 
-// MARK: - Timetable: a class's room
+// MARK: - Timetable: a class's room, an exam's form
 
 extension AppModel {
     /// The form for a class's room (Core's `ClassRoom`), where
@@ -940,9 +944,39 @@ extension AppModel {
         return form
     }
 
-    /// Sets it for the classes `scope` names. `false` when Core did not take it.
-    func setClassRoom(_ key: String, room: String, scope: RoomScope) async -> Bool {
-        await editWorkspace(.setClassRoom(key: key, room: room, scope: scope, seen: nil))
+    /// Sets it for the classes `scope` names; `seen` is the form's own.
+    /// `false` when Core did not take it.
+    func setClassRoom(_ key: String, room: String, scope: RoomScope, seen: String) async -> Bool {
+        await editWorkspace(.setClassRoom(key: key, room: room, scope: scope, seen: seen))
+    }
+
+    /// The exam or quiz a block draws, with its published facts, for its form.
+    func exam(_ block: Occurrence) async -> ExamView? {
+        guard let session, let term = block.termId,
+            case let .schedule(result)? = try? await session.scheduleQuery(queries: [
+                .lectureList(term: term, now: Self.timestamp(AppClock.now))
+            ]).value(),
+            case let .lectureList(list)? = result.values.first
+        else { return nil }
+        return list.exams.first { $0.key == block.key }
+    }
+
+    /// Sets an exam's own date, times and room; nothing given follows the
+    /// published exam. `false` when Core did not take it.
+    func editExam(_ key: String, date: String?, startTime: String?, endTime: String?, room: String?) async -> Bool {
+        await editWorkspace(.editExam(
+            examKey: key, date: date, startTime: startTime, endTime: endTime, room: room, ifChanged: false))
+    }
+
+    /// Settles a change that waits. `false` when it changed since `review`
+    /// was read; `sessionReviews` then holds it as it is now.
+    func decideSession(_ review: SessionReview, _ decision: SessionDecision) async throws -> Bool {
+        do {
+            try await commit(.decideSession(review: review.id, version: review.version, decision: decision))
+            return true
+        } catch let error as SdkError where error.code == .conflict {
+            return false
+        }
     }
 }
 

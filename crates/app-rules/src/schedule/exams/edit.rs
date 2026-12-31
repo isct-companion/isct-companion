@@ -6,6 +6,7 @@ use super::list::exam_views;
 use super::stored_row::{finish_override, override_base, published_source, EXAM_SCHEDULE_FIELDS};
 use super::view::ExamSchedule;
 use crate::error::RuleError;
+use crate::rooms::Rooms;
 use crate::schedule::school_reads::SchoolReads;
 use crate::workspace::dates::parse_civil_date;
 use serde_json::{Map, Value};
@@ -36,7 +37,7 @@ pub fn corrected_exam_override(
         row.remove(field);
     }
     row.insert("base".into(), base_record(&view, source));
-    row.extend(correction_fields(source, correction)?);
+    row.extend(correction_fields(source, correction, &school.rooms)?);
     finish_override(row)
 }
 
@@ -49,31 +50,32 @@ pub fn correction_changes_exam(
     school: &SchoolReads,
     key: &str,
     correction: &ExamCorrection,
-) -> bool {
-    let Some(shown) = published_source(workspace, school, key)
-        .ok()
-        .flatten()
-        .and_then(|(source, _)| {
-            exam_views(workspace, school, &source.term)
-                .into_iter()
-                .find(|view| view.key == key)
-        })
-    else {
-        return true;
+) -> Result<bool, RuleError> {
+    // A class session's values are compared where its record is written.
+    let Some((source, _)) = published_source(workspace, school, key)? else {
+        return Ok(true);
     };
+    let shown = exam_views(workspace, school, &source.term)?
+        .into_iter()
+        .find(|view| view.key == key)
+        .ok_or(RuleError::ExamUnavailable)?;
     let differs = |form: &Option<String>, shown: Option<&str>| {
         filled(form.clone()) != filled(shown.map(str::to_owned))
     };
-    differs(&correction.date, Some(&shown.date))
+    Ok(differs(&correction.date, Some(&shown.date))
         || differs(&correction.start_time, shown.start_time.as_deref())
         || differs(&correction.end_time, shown.end_time.as_deref())
-        || differs(&correction.room, Some(&shown.room))
+        || !school
+            .rooms
+            .table()
+            .same(correction.room.as_deref().unwrap_or_default(), &shown.room))
 }
 
 /// The differences from the published exam schedule.
 fn correction_fields(
     source: &ExamSchedule,
     correction: ExamCorrection,
+    rooms: &Rooms,
 ) -> Result<Map<String, Value>, RuleError> {
     let mut row = Map::new();
     if let Some(date) = filled(correction.date).filter(|date| *date != source.date) {
@@ -91,7 +93,8 @@ fn correction_fields(
         }
         _ => return Err(RuleError::InvalidInput("Enter both a start and an end time.".into())),
     }
-    if let Some(room) = filled(correction.room).filter(|room| *room != source.room) {
+    let own = |room: &String| !rooms.table().same(room, &source.room);
+    if let Some(room) = filled(correction.room).filter(own) {
         row.insert("room".into(), room.into());
     }
     Ok(row)

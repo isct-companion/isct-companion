@@ -33,7 +33,7 @@ use std::rc::Rc;
 /// The course sources and single-session changes used by every dated read of a term.
 pub(crate) struct CourseSessions<'a> {
     pub(super) workspace: &'a Value,
-    pub(super) rooms: &'a Rooms,
+    pub(crate) rooms: &'a Rooms,
     pub(crate) term: String,
     pub(super) courses: Vec<Course>,
     pub(crate) range: Option<QuarterRange>,
@@ -115,9 +115,9 @@ impl<'a> CourseSessions<'a> {
         Ok(sessions)
     }
 
-    /// Whether `key` names a row of the exam timetable this term draws.
-    pub(crate) fn is_published_exam(&self, key: &str) -> bool {
-        self.published.iter().any(|exam| exam.key == key)
+    /// The row of the exam timetable `key` names, where this term draws it.
+    pub(crate) fn published_exam(&self, key: &str) -> Option<&ExamView> {
+        self.published.iter().find(|exam| exam.key == key)
     }
 
     /// The session a stored key names, at its original date.

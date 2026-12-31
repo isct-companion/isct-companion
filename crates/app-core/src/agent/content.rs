@@ -260,7 +260,7 @@ impl Tool for LectureSearch {
             Some(term) => [term.clone()].into(),
             None => exams::exam_terms(&workspace, &school),
         };
-        let found = lecture_search(&workspace, &school, args.term.as_deref(), &query);
+        let found = lecture_search(&workspace, &school, args.term.as_deref(), &query)?;
         let rows = |field: &str, ids: &[String]| -> Vec<Value> {
             visible_rows(&workspace, field)
                 .into_iter()
@@ -270,9 +270,8 @@ impl Tool for LectureSearch {
         Ok(SearchAnswer {
             courses: pick_all(&rows("courses", &found.course_ids))?,
             assignments: pick_all(&rows("assignments", &found.assignment_ids))?,
-            exams: terms
-                .iter()
-                .flat_map(|term| exams::exam_views(&workspace, &school, term))
+            exams: exams::exams_of(&workspace, &school, &terms)?
+                .into_iter()
                 .filter(|exam| found.exam_keys.contains(&exam.key))
                 .map(dto::Exam::from)
                 .collect(),

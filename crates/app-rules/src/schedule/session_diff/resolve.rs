@@ -48,7 +48,8 @@ pub struct Conflict {
     pub suggested: Option<Slot>,
     pub prior: Delta,
     /// The lesson as the person's change shows it (`Base::shown`): where it
-    /// would take place, a marked exam's own date, time and room included.
+    /// would take place, a marked exam's own date, time and room included. A
+    /// change that took the lesson away shows it cancelled.
     pub shown: Lesson,
 }
 
@@ -59,12 +60,46 @@ struct Collisions {
     displaced: BTreeMap<Target, Vec<Slot>>,
 }
 
-fn fields(d: &Delta, new: &Lesson) -> BTreeSet<Field> {
-    let when = conflict(&d.when, &new.when).then_some(Field::When);
-    when.into_iter().chain(d.field_conflicts(new)).collect()
-}
-
 impl Base {
+    /// The fields of the lesson `new` the school changed under the person's
+    /// own. Another spelling of a room is the same room.
+    fn fields(&self, d: &Delta, new: &Lesson) -> BTreeSet<Field> {
+        let when = conflict(&d.when, &new.when).then_some(Field::When);
+        let mut fields: BTreeSet<Field> = when.into_iter().chain(d.field_conflicts(new)).collect();
+        if let Some(own) = &d.room {
+            let [base, mine, school] = [&own.base, &own.mine, &new.room].map(named);
+            if !self.rooms.table().conflict(base, mine, school) {
+                fields.remove(&Field::Room);
+            }
+        }
+        if let Some(own) = d.exam.as_ref().filter(|_| fields.contains(&Field::Exam)) {
+            // An exam is one field of three parts, each of which may be left
+            // to the lesson: two that put it at the same time in the same
+            // room agree, also where only one of them spells the time out.
+            let around = d.apply(new.clone());
+            let shown = |exam: &Option<Exam>| {
+                let exam = exam.clone();
+                Lesson { exam, ..around.clone() }.display()
+            };
+            let school = shown(&new.exam);
+            let unchanged = own.base.is_some() && self.same_place(&shown(&own.base), &school);
+            if unchanged || self.same_place(&shown(&own.mine), &school) {
+                fields.remove(&Field::Exam);
+            }
+        }
+        fields
+    }
+
+    fn same_place(&self, a: &Lesson, b: &Lesson) -> bool {
+        a.when == b.when && self.same_room(&a.room, &b.room)
+    }
+
+    /// Whether two lessons read alike, their rooms however spelled.
+    fn alike(&self, a: &Lesson, b: &Lesson) -> bool {
+        let room = &a.room;
+        self.same_room(room, &b.room) && *a == Lesson { room: room.clone(), ..b.clone() }
+    }
+
     fn reference(&self, key: Target) -> EditRef {
         EditRef {
             course: self.course.clone(),
@@ -171,6 +206,10 @@ impl Base {
             [a, ..] => Some(a.2),
             [] => None,
         };
+        let mut shown = self.shown(key, d);
+        if d.hidden() {
+            shown.mark = SessionMark::Cancelled;
+        }
         Ok(Conflict {
             reference: self.reference(key),
             issue,
@@ -180,7 +219,7 @@ impl Base {
             candidates,
             suggested,
             prior: d.clone(),
-            shown: self.shown(key, d),
+            shown,
         })
     }
 
@@ -251,7 +290,7 @@ impl Base {
                 }
                 // The school publishing the very lesson the person added is
                 // agreement, not a collision (`baseline`).
-                if key.added && occupant == d.apply(Lesson::empty(target)).display() {
+                if key.added && self.alike(&occupant, &d.apply(Lesson::empty(target)).display()) {
                     continue;
                 }
                 if held {
@@ -289,7 +328,7 @@ impl Base {
                 .timeline
                 .values()
                 .filter_map(|&s| self.standing(s, user))
-                .any(|(shown, _)| shown == own);
+                .any(|(shown, _)| self.alike(&shown, &own));
             if standing {
                 return Ok(None);
             }
@@ -369,7 +408,7 @@ impl Base {
                 continue;
             }
             let shown = d.apply(lesson.clone()).display();
-            let changed = fields(d, &lesson);
+            let changed = self.fields(d, &lesson);
             if !changed.is_empty() {
                 agenda
                     .conflicts

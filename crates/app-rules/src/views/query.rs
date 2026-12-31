@@ -458,7 +458,7 @@ pub fn query(
                 school,
                 term.as_deref(),
                 &query,
-            )))
+            )?))
         }
         WorkspaceQuery::ExamAssociation { exam_key, course_id } => {
             Ok(WorkspaceQueryResult::ExamAssociation(exam_association(
@@ -540,7 +540,7 @@ pub fn query(
             )?))
         }
         WorkspaceQuery::CourseDetail { course_id, now } => Ok(WorkspaceQueryResult::CourseDetail(
-            course_detail(workspace, school, &course_id).without_ended(parse_timestamp(&now)?),
+            course_detail(workspace, school, &course_id)?.without_ended(parse_timestamp(&now)?),
         )),
         WorkspaceQuery::CourseContent { course_id, now } => {
             Ok(WorkspaceQueryResult::CourseContent(course_content(

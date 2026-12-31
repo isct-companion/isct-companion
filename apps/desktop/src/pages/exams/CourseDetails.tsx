@@ -17,6 +17,7 @@ import { TitleRow } from '@app/components/TitleRow'
 import { PlaceButton } from '@app/features/courses/PlaceButton'
 import { ExamCards } from '@app/features/exams/ExamCards'
 import { useOpenPage } from '@app/features/navigation'
+import { SessionReviewNotice } from '@app/features/session-review/SessionReviewNotice'
 import { t } from '@app/i18n'
 import { SubjectPapers } from './SubjectPapers'
 import type { CourseCard } from './course-cards'
@@ -41,6 +42,9 @@ export function CourseDetails({ index }: CourseDetailsProps) {
       }}
     >
       <TitleRow>{selected && <CourseTitle card={selected} />}</TitleRow>
+      {/* An exam moved onto another class leaves the list until the person
+          decides, and this says where it went. */}
+      <SessionReviewNotice mx="space10" mt="space5" />
       {selected ? (
         <ScrollArea flex={1} mih={0} scrollbars="y">
           <CourseSections key={selected.id} index={index} card={selected} />

@@ -47,7 +47,6 @@ import app.isctcompanion.core.ExamFreshness
 import app.isctcompanion.core.ExamSet
 import app.isctcompanion.core.ExamUploadForm
 import app.isctcompanion.core.ExamUploadStart
-import app.isctcompanion.design.TabPage
 import app.isctcompanion.design.Theme
 import app.isctcompanion.design.t
 import kotlinx.coroutines.launch
@@ -174,7 +173,7 @@ fun ExamSubjectScreen(entry: ExamSubjectEntry) {
     }
     val requestChoices = requesting
     if (requestChoices != null && current != null) {
-        RequestDialog(current, requestChoices, calls.busy, calls.error, dismiss = { requesting = null }) { draft ->
+        RequestSheet(current, requestChoices, calls.busy, calls.error, dismiss = { requesting = null }) { draft ->
             scope.launch {
                 if (calls.call(ExamAction.CreateRequest(draft)) != null) {
                     requesting = null

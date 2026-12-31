@@ -81,11 +81,11 @@ macro_rules! answer {
     };
 }
 fn details(data: &Value, id: &str) -> crate::views::course_detail::CourseDetail {
-    course_detail(data, &SchoolReads::fixture(data), id)
+    course_detail(data, &SchoolReads::fixture(data), id).unwrap()
 }
 
 fn exams_in(data: &Value, term: &str) -> Vec<ExamView> {
-    exam_views(data, &SchoolReads::fixture(data), term)
+    exam_views(data, &SchoolReads::fixture(data), term).unwrap()
 }
 
 fn reminders(
@@ -1344,7 +1344,11 @@ fn task_view_strictly_classifies_today_and_lecture_work() {
     let current = assignment_board(&data, now, Some("2026-2Q".into())).unwrap();
     assert_eq!(assignment_ids(&current.record.due_tomorrow), ["next-report"]);
     let school = SchoolReads::fixture(&data);
-    let search = |term, query| lecture_search(&data, &school, term, query).assignment_ids;
+    let search = |term, query| {
+        lecture_search(&data, &school, term, query)
+            .unwrap()
+            .assignment_ids
+    };
     assert_eq!(search(Some("2026-2Q"), "Field report"), ["next-report"]);
     assert!(search(Some("2026-1Q"), "Field report").is_empty());
     assert_eq!(search(None, "Unlinked"), ["orphan"]);
@@ -1942,7 +1946,9 @@ fn course_detail_projects_visible_rows_in_section_and_deadline_order() {
     assert_eq!(view.format.unwrap().kinds, ["lecture"]);
     // The course's catalog code finds it too.
     assert_eq!(
-        lecture_search(&data, &SchoolReads::fixture(&data), Some("2026-3Q"), "las.a101").course_ids,
+        lecture_search(&data, &SchoolReads::fixture(&data), Some("2026-3Q"), "las.a101")
+            .unwrap()
+            .course_ids,
         ["c"]
     );
     assert!(details(&data, "unknown").material_ids.is_empty());
@@ -3289,6 +3295,7 @@ fn a_correction_survives_timetable_changes_and_flags_the_ones_it_hides() {
         None,
         "CSC.T241",
     )
+    .unwrap()
     .exam_keys
     .contains(&"reference:final-renamed".to_string()));
     // A removed exam can still be deleted from the schedule.
@@ -4541,6 +4548,7 @@ fn a_room_the_school_changes_while_the_form_is_open_is_the_persons_to_decide() {
     assert_eq!((now.room.as_str(), now.source_changed), ("mine", Some(true)));
     let review = only_review(&w);
     assert_eq!(review.issue, occurrence::SessionIssue::Fields);
+    assert_eq!(now.review.as_ref(), Some(&review.id));
     assert_eq!(
         review.fields,
         [occurrence::FieldReview {
@@ -4661,11 +4669,9 @@ fn keeping_a_change_as_ones_own_never_replaces_a_lesson_added_there() {
     assert_eq!(resolve_day_agenda(&w, "2026-1Q", date)[0].room, "Studio 2");
     let review = only_review(&w);
     assert_eq!(review.issue, occurrence::SessionIssue::Missing);
-    let result = try_decision(&w, &review, occurrence::SessionDecision::Personal);
-    assert!(
-        matches!(result, Err(RuleError::Conflict(_))),
-        "a new choice is needed before replacing an existing personal lesson"
-    );
+    assert!(!review.can_keep_as_own, "the review offers what a decision accepts");
+    let refused = try_decision(&w, &review, occurrence::SessionDecision::Personal);
+    assert!(matches!(refused, Err(RuleError::InvalidInput(_))));
 }
 
 fn room_attached_after_the_school_moved_its_class() -> Value {

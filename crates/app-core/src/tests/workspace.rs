@@ -617,6 +617,7 @@ fn exam_corrections_keep_only_changed_fields_so_source_refreshes_still_arrive() 
     let second = "reference:exams:2026:undergraduate:3q:2026-3Q-undergraduate-LAH.T207-final";
     let view = |snapshot: &ReadBack, key: &str| {
         app_rules::schedule::exams::exam_views(&snapshot.workspace, &snapshot.school, "2026-3Q")
+            .unwrap()
             .into_iter()
             .find(|exam| exam.key == key)
             .unwrap()
@@ -672,6 +673,7 @@ fn exam_corrections_keep_only_changed_fields_so_source_refreshes_still_arrive() 
     assert!(!exam.auto_linked && !exam.edited);
     assert_eq!(
         course_detail::course_detail(&linked.workspace, &linked.school, &course_id)
+            .unwrap()
             .exams
             .len(),
         2
@@ -1596,7 +1598,8 @@ fn a_catalog_add_plans_every_quarter_and_undo_reverses_exactly_that_add() {
     // The snapshot reads the offering an added course names from the catalog.
     let snapshot = service.read_back().unwrap();
     let detail =
-        course_detail::course_detail(&snapshot.workspace, &snapshot.school, &id("202630020"));
+        course_detail::course_detail(&snapshot.workspace, &snapshot.school, &id("202630020"))
+            .unwrap();
     assert_eq!(detail.format.unwrap().kinds, ["lecture"]);
 
     // Undo removes the 3Q plan item the add placed and keeps the earlier 4Q
@@ -2008,6 +2011,7 @@ fn source_changed(snapshot: &ReadBack, key: &str) -> bool {
 /// Each class of the course on its page, with the room it shows.
 fn rooms_of(snapshot: &ReadBack, id: &str) -> Vec<String> {
     course_detail::course_detail(&snapshot.workspace, &snapshot.school, id)
+        .unwrap()
         .meetings
         .into_iter()
         .map(|meeting| meeting.room)
@@ -2154,7 +2158,8 @@ fn a_mark_and_its_undo_keep_the_correction_of_an_exam_the_school_renamed() {
             &snapshot.workspace,
             &snapshot.school,
             "2026-3Q",
-        );
+        )
+        .unwrap();
         let exam = views.into_iter().find(|exam| exam.key == renamed).unwrap();
         let rows = snapshot.workspace["scheduleOverrides"].as_array().unwrap();
         let live: Vec<_> = rows
@@ -2176,6 +2181,136 @@ fn a_mark_and_its_undo_keep_the_correction_of_an_exam_the_school_renamed() {
     assert_eq!(shown(&mutate(&service, mark)), own("quiz", &renamed));
     let undo = WorkspaceIntent::UndoMarkSession { key: renamed.clone() };
     assert_eq!(shown(&mutate(&service, undo)), own("exam", &key));
+}
+
+/// The person marks a class as an exam and enters its room before the exam
+/// timetable is published. The same exam in the same room asks them nothing;
+/// another room waits for them, also when the exam's form is saved as it was.
+/// The exam list and the calendar show one state throughout. What they change
+/// on its block is what shows, and undoing a mark brings the class's own back.
+#[test]
+fn an_exam_entered_before_its_publication_agrees_with_it_and_stays_editable() {
+    use app_local::{ingest::subscriptions::apply_exam_feed, test_support::exams};
+    let (service, _) = planning("exam-entered", &[]);
+    let saved = mutate(
+        &service,
+        WorkspaceIntent::SaveCourse {
+            draft: json!({"title":"Own","onTimetable":true,"meetings":[
+                {"days":[1],"periods":[1,2],"startTime":"08:50","endTime":"10:30","room":"A"}
+            ]}),
+            term_id: "2026-3Q".into(),
+            editing: None,
+        },
+    );
+    let id = id_where(&saved, "title", "Own");
+    let class = format!("{id}-weekly-0850-1030-2026-11-30");
+    let edit = |key: &str, room: &str| WorkspaceIntent::EditExam {
+        exam_key: key.into(),
+        date: Some("2026-11-30".into()),
+        start_time: Some("08:50".into()),
+        end_time: Some("10:30".into()),
+        room: Some(room.into()),
+        if_changed: false,
+    };
+    mutate(&service, mark_intent(&class, SessionMark::Exam));
+    let entered = mutate(&service, edit(&class, "W8E-101"));
+    // Deleted, it is as before the mark; undone, it has the room entered for
+    // it again.
+    let own = |view: &ReadBack| {
+        let block = shown_on(view, &class)
+            .into_iter()
+            .find(|block| block.key == class);
+        let block = block.unwrap();
+        (block.room, block.mark)
+    };
+    let removed = mutate(&service, WorkspaceIntent::RemoveExam { exam_key: class.clone() });
+    assert_eq!(own(&removed), own(&saved));
+    let undone = mutate(&service, WorkspaceIntent::UndoMarkSession { key: class.clone() });
+    assert_eq!(own(&undone), own(&entered));
+    let feed = exams(include_str!("../../tests/fixtures/schedule/earlier-exams.json"));
+    service
+        .store
+        .write(None, |tx| apply_exam_feed(tx, &feed))
+        .unwrap();
+    let key = "reference:exams:2026:undergraduate:3q:2026-3Q-undergraduate-LAH.T207-final";
+    let link = |course: Option<&str>| WorkspaceIntent::LinkExam {
+        exam_key: key.into(),
+        course_id: course.map(Into::into),
+    };
+    let block = |view: &ReadBack, key: &str| {
+        let block = shown_on(view, &class)
+            .into_iter()
+            .find(|block| block.key == key);
+        let block = block.unwrap();
+        (block.room, block.mark, block.review.is_some())
+    };
+    let exam = Some(SessionMark::Exam);
+    let agreed = mutate(&service, link(Some(&id)));
+    assert_eq!(block(&agreed, key), ("W8E-101".into(), exam, false));
+    assert!(reviews(&agreed).is_empty());
+
+    mutate(&service, link(None));
+    mutate(&service, edit(&class, "W9-324"));
+    let waiting = mutate(&service, link(Some(&id)));
+    let listed = |view: &ReadBack| {
+        let views =
+            app_rules::schedule::exams::exam_views(&view.workspace, &view.school, "2026-3Q")
+                .unwrap();
+        let exam = views.into_iter().find(|exam| exam.key == key).unwrap();
+        (exam.date, exam.room)
+    };
+    let shown = |room: &str| ("2026-11-30".to_owned(), room.to_owned());
+    assert!(block(&waiting, key).2);
+    assert_eq!(listed(&waiting), shown("W9-324"));
+    let untouched = mutate(&service, edit(key, "W9-324"));
+    assert_eq!(reviews(&untouched), reviews(&waiting));
+    let keep = SessionDecision::Keep {
+        field: occurrence::SessionField::Exam,
+    };
+    let kept = mutate(&service, decision_intent(&reviews(&waiting)[0], keep));
+    assert_eq!(block(&kept, key), ("W9-324".into(), exam, false));
+    assert_eq!(listed(&kept), shown("W9-324"));
+
+    let moved = mutate(&service, edit(key, "W9-325"));
+    assert_eq!(block(&moved, key), ("W9-325".into(), exam, false));
+    assert_eq!(listed(&moved), shown("W9-325"));
+    let quiz = mutate(&service, mark_intent(key, SessionMark::Quiz));
+    assert_eq!(block(&quiz, key).1, Some(SessionMark::Quiz));
+    mutate(&service, WorkspaceIntent::UndoMarkSession { key: key.into() });
+    let unlinked = mutate(&service, link(None));
+    assert_eq!(block(&unlinked, &class).1, exam);
+
+    // Moved onto another class before the publication, the change waits
+    // through an edit of the published exam.
+    let mut onto_class = edit(&class, "W9-324");
+    if let WorkspaceIntent::EditExam { date, .. } = &mut onto_class {
+        *date = Some("2026-11-16".into());
+    }
+    mutate(&service, onto_class);
+    let held = mutate(&service, link(Some(&id)));
+    assert_eq!(reviews(&held)[0].issue, occurrence::SessionIssue::Occupied);
+    let edited = mutate(&service, edit(key, "W9-326"));
+    assert_eq!(listed(&edited), shown("W9-326"));
+    assert_eq!(reviews(&edited)[0].changed, reviews(&held)[0].changed);
+
+    // A class called off, or kept a class, before the publication: the list
+    // has the exam in the state its block draws.
+    for mark in [SessionMark::Cancelled, SessionMark::Class] {
+        mutate(&service, link(None));
+        mutate(&service, mark_intent(&class, mark));
+        let linked = mutate(&service, link(Some(&id)));
+        let views =
+            app_rules::schedule::exams::exam_views(&linked.workspace, &linked.school, "2026-3Q")
+                .unwrap();
+        let exam = views.into_iter().find(|exam| exam.key == key).unwrap();
+        let state = match (exam.status.as_str(), exam.kind.as_str()) {
+            ("cancelled", _) => SessionMark::Cancelled,
+            (_, "class") => SessionMark::Class,
+            _ => SessionMark::Exam,
+        };
+        let (room, drawn, _) = block(&linked, key);
+        assert_eq!((exam.room, Some(state)), (room, drawn), "{mark:?}");
+    }
 }
 
 /// A course of the person's own has no school room: its meeting takes the room.
@@ -2227,7 +2362,8 @@ fn a_room_the_school_changed_after_the_persons_is_theirs_to_decide() {
         let id = ids[0].as_str();
         let key = format!("{id}-weekly-1045-1225-2026-12-11");
         let flagged = |snapshot: &ReadBack| {
-            let detail = course_detail::course_detail(&snapshot.workspace, &snapshot.school, id);
+            let detail =
+                course_detail::course_detail(&snapshot.workspace, &snapshot.school, id).unwrap();
             let form = class_room(snapshot, &key).conflict;
             assert_eq!(detail.room_conflicts, Vec::from_iter(form.clone()));
             // The class's block in the timetable says so too.

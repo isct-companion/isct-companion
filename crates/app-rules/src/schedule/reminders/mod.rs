@@ -2,7 +2,7 @@
 //! the reminder services'.
 use crate::error::RuleError;
 use crate::schedule::course_scope::term_courses;
-use crate::schedule::exams::{exam_terms_reaching, published_sessions_by_date};
+use crate::schedule::exams::exam_terms_reaching;
 use crate::schedule::occurrence::{key_date, AgendaOptions, CourseSessions, OccurrenceKind};
 use crate::schedule::school_reads::SchoolReads;
 use crate::schedule::tasks::{assignment_finished, due_at};
@@ -140,17 +140,14 @@ fn notification_plan_with_tracked(
         }
         for source_term in terms {
             let sessions = CourseSessions::for_term(workspace, school, &source_term)?;
-            let published = published_sessions_by_date(workspace, school, &source_term, |exam| {
-                dates.contains(&exam.date) || class_keys.contains(exam.key())
-            });
-            let published_dates = published.iter().filter_map(|(date, exams)| {
-                exams
-                    .iter()
-                    .any(|exam| class_keys.contains(exam.key.as_str()))
-                    .then_some(date)
-            });
-            let source_dates: BTreeSet<_> = dates.iter().chain(published_dates).collect();
-            for date in source_dates {
+            // An exam's key names no date: a tracked one is on its session's.
+            let mut source_dates = dates.clone();
+            for key in &class_keys {
+                if let Some(exam) = sessions.published_exam(key) {
+                    source_dates.extend(sessions.exam_session(exam)?.map(|block| block.date));
+                }
+            }
+            for date in &source_dates {
                 for block in sessions.agenda_on(
                     date,
                     AgendaOptions {

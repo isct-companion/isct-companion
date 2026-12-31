@@ -10,18 +10,20 @@
 //! write finds a lesson through the same reading: the key a block is drawn
 //! under names the lesson as the person's layer names it (`CourseLessons`).
 mod converted;
+mod exams;
 mod legacy;
 mod recorded;
 mod review;
 mod write;
 
 pub use converted::LegacyRows;
+pub(crate) use exams::ResolvedExam;
 pub use legacy::{convert_legacy_sessions, SessionConversion};
 pub(crate) use recorded::recorded_lessons;
 pub use review::{review_write, session_reviews};
 pub use write::{
-    class_days_write, own_room, person_layer, session_undo, session_write, RecordWrites,
-    SessionChange, SessionWrite,
+    class_days_write, exam_release, own_room, person_layer, session_undo, session_write,
+    RecordWrites, SessionChange, SessionWrite,
 };
 pub(crate) use write::{exam_room, keeps_own_room, resolved_session};
 
@@ -299,6 +301,11 @@ impl CourseSessions<'_> {
         Ok(day)
     }
 
+    /// The lessons a course's `feeds` publish.
+    fn base(&self, course: &str, feeds: Vec<Feed>) -> Result<Base, RuleError> {
+        Base::fold(course, &self.periods, self.rooms, Availability::Complete, feeds)
+    }
+
     /// The course's lessons over `dates` with the person's layer `layer`
     /// (theirs as stored when none) over them. The records of lessons on
     /// other dates are left out: `reach` joins every date they touch. A
@@ -315,7 +322,7 @@ impl CourseSessions<'_> {
         let none = UserEdits::empty(course);
         let stored = layer.or_else(|| self.layers.get(course)).unwrap_or(&none);
         let user = stored.within(|target| dates.contains(&target.slot.date));
-        let base = Base::fold(course, &self.periods, Availability::Complete, day.feeds)?;
+        let base = self.base(course, day.feeds)?;
         let mut drawn = BTreeMap::<Target, (bool, Occurrence)>::new();
         for (slot, block) in day.drawn {
             let at = Target {
@@ -351,6 +358,17 @@ impl CourseSessions<'_> {
             })
             .map(|conflict| canonical(conflict.reference.target()))
             .collect();
+        // The review each lesson's block opens; two changes that claim one
+        // lesson are settled one after the other.
+        let mut reviews = BTreeMap::<Target, String>::new();
+        for conflict in &agenda.conflicts {
+            if review::listed(conflict) {
+                let target = conflict.reference.target();
+                reviews
+                    .entry(canonical(target))
+                    .or_insert_with(|| review::id_of(course, target));
+            }
+        }
         let mut lessons = CourseLessons {
             base: base.clone(),
             user: user.clone(),
@@ -378,6 +396,7 @@ impl CourseSessions<'_> {
             if waiting.contains(&at) {
                 block.source_changed = Some(true);
             }
+            block.review = reviews.get(&at).cloned();
             lessons.refs.insert(block.key.clone(), named);
             lessons.templates.insert(block.key.clone(), template);
             lessons.blocks.push(block);
@@ -413,10 +432,19 @@ impl CourseSessions<'_> {
         key: &str,
         layer: Option<&UserEdits>,
     ) -> Result<Option<(String, CourseLessons, Target)>, RuleError> {
-        let Some(date) = key_date(key) else {
-            return Ok(None);
-        };
-        let day = parse_civil_date(date)?;
+        match key_date(key) {
+            Some(date) => self.locate_on(key, parse_civil_date(date)?, layer),
+            None => Ok(None),
+        }
+    }
+
+    /// As `locate`, for a block drawn on `day`.
+    pub(super) fn locate_on(
+        &self,
+        key: &str,
+        day: NaiveDate,
+        layer: Option<&UserEdits>,
+    ) -> Result<Option<(String, CourseLessons, Target)>, RuleError> {
         let mut courses = self.courses_reaching(day)?;
         courses.extend(layer.map(|user| user.course().to_owned()));
         for course in courses {
