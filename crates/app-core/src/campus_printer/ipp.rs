@@ -72,6 +72,15 @@ impl JobState {
     fn is_terminal(self) -> bool {
         matches!(self, Self::Canceled | Self::Aborted | Self::Completed)
     }
+    /// Whether the job is in the list `which` names (`which-jobs`).
+    fn is_listed(self, which: &str) -> bool {
+        match which {
+            "all" => true,
+            "completed" => self.is_terminal(),
+            "not-completed" => !self.is_terminal(),
+            _ => false,
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -102,6 +111,34 @@ pub struct Failure {
 pub struct IppReply {
     pub body: Vec<u8>,
     pub failed: Option<Failure>,
+}
+
+impl IppReply {
+    fn new(response: IppRequestResponse, failed: Option<Failure>) -> Self {
+        Self {
+            body: response.to_bytes().to_vec(),
+            failed,
+        }
+    }
+}
+
+/// Why a request is not done.
+enum Refusal {
+    /// Windows is told so, with IPP's own code.
+    Status(StatusCode),
+    Broken(PrintQueueError),
+}
+
+impl From<StatusCode> for Refusal {
+    fn from(code: StatusCode) -> Self {
+        Self::Status(code)
+    }
+}
+
+impl From<PrintQueueError> for Refusal {
+    fn from(error: PrintQueueError) -> Self {
+        Self::Broken(error)
+    }
 }
 
 /// One parsed request; `document` shares the body's buffer.
@@ -151,40 +188,8 @@ impl CampusPrintQueue {
         Ok(())
     }
 
-    /// A new pending job, or `None` when the table is full of unfinished ones.
-    fn create(
-        &self,
-        request: &Request,
-        options: PrintOptions,
-    ) -> Result<Option<Job>, PrintQueueError> {
-        let mut jobs = self.jobs()?;
-        if jobs.entries.len() >= MAX_JOBS {
-            let finished = jobs
-                .entries
-                .iter()
-                .find(|(_, job)| job.state.is_terminal())
-                .map(|(id, _)| *id);
-            match finished {
-                Some(id) => jobs.entries.remove(&id),
-                None => return Ok(None),
-            };
-        }
-        let id = jobs.next;
-        jobs.next = id.checked_add(1).ok_or(PrintQueueError::Unavailable)?;
-        let job = Job {
-            id,
-            title: value(&request.attributes, "job-name")
-                .map(ToString::to_string)
-                .unwrap_or_else(|| "Campus print".into()),
-            options,
-            state: JobState::Pending,
-            message: "Waiting for document".into(),
-            created: Instant::now(),
-        };
-        jobs.entries.insert(id, job.clone());
-        Ok(Some(job))
-    }
-
+    /// Answers one request of Windows'. Only a message that is no IPP, or a
+    /// queue that broke, gives no answer.
     pub async fn handle(&self, body: Bytes) -> Result<IppReply, PrintQueueError> {
         let request = parse(body)?;
         let mut response = IppRequestResponse::new_response(
@@ -192,117 +197,122 @@ impl CampusPrintQueue {
             StatusCode::SuccessfulOk,
             request.header.request_id,
         )?;
-        let mut failed = None;
         if !matches!(request.header.version.0, 0x0100 | 0x0101 | 0x0200) {
-            status(&mut response, StatusCode::ServerErrorVersionNotSupported);
-            return Ok(IppReply {
-                body: response.to_bytes().to_vec(),
-                failed,
-            });
+            set_status(&mut response, StatusCode::ServerErrorVersionNotSupported);
+            return Ok(IppReply::new(response, None));
         }
-        let operation = request.header.operation_or_status;
-        match operation {
-            11 => attributes::printer(
-                &mut response,
-                &self.uri,
-                &self.printer_uuid,
-                self.started.elapsed().as_secs() as i32,
-            )?,
-            4 => {
-                if let Err(error) = options(&request.attributes) {
-                    status(&mut response, error);
-                }
+
+        let failed = match self.answer(&request, &mut response).await {
+            Ok(failed) => failed,
+            Err(Refusal::Status(code)) => {
+                set_status(&mut response, code);
+                None
             }
-            2 | 5 => match options(&request.attributes) {
-                Err(error) => status(&mut response, error),
-                Ok(options) => {
-                    if self.core.runtime.tasks().is_closed() {
-                        status(&mut response, StatusCode::ServerErrorNotAcceptingJobs);
-                    } else if let Some(job) = self.create(&request, options)? {
-                        if operation == 2 {
-                            failed = self.submit(&request, &mut response, job.id).await?;
-                        } else {
-                            self.job_response(&mut response, &job)?;
-                        }
-                    } else {
-                        status(&mut response, StatusCode::ServerErrorBusy);
-                    }
-                }
-            },
-            6 | 8 | 9 => {
-                let id = value(&request.attributes, "job-id")
-                    .and_then(|v| match v {
-                        IppValue::Integer(id) => Some(*id),
-                        _ => None,
-                    })
-                    .or_else(|| {
-                        value(&request.attributes, "job-uri").and_then(|v| {
-                            v.to_string()
-                                .rsplit('/')
-                                .next()
-                                .and_then(|s| s.parse().ok())
-                        })
-                    });
-                match id.map(|id| self.lookup(id)).transpose()?.flatten() {
-                    None => status(&mut response, StatusCode::ClientErrorNotFound),
-                    Some(job) if operation == 9 => self.job_response(&mut response, &job)?,
-                    Some(job) if job.state != JobState::Pending => {
-                        status(&mut response, StatusCode::ClientErrorNotPossible)
-                    }
-                    Some(job) if operation == 8 => {
-                        let mut jobs = self.jobs()?;
-                        match jobs.entries.get_mut(&job.id) {
-                            Some(current) if current.state == JobState::Pending => {
-                                current.state = JobState::Canceled;
-                                current.message = "Canceled before submission".into();
-                            }
-                            _ => status(&mut response, StatusCode::ClientErrorNotPossible),
-                        }
-                    }
-                    Some(job) => {
-                        if value(&request.attributes, "last-document")
-                            != Some(&IppValue::Boolean(true))
-                        {
-                            status(&mut response, StatusCode::ClientErrorNotPossible);
-                        } else {
-                            failed = self.submit(&request, &mut response, job.id).await?;
-                        }
-                    }
-                }
+            Err(Refusal::Broken(error)) => return Err(error),
+        };
+        log_answer(&request, response.header().operation_or_status);
+        Ok(IppReply::new(response, failed))
+    }
+
+    /// Does what `request` asks. Returns the failure to tell the person.
+    async fn answer(
+        &self,
+        request: &Request,
+        response: &mut IppRequestResponse,
+    ) -> Result<Option<Failure>, Refusal> {
+        let attributes = &request.attributes;
+        match Operation::from_i16(request.header.operation_or_status) {
+            Some(Operation::GetPrinterAttributes) => {
+                let uptime = self.started.elapsed().as_secs() as i32;
+                attributes::printer(response, &self.uri, &self.printer_uuid, uptime)?;
             }
-            10 => {
-                let which = value(&request.attributes, "which-jobs")
-                    .map(ToString::to_string)
-                    .unwrap_or_else(|| "not-completed".into());
+            Some(Operation::ValidateJob) => {
+                options(attributes)?;
+            }
+            Some(Operation::PrintJob) => {
+                let job = self.create(attributes)?;
+                return self.submit(request, response, job.id).await;
+            }
+            Some(Operation::CreateJob) => {
+                let job = self.create(attributes)?;
+                self.describe(response, &job)?;
+            }
+            Some(Operation::SendDocument) => {
+                let job = self.job(attributes)?;
+                // One job takes one document.
+                let last = value(attributes, "last-document") == Some(&IppValue::Boolean(true));
+                if job.state != JobState::Pending || !last {
+                    return Err(StatusCode::ClientErrorNotPossible.into());
+                }
+                return self.submit(request, response, job.id).await;
+            }
+            Some(Operation::CancelJob) => self.cancel(attributes)?,
+            Some(Operation::GetJobAttributes) => {
+                self.describe(response, &self.job(attributes)?)?;
+            }
+            Some(Operation::GetJobs) => {
+                let which = text(attributes, "which-jobs");
+                let which = which.as_deref().unwrap_or("not-completed");
                 let jobs: Vec<_> = self.jobs()?.entries.values().cloned().collect();
-                for job in jobs {
-                    if which == "all"
-                        || (which == "completed" && job.state.is_terminal())
-                        || (which == "not-completed" && !job.state.is_terminal())
-                    {
-                        self.job_response(&mut response, &job)?;
-                    }
+                for job in jobs.iter().filter(|job| job.state.is_listed(which)) {
+                    self.describe(response, job)?;
                 }
             }
-            _ => status(&mut response, StatusCode::ServerErrorOperationNotSupported),
+            _ => return Err(StatusCode::ServerErrorOperationNotSupported.into()),
         }
-        // Job operations, and any refusal, say what Windows asked and got;
-        // the printer and job polls that succeed are not logged.
-        let answer = response.header().operation_or_status;
-        if answer != StatusCode::SuccessfulOk as i16 || !matches!(operation, 9..=11) {
-            let attribute = |name| value(&request.attributes, name).map(ToString::to_string);
-            log::info!(
-                "[campus-printer] IPP operation 0x{operation:04x} answered 0x{answer:04x} (format {:?}, sides {:?}, color {:?}, copies {:?})",
-                attribute("document-format"),
-                attribute("sides"),
-                attribute("print-color-mode"),
-                attribute("copies"),
-            );
+        Ok(None)
+    }
+
+    /// The job a request names.
+    fn job(&self, attributes: &IppAttributes) -> Result<Job, Refusal> {
+        let job = match job_id(attributes) {
+            Some(id) => self.lookup(id)?,
+            None => None,
+        };
+        job.ok_or(StatusCode::ClientErrorNotFound.into())
+    }
+
+    /// A new job, waiting for its document.
+    fn create(&self, attributes: &IppAttributes) -> Result<Job, Refusal> {
+        let options = options(attributes)?;
+        if self.core.runtime.tasks().is_closed() {
+            return Err(StatusCode::ServerErrorNotAcceptingJobs.into());
         }
-        Ok(IppReply {
-            body: response.to_bytes().to_vec(),
-            failed,
-        })
+
+        let mut jobs = self.jobs()?;
+        if jobs.entries.len() >= MAX_JOBS {
+            let mut entries = jobs.entries.iter();
+            let finished = entries.find(|(_, job)| job.state.is_terminal());
+            let Some(oldest) = finished.map(|(id, _)| *id) else {
+                return Err(StatusCode::ServerErrorBusy.into());
+            };
+            jobs.entries.remove(&oldest);
+        }
+        let id = jobs.next;
+        jobs.next = id.checked_add(1).ok_or(PrintQueueError::Unavailable)?;
+        let job = Job {
+            id,
+            title: text(attributes, "job-name").unwrap_or_else(|| "Campus print".into()),
+            options,
+            state: JobState::Pending,
+            message: "Waiting for document".into(),
+            created: Instant::now(),
+        };
+        jobs.entries.insert(id, job.clone());
+        Ok(job)
+    }
+
+    fn cancel(&self, attributes: &IppAttributes) -> Result<(), Refusal> {
+        let id = self.job(attributes)?.id;
+        let mut jobs = self.jobs()?;
+        match jobs.entries.get_mut(&id) {
+            Some(job) if job.state == JobState::Pending => {
+                job.state = JobState::Canceled;
+                job.message = "Canceled before submission".into();
+                Ok(())
+            }
+            _ => Err(StatusCode::ClientErrorNotPossible.into()),
+        }
     }
 
     /// Sends the request's document for pending job `id` and answers with
@@ -312,30 +322,14 @@ impl CampusPrintQueue {
         request: &Request,
         response: &mut IppRequestResponse,
         id: i32,
-    ) -> Result<Option<Failure>, PrintQueueError> {
-        if let Err(code) = document_format(&request.attributes) {
-            status(response, code);
-            return Ok(None);
-        }
-        let (title, options) = {
-            let mut jobs = self.jobs()?;
-            let Some(job) = jobs.entries.get_mut(&id) else {
-                status(response, StatusCode::ClientErrorNotFound);
-                return Ok(None);
-            };
-            if job.state != JobState::Pending {
-                status(response, StatusCode::ClientErrorNotPossible);
-                return Ok(None);
-            }
-            // Claimed before the send: a second Send-Document is refused.
-            job.state = JobState::Processing;
-            job.message = "Sending to the campus printer".into();
-            (job.title.clone(), job.options)
-        };
-        let outcome = self
-            .core
-            .campus_print(request.document.clone(), title.clone(), options)
-            .await;
+    ) -> Result<Option<Failure>, Refusal> {
+        check_document_format(&request.attributes)?;
+        let (title, options) = self.claim(id)?;
+
+        let document = request.document.clone();
+        let sent = self.core.campus_print(document, title.clone(), options);
+        let outcome = sent.await;
+
         let text = (self.wording)(&outcome.message());
         let printed = outcome.printed();
         let state = if printed {
@@ -345,12 +339,27 @@ impl CampusPrintQueue {
         };
         self.update(id, state, text.clone())?;
         if let Some(job) = self.lookup(id)? {
-            self.job_response(response, &job)?;
+            self.describe(response, &job)?;
         }
         Ok((!printed).then_some(Failure { title, text }))
     }
 
-    fn job_response(
+    /// Takes a pending job for its send: a second Send-Document is refused.
+    fn claim(&self, id: i32) -> Result<(String, PrintOptions), Refusal> {
+        let mut jobs = self.jobs()?;
+        let Some(job) = jobs.entries.get_mut(&id) else {
+            return Err(StatusCode::ClientErrorNotFound.into());
+        };
+        if job.state != JobState::Pending {
+            return Err(StatusCode::ClientErrorNotPossible.into());
+        }
+        job.state = JobState::Processing;
+        job.message = "Sending to the campus printer".into();
+        Ok((job.title.clone(), job.options))
+    }
+
+    /// Adds `job` to the answer as Windows' list of jobs reads it.
+    fn describe(
         &self,
         response: &mut IppRequestResponse,
         job: &Job,
@@ -411,8 +420,38 @@ fn value<'a>(attributes: &'a IppAttributes, name: &str) -> Option<&'a IppValue> 
         .map(IppAttribute::value)
 }
 
-fn status(response: &mut IppRequestResponse, code: StatusCode) {
+fn text(attributes: &IppAttributes, name: &str) -> Option<String> {
+    value(attributes, name).map(ToString::to_string)
+}
+
+/// The job a request names, by its number or at the end of its address.
+fn job_id(attributes: &IppAttributes) -> Option<i32> {
+    if let Some(IppValue::Integer(id)) = value(attributes, "job-id") {
+        return Some(*id);
+    }
+    let uri = text(attributes, "job-uri")?;
+    uri.rsplit('/').next()?.parse().ok()
+}
+
+fn set_status(response: &mut IppRequestResponse, code: StatusCode) {
     response.header_mut().operation_or_status = code as i16;
+}
+
+/// Job operations, and any refusal, say what Windows asked and got; the
+/// printer and job polls that succeed are not logged.
+fn log_answer(request: &Request, answer: i16) {
+    let operation = request.header.operation_or_status;
+    if answer == StatusCode::SuccessfulOk as i16 && matches!(operation, 9..=11) {
+        return;
+    }
+    let attribute = |name| text(&request.attributes, name);
+    log::info!(
+        "[campus-printer] IPP operation 0x{operation:04x} answered 0x{answer:04x} (format {:?}, sides {:?}, color {:?}, copies {:?})",
+        attribute("document-format"),
+        attribute("sides"),
+        attribute("print-color-mode"),
+        attribute("copies"),
+    );
 }
 
 /// Each sides option and its IPP `sides` keyword.
@@ -434,7 +473,7 @@ fn keyword<T: PartialEq + Copy>(table: &[(T, &'static str)], option: T) -> &'sta
 
 /// The option a request's `name` keyword picks from `table`, if it is one.
 fn chosen<T: Copy>(attributes: &IppAttributes, name: &str, table: &[(T, &str)]) -> Option<T> {
-    let keyword = value(attributes, name)?.to_string();
+    let keyword = text(attributes, name)?;
     table
         .iter()
         .find_map(|(each, name)| (*name == keyword).then_some(*each))
@@ -442,13 +481,13 @@ fn chosen<T: Copy>(attributes: &IppAttributes, name: &str, table: &[(T, &str)]) 
 
 /// Windows names the rendered PDF `application/pdf`; some clients send
 /// `application/octet-stream`. Core checks the bytes either way.
-fn document_format(attributes: &IppAttributes) -> Result<(), StatusCode> {
-    if value(attributes, "document-format").is_some_and(|v| {
-        !matches!(v.to_string().as_str(), "application/pdf" | "application/octet-stream")
-    }) {
+fn check_document_format(attributes: &IppAttributes) -> Result<(), StatusCode> {
+    let format = text(attributes, "document-format");
+    if !matches!(format.as_deref(), None | Some("application/pdf" | "application/octet-stream")) {
         return Err(StatusCode::ClientErrorDocumentFormatNotSupported);
     }
-    if value(attributes, "compression").is_some_and(|v| v.to_string() != "none") {
+    let compression = text(attributes, "compression");
+    if !matches!(compression.as_deref(), None | Some("none")) {
         return Err(StatusCode::ClientErrorCompressionNotSupported);
     }
     Ok(())
@@ -459,7 +498,7 @@ fn document_format(attributes: &IppAttributes) -> Result<(), StatusCode> {
 /// repeats. The transport always sends whole documents, so copies are
 /// collated whatever `multiple-document-handling` asks.
 fn options(attributes: &IppAttributes) -> Result<PrintOptions, StatusCode> {
-    document_format(attributes)?;
+    check_document_format(attributes)?;
     let defaults = CAPABILITIES.defaults;
     let copies = match value(attributes, "copies") {
         Some(IppValue::Integer(n)) => (*n).clamp(1, CAPABILITIES.max_copies as i32) as u32,

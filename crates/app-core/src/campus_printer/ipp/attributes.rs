@@ -54,7 +54,7 @@ pub(super) fn printer(
     let keyword = IppValue::new_keyword;
     let media = CAPABILITIES.media;
     let defaults = CAPABILITIES.defaults;
-    let mut values = vec![
+    let values = vec![
         ("printer-uri-supported", IppValue::new_uri(uri)?),
         ("uri-authentication-supported", keyword("none")?),
         ("uri-security-supported", keyword("none")?),
@@ -83,10 +83,7 @@ pub(super) fn printer(
             "generated-natural-language-supported",
             IppValue::Array(vec![IppValue::new_natural_language("en")?]),
         ),
-        (
-            "ipp-versions-supported",
-            IppValue::Array(vec![keyword("1.1")?, keyword("2.0")?]),
-        ),
+        ("ipp-versions-supported", keywords(["1.1", "2.0"])?),
         (
             "operations-supported",
             IppValue::Array(
@@ -101,7 +98,7 @@ pub(super) fn printer(
             "document-format-supported",
             IppValue::Array(vec![IppValue::new_mime_media_type("application/pdf")?]),
         ),
-        ("compression-supported", IppValue::Array(vec![keyword("none")?])),
+        ("compression-supported", keywords(["none"])?),
         ("multiple-document-jobs-supported", IppValue::Boolean(false)),
         (
             "multiple-document-handling-default",
@@ -109,7 +106,7 @@ pub(super) fn printer(
         ),
         (
             "multiple-document-handling-supported",
-            IppValue::Array(vec![keyword("separate-documents-collated-copies")?]),
+            keywords(["separate-documents-collated-copies"])?,
         ),
         ("copies-default", IppValue::Integer(1)),
         (
@@ -130,10 +127,7 @@ pub(super) fn printer(
         ),
         // Windows builds the queue's capabilities from these. Without a PDF
         // version list or device ID it falls back to its most limited set.
-        (
-            "pdf-versions-supported",
-            IppValue::Array(vec![keyword("adobe-1.7")?, keyword("iso-32000-1_2008")?]),
-        ),
+        ("pdf-versions-supported", keywords(["adobe-1.7", "iso-32000-1_2008"])?),
         (
             "printer-device-id",
             IppValue::new_text_without_language(
@@ -151,7 +145,7 @@ pub(super) fn printer(
         ),
         ("media-col-default", media_col(media[0])?),
         ("media-col-ready", IppValue::Array(vec![media_col(media[0])?])),
-        ("media-ready", IppValue::Array(vec![keyword(media[0].keyword())?])),
+        ("media-ready", keywords([media[0].keyword()])?),
         (
             "media-size-supported",
             IppValue::Array(
@@ -163,20 +157,15 @@ pub(super) fn printer(
         ),
         (
             "media-col-supported",
-            IppValue::Array(
-                [
-                    "media-size",
-                    "media-top-margin",
-                    "media-bottom-margin",
-                    "media-left-margin",
-                    "media-right-margin",
-                    "media-source",
-                    "media-type",
-                ]
-                .into_iter()
-                .map(keyword)
-                .collect::<Result<_, _>>()?,
-            ),
+            keywords([
+                "media-size",
+                "media-top-margin",
+                "media-bottom-margin",
+                "media-left-margin",
+                "media-right-margin",
+                "media-source",
+                "media-type",
+            ])?,
         ),
         ("media-top-margin-supported", IppValue::Array(vec![IppValue::Integer(MARGIN)])),
         (
@@ -185,18 +174,16 @@ pub(super) fn printer(
         ),
         ("media-left-margin-supported", IppValue::Array(vec![IppValue::Integer(MARGIN)])),
         ("media-right-margin-supported", IppValue::Array(vec![IppValue::Integer(MARGIN)])),
-        ("media-source-supported", IppValue::Array(vec![keyword("auto")?])),
-        ("media-type-supported", IppValue::Array(vec![keyword("stationery")?])),
+        ("media-source-supported", keywords(["auto"])?),
+        ("media-type-supported", keywords(["stationery"])?),
         ("output-bin-default", keyword("face-down")?),
-        ("output-bin-supported", IppValue::Array(vec![keyword("face-down")?])),
+        ("output-bin-supported", keywords(["face-down"])?),
         ("document-format-preferred", IppValue::new_mime_media_type("application/pdf")?),
         ("print-quality-default", IppValue::Enum(4)),
         ("print-quality-supported", IppValue::Array(vec![IppValue::Enum(4)])),
-    ];
-    values.push((
-        "job-creation-attributes-supported",
-        IppValue::Array(
-            [
+        (
+            "job-creation-attributes-supported",
+            keywords([
                 "job-name",
                 "document-format",
                 "copies",
@@ -204,12 +191,9 @@ pub(super) fn printer(
                 "media-col",
                 "sides",
                 "print-color-mode",
-            ]
-            .into_iter()
-            .map(keyword)
-            .collect::<Result<_, _>>()?,
+            ])?,
         ),
-    ));
+    ];
     for (name, value) in values {
         response
             .attributes_mut()
