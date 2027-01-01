@@ -293,7 +293,7 @@ CREATE TABLE IF NOT EXISTS unread_records (
 "#;
 
 /// The school's records, each table the fields of its struct
-/// (`store::school_tables`). Versions 21/22 normalize recommendations and use stable search row ids. `hash` is of what the last read of the row said.
+/// (`store::school_tables`). `hash` is of what the last read of the row said.
 const READ_SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS lms_courses (
   id TEXT PRIMARY KEY NOT NULL, rev INTEGER NOT NULL CHECK(rev >= 0),

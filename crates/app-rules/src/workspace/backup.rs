@@ -1,9 +1,10 @@
 //! The document a backup, a cloud copy and a restore share: the person's own
 //! records and settings, and never a school cache.
 use crate::error::RuleError;
+use crate::merge::old_copy::setting_rows;
 use crate::workspace::checks::validate_user_record;
 use crate::workspace::records::{string_field, updated_at};
-use crate::workspace::settings::synced_preference;
+use crate::workspace::settings::{synced_preference, validate_setting};
 use crate::workspace::versions::{row_version, setting_version};
 use chrono::DateTime;
 use serde_json::{json, Value};
@@ -134,6 +135,9 @@ pub fn validate_sync_document(document: &Value) -> Result<(), RuleError> {
         for row in document["tables"][table].as_array().into_iter().flatten() {
             validate_user_record(table, row)?;
         }
+    }
+    for (key, row) in setting_rows(document) {
+        validate_setting(&key, &row["value"])?;
     }
     Ok(())
 }

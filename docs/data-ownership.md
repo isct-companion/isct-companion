@@ -52,8 +52,10 @@ store. Two clients never open the same database.
   live once in `recommended_courses`, in guide order. Catalog search uses the
   offering's stable local integer key. No replicated id depends on that key.
 - JSON backups have their own schema version. The importer reads versions 6
-  through 11. An unrepresentable record or an unsupported table prevents
-  replacing the last complete backup. Restoring an earlier copy preserves
+  through 11. Records, tables and settings the exporting version cannot read go
+  under `unread`, field by field as the document has them, so a backup is always
+  complete. Restoring writes them back the same way, except an unreadable
+  academic setup, which refuses the restore. Restoring an earlier copy preserves
   fields unknown to the client unless the copy explicitly cleared them.
 
 Only the user document syncs. Local tasks and course identity mappings stay on

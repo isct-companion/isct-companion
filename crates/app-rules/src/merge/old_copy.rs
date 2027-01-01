@@ -11,7 +11,7 @@
 //! written as a whole. What such a record writes out counts as written then,
 //! a field written out empty included; what it leaves out says nothing.
 use crate::error::RuleError;
-use crate::merge::document::{field_key, new, with_actor, Origin, DELETED, SETTINGS};
+use crate::merge::document::{field_key, new, with_actor, Origin, Record, DELETED, SETTINGS};
 use crate::merge::units::{identity, split, written_empty};
 use crate::workspace::backup::{is_backup_setting, USER_BACKUP_TABLES};
 use crate::workspace::checks::current_shape;
@@ -23,7 +23,7 @@ use crate::workspace::versions::canonical_json;
 use automerge::{transaction::CommitOptions, transaction::Transactable};
 use automerge::{ActorId, AutoCommit, Change, ROOT};
 use chrono::DateTime;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -89,8 +89,9 @@ fn history(kind: &str, row: &Value) -> History {
     }
 }
 
-/// One field of old data, as it was last written.
-#[derive(Debug)]
+/// One field of old data, as it was last written. A backup holds the records its
+/// writer could not read as these ([`UNREAD`]).
+#[derive(Debug, Serialize, Deserialize)]
 pub struct OldEdit {
     pub table: String,
     pub id: String,
@@ -122,6 +123,26 @@ pub fn edits(kind: &str, table: &str, id: &str, row: &Value) -> Vec<OldEdit> {
     let deletion = history.deletion;
     found.extend(deletion.map(|of| edit(DELETED.to_owned(), json!(of.deleted), of.at)));
     found
+}
+
+/// Where a backup keeps the records its writer could not read, field by field as
+/// the document has them: one a newer version wrote has no row to export, and
+/// its table may be unknown.
+pub const UNREAD: &str = "unread";
+
+/// The fields of a record as a backup keeps them under [`UNREAD`].
+pub fn unread<'a>(
+    table: &'a str,
+    id: &'a str,
+    record: &'a Record,
+) -> impl Iterator<Item = OldEdit> + 'a {
+    record.0.iter().map(move |(unit, edit)| OldEdit {
+        table: table.to_owned(),
+        id: id.to_owned(),
+        unit: unit.clone(),
+        value: edit.value.clone(),
+        at: edit.at.clone(),
+    })
 }
 
 /// `edits` as changes, one for what was written to a record at one time.
@@ -209,7 +230,19 @@ fn with_legacy_id(table: &str, id: &str, row: &Value) -> Value {
     row
 }
 
-/// A backup or cloud copy of format 6 to 10 as a document of its own.
+/// The synced settings of a copy by key, those of the releases that kept every
+/// preference in one row included.
+pub(crate) fn setting_rows(copy: &Value) -> impl Iterator<Item = (String, Value)> + '_ {
+    array(&copy["tables"], SETTINGS).iter().flat_map(|row| {
+        let own = text(row, "key").filter(|key| is_backup_setting(key));
+        let own = own.map(|key| (key.to_owned(), row.clone()));
+        let bundled = legacy_preference_rows(row)
+            .filter_map(|row| Some((text(&row, "key")?.to_owned(), row)));
+        own.into_iter().chain(bundled)
+    })
+}
+
+/// A backup, or a cloud copy of format 6 to 10, as a document of its own.
 pub fn convert(copy: &Value) -> Result<AutoCommit, RuleError> {
     let rows = |table: &str| array(&copy["tables"], table);
     let mut found = Vec::new();
@@ -219,14 +252,11 @@ pub fn convert(copy: &Value) -> Result<AutoCommit, RuleError> {
             found.extend(edits(table, table, &id, &current_shape(table, row)));
         }
     }
-    for row in rows(SETTINGS) {
-        let own = text(row, "key").filter(|key| is_backup_setting(key));
-        let own = own.map(|key| (key.to_owned(), row.clone()));
-        let bundled = legacy_preference_rows(row)
-            .filter_map(|row| Some((text(&row, "key")?.to_owned(), row)));
-        for (key, row) in own.into_iter().chain(bundled) {
-            found.extend(edits(&key, SETTINGS, &key, &row));
-        }
+    for (key, row) in setting_rows(copy) {
+        found.extend(edits(&key, SETTINGS, &key, &row));
+    }
+    if let Some(unread) = copy.get(UNREAD) {
+        found.extend(Vec::<OldEdit>::deserialize(unread)?);
     }
     let mut doc = new()?;
     doc.apply_changes(changes(found)?)?;

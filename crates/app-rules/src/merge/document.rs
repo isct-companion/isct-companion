@@ -111,23 +111,18 @@ pub fn check_format(doc: &AutoCommit) -> Result<(), RuleError> {
     }
 }
 
-/// JSON snapshots only carry the known tables. The Automerge file itself
-/// keeps future records intact and can still be synced by this client.
-pub fn check_export(doc: &AutoCommit) -> Result<(), RuleError> {
-    use crate::workspace::backup::USER_BACKUP_TABLES;
-    check_format(doc)?;
-    for key in doc.keys(ROOT) {
-        if key == FORMAT_KEY {
-            continue;
-        }
+/// The tables and [`SETTINGS`] that `doc` holds records of, with those only a
+/// newer version knows. The names of devices are no record of the person's.
+pub fn tables(doc: &AutoCommit) -> Result<BTreeSet<String>, RuleError> {
+    let mut tables = BTreeSet::new();
+    for key in doc.keys(ROOT).filter(|key| key != FORMAT_KEY) {
         let Some((table, _, _)) = parse_key(&key) else {
             return Err(RuleError::compatibility("unknown document field"));
         };
-        if table != DEVICES && table != SETTINGS && !USER_BACKUP_TABLES.contains(&table) {
-            return Err(RuleError::compatibility(format!("cannot export table {table}")));
-        }
+        tables.insert(table.to_owned());
     }
-    Ok(())
+    tables.remove(DEVICES);
+    Ok(tables)
 }
 
 /// The format `doc` was written at; the newest, when devices disagree.

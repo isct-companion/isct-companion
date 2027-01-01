@@ -242,9 +242,11 @@ fn a_snapshot_with_an_unknown_table_or_preference_cannot_partially_restore() {
     let mut setting = table.clone();
     table["tables"]["future"] = json!([]);
     setting["tables"]["settings"][0]["key"] = json!("preference.future");
+    let mut damaged = target.backup.snapshot().unwrap();
+    damaged["unread"] = json!([{"table":"personal_events"}]);
     target.add_event("Keep");
     let before = target.backup.document_info().unwrap();
-    for copy in [table, setting] {
+    for copy in [table, setting, damaged] {
         assert!(target
             .backup
             .restore(&copy, WorkspaceChangeSource::CloudRestore)

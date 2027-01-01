@@ -633,27 +633,57 @@ fn an_id_outside_sqlite_integer_range_does_not_lock_out_an_old_store() {
         json!(9223372036854775808u64)
     );
     assert!(reopened.user_rows("manual_courses").unwrap().is_empty());
-    assert!(reopened.export_document().is_err());
+    let backup = reopened.export_document().unwrap();
+    assert_eq!(unread_value(&backup, "own", "lmsCourseId"), json!(9223372036854775808u64));
 }
 
-/// Sending an unreadable row through an older writer must not turn the
-/// matching backup entry into a deletion when the row becomes readable.
+/// The field `unit` of the record `id` among those a backup's writer could not read.
+fn unread_value(backup: &Value, id: &str, unit: &str) -> Value {
+    let unread = backup["unread"].as_array().unwrap();
+    let field = unread
+        .iter()
+        .find(|edit| edit["id"] == id && edit["unit"] == unit);
+    field.map_or(Value::Null, |edit| edit["value"].clone())
+}
+
+/// One record a newer version wrote neither stops the backup nor is lost from
+/// it, and a backup from before it can still be restored.
 #[test]
-fn incomplete_exports_cannot_replace_the_last_good_backup() {
+fn a_record_this_version_cannot_read_is_backed_up_and_restored_with_the_rest() {
     let writer = data("backup-writer");
     let peer = data("backup-peer");
     let saved = writer.put_user_record(EVENTS, event("Study")).unwrap();
     let id = saved["id"].as_str().unwrap();
     let backup = crate::backup::BackupService::new(writer.clone());
     let path = backup.write_scheduled(writer.directory()).unwrap();
-    let previous = std::fs::read(&path).unwrap();
+    let previous: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
     sync(&writer, &peer);
     write_field(&peer, EVENTS, id, "title", json!({"later":"Seminar"}));
     sync(&peer, &writer);
     assert!(writer.user_rows(EVENTS).unwrap().is_empty());
-    assert!(backup.write_scheduled(writer.directory()).is_err());
-    assert_eq!(std::fs::read(path).unwrap(), previous);
-    assert_eq!(held_field(&writer, EVENTS, id, "title"), json!({"later":"Seminar"}));
+    write_field(&writer, EVENTS, id, "future", json!("kept"));
+    let path = backup.write_scheduled(writer.directory()).unwrap();
+    let unread: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    assert_eq!(unread["tables"][EVENTS], json!([]));
+
+    // The person goes back to what this version can read.
+    backup
+        .restore(&previous, WorkspaceChangeSource::CloudRestore)
+        .unwrap();
+    assert_eq!(writer.user_rows(EVENTS).unwrap()[0]["title"], "Study");
+    assert_eq!(held_field(&writer, EVENTS, id, "future"), "kept");
+
+    // And forward again, here and on a device that never had the record.
+    let other = data("backup-other");
+    for store in [&writer, &other] {
+        crate::backup::BackupService::new(store.clone())
+            .restore(&unread, WorkspaceChangeSource::CloudRestore)
+            .unwrap();
+        assert!(store.user_rows(EVENTS).unwrap().is_empty());
+        assert_eq!(held_field(store, EVENTS, id, "title"), json!({"later":"Seminar"}));
+        assert_eq!(held_field(store, EVENTS, id, "room"), "W1");
+    }
+    sync(&writer, &peer);
     write_field(&peer, EVENTS, id, "title", json!("Seminar"));
     sync(&peer, &writer);
     let copy = backup.snapshot().unwrap();
@@ -667,7 +697,7 @@ fn incomplete_exports_cannot_replace_the_last_good_backup() {
 }
 
 #[test]
-fn incompatible_or_unexportable_documents_never_replace_local_edits() {
+fn an_incompatible_document_is_refused_and_an_unknown_table_is_backed_up() {
     use automerge::{transaction::Transactable, ROOT};
     let store = data("unknown-format");
     store.put_user_record(EVENTS, event("Mine")).unwrap();
@@ -685,8 +715,15 @@ fn incompatible_or_unexportable_documents_never_replace_local_edits() {
     assert_eq!(store.document_info().unwrap(), before);
     assert_eq!(store.export_document().unwrap()["tables"], backup["tables"]);
     write_field(&store, "future_table", "new", "notes", json!("other version"));
-    assert!(store.export_document().is_err());
-    assert_eq!(held_field(&store, "future_table", "new", "notes"), "other version");
+    let backup = store.export_document().unwrap();
+    let other = data("unknown-table");
+    crate::backup::BackupService::new(other.clone())
+        .restore(&backup, WorkspaceChangeSource::CloudRestore)
+        .unwrap();
+    for store in [store, other] {
+        assert_eq!(held_field(&store, "future_table", "new", "notes"), "other version");
+        assert_eq!(store.user_rows(EVENTS).unwrap()[0]["title"], "Mine");
+    }
 }
 
 /// A failure after the user upgrade must roll back *both* formats. The
@@ -784,19 +821,32 @@ fn a_peer_cannot_overwrite_an_unreadable_preference_from_its_fallback() {
     let key = "preference.theme";
     writer.put_workspace_setting(key, json!("moss")).unwrap();
     sync(&writer, &peer);
+    let earlier = peer.user_document().unwrap();
     write_field(&writer, "settings", key, "value", json!("later-theme"));
     sync(&writer, &peer);
     assert_eq!(peer.load_workspace().unwrap()["settings"]["theme"], "moss");
     assert!(peer.put_workspace_setting(key, json!("paper")).is_err());
     peer.put_user_record(EVENTS, event("Unrelated")).unwrap();
-    assert!(peer.export_document().is_err());
+    let backup = peer.export_document().unwrap();
+    assert_eq!(unread_value(&backup, key, "value"), "later-theme");
+    let settings = backup["tables"]["settings"].as_array().unwrap();
+    assert!(!settings.iter().any(|row| row["key"] == key));
     sync(&peer, &writer);
     assert_eq!(held_field(&writer, "settings", key, "value"), "later-theme");
     assert_eq!(writer.user_rows(EVENTS).unwrap()[0]["title"], "Unrelated");
     write_field(&writer, "settings", key, "value", json!("warm"));
     sync(&writer, &peer);
     peer.put_workspace_setting(key, json!("paper")).unwrap();
-    assert!(peer.export_document().is_ok());
+
+    // A restore may replace what an ordinary edit must not, either way.
+    let service = crate::backup::BackupService::new(peer.clone());
+    service
+        .restore(&backup, WorkspaceChangeSource::CloudRestore)
+        .unwrap();
+    assert_eq!(held_field(&peer, "settings", key, "value"), "later-theme");
+    peer.restore(earlier, None, WorkspaceChangeSource::CloudRestore)
+        .unwrap();
+    assert_eq!(held_field(&peer, "settings", key, "value"), "moss");
 }
 
 #[test]

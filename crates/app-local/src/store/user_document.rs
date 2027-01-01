@@ -30,7 +30,7 @@ pub(super) struct Held {
     pub readable: bool,
     /// The ids the document has it under: one course can be known by several
     /// keys until devices agree on one.
-    names: Vec<String>,
+    pub names: Vec<String>,
 }
 
 mod bootstrap;
@@ -76,25 +76,6 @@ pub(super) fn rows_of(
     doc: &mut AutoCommit,
     table: &str,
 ) -> Result<BTreeMap<String, Held>, DataError> {
-    resolve_rows(transaction, doc, table, false)
-}
-
-/// A JSON backup represents absence as deletion. Even a record whose id
-/// cannot be interpreted must prevent publishing a partial snapshot.
-pub(super) fn rows_for_snapshot(
-    transaction: &Transaction<'_>,
-    doc: &mut AutoCommit,
-    table: &str,
-) -> Result<BTreeMap<String, Held>, DataError> {
-    resolve_rows(transaction, doc, table, true)
-}
-
-fn resolve_rows(
-    transaction: &Transaction<'_>,
-    doc: &mut AutoCommit,
-    table: &str,
-    snapshot: bool,
-) -> Result<BTreeMap<String, Held>, DataError> {
     let records = document::records_at(doc, table, app_infra::clock::now())?;
     let was_stale = is_stale(transaction)?;
     let mut stale = was_stale;
@@ -112,14 +93,7 @@ fn resolve_rows(
                 }
                 _ => identity(table, &row),
             };
-            let Some(id) = id else {
-                if snapshot {
-                    return Err(DataError::Compatibility(format!(
-                        "unrecognized identity in {table}"
-                    )));
-                }
-                continue;
-            };
+            let Some(id) = id else { continue };
             match found.get_mut(&id) {
                 Some(held) => {
                     held.record.join(table, record.clone());
@@ -156,6 +130,24 @@ fn resolve_rows(
         }
         return Ok(found);
     }
+}
+
+/// The records of `table` in `doc` that are in no readable one of its `rows`, by
+/// their names: a newer version wrote them, maybe into a table of its own.
+pub(super) fn unread(
+    doc: &mut AutoCommit,
+    table: &str,
+    rows: &BTreeMap<String, Held>,
+) -> Result<BTreeMap<String, Record>, DataError> {
+    let mut records = document::records_at(doc, table, app_infra::clock::now())?;
+    for name in rows
+        .values()
+        .filter(|held| held.readable)
+        .flat_map(|held| &held.names)
+    {
+        records.remove(name);
+    }
+    Ok(records)
 }
 
 fn readable(table: &str, row: &Value) -> bool {
