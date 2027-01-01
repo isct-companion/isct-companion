@@ -1,6 +1,5 @@
 //! How Core's services are built and registered with the plan engine, in one
 //! place: the order they start in and which holds which.
-#[cfg(not(feature = "demo"))]
 use super::ExamShareSlot;
 use super::{
     relay::{CoreEvents, StoreChanges, StoreEvents},
@@ -67,9 +66,6 @@ impl Core {
         let agent_access = Arc::new(AgentAccess::new(store.clone()));
 
         let sessions = school_sessions(auth.clone(), events.clone());
-        // Without sessions a course file not already on disk fails to load
-        // instead of fetching.
-        #[cfg(not(feature = "demo"))]
         runtime.downloads.attach_sessions(sessions.clone());
         let moodle = Arc::new(MoodleClient::new(auth.clone(), sessions.credential_signal()));
         sync.attach_school(SchoolReaders {
@@ -118,13 +114,11 @@ impl Core {
         sync.register(Arc::new(sessions.clone()));
         sync.register(Arc::new(reminders.clone()));
         sync.register(Arc::new(Cloud(runtime.cloud_slot())));
-        #[cfg(not(feature = "demo"))]
         let exam_share = ExamShareSlot::default();
         let cleaners = vec![
             clean_course_files(course_files.clone()),
             #[cfg(feature = "agent")]
             clean_submissions(submissions.clone()),
-            #[cfg(not(feature = "demo"))]
             clean_exam_materials(exam_share.clone()),
         ];
         sync.register(Arc::new(Maintenance::new(store.clone(), cleaners)));
@@ -150,7 +144,6 @@ impl Core {
             #[cfg(feature = "agent")]
             agent_access,
             sessions,
-            #[cfg(not(feature = "demo"))]
             exam_share,
             school_browser: Mutex::new(None),
             hand_in_uploads,
@@ -177,11 +170,6 @@ fn school_sessions(
     auth: Arc<SchoolAuthService>,
     events: Option<Arc<CoreEvents>>,
 ) -> SchoolSessions {
-    // The demo scene has no school network at all: every sign-in ends
-    // offline before it sends anything.
-    #[cfg(feature = "demo")]
-    let http = None;
-    #[cfg(not(feature = "demo"))]
     let http = app_school::hosts::Http::new().ok();
     let sessions = SchoolSessions::new(http, auth);
     if let Some(events) = events {
@@ -210,7 +198,6 @@ fn clean_submissions(submissions: Submissions) -> Cleaner {
 }
 
 /// Cleans the past exams kept here once a shell opened their client.
-#[cfg(not(feature = "demo"))]
 fn clean_exam_materials(exam_share: ExamShareSlot) -> Cleaner {
     Box::new(move |now| match exam_share.get() {
         Some(share) => share

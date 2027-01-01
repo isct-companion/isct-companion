@@ -4,9 +4,7 @@
 use app_infra::http;
 pub use http::{NetError, NetRequest, Response};
 
-#[cfg(any(test, not(feature = "demo")))]
 use http::{Budget, HostClient};
-#[cfg(any(test, not(feature = "demo")))]
 use std::time::Duration;
 use url::Url;
 
@@ -69,7 +67,6 @@ impl Host {
         Host::ALL.iter().copied().find(|host| host.name() == name)
     }
 
-    #[cfg(any(test, not(feature = "demo")))]
     pub(crate) const fn budget(self) -> Budget {
         const SINGLE: Budget = Budget {
             concurrent: 1,
@@ -95,7 +92,6 @@ impl Host {
 pub struct Http(http::Http);
 
 impl Http {
-    #[cfg(any(test, not(feature = "demo")))]
     pub fn new() -> Result<Self, NetError> {
         http::Http::new(Host::ALL.iter().map(|&host| {
             let builder = http::client_builder();

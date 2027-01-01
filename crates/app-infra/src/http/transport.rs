@@ -1,7 +1,6 @@
 //! `Http`: one long-lived client per host with that host's budget, timeouts,
 //! byte cap and circuit breaker.
 
-#[cfg(any(test, feature = "test-support", not(feature = "demo")))]
 use super::USER_AGENT;
 use super::{
     breaker::{Admission, Breaker, Outcome},
@@ -20,7 +19,6 @@ const STALL: Duration = Duration::from_secs(20);
 /// gives each resolved address an equal share of it for its TCP connect, and
 /// the LMS has two. At 5 s a phone waking its radio or losing one SYN ran out
 /// of it on about one LMS read in twenty.
-#[cfg(any(test, feature = "test-support", not(feature = "demo")))]
 const CONNECT: Duration = Duration::from_secs(15);
 
 /// How hard a host may be asked.
@@ -47,7 +45,6 @@ struct Lane {
 }
 
 impl Lane {
-    #[cfg(any(test, feature = "test-support", not(feature = "demo")))]
     fn new(budget: Budget, builder: reqwest::ClientBuilder) -> Result<Self, NetError> {
         let client = builder
             .user_agent(USER_AGENT)
@@ -100,7 +97,6 @@ fn now_unix() -> i64 {
 }
 
 impl Http {
-    #[cfg(any(test, feature = "test-support", not(feature = "demo")))]
     pub fn new(hosts: impl IntoIterator<Item = HostClient>) -> Result<Self, NetError> {
         let mut lanes = HashMap::new();
         for HostClient { host, budget, builder } in hosts {

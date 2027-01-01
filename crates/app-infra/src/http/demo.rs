@@ -1,8 +1,8 @@
 //! The demo's one network gate: its clients resolve public hosts only.
 
 /// Hosts the demo's HTTP clients may resolve: public Isct-Data and the
-/// announcements. The demo never checks for updates, so it reads no release
-/// listing or notes.
+/// announcements. The demo reads no release listing or notes
+/// (`UpdateChecks::check`).
 const PUBLIC_HOSTS: [&str; 2] = [super::DATA_HOST, super::API_HOST];
 
 /// Every client `crate::http::client_builder` makes in a demo build gets a

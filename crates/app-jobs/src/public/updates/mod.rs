@@ -236,7 +236,13 @@ impl UpdateChecks {
             return Ok(());
         }
 
-        let found = fetch(&running, source).await;
+        // The demo scene is never offered an update, which would show on its
+        // screenshots.
+        let found = if cfg!(feature = "demo") {
+            Ok(None)
+        } else {
+            fetch(&running, source).await
+        };
         let settled = self.state().settle(found, app_infra::clock::now());
         // A failed automatic read changes nothing the shells show.
         if settled.is_ok() || self.current()? != self.state().published {
@@ -254,9 +260,6 @@ impl Duty for UpdateChecks {
         BackgroundWork::Network
     }
     fn next_due(&self) -> Option<DateTime<Utc>> {
-        if cfg!(feature = "demo") {
-            return None;
-        }
         let state = self.state();
         state.running.as_ref()?;
         if state.off {

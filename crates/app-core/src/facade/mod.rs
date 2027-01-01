@@ -42,7 +42,6 @@ use relay::CoreEvents;
 use std::sync::{Arc, Mutex};
 
 /// Where Core keeps the ScienceTokyoExam client once a shell opens it.
-#[cfg(not(feature = "demo"))]
 type ExamShareSlot = Arc<std::sync::OnceLock<Arc<crate::exam_share::ExamShare>>>;
 
 pub struct Core {
@@ -73,7 +72,6 @@ pub struct Core {
     sessions: SchoolSessions,
     /// The ScienceTokyoExam client once a shell opened it with its ports;
     /// maintenance cleans its file cache.
-    #[cfg(not(feature = "demo"))]
     exam_share: ExamShareSlot,
     school_browser: Mutex<Option<SchoolBrowserEngine>>,
     hand_in_uploads: Arc<app_school::moodle::HandInUploads>,

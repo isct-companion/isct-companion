@@ -6,31 +6,24 @@ use app_core::{
 };
 use serde::Serialize;
 use std::sync::Mutex;
-#[cfg(not(feature = "demo"))]
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_updater::Update;
-#[cfg(not(feature = "demo"))]
 use tauri_plugin_updater::UpdaterExt;
 
-#[cfg(not(feature = "demo"))]
 const DOWNLOADS: &str = "/isct-companion/isct-companion/releases/download/";
 const RELEASES: &str = "https://github.com/isct-companion/isct-companion/releases/latest";
 const INSTALL_RECORD: &str = "updater-install-result.json";
 const STATUS_EVENT: &str = "app-update-status";
 // A whole-request timeout would cut off a large installer on a slow link, so
 // the download only fails once no bytes have arrived for this long.
-#[cfg(not(feature = "demo"))]
 const DOWNLOAD_STALL: Duration = Duration::from_secs(60);
-#[cfg(not(feature = "demo"))]
 const PROGRESS_EVERY: Duration = Duration::from_millis(250);
 
-#[cfg(not(feature = "demo"))]
 struct UpdateSource {
     manifest: String,
     fixture_origin: Option<reqwest::Url>,
 }
-#[cfg(not(feature = "demo"))]
 impl UpdateSource {
     fn current(app: &AppHandle) -> Result<Self, CommandError> {
         Ok(match fixture_origin(app)? {
@@ -59,7 +52,6 @@ impl UpdateSource {
 
 /// Manual native verification uses signed fixtures on loopback. This override
 /// is absent from release builds; the signature check is shared.
-#[cfg(not(feature = "demo"))]
 fn fixture_origin(_app: &AppHandle) -> Result<Option<reqwest::Url>, CommandError> {
     #[cfg(debug_assertions)]
     if let Some(origin) = _app
@@ -88,7 +80,7 @@ fn fixture_origin(_app: &AppHandle) -> Result<Option<reqwest::Url>, CommandError
 }
 
 pub(crate) fn start(app: &AppHandle, core: &app_core::Core) {
-    #[cfg(all(debug_assertions, not(feature = "demo")))]
+    #[cfg(debug_assertions)]
     match UpdateSource::current(app) {
         Ok(source) if source.fixture_origin.is_some() => {
             core.use_app_update_fixture(source.manifest);
@@ -177,7 +169,6 @@ struct NativeState {
 #[derive(Default)]
 pub(crate) struct DesktopUpdates {
     state: Mutex<NativeState>,
-    #[cfg(not(feature = "demo"))]
     download: tokio::sync::Mutex<()>,
 }
 pub(crate) fn snapshot(app: &AppHandle) -> Result<UpdateStatus, CommandError> {
@@ -242,7 +233,6 @@ fn refused(why: &str) -> CommandError {
 }
 
 /// The updater's own failure: out of reach, or an update it refused.
-#[cfg(not(feature = "demo"))]
 fn updater(error: tauri_plugin_updater::Error) -> CommandError {
     use tauri_plugin_updater::Error;
     let code = match &error {
@@ -252,7 +242,6 @@ fn updater(error: tauri_plugin_updater::Error) -> CommandError {
     CommandError::new(code, error)
 }
 
-#[cfg(not(feature = "demo"))]
 async fn download_verified(app: &AppHandle, update: &mut Update) -> Result<Vec<u8>, CommandError> {
     update.timeout = None;
     let mut downloaded = 0;
@@ -303,12 +292,9 @@ pub(crate) fn found(app: &AppHandle, update: AppUpdate) {
     if !matches!(changed, Ok(true)) {
         return;
     }
-    #[cfg(not(feature = "demo"))]
-    let Some(release) = release
-    else {
+    let Some(release) = release else {
         return;
     };
-    #[cfg(not(feature = "demo"))]
     if core_ports::core(app)
         .store
         .load_fields(&[])
@@ -344,14 +330,8 @@ pub(crate) async fn check(app: AppHandle) -> Result<(), CommandError> {
     Ok(())
 }
 
-#[cfg(feature = "demo")]
-pub(crate) async fn download(_app: AppHandle, _version: String) -> Result<bool, CommandError> {
-    Ok(false)
-}
-
 /// Fetches the signed manifest for `version`, the release Core found, and
 /// downloads and verifies its bundle, ready to install on exit.
-#[cfg(not(feature = "demo"))]
 pub(crate) async fn download(app: AppHandle, version: String) -> Result<bool, CommandError> {
     let updates = app.state::<DesktopUpdates>();
     let claim = updates.download.try_lock();
@@ -394,7 +374,6 @@ pub(crate) async fn download(app: AppHandle, version: String) -> Result<bool, Co
 
 /// The update the signed manifest offers, when it is `version` from the
 /// project's own downloads.
-#[cfg(not(feature = "demo"))]
 async fn signed_update(app: &AppHandle, version: &str) -> Result<Update, CommandError> {
     let source = UpdateSource::current(app)?;
     let public_key =

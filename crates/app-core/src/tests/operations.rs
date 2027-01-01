@@ -248,7 +248,6 @@ fn a_sign_in_asks_for_its_secrets_and_takes_the_matrix_row_by_row() {
 }
 
 // A sign-in the school did not accept saves nothing and hands nothing back.
-#[cfg(not(feature = "demo"))]
 #[tokio::test]
 async fn a_connect_without_an_answer_saves_nothing_and_shows_no_secret() {
     use crate::test_support;

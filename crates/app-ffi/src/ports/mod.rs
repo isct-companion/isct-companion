@@ -13,7 +13,6 @@ pub use browser::{
     BrowserEvents, DenyReason, NativeBrowser, NavigationDecision, NavigationKind,
     NavigationRequest, NewWindowDecision, NewWindowRequest,
 };
-#[cfg(not(feature = "demo"))]
 pub(crate) use browser_auth::BrowserAuth;
 pub use browser_auth::{NativeBrowserOpener, NativeWebAuthSession};
 pub(crate) use cloud_storage::{cloud_stores, NoCloud};

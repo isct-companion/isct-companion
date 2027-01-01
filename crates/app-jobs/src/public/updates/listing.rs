@@ -1,12 +1,11 @@
 //! What each platform's listing offers: the newer version, where that
 //! platform installs it, and what its release notes say changed.
 use super::{AppRelease, AppUpdateError};
-#[cfg(any(test, not(feature = "demo")))]
 use serde_json::Value;
 
 /// Where each platform's newest installable version is listed. Each listing
 /// has one writer and is complete when it appears (decision `approach/mobile-updates-and-sideload`).
-#[cfg(any(test, all(not(feature = "demo"), target_os = "android")))]
+#[cfg(any(test, target_os = "android"))]
 pub(super) const DOWNLOADS: &str =
     "https://github.com/isct-companion/isct-companion/releases/download/";
 
@@ -18,44 +17,27 @@ pub const DESKTOP_LISTING: &str = "https://api.isctcomp.app/version/desktop";
 
 /// The API Worker serves the version the Android release workflow writes
 /// once its signed APK is attached; the APK itself stays on GitHub.
-#[cfg(all(not(feature = "demo"), target_os = "android"))]
+#[cfg(target_os = "android")]
 const ANDROID_LISTING: &str = "https://api.isctcomp.app/version/android";
 
 /// The API Worker serves the version App Store Connect reports ready for
 /// distribution. iPhone and iPad share it.
-#[cfg(all(not(feature = "demo"), target_os = "ios"))]
+#[cfg(target_os = "ios")]
 const IOS_LISTING: &str = "https://api.isctcomp.app/version/ios";
 
-#[cfg(any(test, all(not(feature = "demo"), target_os = "ios")))]
+#[cfg(any(test, target_os = "ios"))]
 pub(super) const APP_STORE: &str = "https://apps.apple.com/";
 
-#[cfg(any(
-    test,
-    all(
-        not(feature = "demo"),
-        not(any(target_os = "ios", target_os = "android"))
-    )
-))]
+#[cfg(any(test, not(any(target_os = "ios", target_os = "android"))))]
 const RELEASES_PAGE: &str = "https://github.com/isct-companion/isct-companion/releases/";
 
 /// The release notes every platform's update prompt shows: the API Worker
 /// serves `docs/releases/<version>.md` at the release's tag, which the release
 /// checks require and the GitHub release body is written from.
-#[cfg(any(test, not(feature = "demo")))]
 pub(super) const RELEASE_NOTES: &str = "https://api.isctcomp.app/release-notes";
 /// The longest notes file Core reads.
-#[cfg(not(feature = "demo"))]
 const NOTES_LIMIT: usize = 64 * 1024;
 
-#[cfg(feature = "demo")]
-pub(super) async fn fetch(
-    _running: &str,
-    _source: Option<String>,
-) -> Result<Option<AppRelease>, AppUpdateError> {
-    Ok(None)
-}
-
-#[cfg(not(feature = "demo"))]
 pub(super) async fn fetch(
     running: &str,
     _source: Option<String>,
@@ -78,7 +60,6 @@ pub(super) async fn fetch(
 
 /// The listed version when it is newer than `running`. A listing without
 /// a version was not read, so it cannot say the running one is current.
-#[cfg(any(test, not(feature = "demo")))]
 fn listed<'a>(listing: &'a Value, running: &str) -> Result<Option<&'a str>, AppUpdateError> {
     let version = listing
         .get("version")
@@ -89,13 +70,7 @@ fn listed<'a>(listing: &'a Value, running: &str) -> Result<Option<&'a str>, AppU
 
 /// The desktop manifest's version, offered with its release page. The signed
 /// bundle it names is the native updater's to fetch and check.
-#[cfg(any(
-    test,
-    all(
-        not(feature = "demo"),
-        not(any(target_os = "ios", target_os = "android"))
-    )
-))]
+#[cfg(any(test, not(any(target_os = "ios", target_os = "android"))))]
 pub(crate) fn desktop_release(
     listing: &Value,
     running: &str,
@@ -109,10 +84,7 @@ pub(crate) fn desktop_release(
 
 /// A phone's listing names where to get the version: the APK on this
 /// repository's releases, or the App Store page. Anywhere else is not offered.
-#[cfg(any(
-    test,
-    all(not(feature = "demo"), any(target_os = "ios", target_os = "android"))
-))]
+#[cfg(any(test, target_os = "ios", target_os = "android"))]
 pub(crate) fn mobile_release(
     listing: &Value,
     running: &str,
@@ -157,7 +129,6 @@ pub fn release_notes(markdown: &str) -> Vec<String> {
 
 /// Where the notes of `version` are: only a plain release (`1.4.2`) has a
 /// tag and a notes file, so nothing else names a path.
-#[cfg(any(test, not(feature = "demo")))]
 pub(super) fn notes_url(version: &str) -> Option<String> {
     let version = semver::Version::parse(version.trim_start_matches('v')).ok()?;
     (version.pre.is_empty() && version.build.is_empty())
@@ -166,7 +137,6 @@ pub(super) fn notes_url(version: &str) -> Option<String> {
 
 /// What changed in `version`, for the update prompt. Notes that cannot be
 /// read leave the prompt without them: they never hold the update back.
-#[cfg(not(feature = "demo"))]
 async fn fetch_release_notes(version: &str) -> Vec<String> {
     let Some(url) = notes_url(version) else {
         return Vec::new();
@@ -195,7 +165,6 @@ async fn fetch_release_notes(version: &str) -> Vec<String> {
 
 /// A listing. One that is not there yet (404) is a failed read like any
 /// other: the release may be published before its listing is.
-#[cfg(not(feature = "demo"))]
 async fn read_json(url: &str) -> Result<Value, AppUpdateError> {
     let network = |error: reqwest::Error| AppUpdateError::Network(error.to_string());
     let response = app_infra::http::client_builder()

@@ -16,7 +16,6 @@ impl CommandError {
     }
 
     /// What the update status keeps to show.
-    #[cfg(not(feature = "demo"))]
     pub(crate) fn failure(&self) -> &CoreFailure {
         &self.0
     }

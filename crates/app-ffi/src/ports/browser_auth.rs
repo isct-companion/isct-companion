@@ -1,13 +1,9 @@
 //! Browser sign-in: the shell shows a provider's sign-in page, in iOS's web
 //! authentication session or in Android's browser.
-#[cfg(any(target_os = "ios", not(feature = "demo")))]
 use crate::types::ErrorCode;
 use crate::SdkError;
-#[cfg(any(target_os = "ios", not(feature = "demo")))]
 use app_core::ports::OAuthError;
-#[cfg(any(target_os = "ios", not(feature = "demo")))]
 use std::sync::Arc;
-#[cfg(any(target_os = "ios", not(feature = "demo")))]
 use url::Url;
 
 /// iOS's web authentication session. It returns the URL the session ended
@@ -32,7 +28,7 @@ pub trait NativeBrowserOpener: Send + Sync {
 #[cfg(target_os = "ios")]
 #[derive(Clone)]
 pub(crate) struct BrowserAuth(pub Arc<dyn NativeWebAuthSession>);
-#[cfg(all(not(target_os = "ios"), not(feature = "demo")))]
+#[cfg(not(target_os = "ios"))]
 pub(crate) struct BrowserAuth(pub Arc<dyn NativeBrowserOpener>);
 
 #[cfg(target_os = "ios")]
@@ -53,7 +49,7 @@ impl app_core::ports::NativeBrowserAuth for BrowserAuth {
         Box::pin(self.0.cancel())
     }
 }
-#[cfg(all(not(target_os = "ios"), not(feature = "demo")))]
+#[cfg(not(target_os = "ios"))]
 impl app_core::ports::NativeBrowserAuth for BrowserAuth {
     fn authenticate<'a>(
         &'a self,
@@ -68,7 +64,6 @@ impl app_core::ports::NativeBrowserAuth for BrowserAuth {
     }
 }
 
-#[cfg(any(target_os = "ios", not(feature = "demo")))]
 fn browser_error(error: SdkError) -> OAuthError {
     match error.failure().code {
         ErrorCode::Cancelled => OAuthError::Cancelled,

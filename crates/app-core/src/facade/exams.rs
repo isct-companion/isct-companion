@@ -2,15 +2,12 @@
 //! demo scene answers from its own sittings.
 use super::Core;
 use crate::exam_share::{ExamAction, ExamAnswer, ExamError};
-#[cfg(not(feature = "demo"))]
 use crate::{
     events::{CoreEvent, EventSink},
     exam_share::{ExamShare, ExamSignIn},
 };
-#[cfg(not(feature = "demo"))]
 use app_infra::vault::SecretVault;
 use std::path::{Path, PathBuf};
-#[cfg(not(feature = "demo"))]
 use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
 
@@ -19,7 +16,6 @@ impl Core {
     /// the build has an OAuth client, its sign-in port. Its files live in the
     /// data folder's `exam-share`. Once only; if it cannot open, past exams
     /// answer `unavailable` and the rest of the app runs on.
-    #[cfg(not(feature = "demo"))]
     pub fn open_exam_share(
         &self,
         vault: Arc<dyn SecretVault>,
@@ -112,7 +108,6 @@ impl Core {
     }
 
     /// Stop every ScienceTokyoExam action in flight, for shutdown.
-    #[cfg(not(feature = "demo"))]
     pub fn cancel_exam_share(&self) {
         if let Some(service) = self.exam_share.get() {
             service.cancel();

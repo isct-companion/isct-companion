@@ -2,7 +2,7 @@
 //! account, its files on disk and its uploads. Whole in one place; nothing
 //! else in Core knows the service.
 // A demo build answers every action from its scene (`demo`), which leaves
-// this client unused there.
+// this client open but unused there.
 #![cfg_attr(feature = "demo", allow(dead_code))]
 mod account;
 mod cache;

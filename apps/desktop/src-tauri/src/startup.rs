@@ -35,7 +35,6 @@ pub(crate) fn open(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
         data.join(app_core::school::STATUS_FILE),
     );
     open_core(app, Arc::new(school_auth));
-    #[cfg(not(feature = "demo"))]
     crate::exam_share::open(app.handle(), vault);
     open_school_views(app)?;
     let core = core_ports::core(app.handle());

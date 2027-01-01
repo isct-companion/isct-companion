@@ -100,9 +100,10 @@ use crate::{
 };
 use app_infra::tasks::RuntimeTasks;
 use app_infra::web_view::StoreQueue;
-#[cfg(not(feature = "demo"))]
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{atomic::AtomicU64, Arc, Mutex, OnceLock, Weak};
+use std::sync::{
+    atomic::{AtomicBool, AtomicU64, Ordering},
+    Arc, Mutex, OnceLock, Weak,
+};
 
 /// Takes both accounts' sessions as shells render them, whenever they change.
 pub(crate) type SnapshotListener = Arc<dyn Fn(SchoolSessionSnapshot) + Send + Sync>;
@@ -138,7 +139,6 @@ struct Inner {
     /// one lock, so a revision always carries the view it was taken with.
     published: Mutex<Option<SchoolSessionSnapshot>>,
     /// The shell reports no network: a sign-in sends nothing.
-    #[cfg(not(feature = "demo"))]
     offline: AtomicBool,
     credentials: Arc<CredentialSignal>,
     /// What the school answers whole sign-ins in a test, which plays none of
@@ -200,7 +200,6 @@ impl SchoolSessions {
             views: Mutex::new(None),
             tasks: RuntimeTasks::default(),
             published: Mutex::new(None),
-            #[cfg(not(feature = "demo"))]
             offline: AtomicBool::new(false),
             credentials: Arc::new(CredentialSignal::default()),
             #[cfg(test)]
@@ -254,7 +253,6 @@ impl SchoolSessions {
 
     /// The network the shell reports (`Hint::Network`). While it is
     /// offline a sign-in ends without sending anything.
-    #[cfg(not(feature = "demo"))]
     pub fn network(&self, network: Network) {
         self.0
             .offline
@@ -319,15 +317,10 @@ fn slot(profile: SchoolAuthProfile) -> usize {
 }
 
 impl Inner {
-    #[cfg(not(feature = "demo"))]
+    /// The demo scene stays offline whatever the shell reports, so no
+    /// sign-in, and no request that needs one, is sent.
     fn is_offline(&self) -> bool {
-        self.offline.load(Ordering::SeqCst)
-    }
-
-    // The demo scene stays offline whatever the shell reports.
-    #[cfg(feature = "demo")]
-    fn is_offline(&self) -> bool {
-        true
+        cfg!(feature = "demo") || self.offline.load(Ordering::SeqCst)
     }
 
     fn account(&self, profile: SchoolAuthProfile) -> &Account {
